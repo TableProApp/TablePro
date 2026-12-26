@@ -157,6 +157,13 @@ pub async fn scalar(connection: &dyn Connection, sql: &str) -> Value {
         .expect("one value")
 }
 
+pub fn text(value: &Value) -> String {
+    match value {
+        Value::Text(text) => text.clone(),
+        other => tablepro_core::export::value_to_text(other).unwrap_or_default(),
+    }
+}
+
 pub fn dbo(name: &str) -> TableRef {
     TableRef::new(Some("dbo".to_owned()), name)
 }

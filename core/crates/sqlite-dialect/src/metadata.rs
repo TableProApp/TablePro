@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, HashMap, HashSet, hash_map};
 
 use tablepro_core::column::ColumnInfo;
 use tablepro_core::ddl::{
-    ColumnDefinition, GeneratedColumn, InboundForeignKey, OutboundForeignKey, PrimaryKeyConstraint, ReferentialAction,
-    SchemaObjectKind, TableDefinition, TableSource,
+    ColumnDefinition, ForeignKeyDeferral, ForeignKeyDetails, GeneratedColumn, InboundForeignKey, OutboundForeignKey,
+    PrimaryKeyConstraint, ReferentialAction, SchemaObjectKind, TableDefinition, TableSource,
 };
 use tablepro_core::meta::{
     EngineRowId, IndexInfo, IndexKey, ObjectDefinition, ObjectInfo, ObjectKind, ObjectScope, RowCountEstimate,
@@ -24,7 +24,10 @@ use crate::catalog::{
     generated_expressions, inbound_foreign_keys, select_dependents,
 };
 use crate::catalog_reader::{CatalogQuery, CatalogReader, first, integer, optional_text, text, unexpected_null};
-use crate::ddl::{DeclaredComparisons, declared_descending_key, declared_foreign_key_names, foreign_key_list_bytes};
+use crate::ddl::{
+    DeclaredComparisons, declared_descending_key, declared_foreign_key_names, declared_foreign_keys,
+    foreign_key_list_bytes,
+};
 use crate::index_sql::read_index_sql;
 use crate::result_code::SQLITE_ERROR;
 use crate::stored_text::{first_statement, parse_fits, stored_sql};
@@ -222,6 +225,7 @@ async fn foreign_key_rows(
                         ref_columns: Vec::new(),
                         on_delete: referential_action(&text(row, "on_delete")?),
                         on_update: referential_action(&text(row, "on_update")?),
+                        details: ForeignKeyDetails::NONE,
                     },
                     Vec::new(),
                 )),
@@ -267,12 +271,22 @@ async fn resolve_foreign_keys(
     create_statement: Option<&str>,
     budget: &mut CatalogBudget,
 ) -> Result<Vec<ForeignKeyInfo>, DriverError> {
-    let declared = create_statement.and_then(declared_foreign_key_names);
+    let (declared, deferred) = create_statement
+        .and_then(declared_foreign_keys)
+        .filter(|(names, _)| names.len() == keys.len())
+        .unzip();
+    let given = declared.clone().unwrap_or_default();
     let names = foreign_key_names(&table.name, declared, keys.len(), budget)?;
+    let deferred = deferred.unwrap_or_default();
     let mut resolved: Vec<(ForeignKeyInfo, bool)> = keys
         .into_values()
         .zip(names)
-        .map(|((mut key, to_primary), name)| {
+        .enumerate()
+        .map(|(id, ((mut key, to_primary), name))| {
+            key.details.unnamed = given.get(id).cloned().flatten().as_ref() != Some(&name);
+            if deferred.get(id).copied().unwrap_or(false) {
+                key.details.deferral = ForeignKeyDeferral::InitiallyDeferred;
+            }
             key.name = name;
             (key, to_primary)
         })
@@ -829,6 +843,7 @@ pub async fn fetch_table_definition(
         inbound_foreign_keys: inbound,
         source,
         options: None,
+        partitioning: None,
     })
 }
 
@@ -919,6 +934,7 @@ async fn indexes(
             primary: true,
             predicate: None,
             definition: None,
+            constraint: None,
         });
     }
     Ok(indexes)
@@ -992,6 +1008,7 @@ async fn index(
         primary,
         predicate,
         definition,
+        constraint: None,
     })
 }
 

@@ -1,17 +1,17 @@
-use tablepro_core::WriteAtomicity;
 use tablepro_core::column::{ColumnKind, ColumnType, IntegerKind, IntegerWidth, NetworkFamily, TextLength};
 use tablepro_core::ddl::ddl_sql::{column_list, create_index_sql, default_sql, foreign_key_sql};
 use tablepro_core::ddl::{
     BuildDdlError, CatalogCapabilities, CatalogOption, CollationName, ColumnAlteration, ColumnAttributes,
     ColumnCapabilities, ColumnCompression, ColumnDefinition, ColumnStorage, DatabaseDraft, DatabaseFields,
     DatabaseNoun, DdlCapabilities, DdlDialect, DdlOperation, DdlPlan, DraftColumn, DropDatabaseOptions,
-    GeneratedStorage, IdentityStyle, MaintenanceInfo, MaintenanceOptions, MaintenanceTarget, NameLimit, Permission,
-    RefusalReason, ResolvedType, TableChanges, TableDefinition, TableDraft, catalog_name, check_database_draft, named,
-    refuse_drop_options, written_table_script,
+    ForeignKeyEnforcement, GeneratedStorage, IdentityStyle, MaintenanceInfo, MaintenanceOptions, MaintenanceTarget,
+    NameLimit, Permission, RefusalReason, ResolvedType, TableChanges, TableDefinition, TableDraft, catalog_name,
+    check_database_draft, named, refuse_drop_options,
 };
 use tablepro_core::dialect::SqlDialect;
-use tablepro_core::meta::TableRef;
+use tablepro_core::meta::{IndexInfo, TableRef};
 use tablepro_core::value::Value;
+use tablepro_core::{ForeignKeyInfo, WriteAtomicity};
 
 use crate::dialect::PgDialect;
 
@@ -114,7 +114,7 @@ impl DdlDialect for PgDialect {
         if !key.is_empty() {
             definitions.push(format!("PRIMARY KEY ({})", column_list(self, &key)));
         }
-        definitions.extend(draft.foreign_keys.iter().map(|key| foreign_key_sql(self, &table, key)));
+        definitions.extend(draft.foreign_keys.iter().map(|key| self.foreign_key(&table, key)));
         let mut statements = vec![format!(
             "CREATE TABLE {} (\n  {}\n)",
             self.qualify(&table),
@@ -140,7 +140,7 @@ impl DdlDialect for PgDialect {
     fn create_table_script(&self, definition: &TableDefinition) -> Result<DdlPlan, BuildDdlError> {
         match &definition.source {
             Some(source) => Ok(DdlPlan::from_sql([source.create_statement.clone()])),
-            None => written_table_script(self, definition),
+            None => self.plan_copy_table(definition),
         }
     }
 
@@ -158,16 +158,19 @@ impl DdlDialect for PgDialect {
         let qualified = self.qualify(&table);
         // A column drop takes its indexes with it, so the explicit drops
         // go first.
-        for index in &changes.dropped_indexes {
-            let index = TableRef::new(table.schema.clone(), index.name.clone());
-            statements.push(format!("DROP INDEX {}", self.qualify(&index)));
-        }
+        statements.extend(
+            changes
+                .dropped_indexes
+                .iter()
+                .map(|index| self.drop_index(&table, index)),
+        );
 
-        let mut drops = Vec::new();
         let mut actions_after = Vec::new();
-        for key in &changes.dropped_foreign_keys {
-            drops.push(format!("DROP CONSTRAINT {}", self.quote_identifier(&key.name)));
-        }
+        let mut drops: Vec<String> = changes
+            .dropped_foreign_keys
+            .iter()
+            .map(|key| format!("DROP CONSTRAINT {}", self.quote_identifier(&key.name)))
+            .collect();
         let key_drop = changes
             .dropped_primary_key_name()?
             .map(|name| format!("DROP CONSTRAINT {}", self.quote_identifier(name)));
@@ -203,13 +206,11 @@ impl DdlDialect for PgDialect {
                 if !drops.is_empty() {
                     statements.push(format!("ALTER TABLE {qualified} {}", drops.join(", ")));
                 }
-                for rename in &renames {
-                    statements.push(format!(
-                        "ALTER TABLE {qualified} RENAME COLUMN {} TO {}",
-                        self.quote_identifier(&rename.from),
-                        self.quote_identifier(&rename.to)
-                    ));
-                }
+                statements.extend(renames.iter().map(|rename| {
+                    let from = self.quote_identifier(&rename.from);
+                    let to = self.quote_identifier(&rename.to);
+                    format!("ALTER TABLE {qualified} RENAME COLUMN {from} TO {to}")
+                }));
                 Vec::new()
             }
         };
@@ -233,7 +234,7 @@ impl DdlDialect for PgDialect {
         }
         actions.extend(actions_after);
         for key in &changes.added_foreign_keys {
-            actions.push(format!("ADD {}", foreign_key_sql(self, &table, key)));
+            actions.push(format!("ADD {}", self.foreign_key(&table, key)));
         }
         if !actions.is_empty() {
             statements.push(format!("ALTER TABLE {qualified} {}", actions.join(", ")));
@@ -426,6 +427,15 @@ fn unlimited_cast(original: &ColumnKind, target: &ColumnKind) -> Option<String> 
 }
 
 impl PgDialect {
+    fn foreign_key(&self, table: &TableRef, key: &ForeignKeyInfo) -> String {
+        let rows = match key.details.enforcement {
+            ForeignKeyEnforcement::Every => "",
+            ForeignKeyEnforcement::Written => " NOT VALID",
+            ForeignKeyEnforcement::Off => " NOT ENFORCED",
+        };
+        format!("{}{rows}", foreign_key_sql(self, table, key))
+    }
+
     /// The ALTER TABLE actions that change one column, and the sequence
     /// restart an identity it gains needs after them.
     fn alter_column(
@@ -603,6 +613,22 @@ impl PgDialect {
                 self.quote_identifier(&collation.name)
             ),
             None => self.quote_identifier(&collation.name),
+        }
+    }
+
+    /// The index of a UNIQUE or EXCLUDE constraint has no statement of its
+    /// own, and goes only with the constraint.
+    fn drop_index(&self, table: &TableRef, index: &IndexInfo) -> String {
+        match index.definition {
+            Some(_) => {
+                let index = TableRef::new(table.schema.clone(), index.name.clone());
+                format!("DROP INDEX {}", self.qualify(&index))
+            }
+            None => format!(
+                "ALTER TABLE {} DROP CONSTRAINT {}",
+                self.qualify(table),
+                self.quote_identifier(&index.name)
+            ),
         }
     }
 
@@ -886,6 +912,7 @@ mod tests {
             inbound_foreign_keys: Vec::new(),
             source: None,
             options: None,
+            partitioning: None,
         }
     }
 
@@ -1040,6 +1067,7 @@ mod tests {
             primary: false,
             predicate: None,
             definition: definition.map(str::to_owned),
+            constraint: None,
         };
         table.indexes = vec![
             index(
@@ -1078,6 +1106,7 @@ mod tests {
             primary: false,
             predicate: None,
             definition: None,
+            constraint: None,
         }];
         draft.foreign_keys = vec![ForeignKeyInfo {
             name: "lines_order_fk".to_owned(),
@@ -1087,6 +1116,7 @@ mod tests {
             ref_columns: vec!["id".to_owned()],
             on_delete: Some(ReferentialAction::Cascade),
             on_update: Some(ReferentialAction::NoAction),
+            details: tablepro_core::ddl::ForeignKeyDetails::default(),
         }];
 
         assert_eq!(
@@ -1327,7 +1357,8 @@ mod tests {
             unique: false,
             primary: false,
             predicate: None,
-            definition: None,
+            definition: Some("CREATE INDEX by_email ON app.users USING btree (email)".to_owned()),
+            constraint: None,
         }];
 
         let plan = alter(&original, |draft| {
@@ -1344,6 +1375,7 @@ mod tests {
                 primary: false,
                 predicate: Some("nickname IS NOT NULL".to_owned()),
                 definition: None,
+                constraint: None,
             });
         });
 
@@ -1355,6 +1387,30 @@ mod tests {
                 "CREATE INDEX \"by_lower_nickname\" ON \"app\".\"users\" ((lower(nickname))) WHERE nickname IS NOT \
                  NULL",
             ]
+        );
+    }
+
+    #[test]
+    fn the_index_of_a_unique_constraint_goes_with_the_constraint() {
+        let mut original = users();
+        original.indexes = vec![IndexInfo {
+            name: "users_email_key".to_owned(),
+            keys: vec![IndexKey::Column {
+                name: "email".to_owned(),
+                descending: false,
+            }],
+            unique: true,
+            primary: false,
+            predicate: None,
+            definition: None,
+            constraint: None,
+        }];
+
+        let plan = alter(&original, |draft| draft.indexes.clear());
+
+        assert_eq!(
+            sql(plan),
+            ["ALTER TABLE \"app\".\"users\" DROP CONSTRAINT \"users_email_key\""]
         );
     }
 

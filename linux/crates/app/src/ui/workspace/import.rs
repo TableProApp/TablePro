@@ -587,6 +587,7 @@ mod tests {
             inbound_foreign_keys: Vec::new(),
             source: None,
             options: None,
+            partitioning: None,
         }));
         let (session, connection) = session(script);
 

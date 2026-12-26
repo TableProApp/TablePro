@@ -27,8 +27,8 @@ use tablepro_core::{ForeignKeyInfo, Value};
 
 use self::create_table_source::CreateTableSource;
 pub(crate) use self::create_table_source::{
-    DeclaredComparisons, declared_descending_key, declared_foreign_key_names, foreign_key_list_bytes,
-    generated_expression_texts,
+    DeclaredComparisons, declared_descending_key, declared_foreign_key_names, declared_foreign_keys,
+    foreign_key_list_bytes, generated_expression_texts,
 };
 use self::declared_shape::readable;
 use crate::catalog::MAIN_SCHEMA;
@@ -121,6 +121,12 @@ impl DdlDialect for SqliteDialect {
 
     fn default_column_type(&self) -> &'static str {
         "TEXT"
+    }
+
+    /// An index SQLite made for a UNIQUE has no statement and goes only
+    /// with its table.
+    fn index_removal(&self, _table: &TableDefinition, index: &IndexInfo) -> Permission {
+        Permission::unless(!constraint_index(index), RefusalReason::EngineUnsupported)
     }
 
     /// Foreign keys are declared inside CREATE TABLE, and the
@@ -252,6 +258,47 @@ impl DdlDialect for SqliteDialect {
         Ok(DdlPlan::from_sql(
             std::iter::once(source.create_statement.clone()).chain(dependents),
         ))
+    }
+
+    /// The other table's own text under the new name, which keeps its
+    /// constraints and options, then its indexes. Its triggers stay where
+    /// they are, since they can name anything in that schema.
+    fn plan_copy_table(&self, definition: &TableDefinition) -> Result<DdlPlan, BuildDdlError> {
+        let source = CreateTableSource::of(definition).map_err(|error| {
+            tracing::debug!(%error, table = %definition.table.name, "the stored CREATE TABLE could not be read");
+            BuildDdlError::NoTableSource
+        })?;
+        let create = format!(
+            "CREATE TABLE {} {}",
+            self.qualify(&definition.table),
+            source.text(source.open..source.options.end).trim_end()
+        );
+        let indexes = definition.indexes.iter().filter_map(|index| index.definition.clone());
+        Ok(DdlPlan::from_sql(std::iter::once(create).chain(indexes)))
+    }
+
+    /// SQLite keeps `sqlite_` names to itself, so the index of a UNIQUE
+    /// takes one of its own.
+    fn restated_index(&self, table: &TableRef, index: &IndexInfo) -> Option<IndexInfo> {
+        if constraint_index(index) {
+            let columns = index.key_columns().join("_");
+            return Some(IndexInfo {
+                name: format!("{}_{columns}_unique", table.name),
+                ..index.clone()
+            });
+        }
+        let definition = match &index.definition {
+            Some(sql) => Some(rebuild_plan::replayable(self, sql, table.schema.as_deref())?),
+            None => None,
+        };
+        Some(IndexInfo {
+            definition,
+            ..index.clone()
+        })
+    }
+
+    fn declares_missing_parents(&self) -> bool {
+        true
     }
 
     fn maintenance_operations(&self) -> Vec<MaintenanceInfo> {
@@ -389,14 +436,23 @@ impl SqliteDialect {
     }
 }
 
+/// SQLite names the index it makes for a UNIQUE or a key itself, and
+/// takes no such name from anyone else.
+fn constraint_index(index: &IndexInfo) -> bool {
+    !index.primary && index.name.starts_with("sqlite_autoindex_")
+}
+
 /// A foreign key as a table constraint over `columns`. The parent is
 /// named bare, since SQLite looks for it in the child's own schema and
 /// refuses a qualified name, and a key with no parent columns points at
 /// the parent's primary key.
 fn foreign_key_constraint(dialect: &SqliteDialect, key: &ForeignKeyInfo, columns: &[String]) -> String {
+    let name = match key.details.unnamed {
+        true => String::new(),
+        false => format!("CONSTRAINT {} ", dialect.quote_identifier(&key.name)),
+    };
     let mut sql = format!(
-        "CONSTRAINT {} FOREIGN KEY ({}) REFERENCES {}",
-        dialect.quote_identifier(&key.name),
+        "{name}FOREIGN KEY ({}) REFERENCES {}",
         column_list(dialect, columns),
         dialect.quote_identifier(&key.ref_table)
     );
@@ -407,6 +463,9 @@ fn foreign_key_constraint(dialect: &SqliteDialect, key: &ForeignKeyInfo, columns
         if let Some(action) = action.filter(|action| !action.is_default()) {
             sql.push_str(&format!(" {clause} {}", action.as_sql()));
         }
+    }
+    if let Some(deferral) = key.details.deferral.as_sql() {
+        sql.push_str(&format!(" {deferral}"));
     }
     sql
 }

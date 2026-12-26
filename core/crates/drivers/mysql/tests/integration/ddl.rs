@@ -586,6 +586,7 @@ async fn table_default_and_counter_apply_and_read_back() {
                 character_set: Some(character_set.to_owned()),
                 collation: Some(collation.to_owned()),
                 next_auto_increment: Some(next),
+                engine: Some("InnoDB".to_owned()),
             })
         };
         assert_eq!(before.options, options("latin1", "latin1_swedish_ci", 4), "{flavour:?}");

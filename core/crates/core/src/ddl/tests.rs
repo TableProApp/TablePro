@@ -71,6 +71,7 @@ fn index(name: &str, columns: &[&str]) -> IndexInfo {
         primary: false,
         predicate: None,
         definition: None,
+        constraint: None,
     }
 }
 
@@ -83,6 +84,7 @@ fn foreign_key(name: &str, column: &str) -> ForeignKeyInfo {
         ref_columns: vec!["id".to_owned()],
         on_delete: Some(ReferentialAction::Cascade),
         on_update: None,
+        details: crate::ddl::ForeignKeyDetails::default(),
     }
 }
 
@@ -112,6 +114,7 @@ fn users() -> TableDefinition {
         inbound_foreign_keys: Vec::new(),
         source: None,
         options: None,
+        partitioning: None,
     }
 }
 
@@ -968,6 +971,7 @@ fn optioned() -> TableDefinition {
         character_set: Some("utf8mb4".to_owned()),
         collation: Some("utf8mb4_bin".to_owned()),
         next_auto_increment: Some(10),
+        engine: None,
     });
     for name in ["email", "legacy"] {
         if let Some(column) = table.columns.iter_mut().find(|column| column.name() == name) {
@@ -1008,6 +1012,7 @@ fn a_draft_starts_from_the_table_options_and_each_columns_pair() {
             collation: Some("utf8mb4_bin".to_owned()),
             converts_columns: false,
             next_auto_increment: Some(10),
+            engine: None,
         })
     );
     let email = draft.column("email").expect("email");

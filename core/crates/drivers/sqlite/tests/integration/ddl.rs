@@ -219,6 +219,7 @@ async fn create_table_with_foreign_key_succeeds() {
         ref_columns: vec!["id".to_owned()],
         on_delete: Some(ReferentialAction::Cascade),
         on_update: None,
+        details: tablepro_core::ddl::ForeignKeyDetails::default(),
     }];
     let plan = connection.dialect().ddl().unwrap().plan_create_table(&draft).unwrap();
 
@@ -435,6 +436,7 @@ async fn adding_violating_foreign_key_rolls_back_with_diagnostics() {
             ref_columns: vec!["id".to_owned()],
             on_delete: None,
             on_update: None,
+            details: tablepro_core::ddl::ForeignKeyDetails::default(),
         });
     })
     .await;
@@ -490,6 +492,7 @@ async fn replacing_a_violated_key_with_another_the_row_breaks_rolls_back() {
             ref_columns: vec!["id".to_owned()],
             on_delete: None,
             on_update: None,
+            details: tablepro_core::ddl::ForeignKeyDetails::default(),
         }];
     })
     .await;
@@ -1357,6 +1360,7 @@ async fn a_new_rowid_key_keeps_an_orphan_the_save_did_not_make() {
             ref_columns: vec!["id".to_owned()],
             on_delete: None,
             on_update: None,
+            details: tablepro_core::ddl::ForeignKeyDetails::default(),
         });
     })
     .await;

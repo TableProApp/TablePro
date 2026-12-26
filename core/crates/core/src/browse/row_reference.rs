@@ -231,6 +231,7 @@ mod tests {
                 ref_columns: ref_columns.iter().map(|name| (*name).to_owned()).collect(),
                 on_delete: None,
                 on_update: None,
+                details: crate::ddl::ForeignKeyDetails::default(),
             },
             parent_compares_alike: true,
         }

@@ -9,7 +9,7 @@ mod mssql_dump;
 use std::collections::{HashMap, HashSet};
 
 use tablepro_core::ddl::ddl_sql::index_keys_sql;
-use tablepro_core::ddl::{CollationName, IdentitySeed};
+use tablepro_core::ddl::{CollationName, ForeignKeyDetails, IdentitySeed};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::dump::{
     DumpCatalog, DumpObject, DumpObjectKind, DumpScope, DumpSection, DumpSkip, DumpSkipReason, DumpStatement, DumpTable,
@@ -644,6 +644,7 @@ fn foreign_key_rows(rows: &[Vec<Value>]) -> Result<Vec<ForeignKeyRow>, DriverErr
                     ref_columns: vec![referenced],
                     on_delete: cells.text(7).as_deref().and_then(referential_action),
                     on_update: cells.text(8).as_deref().and_then(referential_action),
+                    details: ForeignKeyDetails::NONE,
                 },
                 enforcement: Enforcement {
                     trusted: !cells.flag(9),

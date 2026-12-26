@@ -2,11 +2,10 @@ use fallible_iterator::FallibleIterator;
 use postgres_protocol::types::{ArrayDimension, array_from_sql};
 use postgres_types::Type;
 use tablepro_core::Value;
-use tablepro_core::export::value_to_text;
-use tablepro_core::value::OtherValue;
 
-use super::WireError;
-use super::decode::{decode_binary, quote_element};
+use super::array_text::{array_text, element_text};
+use super::decode::{decode_binary, other, undecodable};
+use super::{WireError, oid};
 
 /// Deeper than PostgreSQL allows (MAXDIM is 6), so a hostile header
 /// cannot drive the nesting.
@@ -16,9 +15,20 @@ const MAX_DIMENSIONS: usize = 6;
 ///
 /// `Value::Array` has nowhere to keep a lower bound, so an array that
 /// does not start at 1 is kept as the server's text instead, bounds
-/// included, rather than silently renumbered.
+/// included, rather than silently renumbered. An int2vector or oidvector
+/// starts at 0 and has a text form of its own, its numbers with spaces
+/// between them.
 pub(crate) fn decode_array(ty: &Type, element: &Type, raw: &[u8]) -> Result<Value, WireError> {
     let array = array_from_sql(raw).map_err(|_| WireError::Malformed)?;
+    if matches!(ty.oid(), oid::INT2_VECTOR | oid::OID_VECTOR) {
+        let mut numbers = array.values();
+        let mut texts = Vec::new();
+        while let Some(number) = numbers.next().map_err(|_| WireError::Malformed)? {
+            let number = decode_binary(element, number.ok_or(WireError::Malformed)?);
+            texts.push(element_text(&number).map_err(|_| WireError::Malformed)?);
+        }
+        return Ok(other(ty, texts.join(" ")));
+    }
     let dimensions: Vec<ArrayDimension> = array.dimensions().collect().map_err(|_| WireError::Malformed)?;
     if dimensions.is_empty() {
         return Ok(Value::Array(Vec::new()));
@@ -55,7 +65,7 @@ pub(crate) fn decode_array(ty: &Type, element: &Type, raw: &[u8]) -> Result<Valu
     }
     let nested = nest(&lengths, &mut values.into_iter());
     if dimensions.iter().all(|dimension| dimension.lower_bound == 1) {
-        return Ok(nested);
+        return Ok(Value::Array(nested));
     }
     let bounds: String = dimensions
         .iter()
@@ -64,36 +74,17 @@ pub(crate) fn decode_array(ty: &Type, element: &Type, raw: &[u8]) -> Result<Valu
             format!("[{}:{upper}]", dimension.lower_bound)
         })
         .collect();
-    Ok(Value::Other(Box::new(OtherValue {
-        type_name: ty.name().to_owned(),
-        text: format!("{bounds}={}", array_literal(&nested)),
-    })))
+    Ok(match array_text(&nested, ty.name()) {
+        Ok(text) => other(ty, format!("{bounds}={text}")),
+        Err(reason) => undecodable(ty, reason),
+    })
 }
 
-fn nest(lengths: &[usize], values: &mut impl Iterator<Item = Value>) -> Value {
+fn nest(lengths: &[usize], values: &mut impl Iterator<Item = Value>) -> Vec<Value> {
     match lengths.split_first() {
-        Some((length, [])) => Value::Array(values.take(*length).collect()),
-        Some((length, inner)) => Value::Array((0..*length).map(|_| nest(inner, values)).collect()),
-        None => Value::Array(Vec::new()),
-    }
-}
-
-/// The array's text form: `{1,2}`, nested braces per dimension, NULL
-/// unquoted.
-fn array_literal(value: &Value) -> String {
-    match value {
-        Value::Array(elements) => {
-            let inner: Vec<String> = elements.iter().map(array_literal).collect();
-            format!("{{{}}}", inner.join(","))
-        }
-        Value::Null => "NULL".to_owned(),
-        other => {
-            let text = value_to_text(other).unwrap_or_default();
-            if text.eq_ignore_ascii_case("null") {
-                return format!("\"{text}\"");
-            }
-            quote_element(&text, ",{}")
-        }
+        Some((length, [])) => values.take(*length).collect(),
+        Some((length, inner)) => (0..*length).map(|_| Value::Array(nest(inner, values))).collect(),
+        None => Vec::new(),
     }
 }
 
@@ -220,5 +211,54 @@ mod tests {
             panic!("a renumbered array was not kept as text");
         };
         assert_eq!(other.text, "[0:1]={\"a b\",\"NULL\"}");
+    }
+
+    #[test]
+    fn a_renumbered_array_of_bytes_keeps_input_the_server_reads() {
+        let mut raw = BytesMut::new();
+        array_to_sql(
+            vec![ArrayDimension { len: 1, lower_bound: 2 }],
+            Type::BYTEA.oid(),
+            [&[0xabu8][..]],
+            |value, out| {
+                out.extend_from_slice(value);
+                Ok(IsNull::No)
+            },
+            &mut raw,
+        )
+        .expect("an array");
+
+        let Ok(Value::Other(other)) = decode_array(&Type::BYTEA_ARRAY, &Type::BYTEA, &raw) else {
+            panic!("a renumbered array was not kept as text");
+        };
+        assert_eq!(other.text, r#"[2:2]={"\\xab"}"#);
+    }
+
+    #[test]
+    fn a_vector_prints_its_numbers_with_spaces() {
+        let vector = |values: &[i16]| {
+            let mut raw = BytesMut::new();
+            array_to_sql(
+                vec![ArrayDimension {
+                    len: i32::try_from(values.len()).expect("a length"),
+                    lower_bound: 0,
+                }],
+                Type::INT2.oid(),
+                values.iter().copied(),
+                |value, out| {
+                    out.extend_from_slice(&value.to_be_bytes());
+                    Ok(IsNull::No)
+                },
+                &mut raw,
+            )
+            .expect("a vector");
+            match decode_array(&Type::INT2_VECTOR, &Type::INT2, &raw) {
+                Ok(Value::Other(other)) => other.text,
+                unread => panic!("a vector was not kept as text: {unread:?}"),
+            }
+        };
+
+        assert_eq!(vector(&[1, 2]), "1 2");
+        assert_eq!(vector(&[]), "");
     }
 }

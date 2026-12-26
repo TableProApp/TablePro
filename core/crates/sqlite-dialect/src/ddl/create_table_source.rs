@@ -329,14 +329,19 @@ pub(crate) fn generated_expression_texts(sql: &str) -> Option<Vec<(String, &str)
 /// declared. `None` for a key declared without a name, and no list when
 /// the text does not read.
 pub(crate) fn declared_foreign_key_names(sql: &str) -> Option<Vec<Option<String>>> {
+    declared_foreign_keys(sql).map(|(names, _)| names)
+}
+
+/// `declared_foreign_key_names`, and whether each key is deferred.
+pub(crate) fn declared_foreign_keys(sql: &str) -> Option<(Vec<Option<String>>, Vec<bool>)> {
     let source = CreateTableSource::read(sql).ok()?;
-    let mut names: Vec<Option<String>> = source
-        .foreign_keys()
-        .iter()
-        .map(|key| key.name.map(str::to_owned))
-        .collect();
-    names.reverse();
-    Some(names)
+    let keys = source.foreign_keys();
+    Some(
+        keys.iter()
+            .rev()
+            .map(|key| (key.name.map(str::to_owned), key.target.deferred))
+            .unzip(),
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -885,10 +890,13 @@ impl Reader<'_, '_> {
                 break;
             }
         }
-        if self.at("DEFERRABLE") || (self.at("NOT") && self.is_word(1, "DEFERRABLE")) {
-            self.deferrable()?;
-        }
-        Ok(ForeignKeyTarget { table, columns })
+        let deferred =
+            (self.at("DEFERRABLE") || (self.at("NOT") && self.is_word(1, "DEFERRABLE"))) && self.deferrable()?;
+        Ok(ForeignKeyTarget {
+            table,
+            columns,
+            deferred,
+        })
     }
 
     fn action(&mut self) -> Result<(), SourceReadError> {
@@ -905,13 +913,18 @@ impl Reader<'_, '_> {
         }
     }
 
-    fn deferrable(&mut self) -> Result<(), SourceReadError> {
-        self.eat("NOT");
+    /// Whether the key waits for the commit.
+    fn deferrable(&mut self) -> Result<bool, SourceReadError> {
+        let never = self.eat("NOT");
         self.expect("DEFERRABLE")?;
-        if self.eat("INITIALLY") && !self.eat_any(&["DEFERRED", "IMMEDIATE"]) {
-            return Err(self.unexpected());
+        if !self.eat("INITIALLY") {
+            return Ok(false);
         }
-        Ok(())
+        let deferred = self.at("DEFERRED");
+        match self.eat_any(&["DEFERRED", "IMMEDIATE"]) {
+            true => Ok(deferred && !never),
+            false => Err(self.unexpected()),
+        }
     }
 
     fn table_constraint(&mut self) -> Result<TableConstraint, SourceReadError> {
@@ -1098,6 +1111,7 @@ mod tests {
             &ColumnConstraintKind::References(ForeignKeyTarget {
                 table: "p".to_owned(),
                 columns: vec!["id".to_owned()],
+                deferred: false,
             })
         );
         assert_eq!(
@@ -1105,6 +1119,7 @@ mod tests {
             [&ColumnConstraintKind::References(ForeignKeyTarget {
                 table: "q".to_owned(),
                 columns: Vec::new(),
+                deferred: true,
             })]
         );
     }
@@ -1180,7 +1195,8 @@ mod tests {
                 &ColumnConstraintKind::Name("to_p".to_owned()),
                 &ColumnConstraintKind::References(ForeignKeyTarget {
                     table: "p".to_owned(),
-                    columns: Vec::new()
+                    columns: Vec::new(),
+                    deferred: false,
                 })
             ]
         );

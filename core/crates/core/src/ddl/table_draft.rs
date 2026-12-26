@@ -15,6 +15,9 @@ pub struct TableDraft {
     /// primary-key flags, and no plan restates it.
     pub indexes: Vec<IndexInfo>,
     pub foreign_keys: Vec<ForeignKeyInfo>,
+    /// The key's columns as the table was read, which `primary_key` keeps
+    /// in this order. A composite key is often not in column order.
+    pub key_order: Vec<String>,
     /// `None` where the definition carries no options.
     pub options: Option<DraftTableOptions>,
 }
@@ -26,6 +29,7 @@ impl TableDraft {
             columns: Vec::new(),
             indexes: Vec::new(),
             foreign_keys: Vec::new(),
+            key_order: Vec::new(),
             options: None,
         }
     }
@@ -41,6 +45,11 @@ impl TableDraft {
                 .collect(),
             indexes: definition.indexes.clone(),
             foreign_keys: definition.foreign_keys.clone(),
+            key_order: definition
+                .primary_key_columns()
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
             options: definition.options.as_ref().map(DraftTableOptions::from_options),
         }
     }
@@ -49,13 +58,19 @@ impl TableDraft {
         self.columns.iter().find(|column| column.name == name)
     }
 
-    /// The primary key's columns, in column order.
+    /// The primary key's columns: the ones the key had in its own order,
+    /// then the ones the user added in column order.
     pub fn primary_key(&self) -> Vec<&str> {
-        self.columns
-            .iter()
-            .filter(|column| column.primary_key)
-            .map(|column| column.name.as_str())
-            .collect()
+        let position = |column: &DraftColumn| {
+            let name = column.original_name().unwrap_or(&column.name);
+            self.key_order
+                .iter()
+                .position(|key| key == name)
+                .unwrap_or(self.key_order.len())
+        };
+        let mut key: Vec<&DraftColumn> = self.columns.iter().filter(|column| column.primary_key).collect();
+        key.sort_by_key(|column| position(column));
+        key.into_iter().map(|column| column.name.as_str()).collect()
     }
 
     /// The first reason the draft cannot be saved.

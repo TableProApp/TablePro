@@ -506,6 +506,13 @@ impl ResultStore {
         stored_value(state.cell(row, column, &mut scratch)?, read)
     }
 
+    // The value as the driver gave it, whatever text the grid shows for it.
+    pub(crate) fn driver_value(&self, row: u64, column: usize) -> Option<Value> {
+        let state = self.resident();
+        let (chunk, local) = state.locate(row)?;
+        (column < chunk.columns.len()).then(|| chunk.batch.cell(local, column).to_value())
+    }
+
     pub(crate) fn cell_len(&self, row: u64, column: usize) -> Option<usize> {
         let state = self.resident();
         let mut scratch = Vec::new();

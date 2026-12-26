@@ -27,6 +27,7 @@ fn key(columns: &[&str], to: TableRef, ref_columns: &[&str]) -> ForeignKeyInfo {
         ref_columns: ref_columns.iter().map(|name| (*name).to_owned()).collect(),
         on_delete: None,
         on_update: None,
+        details: tablepro_core::ddl::ForeignKeyDetails::default(),
     }
 }
 

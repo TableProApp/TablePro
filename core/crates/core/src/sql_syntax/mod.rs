@@ -1,5 +1,6 @@
 mod builtin_snippet;
 mod catalog_change;
+pub(crate) mod catalog_text;
 pub mod completion;
 mod created_object;
 mod credential_rules;

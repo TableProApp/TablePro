@@ -62,6 +62,10 @@ impl ResultSet {
         self.store.stored_value(self.stored_row(row), column)
     }
 
+    pub(crate) fn driver_value(&self, row: u64, column: usize) -> Option<tablepro_core::Value> {
+        self.store.driver_value(self.stored_row(row), column)
+    }
+
     // The bytes the store keeps for a cell, so a caller can refuse a large value before copying it.
     pub(crate) fn cell_len(&self, row: u64, column: usize) -> Option<usize> {
         self.store.cell_len(self.stored_row(row), column)

@@ -1889,6 +1889,7 @@ fn composite_foreign_keys() -> crate::ui::data_grid::TableKeys {
                 ref_columns: vec!["id".to_owned(), "tenant_id".to_owned(), "customer_id".to_owned()],
                 on_delete: None,
                 on_update: None,
+                details: tablepro_core::ddl::ForeignKeyDetails::default(),
             },
             parent_compares_alike: true,
         }],

@@ -12,6 +12,7 @@ use tablepro_core::ddl::{
 };
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{IndexInfo, IndexKey, ObjectKind, ObjectScope, SchemaInfo};
+use tablepro_core::schema_diff::{SchemaDiffOptions, SchemaSide, diff_schemas, plan_schema_sync};
 use tablepro_core::value::Value;
 use tablepro_core::{
     Connection, DriverError, ForeignKeyInfo, ForeignKeyMode, RowLimit, TableRef, WriteAtomicity, WriteBatch, WriteKind,
@@ -29,6 +30,7 @@ const FAILED_CASE: &str = "failed_ddl_batch_outcome_matches_ddl_atomicity";
 const SCRIPT_CASE: &str = "create_table_script_recreates_the_table";
 const ROWS_CASE: &str = "structure_changes_keep_rows_and_indexes";
 const INDEX_CASE: &str = "index_statement_recreates_the_index";
+const SYNC_CASE: &str = "a_schema_sync_undoes_drift";
 const TRUNCATE_CASE: &str = "truncate_empties_the_table_and_keeps_it";
 const SCHEMA_CASE: &str = "created_schema_is_listed_until_dropped";
 const DATABASE_CASE: &str = "created_database_is_listed_until_dropped";
@@ -190,6 +192,7 @@ pub async fn create_table_script_recreates_the_table<E: ConformanceDdlEngine>(
             primary: false,
             predicate: None,
             definition: None,
+            constraint: None,
         };
         let step = Step {
             case,
@@ -259,6 +262,7 @@ pub async fn structure_changes_keep_rows_and_indexes<E: ConformanceDdlEngine>(
         primary: false,
         predicate: None,
         definition: None,
+        constraint: None,
     };
     let permission = table_permission(ddl.table_capabilities(&table).create_index);
     step.apply(&mut table, "create index", permission, |draft| {
@@ -351,6 +355,7 @@ pub async fn index_statement_recreates_the_index<E: ConformanceDdlEngine>(engine
                 primary: false,
                 predicate: None,
                 definition: None,
+                constraint: None,
             });
         })
         .await?;
@@ -376,7 +381,89 @@ pub async fn index_statement_recreates_the_index<E: ConformanceDdlEngine>(engine
     Ok(())
 }
 
-/// Case 6: a truncate with no options empties a table and leaves it with
+/// Case 6: a schema that drifted from what it was gets back to it by the
+/// plan of a schema sync: a table is made again, another dropped, and a
+/// third loses one column and gets one back with its index. A second
+/// comparison then finds nothing to do.
+pub async fn a_schema_sync_undoes_drift<E: ConformanceDdlEngine>(engine: E) -> Result<(), ConformanceFailure> {
+    let case = SYNC_CASE;
+    let connection = connect(case, &engine, writable()).await?;
+    let connection = connection.as_ref();
+    let dialect = connection.dialect();
+    let ddl = ddl_of(case, dialect.as_ref())?;
+    let step = Step { case, connection, ddl };
+    let [parent, child, extra] =
+        ["sync_parent", "sync_child", "sync_extra"].map(|name| engine.scratch_table(&unique(name)));
+    let draft = parent_draft(case, &engine, dialect.as_ref(), ddl, &parent)?;
+    create(case, &engine, connection, ddl, &draft).await?;
+    create(case, &engine, connection, ddl, &child_draft(&engine, &child)).await?;
+    let mut table = definition(connection, &parent).await?;
+    step.index_label(&mut table, &parent).await?;
+    step.reference_the_key(&mut table, &parent, &child).await?;
+    let source = [
+        definition(connection, &parent).await?,
+        definition(connection, &child).await?,
+    ];
+
+    drop_table(case, connection, ddl, &child).await?;
+    create(case, &engine, connection, ddl, &child_draft(&engine, &extra)).await?;
+    let mut table = definition(connection, &parent).await?;
+    let stray = DraftColumn::new("stray", DraftType::Typed(engine.text_type().to_owned()));
+    let permission = table_permission(ddl.table_capabilities(&table).add_column);
+    step.apply(&mut table, "add column", permission, |draft| draft.columns.push(stray))
+        .await?;
+    let permission = column_permission(ddl, &table, "label", |permissions| permissions.drop);
+    step.apply(&mut table, "drop column", permission, |draft| {
+        draft.indexes.retain(|index| index.primary);
+        draft.columns.retain(|column| column.name != "label");
+    })
+    .await?;
+    let target = [
+        definition(connection, &parent).await?,
+        definition(connection, &extra).await?,
+    ];
+
+    let compare = |target: &[TableDefinition]| {
+        let side = |tables| SchemaSide {
+            schema: parent.schema.as_deref(),
+            tables,
+            unreadable: &[],
+        };
+        diff_schemas(side(&source), side(target), &SchemaDiffOptions::default(), ddl)
+    };
+    let plan = plan_schema_sync(&compare(&target), ddl);
+    // The sync leaves out a table the engine cannot make, and one it
+    // cannot take a column from, as DuckDB's with an index.
+    let creates = ddl.capabilities().create_table;
+    let restores = target[0].column("stray").is_none()
+        || column_permission(ddl, &target[0], "stray", |permissions| permissions.drop) == Permission::Allowed;
+    let refused = usize::from(!creates) + usize::from(!restores);
+    expect(case, plan.refused.len() == refused, || {
+        format!("the sync refused {:?}", plan.refused)
+    })?;
+    for step in plan.steps {
+        run(connection, &step.table, step.plan).await?;
+    }
+
+    let mut target = vec![definition(connection, &parent).await?];
+    if creates {
+        target.push(definition(connection, &child).await?);
+    }
+    let left: Vec<_> = compare(&target)
+        .tables
+        .into_iter()
+        .filter(|table| table.has_changes())
+        .collect();
+    expect(case, left.len() == refused, || format!("the sync left {left:#?}"))?;
+    if creates {
+        drop_table(case, connection, ddl, &child).await?;
+    }
+    drop_table(case, connection, ddl, &parent).await?;
+    connection.close().await?;
+    Ok(())
+}
+
+/// Case 7: a truncate with no options empties a table and leaves it with
 /// its columns. An engine that offers none has to refuse the plan.
 pub async fn truncate_empties_the_table_and_keeps_it<E: ConformanceDdlEngine>(
     engine: E,
@@ -424,7 +511,7 @@ pub async fn truncate_empties_the_table_and_keeps_it<E: ConformanceDdlEngine>(
     Ok(())
 }
 
-/// Case 7: a new schema is listed, and once dropped it is not. Where the
+/// Case 8: a new schema is listed, and once dropped it is not. Where the
 /// engine offers either step alone, the other has to be refused.
 pub async fn created_schema_is_listed_until_dropped<E: ConformanceDdlEngine>(
     engine: E,
@@ -469,7 +556,7 @@ pub async fn created_schema_is_listed_until_dropped<E: ConformanceDdlEngine>(
     Ok(())
 }
 
-/// Case 8: a new database is listed, and once dropped it is not. A
+/// Case 9: a new database is listed, and once dropped it is not. A
 /// keyspace gets a replication factor of one, with ScyllaDB's tablets
 /// off, which SimpleStrategy needs. An engine whose new database needs a
 /// first collection (MongoDB) is left to its own tests.
@@ -759,6 +846,7 @@ impl Step<'_> {
             primary: false,
             predicate: None,
             definition: None,
+            constraint: None,
         };
         let permission = table_permission(self.ddl.table_capabilities(table).create_index);
         self.apply(table, "create index", permission, |draft| draft.indexes.push(index))
@@ -784,6 +872,7 @@ impl Step<'_> {
             ref_columns: vec!["id".to_owned()],
             on_delete: None,
             on_update: None,
+            details: tablepro_core::ddl::ForeignKeyDetails::default(),
         };
         let key_name = key.name.clone();
         let permission = table_permission(self.ddl.table_capabilities(&child_table).add_foreign_key);

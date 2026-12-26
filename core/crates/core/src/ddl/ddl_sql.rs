@@ -108,8 +108,26 @@ pub fn create_index_sql(dialect: &dyn SqlDialect, table: &TableRef, index: &Inde
     sql
 }
 
+/// The statement that makes an index as its server stated it: its own
+/// CREATE INDEX, or the constraint that owns it. `None` where only the
+/// index's keys are known, and for the primary key's, which the key makes.
+pub fn stated_index_sql(dialect: &dyn SqlDialect, table: &TableRef, index: &IndexInfo) -> Option<String> {
+    if index.primary {
+        return None;
+    }
+    index.definition.clone().or_else(|| {
+        Some(format!(
+            "ALTER TABLE {} ADD CONSTRAINT {} {}",
+            dialect.qualify(table),
+            dialect.quote_identifier(&index.name),
+            index.constraint.as_deref()?
+        ))
+    })
+}
+
 /// `CONSTRAINT name FOREIGN KEY (...) REFERENCES table (...)` and its
-/// actions. A key with no schema of its own references the table's.
+/// actions, and when it is checked. A key with no schema of its own
+/// references the table's.
 pub fn foreign_key_sql(dialect: &dyn SqlDialect, table: &TableRef, key: &ForeignKeyInfo) -> String {
     let schema = key.ref_schema.clone().or_else(|| table.schema.clone());
     let referenced = TableRef::new(schema, key.ref_table.clone());
@@ -120,10 +138,16 @@ pub fn foreign_key_sql(dialect: &dyn SqlDialect, table: &TableRef, key: &Foreign
         dialect.portable_name(&referenced),
         column_list(dialect, &key.ref_columns)
     );
+    if key.details.match_full {
+        sql.push_str(" MATCH FULL");
+    }
     for (clause, action) in [("ON DELETE", key.on_delete), ("ON UPDATE", key.on_update)] {
         if let Some(action) = action.filter(|action| !action.is_default()) {
             sql.push_str(&format!(" {clause} {}", action.as_sql()));
         }
+    }
+    if let Some(deferral) = key.details.deferral.as_sql() {
+        sql.push_str(&format!(" {deferral}"));
     }
     sql
 }

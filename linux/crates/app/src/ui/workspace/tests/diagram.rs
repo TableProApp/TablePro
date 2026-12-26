@@ -54,6 +54,7 @@ fn sales(script: &mut ConnectionScript) {
             ref_columns: vec!["id".to_owned()],
             on_delete: None,
             on_update: None,
+            details: tablepro_core::ddl::ForeignKeyDetails::default(),
         }]),
     );
     script.fetch_foreign_keys.always(FakeReply::ok(Vec::new()));

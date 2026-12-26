@@ -69,7 +69,7 @@ impl DraftColumn {
         self.collation_differs(self.original.as_ref().map(|original| &original.attributes))
     }
 
-    pub(super) fn collation_differs(&self, attributes: Option<&ColumnAttributes>) -> bool {
+    pub(crate) fn collation_differs(&self, attributes: Option<&ColumnAttributes>) -> bool {
         let character_set = attributes.and_then(|attributes| attributes.character_set.as_deref());
         let collation = attributes
             .and_then(|attributes| attributes.collation.as_ref())

@@ -1045,7 +1045,7 @@ impl Splice {
 /// more that it never ran, and replaying that would run them. It stores
 /// the CREATE without its schema, and run as stored it would land in
 /// `main`.
-fn replayable(dialect: &SqliteDialect, sql: &str, schema: Option<&str>) -> Option<String> {
+pub(super) fn replayable(dialect: &SqliteDialect, sql: &str, schema: Option<&str>) -> Option<String> {
     let plan = ScriptPlan::build(
         sql,
         SqlGrammar::Sqlite,

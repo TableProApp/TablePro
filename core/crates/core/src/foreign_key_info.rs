@@ -1,4 +1,4 @@
-use crate::ddl::ReferentialAction;
+use crate::ddl::{ForeignKeyDetails, ReferentialAction};
 
 /// A foreign key as the catalogue reports it.
 ///
@@ -16,6 +16,7 @@ pub struct ForeignKeyInfo {
     pub ref_columns: Vec<String>,
     pub on_delete: Option<ReferentialAction>,
     pub on_update: Option<ReferentialAction>,
+    pub details: ForeignKeyDetails,
 }
 
 impl ForeignKeyInfo {
@@ -39,6 +40,7 @@ mod tests {
             ref_columns: vec!["id".to_owned()],
             on_delete: Some(ReferentialAction::Cascade),
             on_update: None,
+            details: ForeignKeyDetails::NONE,
         }
     }
 

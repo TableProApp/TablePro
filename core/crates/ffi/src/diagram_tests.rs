@@ -38,6 +38,7 @@ fn key(name: &str, column: &str, table: &str) -> ForeignKeyInfo {
         ref_columns: vec!["id".to_owned()],
         on_delete: None,
         on_update: None,
+        details: tablepro_core::ddl::ForeignKeyDetails::default(),
     }
 }
 

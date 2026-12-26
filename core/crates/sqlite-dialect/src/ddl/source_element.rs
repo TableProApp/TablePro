@@ -56,6 +56,9 @@ pub(crate) enum TableConstraintKind {
 pub(crate) struct ForeignKeyTarget {
     pub table: String,
     pub columns: Vec<String>,
+    /// DEFERRABLE INITIALLY DEFERRED. SQLite checks a key declared any
+    /// other way with each statement.
+    pub deferred: bool,
 }
 
 /// A foreign key the text declares, inline on a column or as a table

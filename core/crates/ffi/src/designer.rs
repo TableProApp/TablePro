@@ -6,8 +6,8 @@ use tablepro_core::ForeignKeyInfo;
 use tablepro_core::column::ColumnDefault;
 use tablepro_core::ddl::{
     BuildDdlError, ChangeReview, CharacterSet, DdlPlan, DefaultRefusal, DestructiveChange, DraftColumn, DraftProblem,
-    DraftTableOptions, DraftType, PendingStructure, Permission, ReferentialAction, RefusalReason, SaveBlocker,
-    StructureAbilities, TableChanges, TableDefinition, TableDraft, diff_table, parse_next_auto_increment,
+    DraftTableOptions, DraftType, ForeignKeyDetails, PendingStructure, Permission, ReferentialAction, RefusalReason,
+    SaveBlocker, StructureAbilities, TableChanges, TableDefinition, TableDraft, diff_table, parse_next_auto_increment,
 };
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{IndexInfo, IndexKey, TableRef};
@@ -745,12 +745,26 @@ impl TableDesigner {
                 .into_iter()
                 .map(|index| restored_index(index_info(index), original))
                 .collect(),
-            foreign_keys: input.foreign_keys.into_iter().map(foreign_key_info).collect(),
+            foreign_keys: input
+                .foreign_keys
+                .into_iter()
+                .map(|key| restored_foreign_key(foreign_key_info(key), original))
+                .collect(),
+            key_order: original
+                .map(|definition| {
+                    definition
+                        .primary_key_columns()
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default(),
             options: input.options.map(|options| DraftTableOptions {
                 character_set: options.character_set,
                 collation: options.collation,
                 converts_columns: options.converts_columns,
                 next_auto_increment: options.next_auto_increment,
+                engine: None,
             }),
         };
         let invalid_next = typed_next.and_then(|text| read_next_auto_increment(&mut draft, &text, original, abilities));
@@ -861,6 +875,7 @@ fn index_info(input: IndexInput) -> IndexInfo {
         primary: input.primary,
         predicate: input.predicate,
         definition: None,
+        constraint: None,
     }
 }
 
@@ -890,6 +905,17 @@ fn foreign_key_info(input: ForeignKeyInput) -> ForeignKeyInfo {
         ref_columns: input.ref_columns,
         on_delete: input.on_delete.map(referential_action),
         on_update: input.on_update.map(referential_action),
+        details: ForeignKeyDetails::NONE,
+    }
+}
+
+// As `restored_index`: the record does not carry when a key is checked or whether the server named it. An edited key
+// keeps both.
+fn restored_foreign_key(key: ForeignKeyInfo, original: Option<&TableDefinition>) -> ForeignKeyInfo {
+    let known = original.and_then(|definition| definition.foreign_keys.iter().find(|known| known.name == key.name));
+    ForeignKeyInfo {
+        details: known.map(|known| known.details.clone()).unwrap_or_default(),
+        ..key
     }
 }
 

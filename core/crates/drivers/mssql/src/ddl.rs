@@ -1,10 +1,12 @@
+use tablepro_core::ForeignKeyInfo;
 use tablepro_core::column::{ColumnDefault, ColumnKind};
 use tablepro_core::ddl::ddl_sql::{column_list, create_index_sql, default_sql, foreign_key_sql, parenthesized};
 use tablepro_core::ddl::{
     BuildDdlError, CatalogCapabilities, CatalogOption, ColumnAlteration, ColumnAttributes, ColumnCapabilities,
     ColumnDefinition, DatabaseDraft, DatabaseFields, DdlCapabilities, DdlDialect, DdlOperation, DdlPlan, DraftColumn,
-    DraftType, GeneratedStorage, IdentitySeed, IdentityStyle, NameLimit, Permission, ReferentialAction, RefusalReason,
-    ResolvedType, TableChanges, TableDefinition, TableDraft, bare_word, check_database_draft, named,
+    DraftType, ForeignKeyEnforcement, GeneratedStorage, IdentitySeed, IdentityStyle, NameLimit, Permission,
+    ReferentialAction, RefusalReason, ResolvedType, TableChanges, TableDefinition, TableDraft, bare_word,
+    check_database_draft, named,
 };
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{IndexInfo, TableRef};
@@ -152,7 +154,7 @@ impl DdlDialect for MssqlDialect {
         ))
     }
 
-    fn create_table_script(&self, definition: &TableDefinition) -> Result<DdlPlan, BuildDdlError> {
+    fn plan_copy_table(&self, definition: &TableDefinition) -> Result<DdlPlan, BuildDdlError> {
         let script = self.table_script(definition, &CreateTableFacts::default())?;
         Ok(DdlPlan::from_sql(script.into_statements()))
     }
@@ -175,10 +177,13 @@ impl DdlDialect for MssqlDialect {
             statements.push(alter(format!("DROP CONSTRAINT {}", self.quote_identifier(&key.name))));
         }
         for index in &changes.dropped_indexes {
-            statements.push(format!(
-                "DROP INDEX {} ON {qualified}",
-                self.quote_identifier(&index.name)
-            ));
+            let name = self.quote_identifier(&index.name);
+            // The index of a UNIQUE constraint has no statement of its own,
+            // and goes only with the constraint (error 3723).
+            statements.push(match index.unique && index.definition.is_none() {
+                true => alter(format!("DROP CONSTRAINT {name}")),
+                false => format!("DROP INDEX {name} ON {qualified}"),
+            });
         }
         let old_key = changes.dropped_primary_key_name()?;
         if let Some(name) = old_key {
@@ -223,7 +228,13 @@ impl DdlDialect for MssqlDialect {
                 .map(|index| create_index_sql(self, &table, index)),
         );
         for key in &changes.added_foreign_keys {
-            statements.push(alter(format!("ADD {}", foreign_key_sql(self, &table, key))));
+            // The rows the source's key never checked may break this one.
+            let unchecked = match key.details.enforcement {
+                ForeignKeyEnforcement::Every => "",
+                _ => "WITH NOCHECK ",
+            };
+            statements.push(alter(format!("{unchecked}ADD {}", foreign_key_sql(self, &table, key))));
+            statements.extend(disabled_key(self, &table, key));
         }
         DdlPlan::for_changes(changes, statements)
     }
@@ -288,7 +299,7 @@ pub(crate) struct CreateTableFacts {
 }
 
 /// The primary key as its constraint and index have it. The model keeps
-/// the key's columns in column order and no name.
+/// no direction and no name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct KeyClause {
     pub(crate) name: String,
@@ -309,6 +320,12 @@ impl KeyClause {
 
 fn identity_clause(seed: &IdentitySeed) -> String {
     format!("IDENTITY({},{})", seed.seed(), seed.increment())
+}
+
+/// A key is always added enabled, and turned off by a statement after it.
+fn disabled_key(dialect: &MssqlDialect, table: &TableRef, key: &ForeignKeyInfo) -> Option<String> {
+    let off = key.details.enforcement == ForeignKeyEnforcement::Off;
+    off.then(|| alter_table(dialect, table, &format!("NOCHECK CONSTRAINT {}", quote(&key.name))))
 }
 
 /// An integer as the catalogue prints one, the only text a counter's
@@ -371,6 +388,10 @@ impl MssqlDialect {
             }
         }
         script.stated.extend(disabled);
+        let keys = definition.foreign_keys.iter();
+        script
+            .stated
+            .extend(keys.filter_map(|key| disabled_key(self, &definition.table, key)));
         Ok(script)
     }
 
@@ -775,6 +796,7 @@ mod tests {
             inbound_foreign_keys: Vec::new(),
             source: None,
             options: None,
+            partitioning: None,
         }
     }
 
@@ -809,6 +831,7 @@ mod tests {
             primary: false,
             predicate: None,
             definition: Some(definition.to_owned()),
+            constraint: None,
         };
         table.indexes = vec![
             index(
@@ -942,6 +965,7 @@ mod tests {
             primary: false,
             predicate: Some("([sku] IS NOT NULL)".to_owned()),
             definition: None,
+            constraint: None,
         }];
         draft.foreign_keys = vec![tablepro_core::ForeignKeyInfo {
             name: "lines_order_fk".to_owned(),
@@ -951,6 +975,7 @@ mod tests {
             ref_columns: vec!["id".to_owned()],
             on_delete: Some(ReferentialAction::Cascade),
             on_update: None,
+            details: tablepro_core::ddl::ForeignKeyDetails::default(),
         }];
 
         assert_eq!(
@@ -1127,6 +1152,43 @@ mod tests {
                 .all(|sql| !sql.contains("DECLARE") && !sql.contains("EXEC("))
         );
         assert_eq!(sql(added), ["ALTER TABLE [dbo].[orders] ADD DEFAULT (N'x') FOR [note]"]);
+    }
+
+    #[test]
+    fn an_index_drops_by_its_name_and_a_unique_constraint_as_one() {
+        let index = |name: &str, unique: bool, definition: Option<&str>| IndexInfo {
+            name: name.to_owned(),
+            keys: vec![tablepro_core::meta::IndexKey::Column {
+                name: "note".to_owned(),
+                descending: false,
+            }],
+            unique,
+            primary: false,
+            predicate: None,
+            definition: definition.map(str::to_owned),
+            constraint: None,
+        };
+        let mut original = orders();
+        original.indexes = vec![
+            index(
+                "IX_note",
+                true,
+                Some("CREATE UNIQUE NONCLUSTERED INDEX [IX_note] ON [dbo].[orders] ([note])"),
+            ),
+            index("UQ_note", true, None),
+            index("HX_note", false, None),
+        ];
+
+        let plan = alter(&original, |draft| draft.indexes.clear());
+
+        assert_eq!(
+            sql(plan),
+            [
+                "DROP INDEX [IX_note] ON [dbo].[orders]",
+                "ALTER TABLE [dbo].[orders] DROP CONSTRAINT [UQ_note]",
+                "DROP INDEX [HX_note] ON [dbo].[orders]",
+            ]
+        );
     }
 
     #[test]
@@ -1615,6 +1677,42 @@ mod tests {
         assert_eq!(
             sql(DroppableObject::MaterializedView),
             Err(BuildDdlError::Unsupported(DdlOperation::DropMaterializedView))
+        );
+    }
+
+    #[test]
+    fn a_key_the_source_left_unchecked_is_added_so() {
+        use tablepro_core::ddl::ForeignKeyDetails;
+        let key = |name: &str, enforcement| ForeignKeyInfo {
+            name: name.to_owned(),
+            columns: vec!["status".to_owned()],
+            ref_schema: None,
+            ref_table: "states".to_owned(),
+            ref_columns: vec!["id".to_owned()],
+            on_delete: None,
+            on_update: None,
+            details: ForeignKeyDetails {
+                enforcement,
+                ..ForeignKeyDetails::NONE
+            },
+        };
+        let changes = TableChanges {
+            added_foreign_keys: vec![
+                key("written", ForeignKeyEnforcement::Written),
+                key("off", ForeignKeyEnforcement::Off),
+            ],
+            ..TableChanges::default()
+        };
+
+        assert_eq!(
+            sql(dialect().plan_alter_table(&orders(), &changes)),
+            [
+                "ALTER TABLE [dbo].[orders] WITH NOCHECK ADD CONSTRAINT [written] FOREIGN KEY ([status]) \
+                 REFERENCES [dbo].[states] ([id])",
+                "ALTER TABLE [dbo].[orders] WITH NOCHECK ADD CONSTRAINT [off] FOREIGN KEY ([status]) \
+                 REFERENCES [dbo].[states] ([id])",
+                "ALTER TABLE [dbo].[orders] NOCHECK CONSTRAINT [off]",
+            ]
         );
     }
 }

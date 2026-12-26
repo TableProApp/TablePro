@@ -73,6 +73,7 @@ fn users_definition(inbound_foreign_keys: Vec<InboundForeignKey>) -> TableDefini
         inbound_foreign_keys,
         source: None,
         options: None,
+        partitioning: None,
     }
 }
 
