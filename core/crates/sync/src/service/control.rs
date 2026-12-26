@@ -89,7 +89,10 @@ impl SyncControl for ServiceSync {
     async fn approvals(&self) -> Result<Vec<RecordApproval>, SyncError> {
         let _session = self.session.lock().await;
         let mut waiting = self.queue().waiting().await?;
-        waiting.retain(|approval| self.shows(&approval.key));
+        let hidden = self
+            .hidden_teams(waiting.iter().map(|approval| approval.key.scope))
+            .await?;
+        waiting.retain(|approval| self.shows(&approval.key) && !hidden.contains(&approval.key.scope));
         Ok(waiting)
     }
 
@@ -139,7 +142,10 @@ impl SyncControl for ServiceSync {
     async fn conflicts(&self) -> Result<Vec<TeamConflict>, SyncError> {
         let _session = self.session.lock().await;
         let mut open = self.conflict_table().open().await?;
-        open.retain(|conflict| self.shows(&conflict.key));
+        let hidden = self
+            .hidden_teams(open.iter().map(|conflict| conflict.key.scope))
+            .await?;
+        open.retain(|conflict| self.shows(&conflict.key) && !hidden.contains(&conflict.key.scope));
         Ok(open)
     }
 

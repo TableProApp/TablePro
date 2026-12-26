@@ -10,12 +10,16 @@ use secrecy::{ExposeSecret, SecretString};
 use serde_json::Value;
 use tablepro_records::envelope::SecretKind;
 // The FFI names teams by this type without depending on the keys crate.
-pub use tablepro_keys::encoding::TeamId;
+pub use tablepro_keys::encoding::{AccountId, TeamId};
 use tablepro_storage::{TeamLibraryItem, TeamLibraryKind};
 use uuid::Uuid;
 
 use super::error::SyncError;
 use super::scopes::Role;
+use super::team_encryption::{
+    TeamAccess, TeamConversion, TeamEncryption, TeamEncryptionReadiness, TeamItemDecision, TeamNamedItem,
+    TeamRestartPreview,
+};
 
 fn unimplemented<T>(what: &'static str) -> Result<T, SyncError> {
     Err(SyncError::unimplemented(what))
@@ -98,6 +102,74 @@ pub trait TeamLibraryControl: Send + Sync {
         let _ = (team, connection);
         unimplemented("sync.team_connection_secrets")
     }
+
+    // Owner only, as every call down to `decide_team_items` is. What the server and this device see in the way now.
+    async fn team_encryption_readiness(&self, team: TeamId) -> Result<TeamEncryptionReadiness, SyncError> {
+        let _ = team;
+        unimplemented("sync.team_encryption_readiness")
+    }
+
+    // Answers once the server took the start, needs a fresh step-up, and then converts in the passes. `acknowledged` is
+    // everyone the readiness listed.
+    async fn turn_on_team_encryption(
+        &self,
+        team: TeamId,
+        acknowledged: Vec<AccountId>,
+    ) -> Result<TeamConversion, SyncError> {
+        let _ = (team, acknowledged);
+        unimplemented("sync.turn_on_team_encryption")
+    }
+
+    async fn resume_team_conversion(&self, team: TeamId) -> Result<TeamConversion, SyncError> {
+        let _ = team;
+        unimplemented("sync.resume_team_conversion")
+    }
+
+    // At once: what is already on its way is finished, and nothing more goes up.
+    async fn pause_team_conversion(&self, team: TeamId) -> Result<(), SyncError> {
+        let _ = team;
+        unimplemented("sync.pause_team_conversion")
+    }
+
+    // None unless the team is being converted, or this run finished converting it.
+    async fn team_conversion(&self, team: TeamId) -> Result<Option<TeamConversion>, SyncError> {
+        let _ = team;
+        unimplemented("sync.team_conversion")
+    }
+
+    // Each on the copy its digest names; one the server changed since is asked about again.
+    async fn decide_team_items(
+        &self,
+        team: TeamId,
+        decisions: Vec<TeamItemDecision>,
+    ) -> Result<TeamConversion, SyncError> {
+        let _ = (team, decisions);
+        unimplemented("sync.decide_team_items")
+    }
+
+    // Owners and admins: the items this device holds that the server lost or serves older, and that it does not send
+    // on its own.
+    async fn team_items_to_send_again(&self, team: TeamId) -> Result<Vec<TeamNamedItem>, SyncError> {
+        let _ = team;
+        unimplemented("sync.team_items_to_send_again")
+    }
+
+    async fn send_team_items_again(&self, team: TeamId, items: Vec<TeamItemRef>) -> Result<TeamPublish, SyncError> {
+        let _ = (team, items);
+        unimplemented("sync.send_team_items_again")
+    }
+
+    // Owner only, before `restart_team` is confirmed.
+    async fn team_restart_preview(&self, team: TeamId) -> Result<TeamRestartPreview, SyncError> {
+        let _ = team;
+        unimplemented("sync.team_restart_preview")
+    }
+
+    // Owner only: the items no key opens after a restart, deleted for the whole team. Answers how many went.
+    async fn remove_unreadable_team_items(&self, team: TeamId) -> Result<u32, SyncError> {
+        let _ = team;
+        unimplemented("sync.remove_unreadable_team_items")
+    }
 }
 
 // The managed policy's word on the server this sign-in reaches (0055), read under the account's gate from a publish's
@@ -135,6 +207,12 @@ pub struct TeamLibraryTeam {
     pub writable: bool,
     // False only while the team's `password_sync` is off (0051, Policies).
     pub syncs_passwords: bool,
+    // None before the first scopes body, but for a team this device knows as encrypted.
+    pub encryption: Option<TeamEncryption>,
+    // None before the first scopes body, but for a team known as encrypted that this device cannot open.
+    pub access: Option<TeamAccess>,
+    // Rows a team key restart left that no key opens, for the owner to remove.
+    pub unreadable_items: u32,
     pub items: Vec<TeamItem>,
 }
 
@@ -337,6 +415,29 @@ pub enum TeamLibraryError {
     // Two of the team's records share the id once lower-cased, so an edit of it could land on either (0052).
     #[error("two of the team's items share this id")]
     IdCaseCollision,
+    // 0152, Errors. The team's first items wait for the choice to encrypt them.
+    #[error("the team's library is empty and not encrypted")]
+    EncryptionOff,
+    #[error("the team has no team key yet, and only its owner makes one")]
+    NoTeamKey,
+    #[error("this account does not hold the team's key yet")]
+    NotConfirmed,
+    // The server says the library is not encrypted, or nothing at all, and this device holds the team's marker.
+    #[error("the server took the team's encryption back")]
+    SealingUndone,
+    #[error("the team's key has to change first")]
+    RotationDue,
+    // Something stands in the way of turning encryption on, or someone new would lose the library: read it again.
+    #[error("the team is not ready to be encrypted")]
+    NotReady,
+    #[error("only the team's owner does this")]
+    NotOwner,
+    // The server has no encrypted libraries, or keeps turning them on closed.
+    #[error("the server does not turn encryption on for this team")]
+    EncryptionUnavailable,
+    // The server asks for items this device already encrypted, again and again.
+    #[error("the server keeps asking for items that were already encrypted")]
+    ConversionStalled,
 }
 
 impl TeamLibraryError {
@@ -352,6 +453,15 @@ impl TeamLibraryError {
             Self::DeletePending => "sync.team_library.delete_pending",
             Self::DeleteFailed { .. } => "sync.team_library.delete_failed",
             Self::IdCaseCollision => "sync.team_library.id_case_collision",
+            Self::EncryptionOff => "sync.team_library.encryption_off",
+            Self::NoTeamKey => "sync.team_library.no_team_key",
+            Self::NotConfirmed => "sync.team_library.not_confirmed",
+            Self::SealingUndone => "sync.team_library.sealing_undone",
+            Self::RotationDue => "sync.team_library.rotation_due",
+            Self::NotReady => "sync.team_library.not_ready",
+            Self::NotOwner => "sync.team_library.not_owner",
+            Self::EncryptionUnavailable => "sync.team_library.encryption_unavailable",
+            Self::ConversionStalled => "sync.team_library.conversion_stalled",
         }
     }
 }

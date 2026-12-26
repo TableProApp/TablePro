@@ -18,8 +18,8 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::Value;
 use tablepro_keys::encoding::{AccountId, TeamId};
 use tablepro_sync::api::ids::{ChangeTag, DeviceRowId, EpochId, KindName, ScopeName};
-use tablepro_sync::api::scopes::{Role, StopReport};
-use tablepro_sync::api::transport::{DeletedReason, Proof, TransportError};
+use tablepro_sync::api::scopes::{LibraryState, Role, StopReport};
+use tablepro_sync::api::transport::{DeletedReason, LibraryPerson, Proof, TransportError};
 use uuid::Uuid;
 
 pub use pull::PAGE_BYTES;
@@ -104,6 +104,24 @@ pub(crate) struct Team {
     pub(crate) members: BTreeMap<AccountId, Role>,
     pub(crate) rotation_due: bool,
     pub(crate) password_sync: bool,
+    // 0152, States. None gives the team no `library` member, as while a server setting keeps turning it on closed.
+    pub(crate) library: Option<LibraryState>,
+    // Live rows up to this revision are still to convert while the team is `sealing`.
+    pub(crate) sealed_from: Option<u64>,
+    // A dishonest server that says every row is still to convert, whenever it is asked.
+    pub(crate) raises_sealed_from: bool,
+    // Who the readiness lists, as a test sets it.
+    pub(crate) at_risk: Vec<LibraryPerson>,
+    // The install's date passed: an `off` team takes no unsealed item.
+    pub(crate) sealed_required: bool,
+    // A server that leaves the team out of the scopes body and answers its paths `not_found`.
+    pub(crate) unlisted: bool,
+}
+
+impl Team {
+    pub(crate) fn seals(&self) -> bool {
+        matches!(self.library, Some(LibraryState::Sealing | LibraryState::Sealed))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -177,6 +195,8 @@ pub(crate) struct State {
     pub(crate) writer_names: HashMap<String, String>,
     // The scopes body lists `sealed_records` (0114, Capability).
     pub(crate) sealed_records: bool,
+    // It lists `sealed_library` (0152, Capability).
+    pub(crate) sealed_library: bool,
     // The current personal key version of an account whose scope holds no `key.version` record, as a test sets it.
     pub(crate) personal_versions: HashMap<AccountId, u32>,
 }
@@ -222,6 +242,39 @@ pub struct FakeServer {
     cursors: Mutex<HashMap<String, CursorState>>,
 }
 
+pub(crate) fn planted(state: &mut State, kind: tablepro_records::Kind, record_id: &str, fields: Value) -> StoredRecord {
+    let revision = state.take_revision();
+    let (now, epoch) = (state.clock_us, state.epoch());
+    StoredRecord {
+        kind: KindName::of(kind),
+        record_id: record_id.to_owned(),
+        version: 1,
+        revision,
+        written_epoch: epoch,
+        write_tag: *Uuid::new_v4().as_bytes(),
+        fields: Some(fields),
+        deleted: None,
+        taken_at_us: now,
+        updated_at_us: now,
+        updated_device: None,
+        updated_by: None,
+    }
+}
+
+pub(crate) fn keep(state: &mut State, owner: ScopeOwner, record: StoredRecord) {
+    let slot = (record.kind.as_str().to_owned(), record.record_id.clone());
+    state.scopes.entry(owner).or_default().records.insert(slot, record);
+}
+
+pub(crate) fn begin_sealing(state: &mut State, team: TeamId) {
+    let from = state.scopes.get(&ScopeOwner::Team(team)).map_or(0, ScopeData::horizon);
+    if let Some(data) = state.teams.get_mut(&team) {
+        data.library = Some(LibraryState::Sealing);
+        data.sealed_from = Some(from);
+    }
+    sealed::complete(state, team);
+}
+
 impl FakeServer {
     pub fn new() -> Arc<Self> {
         let mut state = State {
@@ -244,6 +297,7 @@ impl FakeServer {
             clock_us: 1_767_225_600_000_000,
             writer_names: HashMap::new(),
             sealed_records: true,
+            sealed_library: false,
             personal_versions: HashMap::new(),
         };
         state.lineage.push(EpochRow {
@@ -271,6 +325,100 @@ impl FakeServer {
             account,
             device_row,
             sealed_header: true,
+            library_header: true,
+        }
+    }
+
+    // A server release with 0152: its scopes body lists `sealed_library` and gives each team its library's state.
+    pub fn set_sealed_library(&self, listed: bool) {
+        self.lock().sealed_library = listed;
+    }
+
+    // The state as the server says it, whatever its records are: a team created `sealed`, or a server that says less than
+    // it knows.
+    pub fn set_library(&self, team: TeamId, library: Option<LibraryState>) {
+        if let Some(data) = self.lock().teams.get_mut(&team) {
+            data.library = library;
+        }
+    }
+
+    pub fn library(&self, team: TeamId) -> Option<LibraryState> {
+        self.lock().teams.get(&team).and_then(|data| data.library)
+    }
+
+    // The start call's transaction (0152, Turning it on): the marker over any stored one, and `sealing`, or `sealed` at
+    // once with no live unsealed item.
+    pub fn start_sealing(&self, team: TeamId, marker: Value) {
+        self.plant(
+            ScopeOwner::Team(team),
+            tablepro_records::Kind::LibraryState,
+            tablepro_records::record_id::LIBRARY_STATE_ID,
+            marker,
+        );
+        let mut state = self.lock();
+        begin_sealing(&mut state, team);
+    }
+
+    pub fn sealed_from(&self, team: TeamId) -> Option<u64> {
+        self.lock().teams.get(&team).and_then(|data| data.sealed_from)
+    }
+
+    // From now on the server says that every row is still to convert, the ones just converted included.
+    pub fn raise_sealed_from(&self, team: TeamId) {
+        if let Some(data) = self.lock().teams.get_mut(&team) {
+            data.raises_sealed_from = true;
+        }
+    }
+
+    // A dishonest server that names every row it holds now as still to convert, once.
+    pub fn seal_from_now(&self, team: TeamId) {
+        let mut state = self.lock();
+        let from = state.scopes.get(&ScopeOwner::Team(team)).map_or(0, ScopeData::horizon);
+        if let Some(data) = state.teams.get_mut(&team) {
+            data.sealed_from = Some(from);
+        }
+    }
+
+    // Other content under the tag and revision the row had, which an honest server never serves.
+    pub fn rewrite(&self, owner: ScopeOwner, kind: &str, record_id: &str, fields: Value) {
+        let mut state = self.lock();
+        let slot = (kind.to_owned(), record_id.to_owned());
+        if let Some(record) = state
+            .scopes
+            .get_mut(&owner)
+            .and_then(|data| data.records.get_mut(&slot))
+        {
+            record.fields = Some(fields);
+        }
+    }
+
+    pub fn set_at_risk(&self, team: TeamId, people: Vec<LibraryPerson>) {
+        if let Some(data) = self.lock().teams.get_mut(&team) {
+            data.at_risk = people;
+        }
+    }
+
+    pub fn require_sealed(&self, team: TeamId) {
+        if let Some(data) = self.lock().teams.get_mut(&team) {
+            data.sealed_required = true;
+        }
+    }
+
+    pub fn set_listed(&self, team: TeamId, listed: bool) {
+        if let Some(data) = self.lock().teams.get_mut(&team) {
+            data.unlisted = !listed;
+        }
+    }
+
+    // Every cursor served so far answers `cursor_expired`, so each device's next pull is a snapshot.
+    pub fn expire_cursors(&self) {
+        self.cursors().clear();
+    }
+
+    // A record the server loses with no tombstone.
+    pub fn lose(&self, owner: ScopeOwner, kind: &str, record_id: &str) {
+        if let Some(data) = self.lock().scopes.get_mut(&owner) {
+            data.records.remove(&(kind.to_owned(), record_id.to_owned()));
         }
     }
 
@@ -329,6 +477,12 @@ impl FakeServer {
                 members: members.iter().copied().collect(),
                 rotation_due: false,
                 password_sync: true,
+                library: Some(LibraryState::Off),
+                sealed_from: None,
+                raises_sealed_from: false,
+                at_risk: Vec::new(),
+                sealed_required: false,
+                unlisted: false,
             },
         );
     }
@@ -468,28 +622,8 @@ impl FakeServer {
     // A record no check of this server's would take, as another build or a hostile server wrote it.
     pub fn plant(&self, owner: ScopeOwner, kind: tablepro_records::Kind, record_id: &str, fields: Value) {
         let mut state = self.lock();
-        let revision = state.take_revision();
-        let (now, epoch) = (state.clock_us, state.epoch());
-        let record = StoredRecord {
-            kind: KindName::of(kind),
-            record_id: record_id.to_owned(),
-            version: 1,
-            revision,
-            written_epoch: epoch,
-            write_tag: *Uuid::new_v4().as_bytes(),
-            fields: Some(fields),
-            deleted: None,
-            taken_at_us: now,
-            updated_at_us: now,
-            updated_device: None,
-            updated_by: None,
-        };
-        state
-            .scopes
-            .entry(owner)
-            .or_default()
-            .records
-            .insert((kind.as_str().to_owned(), record_id.to_owned()), record);
+        let record = planted(&mut state, kind, record_id, fields);
+        keep(&mut state, owner, record);
     }
 
     // A server that deletes a record itself, with `user` as the person's own deletion would carry.
@@ -557,6 +691,8 @@ pub struct FakeClient {
     pub device_row: DeviceRowId,
     // Each call carries `TablePro-Sealed-Records: 1`, as every build since 0114's does.
     pub sealed_header: bool,
+    // Each call carries `TablePro-Sealed-Library: 1`, as every build since 0152's does.
+    pub library_header: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -578,6 +714,13 @@ impl FakeClient {
         self
     }
 
+    // A build before 0152, which sends no `TablePro-Sealed-Library`.
+    #[must_use]
+    pub fn without_library_header(mut self) -> Self {
+        self.library_header = false;
+        self
+    }
+
     // The checks every call makes first: injected failures, a removed row, a seat in a team.
     pub(crate) fn admit(&self, state: &mut State, scope: Option<ScopeName>) -> Result<(), TransportError> {
         if !state.fail_next.is_empty() {
@@ -591,8 +734,16 @@ impl FakeClient {
             if !data.members.contains_key(&self.account) {
                 return Err(TransportError::SeatRequired);
             }
+            if !self.serves(data) {
+                return Err(TransportError::NotFound);
+            }
         }
         Ok(())
+    }
+
+    // An app that cannot read sealed items does not see a team that has them (0152).
+    pub(crate) fn serves(&self, team: &Team) -> bool {
+        !team.unlisted && (self.library_header || !team.seals())
     }
 
     pub(crate) fn approval(&self, state: &State, proof: &Proof) -> Approval {

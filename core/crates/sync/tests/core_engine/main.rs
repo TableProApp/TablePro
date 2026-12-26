@@ -27,5 +27,7 @@ mod key_state;
 mod personal_secrets;
 mod push_back;
 mod replay;
+mod team_encryption;
 mod team_keys;
+mod team_library_sealed;
 mod team_secrets;

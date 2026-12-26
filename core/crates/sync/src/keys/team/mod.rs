@@ -8,6 +8,7 @@ mod build;
 mod chain;
 mod envelopes;
 mod facts;
+mod records;
 mod restart;
 mod roster;
 mod secrets;
@@ -32,7 +33,8 @@ use self::book::TeamBook;
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::key_flows::{
-    HeldEnvelope, HeldRestart, KeyApplied, KeyArrival, OpenedEnvelope, Roster, TeamFlows, TeamKeys,
+    HeldEnvelope, HeldRestart, KeyApplied, KeyArrival, OpenedEnvelope, OpenedRecords, RecordToOpen, RecordToSeal,
+    Roster, SealedOut, TeamFlows, TeamKeys,
 };
 use crate::api::state::{
     KeyPendingRow, KeyVersionRow, KeyVersionState, PendingFlow, Row, RowKey, RowRange, ScopeRow, StateTxn,
@@ -150,6 +152,32 @@ impl TeamFlows for KeyService {
     ) -> Result<OpenedEnvelope, SyncError> {
         let _serial = self.serialized().await;
         self.open_team_held(team, &envelope, &fields).await
+    }
+
+    async fn seal_team_records(
+        &self,
+        team: TeamId,
+        kv: Version,
+        records: Vec<RecordToSeal>,
+    ) -> Result<Vec<SealedOut>, SyncError> {
+        let _serial = self.serialized().await;
+        self.seal_items(team, kv, &records).await
+    }
+
+    async fn team_restarted_at(&self, team: TeamId) -> Result<Option<Version>, SyncError> {
+        let _serial = self.serialized().await;
+        let mut txn = self.begin().await?;
+        Ok(self.load_team(&mut *txn, team).await?.restarted_at())
+    }
+
+    async fn team_opens(&self, team: TeamId) -> Result<bool, SyncError> {
+        let _serial = self.serialized().await;
+        self.holds_newest(team).await
+    }
+
+    async fn open_team_records(&self, team: TeamId, records: Vec<RecordToOpen>) -> Result<OpenedRecords, SyncError> {
+        let _serial = self.serialized().await;
+        self.open_items(team, &records).await
     }
 }
 

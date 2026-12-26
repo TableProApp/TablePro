@@ -5,6 +5,7 @@ mod arrival;
 mod control;
 mod identity;
 mod keys;
+mod library_seal;
 mod pull;
 mod push;
 mod refill;
@@ -18,6 +19,7 @@ mod transfers;
 
 pub use identity::unsent_changes;
 use push::AfterPush;
+pub use team_library::keep_team_pins;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -152,6 +154,8 @@ pub struct PassReport {
     pub push_wait: Option<crate::api::state::PushWait>,
     // The server lists no `sealed_records`, so the personal scope synced its key objects only.
     pub unsealed_server: bool,
+    // The teams whose items did not go up as they are, and why (0152).
+    pub team_problems: HashMap<ScopeName, String>,
 }
 
 // One store as the pass found it: its identity at the start, and the kinds that still owe a refill.
@@ -204,6 +208,12 @@ struct PassCtx {
     unsealed_server: bool,
     // What each sealed write of this pass sent, until its answer writes the base and the floor.
     sealed_sent: HashMap<RecordKey, sealed::SentPlain>,
+    // Teams whose marker a pull brought in this pass, which the body polled before it may not know of (0152).
+    newly_pinned: HashSet<ScopeName>,
+    // Teams whose scopes body a push asked for again in this pass, which it does once.
+    asked_again: HashSet<ScopeName>,
+    // Teams that are not encrypted and took no unsealed item in this pass.
+    refused_plain: HashSet<ScopeName>,
     // Scopes the network cut off this pass: the others still pull and push, and the pass fails with the first.
     cut_off: Vec<(ScopeName, SyncError)>,
     report: PassReport,
@@ -237,8 +247,13 @@ const fn carries_personal(mode: ServiceMode, scope: ScopeName) -> bool {
 }
 
 // A whole-request refusal that ends one scope's sync this pass and leaves the others to go on.
-fn scope_refusal(error: &SyncError) -> Option<&'static str> {
+fn scope_refusal(scope: ScopeName, error: &SyncError) -> Option<&'static str> {
     match error {
+        SyncError::Transport(error @ TransportError::InteractiveSignInRequired)
+            if matches!(scope, ScopeName::Team(_)) =>
+        {
+            Some(error.code())
+        }
         SyncError::Transport(
             error @ (TransportError::SeatRequired | TransportError::NotFound | TransportError::DeviceNotApproved),
         ) => Some(error.code()),
@@ -618,6 +633,9 @@ impl ServiceSync {
             sealing: None,
             unsealed_server: false,
             sealed_sent: HashMap::new(),
+            newly_pinned: HashSet::new(),
+            asked_again: HashSet::new(),
+            refused_plain: HashSet::new(),
             cut_off: Vec::new(),
             report: PassReport::default(),
         };
@@ -667,6 +685,9 @@ impl ServiceSync {
                 self.push_rounds(ctx, session, &info).await?;
             }
         }
+        if !ctx.approval_poll {
+            self.convert_libraries(ctx, names).await?;
+        }
         self.write_stores(ctx).await?;
         // A team's stop report goes again on every pass that sends them, so the sheet's poll leaves them to the others.
         if !ctx.approval_poll {
@@ -677,6 +698,19 @@ impl ServiceSync {
             Some((_, error)) => Err(error.clone()),
             None => Ok(()),
         }
+    }
+
+    // A team that was skipped or cut off in this pass is one whose rows and keys were not read.
+    async fn convert_libraries(&self, ctx: &mut PassCtx, names: &[ScopeName]) -> Result<(), SyncError> {
+        for scope in names {
+            let left_out = ctx.report.skipped.iter().any(|(skipped, _)| skipped == scope)
+                || ctx.cut_off.iter().any(|(cut, _)| cut == scope);
+            let info = ctx.body.scopes.iter().find(|info| info.scope == *scope).cloned();
+            if let Some(info) = info.filter(|_| !left_out) {
+                self.convert_library(ctx, &info).await?;
+            }
+        }
+        Ok(())
     }
 
     // An expired cursor reads the scopes body again first, so a new epoch behind it refills (0051, `cursor_expired`).
@@ -694,7 +728,7 @@ impl ServiceSync {
                 ctx.cut_off.push((info.scope, error));
                 Ok(())
             }
-            Err(error) => match scope_refusal(&error) {
+            Err(error) => match scope_refusal(info.scope, &error) {
                 Some(code) => {
                     ctx.report.skipped.push((info.scope, code));
                     Ok(())
@@ -765,7 +799,7 @@ impl ServiceSync {
                     ctx.cut_off.push((info.scope, error));
                     return Ok(());
                 }
-                Err(error) => match scope_refusal(&error) {
+                Err(error) => match scope_refusal(info.scope, &error) {
                     Some(code) => {
                         ctx.report.skipped.push((info.scope, code));
                         return Ok(());
@@ -777,7 +811,7 @@ impl ServiceSync {
             match after {
                 AfterPush::Done => return Ok(()),
                 AfterPush::Pull => {}
-                AfterPush::NewEpoch => {
+                AfterPush::NewEpoch | AfterPush::Scopes => {
                     ctx.body = self.poll_scopes(session).await?;
                     let Some(fresh) = ctx.body.scopes.iter().find(|held| held.scope == info.scope) else {
                         return Ok(());

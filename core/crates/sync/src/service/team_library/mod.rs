@@ -3,13 +3,19 @@
 // and the import of what 0.88 left unsent. The store keeps what only this device knows of each team, so every platform
 // shares it. A sign-in that ended sends and shows nothing more, checked after every await.
 
+mod again;
+mod convert;
 mod delete;
+mod encryption;
 mod import;
 mod pass;
 mod plan;
 mod publish;
 mod secrets;
+mod send;
+mod shown;
 mod tunnels;
+mod turn_on;
 mod unsent;
 
 use std::collections::{BTreeSet, HashMap};
@@ -17,26 +23,34 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use async_trait::async_trait;
-use tablepro_keys::encoding::{Origin, TeamId};
+use tablepro_keys::encoding::{AccountId, Origin, TeamId};
 use tablepro_records::Kind;
 use tablepro_storage::{
     StorageError, TeamLibraryItem, TeamLibraryKind, TeamLibraryLocal, TeamLibraryStore, TeamLibraryWriter,
 };
 use uuid::Uuid;
 
+pub(in crate::service) use crate::api::team_library::UnsentState;
+
 use super::{ServiceSync, Session, begin};
 use crate::adapters::blocking;
 use crate::api::adapter::RecordAdapter;
 use crate::api::error::{AdapterError, StateError, SyncError};
 use crate::api::ids::ScopeName;
-use crate::api::scopes::{Role, ScopePolicies};
+use crate::api::scopes::{Role, ScopePolicies, ScopesBody};
 use crate::api::state::{BaseRow, Row, RowRange, StateIdentity, Table};
+use crate::api::team_encryption::{
+    TeamAccess, TeamConversion, TeamEncryptionReadiness, TeamItemDecision, TeamNamedItem, TeamRestartPreview,
+};
 use crate::api::team_library::{
     SignInGuard, TeamConnection, TeamFolder, TeamItem, TeamItemRef, TeamLibraryControl, TeamLibraryError,
     TeamLibraryImport, TeamLibraryPolicy, TeamLibraryTeam, TeamPublish, TeamQuery, TeamScopeStatus, TeamSecret,
     UnsentTeamEdit,
 };
 use crate::engine::Fence;
+
+pub use delete::keep_team_pins;
+pub(in crate::service) use plan::with_unknown_members;
 
 pub(crate) const LIBRARY_KINDS: [TeamLibraryKind; 3] = [
     TeamLibraryKind::Connection,
@@ -80,6 +94,8 @@ pub(crate) struct TeamLibrarySlot {
     // A delete began here and its file has yet to be seen gone, whether or not its mark landed.
     file_owed: AtomicBool,
     problems: Mutex<HashMap<ScopeName, String>>,
+    // Each team this account's owner converts, for as long as the app runs.
+    conversions: convert::Conversions,
     // When this run last took the profile's names, so a renamed team shows within one poll of it.
     named_at_ms: Mutex<Option<i64>>,
 }
@@ -411,8 +427,12 @@ fn with_writers(
         .collect()
 }
 
+fn rotation_due(body: &ScopesBody, scope: ScopeName) -> bool {
+    body.scopes.iter().any(|info| info.scope == scope && info.rotation_due)
+}
+
 // Owners, admins and editors write the library (0051, Roles in a team scope).
-fn writes(role: Option<Role>) -> bool {
+pub(in crate::service) fn writes(role: Option<Role>) -> bool {
     role.is_some_and(|role| role != Role::Member)
 }
 
@@ -435,14 +455,32 @@ impl TeamLibraryControl for ServiceSync {
         };
         for (scope, role, policies) in scopes {
             let Some(team) = team_of(scope) else { continue };
-            let items = self.team_items(scope).await?;
+            // The store keeps the items, which show again once this account opens them.
+            let items = if self.team_hidden(scope).await? {
+                Vec::new()
+            } else {
+                self.team_items(scope).await?
+            };
             let bases = self.team_bases(scope).await?;
             let local = self.team_local(scope).await?;
+            let encryption = self.team_encryption(body.as_ref(), scope).await?;
+            let access = match &body {
+                Some(body) => Some(self.team_access(encryption, team, rotation_due(body, scope)).await?),
+                // What this device holds says why an encrypted team shows nothing. That it opens the team says nothing of a
+                // key change the server would tell of.
+                None if encryption.is_some() => {
+                    Some(self.team_access(encryption, team, false).await?).filter(|access| *access != TeamAccess::Ready)
+                }
+                None => None,
+            };
             teams.push(TeamLibraryTeam {
                 team,
                 role,
                 writable: writes(role),
                 syncs_passwords: policies.password_sync != Some(false),
+                encryption,
+                access,
+                unreadable_items: self.unreadable_items(team, role).await?,
                 items: with_writers(items, &bases, &local.writers),
                 name: local.name,
             });
@@ -557,12 +595,25 @@ impl TeamLibraryControl for ServiceSync {
         let mut status = Vec::new();
         for (scope, role, writable) in scopes {
             let Some(team) = team_of(scope) else { continue };
+            let mut met = self.problem(scope);
+            if let (Some(code), Some(body)) = (&met, &body) {
+                let encryption = self.team_encryption(Some(body), scope).await?;
+                let access = self.team_access(encryption, team, rotation_due(body, scope)).await?;
+                if encryption::outdated(code, access) {
+                    met = None;
+                }
+            }
+            let problem = if self.team_hidden(scope).await? {
+                Some(self.hidden_problem(team, met).await?)
+            } else {
+                met
+            };
             status.push(TeamScopeStatus {
                 team,
                 last_synced_ms: self.team_local(scope).await?.synced_at_ms,
                 pull_only: writable == Some(false),
                 write_forbidden: role.is_some() && !writes(role),
-                problem: self.problem(scope),
+                problem,
             });
         }
         Ok(status)
@@ -580,9 +631,60 @@ impl TeamLibraryControl for ServiceSync {
 
     async fn team_connection_secrets(&self, team: TeamId, connection: String) -> Result<Vec<TeamSecret>, SyncError> {
         self.signed_in()?;
+        if self.team_hidden(ScopeName::Team(team)).await? {
+            return Ok(Vec::new());
+        }
         let secrets = self.connection_secrets(ScopeName::Team(team), &connection).await?;
         self.signed_in()?;
         Ok(secrets)
+    }
+
+    async fn team_encryption_readiness(&self, team: TeamId) -> Result<TeamEncryptionReadiness, SyncError> {
+        self.encryption_readiness(team).await
+    }
+
+    async fn turn_on_team_encryption(
+        &self,
+        team: TeamId,
+        acknowledged: Vec<AccountId>,
+    ) -> Result<TeamConversion, SyncError> {
+        self.turn_on(team, acknowledged).await
+    }
+
+    async fn resume_team_conversion(&self, team: TeamId) -> Result<TeamConversion, SyncError> {
+        self.resume_conversion(team).await
+    }
+
+    async fn pause_team_conversion(&self, team: TeamId) -> Result<(), SyncError> {
+        self.pause_conversion(team)
+    }
+
+    async fn team_conversion(&self, team: TeamId) -> Result<Option<TeamConversion>, SyncError> {
+        self.conversion(team)
+    }
+
+    async fn decide_team_items(
+        &self,
+        team: TeamId,
+        decisions: Vec<TeamItemDecision>,
+    ) -> Result<TeamConversion, SyncError> {
+        self.decide(team, decisions)
+    }
+
+    async fn team_items_to_send_again(&self, team: TeamId) -> Result<Vec<TeamNamedItem>, SyncError> {
+        self.items_to_send_again(team).await
+    }
+
+    async fn send_team_items_again(&self, team: TeamId, items: Vec<TeamItemRef>) -> Result<TeamPublish, SyncError> {
+        self.send_items_again(team, items).await
+    }
+
+    async fn team_restart_preview(&self, team: TeamId) -> Result<TeamRestartPreview, SyncError> {
+        self.restart_preview(team).await
+    }
+
+    async fn remove_unreadable_team_items(&self, team: TeamId) -> Result<u32, SyncError> {
+        self.remove_unreadable(team).await
     }
 }
 

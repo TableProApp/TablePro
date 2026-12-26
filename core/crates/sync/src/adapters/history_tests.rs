@@ -208,6 +208,7 @@ const SECRETS: &[(&str, &str)] = &[
     ("ClickHouse", "SELECT * FROM mysql('h','d','t','u','p')"),
     ("DuckDB", "CREATE SECRET s (TYPE s3, KEY_ID 'k', SECRET 'v')"),
     ("Cassandra", "CREATE USER u WITH PASSWORD 'secret'"),
+    ("Oracle", "ALTER USER u IDENTIFIED BY p"),
     ("Redis", "AUTH s3cret"),
     ("MongoDB", "db.createUser({user: 'a', pwd: 'b', roles: []})"),
 ];
@@ -233,7 +234,7 @@ async fn a_run_the_rules_keep_out_of_history_stays_here_whichever_app_recorded_i
     let (history, adapter) = adapter(dir.path()).await;
     let secrets: Vec<NewEntry> = SECRETS.iter().map(|(engine, query)| ran_on(engine, query)).collect();
     let plain = ran_on("PostgreSQL", "SELECT * FROM users");
-    let unknown = ran_on("Oracle", "SELECT * FROM users");
+    let unknown = ran_on("Unread Engine", "SELECT * FROM users");
     let mut all = secrets.clone();
     all.extend([plain.clone(), unknown.clone()]);
     // As an Apple app records, with no driver reading the statements.
@@ -269,7 +270,7 @@ async fn a_pulled_run_the_rules_keep_out_of_history_is_not_stored() {
     let mut secret = wire("CREATE USER 'u'@'%' IDENTIFIED BY 'p'", SHOP, 1_000);
     secret["database_type"] = json!("MySQL");
     let mut unknown = wire("SELECT 1", SHOP, 1_000);
-    unknown["database_type"] = json!("Oracle");
+    unknown["database_type"] = json!("Unread Engine");
 
     adapter
         .apply(
@@ -302,7 +303,7 @@ async fn a_run_put_back_under_a_judged_id_is_judged_again() {
     let before = adapter.records(ScopeName::History).await.unwrap().records[0].standing;
     for replacement in [
         ran_on("PostgreSQL", "CREATE ROLE app LOGIN PASSWORD 'p'"),
-        ran_on("Oracle", "SELECT * FROM users"),
+        ran_on("Unread Engine", "SELECT * FROM users"),
     ] {
         history.remove(&[plain.record_id]).await.unwrap();
         history

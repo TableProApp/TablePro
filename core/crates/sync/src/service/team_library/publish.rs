@@ -10,6 +10,7 @@ use tablepro_keys::encoding::TeamId;
 use tablepro_records::record_id::library_ids_match;
 use tablepro_storage::{TeamLibraryCopy, TeamLibraryKind, TeamLibraryRef};
 
+use super::super::library_seal::{CAPABILITY, pinned};
 use super::super::{ServiceSync, Session, begin};
 use super::plan::{Planned, TeamView, kind_of, same_item, secret_targets};
 use super::unsent::{Unsent, settled};
@@ -20,7 +21,7 @@ use crate::api::adapter::LocalChange;
 use crate::api::control::PassReason;
 use crate::api::error::SyncError;
 use crate::api::ids::{KindName, RecordKey, ScopeName};
-use crate::api::scopes::ScopeInfo;
+use crate::api::scopes::{LibraryState, ScopeInfo};
 use crate::api::state::{ConflictRow, Row, RowKey, RowRange, Table};
 use crate::api::team_library::{TeamConnection, TeamLibraryError, TeamPublish, UnsentState};
 
@@ -38,6 +39,7 @@ impl ServiceSync {
         self.signed_in()?;
         let session = self.session.lock().await;
         let info = self.writable_team(&session, scope, first.as_ref().err()).await?;
+        self.may_start_library(&session, &info).await?;
         self.settle_ownership(scope).await?;
         let items = self.team_items(scope).await?;
         let bases = self.team_bases(scope).await?;
@@ -72,7 +74,11 @@ impl ServiceSync {
         let _session = self.session.lock().await;
         let unsent = self.team_diff(scope).await?;
         let waiting = self.envelopes_waiting(scope, &envelopes).await?;
-        let mut publish = outcome(&planned, &unsent, &info, second.err());
+        let waits = second
+            .as_ref()
+            .ok()
+            .and_then(|report| report.team_problems.get(&scope).cloned());
+        let mut publish = outcome(&planned, &unsent, &info, second.err(), waits);
         publish.edits = publish
             .edits
             .saturating_add(u32::try_from(envelopes.count()).unwrap_or(u32::MAX));
@@ -84,6 +90,23 @@ impl ServiceSync {
         }
         publish.secrets_left_out = envelopes.left_out;
         Ok(publish)
+    }
+
+    // An app that can encrypt never starts a team's library unencrypted (0152, New teams).
+    async fn may_start_library(&self, session: &Session, info: &ScopeInfo) -> Result<(), SyncError> {
+        let listed = session.body.as_ref().is_some_and(|body| body.lists(CAPABILITY));
+        let Some(state) = info.library.as_ref().map(|library| library.state).filter(|_| listed) else {
+            return Ok(());
+        };
+        if state == LibraryState::Off {
+            let pinned = pinned(begin(&self.state).await?.as_mut(), info.scope).await?;
+            return if !pinned && self.library_empty(info.scope).await? {
+                Err(TeamLibraryError::EncryptionOff.into())
+            } else {
+                Ok(())
+            };
+        }
+        Ok(())
     }
 
     // The team as the scopes body has it, when this account writes its library and it was pulled at least once: an
@@ -347,7 +370,13 @@ fn claims_of(planned: &[Planned]) -> Vec<(TeamLibraryKind, String, Option<TeamLi
         .collect()
 }
 
-fn outcome(planned: &[Planned], unsent: &[Unsent], info: &ScopeInfo, failed: Option<SyncError>) -> TeamPublish {
+fn outcome(
+    planned: &[Planned],
+    unsent: &[Unsent],
+    info: &ScopeInfo,
+    failed: Option<SyncError>,
+    waits: Option<String>,
+) -> TeamPublish {
     let mine: Vec<&Unsent> = unsent
         .iter()
         .filter(|unsent| {
@@ -367,6 +396,7 @@ fn outcome(planned: &[Planned], unsent: &[Unsent], info: &ScopeInfo, failed: Opt
     let problem = failed
         .map(|error| error.code().to_owned())
         .or_else(|| (!info.writable).then(|| TeamLibraryError::PullOnly.code().to_owned()))
+        .or(waits)
         .or(refused);
     TeamPublish {
         edits: u32::try_from(planned.len()).unwrap_or(u32::MAX),
