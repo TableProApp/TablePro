@@ -1,6 +1,6 @@
 # 0031: Team Library saved queries and team keys
 
-- **Status**: Accepted; team connections, their passwords and local credentials in [0033](0033-team-library-connections-and-local-credentials.md); Words, not codes superseded by [0045](0045-the-fingerprint-qr-code-on-your-words.md)
+- **Status**: Accepted; team connections, their passwords and local credentials in [0033](0033-team-library-connections-and-local-credentials.md); Words, not codes superseded by [0045](0045-the-fingerprint-qr-code-on-your-words.md); an encrypted library in [0063](0063-team-library-encryption-screens.md)
 - **Date**: 2026-11-28
 
 ## Context

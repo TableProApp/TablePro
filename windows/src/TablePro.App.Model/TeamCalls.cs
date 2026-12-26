@@ -3,7 +3,7 @@ using TablePro.Interop;
 namespace TablePro.App.Model;
 
 // The core's Team Library and team key calls as the team models make them, so each model is tested without the core.
-public interface ITeamCalls
+public interface ITeamCalls : ITeamEncryptionCalls
 {
     // The owner the engine's sign-in binds Team Library to, null while there is no engine. A Team Library call takes the
     // owner the caller read under the sign-in it means, and another account's engine refuses it.
@@ -76,4 +76,34 @@ public interface ITeamCalls
     Task<IReadOnlyList<KeyNotice>> GetKeyNoticesAsync();
 
     Task DismissKeyNoticeAsync(string notice);
+}
+
+// The core's team encryption calls (core ADR 0152), which take the owner as the Team Library calls do.
+public interface ITeamEncryptionCalls
+{
+    Task<TeamEncryptionReadiness> GetTeamEncryptionReadinessAsync(TeamLibraryOwner owner, string teamId);
+
+    Task<TeamConversion> TurnOnTeamEncryptionAsync(
+        TeamLibraryOwner owner,
+        string teamId,
+        IReadOnlyList<string> acknowledged);
+
+    Task<TeamConversion> ResumeTeamConversionAsync(TeamLibraryOwner owner, string teamId);
+
+    Task PauseTeamConversionAsync(TeamLibraryOwner owner, string teamId);
+
+    Task<TeamConversion?> GetTeamConversionAsync(TeamLibraryOwner owner, string teamId);
+
+    Task<TeamConversion> DecideTeamItemsAsync(
+        TeamLibraryOwner owner,
+        string teamId,
+        IReadOnlyList<TeamItemDecision> decisions);
+
+    Task<IReadOnlyList<TeamItem>> GetTeamItemsToSendAgainAsync(TeamLibraryOwner owner, string teamId);
+
+    Task<TeamPublish> SendTeamItemsAgainAsync(TeamLibraryOwner owner, string teamId, IReadOnlyList<TeamItemRef> items);
+
+    Task<TeamRestartPreview> GetTeamRestartPreviewAsync(TeamLibraryOwner owner, string teamId);
+
+    Task RemoveUnreadableTeamItemsAsync(TeamLibraryOwner owner, string teamId);
 }

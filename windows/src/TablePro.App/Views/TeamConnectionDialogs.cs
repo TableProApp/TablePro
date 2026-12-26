@@ -30,8 +30,15 @@ internal static class TeamConnectionDialogs
             : Strings.Plural("TeamPublishConnectionsTitle", connections.Count, connections.Count, TeamText.Team(team.Name));
         dialog.PrimaryButtonText = Strings.Get("TeamPublishButton");
         dialog.CloseButtonText = Strings.Get("Cancel");
-        dialog.Content = KeyDialogs.Paragraph(Strings.Get(
-            team.SyncsPasswords ? "TeamPublishConnectionsExplain" : "TeamPublishConnectionsExplainNoPasswords"));
+        var body = new StackPanel { Spacing = 12, MaxWidth = 480 };
+        body.Children.Add(KeyDialogs.Paragraph(Strings.Get(
+            team.SyncsPasswords ? "TeamPublishConnectionsExplain" : "TeamPublishConnectionsExplainNoPasswords")));
+        if (TeamText.CreatesKeys(team))
+        {
+            body.Children.Add(KeyDialogs.Paragraph(Strings.Get("TeamPublishCreatesKeys")));
+        }
+
+        dialog.Content = body;
         using var guard = new KeyDialogs.SessionGuard(workbench, dialog);
         return await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true) == ContentDialogResult.Primary
             ? destination

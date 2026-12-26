@@ -205,4 +205,40 @@ internal sealed class TeamCallsAdapter(TableProSync sync, ConnectionLibrary libr
     public Task<IReadOnlyList<KeyNotice>> GetKeyNoticesAsync() => sync.GetKeyNoticesAsync();
 
     public Task DismissKeyNoticeAsync(string notice) => sync.DismissKeyNoticeAsync(notice);
+
+    public Task<TeamEncryptionReadiness> GetTeamEncryptionReadinessAsync(TeamLibraryOwner owner, string teamId) =>
+        sync.GetTeamEncryptionReadinessAsync(owner, teamId);
+
+    public Task<TeamConversion> TurnOnTeamEncryptionAsync(
+        TeamLibraryOwner owner,
+        string teamId,
+        IReadOnlyList<string> acknowledged) => sync.TurnOnTeamEncryptionAsync(owner, teamId, acknowledged);
+
+    public Task<TeamConversion> ResumeTeamConversionAsync(TeamLibraryOwner owner, string teamId) =>
+        sync.ResumeTeamConversionAsync(owner, teamId);
+
+    public Task PauseTeamConversionAsync(TeamLibraryOwner owner, string teamId) =>
+        sync.PauseTeamConversionAsync(owner, teamId);
+
+    public Task<TeamConversion?> GetTeamConversionAsync(TeamLibraryOwner owner, string teamId) =>
+        sync.GetTeamConversionAsync(owner, teamId);
+
+    public Task<TeamConversion> DecideTeamItemsAsync(
+        TeamLibraryOwner owner,
+        string teamId,
+        IReadOnlyList<TeamItemDecision> decisions) => sync.DecideTeamItemsAsync(owner, teamId, decisions);
+
+    public Task<IReadOnlyList<TeamItem>> GetTeamItemsToSendAgainAsync(TeamLibraryOwner owner, string teamId) =>
+        sync.GetTeamItemsToSendAgainAsync(owner, teamId);
+
+    public Task<TeamPublish> SendTeamItemsAgainAsync(
+        TeamLibraryOwner owner,
+        string teamId,
+        IReadOnlyList<TeamItemRef> items) => sync.SendTeamItemsAgainAsync(owner, teamId, items);
+
+    public Task<TeamRestartPreview> GetTeamRestartPreviewAsync(TeamLibraryOwner owner, string teamId) =>
+        sync.GetTeamRestartPreviewAsync(owner, teamId);
+
+    public Task RemoveUnreadableTeamItemsAsync(TeamLibraryOwner owner, string teamId) =>
+        sync.RemoveUnreadableTeamItemsAsync(owner, teamId);
 }

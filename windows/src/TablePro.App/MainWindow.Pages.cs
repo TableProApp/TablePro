@@ -77,7 +77,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        var page = _teamKeys ??= new TeamKeysView(_workbench);
+        var page = _teamKeys ??= new TeamKeysView(_workbench, this);
         page.Refresh();
         Show(page);
     }

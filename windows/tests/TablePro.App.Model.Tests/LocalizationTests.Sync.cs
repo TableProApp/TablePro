@@ -78,6 +78,44 @@ public sealed partial class LocalizationTests
     }
 
     [Fact]
+    public void EveryTeamEncryptionStateHasItsWords()
+    {
+        TeamLibraryNoticeAction[] acts = [.. Enum.GetValues<TeamLibraryNoticeAction>()
+            .Where(action => action != TeamLibraryNoticeAction.None)];
+        // NeedsAnswers counts its items, so its words are a plural of their own.
+        var names = Enum.GetValues<TeamEncryptionLine>().Select(line => "TeamEncryption_" + line)
+            .Concat(Enum.GetValues<TeamEncryptionAction>().Select(action => "TeamEncryptionAction_" + action))
+            .Concat(Enum.GetValues<TeamEncryptionState>().Select(state => "TeamEncryptionShort_" + state))
+            .Concat(Enum.GetValues<TeamLibraryNotice>().Select(notice => "TeamLibraryNotice_" + notice))
+            .Concat(acts.Select(action => "TeamLibraryNoticeAction_" + action))
+            .Concat(Enum.GetValues<TeamRiskReason>().Select(reason => "TeamRisk_" + reason))
+            .Concat(Enum.GetValues<TeamUndecidedReason>().Select(reason => "TeamDecisionReason_" + reason))
+            .Concat(Enum.GetValues<TeamItemKind>().SelectMany(kind =>
+                new[] { "TeamItemKind_" + kind, "TeamItemKindName_" + kind }));
+
+        var missing = names.Where(name => !s_strings.Value.ContainsKey(name)).ToList();
+
+        Assert.Empty(missing);
+    }
+
+    // The same code says a publish left the passwords out, which is not why a team waits.
+    [Theory]
+    [InlineData(TeamProblems.EncryptionOff)]
+    [InlineData(TeamProblems.NoTeamKey)]
+    [InlineData(TeamProblems.NotConfirmed)]
+    [InlineData(TeamProblems.RotationDue)]
+    [InlineData(TeamProblems.SealingUndone)]
+    [InlineData(TeamProblems.NotReady)]
+    [InlineData(TeamProblems.ServerTooOld)]
+    public void EveryTeamProblemIsWordedAsAProblem(string code)
+    {
+        var text = s_strings.Value.GetValueOrDefault(TeamProblems.TextKey(code) ?? "Error_" + code.Replace('.', '_'));
+
+        Assert.False(string.IsNullOrEmpty(text));
+        Assert.DoesNotContain("without their passwords", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void EveryValueTheApprovalsPageShowsHasItsWords()
     {
         var names = Enum.GetValues<ApprovalLabel>().Select(label => "SyncApprovalLabel_" + label)

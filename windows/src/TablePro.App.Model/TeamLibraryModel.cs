@@ -36,7 +36,9 @@ public sealed record TeamView(
     IReadOnlyList<TeamFolder> Folders,
     IReadOnlyList<TeamQuery> Queries,
     IReadOnlyList<TeamConnectionRow> Connections,
-    bool SyncsPasswords = true);
+    bool SyncsPasswords = true,
+    TeamEncryption? Encryption = null,
+    TeamAccess Access = TeamAccess.Ready);
 
 // A team as the person picked it, under the sign-in and Team Library owner shown then: a publish goes out only while
 // that sign-in holds, and the core refuses it on another owner's engine.
@@ -63,6 +65,12 @@ public abstract record TeamPublishOutcome
 
     // Kept on this computer and sent once the team library answers again.
     public sealed record Queued(string? Code) : TeamPublishOutcome;
+
+    // Kept on this computer until someone acts on Code, which TeamProblems.Holds names.
+    public sealed record Waiting(string Code) : TeamPublishOutcome;
+
+    // The team's library is empty and not encrypted, and this app starts no unencrypted one. Nothing was kept.
+    public sealed record NeedsEncryption(bool CanTurnOn) : TeamPublishOutcome;
 
     public sealed record Failed(string Code) : TeamPublishOutcome;
 
@@ -135,7 +143,18 @@ public static class TeamItems
                 .OrderBy(query => query.SortOrder)
                 .ThenBy(query => query.Name, StringComparer.CurrentCultureIgnoreCase)],
             TeamConnections.Rows(team),
-            team.SyncsPasswords);
+            team.SyncsPasswords,
+            team.Encryption,
+            team.Access);
+    }
+
+    // An item's name as its record holds it; null for one this build can't read.
+    public static string? Name(TeamItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        var name = item.Connection?.Connection.Name
+            ?? (Read(item.FieldsJson) is { } fields ? Text(fields, "name") : null);
+        return string.IsNullOrWhiteSpace(name) ? null : name;
     }
 
     // The engine names a record's kind by its wire name.
@@ -212,6 +231,7 @@ public sealed class TeamLibraryModel
 
     private readonly Func<Task<ITeamCalls>> _calls;
     private readonly Func<string?> _session;
+    private readonly StepUpRetry? _stepUp;
     private string? _shown;
     // The owner of what shows, read with it under the sign-in shown.
     private TeamLibraryOwner? _owner;
@@ -223,12 +243,13 @@ public sealed class TeamLibraryModel
     // Each change of sign-in takes the next, so a choice still out when it ends changes nothing after.
     private int _epoch;
 
-    public TeamLibraryModel(Func<Task<ITeamCalls>> calls, Func<string?> session)
+    public TeamLibraryModel(Func<Task<ITeamCalls>> calls, Func<string?> session, StepUpRetry? stepUp = null)
     {
         ArgumentNullException.ThrowIfNull(calls);
         ArgumentNullException.ThrowIfNull(session);
         _calls = calls;
         _session = session;
+        _stepUp = stepUp;
         _shown = session();
     }
 
@@ -261,7 +282,14 @@ public sealed class TeamLibraryModel
 
     public IReadOnlyList<TeamView> WritableTeams => [.. Teams.Where(team => team.CanWrite)];
 
-    public string? TeamName(string teamId) => Teams.FirstOrDefault(team => team.TeamId == teamId)?.Name;
+    public TeamView? Team(string teamId) => Teams.FirstOrDefault(team => team.TeamId == teamId);
+
+    public string? TeamName(string teamId) => Team(teamId)?.Name;
+
+    // Why the first team with edits not uploaded holds them, null when a later pass sends them.
+    public string? UnsentProblem => Unsent
+        .Select(edit => Statuses.FirstOrDefault(status => status.TeamId == edit.TeamId)?.Problem)
+        .FirstOrDefault(TeamProblems.Holds);
 
     // Every team's connections, which the Connections page lists.
     public IReadOnlyList<TeamConnectionRow> Connections => [.. Teams.SelectMany(team => team.Connections)];
@@ -570,9 +598,12 @@ public sealed class TeamLibraryModel
 
         if (publish.Unsent > 0)
         {
-            return publish.Problem is null || Retryable.Contains(publish.Problem)
-                ? new TeamPublishOutcome.Queued(publish.Problem)
-                : new TeamPublishOutcome.Failed(publish.Problem);
+            return publish.Problem switch
+            {
+                { } problem when TeamProblems.Holds(problem) => new TeamPublishOutcome.Waiting(problem),
+                { } problem when !Retryable.Contains(problem) => new TeamPublishOutcome.Failed(problem),
+                var problem => new TeamPublishOutcome.Queued(problem),
+            };
         }
 
         // Before the count: a password changed alone counts no library edit when it stayed here.
@@ -618,6 +649,11 @@ public sealed class TeamLibraryModel
         try
         {
             var calls = await _calls().ConfigureAwait(true);
+            if (_session() == destination.Session)
+            {
+                await CreateFirstKeyAsync(calls, destination.TeamId).ConfigureAwait(true);
+            }
+
             outcome = _session() != destination.Session
                 ? TeamPublishOutcome.SignedOut.Instance
                 : Outcome(await call(calls, owner).ConfigureAwait(true));
@@ -627,6 +663,8 @@ public sealed class TeamLibraryModel
             outcome = error.Code switch
             {
                 "sync.team_library.not_writable" => TeamPublishOutcome.NotWritable.Instance,
+                TeamProblems.EncryptionOff => new TeamPublishOutcome.NeedsEncryption(
+                    Team(destination.TeamId) is { Role: TeamRole.Owner, Encryption.State: TeamEncryptionState.Off }),
                 // Another account's engine took the call, or the sign-in changed under it.
                 "sync.team_library.other_owner" or "sync.team_library.signed_in_changed" or "sync.changed" =>
                     TeamPublishOutcome.SignedOut.Instance,
@@ -640,6 +678,18 @@ public sealed class TeamLibraryModel
 
         await RefreshAsync().ConfigureAwait(true);
         return outcome;
+    }
+
+    // An encrypted team with no key yet takes its first one from the owner's first publish (core ADR 0152, New teams).
+    private async Task CreateFirstKeyAsync(ITeamCalls calls, string teamId)
+    {
+        if (Team(teamId) is not { Access: TeamAccess.NoTeamKey, Role: TeamRole.Owner })
+        {
+            return;
+        }
+
+        Task Create() => calls.CreateTeamKeysAsync(teamId);
+        await (_stepUp is { } stepUp ? stepUp.RunAsync(Create) : Create()).ConfigureAwait(true);
     }
 }
 
