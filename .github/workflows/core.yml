@@ -96,7 +96,7 @@ jobs:
             -p tablepro-driver-cassandra -p tablepro-driver-clickhouse -p tablepro-driver-duckdb \
             -p tablepro-sqlite-dialect -p tablepro-driver-libsql \
             -p tablepro-driver-mongodb -p tablepro-driver-mssql -p tablepro-driver-mysql \
-            -p tablepro-driver-postgres -p tablepro-driver-redis -p tablepro-driver-sqlite
+            -p tablepro-driver-oracle -p tablepro-driver-postgres -p tablepro-driver-redis -p tablepro-driver-sqlite
       # The FFI as the apps link it, with the terminal: windows.yml builds the Windows app's, and build-core.sh the
       # macOS slices'.
       - name: Check the FFI with the terminal

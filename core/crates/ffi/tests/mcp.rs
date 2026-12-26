@@ -275,6 +275,7 @@ fn record(name: &str, path: &Path, access: Option<ExternalAccessTag>) -> Connect
         connect_timeout_secs: None,
         allows_file_access: None,
         edited_from: None,
+        oracle: None,
     }
 }
 

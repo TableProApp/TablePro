@@ -1,4 +1,5 @@
 use crate::sql_syntax::script::ScriptTokenKind;
+use crate::sql_syntax::script::plsql_unit::PlSqlUnit;
 use crate::sql_syntax::script::script_rules::CompoundRule;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +41,7 @@ pub(crate) struct CompoundTracker {
     follows_begin: bool,
     trigger: TriggerState,
     batch: BatchState,
+    plsql: PlSqlUnit,
 }
 
 /// Where a CQL statement stands with a batch, read as cqlsh's
@@ -95,7 +97,18 @@ impl CompoundTracker {
             follows_begin: false,
             trigger: TriggerState::Start,
             batch: BatchState::default(),
+            plsql: PlSqlUnit::default(),
         }
+    }
+
+    // Whether the `;` that ends the open statement is sent with it, as a PL/SQL unit needs.
+    pub fn keeps_terminator(&self) -> bool {
+        self.plsql.keeps_terminator()
+    }
+
+    // Whether only a `/` line ends the open statement, whatever stands before one.
+    pub fn is_opaque(&self) -> bool {
+        self.plsql.is_opaque()
     }
 
     pub fn observe(&mut self, kind: ScriptTokenKind, text: &str) {
@@ -112,6 +125,7 @@ impl CompoundTracker {
             },
             CompoundRule::TriggerBody => self.trigger = advance_trigger(self.trigger, classify_trigger(kind, text)),
             CompoundRule::Batch => self.batch.observe(kind, text),
+            CompoundRule::PlSql => self.plsql.observe(kind, text),
         }
     }
 
@@ -123,6 +137,7 @@ impl CompoundTracker {
             }
             CompoundRule::TriggerBody => !matches!(self.trigger, TriggerState::Trigger | TriggerState::Semi),
             CompoundRule::Batch => self.batch.piece_ends(),
+            CompoundRule::PlSql => self.plsql.semicolon_ends_statement(),
         };
         if ends {
             self.reset();

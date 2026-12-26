@@ -230,10 +230,15 @@ public sealed record DesignerAbilities(
     bool AutoIncrementOutsidePrimaryKey,
     bool DeclaredColumnOrder,
     IReadOnlyList<ReferentialAction> ReferentialActions,
+    IReadOnlyList<ReferentialAction> UpdateActions,
     bool ReferencesOtherSchemas,
     string DefaultColumnType,
     IReadOnlyList<string> TypeSuggestions,
-    ulong? NextAutoIncrementMaximum);
+    ulong? NextAutoIncrementMaximum)
+{
+    // False where a key's ON UPDATE can only be the default, as on Oracle.
+    public bool ChoosesUpdateAction => UpdateActions.Any(action => action != ReferentialAction.NoAction);
+}
 
 // The statements a plan runs, what it loses and whether it can be saved now. Blocked is set when the draft cannot be
 // saved; the plan is a preview only then. StatementByStatement says a failure leaves the statements before it applied.
@@ -411,6 +416,7 @@ internal static class Designer
         abilities.AutoIncrementOutsidePrimaryKey,
         abilities.DeclaredColumnOrder,
         [.. abilities.ReferentialActions.Select(Action)],
+        [.. abilities.UpdateActions.Select(Action)],
         abilities.ReferencesOtherSchemas,
         abilities.DefaultColumnType,
         [.. abilities.TypeSuggestions],

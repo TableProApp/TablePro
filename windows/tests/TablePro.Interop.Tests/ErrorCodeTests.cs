@@ -35,7 +35,7 @@ public sealed class ErrorCodeTests
 
         var error = await Assert.ThrowsAsync<TableProException>(
             () => core.OpenFileAsync(
-                new FileOpenOptions(path, EngineId: "oracle"),
+                new FileOpenOptions(path, EngineId: "not-an-engine"),
                 TestContext.Current.CancellationToken));
 
         Assert.Equal("connect.unknown_driver", error.Code);

@@ -159,6 +159,25 @@ const CQL: [BuiltinSnippet; 6] = [
     CREATE_INDEX,
 ];
 
+// Oracle takes no AS before a table's alias.
+const ORACLE: [BuiltinSnippet; 7] = [
+    SELECT,
+    INSERT,
+    UPDATE,
+    DELETE,
+    BuiltinSnippet::new(
+        "selj",
+        "SELECT … JOIN … ON",
+        "SELECT ${1:*}\nFROM ${2:table_name} ${3:a}\nJOIN ${4:other_table} ${5:b} ON ${5}.${6:id} = ${3}.${7:id};${0}",
+    ),
+    BuiltinSnippet::new(
+        "ctab",
+        "CREATE TABLE",
+        "CREATE TABLE ${1:table_name} (\n    id NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,\n    ${2:name} ${3:VARCHAR2(255)} NOT NULL${0}\n);",
+    ),
+    CREATE_INDEX,
+];
+
 // The statements the editor offers on an engine of `grammar`. Redis and MongoDB are not SQL and have none.
 pub fn builtin_snippets(grammar: SqlGrammar) -> &'static [BuiltinSnippet] {
     match grammar {
@@ -169,6 +188,7 @@ pub fn builtin_snippets(grammar: SqlGrammar) -> &'static [BuiltinSnippet] {
         SqlGrammar::ClickHouse => &CLICKHOUSE,
         SqlGrammar::DuckDb => &DUCKDB,
         SqlGrammar::Cql => &CQL,
+        SqlGrammar::Oracle => &ORACLE,
         SqlGrammar::Redis | SqlGrammar::Mongo => &[],
     }
 }

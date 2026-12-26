@@ -1,5 +1,5 @@
 use tablepro_core::{
-    AuthMode, DataModel, DatabaseDriver, DriverRegistry, EndpointKind, EngineCategory, NetworkOptions,
+    AuthMode, DataModel, DatabaseDriver, DriverRegistry, EndpointKind, EngineCategory, NetworkOption, NetworkOptions,
     ServerNameOverride,
 };
 use tablepro_storage::offers_file_access;
@@ -25,6 +25,7 @@ pub(crate) fn registry() -> DriverRegistry {
     registry.register(Arc::new(tablepro_driver_mongodb::MongoDriver));
     registry.register(Arc::new(tablepro_driver_mssql::MssqlDriver));
     registry.register(Arc::new(tablepro_driver_mysql::MysqlDriver));
+    registry.register(Arc::new(tablepro_driver_oracle::OracleDriver));
     registry.register(Arc::new(tablepro_driver_postgres::PgDriver));
     registry.register(Arc::new(tablepro_driver_redis::RedisDriver));
     registry.register(Arc::new(tablepro_driver_sqlite::SqliteDriver));
@@ -51,6 +52,8 @@ pub struct DriverInfo {
     pub offers_file_access: bool,
     // Whether a connect is refused until a database is named.
     pub database_required: bool,
+    // Whether a connection names a service or a SID and may log in as SYSDBA or SYSOPER.
+    pub offers_oracle_login: bool,
 }
 
 /// Where the certificate can be checked against a name other than the host.
@@ -133,6 +136,7 @@ impl DriverInfo {
             supports_client_identity: capabilities.tls.is_some_and(|tls| tls.client_identity),
             offers_file_access: offers_file_access(driver.id()),
             database_required: capabilities.database_required,
+            offers_oracle_login: capabilities.offers(NetworkOption::OracleLogin),
             endpoint: match &capabilities.endpoint {
                 EndpointKind::Network { default_port } => EndpointInfo::Network {
                     default_port: *default_port,
@@ -167,6 +171,7 @@ mod tests {
                 "mongodb",
                 "mssql",
                 "mysql",
+                "oracle",
                 "postgres",
                 "redis",
                 "sqlite"
@@ -184,7 +189,7 @@ mod tests {
                 .map(|driver| DriverInfo::of(driver.as_ref()).category)
         };
 
-        for id in ["hana", "libsql", "mssql", "mysql", "postgres", "sqlite"] {
+        for id in ["hana", "libsql", "mssql", "mysql", "oracle", "postgres", "sqlite"] {
             assert_eq!(category(id), Some(EngineCategoryTag::Relational), "{id}");
         }
         assert_eq!(category("mongodb"), Some(EngineCategoryTag::Document));
@@ -207,15 +212,28 @@ mod tests {
     }
 
     #[test]
-    fn only_mysql_needs_a_database_named_before_it_connects() {
-        let needing: Vec<String> = registry()
+    fn only_mysql_and_oracle_need_a_database_named_before_they_connect() {
+        let mut needing: Vec<String> = registry()
             .iter()
             .map(|driver| DriverInfo::of(driver.as_ref()))
             .filter(|info| info.database_required)
             .map(|info| info.id)
             .collect();
 
-        assert_eq!(needing, ["mysql"]);
+        needing.sort();
+        assert_eq!(needing, ["mysql", "oracle"]);
+    }
+
+    #[test]
+    fn only_oracle_offers_a_sid_and_a_role() {
+        let offering: Vec<String> = registry()
+            .iter()
+            .map(|driver| DriverInfo::of(driver.as_ref()))
+            .filter(|info| info.offers_oracle_login)
+            .map(|info| info.id)
+            .collect();
+
+        assert_eq!(offering, ["oracle"]);
     }
 
     #[test]
@@ -262,6 +280,7 @@ mod tests {
             ("mongodb", TlsModeTag::Disable),
             ("mssql", TlsModeTag::VerifyFull),
             ("mysql", TlsModeTag::Prefer),
+            ("oracle", TlsModeTag::Disable),
             ("postgres", TlsModeTag::Prefer),
             ("redis", TlsModeTag::Disable),
             ("sqlite", TlsModeTag::Disable),

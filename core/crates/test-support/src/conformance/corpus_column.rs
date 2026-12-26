@@ -32,6 +32,7 @@ pub enum ValueCorpus {
     Mariadb,
     Mssql,
     Mysql,
+    Oracle,
     Postgres,
     Sqlite,
 }
@@ -80,6 +81,7 @@ impl ValueCorpus {
             Self::Duckdb => include_str!("../../corpus/duckdb.json"),
             Self::Mariadb | Self::Mysql => include_str!("../../corpus/mysql.json"),
             Self::Mssql => include_str!("../../corpus/mssql.json"),
+            Self::Oracle => include_str!("../../corpus/oracle.json"),
             Self::Postgres => include_str!("../../corpus/postgres.json"),
             Self::Sqlite => include_str!("../../corpus/sqlite.json"),
         }
@@ -99,13 +101,14 @@ impl ValueCorpus {
 mod tests {
     use super::ValueCorpus;
 
-    const EVERY: [ValueCorpus; 8] = [
+    const EVERY: [ValueCorpus; 9] = [
         ValueCorpus::Cassandra,
         ValueCorpus::Clickhouse,
         ValueCorpus::Duckdb,
         ValueCorpus::Mariadb,
         ValueCorpus::Mssql,
         ValueCorpus::Mysql,
+        ValueCorpus::Oracle,
         ValueCorpus::Postgres,
         ValueCorpus::Sqlite,
     ];
@@ -119,6 +122,7 @@ mod tests {
                 assert!(
                     column.declaration.starts_with("v ")
                         || column.declaration.starts_with("COLUMN v ")
+                        || column.declaration.starts_with("\"v\" ")
                         || column.declaration == "v",
                     "{corpus:?}: `{}` does not add `v`",
                     column.declaration

@@ -78,7 +78,7 @@ pub fn with_order_by(sql: &str, grammar: SqlGrammar, order: &str) -> Option<Stri
 // SHOW, EXPLAIN and the like read too, but take no ORDER BY.
 fn opens_query(kind: ScriptTokenKind, text: &str, grammar: SqlGrammar) -> bool {
     let verbs: &[&str] = match grammar {
-        SqlGrammar::MsSql => &["SELECT", "WITH"],
+        SqlGrammar::MsSql | SqlGrammar::Oracle => &["SELECT", "WITH"],
         _ => &["SELECT", "WITH", "VALUES", "TABLE"],
     };
     kind == ScriptTokenKind::OpenParen
@@ -218,6 +218,18 @@ mod tests {
             .as_deref(),
             Some("SELECT * FROM orders ORDER BY [total] DESC OFFSET 10 ROWS FETCH NEXT 5 ROWS ONLY")
         );
+    }
+
+    #[test]
+    fn an_oracle_query_is_sorted_before_its_fetch_clause() {
+        let sorted = |sql| with_order_by(sql, SqlGrammar::Oracle, "2 DESC");
+
+        assert_eq!(
+            sorted("SELECT a, b FROM x MINUS SELECT a, b FROM y ORDER BY 1 FETCH FIRST 5 ROWS ONLY").as_deref(),
+            Some("SELECT a, b FROM x MINUS SELECT a, b FROM y ORDER BY 2 DESC FETCH FIRST 5 ROWS ONLY")
+        );
+        assert_eq!(sorted("BEGIN NULL; END;"), None);
+        assert_eq!(sorted("SHOW PARAMETERS"), None);
     }
 
     #[test]

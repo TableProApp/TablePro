@@ -294,6 +294,28 @@ public sealed partial class ShellTests
 
     [Theory]
     [MemberData(nameof(Themes))]
+    public void AnOracleFormTakesAServiceOrASidAndARole(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+
+        app.Click(app.Find("NewConnectionCard"), () => app.HasWindow("New connection"));
+        var form = app.WaitForWindow("New connection");
+        app.Click(app.Find("Engine_oracle", form), () => app.TryFind("HostBox", form) is not null, form);
+        Assert.Equal("1521", app.Find("PortBox", form).AsTextBox().Text);
+        Assert.Equal("Service name", app.Find("DatabaseBox", form).Name);
+        app.Screenshot("446-form-oracle", form);
+
+        app.FindByName("SYSDBA", form).AsRadioButton().IsChecked = true;
+        app.FindByName("SID", app.Find("OracleTypeButtons", form)).AsRadioButton().IsChecked = true;
+
+        Assert.True(
+            Retry.WhileFalse(() => app.Find("DatabaseBox", form).Name == "SID", TimeSpan.FromSeconds(5)).Success);
+        Assert.True(app.FindByName("SYSDBA", form).AsRadioButton().IsChecked);
+        app.Screenshot("447-form-oracle-sid", form);
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
     public void AFailedTestSaysWhyInABarOfItsOwn(string theme)
     {
         using var app = AppSession.Launch(theme);

@@ -50,28 +50,32 @@ pub fn parse_expression(
     }
     Ok(ValidatedExpression {
         text: text.to_owned(),
-        literal: literal_of(&parsed),
+        literal: literal_of(&parsed, grammar),
     })
 }
 
 /// Peel the wrappers a user or a catalogue adds around a literal:
 /// parentheses and a cast both leave the value itself unchanged.
-fn literal_of(expr: &Expr) -> Option<LiteralToken> {
+fn literal_of(expr: &Expr, grammar: SqlGrammar) -> Option<LiteralToken> {
     match expr {
-        Expr::Nested(inner) => literal_of(inner),
-        Expr::Cast { expr, .. } => literal_of(expr),
+        Expr::Nested(inner) => literal_of(inner, grammar),
+        Expr::Cast { expr, .. } => literal_of(expr, grammar),
         Expr::UnaryOp {
             op: UnaryOperator::Minus,
             expr,
-        } => match literal_of(expr)? {
+        } => match literal_of(expr, grammar)? {
             LiteralToken::Number(number) => negate(&number),
             _ => None,
         },
         Expr::UnaryOp {
             op: UnaryOperator::Plus,
             expr,
-        } => literal_of(expr),
+        } => literal_of(expr, grammar),
         Expr::Value(value) => value_literal(&value.value),
+        // sqlparser's Oracle dialect predates 23ai's boolean.
+        Expr::Identifier(name) if grammar == SqlGrammar::Oracle && name.quote_style.is_none() => {
+            name.value.to_ascii_lowercase().parse().ok().map(LiteralToken::Boolean)
+        }
         _ => None,
     }
 }
@@ -83,6 +87,9 @@ fn value_literal(value: &AstValue) -> Option<LiteralToken> {
         | AstValue::NationalStringLiteral(text)
         | AstValue::EscapedStringLiteral(text)
         | AstValue::UnicodeStringLiteral(text) => Some(LiteralToken::Text(text.clone())),
+        AstValue::QuoteDelimitedStringLiteral(text) | AstValue::NationalQuoteDelimitedStringLiteral(text) => {
+            Some(LiteralToken::Text(text.value.clone()))
+        }
         AstValue::Number(text, _) => text.parse::<SqlDecimal>().ok().map(LiteralToken::Number),
         AstValue::Boolean(flag) => Some(LiteralToken::Boolean(*flag)),
         AstValue::Null => Some(LiteralToken::Null),
@@ -127,6 +134,41 @@ mod tests {
             let parsed = parse(text).unwrap_or_else(|error| panic!("{text}: {error}"));
             assert_eq!(parsed.literal, expected, "{text}");
         }
+    }
+
+    #[test]
+    fn oracle_expressions() {
+        let parse = |text: &str| parse_expression(SqlGrammar::Oracle, text, MAX_EXPRESSION_LEN);
+        let text = |text: &str| Some(LiteralToken::Text(text.to_owned()));
+        for (sql, literal) in [
+            ("q'[it's -- x]'", text("it's -- x")),
+            ("nq'!x!'", text("x")),
+            ("N'x'", text("x")),
+            ("'a\\'", text("a\\")),
+            ("TRUE", Some(LiteralToken::Boolean(true))),
+            ("\"TRUE\"", None),
+            ("SYSDATE", None),
+            ("SYSTIMESTAMP", None),
+            ("USER", None),
+            ("SYS_GUID()", None),
+            ("\"SEQ\".\"NEXTVAL\"", None),
+            ("\"SHOP\".\"ISEQ$$_1\".nextval", None),
+            ("DATE '2024-01-01'", None),
+            ("INTERVAL '1' DAY", None),
+            ("a$b = 1 AND c# LIKE 'x\\' ESCAPE '\\'", None),
+        ] {
+            let parsed = parse(sql).unwrap_or_else(|error| panic!("{sql}: {error}"));
+            assert_eq!(parsed.literal, literal, "{sql}");
+        }
+        for sql in [
+            "1; DROP TABLE x",
+            "1\n/\nDROP TABLE x",
+            "q'[x]",
+            "1\u{ff09} OR \u{ff08}1 = 1",
+        ] {
+            assert_eq!(parse(sql), Err(ExpressionSyntaxError::Invalid), "{sql}");
+        }
+        assert_eq!(parse("1 -- x"), Err(ExpressionSyntaxError::Comment));
     }
 
     #[test]

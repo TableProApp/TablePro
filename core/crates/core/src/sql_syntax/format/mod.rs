@@ -26,7 +26,12 @@ pub fn format_script(text: &str, grammar: SqlGrammar, settings: LexicalSettings)
         // Terminators, GO and DELIMITER lines and the blank lines around them are the user's.
         out.push_str(text.get(cursor..range.start).unwrap_or_default());
         let source = text.get(range.clone()).unwrap_or_default();
-        if overlaps(&psql, &range) {
+        // sqlformat knows no blocks, and would drop a PL/SQL body's indentation.
+        let block = grammar == SqlGrammar::Oracle
+            && plan
+                .tokens(range.clone())
+                .any(|token| token.kind == ScriptTokenKind::Semicolon);
+        if block || overlaps(&psql, &range) {
             out.push_str(source);
         } else {
             out.push_str(&format_statement(source, grammar, settings));
@@ -282,6 +287,20 @@ mod tests {
 
         assert!(out.contains("--1"), "the operator was broken up: {out}");
         assert!(!out.contains("-- 1"), "the arithmetic became a comment: {out}");
+    }
+
+    #[test]
+    fn oracle_blocks_and_slash_lines_are_kept_and_sql_is_reflowed() {
+        let block = "BEGIN\n  IF a = 1 THEN\n    p;\n  END IF;\nEND;";
+        let java = "CREATE JAVA SOURCE NAMED \"X\" AS\nclass X {  int a;  }";
+        let source = format!("{block}\n/\n{java}\n/\nselect a from t where b = 1\n/\n");
+
+        let out = format(&source, SqlGrammar::Oracle);
+
+        assert!(out.starts_with(&format!("{block}\n/\n{java}\n/\nselect\n")), "{out}");
+        assert!(out.ends_with("\n/\n"), "{out}");
+        let quoted = "select q'[it's  x]' from dual";
+        assert_eq!(format(quoted, SqlGrammar::Oracle), quoted);
     }
 
     #[test]

@@ -2,8 +2,9 @@ use sqlparser::ast::DataType;
 use sqlparser::parser::Parser;
 use sqlparser::tokenizer::{Token, Tokenizer, Whitespace};
 
-use super::SqlGrammar;
 use super::errors::TypeSyntaxError;
+use super::script::{LexicalSettings, ScriptPlan, ScriptTokenKind};
+use super::{SqlGrammar, oracle_type};
 
 /// A type the engine's own parser accepted, plus what the app needs to
 /// know about its shape.
@@ -56,6 +57,9 @@ pub fn parse_type(grammar: SqlGrammar, text: &str, max_len: usize) -> Result<Val
     if contains_comment(grammar, text) {
         return Err(TypeSyntaxError::Comment);
     }
+    if grammar == SqlGrammar::Oracle {
+        return oracle_type::parse(text).ok_or(TypeSyntaxError::Invalid);
+    }
 
     let mut parser = Parser::new(dialect)
         .with_recursion_limit(RECURSION_LIMIT)
@@ -79,6 +83,15 @@ pub(crate) const RECURSION_LIMIT: usize = 64;
 /// Text the tokenizer refuses is left to the parser's message unless it
 /// opens a comment, such as an unterminated `/*`.
 pub(crate) fn contains_comment(grammar: SqlGrammar, text: &str) -> bool {
+    if grammar == SqlGrammar::Oracle {
+        return ScriptPlan::build(text, grammar, LexicalSettings::default_for(grammar))
+            .tokens(0..text.len())
+            .any(|token| {
+                let open = token.kind == ScriptTokenKind::Unterminated;
+                matches!(token.kind, ScriptTokenKind::LineComment | ScriptTokenKind::BlockComment)
+                    || (open && text.get(token.range).is_some_and(|text| text.starts_with("/*")))
+            });
+    }
     let Some(dialect) = grammar.parser_dialect() else {
         return false;
     };
@@ -220,6 +233,90 @@ mod tests {
         };
         assert_eq!(members.len(), 2);
         assert!(members[0].contains("it"), "{members:?}");
+    }
+
+    #[test]
+    fn oracle_types_oracle_declares() {
+        for text in [
+            "VARCHAR2(10 CHAR)",
+            "varchar2(10 byte)",
+            "NVARCHAR2(5)",
+            "CHAR",
+            "NATIONAL CHARACTER VARYING(5)",
+            "CHARACTER VARYING(10)",
+            "NUMBER",
+            "NUMBER(*)",
+            "NUMBER(*,2)",
+            "NUMBER(5,-2)",
+            "FLOAT(126)",
+            "DOUBLE PRECISION",
+            "RAW(16)",
+            "LONG",
+            "LONG RAW",
+            "TIMESTAMP",
+            "TIMESTAMP(6) WITH TIME ZONE",
+            "TIMESTAMP(6) WITH LOCAL TIME ZONE",
+            "INTERVAL DAY(2) TO SECOND(6)",
+            "INTERVAL DAY TO SECOND",
+            "INTERVAL YEAR(2) TO MONTH",
+            "UROWID(100)",
+            "JSON(OBJECT, ARRAY)",
+            "JSON(ARRAY(NUMBER, 5))",
+            "VECTOR(3, FLOAT32)",
+            "VECTOR(*, *, SPARSE)",
+        ] {
+            let parsed = parse(SqlGrammar::Oracle, text).unwrap_or_else(|error| panic!("{text}: {error}"));
+            assert_eq!(parsed.shape, TypeShape::Named { unsigned: false }, "{text}");
+            assert_eq!(parsed.text, text);
+        }
+        for text in [
+            "\"SHOP\".\"POINT\"",
+            "shop.point",
+            "\"DATE\"",
+            "REF point",
+            "REF \"SHOP\".\"POINT\"",
+            "SDO_GEOMETRY",
+            "MDSYS.SDO_GEOMETRY",
+            "XMLTYPE",
+        ] {
+            let parsed = parse(SqlGrammar::Oracle, text).unwrap_or_else(|error| panic!("{text}: {error}"));
+            assert_eq!(parsed.shape, TypeShape::Custom, "{text}");
+        }
+    }
+
+    #[test]
+    fn an_oracle_type_holds_no_other_clause() {
+        for text in [
+            "NUMBER; DROP TABLE x",
+            "NUMBER\n/\nDROP TABLE x",
+            "NUMBER)",
+            "NUMBER(5",
+            "NUMBER(5))",
+            "NUMBER(5) (6)",
+            "NUMBER('5')",
+            "NUMBER(5); ",
+            "NUMBER DEFAULT 1",
+            "NUMBER NOT NULL",
+            "NUMBER, b NUMBER",
+            "NUMBER\u{ff09} TABLESPACE x",
+            "VARCHAR2(10) COLLATE BINARY_CI",
+            "INTERVAL DAY",
+            "TIMESTAMP WITH ZONE",
+            "TIMESTAMP WITHOUT TIME ZONE",
+            "DATE.x.y",
+            "shop.",
+            ".point",
+            "REF",
+            "SELECT",
+            "'NUMBER'",
+            "5",
+            "t.a%TYPE",
+        ] {
+            assert_eq!(parse(SqlGrammar::Oracle, text), Err(TypeSyntaxError::Invalid), "{text}");
+        }
+        for text in ["NUMBER -- x", "NUMBER /* x */", "NUMBER /* x", "NUMBER\u{ff0d}- x"] {
+            assert_eq!(parse(SqlGrammar::Oracle, text), Err(TypeSyntaxError::Comment), "{text}");
+        }
     }
 
     #[test]

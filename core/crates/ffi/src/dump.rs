@@ -73,6 +73,7 @@ pub enum DumpObjectKindTag {
     Sequence,
     Function,
     Procedure,
+    Package,
     Table,
     Index,
     Constraint,
@@ -97,6 +98,7 @@ impl From<DumpObjectKind> for DumpObjectKindTag {
             DumpObjectKind::Sequence => Self::Sequence,
             DumpObjectKind::Function => Self::Function,
             DumpObjectKind::Procedure => Self::Procedure,
+            DumpObjectKind::Package => Self::Package,
             DumpObjectKind::Table => Self::Table,
             DumpObjectKind::Index => Self::Index,
             DumpObjectKind::Constraint => Self::Constraint,
@@ -444,6 +446,10 @@ mod tests {
         assert_eq!(record.omitted[0].table.name, "shapes");
         assert_eq!(record.omitted[0].count, 3);
         assert_eq!(record.skipped[0].kind, DumpObjectKindTag::Function);
+        assert_eq!(
+            DumpObjectKindTag::from(DumpObjectKind::Package),
+            DumpObjectKindTag::Package
+        );
         assert_eq!(record.skipped[0].reason, DumpSkipReasonTag::Encrypted);
         assert_eq!(record.unordered.len(), 2);
     }

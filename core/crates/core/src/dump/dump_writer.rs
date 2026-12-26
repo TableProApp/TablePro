@@ -244,6 +244,7 @@ impl Writer<'_> {
             if table.plain_columns.contains(&column.name) {
                 column.is_generated = false;
             }
+            column.column_type.read_form = self.dump().read_form(column);
         }
         // PostgreSQL allows a table of no columns, which no SELECT list
         // can read and whose rows only DEFAULT VALUES can write.
@@ -473,6 +474,7 @@ impl ResultSink for RowsSink {
                 if self.batch.is_none() {
                     self.batch = InsertBatch::new(
                         &*self.dialect,
+                        self.dialect.dump().unwrap_or(&NO_DUMP),
                         self.table_sql.clone(),
                         &columns,
                         &self.info,

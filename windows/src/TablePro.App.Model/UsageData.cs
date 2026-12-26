@@ -192,6 +192,7 @@ public sealed class UsageData : IAsyncDisposable
         "mongodb" => "MongoDB",
         "mssql" => "SQL Server",
         "mysql" => "MySQL",
+        "oracle" => "Oracle",
         "postgres" => "PostgreSQL",
         "redis" => "Redis",
         "sqlite" => "SQLite",

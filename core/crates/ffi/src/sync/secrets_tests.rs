@@ -210,6 +210,7 @@ fn record(name: &str, host: &str) -> ConnectionRecord {
         connect_timeout_secs: None,
         allows_file_access: None,
         edited_from: None,
+        oracle: None,
     }
 }
 

@@ -66,6 +66,11 @@ pub trait DdlDialect: Send + Sync + std::fmt::Debug {
         &ReferentialAction::ALL
     }
 
+    // Oracle takes ON DELETE and has no ON UPDATE.
+    fn update_actions(&self) -> &'static [ReferentialAction] {
+        self.referential_actions()
+    }
+
     /// Whether a foreign key can reference a table in another schema.
     /// Where it cannot, a key is offered only the tables of its own.
     fn references_other_schemas(&self) -> bool {

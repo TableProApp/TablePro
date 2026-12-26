@@ -134,6 +134,9 @@ pub fn config_message(error: &ConfigError) -> String {
         ConfigError::DuckDbNotAFile => crate::i18n::gettext(
             "This connection opens DuckDB on a server or in MotherDuck, which only TablePro for macOS can do.",
         ),
+        ConfigError::OracleNetworkEncryption => crate::i18n::gettext(
+            "This connection requires Oracle network encryption, which only TablePro for macOS and iOS supports. To connect from here, turn TLS on.",
+        ),
     }
 }
 
@@ -269,8 +272,8 @@ fn server_code_text(code: &ServerCode) -> String {
         ServerCode::LibSql { .. } => crate::i18n::gettext_f("libSQL error {code}", &[("code", &number)]),
         ServerCode::DuckDb { .. } => crate::i18n::gettext_f("DuckDB {code} error", &[("code", &number)]),
         ServerCode::Cql { .. } => crate::i18n::gettext_f("CQL error {code}", &[("code", &number)]),
-        // Redis names its errors by a word, such as WRONGTYPE.
-        ServerCode::Redis { .. } => number,
+        // Redis names its errors by a word, such as WRONGTYPE, and Oracle's codes start with ORA.
+        ServerCode::Redis { .. } | ServerCode::Oracle { .. } => number,
         ServerCode::Mongo { .. } => crate::i18n::gettext_f("MongoDB error {code}", &[("code", &number)]),
     }
 }

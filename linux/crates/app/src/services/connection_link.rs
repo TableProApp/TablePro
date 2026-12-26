@@ -1,12 +1,12 @@
 use gio::prelude::*;
 use tablepro_core::connection_url::ConnectionUrl;
-use tablepro_core::{DriverCapabilities, NetworkEndpoint, NetworkOption, is_local_socket_host};
+use tablepro_core::{DriverCapabilities, NetworkEndpoint, NetworkOption, OracleLogin, is_local_socket_host};
 use tablepro_storage::{ConnectionStore, SavedConnection};
 
 use super::share_link::{SHARE_LINK_SCHEME, is_share_link};
 
 // The schemes tablepro_core::connection_url::parse reads; the desktop entry claims each one.
-pub const LINK_SCHEMES: [&str; 23] = [
+pub const LINK_SCHEMES: [&str; 24] = [
     "cassandra",
     "ch",
     "clickhouse",
@@ -19,6 +19,7 @@ pub const LINK_SCHEMES: [&str; 23] = [
     "mssql",
     "mysql",
     "mysqlx",
+    "oracle",
     "postgres",
     "postgresql",
     "redis",
@@ -93,6 +94,7 @@ pub struct LinkTarget {
     pub port: u16,
     pub database: String,
     pub username: String,
+    pub oracle: OracleLogin,
     // The default port of an engine whose host may name an instance, as `HOST\NAME`.
     pub instance_port: Option<u16>,
 }
@@ -107,6 +109,7 @@ impl LinkTarget {
                 port: 0,
                 database: url.database.clone(),
                 username: String::new(),
+                oracle: OracleLogin::default(),
                 instance_port: None,
             };
         }
@@ -128,6 +131,7 @@ impl LinkTarget {
             database: url.database.clone(),
             host,
             username,
+            oracle: url.options.oracle,
             instance_port: caps
                 .default_port()
                 .filter(|_| caps.offers(NetworkOption::NamedInstance)),
@@ -138,8 +142,9 @@ impl LinkTarget {
         saved.driver_id == self.driver_id
             && self.names_host_of(saved)
             && saved.port == self.port
-            && saved.database == self.database
+            && saved.database_to_open() == self.database
             && saved.username == self.username
+            && saved.oracle_login() == self.oracle
     }
 
     // A URL that writes a SQL Server instance's port is read without the instance's name, so a name saved beside that
@@ -306,6 +311,29 @@ mod tests {
         let list = [saved("postgres", "db.example.com", 1, "shop", "ada")];
 
         assert!(saved_for_link(&target("postgresql://ada@db.example.com/shop", caps), &list).is_some());
+    }
+
+    #[test]
+    fn an_oracle_link_matches_the_service_the_mac_keeps_apart() {
+        let caps = &FakeDriver::NETWORK_CAPABILITIES;
+        let mut orders = saved("oracle", "db.example.com", 1521, "", "ada");
+        orders
+            .details
+            .additional_fields
+            .insert("oracleServiceName".to_owned(), "ORDERS".to_owned());
+
+        let link = target("oracle://ada@db.example.com:1521/ORDERS", caps);
+
+        assert!(link.matches(&orders));
+
+        for (field, value) in [("oracleRole", "sysdba"), ("oracleConnectionType", "sid")] {
+            let mut other = saved("oracle", "db.example.com", 1521, "ORDERS", "ada");
+            other
+                .details
+                .additional_fields
+                .insert(field.to_owned(), value.to_owned());
+            assert!(!link.matches(&other), "{field}");
+        }
     }
 
     #[test]

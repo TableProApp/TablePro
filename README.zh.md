@@ -78,8 +78,8 @@ Linux 原生安装包需要 GNOME 50 库：Ubuntu 26.04 / 26.10 使用 `ppa:tabl
 |---|---|
 | macOS | PostgreSQL、MySQL、MariaDB、SQLite、Redis、MongoDB、SQL Server 等。使用内置驱动和已签名插件；见[数据库目录](https://tablepro.app/databases)和[插件指南](https://docs.tablepro.app/features/plugins)。 |
 | iPhone / iPad | 包括 PostgreSQL、MySQL、MariaDB、SQLite、DuckDB、Redis、MongoDB 和 SQL Server。驱动随应用提供；见[移动端数据库支持](https://docs.tablepro.app/ios#supported-databases)。 |
-| Linux | 12 种引擎：PostgreSQL、MySQL、MariaDB、SQL Server、ClickHouse、Cassandra、ScyllaDB、SQLite、libSQL、DuckDB、Redis 和 MongoDB。见[支持的服务器及版本](linux/README.md#supported-servers)。 |
-| Windows | PostgreSQL、MySQL、MariaDB、SQL Server、ClickHouse、Cassandra、ScyllaDB、SQLite、libSQL、DuckDB、Redis、Valkey、MongoDB 和 SAP HANA。见[各数据库的限制](https://docs.tablepro.app/windows/connections#which-databases-work)。 |
+| Linux | 13 种引擎：PostgreSQL、MySQL、MariaDB、SQL Server、Oracle、ClickHouse、Cassandra、ScyllaDB、SQLite、libSQL、DuckDB、Redis 和 MongoDB。见[支持的服务器及版本](linux/README.md#supported-servers)。 |
+| Windows | PostgreSQL、MySQL、MariaDB、SQL Server、Oracle、ClickHouse、Cassandra、ScyllaDB、SQLite、libSQL、DuckDB、Redis、Valkey、MongoDB 和 SAP HANA。见[各数据库的限制](https://docs.tablepro.app/windows/connections#which-databases-work)。 |
 
 ## 功能
 

@@ -1,0 +1,184 @@
+use deadpool::managed::{PoolError, TimeoutType};
+use oracledb::{DbError, Error, ErrorKind};
+use tablepro_core::{
+    BusyReason, DriverError, LossPhase, ReadOnlyRefusal, ServerCode, ServerDiagnostics, TimeoutPhase,
+    UnsupportedFeature,
+};
+
+pub(crate) const CANCELLED_BY_USER: usize = 1013;
+
+const LOST: DriverError = DriverError::ConnectionLost {
+    during: LossPhase::Statement,
+};
+
+pub(crate) fn map_error(error: &Error) -> DriverError {
+    match error.kind() {
+        ErrorKind::DbError(error) => server_error(error, None),
+        ErrorKind::DeadConnection | ErrorKind::NotConnected | ErrorKind::UnableToRecover => LOST,
+        ErrorKind::StreamOperation | ErrorKind::TlsOperation | ErrorKind::OutOfData => LOST,
+        // The connection is in step: only a value, or the statement's text, is beyond the crate.
+        ErrorKind::UnsupportedDbType(db_type) => DriverError::Decode {
+            column: format!("{db_type:?}"),
+            detail: error.to_string(),
+        },
+        ErrorKind::ColumnTruncated(..)
+        | ErrorKind::InvalidEncodedString
+        | ErrorKind::InvalidEncodedVector
+        | ErrorKind::InvalidOsonEncodedBytes
+        | ErrorKind::NumericConversion
+        | ErrorKind::UnsupportedConversion(..)
+        | ErrorKind::UnsupportedOsonNodeType(..)
+        | ErrorKind::UnsupportedOsonVersion(..)
+        | ErrorKind::UnsupportedVectorFormat(..)
+        | ErrorKind::UnsupportedVectorVersion(..) => DriverError::Decode {
+            column: String::new(),
+            detail: error.to_string(),
+        },
+        ErrorKind::MissingBindValue(..) | ErrorKind::WrongNumPositionalBinds(..) | ErrorKind::InvalidBindName(..) => {
+            DriverError::Unsupported {
+                feature: UnsupportedFeature::EditorCommand { command: ":name" },
+            }
+        }
+        // An open quote or comment, found before anything was sent.
+        ErrorKind::ParseError(..) => DriverError::reported(ServerDiagnostics::new(None, error.to_string())),
+        _ => DriverError::Protocol(error.to_string()),
+    }
+}
+
+// The statement gives the error its place, which the server counts in bytes of UTF-8.
+pub(crate) fn map_statement_error(error: &Error, sql: &str) -> DriverError {
+    match error.kind() {
+        ErrorKind::DbError(error) => server_error(error, position(error.offset(), sql)),
+        _ => map_error(error),
+    }
+}
+
+pub(crate) fn map_login_error(error: &Error, database: &str) -> DriverError {
+    let mapped = match error.kind() {
+        ErrorKind::DbError(error) => match error.code() {
+            // SYS without a role, a missing SYSDBA grant, no CREATE SESSION, and an account locked or its password
+            // expired: typing the password again changes none of them.
+            1031 | 1045 | 28000 | 28001 | 28009 => DriverError::LoginRefused(Box::new(diagnostics(error, None))),
+            1005 | 1017 | 28040 => DriverError::auth(Some(diagnostics(error, None))),
+            _ => server_error(error, None),
+        },
+        ErrorKind::InvalidServiceName(..) | ErrorKind::InvalidSid(..) => DriverError::DatabaseNotFound {
+            database: database.to_owned(),
+        },
+        ErrorKind::ListenerRefusedConnection(..) | ErrorKind::ServerVersionNotSupported => {
+            DriverError::LoginRefused(Box::new(ServerDiagnostics::new(None, error.to_string())))
+        }
+        _ => map_error(error),
+    };
+    match mapped {
+        DriverError::ConnectionLost { .. } => DriverError::ConnectionLost {
+            during: LossPhase::Connect,
+        },
+        other => other,
+    }
+}
+
+fn server_error(error: &DbError, position: Option<u32>) -> DriverError {
+    let diagnostics = diagnostics(error, position);
+    match error.code() {
+        CANCELLED_BY_USER => DriverError::Cancelled,
+        // The session or the instance is gone.
+        28 | 1012 | 1033 | 1034 | 1089 | 1090 | 1092 | 2396 | 3113 | 3114 | 3135 => LOST,
+        // The transaction, the database or the tablespace takes no writes.
+        1456 | 16000 | 372 => DriverError::ReadOnly(ReadOnlyRefusal::server(diagnostics)),
+        54 | 30006 => DriverError::Timeout {
+            phase: TimeoutPhase::LockWait,
+            server_cancelled: true,
+        },
+        // The server's session or process limit.
+        18 | 20 => DriverError::Busy(BusyReason::NoFreeConnection),
+        _ => DriverError::reported(diagnostics),
+    }
+}
+
+fn diagnostics(error: &DbError, position: Option<u32>) -> ServerDiagnostics {
+    let number = u32::try_from(error.code()).unwrap_or_default();
+    let message = error.to_string();
+    // The crate adds a link to Oracle's error help below the server's text.
+    let message = message.split("\nHelp: ").next().unwrap_or_default().trim_end();
+    let prefix = format!("ORA-{number:05}: ");
+    ServerDiagnostics {
+        position,
+        ..ServerDiagnostics::new(
+            Some(ServerCode::Oracle { number }),
+            message.strip_prefix(&prefix).unwrap_or(message),
+        )
+    }
+}
+
+// Zero is also what a server sends for an error with no place in the text.
+fn position(offset: usize, sql: &str) -> Option<u32> {
+    let before = sql.get(..offset).filter(|_| offset > 0)?;
+    u32::try_from(before.chars().count() + 1).ok()
+}
+
+pub(crate) fn oracle_number(error: &DriverError) -> Option<u32> {
+    let diagnostics = match error {
+        DriverError::Server(diagnostics) | DriverError::LoginRefused(diagnostics) => diagnostics,
+        _ => return None,
+    };
+    match diagnostics.code {
+        Some(ServerCode::Oracle { number }) => Some(number),
+        _ => None,
+    }
+}
+
+// The connection is gone or out of step with the server, so it must not run anything else.
+pub(crate) fn ends_connection(error: &DriverError) -> bool {
+    matches!(
+        error,
+        DriverError::ConnectionLost { .. }
+            | DriverError::Transport(_)
+            | DriverError::Protocol(_)
+            | DriverError::Tls { .. }
+            | DriverError::CommitOutcomeUnknown { .. }
+    )
+}
+
+pub(crate) fn map_pool_error(error: PoolError<DriverError>) -> DriverError {
+    match error {
+        PoolError::Timeout(TimeoutType::Wait) => DriverError::Busy(BusyReason::NoFreeConnection),
+        PoolError::Timeout(TimeoutType::Create) => DriverError::Timeout {
+            phase: TimeoutPhase::Login,
+            server_cancelled: false,
+        },
+        PoolError::Timeout(TimeoutType::Recycle) => DriverError::Timeout {
+            phase: TimeoutPhase::Probe,
+            server_cancelled: false,
+        },
+        PoolError::Backend(error) => error,
+        PoolError::Closed => DriverError::ConnectionLost {
+            during: LossPhase::Idle,
+        },
+        other => DriverError::Protocol(other.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_error_is_placed_by_character_and_only_inside_the_statement() {
+        let sql = "SELECT 'é' FROM missing";
+
+        assert_eq!(position(17, sql), Some(17));
+        assert_eq!(position(0, sql), None);
+        assert_eq!(position(9, sql), None, "inside a character");
+        assert_eq!(position(900, sql), None);
+    }
+
+    #[test]
+    fn a_pool_with_no_free_connection_is_busy_and_not_lost() {
+        assert_eq!(
+            map_pool_error(PoolError::Timeout(TimeoutType::Wait)),
+            DriverError::Busy(BusyReason::NoFreeConnection)
+        );
+        assert!(ends_connection(&map_pool_error(PoolError::Closed)));
+    }
+}

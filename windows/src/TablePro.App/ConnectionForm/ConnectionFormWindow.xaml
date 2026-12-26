@@ -138,6 +138,16 @@
                     </ComboBox>
                     <TextBox x:Uid="UserBox" x:Name="UserBox" AutomationProperties.AutomationId="UserBox" />
                     <PasswordBox x:Uid="PasswordInput" x:Name="PasswordInput" AutomationProperties.AutomationId="PasswordInput" />
+                    <!-- In OracleRole's order. -->
+                    <RadioButtons x:Uid="OracleRoleButtons" x:Name="OracleRoleButtons" MaxColumns="3" AutomationProperties.AutomationId="OracleRoleButtons" Visibility="Collapsed">
+                        <RadioButton x:Uid="OracleRoleNormal" />
+                        <RadioButton x:Uid="OracleRoleSysDba" />
+                        <RadioButton x:Uid="OracleRoleSysOper" />
+                    </RadioButtons>
+                    <RadioButtons x:Uid="OracleTypeButtons" x:Name="OracleTypeButtons" MaxColumns="2" AutomationProperties.AutomationId="OracleTypeButtons" SelectionChanged="OnOracleTypeChanged" Visibility="Collapsed">
+                        <RadioButton x:Uid="OracleTypeService" />
+                        <RadioButton x:Uid="OracleTypeSid" />
+                    </RadioButtons>
                     <TextBox x:Uid="DatabaseBox" x:Name="DatabaseBox" AutomationProperties.AutomationId="DatabaseBox" />
                 </StackPanel>
 

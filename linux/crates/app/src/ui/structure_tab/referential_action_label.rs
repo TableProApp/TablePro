@@ -17,6 +17,12 @@ pub(super) fn action_at(actions: &[ReferentialAction], position: u32) -> Option<
     actions.get(index).copied()
 }
 
+/// Whether an engine leaves anything to choose. One that takes no action
+/// at all, as Oracle's ON UPDATE, lists only the SQL default.
+pub(super) fn offers_choice(actions: &[ReferentialAction]) -> bool {
+    actions.iter().any(|action| *action != ReferentialAction::NoAction)
+}
+
 /// A key the user drafted left an unset action to the database. One
 /// read from the database with no action is one the driver could not
 /// name, so the row says so rather than claim the default.
@@ -31,6 +37,7 @@ pub(super) fn action_text(action: Option<ReferentialAction>, drafted: bool) -> S
 #[cfg(test)]
 mod tests {
     use tablepro_core::ddl::DdlDialect;
+    use tablepro_core::dialect::SqlDialect;
 
     use super::*;
 
@@ -53,6 +60,18 @@ mod tests {
         }
         let past_the_end = u32::try_from(labels.len()).expect("a short list");
         assert_eq!(action_at(actions, past_the_end), None);
+    }
+
+    #[test]
+    fn oracle_offers_a_choice_on_delete_and_none_on_update() {
+        let oracle = tablepro_driver_oracle::OracleDialect::new(23);
+        let ddl = oracle.ddl().expect("Oracle edits a table's structure");
+
+        assert!(offers_choice(ddl.referential_actions()));
+        assert!(!offers_choice(ddl.update_actions()));
+        assert!(offers_choice(
+            tablepro_driver_mssql::MssqlDialect::new(16).update_actions()
+        ));
     }
 
     #[test]

@@ -3,8 +3,8 @@ use crate::sql_syntax::script::field_selection::field_selections;
 use crate::sql_syntax::script::{ScriptPlan, ScriptToken};
 use crate::sql_syntax::state_changing_functions::folded;
 use crate::sql_syntax::statement_access::{
-    CLIENT_SPLITS, Code, Kind, code_of, copies_in_cte_body, declares_columns, decodes_unicode_names, is, may_be_space,
-    spelled_in_escapes, split_at_blanks,
+    CLIENT_SPLITS, Code, Kind, code_of, copies_in_cte_body, declares_columns, decodes_unicode_names, is, is_oracle_dot,
+    may_be_space, oracle_run_texts, spelled_in_escapes, split_at_blanks,
 };
 use crate::unicode_blank::is_blank;
 
@@ -203,6 +203,48 @@ const CLICKHOUSE_FUNCTIONS: &[&str] = &[
 
 const CLICKHOUSE_FAMILIES: &[&str] = &["azureblobstorage", "iceberg", "deltalake", "hudi", "paimon"];
 
+// Oracle's packages that open a file, a connection or a program on the server, beyond FILESYSTEM_NAMES. A `*` ends the
+// name of a family.
+const ORACLE_PACKAGES: &[&str] = &[
+    "dbms_advisor",
+    "dbms_backup_restore",
+    "dbms_cloud*",
+    "dbms_credential",
+    "dbms_datapump",
+    "dbms_debug_jdwp",
+    "dbms_file_transfer",
+    "dbms_hadoop",
+    "dbms_java",
+    "dbms_ldap*",
+    "dbms_logmnr*",
+    "dbms_network_acl_admin",
+    "dbms_scheduler",
+    "dbms_vector*",
+    "dbms_xmlparser",
+    "dbms_xslprocessor",
+    "utl_dbws",
+    "utl_mail",
+];
+
+const ORACLE_TYPES: &[&str] = &["httpuritype", "urifactory", "sys_ftpuritype", "ftpuritype"];
+
+// What CREATE or ALTER makes that names a file, a program or another server.
+const ORACLE_OUTSIDE_OBJECTS: &[&str] = &["directory", "java", "library", "link", "pfile", "spfile"];
+
+const ORACLE_OBJECT_MODIFIERS: &[&str] = &[
+    "or",
+    "replace",
+    "and",
+    "resolve",
+    "compile",
+    "noforce",
+    "shared",
+    "public",
+    "database",
+    "editionable",
+    "noneditionable",
+];
+
 // An allowlist: an editor LOAD, or an extension DuckDB loads on its own, brings table functions no list knows.
 const DUCKDB_TABLE_FUNCTIONS: &[&str] = &[
     "range",
@@ -328,6 +370,14 @@ fn reaches_every_way(sql: &str, grammar: SqlGrammar) -> bool {
 }
 
 fn reaches(code: &[Code<'_>], grammar: SqlGrammar) -> bool {
+    let runs_outside = grammar == SqlGrammar::Oracle
+        && oracle_run_texts(code)
+            .iter()
+            .any(|text| reaches_outside_database(text, grammar));
+    runs_outside || parts_reach(code, grammar)
+}
+
+fn parts_reach(code: &[Code<'_>], grammar: SqlGrammar) -> bool {
     code.split(|token| token.kind == Kind::End)
         .filter(|part| !part.is_empty())
         .any(|part| {
@@ -339,10 +389,48 @@ fn reaches(code: &[Code<'_>], grammar: SqlGrammar) -> bool {
                     calls_outside(part, index, grammar, &selected) || copies_in_cte_body(part, index, grammar)
                 })
                 || (grammar == SqlGrammar::MsSql && holds_tsql_file_statement(part))
+                || (grammar == SqlGrammar::Oracle && oracle_reaches(part))
                 || (grammar == SqlGrammar::DuckDb && duckdb_reads_a_file_as_a_table(part))
                 || (grammar == SqlGrammar::DuckDb && names_duckdb_pragma(part))
                 || (grammar == SqlGrammar::DuckDb && duckdb_statement_reaches(part))
         })
+}
+
+fn oracle_reaches(part: &[Code<'_>]) -> bool {
+    (0..part.len()).any(|index| oracle_reaches_at(part, index)) || defines_oracle_outside_object(part)
+}
+
+fn oracle_reaches_at(part: &[Code<'_>], index: usize) -> bool {
+    let token = &part[index];
+    let next = part.get(index + 1);
+    match token.kind {
+        // `t@link` is a table on another server.
+        Kind::Other => matches!(token.text, "@" | "\u{ff20}"),
+        Kind::Word if token.is_word(&["external"]) => {
+            next.is_some_and(|next| next.kind == Kind::Open)
+                || index
+                    .checked_sub(1)
+                    .is_some_and(|before| part[before].is_word(&["organization"]))
+        }
+        Kind::Word | Kind::Quoted if next.is_some_and(is_oracle_dot) => {
+            let reads_file = |member: &Code<'_>| starts_with_any(member.text, &["file", "load"]);
+            ORACLE_PACKAGES.iter().any(|package| match package.strip_suffix('*') {
+                Some(family) => starts_with_any(token.text, &[family]),
+                None => token.text.eq_ignore_ascii_case(package),
+            }) || is(token.text, ORACLE_TYPES)
+                || (is(token.text, &["dbms_lob"]) && part.get(index + 2).is_some_and(reads_file))
+        }
+        Kind::Word | Kind::Quoted => is(token.text, ORACLE_TYPES) && next.is_some_and(|next| next.kind == Kind::Open),
+        _ => false,
+    }
+}
+
+fn defines_oracle_outside_object(part: &[Code<'_>]) -> bool {
+    let mut words = part.iter().take_while(|token| token.kind == Kind::Word);
+    words.next().is_some_and(|verb| verb.is_word(&["create", "alter"]))
+        && words
+            .find(|word| !word.is_word(ORACLE_OBJECT_MODIFIERS))
+            .is_some_and(|kind| kind.is_word(ORACLE_OUTSIDE_OBJECTS))
 }
 
 // `GRANT ADMINISTER BULK OPERATIONS` names a permission, and neither BULK INSERT nor OPENROWSET(BULK ...) goes on so.
@@ -1164,6 +1252,47 @@ mod tests {
             ),
         ] {
             assert!(reaches_outside_database(sql, grammar), "{sql} on {grammar:?}");
+        }
+    }
+
+    #[test]
+    fn oracle_files_links_and_programs_reach_outside() {
+        for sql in [
+            "SELECT * FROM t@link",
+            "SELECT * FROM t @ \"LINK\"",
+            "SELECT * FROM t\u{ff20}link",
+            "INSERT INTO t@link VALUES (1)",
+            "SELECT BFILENAME('D', 'x') FROM dual",
+            "SELECT HTTPURITYPE('http://h').GETCLOB() FROM dual",
+            "SELECT SYS.HTTPURITYPE.CREATEURI('http://h').GETCLOB() FROM dual",
+            "SELECT UTL_HTTP.REQUEST('http://h') FROM dual",
+            "SELECT UTL_INADDR.GET_HOST_ADDRESS('h') FROM dual",
+            "SELECT DBMS_LDAP.INIT('h', 389) FROM dual",
+            "SELECT DBMS_LOB.FILEEXISTS(b) FROM t",
+            "SELECT * FROM DBMS_CLOUD.LIST_OBJECTS('c', 'u')",
+            "BEGIN sys.utl_file.fremove('D', 'x'); END;",
+            "BEGIN DBMS_SCHEDULER.CREATE_JOB('j', 'EXECUTABLE', '/bin/sh'); END;",
+            "BEGIN DBMS_XSLPROCESSOR.CLOB2FILE(c, 'D', 'x'); END;",
+            "BEGIN EXECUTE IMMEDIATE 'CREATE DIRECTORY d AS ''/'''; END;",
+            "SELECT * FROM EXTERNAL ((a NUMBER) TYPE ORACLE_LOADER LOCATION ('x'))",
+            "CREATE TABLE t (a NUMBER) ORGANIZATION EXTERNAL (LOCATION ('x'))",
+            "CREATE OR REPLACE DIRECTORY d AS '/etc'",
+            "CREATE SHARED PUBLIC DATABASE LINK l USING 'tns'",
+            "CREATE OR REPLACE LIBRARY l AS '/x.so'",
+            "CREATE PFILE = '/x' FROM SPFILE",
+            "CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED \"X\" AS\npublic class X {}",
+        ] {
+            assert!(reaches_outside_database(sql, SqlGrammar::Oracle), "{sql}");
+        }
+        for sql in [
+            "SELECT 'a@b.c', \"x@y\" FROM t",
+            "SELECT external, directory, link FROM t",
+            "SELECT DBMS_LOB.SUBSTR(c, 10) FROM t",
+            "SELECT DBMS_METADATA.GET_DDL('TABLE', 'T') FROM dual",
+            "CREATE TABLE link (a NUMBER)",
+            "BEGIN DBMS_OUTPUT.PUT_LINE('CREATE DIRECTORY d'); END;",
+        ] {
+            assert!(!reaches_outside_database(sql, SqlGrammar::Oracle), "{sql}");
         }
     }
 

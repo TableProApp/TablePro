@@ -59,6 +59,22 @@ public sealed class TeamConnectionTests : IDisposable
         Assert.Empty(cleared.Details.AdditionalFields);
     }
 
+    // The Mac shares an Oracle connection with its service among the plugin's fields.
+    [Fact]
+    public void ACopyOfTheMacsOracleConnectionShowsTheServiceItOpens()
+    {
+        var connection = new SavedConnection(
+            Guid.NewGuid(), "orders", "oracle", "db", 1521, string.Empty, "app", TlsSettings.Disabled);
+        var plain = Copy(connection).Record;
+        var fields = new Dictionary<string, string> { ["oracleServiceName"] = "ORDERS", ["oracleRole"] = "sysdba" };
+
+        var copy = new TeamConnectionCopy(
+            plain with { Details = plain.Details with { AdditionalFields = fields } }, "{}");
+
+        Assert.Equal("ORDERS", copy.Connection.Database);
+        Assert.Equal(new OracleLogin(NamesSid: false, OracleRole.SysDba), copy.Connection.Oracle);
+    }
+
     // This computer published the connection, so the team's copy carries its id; the saved password stays here.
     [Fact]
     public async Task ACopyWithTheIdOfASavedConnectionNeverSignsInWithItsPassword()

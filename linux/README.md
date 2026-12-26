@@ -4,7 +4,7 @@ Native Linux database client, the Linux sibling of the macOS TablePro app. It bu
 
 ## Status
 
-The first release is [0.1.0](https://github.com/TableProApp/TablePro/releases/tag/linux-v0.1.0). It connects to 11 engines: PostgreSQL, MySQL, MariaDB, SQL Server, ClickHouse, Cassandra, ScyllaDB, SQLite, DuckDB, Redis and MongoDB. The next release adds libSQL. [Supported servers](#supported-servers) lists the tested versions and limits. A window holds several connection sessions side by side in one tab view. Follow the [install guide](https://docs.tablepro.app/linux/install) for the PPA, COPR and Flatpak repositories. [docs/features.md](docs/features.md) lists what is built, the repository's [ROADMAP.md](../ROADMAP.md) what is not, and [docs/releasing.md](docs/releasing.md#release-criteria) the release criteria.
+The first release is [0.1.0](https://github.com/TableProApp/TablePro/releases/tag/linux-v0.1.0). It connects to 11 engines: PostgreSQL, MySQL, MariaDB, SQL Server, ClickHouse, Cassandra, ScyllaDB, SQLite, DuckDB, Redis and MongoDB. The next release adds libSQL and Oracle. [Supported servers](#supported-servers) lists the tested versions and limits. A window holds several connection sessions side by side in one tab view. Follow the [install guide](https://docs.tablepro.app/linux/install) for the PPA, COPR and Flatpak repositories. [docs/features.md](docs/features.md) lists what is built, the repository's [ROADMAP.md](../ROADMAP.md) what is not, and [docs/releasing.md](docs/releasing.md#release-criteria) the release criteria.
 
 ## Supported servers
 
@@ -17,6 +17,7 @@ TablePro supports the server releases their vendors still support, and PostgreSQ
 | MySQL | 8.0, 8.4 and 9.7 | 8.1 to 9.6, innovation releases past end of life. 5.7 and older |
 | MariaDB | 10.11, 11.4 and 12.3 | 10.6 and older, past end of life (10.6 on 2026-07-06). Rolling releases such as 13.0 |
 | SQL Server | 2017, 2019, 2022 and 2025 | 2016 and older, past extended support (2016 on 2026-07-14) |
+| Oracle | 18c, 21c and 23ai | 11.2 and older. Releases between the tested ones, such as 19c, are not tested. A server that requires Native Network Encryption, and an account that has only a 10G password verifier |
 | ClickHouse | 26.3 and 26.8 | Monthly releases between long-term ones. 25.8 and older long-term releases, past end of life (25.8 on 2026-08-29) |
 | Apache Cassandra | 4.0 and 5.0 | 3.11 and older, past end of life. 6.0 until it is released |
 | ScyllaDB | 2025.1 and 2026.1 | Feature releases between long-term ones, such as 2026.3. Enterprise 2024.1 and older, past end of life |
@@ -132,7 +133,7 @@ Besides the usage data below, TablePro makes no network requests of its own unti
 | GUI toolkit | GTK 4, libadwaita, GtkSourceView and GLib at the GNOME 50 floor ([ADR 0015](docs/decisions/0015-gnome-50-platform-floor.md)) |
 | App architecture | gtk-rs subclasses with composite templates ([ADR 0012](docs/decisions/0012-window-per-session.md)), several connection sessions to a window ([ADR 0028](docs/decisions/0028-sessions-share-a-window.md)) |
 | Async | the app's tokio runtime (`AppRuntime`) for background work, results delivered to the GLib main loop |
-| Database drivers | tokio-postgres with deadpool-postgres (PostgreSQL), sqlx 0.9 (MySQL and MariaDB, SQLite), tiberius 0.13 (SQL Server), the official `clickhouse` crate, scylla 1.9 (Cassandra and ScyllaDB), redis 1.7 (Redis), the app's own Hrana client over hyper (libSQL), mongodb 3.9 (MongoDB) and the `duckdb` crate with DuckDB compiled in, all from crates.io ([ADR 0016](docs/decisions/0016-driver-contract-v2.md)) |
+| Database drivers | tokio-postgres with deadpool-postgres (PostgreSQL), sqlx 0.9 (MySQL and MariaDB, SQLite), tiberius 0.13 (SQL Server), Oracle's `oracledb` crate, a beta (Oracle), the official `clickhouse` crate, scylla 1.9 (Cassandra and ScyllaDB), redis 1.7 (Redis), the app's own Hrana client over hyper (libSQL), mongodb 3.9 (MongoDB) and the `duckdb` crate with DuckDB compiled in, all from crates.io ([ADR 0016](docs/decisions/0016-driver-contract-v2.md)) |
 | SSH | the system OpenSSH client ([ADR 0013](docs/decisions/0013-openssh-client-transport.md)) |
 | TLS | rustls with aws-lc-rs as the only crypto provider ([ADR 0009](docs/decisions/0009-crypto-provider-and-sources.md)) |
 | Secrets | oo7: the Secret portal inside Flatpak, the Secret Service over D-Bus on the host ([ADR 0004](docs/decisions/0004-libsecret-secret-storage.md)) |
@@ -452,6 +453,7 @@ well as with TablePro:
 | PostgreSQL | `pg_dump` plain format, INSERTs instead of COPY | `psql -v ON_ERROR_STOP=1 -f file.sql` | Owners, grants, policies, rules, publications, event triggers, foreign tables; the rows of extension configuration tables |
 | MySQL, MariaDB | `mysqldump`, with its `SET` header and `DELIMITER ;;` blocks | `mysql db < file.sql` | Events; FEDERATED and CONNECT tables, whose rows are another server's; `DEFINER` clauses, so the account that loads the file owns the objects |
 | SQL Server | SSMS's Generate Scripts, a `GO` after each batch | `sqlcmd -b -i file.sql` | CLR and encrypted modules, which have no SQL to write; the indexes of indexed views; system versioning, so a temporal table and its history load as ordinary tables with their period times |
+| Oracle | A SQL*Plus script, a `/` after each PL/SQL block | `sqlplus user@//host:1521/service @file.sql`, after the `SET DEFINE OFF` that the first line of the file names | External tables, tables of objects and tables with a nested table; synonyms, grants and database links |
 | ClickHouse | `SHOW CREATE` for each table and view | `clickhouse-client < file.sql` | User-defined functions, which belong to no database; the rows a materialized view without `TO` keeps itself, so it fills again only from new rows |
 | SQLite, libSQL | `sqlite3 .dump` | `sqlite3 new.db < file.sql` | |
 | DuckDB | `EXPORT DATABASE`, in one file | `duckdb new.duckdb < file.sql` | |
@@ -466,8 +468,9 @@ ScyllaDB have no SQL dump; use `redis-cli --rdb`, `mongodump` or
 **Main menu → Import SQL File…** runs a `.sql` or `.sql.gz` file on the
 connection, on a session of its own so what the file sets stays there.
 The file is read as it runs, so its size does not matter. It is split
-as the engine's client splits it: at `;`, at a MySQL `DELIMITER`, and at
-SQL Server `GO` lines, a `GO 3` batch running three times. Files from
+as the engine's client splits it: at `;`, at a MySQL `DELIMITER`, at a
+line with only `/` after an Oracle PL/SQL block, and at SQL Server `GO`
+lines, a `GO 3` batch running three times. Files from
 `pg_dump` load too: their `COPY ... FROM stdin` rows go through
 PostgreSQL's copy protocol as psql sends them, text or CSV, and the
 `\restrict` and `\unrestrict` lines that only psql reads are passed
@@ -483,8 +486,8 @@ line.
   undoes everything the file did. The file's own `BEGIN` and `COMMIT`
   are passed over inside it, and a `ROLLBACK`, or a SQL Server batch that
   holds a `COMMIT` or `ROLLBACK`, stops the import before it runs. MySQL,
-  MariaDB and ClickHouse commit each statement as it runs, so what ran
-  before a failure stays.
+  MariaDB, Oracle and ClickHouse commit each statement as it runs, so what
+  ran before a failure stays.
 - On Safe Mode Read-Only, Import SQL File is off. On Confirm
   Writes, the import dialog is the one question for the whole file.
 - A file must be UTF-8. A MySQL dump of binary columns made without

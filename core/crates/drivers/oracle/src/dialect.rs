@@ -1,0 +1,760 @@
+use chrono::Datelike;
+use tablepro_core::admin::ActivityDialect;
+use tablepro_core::column::{
+    BoolStorage, ColumnInfo, ColumnKind, ColumnType, FloatWidth, IntegerWidth, ReadForm, SqlExpression, TemporalZone,
+    TextLength,
+};
+use tablepro_core::ddl::DdlDialect;
+use tablepro_core::dialect::{
+    BindError, BindTarget, DialectCapabilities, InsertBatchLimits, InsertConflict, KeysetDirection, LikeCase, LikeForm,
+    LiteralError, Placeholder, SqlDialect,
+};
+use tablepro_core::dump::DumpDialect;
+use tablepro_core::edit::{CellExpression, MomentKind};
+use tablepro_core::filter::{FilterOp, operators_for};
+use tablepro_core::meta::{EngineRowId, EngineRowIdPart, TableRef};
+use tablepro_core::server_settings::ServerSettingsDialect;
+use tablepro_core::sql_syntax::{
+    ExpressionSyntaxError, HistoryRecording, MAX_EXPRESSION_LEN, MAX_TYPE_LEN, SqlGrammar, TypeSyntaxError,
+    parse_expression, parse_type,
+};
+use tablepro_core::statement::{BoundParam, ParamType};
+use tablepro_core::value::{SqlInterval, Temporal, Value};
+
+use crate::catalog::column_type;
+use crate::dump::OracleDump;
+use crate::encode::oracle_year;
+
+const MAX_LITERAL_BYTES: usize = 4_000;
+// Two digits a byte.
+const MAX_RAW_LITERAL_BYTES: usize = MAX_LITERAL_BYTES / 2;
+// A comparison pads the shorter of two CHARs, and only when both are one.
+const LONGEST_CHAR: &str = "CHAR(2000)";
+const ZONED_FORMAT: &str = "SYYYY-MM-DD HH24:MI:SS.FFTZH:TZM";
+// Characters whose longest form fits the 4,000 bytes DBMS_LOB.SUBSTR may return to SQL.
+const SORTED_CHARACTERS: u32 = 1_000;
+
+const NULL_TESTS: &[FilterOp] = &[FilterOp::IsNull, FilterOp::IsNotNull];
+// Oracle compares none of the large types with `=`.
+const LARGE_TEXT: &[FilterOp] = &[
+    FilterOp::Contains,
+    FilterOp::StartsWith,
+    FilterOp::EndsWith,
+    FilterOp::Like,
+    FilterOp::NotLike,
+    FilterOp::Ilike,
+    FilterOp::IsNull,
+    FilterOp::IsNotNull,
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OracleDialect {
+    major_version: u32,
+}
+
+impl OracleDialect {
+    pub fn new(major_version: u32) -> Self {
+        Self { major_version }
+    }
+
+    pub(crate) fn major_version(&self) -> u32 {
+        self.major_version
+    }
+}
+
+// The server refuses a name that holds a double quote (ORA-25716). Doubled, it cannot end the name either.
+pub(crate) fn quote(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+
+pub(crate) fn string_literal(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "''"))
+}
+
+impl SqlDialect for OracleDialect {
+    fn capabilities(&self) -> DialectCapabilities {
+        DialectCapabilities {
+            exact_row_counts: true,
+            insert_conflict: InsertConflict::Refused,
+        }
+    }
+
+    fn grammar(&self) -> SqlGrammar {
+        SqlGrammar::Oracle
+    }
+
+    fn quote_identifier(&self, name: &str) -> String {
+        quote(name)
+    }
+
+    fn placeholder(&self, ordinal: usize, value: Value, target: BindTarget<'_>) -> Result<Placeholder, BindError> {
+        let marker = format!(":{}", ordinal + 1);
+        let (sql, param_type, value) = match target {
+            BindTarget::Pattern => (marker, ParamType::Text, value),
+            BindTarget::EngineRowId(EngineRowIdPart::OracleRowid) => {
+                (format!("CHARTOROWID({marker})"), ParamType::Text, value)
+            }
+            BindTarget::EngineRowId(EngineRowIdPart::OracleRowScn) => (
+                marker,
+                match value {
+                    Value::Decimal(_) => ParamType::Decimal,
+                    _ => ParamType::Int64,
+                },
+                value,
+            ),
+            BindTarget::EngineRowId(_) => {
+                return Err(BindError::Unrepresentable {
+                    expected: "an Oracle row address",
+                    found: "another engine's row address",
+                });
+            }
+            BindTarget::Column(column) => column_marker(marker, value, column)?,
+        };
+        Ok(Placeholder::bound(sql, BoundParam::new(value, param_type)?))
+    }
+
+    fn literal(&self, value: &Value, column: &ColumnType) -> Result<String, LiteralError> {
+        let unrepresentable = || LiteralError::Unrepresentable {
+            found: value.variant_name(),
+        };
+        Ok(match value {
+            Value::Null => "NULL".to_owned(),
+            Value::Bool(flag) => if *flag { "TRUE" } else { "FALSE" }.to_owned(),
+            Value::Int32(integer) => integer.to_string(),
+            Value::Int(integer) => integer.to_string(),
+            Value::UInt(integer) => integer.to_string(),
+            Value::WideInt(integer) => integer.to_string(),
+            Value::Decimal(decimal) if decimal.is_finite() => decimal.to_string(),
+            Value::Float32(real) => binary_float(f64::from(*real), &format!("{real:e}"), 'f', "BINARY_FLOAT"),
+            Value::Float64(real) => binary_float(*real, &format!("{real:e}"), 'd', "BINARY_DOUBLE"),
+            Value::Text(text) if matches!(column.kind, ColumnKind::Timestamp { .. }) => zoned(&string_literal(text)),
+            Value::Text(text) => text_literal(text, column),
+            Value::Json(json) => text_literal(json.as_str(), column),
+            Value::Bytes(bytes) if bytes.len() <= MAX_RAW_LITERAL_BYTES => {
+                format!("HEXTORAW('{}')", tablepro_core::hex::encode_lower(bytes))
+            }
+            Value::Date(Temporal::Finite(date)) => format!("DATE '{}'", day(*date)),
+            Value::Timestamp(Temporal::Finite(stamp)) => match column.kind.fractional_digits() {
+                Some(0) => format!(
+                    "TO_DATE('{} {}', 'SYYYY-MM-DD HH24:MI:SS')",
+                    day(*stamp),
+                    stamp.format("%H:%M:%S")
+                ),
+                _ => format!("TIMESTAMP '{} {}'", day(*stamp), stamp.format("%H:%M:%S%.f")),
+            },
+            Value::TimestampTz(Temporal::Finite(stamp)) => {
+                let stamp = stamp.to_datetime();
+                format!("TIMESTAMP '{} {}'", day(stamp), stamp.format("%H:%M:%S%.f %:z"))
+            }
+            Value::Interval(interval) if is_zero_in_months(interval, column) => {
+                "INTERVAL '0-0' YEAR TO MONTH".to_owned()
+            }
+            Value::Interval(interval) => interval_literal(interval).ok_or_else(unrepresentable)?,
+            Value::Undecodable(undecodable) => {
+                return Err(LiteralError::Undecodable {
+                    reason: format!("{:?}", undecodable.reason),
+                });
+            }
+            _ => return Err(unrepresentable()),
+        })
+    }
+
+    fn escape_like_text(&self, text: &str) -> String {
+        let mut escaped = String::with_capacity(text.len());
+        for character in text.chars() {
+            if matches!(character, '!' | '%' | '_') {
+                escaped.push('!');
+            }
+            escaped.push(character);
+        }
+        escaped
+    }
+
+    fn like_predicate(&self, column_sql: &str, pattern_sql: &str, form: LikeForm) -> String {
+        let (left, right) = match form.case {
+            LikeCase::Insensitive => (format!("LOWER({column_sql})"), format!("LOWER({pattern_sql})")),
+            LikeCase::EngineDefault => (column_sql.to_owned(), pattern_sql.to_owned()),
+        };
+        let operator = if form.negated { "NOT LIKE" } else { "LIKE" };
+        match form.escaped {
+            true => format!("{left} {operator} {right} ESCAPE '!'"),
+            false => format!("{left} {operator} {right}"),
+        }
+    }
+
+    fn row_window(&self, order_by: Option<&str>, limit: u64, offset: u64) -> String {
+        let order = order_by
+            .map(str::trim)
+            .filter(|order| !order.is_empty())
+            .map(|order| format!(" ORDER BY {order}"))
+            .unwrap_or_default();
+        format!("{order} OFFSET {offset} ROWS FETCH NEXT {limit} ROWS ONLY")
+    }
+
+    // Oracle has no `(a, b) > (:1, :2)`, so it is written out: `a > :1 OR (a = :1 AND b > :2)`.
+    fn row_value_after(&self, key_sql: &[String], markers: &[String], direction: KeysetDirection) -> String {
+        let comparison = direction.comparison();
+        let pairs: Vec<(&String, &String)> = key_sql.iter().zip(markers).collect();
+        pairs
+            .iter()
+            .enumerate()
+            .map(|(last, (key, marker))| {
+                let mut terms: Vec<String> = pairs
+                    .iter()
+                    .take(last)
+                    .map(|(earlier, marker)| format!("{earlier} = {marker}"))
+                    .collect();
+                terms.push(format!("{key} {comparison} {marker}"));
+                match terms.len() {
+                    1 => terms.concat(),
+                    _ => format!("({})", terms.join(" AND ")),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" OR ")
+    }
+
+    fn engine_row_id(&self, id: EngineRowId) -> Option<String> {
+        let parts: Option<Vec<String>> = id
+            .parts()
+            .iter()
+            .map(|part| {
+                let column = self.engine_row_id_column(*part)?;
+                Some(format!("{column} AS {}", quote(part.projection_alias())))
+            })
+            .collect();
+        parts.map(|parts| parts.join(", "))
+    }
+
+    fn engine_row_id_column(&self, part: EngineRowIdPart) -> Option<String> {
+        match part {
+            EngineRowIdPart::OracleRowid => Some("ROWID".to_owned()),
+            EngineRowIdPart::OracleRowScn => Some("ORA_ROWSCN".to_owned()),
+            _ => None,
+        }
+    }
+
+    fn parse_type(&self, text: &str) -> Result<ColumnType, TypeSyntaxError> {
+        Ok(column_type(&parse_type(SqlGrammar::Oracle, text, MAX_TYPE_LEN)?.text))
+    }
+
+    fn parse_expression(&self, text: &str) -> Result<SqlExpression, ExpressionSyntaxError> {
+        let parsed = parse_expression(SqlGrammar::Oracle, text, MAX_EXPRESSION_LEN)?;
+        Ok(SqlExpression::from_catalog_text(parsed.text))
+    }
+
+    fn history_recording(&self, sql: &str) -> HistoryRecording {
+        SqlGrammar::Oracle.history_recording(sql)
+    }
+
+    fn filter_operators(&self, column: &ColumnInfo) -> &'static [FilterOp] {
+        match (&column.column_type.kind, declared_name(column)) {
+            (_, "LONG" | "LONG RAW" | "BLOB" | "BFILE") => NULL_TESTS,
+            (ColumnKind::Json { .. } | ColumnKind::Xml, _) | (_, "CLOB" | "NCLOB") => LARGE_TEXT,
+            (kind, _) => operators_for(kind),
+        }
+    }
+
+    fn projection(&self, column: &ColumnInfo) -> String {
+        let name = quote(&column.name);
+        match (column.column_type.read_form, &column.column_type.kind) {
+            (ReadForm::ServerText, ColumnKind::Xml) => format!("{} AS {name}", serialized_xml(&name)),
+            (ReadForm::ServerText, ColumnKind::Timestamp { .. }) => format!(
+                "LTRIM(TO_CHAR(CAST({name} AS TIMESTAMP({}) WITH TIME ZONE), '{}')) AS {name}",
+                fraction_digits(&column.column_type),
+                zoned_format(&column.column_type)
+            ),
+            (ReadForm::ServerText, ColumnKind::Json { .. }) => {
+                format!("JSON_SERIALIZE({name} RETURNING CLOB EXTENDED) AS {name}")
+            }
+            (ReadForm::ServerText, _) => match declared_name(column) {
+                "CLOB" => marked_when_empty(&name, &format!("TO_CLOB('{EMPTY_MARK}')")),
+                "NCLOB" => marked_when_empty(&name, &format!("TO_NCLOB('{EMPTY_MARK}')")),
+                "BLOB" => marked_when_empty(&name, &format!("TO_BLOB(HEXTORAW('{EMPTY_MARK}'))")),
+                _ => name,
+            },
+            _ => name,
+        }
+    }
+
+    fn sort_expression(&self, table: &TableRef, column: &ColumnInfo) -> String {
+        let name = format!("{}.{}", quote(&table.name), quote(&column.name));
+        let start = |text: &str| format!("DBMS_LOB.SUBSTR({text}, {SORTED_CHARACTERS}, 1)");
+        match (&column.column_type.kind, declared_name(column)) {
+            (ColumnKind::Xml, _) => start(&serialized_xml(&name)),
+            (_, "CLOB" | "NCLOB") => start(&name),
+            _ => name,
+        }
+    }
+
+    fn text_operand(&self, column: &ColumnInfo) -> Option<String> {
+        let name = quote(&column.name);
+        match column.column_type.kind {
+            ColumnKind::Xml => Some(serialized_xml(&name)),
+            ColumnKind::Json { .. } => Some(format!("JSON_SERIALIZE({name} RETURNING CLOB)")),
+            _ => None,
+        }
+    }
+
+    fn compared_marker(&self, column: &ColumnInfo, marker: String) -> String {
+        match column.column_type.kind {
+            ColumnKind::Text {
+                length: TextLength::Fixed(_),
+            } => format!("CAST({marker} AS {LONGEST_CHAR})"),
+            _ => marker,
+        }
+    }
+
+    // Rows go one to a statement, which the write sends many of at once.
+    fn insert_batch_limits(&self) -> InsertBatchLimits {
+        InsertBatchLimits {
+            rows: 1,
+            ..InsertBatchLimits::DEFAULT
+        }
+    }
+
+    fn insert_default_row(&self, _table_sql: &str) -> Option<String> {
+        None
+    }
+
+    fn key_probe(&self, table_sql: &str, predicate_sql: &str) -> String {
+        format!(
+            "SELECT COUNT(*) FROM (SELECT 1 AS one FROM {table_sql} WHERE {predicate_sql} FETCH FIRST 2 ROWS ONLY) probe"
+        )
+    }
+
+    fn cell_expressions(&self) -> &'static [CellExpression] {
+        const MOMENT: &[MomentKind] = &[MomentKind::Timestamp];
+        const EXPRESSIONS: &[CellExpression] = &[
+            CellExpression::new("SYSDATE", MOMENT, &[]),
+            CellExpression::new("SYSTIMESTAMP", MOMENT, &[]),
+            CellExpression::new("CURRENT_DATE", MOMENT, &[]),
+            CellExpression::new("CURRENT_TIMESTAMP", MOMENT, &[]),
+        ];
+        EXPRESSIONS
+    }
+
+    fn update_sets_default(&self) -> bool {
+        true
+    }
+
+    fn ddl(&self) -> Option<&dyn DdlDialect> {
+        Some(self)
+    }
+
+    fn dump(&self) -> Option<&dyn DumpDialect> {
+        Some(&OracleDump)
+    }
+
+    fn activity(&self) -> Option<&dyn ActivityDialect> {
+        Some(self)
+    }
+
+    fn settings(&self) -> Option<&dyn ServerSettingsDialect> {
+        Some(self)
+    }
+}
+
+fn declared_name(column: &ColumnInfo) -> &str {
+    column.column_type.name.as_str()
+}
+
+// What a dump reads in place of an empty LOB, which would come as NULL. A random number, so no value is ever it.
+pub(crate) const EMPTY_MARK: &str = "8c723a8bcf2051dbc56ccca46271ef3f0ce15050c53c0a8449a03ec2a548907a";
+
+fn marked_when_empty(name: &str, mark: &str) -> String {
+    format!("CASE WHEN sys.DBMS_LOB.GETLENGTH({name}) = 0 THEN {mark} ELSE {name} END AS {name}")
+}
+
+fn serialized_xml(column: &str) -> String {
+    format!("XMLSERIALIZE(CONTENT {column} AS CLOB NO INDENT)")
+}
+
+fn fraction_digits(column: &ColumnType) -> u8 {
+    column.kind.fractional_digits().unwrap_or(6).min(9)
+}
+
+fn zoned_format(column: &ColumnType) -> String {
+    let fraction = match fraction_digits(column) {
+        0 => String::new(),
+        digits => format!(".FF{digits}"),
+    };
+    format!("SYYYY-MM-DD HH24:MI:SS{fraction}TZH:TZM")
+}
+
+// What the statement says for the value, and the value as it is sent.
+fn column_marker(marker: String, value: Value, column: &ColumnInfo) -> Result<(String, ParamType, Value), BindError> {
+    let column_type = &column.column_type;
+    // The crate sends a moment without its offset, and a zero as days. Oracle reads both from their text.
+    let value = match value {
+        Value::TimestampTz(Temporal::Finite(stamp)) if matches!(column_type.kind, ColumnKind::Timestamp { .. }) => {
+            let stamp = stamp.to_datetime();
+            Value::Text(format!("{} {}", day(stamp), stamp.format("%H:%M:%S%.9f%:z")))
+        }
+        Value::Interval(interval) if is_zero_in_months(&interval, column_type) => {
+            return Ok((
+                format!("TO_YMINTERVAL({marker})"),
+                ParamType::Text,
+                Value::Text("0-0".to_owned()),
+            ));
+        }
+        value => value,
+    };
+    let (sql, param_type) = match &column_type.kind {
+        ColumnKind::Bool(BoolStorage::Native) => (marker, ParamType::Bool),
+        ColumnKind::Bool(BoolStorage::Integer) => (marker, ParamType::Int64),
+        ColumnKind::Integer(kind) if kind.width != IntegerWidth::W128 => (marker, ParamType::Int64),
+        ColumnKind::Integer(_) | ColumnKind::Decimal { .. } | ColumnKind::Money { .. } => (marker, ParamType::Decimal),
+        ColumnKind::Float(FloatWidth::F32) => (marker, ParamType::Float32),
+        ColumnKind::Float(FloatWidth::F64) => (marker, ParamType::Float64),
+        ColumnKind::Text {
+            length: TextLength::Fixed(_),
+        } => (marker, ParamType::FixedText),
+        ColumnKind::Text { .. } => (marker, ParamType::Text),
+        ColumnKind::Bytes { .. } => (marker, ParamType::Bytes),
+        ColumnKind::Json { .. } => (marker, ParamType::Json),
+        // XMLTYPE takes no NULL.
+        ColumnKind::Xml if value.is_null() => (marker, ParamType::Text),
+        ColumnKind::Xml => (format!("XMLTYPE({marker})"), ParamType::Text),
+        // A key read as text names its row again.
+        ColumnKind::Timestamp { .. } if matches!(value, Value::Text(_)) => (zoned(&marker), ParamType::Text),
+        ColumnKind::Timestamp {
+            zone: TemporalZone::Offset,
+            ..
+        } => (marker, ParamType::TimestampTz),
+        // Compared with a TIMESTAMP, a DATE column is converted row by row, which no index serves.
+        ColumnKind::Timestamp {
+            fractional_digits: Some(0),
+            ..
+        } if column_type.name.eq_ignore_ascii_case("DATE") => (format!("CAST({marker} AS DATE)"), ParamType::Timestamp),
+        ColumnKind::Timestamp { .. } => (marker, ParamType::Timestamp),
+        ColumnKind::Date => (marker, ParamType::Date),
+        ColumnKind::Interval => (marker, ParamType::Interval),
+        _ => {
+            return Err(BindError::MissingCatalogType {
+                column: column.name.clone(),
+            });
+        }
+    };
+    Ok((sql, param_type, value))
+}
+
+fn zoned(text_sql: &str) -> String {
+    format!("TO_TIMESTAMP_TZ({text_sql}, '{ZONED_FORMAT}')")
+}
+
+// An interval of nothing does not say which of the two kinds it is.
+fn is_zero_in_months(interval: &SqlInterval, column: &ColumnType) -> bool {
+    interval.months == 0
+        && interval.days == 0
+        && interval.microseconds == 0
+        && column.name.to_ascii_uppercase().starts_with("INTERVAL YEAR")
+}
+
+fn day(day: impl Datelike) -> String {
+    let year = oracle_year(&day);
+    let sign = if year < 0 { "-" } else { "" };
+    format!("{sign}{:04}-{:02}-{:02}", year.abs(), day.month(), day.day())
+}
+
+fn binary_float(real: f64, digits: &str, suffix: char, name: &str) -> String {
+    match real {
+        real if real.is_nan() => format!("{name}_NAN"),
+        f64::INFINITY => format!("{name}_INFINITY"),
+        f64::NEG_INFINITY => format!("-{name}_INFINITY"),
+        _ => format!("{digits}{suffix}"),
+    }
+}
+
+pub(crate) const MARKERS: &str = "|~^`#$%@!?*+=<>:_";
+
+// Line breaks go in as characters the piece does not have, since SQL*Plus runs a line of a string as a command (see
+// `dump::client_text`), which TRANSLATE turns back. One CHR(10) for each would take
+// the server seconds to parse.
+pub(crate) fn one_line(prefix: &str, piece: &str) -> String {
+    let hidden: Vec<char> = ['\n', '\r', '\0']
+        .into_iter()
+        .filter(|character| piece.contains(*character))
+        .collect();
+    if hidden.is_empty() {
+        return format!("{prefix}{}", string_literal(piece));
+    }
+    let markers: Vec<char> = MARKERS
+        .chars()
+        .filter(|marker| !piece.contains(*marker))
+        .take(hidden.len())
+        .collect();
+    if markers.len() < hidden.len() {
+        let (left, right) = piece.split_at(piece.floor_char_boundary(piece.len() / 2));
+        return format!("{}||{}", one_line(prefix, left), one_line(prefix, right));
+    }
+    let mut marked = piece.to_owned();
+    for (character, marker) in hidden.iter().zip(&markers) {
+        marked = marked.replace(*character, &marker.to_string());
+    }
+    let codes: Vec<String> = hidden
+        .iter()
+        .map(|character| format!("CHR({})", u32::from(*character)))
+        .collect();
+    format!(
+        "TRANSLATE({prefix}{}, '{}', {})",
+        string_literal(&marked),
+        markers.iter().collect::<String>(),
+        codes.join("||")
+    )
+}
+
+fn text_literal(text: &str, column: &ColumnType) -> String {
+    let national = column.name.starts_with('N') && matches!(column.kind, ColumnKind::Text { .. });
+    let prefix = if national { "N" } else { "" };
+    if text.len() <= MAX_LITERAL_BYTES {
+        return one_line(prefix, text);
+    }
+    let function = if national { "TO_NCLOB" } else { "TO_CLOB" };
+    pieces(text)
+        .iter()
+        .map(|piece| format!("{function}({})", one_line(prefix, piece)))
+        .collect::<Vec<_>>()
+        .join(" || ")
+}
+
+fn pieces(text: &str) -> Vec<&str> {
+    let mut pieces = Vec::new();
+    let mut rest = text;
+    while rest.len() > MAX_LITERAL_BYTES {
+        let (piece, after) = rest.split_at(rest.floor_char_boundary(MAX_LITERAL_BYTES));
+        pieces.push(piece);
+        rest = after;
+    }
+    pieces.push(rest);
+    pieces
+}
+
+fn interval_literal(interval: &SqlInterval) -> Option<String> {
+    if interval.months != 0 {
+        if interval.days != 0 || interval.microseconds != 0 {
+            return None;
+        }
+        let sign = if interval.months < 0 { "-" } else { "" };
+        let months = interval.months.unsigned_abs();
+        return Some(format!(
+            "INTERVAL '{sign}{}-{}' YEAR(9) TO MONTH",
+            months / 12,
+            months % 12
+        ));
+    }
+    let total = i128::from(interval.days) * 86_400_000_000 + i128::from(interval.microseconds);
+    let sign = if total < 0 { "-" } else { "" };
+    let micros = total.unsigned_abs();
+    let seconds = micros / 1_000_000;
+    Some(format!(
+        "INTERVAL '{sign}{} {:02}:{:02}:{:02}.{:06}' DAY(9) TO SECOND(6)",
+        seconds / 86_400,
+        seconds / 3_600 % 24,
+        seconds / 60 % 60,
+        seconds % 60,
+        micros % 1_000_000
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use tablepro_core::column::ColumnDefault;
+    use tablepro_core::value::OffsetTimestamp;
+
+    use super::*;
+
+    fn dialect() -> OracleDialect {
+        OracleDialect::new(23)
+    }
+
+    fn column(declaration: &str) -> ColumnInfo {
+        ColumnInfo {
+            name: "C".to_owned(),
+            column_type: column_type(declaration),
+            nullable: true,
+            primary_key: false,
+            is_auto_increment: false,
+            is_generated: false,
+            partition_scoped: false,
+            default: ColumnDefault::None,
+            comment: None,
+        }
+    }
+
+    fn bound(declaration: &str, value: Value) -> String {
+        dialect()
+            .placeholder(1, value, BindTarget::Column(&column(declaration)))
+            .unwrap()
+            .sql
+    }
+
+    fn stamp(text: &str) -> Value {
+        Value::Timestamp(Temporal::Finite(text.parse().unwrap()))
+    }
+
+    #[test]
+    fn a_date_is_bound_as_one_so_its_index_serves() {
+        assert_eq!(bound("DATE", stamp("2024-01-02T03:04:05")), "CAST(:2 AS DATE)");
+        assert_eq!(bound("TIMESTAMP(6)", stamp("2024-01-02T03:04:05")), ":2");
+    }
+
+    #[test]
+    fn a_zoned_key_read_as_text_is_bound_with_its_offset() {
+        assert_eq!(
+            bound(
+                "TIMESTAMP(6) WITH TIME ZONE",
+                Value::Text("2024-01-02 03:04:05.500000+05:30".to_owned())
+            ),
+            "TO_TIMESTAMP_TZ(:2, 'SYYYY-MM-DD HH24:MI:SS.FFTZH:TZM')"
+        );
+    }
+
+    #[test]
+    fn a_null_document_is_not_built_from_nothing() {
+        assert_eq!(bound("XMLTYPE", Value::Null), ":2");
+        assert_eq!(bound("XMLTYPE", Value::Text("<a/>".to_owned())), "XMLTYPE(:2)");
+    }
+
+    #[test]
+    fn a_char_is_compared_with_its_padding() {
+        let compared = |declaration: &str| dialect().compared_marker(&column(declaration), ":1".to_owned());
+
+        assert_eq!(compared("CHAR(3 BYTE)"), "CAST(:1 AS CHAR(2000))");
+        assert_eq!(compared("VARCHAR2(3 CHAR)"), ":1");
+    }
+
+    #[test]
+    fn a_row_address_goes_with_its_change_number() {
+        assert_eq!(
+            dialect().engine_row_id(EngineRowId::OracleRowid).as_deref(),
+            Some("ROWID AS \"__tablepro_row_id\", ORA_ROWSCN AS \"__tablepro_row_scn\"")
+        );
+        assert_eq!(dialect().engine_row_id(EngineRowId::SqliteRowid), None);
+    }
+
+    #[test]
+    fn a_long_text_is_put_together_from_pieces_a_literal_can_hold() {
+        let text = "é'".repeat(3_000);
+        let literal = dialect().literal(&Value::Text(text), &column_type("CLOB")).unwrap();
+
+        assert_eq!(literal.matches("TO_CLOB(").count(), 3);
+        assert_eq!(literal.matches("é").count(), 3_000);
+        assert_eq!(
+            dialect()
+                .literal(&Value::Text("it's".to_owned()), &column_type("NVARCHAR2(9)"))
+                .unwrap(),
+            "N'it''s'"
+        );
+    }
+
+    #[test]
+    fn a_zoned_moment_is_sent_with_its_offset() {
+        let zoned = chrono::DateTime::parse_from_rfc3339("2024-01-02T12:00:00.5+05:30").unwrap();
+        let sent = dialect()
+            .placeholder(
+                0,
+                Value::TimestampTz(Temporal::Finite(OffsetTimestamp::from_datetime(zoned))),
+                BindTarget::Column(&column("TIMESTAMP(6) WITH TIME ZONE")),
+            )
+            .unwrap();
+
+        assert_eq!(sent.sql, "TO_TIMESTAMP_TZ(:1, 'SYYYY-MM-DD HH24:MI:SS.FFTZH:TZM')");
+        assert_eq!(
+            sent.param.unwrap().value(),
+            &Value::Text("2024-01-02 12:00:00.500000000+05:30".to_owned())
+        );
+    }
+
+    #[test]
+    fn an_interval_of_nothing_keeps_its_columns_kind() {
+        let nothing = Value::Interval(SqlInterval {
+            months: 0,
+            days: 0,
+            microseconds: 0,
+        });
+
+        assert_eq!(bound("INTERVAL YEAR(4) TO MONTH", nothing.clone()), "TO_YMINTERVAL(:2)");
+        assert_eq!(bound("INTERVAL DAY(3) TO SECOND(6)", nothing.clone()), ":2");
+        assert_eq!(
+            dialect()
+                .literal(&nothing, &column_type("INTERVAL YEAR(4) TO MONTH"))
+                .as_deref(),
+            Ok("INTERVAL '0-0' YEAR TO MONTH")
+        );
+    }
+
+    #[test]
+    fn a_line_break_in_a_literal_is_not_one_in_the_script() {
+        let written = dialect().literal(&Value::Text("a\n/\nHOST id".to_owned()), &column_type("VARCHAR2(40)"));
+
+        assert_eq!(written.as_deref(), Ok("TRANSLATE('a|/|HOST id', '|', CHR(10))"));
+    }
+
+    #[test]
+    fn a_value_is_written_so_no_session_setting_changes_it() {
+        let literal = |value: Value, declaration: &str| dialect().literal(&value, &column_type(declaration)).unwrap();
+
+        assert_eq!(
+            literal(
+                Value::Text("2024-01-02 03:04:05.5+05:30".to_owned()),
+                "TIMESTAMP(6) WITH TIME ZONE"
+            ),
+            "TO_TIMESTAMP_TZ('2024-01-02 03:04:05.5+05:30', 'SYYYY-MM-DD HH24:MI:SS.FFTZH:TZM')"
+        );
+
+        assert_eq!(
+            literal(stamp("2024-01-02T03:04:05"), "DATE"),
+            "TO_DATE('2024-01-02 03:04:05', 'SYYYY-MM-DD HH24:MI:SS')"
+        );
+        // 15 March 44 BC, which chrono puts in year -43.
+        assert_eq!(
+            literal(stamp("-0043-03-15T03:04:05"), "DATE"),
+            "TO_DATE('-0044-03-15 03:04:05', 'SYYYY-MM-DD HH24:MI:SS')"
+        );
+        assert_eq!(
+            literal(stamp("-0043-03-15T03:04:05.250"), "TIMESTAMP(3)"),
+            "TIMESTAMP '-0044-03-15 03:04:05.250'"
+        );
+        assert_eq!(
+            literal(stamp("2024-01-02T03:04:05.250"), "TIMESTAMP(3)"),
+            "TIMESTAMP '2024-01-02 03:04:05.250'"
+        );
+        assert_eq!(literal(Value::Float64(f64::NAN), "BINARY_DOUBLE"), "BINARY_DOUBLE_NAN");
+        assert_eq!(literal(Value::Float64(1.5), "BINARY_DOUBLE"), "1.5e0d");
+        assert_eq!(
+            literal(
+                Value::Interval(SqlInterval {
+                    months: 0,
+                    days: -1,
+                    microseconds: -500_000
+                }),
+                "INTERVAL DAY(2) TO SECOND(6)"
+            ),
+            "INTERVAL '-1 00:00:00.500000' DAY(9) TO SECOND(6)"
+        );
+    }
+
+    #[test]
+    fn the_next_page_is_found_without_a_row_comparison() {
+        let keys = ["\"A\"".to_owned(), "\"B\"".to_owned()];
+        let markers = [":1".to_owned(), ":2".to_owned()];
+
+        assert_eq!(
+            dialect().row_value_after(&keys, &markers, KeysetDirection::After),
+            "\"A\" > :1 OR (\"A\" = :1 AND \"B\" > :2)"
+        );
+    }
+
+    #[test]
+    fn a_large_value_is_searched_and_never_compared() {
+        assert!(!dialect().filter_operators(&column("CLOB")).contains(&FilterOp::Eq));
+        assert!(
+            dialect()
+                .filter_operators(&column("CLOB"))
+                .contains(&FilterOp::Contains)
+        );
+        assert_eq!(dialect().filter_operators(&column("BLOB")), NULL_TESTS);
+        assert!(dialect().filter_operators(&column("RAW(16)")).contains(&FilterOp::Eq));
+    }
+}

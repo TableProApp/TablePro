@@ -412,7 +412,7 @@ public sealed partial class TableDesignerView : UserControl, ITableDesignView
         var plan = design.Plan;
         SqlText.Text = plan.Blocked is { } blocked
             ? DesignText.Blocker(blocked)
-            : string.Join("\n\n", plan.Statements.Select(statement => statement + ";"));
+            : StatementScript.Of(plan.Statements);
     }
 
     private void ShowFooter(TableDesign design)

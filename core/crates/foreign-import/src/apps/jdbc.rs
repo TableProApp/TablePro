@@ -47,9 +47,10 @@ pub(crate) const MONGO_USE_SRV: &str = "mongoUseSrv";
 
 // The macOS MongoDB driver's field for the database it signs in against.
 pub(crate) const MONGO_AUTH_SOURCE: &str = "mongoAuthSource";
+const ORACLE_CONNECTION_TYPE: &str = "oracleConnectionType";
 
-// What a MongoDB URL says that the record keeps as an engine field: a seed list, and the
-// database it signs in against.
+// What a URL says that the record keeps as an engine field: a MongoDB seed list and the database it signs in
+// against, and an Oracle name that is a SID.
 pub(crate) fn url_fields(url: &str) -> std::collections::BTreeMap<String, String> {
     let mut fields = std::collections::BTreeMap::new();
     if is_mongo_seed_list(url) {
@@ -67,7 +68,19 @@ pub(crate) fn url_fields(url: &str) -> std::collections::BTreeMap<String, String
             fields.insert(MONGO_AUTH_SOURCE.to_owned(), source);
         }
     }
+    if names_oracle_sid(url) {
+        fields.insert(ORACLE_CONNECTION_TYPE.to_owned(), "sid".to_owned());
+    }
     fields
+}
+
+// `@host:port:SID`, where a service name follows a slash.
+fn names_oracle_sid(url: &str) -> bool {
+    subprotocol(url).eq_ignore_ascii_case("oracle")
+        && url.split_once('@').is_some_and(|(_, descriptor)| {
+            let descriptor = without_protocol(strip_query(descriptor));
+            !descriptor.contains(['/', '(']) && descriptor.split(':').count() == 3
+        })
 }
 
 fn url_query(url: &str) -> &str {
@@ -99,7 +112,7 @@ pub(crate) fn url_tls(url: &str) -> UrlTls {
     }
     match parameters.iter().rev().find(|(key, _)| key == "sslmode") {
         Some((_, mode)) => named_mode(mode).map_or(UrlTls::Unread, UrlTls::Mode),
-        None if is_mongo_seed_list(url) || secure_scheme(url) => UrlTls::Mode("verify-full"),
+        None if is_mongo_seed_list(url) || secure_scheme(url) || is_oracle_tcps(url) => UrlTls::Mode("verify-full"),
         None => UrlTls::None,
     }
 }
@@ -314,10 +327,25 @@ fn parse_sql_server(body: &str) -> Option<Endpoint> {
     endpoint(host, port, &database).map(|endpoint| Endpoint { username, ..endpoint })
 }
 
-// jdbc:oracle:thin:@host:port:SID, @//host:port/SERVICE and @host:port/SERVICE
+fn is_oracle_tcps(url: &str) -> bool {
+    subprotocol(url).eq_ignore_ascii_case("oracle")
+        && url
+            .split_once('@')
+            .is_some_and(|(_, descriptor)| strip_prefix_ignoring_case(descriptor, "tcps://").is_some())
+}
+
+// Easy Connect Plus names the protocol before the host.
+fn without_protocol(descriptor: &str) -> &str {
+    ["tcps:", "tcp:"]
+        .into_iter()
+        .find_map(|protocol| strip_prefix_ignoring_case(descriptor, protocol).filter(|rest| rest.starts_with("//")))
+        .unwrap_or(descriptor)
+}
+
+// jdbc:oracle:thin:@host:port:SID, @//host:port/SERVICE, @tcps://host:port/SERVICE and @host:port/SERVICE
 fn parse_oracle(body: &str) -> Option<Endpoint> {
     let (_, descriptor) = body.split_once('@')?;
-    let descriptor = strip_query(descriptor);
+    let descriptor = without_protocol(strip_query(descriptor));
 
     if let Some(rest) = descriptor.strip_prefix("//") {
         let (head, tail) = split_once(rest, '/');
@@ -539,11 +567,48 @@ mod tests {
     }
 
     #[test]
+    fn only_the_oracle_sid_form_names_a_sid() {
+        let kind = |url: &str| url_fields(url).remove(ORACLE_CONNECTION_TYPE);
+
+        assert_eq!(kind("jdbc:oracle:thin:@orahost:1521:ORCL").as_deref(), Some("sid"));
+        for service in [
+            "jdbc:oracle:thin:@//orahost:1521/PRODSVC",
+            "jdbc:oracle:thin:@orahost:1521/PRODSVC",
+            "jdbc:oracle:thin:@orahost:1521",
+            "jdbc:postgresql://a@b:1:c",
+        ] {
+            assert_eq!(kind(service), None, "{service}");
+        }
+    }
+
+    #[test]
     fn oracle_reads_the_service_name_form_with_slashes() {
         let endpoint = parsed("jdbc:oracle:thin:@//orahost:1521/PRODSVC", "oracle");
         assert_eq!(endpoint.host, "orahost");
         assert_eq!(endpoint.port, Some(1521));
         assert_eq!(endpoint.database, "PRODSVC");
+    }
+
+    #[test]
+    fn oracle_reads_a_protocol_before_the_host_and_tcps_as_tls() {
+        for (url, tls) in [
+            (
+                "jdbc:oracle:thin:@tcps://orahost:2484/PRODSVC",
+                UrlTls::Mode("verify-full"),
+            ),
+            ("jdbc:oracle:thin:@tcp://orahost:2484/PRODSVC", UrlTls::None),
+        ] {
+            let endpoint = parsed(url, "oracle");
+
+            assert_eq!(
+                (endpoint.host.as_str(), endpoint.port),
+                ("orahost", Some(2484)),
+                "{url}"
+            );
+            assert_eq!(endpoint.database, "PRODSVC", "{url}");
+            assert_eq!(url_tls(url), tls, "{url}");
+        }
+        assert_eq!(url_tls("jdbc:oracle:thin:@tcps:1521:ORCL"), UrlTls::None);
     }
 
     #[test]

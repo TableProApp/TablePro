@@ -665,6 +665,38 @@
   <data name="DatabaseBox.Header" xml:space="preserve">
     <value>Database</value>
   </data>
+  <data name="OracleRoleButtons.Header" xml:space="preserve">
+    <value>Role</value>
+  </data>
+  <data name="OracleRoleNormal.Content" xml:space="preserve">
+    <value>Normal</value>
+    <comment>An Oracle sign-in with neither the SYSDBA nor the SYSOPER privilege.</comment>
+  </data>
+  <data name="OracleRoleSysDba.Content" xml:space="preserve">
+    <value>SYSDBA</value>
+    <comment>An Oracle privilege; keep it as it is.</comment>
+  </data>
+  <data name="OracleRoleSysOper.Content" xml:space="preserve">
+    <value>SYSOPER</value>
+    <comment>An Oracle privilege; keep it as it is.</comment>
+  </data>
+  <data name="OracleTypeButtons.Header" xml:space="preserve">
+    <value>Connection type</value>
+  </data>
+  <data name="OracleTypeService.Content" xml:space="preserve">
+    <value>Service name</value>
+  </data>
+  <data name="OracleTypeSid.Content" xml:space="preserve">
+    <value>SID</value>
+    <comment>An Oracle database instance's ID; keep it as it is.</comment>
+  </data>
+  <data name="OracleServiceNameHeader" xml:space="preserve">
+    <value>Service name</value>
+  </data>
+  <data name="OracleSidHeader" xml:space="preserve">
+    <value>SID</value>
+    <comment>An Oracle database instance's ID; keep it as it is.</comment>
+  </data>
   <data name="FileBox.Header" xml:space="preserve">
     <value>File</value>
   </data>
@@ -1410,6 +1442,9 @@
   </data>
   <data name="Error_config_duckdb_not_a_file" xml:space="preserve">
     <value>This connection opens DuckDB on a server or in MotherDuck, which TablePro for Windows can't do yet. Open it in TablePro on a Mac.</value>
+  </data>
+  <data name="Error_config_oracle_network_encryption" xml:space="preserve">
+    <value>This connection requires Oracle network encryption, which TablePro for Windows doesn't support. To connect from here, turn SSL/TLS on.</value>
   </data>
   <data name="Error_config_empty_host" xml:space="preserve">
     <value>Enter a host.</value>
@@ -6451,11 +6486,11 @@ New fingerprint: {2}</value>
   </data>
   <data name="ExplainVariant_estimated" xml:space="preserve">
     <value>Estimated plan</value>
-    <comment>SQL Server's plan made without running the statement.</comment>
+    <comment>The plan SQL Server or Oracle makes without running the statement.</comment>
   </data>
   <data name="ExplainVariant_actual" xml:space="preserve">
     <value>Actual plan</value>
-    <comment>SQL Server's plan made by running the statement.</comment>
+    <comment>The plan SQL Server or Oracle reports after running the statement.</comment>
   </data>
   <data name="StatusExplaining" xml:space="preserve">
     <value>Reading the query plan...</value>
@@ -11344,7 +11379,7 @@ New fingerprint: {2}</value>
     <value>the server hides a secret in its SQL</value>
   </data>
   <data name="DumpReasonSplitsApart" xml:space="preserve">
-    <value>its code holds a line that is only GO</value>
+    <value>a line in its definition would run as a command of its own</value>
   </data>
   <data name="DumpReasonNotReadable" xml:space="preserve">
     <value>this login may not read it</value>

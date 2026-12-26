@@ -2,7 +2,7 @@ use crate::column::{ColumnInfo, ResultColumn};
 use crate::dialect::SqlDialect;
 use crate::value::Value;
 
-use super::{DumpDialect, DumpStatement};
+use super::{DumpDialect, DumpInsert, DumpStatement, DumpVariable};
 
 /// The most rows one INSERT carries, under every engine's own limit:
 /// SQL Server takes 1,000 rows in a VALUES list.
@@ -18,15 +18,21 @@ pub(super) struct InsertBatch {
     /// For a table whose every column the server computes, the statement
     /// that inserts one row of defaults, written once per row.
     default_row: Option<String>,
-    start: String,
+    head: String,
     table_sql: String,
     /// For each result column, whether the INSERT names it. A column the
     /// server computes is left out: every engine refuses a value there.
     written: Vec<bool>,
+    /// Each result column as the table declares it.
+    declared: Vec<Option<ColumnInfo>>,
     writes_numbered: bool,
     max_rows: usize,
-    tuples: String,
-    rows: usize,
+    rows: Vec<Vec<String>>,
+    variables: Vec<DumpVariable>,
+    /// The number the last variable's name ended in.
+    named: usize,
+    /// What the rows and the variables add to the statement.
+    bytes: usize,
     identity_on: bool,
     /// Per result column, the values that had no literal and went in as
     /// NULL.
@@ -38,15 +44,17 @@ impl InsertBatch {
     /// of defaults alone.
     pub(super) fn new(
         dialect: &dyn SqlDialect,
+        dump: &dyn DumpDialect,
         table_sql: String,
         columns: &[ResultColumn],
         info: &[ColumnInfo],
         one_row_per_insert: bool,
     ) -> Option<Self> {
         let described = |name: &str| info.iter().find(|column| column.name == name);
-        let written: Vec<bool> = columns
+        let declared: Vec<Option<ColumnInfo>> = columns.iter().map(|column| described(&column.name).cloned()).collect();
+        let written: Vec<bool> = declared
             .iter()
-            .map(|column| described(&column.name).is_none_or(ColumnInfo::is_writable))
+            .map(|info| info.as_ref().is_none_or(ColumnInfo::is_writable))
             .collect();
         let names: Vec<String> = columns
             .iter()
@@ -58,41 +66,47 @@ impl InsertBatch {
             let default_row = dialect.insert_default_row(&table_sql)?;
             return Some(Self {
                 default_row: Some(default_row),
-                start: String::new(),
+                head: String::new(),
                 table_sql,
                 omitted: vec![0; written.len()],
                 written,
+                declared,
                 writes_numbered: false,
                 max_rows: 1,
-                tuples: String::new(),
-                rows: 0,
+                rows: Vec::new(),
+                variables: Vec::new(),
+                named: 0,
+                bytes: 0,
                 identity_on: false,
             });
         }
-        let writes_numbered = columns
+        let writes_numbered = declared
             .iter()
             .zip(&written)
-            .any(|(column, written)| *written && described(&column.name).is_some_and(|info| info.is_auto_increment));
-        let mut start = format!("INSERT INTO {table_sql} ({}) ", names.join(", "));
+            .any(|(info, written)| *written && info.as_ref().is_some_and(|info| info.is_auto_increment));
+        let mut head = format!("INSERT INTO {table_sql} ({}) ", names.join(", "));
         if let Some(clause) = dialect.insert_overriding_clause().filter(|_| writes_numbered) {
-            start.push_str(clause);
-            start.push(' ');
+            head.push_str(clause);
+            head.push(' ');
         }
-        start.push_str("VALUES\n");
+        head.push_str("VALUES");
         let max_rows = match one_row_per_insert {
             true => 1,
-            false => dialect.insert_batch_limits().rows.clamp(1, MAX_ROWS),
+            false => dump.insert_rows(dialect).clamp(1, MAX_ROWS),
         };
         Some(Self {
             default_row: None,
-            start,
+            head,
             table_sql,
             omitted: vec![0; written.len()],
             written,
+            declared,
             writes_numbered,
             max_rows,
-            tuples: String::new(),
-            rows: 0,
+            rows: Vec::new(),
+            variables: Vec::new(),
+            named: 0,
+            bytes: 0,
             identity_on: false,
         })
     }
@@ -109,36 +123,45 @@ impl InsertBatch {
             out.push(DumpStatement::new(default_row.clone()));
             return;
         }
-        let mut tuple = String::from("(");
-        let mut first = true;
+        if self.rows.is_empty() {
+            self.named = 0;
+        }
+        let mut values = Vec::with_capacity(columns.len());
+        let mut variables: Vec<DumpVariable> = Vec::new();
         for (index, column) in columns.iter().enumerate() {
             if !self.written.get(index).copied().unwrap_or(false) {
                 continue;
             }
-            if !first {
-                tuple.push_str(", ");
-            }
-            first = false;
-            match row.get(index).map(|value| dialect.literal(value, &column.column_type)) {
-                Some(Ok(literal)) => tuple.push_str(&literal),
+            let declared = self.declared.get(index).and_then(Option::as_ref);
+            // A row may move on to the next statement, so no other row takes its names.
+            let name = format!("v{}", self.named + variables.len() + 1);
+            let value = row
+                .get(index)
+                .map(|value| dump.value(dialect, value, column, declared, &name));
+            values.push(match value {
+                Some(Ok(value)) => {
+                    variables.extend(value.variable);
+                    value.sql
+                }
                 Some(Err(_)) => {
                     self.omitted[index] += 1;
-                    tuple.push_str("NULL");
+                    "NULL".to_owned()
                 }
-                None => tuple.push_str("NULL"),
-            }
+                None => "NULL".to_owned(),
+            });
         }
-        tuple.push(')');
-        let fits = self.tuples.len() + tuple.len() + 2 <= MAX_STATEMENT_BYTES.saturating_sub(self.start.len());
-        if self.rows > 0 && !fits {
+        // The commas and the parentheses, and the comma and line break between two rows.
+        let bytes = values.iter().map(|value| value.len() + 2).sum::<usize>()
+            + 2
+            + variables.iter().map(DumpVariable::len).sum::<usize>();
+        if !self.rows.is_empty() && self.head.len() + self.bytes + bytes > MAX_STATEMENT_BYTES {
             self.flush(dump, out);
         }
-        if self.rows > 0 {
-            self.tuples.push_str(",\n");
-        }
-        self.tuples.push_str(&tuple);
-        self.rows += 1;
-        if self.rows >= self.max_rows {
+        self.rows.push(values);
+        self.named += variables.len();
+        self.variables.extend(variables);
+        self.bytes += bytes;
+        if self.rows.len() >= self.max_rows {
             self.flush(dump, out);
         }
     }
@@ -163,19 +186,21 @@ impl InsertBatch {
     }
 
     fn flush(&mut self, dump: &dyn DumpDialect, out: &mut Vec<DumpStatement>) {
-        if self.rows == 0 {
+        if self.rows.is_empty() {
             return;
         }
         if self.writes_numbered && !self.identity_on {
             self.identity_on = true;
             out.extend(dump.identity_insert(&self.table_sql, true).map(DumpStatement::new));
         }
-        let mut sql = String::with_capacity(self.start.len() + self.tuples.len());
-        sql.push_str(&self.start);
-        sql.push_str(&self.tuples);
-        out.push(DumpStatement::new(sql));
-        self.tuples.clear();
-        self.rows = 0;
+        out.push(dump.insert(&DumpInsert {
+            head: &self.head,
+            rows: &self.rows,
+            variables: &self.variables,
+        }));
+        self.rows.clear();
+        self.variables.clear();
+        self.bytes = 0;
     }
 }
 
@@ -183,7 +208,8 @@ impl InsertBatch {
 mod tests {
     use super::*;
     use crate::column::{ColumnInfo, ColumnType};
-    use crate::dialect::TestDialect;
+    use crate::dialect::{LiteralError, TestDialect};
+    use crate::dump::DumpValue;
 
     #[derive(Debug)]
     struct Plain;
@@ -236,8 +262,8 @@ mod tests {
     fn a_generated_column_is_left_out_and_rows_share_a_statement() {
         let columns = [text("a"), text("b")];
         let info = [info("a", false, false), info("b", true, false)];
-        let mut batch =
-            InsertBatch::new(&TestDialect::default(), "t".to_owned(), &columns, &info, false).expect("a column");
+        let mut batch = InsertBatch::new(&TestDialect::default(), &Plain, "t".to_owned(), &columns, &info, false)
+            .expect("a column");
 
         let statements = run(&mut batch, &columns, &rows(3, 1));
 
@@ -254,17 +280,70 @@ mod tests {
     fn a_statement_closes_at_the_size_limit_and_one_wide_row_still_goes() {
         let columns = [text("a"), text("b")];
         let mut batch =
-            InsertBatch::new(&TestDialect::default(), "t".to_owned(), &columns, &[], false).expect("a column");
+            InsertBatch::new(&TestDialect::default(), &Plain, "t".to_owned(), &columns, &[], false).expect("a column");
 
         let statements = run(&mut batch, &columns, &rows(4, MAX_STATEMENT_BYTES / 3));
 
         assert_eq!(statements.len(), 2, "two rows fit a statement");
         let wide = run(
-            &mut InsertBatch::new(&TestDialect::default(), "t".to_owned(), &columns, &[], false).expect("a column"),
+            &mut InsertBatch::new(&TestDialect::default(), &Plain, "t".to_owned(), &columns, &[], false)
+                .expect("a column"),
             &columns,
             &rows(1, MAX_STATEMENT_BYTES * 2),
         );
         assert_eq!(wide.len(), 1);
+    }
+
+    #[derive(Debug)]
+    struct InVariables;
+    impl DumpDialect for InVariables {
+        fn value(
+            &self,
+            _dialect: &dyn SqlDialect,
+            _value: &Value,
+            _column: &ResultColumn,
+            _declared: Option<&ColumnInfo>,
+            variable: &str,
+        ) -> Result<DumpValue, LiteralError> {
+            Ok(DumpValue {
+                sql: variable.to_owned(),
+                variable: Some(DumpVariable {
+                    declaration: variable.to_owned(),
+                    assignment: "x".repeat(MAX_STATEMENT_BYTES * 2 / 5),
+                }),
+            })
+        }
+
+        fn insert(&self, insert: &DumpInsert<'_>) -> DumpStatement {
+            let names: Vec<&str> = insert
+                .variables
+                .iter()
+                .map(|variable| variable.declaration.as_str())
+                .collect();
+            DumpStatement::new(names.join(","))
+        }
+    }
+
+    #[test]
+    fn a_row_that_moves_to_the_next_statement_keeps_its_variables_to_itself() {
+        let columns = [text("a")];
+        let mut batch = InsertBatch::new(
+            &TestDialect::default(),
+            &InVariables,
+            "t".to_owned(),
+            &columns,
+            &[],
+            false,
+        )
+        .expect("a column");
+        let mut out = Vec::new();
+        for row in rows(4, 1) {
+            batch.row(&TestDialect::default(), &InVariables, &columns, &row, &mut out);
+        }
+        batch.finish(&InVariables, &mut out);
+
+        let named: Vec<String> = out.into_iter().map(|statement| statement.sql).collect();
+        assert_eq!(named, ["v1,v2", "v3,v4"]);
     }
 
     #[test]
@@ -272,7 +351,7 @@ mod tests {
         let columns = [text("id"), text("b")];
         let info = [info("id", false, true), info("b", false, false)];
         let mut batch =
-            InsertBatch::new(&TestDialect::default(), "t".to_owned(), &columns, &info, true).expect("a column");
+            InsertBatch::new(&TestDialect::default(), &Plain, "t".to_owned(), &columns, &info, true).expect("a column");
 
         let statements = run(&mut batch, &columns, &rows(2, 1));
 
@@ -285,8 +364,8 @@ mod tests {
     fn a_row_of_computed_columns_goes_in_as_defaults() {
         let columns = [text("n")];
         let info = [info("n", true, false)];
-        let mut batch =
-            InsertBatch::new(&TestDialect::default(), "t".to_owned(), &columns, &info, false).expect("a default row");
+        let mut batch = InsertBatch::new(&TestDialect::default(), &Plain, "t".to_owned(), &columns, &info, false)
+            .expect("a default row");
 
         let statements = run(&mut batch, &columns, &[vec![Value::Int(42)], vec![Value::Int(42)]]);
 
@@ -300,9 +379,68 @@ mod tests {
     fn an_empty_table_writes_nothing() {
         let columns = [text("id")];
         let info = [info("id", false, true)];
-        let mut batch =
-            InsertBatch::new(&TestDialect::default(), "t".to_owned(), &columns, &info, false).expect("a column");
+        let mut batch = InsertBatch::new(&TestDialect::default(), &Plain, "t".to_owned(), &columns, &info, false)
+            .expect("a column");
 
         assert!(run(&mut batch, &columns, &[]).is_empty());
+    }
+
+    #[derive(Debug)]
+    struct Block;
+    impl DumpDialect for Block {
+        fn value(
+            &self,
+            dialect: &dyn SqlDialect,
+            value: &Value,
+            column: &ResultColumn,
+            _declared: Option<&ColumnInfo>,
+            variable: &str,
+        ) -> Result<DumpValue, LiteralError> {
+            let literal = dialect.literal(value, &column.column_type)?;
+            Ok(DumpValue {
+                sql: variable.to_owned(),
+                variable: Some(DumpVariable {
+                    declaration: format!("{variable} text"),
+                    assignment: format!("{variable} = {literal}"),
+                }),
+            })
+        }
+
+        fn insert_rows(&self, _dialect: &dyn SqlDialect) -> usize {
+            2
+        }
+
+        fn insert(&self, insert: &DumpInsert<'_>) -> DumpStatement {
+            let assignments: Vec<&str> = insert
+                .variables
+                .iter()
+                .map(|variable| variable.assignment.as_str())
+                .collect();
+            let rows: Vec<String> = insert.rows.iter().map(|row| row.join(" ")).collect();
+            DumpStatement::body(format!("{} | {}", assignments.join("; "), rows.join(", ")))
+        }
+    }
+
+    #[test]
+    fn a_dialect_builds_values_ahead_of_the_rows_that_name_them() {
+        let columns = [text("a"), text("b")];
+        let dialect = TestDialect::default();
+        let mut batch = InsertBatch::new(&dialect, &Block, "t".to_owned(), &columns, &[], false).expect("a column");
+        let mut out = Vec::new();
+
+        for row in rows(3, 1) {
+            batch.row(&dialect, &Block, &columns, &row, &mut out);
+        }
+        batch.finish(&Block, &mut out);
+
+        let written: Vec<&str> = out.iter().map(|statement| statement.sql.as_str()).collect();
+        assert_eq!(
+            written,
+            [
+                "v1 = '0'; v2 = 'x'; v3 = '1'; v4 = 'x' | v1 v2, v3 v4",
+                "v1 = '2'; v2 = 'x' | v1 v2"
+            ]
+        );
+        assert!(out.iter().all(|statement| statement.body));
     }
 }

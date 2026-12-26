@@ -28,6 +28,7 @@ The reference for working on the Linux app. Start with [ARCHITECTURE.md](../ARCH
 | PostgreSQL | [core/docs/drivers/postgresql.md](../../core/docs/drivers/postgresql.md) |
 | MySQL and MariaDB | [core/docs/drivers/mysql.md](../../core/docs/drivers/mysql.md) |
 | SQL Server | [core/docs/drivers/sql-server.md](../../core/docs/drivers/sql-server.md) |
+| Oracle | [core/docs/drivers/oracle.md](../../core/docs/drivers/oracle.md) |
 | ClickHouse | [core/docs/drivers/clickhouse.md](../../core/docs/drivers/clickhouse.md) |
 | Cassandra and ScyllaDB | [core/docs/drivers/cassandra.md](../../core/docs/drivers/cassandra.md) |
 | MongoDB | [core/docs/drivers/mongodb.md](../../core/docs/drivers/mongodb.md) |

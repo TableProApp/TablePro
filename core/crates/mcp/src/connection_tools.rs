@@ -61,10 +61,10 @@ pub async fn list_connections(context: &ToolContext, _args: NoArgs) -> Result<St
             let session = open.get(&connection.id);
             ListedConnection {
                 id: connection.id.to_string(),
+                database: connection.database_to_open().to_owned(),
                 port: (!connection.host.is_empty()).then_some(connection.port),
                 host: connection.host,
                 driver: connection.driver_id,
-                database: connection.database,
                 group: connection.group_id.and_then(|group| groups.label(group)),
                 is_open: session.is_some(),
                 external_access: connection.external_access,

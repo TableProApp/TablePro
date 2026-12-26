@@ -54,7 +54,7 @@ impl QuerySpan {
     }
 }
 
-pub(super) fn statement_span(before: &[Lexeme<'_>], after: &[Lexeme<'_>]) -> QuerySpan {
+pub(super) fn statement_span(before: &[Lexeme<'_>], after: &[Lexeme<'_>], grammar: SqlGrammar) -> QuerySpan {
     let semicolon = |lexeme: &Lexeme<'_>| lexeme.kind == ScriptTokenKind::Semicolon;
     let start = before.iter().rposition(semicolon).map_or(0, |at| at + 1);
     let end = before.len() + after.iter().position(semicolon).unwrap_or(after.len());
@@ -75,7 +75,7 @@ pub(super) fn statement_span(before: &[Lexeme<'_>], after: &[Lexeme<'_>]) -> Que
     let branches = levels
         .iter()
         .zip(anchors)
-        .map(|(&level, anchor)| (level, branch_around(&all, anchor, start..end)))
+        .map(|(&level, anchor)| (level, branch_around(&all, anchor, start..end, grammar)))
         .collect();
     QuerySpan {
         statement: start..end,
@@ -90,8 +90,7 @@ pub(super) fn opens_query(all: &[&Lexeme<'_>], at: usize) -> bool {
 }
 
 // The branch of the query level at `anchor`, between the set operators or the query's own parentheses around it.
-fn branch_around(all: &[&Lexeme<'_>], anchor: usize, statement: Range<usize>) -> Range<usize> {
-    // No grammar here reads MINUS as a set operator, and PostgreSQL takes it as a column name.
+fn branch_around(all: &[&Lexeme<'_>], anchor: usize, statement: Range<usize>, grammar: SqlGrammar) -> Range<usize> {
     const SET_OPERATORS: [&str; 3] = ["UNION", "INTERSECT", "EXCEPT"];
     // `c.union`, `AS union` and `:union` name a column, a label and a parameter, and ClickHouse's `* EXCEPT (id)`
     // leaves columns out.
@@ -105,7 +104,9 @@ fn branch_around(all: &[&Lexeme<'_>], anchor: usize, statement: Range<usize>) ->
                         .iter()
                         .any(|sigil| before.is_punct(sigil))
             });
-        !names && SET_OPERATORS.iter().any(|word| all[at].is_word(word))
+        // PostgreSQL takes MINUS as a column name.
+        let minus = grammar == SqlGrammar::Oracle && all[at].is_word("MINUS");
+        !names && (minus || SET_OPERATORS.iter().any(|word| all[at].is_word(word)))
     };
     let mut depth = 0_usize;
     let mut inside_expressions = 0_usize;
@@ -203,9 +204,9 @@ impl TableMap {
                         Some(table)
                     }
                 };
-                // MySQL's `orders PARTITION (p0) o` names partitions before the alias. PostgreSQL takes
+                // MySQL's and Oracle's `orders PARTITION (p0) o` names partitions before the alias. PostgreSQL takes
                 // `orders partition (id, total)`, an alias with its column names.
-                if grammar == SqlGrammar::MySql
+                if matches!(grammar, SqlGrammar::MySql | SqlGrammar::Oracle)
                     && lexemes.get(at).is_some_and(|word| word.is_word("PARTITION"))
                     && lexemes.get(at + 1).is_some_and(Lexeme::opens_group)
                 {

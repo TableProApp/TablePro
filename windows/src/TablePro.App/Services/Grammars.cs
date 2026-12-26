@@ -12,6 +12,7 @@ internal static class Grammars
         "clickhouse" => SqlGrammar.ClickHouse,
         "duckdb" => SqlGrammar.DuckDb,
         "cassandra" => SqlGrammar.Cql,
+        "oracle" => SqlGrammar.Oracle,
         "redis" => SqlGrammar.Redis,
         "mongodb" => SqlGrammar.Mongo,
         _ => SqlGrammar.Sqlite,

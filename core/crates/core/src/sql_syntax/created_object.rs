@@ -5,6 +5,15 @@ use super::SqlGrammar;
 use super::script::{LexicalSettings, ScriptPlan, ScriptToken, ScriptTokenKind};
 
 const KINDS: [&str; 5] = ["FUNCTION", "PROC", "PROCEDURE", "TRIGGER", "SEQUENCE"];
+const ORACLE_KINDS: [&str; 7] = [
+    "FUNCTION",
+    "PROCEDURE",
+    "TRIGGER",
+    "SEQUENCE",
+    "PACKAGE",
+    "TYPE",
+    "VIEW",
+];
 
 /// `sql` ending in exactly one `;`, so a definition pasted after another
 /// statement runs as its own.
@@ -14,9 +23,9 @@ pub fn terminated(sql: &str) -> String {
 
 /// `sql`, the CREATE of a routine, a sequence or a trigger as the server
 /// keeps it, with `quoted_schema.` put before the object's name when the
-/// text names no schema, and before a SQL Server trigger's table too:
-/// SQL Server keeps a module's last CREATE or ALTER as it was written,
-/// and SQLite drops the schema from what it stores. Run elsewhere, an
+/// text names no schema, and before a SQL Server or an Oracle trigger's
+/// table too: SQL Server keeps a module's last CREATE or ALTER as it was
+/// written, and SQLite and Oracle drop the schema from what they store. Run elsewhere, an
 /// unqualified name lands in the session's default schema. Text of any
 /// other shape comes back unchanged. This is the header rewrite SQL
 /// Server's own scripting does on stored module text.
@@ -84,30 +93,56 @@ struct Header<'a, I: Iterator<Item = ScriptToken>> {
 
 impl<'a, I: Iterator<Item = ScriptToken>> Header<'a, I> {
     /// Where an unqualified name starts: the object's, then a SQL Server
-    /// trigger's table. `None` when the text does not open as expected.
+    /// or an Oracle trigger's table. `None` when the text does not open as expected.
     fn unqualified_names(&mut self) -> Option<Vec<usize>> {
         let verb = self.word(&["CREATE", "ALTER"])?;
         if verb.eq_ignore_ascii_case("CREATE") && self.word(&["OR"]).is_some() {
             self.word(&["ALTER", "REPLACE"])?;
         }
         let _ = self.word(&["TEMP", "TEMPORARY"]);
-        let kind = self.word(&KINDS)?;
+        let kind = if self.grammar == SqlGrammar::Oracle {
+            while self.word(&["NO", "FORCE", "EDITIONABLE", "NONEDITIONABLE"]).is_some() {}
+            let kind = self.word(&ORACLE_KINDS)?;
+            let _ = self.word(&["BODY"]);
+            kind
+        } else {
+            self.word(&KINDS)?
+        };
         if self.word(&["IF"]).is_some() {
             self.word(&["NOT"])?;
             self.word(&["EXISTS"])?;
         }
         let name = self.unqualified_name()?;
-        if self.grammar != SqlGrammar::MsSql || !kind.eq_ignore_ascii_case("TRIGGER") {
-            return Some(name.into_iter().collect());
-        }
-        self.word(&["ON"])?;
-        // A DDL trigger fires ON DATABASE or ON ALL SERVER and takes no
-        // schema at all.
-        if self.peek_word(&["DATABASE", "ALL"]) {
-            return Some(Vec::new());
-        }
-        let table = self.unqualified_name()?;
+        let table = match self.grammar {
+            SqlGrammar::MsSql if kind.eq_ignore_ascii_case("TRIGGER") => {
+                self.word(&["ON"])?;
+                // A DDL trigger fires ON DATABASE or ON ALL SERVER and takes no
+                // schema at all.
+                if self.peek_word(&["DATABASE", "ALL"]) {
+                    return Some(Vec::new());
+                }
+                self.unqualified_name()?
+            }
+            SqlGrammar::Oracle if kind.eq_ignore_ascii_case("TRIGGER") => self.oracle_trigger_table(),
+            _ => None,
+        };
         Some(name.into_iter().chain(table).collect())
+    }
+
+    // `BEFORE UPDATE OF a, b ON t`, `INSTEAD OF INSERT ON NESTED TABLE c OF v`, or a trigger on no table at all.
+    fn oracle_trigger_table(&mut self) -> Option<usize> {
+        while self.word(&["ON"]).is_none() {
+            self.tokens.next()?;
+        }
+        if self.word(&["NESTED"]).is_some() {
+            self.word(&["TABLE"])?;
+            self.name()?;
+            self.word(&["OF"])?;
+        }
+        if self.peek_word(&["DATABASE", "SCHEMA", "PLUGGABLE"]) {
+            return None;
+        }
+        self.unqualified_name()?
     }
 
     /// The start of a one-part name, `None` inside for one with a schema.
@@ -254,6 +289,58 @@ mod tests {
             sqlite("CREATE TRIGGER 'x' AFTER INSERT ON t BEGIN SELECT 1; END"),
             "CREATE TRIGGER \"archive\".'x' AFTER INSERT ON t BEGIN SELECT 1; END"
         );
+    }
+
+    #[test]
+    fn an_oracle_unit_gets_the_schema_on_its_name_and_a_triggers_table() {
+        let oracle = |sql: &str| qualify_created_name(sql, SqlGrammar::Oracle, "\"HR\"");
+
+        for (sql, qualified) in [
+            (
+                "CREATE OR REPLACE EDITIONABLE PROCEDURE p IS BEGIN NULL; END;",
+                "CREATE OR REPLACE EDITIONABLE PROCEDURE \"HR\".p IS BEGIN NULL; END;",
+            ),
+            (
+                "CREATE OR REPLACE PACKAGE BODY \"Pay\" AS END;",
+                "CREATE OR REPLACE PACKAGE BODY \"HR\".\"Pay\" AS END;",
+            ),
+            (
+                "CREATE NONEDITIONABLE TYPE BODY o AS END;",
+                "CREATE NONEDITIONABLE TYPE BODY \"HR\".o AS END;",
+            ),
+            (
+                "CREATE OR REPLACE TRIGGER t BEFORE INSERT ON x BEGIN NULL; END;",
+                "CREATE OR REPLACE TRIGGER \"HR\".t BEFORE INSERT ON \"HR\".x BEGIN NULL; END;",
+            ),
+            (
+                "CREATE TRIGGER t AFTER INSERT OR UPDATE OF a, \"ON\" ON pay.x BEGIN NULL; END;",
+                "CREATE TRIGGER \"HR\".t AFTER INSERT OR UPDATE OF a, \"ON\" ON pay.x BEGIN NULL; END;",
+            ),
+            (
+                "CREATE TRIGGER t INSTEAD OF INSERT ON NESTED TABLE c OF v BEGIN NULL; END;",
+                "CREATE TRIGGER \"HR\".t INSTEAD OF INSERT ON NESTED TABLE c OF \"HR\".v BEGIN NULL; END;",
+            ),
+            (
+                "CREATE TRIGGER t AFTER LOGON ON DATABASE BEGIN NULL; END;",
+                "CREATE TRIGGER \"HR\".t AFTER LOGON ON DATABASE BEGIN NULL; END;",
+            ),
+            (
+                "CREATE OR REPLACE NO FORCE VIEW v AS SELECT 1 a FROM dual",
+                "CREATE OR REPLACE NO FORCE VIEW \"HR\".v AS SELECT 1 a FROM dual",
+            ),
+        ] {
+            assert_eq!(oracle(sql), qualified);
+        }
+        let named = "CREATE FUNCTION hr.f RETURN NUMBER IS BEGIN RETURN 1; END;";
+        assert_eq!(oracle(named), named);
+        assert!(holds_client_directive(
+            "BEGIN\n  a := 4\n/\n  2;\nEND;",
+            SqlGrammar::Oracle
+        ));
+        assert!(!holds_client_directive(
+            "BEGIN\n  a := '\n/\n';\nEND;",
+            SqlGrammar::Oracle
+        ));
     }
 
     #[test]

@@ -11,6 +11,9 @@ const SCHEMA_VERBS: [&str; 7] = ["CREATE", "ALTER", "DROP", "RENAME", "ATTACH", 
 /// once it commits.
 const TRANSACTION_ENDS: [&str; 2] = ["COMMIT", "END"];
 
+// A PL/SQL block or a procedure can run any DDL through EXECUTE IMMEDIATE, and FLASHBACK brings a dropped table back.
+const ORACLE_VERBS: [&str; 4] = ["BEGIN", "DECLARE", "CALL", "FLASHBACK"];
+
 /// Whether running `text` can change the tables the catalog lists, read
 /// every way the server may read it. A commit counts as the statement's
 /// first word, and `SELECT … INTO` counts too, since PostgreSQL and SQL
@@ -25,7 +28,8 @@ pub fn changes_catalog(text: &str, grammar: SqlGrammar) -> bool {
         SqlGrammar::Mongo => return super::mongo::may_change_catalog(text),
         _ => {}
     }
-    ScriptPlan::server_readings(text, grammar).is_none_or(|mut plans| plans.any(|plan| plan_changes(text, &plan)))
+    ScriptPlan::server_readings(text, grammar)
+        .is_none_or(|mut plans| plans.any(|plan| plan_changes(text, &plan, grammar)))
 }
 
 /// Whether running `text` can leave the session in another database. A
@@ -55,7 +59,7 @@ pub fn used_database(text: &str, grammar: SqlGrammar) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn plan_changes(text: &str, plan: &ScriptPlan) -> bool {
+fn plan_changes(text: &str, plan: &ScriptPlan, grammar: SqlGrammar) -> bool {
     let is = |word: &str, set: &[&str]| set.iter().any(|verb| word.eq_ignore_ascii_case(verb));
     plan.statements().iter().any(|statement| {
         let words: Vec<&str> = plan
@@ -67,6 +71,7 @@ fn plan_changes(text: &str, plan: &ScriptPlan) -> bool {
             return false;
         };
         words.iter().any(|word| is(word, &SCHEMA_VERBS))
+            || (grammar == SqlGrammar::Oracle && words.iter().any(|word| is(word, &ORACLE_VERBS)))
             || is(first, &TRANSACTION_ENDS)
             || (is(first, &["SELECT", "WITH"]) && words.iter().any(|word| is(word, &["INTO"])))
     })
@@ -151,6 +156,18 @@ mod tests {
             "INSERT INTO log VALUES (1)\nCREATE TABLE orders (id int)",
             SqlGrammar::MsSql
         ));
+    }
+
+    #[test]
+    fn an_oracle_block_or_flashback_may_change_the_tables() {
+        for sql in [
+            "BEGIN EXECUTE IMMEDIATE 'DROP TABLE t'; END;",
+            "<<l>> DECLARE a NUMBER; BEGIN p; END;",
+            "CALL p()",
+            "FLASHBACK TABLE t TO BEFORE DROP",
+        ] {
+            assert!(changes_catalog(sql, SqlGrammar::Oracle), "{sql}");
+        }
     }
 
     #[test]

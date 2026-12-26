@@ -1,0 +1,17 @@
+#![expect(
+    clippy::expect_used,
+    reason = "the setup helpers fail a test the way the test functions themselves do"
+)]
+
+mod activity;
+mod conformance_engine;
+mod dump;
+mod login;
+mod metadata;
+mod query_plan;
+mod round_trip;
+mod sessions;
+mod support;
+mod tls;
+mod value_corpus;
+mod write_batch;

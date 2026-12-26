@@ -41,7 +41,7 @@ public sealed class TeamConnectionCopy
     internal TeamConnectionCopy(Native.LibraryConnectionRecord record, string fieldsJson)
     {
         Record = record;
-        Connection = Mapping.Connection(record.Connection);
+        Connection = Mapping.Connection(Native.CoreMethods.LibraryConnectionForm(record));
         _fields = fieldsJson;
     }
 

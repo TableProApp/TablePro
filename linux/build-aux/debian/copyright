@@ -1061,10 +1061,15 @@ Files: vendor/aho-corasick-1.1.5/*
  vendor/csv-1.4.0/*
  vendor/csv-core-0.1.13/*
  vendor/jiff-0.2.37/*
+ vendor/jiff-1.1.1/*
  vendor/jiff-core-0.1.1/*
+ vendor/jiff-core-1.1.1/*
  vendor/jiff-static-0.2.37/*
+ vendor/jiff-static-1.1.1/*
  vendor/jiff-tzdb-0.1.8/*
+ vendor/jiff-tzdb-1.0.0/*
  vendor/jiff-tzdb-platform-0.1.3/*
+ vendor/jiff-tzdb-platform-1.0.0/*
  vendor/memchr-2.8.3/*
  vendor/walkdir-2.5.0/*
 Copyright: 2015 Andrew Gallant
@@ -11754,7 +11759,7 @@ License: Expat
  THE SOFTWARE.
 
 Files: vendor/hyper-rustls-0.27.9/*
- vendor/rustls-0.23.46/*
+ vendor/rustls-0.23.49/*
 Copyright: 2016, Joseph Birr-Pixton <jpixton@gmail.com>
  2016 Joseph Birr-Pixton <jpixton@gmail.com>
 License: Apache-2.0 or ISC or Expat
@@ -13710,7 +13715,7 @@ License: BSD-3-Clause and Expat
 
 Files: vendor/md-5-0.11.0/*
  vendor/sha1-0.11.0/*
- vendor/sha2-0.11.0/*
+ vendor/sha2-0.11.3/*
 Copyright: 2016-2026 The RustCrypto Project Developers
  2016 Artyom Pavlov
  2009-2013 Mozilla Foundation
@@ -14868,6 +14873,75 @@ License: Apache-2.0 or Expat
  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
  IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
  DEALINGS IN THE SOFTWARE.
+
+Files: vendor/oracledb-26.0.0-beta.7/*
+Copyright: 2026, Oracle and/or its affiliates.
+License: Apache-2.0 or UPL-1.0
+ Copyright (c) 2026, Oracle and/or its affiliates.
+ .
+ This software is dual-licensed to you under the Universal Permissive License
+ (UPL) 1.0 as shown at https://oss.oracle.com/licenses/upl and Apache License
+ 2.0 as shown at http://www.apache.org/licenses/LICENSE-2.0. You may choose
+ either license.
+ .
+ If you elect to accept the software under the Apache License, Version 2.0,
+ the following applies:
+ .
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+ .
+    https://www.apache.org/licenses/LICENSE-2.0
+ .
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License.
+ .
+ .
+ The Universal Permissive License (UPL), Version 1.0
+ ===================================================
+ .
+ Subject to the condition set forth below, permission is hereby granted to any
+ person obtaining a copy of this software, associated documentation and/or data
+ (collectively the "Software"), free of charge and under any and all copyright
+ rights in the Software, and any and all patent rights owned or freely
+ licensable by each licensor hereunder covering either (i) the unmodified
+ Software as contributed to or provided by such licensor, or (ii) the Larger
+ Works (as defined below), to deal in both
+ .
+ (a) the Software, and
+ .
+ (b) any piece of software and/or hardware listed in the lrgrwrks.txt file if
+     one is included with the Software (each a "Larger Work" to which the
+     Software is contributed by such licensors),
+ .
+ without restriction, including without limitation the rights to copy, create
+ derivative works of, display, perform, and distribute the Software and make,
+ use, sell, offer for sale, import, export, have made, and have sold the
+ Software and the Larger Work(s), and to sublicense the foregoing rights on
+ either these or other terms.
+ .
+ This license is subject to the following condition:
+ .
+ The above copyright notice and either this complete permission notice or at a
+ minimum a reference to the UPL must be included in all copies or substantial
+ portions of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ SOFTWARE.
+ .
+ .
+ On Debian systems, the complete text of the Apache License, Version 2.0
+ can be found in "/usr/share/common-licenses/Apache-2.0".
+ .
+ Copyright (c) 2026, Oracle and/or its affiliates.
 
 Files: vendor/ordered-stream-0.2.0/*
 Copyright: Daniel De Graaf <code@danieldg.net>
@@ -16816,11 +16890,7 @@ License: Expat
  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  SOFTWARE.
 
-Files: vendor/rand-0.10.2/*
- vendor/rand-0.8.8/*
- vendor/rand-0.9.5/*
- vendor/rand_chacha-0.9.0/*
- vendor/rand_xorshift-0.4.0/*
+Files: vendor/rand-0.10.5/*
 Copyright: assignment is required to contribute to the Rand project.
  2018 Developers of the Rand project
  2014 The Rust Project Developers
@@ -16832,8 +16902,8 @@ License: Apache-2.0 or Expat
  .
  Except as otherwise noted (below and/or in individual files), Rand is
  licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
- <http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
- <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
+ <https://www.apache.org/licenses/LICENSE-2.0> or the MIT license
+ <LICENSE-MIT> or <https://opensource.org/license/mit>, at your option.
  .
  The Rand project includes code from the Rust project
  published under these same licenses.
@@ -16916,6 +16986,57 @@ License: Apache-2.0 or Expat
  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  See the License for the specific language governing permissions and
  limitations under the License.
+ .
+ Copyright 2018 Developers of the Rand project
+ Copyright (c) 2014 The Rust Project Developers
+ .
+ Permission is hereby granted, free of charge, to any
+ person obtaining a copy of this software and associated
+ documentation files (the "Software"), to deal in the
+ Software without restriction, including without
+ limitation the rights to use, copy, modify, merge,
+ publish, distribute, sublicense, and/or sell copies of
+ the Software, and to permit persons to whom the Software
+ is furnished to do so, subject to the following
+ conditions:
+ .
+ The above copyright notice and this permission notice
+ shall be included in all copies or substantial portions
+ of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+ TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+ PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+ SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+ DEALINGS IN THE SOFTWARE.
+
+Files: vendor/rand-0.8.8/*
+ vendor/rand-0.9.5/*
+ vendor/rand_chacha-0.9.0/*
+ vendor/rand_xorshift-0.4.0/*
+Copyright: assignment is required to contribute to the Rand project.
+ 2018 Developers of the Rand project
+ 2014 The Rust Project Developers
+License: Apache-2.0 or Expat
+ Copyrights in the Rand project are retained by their contributors. No
+ copyright assignment is required to contribute to the Rand project.
+ .
+ For full authorship information, see the version control history.
+ .
+ Except as otherwise noted (below and/or in individual files), Rand is
+ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
+ <http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
+ <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
+ .
+ The Rand project includes code from the Rust project
+ published under these same licenses.
+ .
+ On Debian systems, the complete text of the Apache License, Version 2.0
+ can be found in "/usr/share/common-licenses/Apache-2.0".
  .
  Copyright 2018 Developers of the Rand project
  Copyright (c) 2014 The Rust Project Developers
@@ -22493,7 +22614,7 @@ License: Apache-2.0 or Expat
  IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
  DEALINGS IN THE SOFTWARE.
 
-Files: vendor/uuid-1.26.1/*
+Files: vendor/uuid-1.30.0/*
 Copyright: 2014 The Rust Project Developers
  2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
 License: Apache-2.0 or Expat
@@ -22551,6 +22672,10 @@ License: Apache-2.0 or Expat
  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
  IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
  DEALINGS IN THE SOFTWARE.
+
+Files: vendor/uuid-rng-internal-1.30.0/*
+Copyright: uuid-rs contributors
+License: Apache-2.0 or Expat
 
 Files: vendor/valuable-0.1.1/*
 Copyright: the valuable authors
@@ -23163,7 +23288,7 @@ License: CDLA-Permissive-2.0
  of Data, including for example machine learning models and models'
  insights.
 
-Files: vendor/webpki-roots-1.0.10/*
+Files: vendor/webpki-roots-1.0.12/*
 Copyright: the webpki-roots authors
 License: CDLA-Permissive-2.0
  # Community Data License Agreement - Permissive - Version 2.0

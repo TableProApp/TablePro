@@ -30,15 +30,19 @@ pub(crate) fn unquote(text: &str) -> String {
 
 /// One token, spelled the same however the text cased a word or quoted a
 /// name that needs no quotes. `fold` reads quoted names without case too.
-pub(crate) fn spelled(kind: ScriptTokenKind, text: &str, fold: bool) -> String {
+pub(crate) fn spelled(kind: ScriptTokenKind, text: &str, grammar: SqlGrammar, fold: bool) -> String {
     match kind {
         ScriptTokenKind::Word => text.to_lowercase(),
         ScriptTokenKind::QuotedIdentifier => {
             let name = unquote(text);
             let name = if fold { name.to_lowercase() } else { name };
-            let plain = name.chars().all(|c| c == '_' || c.is_ascii_digit() || c.is_lowercase());
+            let folded = |c: char| match grammar {
+                SqlGrammar::Oracle if !fold => c.is_uppercase() || matches!(c, '$' | '#'),
+                _ => c.is_lowercase(),
+            };
+            let plain = name.chars().all(|c| c == '_' || c.is_ascii_digit() || folded(c));
             match plain && !name.is_empty() {
-                true => name,
+                true => name.to_lowercase(),
                 false => format!("\"{}\"", name.replace('"', "\"\"")),
             }
         }
@@ -51,7 +55,7 @@ pub(crate) fn spelled(kind: ScriptTokenKind, text: &str, fold: bool) -> String {
 pub(crate) fn normal_form(sql: &str, grammar: SqlGrammar, fold: bool) -> String {
     tokens(sql, grammar)
         .into_iter()
-        .filter_map(|(kind, range)| sql.get(range).map(|text| spelled(kind, text, fold)))
+        .filter_map(|(kind, range)| sql.get(range).map(|text| spelled(kind, text, grammar, fold)))
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -65,7 +69,7 @@ pub(crate) fn unqualified_form(sql: &str, grammar: SqlGrammar, fold: bool) -> St
         let qualifier = is_name(*kind) && is_dot(sql, tokens.get(at + 1));
         let after_qualifier = is_dot(sql, tokens.get(at)) && at > 0 && is_name(tokens[at - 1].0);
         if !qualifier && !after_qualifier {
-            parts.extend(sql.get(range.clone()).map(|text| spelled(*kind, text, fold)));
+            parts.extend(sql.get(range.clone()).map(|text| spelled(*kind, text, grammar, fold)));
         }
     }
     parts.join(" ")
@@ -118,6 +122,7 @@ pub(crate) fn with_names(sql: &str, grammar: SqlGrammar, renamed: impl Fn(&str) 
     {
         let name = sql.get(range.clone()).map(|name| match kind {
             ScriptTokenKind::QuotedIdentifier => unquote(name),
+            _ if grammar == SqlGrammar::Oracle => name.to_uppercase(),
             _ => name.to_owned(),
         });
         if let Some(name) = name.and_then(|name| renamed(&name)) {
@@ -157,6 +162,23 @@ mod tests {
         assert_ne!(normal_form("a = 'X'", PG, true), normal_form("a = 'x'", PG, true));
         assert_ne!(normal_form("\"Email\"", PG, false), normal_form("email", PG, false));
         assert_eq!(normal_form("\"Email\"", PG, true), normal_form("email", PG, true));
+    }
+
+    #[test]
+    fn oracle_stores_a_bare_name_in_upper_case() {
+        let form = |sql: &str| normal_form(sql, SqlGrammar::Oracle, false);
+
+        assert_eq!(form("\"TOTAL$2\" > 0"), form("total$2 > 0"));
+        assert_ne!(form("\"total\" > 0"), form("total > 0"));
+        assert_eq!(
+            normal_form("\"total\" > 0", SqlGrammar::Oracle, true),
+            normal_form("TOTAL > 0", SqlGrammar::Oracle, true)
+        );
+        let renamed = |name: &str| (name == "TOTAL").then(|| "\"SUM\"".to_owned());
+        assert_eq!(
+            with_names("total > \"total\"", SqlGrammar::Oracle, renamed),
+            "\"SUM\" > \"total\""
+        );
     }
 
     #[test]

@@ -83,6 +83,7 @@ A server error keeps the shape the server sent it in. `ServerCode` holds each en
 | `SqlState(String)` | PostgreSQL | SQLSTATE 23505 |
 | `MySql { number, sqlstate }` | MySQL, MariaDB | MySQL error 1062 |
 | `Tds { number, state, class }` | SQL Server | SQL Server error 2627 |
+| `Oracle { number }` | Oracle | ORA-00942 |
 | `ClickHouse { code }` | ClickHouse | ClickHouse code 62 |
 | `Sqlite { primary, extended }` | SQLite | SQLite error 2067 |
 | `LibSql { code }` | libSQL | libSQL error SQLITE_CONSTRAINT |
@@ -94,7 +95,7 @@ A server error keeps the shape the server sent it in. `ServerCode` holds each en
 
 `ServerDiagnostics` also carries `severity`, `detail`, `hint`, `position`, `where_context`, `schema`, `table`, `column` and `constraint`. PostgreSQL fills most of them; the other engines mostly leave them empty. `position` counts characters from the start of the statement the user wrote: a driver that wraps the statement corrects it (the PostgreSQL cursor flight subtracts its `DECLARE` prefix).
 
-A driver maps the codes the app acts on to their own variants and passes everything else through as `Server`. Each engine page has its driver's table, and the places where it can only read the message, as SQL Server's TLS failures through tiberius: [PostgreSQL](drivers/postgresql.md#stops-and-timeouts), [MySQL and MariaDB](drivers/mysql.md#stops-and-timeouts), [SQLite](drivers/sqlite.md#stops-and-timeouts), [SQL Server](drivers/sql-server.md#stops-and-timeouts), [ClickHouse](drivers/clickhouse.md#stops-and-timeouts), [Cassandra and ScyllaDB](drivers/cassandra.md#stops-and-timeouts), [Redis](drivers/redis.md#server-codes), [MongoDB](drivers/mongodb.md#server-codes).
+A driver maps the codes the app acts on to their own variants and passes everything else through as `Server`. Each engine page has its driver's table, and the places where it can only read the message, as SQL Server's TLS failures through tiberius: [PostgreSQL](drivers/postgresql.md#stops-and-timeouts), [MySQL and MariaDB](drivers/mysql.md#stops-and-timeouts), [SQLite](drivers/sqlite.md#stops-and-timeouts), [SQL Server](drivers/sql-server.md#stops-and-timeouts), [Oracle](drivers/oracle.md#stops-and-timeouts), [ClickHouse](drivers/clickhouse.md#stops-and-timeouts), [Cassandra and ScyllaDB](drivers/cassandra.md#stops-and-timeouts), [Redis](drivers/redis.md#server-codes), [MongoDB](drivers/mongodb.md#server-codes).
 
 ## `TimeoutPhase`
 

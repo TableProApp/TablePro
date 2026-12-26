@@ -95,6 +95,10 @@ pub enum ConfigError {
     // Only the macOS app opens DuckDB on a server or in MotherDuck.
     #[error("a DuckDB connection to a server or to MotherDuck cannot be opened from this app")]
     DuckDbNotAFile,
+
+    // Only the macOS and iOS apps speak it.
+    #[error("this connection requires Oracle network encryption, which this app does not support, and has TLS off")]
+    OracleNetworkEncryption,
 }
 
 impl ConfigError {
@@ -128,6 +132,7 @@ impl ConfigError {
             Self::TlsOverLocalSocket => "config.tls_over_local_socket",
             Self::RemoteFileOverSsh => "config.remote_file_over_ssh",
             Self::DuckDbNotAFile => "config.duckdb_not_a_file",
+            Self::OracleNetworkEncryption => "config.oracle_network_encryption",
         }
     }
 }

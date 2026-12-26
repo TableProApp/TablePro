@@ -86,6 +86,7 @@ internal static partial class Mapping
         OffersFileAccess = driver.OffersFileAccess,
         OpensEncryptedFiles = driver.Endpoint is Native.EndpointInfo.File { OpensEncryptedFiles: true },
         DatabaseRequired = driver.DatabaseRequired,
+        OffersOracleLogin = driver.OffersOracleLogin,
     };
 
     public static IReadOnlyList<ConnectionWarning> Warnings(Native.ConnectionWarningTag[] warnings) =>
@@ -500,7 +501,17 @@ internal static partial class Mapping
         LocalOnly: connection.LocalOnly,
         ConnectTimeoutSecs: connection.ConnectTimeoutSeconds is { } connect ? checked((uint)connect) : null,
         AllowsFileAccess: connection.AllowsFileAccess,
-        EditedFrom: connection.EditedFrom);
+        EditedFrom: connection.EditedFrom,
+        Oracle: connection.Oracle is { } oracle
+            ? new Native.OracleLoginRecord(
+                oracle.NamesSid,
+                oracle.Role switch
+                {
+                    OracleRole.SysDba => Native.OracleRoleTag.SysDba,
+                    OracleRole.SysOper => Native.OracleRoleTag.SysOper,
+                    _ => Native.OracleRoleTag.Normal,
+                })
+            : null);
 
     public static SavedConnection Connection(Native.ConnectionRecord record) => new(
         Guid.Parse(record.Id),
@@ -546,6 +557,16 @@ internal static partial class Mapping
         ProjectId = record.ProjectId is { } project ? Guid.Parse(project) : null,
         ConnectTimeoutSeconds = record.ConnectTimeoutSecs is { } connect ? checked((int)connect) : null,
         AllowsFileAccess = record.AllowsFileAccess,
+        Oracle = record.Oracle is { } oracle
+            ? new OracleLogin(
+                oracle.NamesSid,
+                oracle.Role switch
+                {
+                    Native.OracleRoleTag.SysDba => OracleRole.SysDba,
+                    Native.OracleRoleTag.SysOper => OracleRole.SysOper,
+                    _ => OracleRole.Normal,
+                })
+            : null,
     };
 
     public static ConnectionGroup Group(Native.GroupRecord group) => new(

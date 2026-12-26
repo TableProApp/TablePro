@@ -14,12 +14,12 @@ use tablepro_ffi::{
     AiPolicyTag, AwsTargetKindTag, CloudflareAuthTag, CloudflareTunnelRecord, ConnectionDetailsRecord,
     ConnectionRecord, ConnectionSecrets, Core, CredentialPasswordRecord, CredentialProfileRecord,
     CredentialReferenceRecord, DeviceSettingsRecord, ExternalAccessTag, GroupRecord, HostConfig, HostSecretError,
-    HostSecrets, LibraryConnectionRecord, LibraryWriteRecord, LocalPasswordSourceRecord, ProfileKindTag, ProjectRecord,
-    RemoteFileAccessTag, SafeModeTag, SecretDeletionTag, SecretItemTag, SecretKindTag, SshAuthTag, SshJumpAuthTag,
-    SshJumpHostRecord, SshOptionsRecord, SshProfileRecord, SshSettings, SshTotpAlgorithmTag, SshTotpModeTag,
-    SshTotpRecord, TableFolderItemRecord, TableRefRecord, TagRecord, TlsModeTag, TlsSettings, TunnelCommandMethodTag,
-    TunnelCommandRecord, VaultAuthRecord, connection_details_with_connect_timeout, library_icon_for_symbol,
-    library_icon_symbol, parse_jump_hosts,
+    HostSecrets, LibraryConnectionRecord, LibraryWriteRecord, LocalPasswordSourceRecord, OracleLoginRecord,
+    OracleRoleTag, ProfileKindTag, ProjectRecord, RemoteFileAccessTag, SafeModeTag, SecretDeletionTag, SecretItemTag,
+    SecretKindTag, SshAuthTag, SshJumpAuthTag, SshJumpHostRecord, SshOptionsRecord, SshProfileRecord, SshSettings,
+    SshTotpAlgorithmTag, SshTotpModeTag, SshTotpRecord, TableFolderItemRecord, TableRefRecord, TagRecord, TlsModeTag,
+    TlsSettings, TunnelCommandMethodTag, TunnelCommandRecord, VaultAuthRecord, connection_details_with_connect_timeout,
+    library_icon_for_symbol, library_icon_symbol, parse_jump_hosts,
 };
 
 struct NoSecrets;
@@ -174,6 +174,7 @@ fn record(name: &str) -> ConnectionRecord {
         connect_timeout_secs: None,
         allows_file_access: None,
         edited_from: None,
+        oracle: None,
     }
 }
 
@@ -266,6 +267,77 @@ async fn details_and_device_settings_round_trip_and_a_form_save_keeps_them() {
 
     assert_eq!(library.connection_details(saved.id.clone()).await.unwrap(), details());
     assert_eq!(library.device_settings(saved.id.clone()).await.unwrap(), device);
+}
+
+// The Mac keeps the service apart from the database, so the library hands both over as stored and the form shows one.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_oracle_connection_from_the_mac_edits_as_one_name_and_keeps_its_other_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = started(dir.path());
+    let library = core.library().unwrap();
+    let saved = library
+        .save(
+            ConnectionRecord {
+                driver_id: "oracle".to_owned(),
+                port: 1521,
+                database: String::new(),
+                ..record("orders")
+            },
+            ConnectionSecrets::default(),
+        )
+        .await
+        .unwrap();
+    let encryption = ("oracleNetworkEncryption".to_owned(), "required".to_owned());
+    let from_mac = ConnectionDetailsRecord {
+        additional_fields: HashMap::from([
+            ("oracleServiceName".to_owned(), "ORDERS".to_owned()),
+            encryption.clone(),
+        ]),
+        ..details()
+    };
+    library
+        .set_connection_details(saved.id.clone(), from_mac)
+        .await
+        .unwrap();
+    let service = OracleLoginRecord {
+        names_sid: false,
+        role: OracleRoleTag::Normal,
+    };
+    let sid = OracleLoginRecord {
+        names_sid: true,
+        role: OracleRoleTag::SysDba,
+    };
+
+    let shown = library.snapshot().await.unwrap().connections.remove(0);
+    let mirrored = library.library_contents().await.unwrap().connections.remove(0);
+    let edited = ConnectionRecord {
+        database: "ORCL".to_owned(),
+        oracle: Some(sid),
+        ..shown.clone()
+    };
+    let changed = library.save(edited, ConnectionSecrets::default()).await.unwrap();
+    let kept = library
+        .save(
+            ConnectionRecord {
+                oracle: None,
+                ..changed.clone()
+            },
+            ConnectionSecrets::default(),
+        )
+        .await
+        .unwrap();
+    let fields = library.connection_details(saved.id).await.unwrap().additional_fields;
+
+    assert_eq!((shown.database.as_str(), shown.oracle), ("ORDERS", Some(service)));
+    assert_eq!(
+        (mirrored.connection.database.as_str(), mirrored.connection.oracle),
+        ("", None)
+    );
+    assert_eq!((changed.database.as_str(), changed.oracle), ("ORCL", Some(sid)));
+    assert_eq!((kept.database.as_str(), kept.oracle), ("ORCL", Some(sid)));
+    assert_eq!(fields.get("oracleSID").map(String::as_str), Some("ORCL"));
+    assert_eq!(fields.get("oracleServiceName").map(String::as_str), Some("ORDERS"));
+    assert_eq!(fields.get(&encryption.0), Some(&encryption.1));
 }
 
 #[test]

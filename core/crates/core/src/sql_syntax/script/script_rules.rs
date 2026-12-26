@@ -6,6 +6,8 @@ pub(crate) enum Boundary {
     Semicolon,
     DelimiterDirectives,
     GoBatch,
+    // A `;`, and a line that holds only `/`, as SQL*Plus reads a script.
+    SlashLine,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,6 +18,7 @@ pub(crate) enum CompoundRule {
     /// CQL's `BEGIN [UNLOGGED | COUNTER] BATCH ... APPLY BATCH`, whose
     /// statements cqlsh sends as one.
     Batch,
+    PlSql,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +63,17 @@ pub(crate) enum DollarQuote {
     Untagged,
 }
 
+// Where a number with letters straight after it ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NumberEnd {
+    // The letters stay part of the token.
+    AfterLetters,
+    // T-SQL ends a constant where its digits end, so `1DELETE` is a number and a keyword.
+    TSql,
+    // Oracle takes one `f` or `d` with the digits, so `1dor 2=2` is `1d` and `or`.
+    TypeSuffix,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ScriptSyntax {
     pub single_quote: QuoteRule,
@@ -99,8 +113,7 @@ pub(crate) struct ScriptSyntax {
     /// DuckDB reads each text it gets afresh, so the reading starts again
     /// there.
     pub blanks_unicode_spaces: bool,
-    // T-SQL ends a constant where its digits end, so `1DELETE` is a number and a keyword.
-    pub numbers_end_before_words: bool,
+    pub number_end: NumberEnd,
     // T-SQL keeps a non-ASCII character that is no letter, digit, blank or control out of every name: `AND£1`.
     pub non_ascii_signs_end_words: bool,
     // ClickHouse reads `‘…’` as a string and `“…”` as a name, each to the first closer of its pair, with no escape.
@@ -114,6 +127,11 @@ pub(crate) struct ScriptSyntax {
     // MySQL reads `@` and what follows it as one user variable or host name, over ASCII letters, digits, `.`, `_` and `$`
     // (`MY_LEX_HOSTNAME` in `sql/sql_lex.cc`), so `@u.2` is one name and its dot qualifies nothing.
     pub user_variables: bool,
+    // Oracle quotes a string as `q'[it's]'`, up to the bracket's partner or the same character, and a quote.
+    pub alternative_quotes: bool,
+    // Oracle's SQL reads U+0000 and U+3000 as spaces, and `（`, `）`, `－-` and `／*` as `(`, `)`, `--` and `/*`.
+    // Measured on 23ai.
+    pub oracle_wide_forms: bool,
     pub word_start_extra: &'static [u8],
     pub word_part_extra: &'static [u8],
 }
@@ -154,12 +172,14 @@ const POSTGRESQL: ScriptRules = ScriptRules {
         tcl_parameters: false,
         byte_order_mark_is_space: false,
         blanks_unicode_spaces: false,
-        numbers_end_before_words: false,
+        number_end: NumberEnd::AfterLetters,
         non_ascii_signs_end_words: false,
         unicode_quotes: false,
         ascii_words: false,
         digit_led_names: false,
         user_variables: false,
+        alternative_quotes: false,
+        oracle_wide_forms: false,
         word_start_extra: b"",
         word_part_extra: b"$",
     },
@@ -188,12 +208,14 @@ const MYSQL: ScriptRules = ScriptRules {
         tcl_parameters: false,
         byte_order_mark_is_space: false,
         blanks_unicode_spaces: false,
-        numbers_end_before_words: false,
+        number_end: NumberEnd::AfterLetters,
         non_ascii_signs_end_words: false,
         unicode_quotes: false,
         ascii_words: false,
         digit_led_names: true,
         user_variables: true,
+        alternative_quotes: false,
+        oracle_wide_forms: false,
         word_start_extra: b"$",
         word_part_extra: b"$",
     },
@@ -222,12 +244,14 @@ const SQLITE: ScriptRules = ScriptRules {
         tcl_parameters: true,
         byte_order_mark_is_space: true,
         blanks_unicode_spaces: false,
-        numbers_end_before_words: false,
+        number_end: NumberEnd::AfterLetters,
         non_ascii_signs_end_words: false,
         unicode_quotes: false,
         ascii_words: false,
         digit_led_names: false,
         user_variables: false,
+        alternative_quotes: false,
+        oracle_wide_forms: false,
         word_start_extra: b"$",
         word_part_extra: b"$",
     },
@@ -256,12 +280,14 @@ const MSSQL: ScriptRules = ScriptRules {
         tcl_parameters: false,
         byte_order_mark_is_space: false,
         blanks_unicode_spaces: false,
-        numbers_end_before_words: true,
+        number_end: NumberEnd::TSql,
         non_ascii_signs_end_words: true,
         unicode_quotes: false,
         ascii_words: false,
         digit_led_names: false,
         user_variables: false,
+        alternative_quotes: false,
+        oracle_wide_forms: false,
         word_start_extra: b"@#",
         word_part_extra: b"@#$",
     },
@@ -290,12 +316,14 @@ const CLICKHOUSE: ScriptRules = ScriptRules {
         tcl_parameters: false,
         byte_order_mark_is_space: false,
         blanks_unicode_spaces: false,
-        numbers_end_before_words: false,
+        number_end: NumberEnd::AfterLetters,
         non_ascii_signs_end_words: false,
         unicode_quotes: true,
         ascii_words: true,
         digit_led_names: false,
         user_variables: false,
+        alternative_quotes: false,
+        oracle_wide_forms: false,
         word_start_extra: b"$",
         word_part_extra: b"$",
     },
@@ -324,12 +352,14 @@ const CQL: ScriptRules = ScriptRules {
         tcl_parameters: false,
         byte_order_mark_is_space: false,
         blanks_unicode_spaces: false,
-        numbers_end_before_words: false,
+        number_end: NumberEnd::AfterLetters,
         non_ascii_signs_end_words: false,
         unicode_quotes: false,
         ascii_words: false,
         digit_led_names: false,
         user_variables: false,
+        alternative_quotes: false,
+        oracle_wide_forms: false,
         word_start_extra: b"",
         word_part_extra: b"",
     },
@@ -368,14 +398,53 @@ const DUCKDB: ScriptRules = ScriptRules {
         tcl_parameters: false,
         byte_order_mark_is_space: false,
         blanks_unicode_spaces: true,
-        numbers_end_before_words: false,
+        number_end: NumberEnd::AfterLetters,
         non_ascii_signs_end_words: false,
         unicode_quotes: false,
         ascii_words: false,
         digit_led_names: false,
         user_variables: false,
+        alternative_quotes: false,
+        oracle_wide_forms: false,
         word_start_extra: DUCKDB_NAME_CONTROLS,
         word_part_extra: DUCKDB_NAME_PARTS,
+    },
+};
+
+const ORACLE: ScriptRules = ScriptRules {
+    boundary: Boundary::SlashLine,
+    compound: CompoundRule::PlSql,
+    parens_hold_semicolons: false,
+    batch_error: BatchErrorPolicy::StopScript,
+    syntax: ScriptSyntax {
+        single_quote: quote(QuoteKind::StringLiteral, BackslashPolicy::Never),
+        double_quote: quote(QuoteKind::QuotedIdentifier, BackslashPolicy::Never),
+        backtick: None,
+        bracket_identifier: BracketIdentifier::None,
+        escape_string_prefix: false,
+        escape_string_continues: false,
+        dash_comment_needs_space: false,
+        line_comment_ends_at_cr: false,
+        hash_comment: HashComment::None,
+        slash_slash_comment: false,
+        nested_block_comments: false,
+        executable_comments: false,
+        dollar_quote: DollarQuote::None,
+        digit_separators: false,
+        tcl_parameters: false,
+        byte_order_mark_is_space: false,
+        blanks_unicode_spaces: false,
+        number_end: NumberEnd::TypeSuffix,
+        non_ascii_signs_end_words: true,
+        unicode_quotes: false,
+        ascii_words: false,
+        digit_led_names: false,
+        user_variables: false,
+        alternative_quotes: true,
+        oracle_wide_forms: true,
+        // `$IF`, `$END` and `$$PLSQL_UNIT` are PL/SQL's compile-time words.
+        word_start_extra: b"$",
+        word_part_extra: b"$#",
     },
 };
 
@@ -389,6 +458,7 @@ pub(crate) fn rules_for(grammar: SqlGrammar) -> Option<&'static ScriptRules> {
         SqlGrammar::ClickHouse => Some(&CLICKHOUSE),
         SqlGrammar::DuckDb => Some(&DUCKDB),
         SqlGrammar::Cql => Some(&CQL),
+        SqlGrammar::Oracle => Some(&ORACLE),
         SqlGrammar::Redis | SqlGrammar::Mongo => None,
     }
 }

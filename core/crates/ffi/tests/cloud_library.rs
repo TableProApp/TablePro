@@ -111,6 +111,7 @@ async fn saved(library: &ConnectionLibrary, name: &str) -> String {
         connect_timeout_secs: None,
         allows_file_access: None,
         edited_from: None,
+        oracle: None,
     };
     library.save(record, ConnectionSecrets::default()).await.unwrap().id
 }

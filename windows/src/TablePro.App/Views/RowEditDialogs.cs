@@ -155,7 +155,7 @@ internal static class RowEditDialogs
     {
         ArgumentNullException.ThrowIfNull(statements);
         return string.Join("\n\n", statements.Select(statement => statement.Values.Count == 0
-            ? statement.Sql + ";"
+            ? StatementScript.Ended(statement.Sql)
             : $"{statement.Sql};\n-- {Strings.Format("PreviewSqlValues", string.Join(", ", statement.Values))}"));
     }
 

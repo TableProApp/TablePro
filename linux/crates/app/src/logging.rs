@@ -31,6 +31,7 @@ const SILENCED_LIBRARIES: &[&str] = &[
     "scylla",
     "redis",
     "mongodb",
+    "oracledb",
     "hickory_net",
     "hickory_proto",
     "hickory_resolver",

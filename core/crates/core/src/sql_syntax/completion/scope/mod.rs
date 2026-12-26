@@ -99,7 +99,7 @@ fn scope_after(
         return Some(tables.general());
     };
     if last.is_punct(".") {
-        let statement = statement_span(before, after);
+        let statement = statement_span(before, after, grammar);
         return after_dot(rest, tables, returning_scope(rest, grammar, tables), statement, grammar);
     }
     // Ahead of the relation words, since a column may be named `update`.
@@ -1762,6 +1762,44 @@ mod tests {
             mysql("SELECT o.| FROM orders PARTITION (p0, p1) AS o"),
             columns(vec![table(None, "orders")])
         );
+    }
+
+    #[test]
+    fn an_oracle_partition_comes_before_the_alias() {
+        let oracle = |marked: &str| scope_in(SqlGrammar::Oracle, marked);
+        assert_eq!(
+            oracle("SELECT o.| FROM orders PARTITION (p0) o"),
+            columns(vec![table(None, "orders")])
+        );
+    }
+
+    #[test]
+    fn an_oracle_minus_starts_a_branch() {
+        let sql = "SELECT a.id FROM customers a MINUS SELECT a.| FROM orders a";
+        assert_eq!(scope_in(SqlGrammar::Oracle, sql), columns(vec![table(None, "orders")]));
+    }
+
+    #[test]
+    fn an_oracle_column_takes_its_type_after_add_or_modify() {
+        for sql in [
+            "CREATE TABLE t (a |",
+            "CREATE GLOBAL TEMPORARY TABLE t (a NUMBER(5, 2), b |",
+            "ALTER TABLE t ADD a |",
+            "ALTER TABLE t ADD (a NUMBER, b |",
+            "ALTER TABLE t MODIFY a |",
+            "ALTER TABLE t MODIFY (a |",
+        ] {
+            assert!(takes_type(SqlGrammar::Oracle, sql), "{sql}");
+        }
+        for sql in [
+            "ALTER TABLE t ADD CONSTRAINT |",
+            "ALTER TABLE t ADD SUPPLEMENTAL |",
+            "ALTER TABLE t DROP COLUMN a |",
+            "CREATE TABLE t (a NUMBER, SUPPLEMENTAL |",
+            "CREATE TABLE t (a NUMBER, PERIOD |",
+        ] {
+            assert!(!takes_type(SqlGrammar::Oracle, sql), "{sql}");
+        }
     }
 
     #[test]

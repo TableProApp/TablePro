@@ -25,7 +25,7 @@ pub fn sort_reference(sql: &str, grammar: SqlGrammar, columns: &[String], column
 fn orders_by_position(grammar: SqlGrammar) -> bool {
     matches!(
         grammar,
-        SqlGrammar::PostgreSql | SqlGrammar::Sqlite | SqlGrammar::MsSql | SqlGrammar::DuckDb
+        SqlGrammar::PostgreSql | SqlGrammar::Sqlite | SqlGrammar::MsSql | SqlGrammar::DuckDb | SqlGrammar::Oracle
     )
 }
 
@@ -141,11 +141,12 @@ mod tests {
         sort_reference(sql, grammar, &names(columns), column)
     }
 
-    const POSITIONAL: [SqlGrammar; 4] = [
+    const POSITIONAL: [SqlGrammar; 5] = [
         SqlGrammar::PostgreSql,
         SqlGrammar::Sqlite,
         SqlGrammar::MsSql,
         SqlGrammar::DuckDb,
+        SqlGrammar::Oracle,
     ];
     const NAMES_ONLY: [SqlGrammar; 2] = [SqlGrammar::MySql, SqlGrammar::ClickHouse];
 

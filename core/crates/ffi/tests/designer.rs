@@ -408,6 +408,10 @@ async fn the_abilities_follow_the_engine_and_each_typed_value() {
     assert!(!abilities.table_options);
     assert_eq!(abilities.next_auto_increment_maximum, None);
     assert!(!abilities.type_suggestions.is_empty());
+    assert_eq!(
+        abilities.update_actions, abilities.referential_actions,
+        "SQLite takes the same actions on both"
+    );
 }
 
 #[tokio::test]

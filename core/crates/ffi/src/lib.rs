@@ -190,12 +190,14 @@ pub use keymap::{
 };
 pub use library::{
     AiPolicyTag, ConnectionLibrary, ConnectionRecord, ConnectionSecrets, ExternalAccessTag, GroupRecord, ImportSummary,
-    LibraryIconRecord, LibrarySnapshot, ProjectRecord, RemoteFileAccessTag, SafeModeTag, SshAuthTag, SshJumpAuthTag,
-    SshJumpHostRecord, SshOptionsRecord, SshSettings, SshTotpAlgorithmTag, SshTotpModeTag, SshTotpRecord, TagRecord,
-    TlsModeTag, TlsSettings, check_jump_hosts, jump_hosts_text, parse_jump_hosts,
+    LibraryIconRecord, LibrarySnapshot, OracleLoginRecord, OracleRoleTag, ProjectRecord, RemoteFileAccessTag,
+    SafeModeTag, SshAuthTag, SshJumpAuthTag, SshJumpHostRecord, SshOptionsRecord, SshSettings, SshTotpAlgorithmTag,
+    SshTotpModeTag, SshTotpRecord, TagRecord, TlsModeTag, TlsSettings, check_jump_hosts, jump_hosts_text,
+    parse_jump_hosts,
 };
 pub use library_contents::{
-    LibraryConnectionRecord, LibraryContents, LibraryWriteRecord, library_icon_for_symbol, library_icon_symbol,
+    LibraryConnectionRecord, LibraryContents, LibraryWriteRecord, library_connection_form, library_icon_for_symbol,
+    library_icon_symbol,
 };
 pub use library_details::{
     AwsTargetKindTag, CloudSqlAuthTag, CloudSqlProxyRecord, CloudflareAuthTag, CloudflareTunnelRecord,

@@ -63,11 +63,16 @@ pub(crate) fn statements_of<'a>(sql: &'a str, plan: &ScriptPlan) -> LexedScript<
     let mut statements = Vec::new();
     let mut current = Vec::new();
     for token in plan.tokens(0..sql.len()) {
+        let statement = plan.statement_at(token.range.start).map(|statement| &statement.range);
+        // The last `;` of a PL/SQL unit is part of it and ends it.
+        if token.kind == ScriptTokenKind::Semicolon && statement.is_some_and(|range| range.end == token.range.end) {
+            push_significant(sql, token.kind, token.range, &mut current);
+            statements.push(std::mem::take(&mut current));
+            continue;
+        }
         let ends_statement = match token.kind {
             ScriptTokenKind::Directive => true,
-            ScriptTokenKind::Semicolon => !plan
-                .statement_at(token.range.start)
-                .is_some_and(|statement| statement.range.contains(&token.range.start)),
+            ScriptTokenKind::Semicolon => !statement.is_some_and(|range| range.contains(&token.range.start)),
             _ => false,
         };
         if ends_statement {
@@ -102,6 +107,8 @@ fn push_significant<'a>(
         | ScriptTokenKind::ExecutableMarker => return,
         ScriptTokenKind::Word => StatementToken::Word(text),
         ScriptTokenKind::QuotedIdentifier => StatementToken::QuotedName(unquoted_name(text)),
+        // Java or wrapped source that Oracle's lexer keeps whole has no dollar quotes.
+        ScriptTokenKind::DollarQuoted if !text.starts_with('$') => StatementToken::DollarBody(text),
         ScriptTokenKind::DollarQuoted => StatementToken::DollarBody(dollar_body(text)),
         ScriptTokenKind::StringLiteral => StatementToken::StringLiteral(text),
         ScriptTokenKind::OpenParen => StatementToken::OpenParen,

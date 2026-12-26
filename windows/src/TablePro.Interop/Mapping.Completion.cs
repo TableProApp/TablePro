@@ -13,6 +13,7 @@ internal static partial class Mapping
         SqlGrammar.ClickHouse => Native.SqlGrammarTag.ClickHouse,
         SqlGrammar.DuckDb => Native.SqlGrammarTag.DuckDb,
         SqlGrammar.Cql => Native.SqlGrammarTag.Cql,
+        SqlGrammar.Oracle => Native.SqlGrammarTag.Oracle,
         SqlGrammar.Redis => Native.SqlGrammarTag.Redis,
         SqlGrammar.Mongo => Native.SqlGrammarTag.Mongo,
         _ => throw new ArgumentOutOfRangeException(nameof(grammar), grammar, "Not a grammar the core knows."),

@@ -695,13 +695,15 @@ impl Core {
 )]
 mod tests {
     use secrecy::ExposeSecret;
-    use serde_json::json;
+    use serde_json::{Value, json};
     use tablepro_records::envelope::SecretKind;
     use tablepro_storage::TeamLibraryItem;
     use tablepro_sync::adapters::library::team_connection;
     use tablepro_sync_host::team_library::published;
 
     use super::*;
+    use crate::library::{ConnectionRecord, OracleLoginRecord, OracleRoleTag};
+    use crate::library_contents::library_connection_form;
 
     fn wire(n: u128) -> String {
         team_id(TeamId(Uuid::from_u128(n)))
@@ -767,6 +769,58 @@ mod tests {
                 "type": "PostgreSQL"})
         );
         assert_eq!(refused.unwrap_err().code(), "sync.team_library.malformed");
+    }
+
+    // The Mac shares an Oracle connection with its service among the plugin's fields, and an edit here writes it there.
+    #[test]
+    fn a_shared_oracle_row_opens_the_mac_s_service_and_an_edit_moves_it_to_a_sid() {
+        let settings = |database: &str, fields: Value| {
+            json!({"name": "Orders", "host": "db", "port": 1521, "database": database, "username": "app",
+                "type": "Oracle", "additionalFields": fields})
+        };
+        let shared = team_connection(
+            Uuid::from_u128(1),
+            &settings(
+                "",
+                json!({"oracleServiceName": "ORDERS", "oracleNetworkEncryption": "required"}),
+            ),
+            DriverNames::Core,
+        );
+        let record = LibraryConnectionRecord::from(&shared);
+
+        let form = library_connection_form(record.clone());
+        let edited = LibraryConnectionRecord {
+            connection: ConnectionRecord {
+                database: "ORCL".to_owned(),
+                oracle: Some(OracleLoginRecord {
+                    names_sid: true,
+                    role: OracleRoleTag::SysDba,
+                }),
+                ..form.clone()
+            },
+            ..record.clone()
+        };
+
+        assert_eq!(
+            (record.connection.database.as_str(), record.connection.oracle),
+            ("", None)
+        );
+        assert_eq!(form.database, "ORDERS");
+        assert_eq!(
+            form.oracle,
+            Some(OracleLoginRecord {
+                names_sid: false,
+                role: OracleRoleTag::Normal
+            })
+        );
+        assert_eq!(
+            published(&saved(edited).unwrap(), DriverNames::Core, &[]).settings,
+            settings(
+                "ORCL",
+                json!({"oracleConnectionType": "sid", "oracleSID": "ORCL", "oracleServiceName": "ORDERS",
+                    "oracleRole": "sysdba", "oracleNetworkEncryption": "required"})
+            )
+        );
     }
 
     // A shared DuckDB row names the database an iPhone opens and, beside it, the file a Mac and this app open.

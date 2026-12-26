@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using TablePro.App.Model;
 
 namespace TablePro.App.Views;
 
@@ -37,7 +38,7 @@ internal sealed class PlanPreview
     public void Show(IReadOnlyList<string> statements)
     {
         CloseError();
-        _statements.Text = string.Join("\n\n", statements.Select(statement => statement + ";"));
+        _statements.Text = StatementScript.Of(statements);
     }
 
     public void Clear() => Show([]);

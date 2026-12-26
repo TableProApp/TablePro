@@ -27,6 +27,7 @@ pub enum EngineRowId {
     /// partition, so the partition's oid goes with it.
     PostgresTableoidCtid,
     SqliteRowid,
+    OracleRowid,
 }
 
 /// One column of an engine row id.
@@ -40,6 +41,9 @@ pub enum EngineRowIdPart {
     /// stranger now living at its address.
     PostgresXmin,
     SqliteRowid,
+    OracleRowid,
+    // Oracle gives a deleted row's address to the next insert. The change number of the block tells the two apart.
+    OracleRowScn,
 }
 
 impl EngineRowIdPart {
@@ -47,7 +51,7 @@ impl EngineRowIdPart {
     /// not a position, and PostgreSQL's xid type has no ordering
     /// operator, so it never reaches an ORDER BY or a keyset bound.
     pub fn orders_rows(self) -> bool {
-        !matches!(self, Self::PostgresXmin)
+        !matches!(self, Self::PostgresXmin | Self::OracleRowScn)
     }
 
     /// The name a page gives the hidden column that carries this part.
@@ -55,8 +59,9 @@ impl EngineRowIdPart {
     pub fn projection_alias(self) -> &'static str {
         match self {
             Self::PostgresTableOid => "__tablepro_row_oid",
-            Self::PostgresCtid | Self::SqliteRowid => "__tablepro_row_id",
+            Self::PostgresCtid | Self::SqliteRowid | Self::OracleRowid => "__tablepro_row_id",
             Self::PostgresXmin => "__tablepro_row_xmin",
+            Self::OracleRowScn => "__tablepro_row_scn",
         }
     }
 }
@@ -74,13 +79,17 @@ impl EngineRowId {
                 EngineRowIdPart::PostgresXmin,
             ],
             Self::SqliteRowid => &[EngineRowIdPart::SqliteRowid],
+            Self::OracleRowid => &[EngineRowIdPart::OracleRowid, EngineRowIdPart::OracleRowScn],
         }
     }
 
     /// Whether the id is a place in the heap rather than a key some
     /// index keeps in order, so ordering by it sorts the whole table.
     pub fn is_heap_address(self) -> bool {
-        matches!(self, Self::PostgresCtid | Self::PostgresTableoidCtid)
+        matches!(
+            self,
+            Self::PostgresCtid | Self::PostgresTableoidCtid | Self::OracleRowid
+        )
     }
 }
 
@@ -130,7 +139,18 @@ mod tests {
     }
 
     #[test]
-    fn only_a_postgres_row_address_is_a_place_in_the_heap() {
+    fn an_oracle_row_address_carries_its_change_number() {
+        assert_eq!(
+            EngineRowId::OracleRowid.parts(),
+            &[EngineRowIdPart::OracleRowid, EngineRowIdPart::OracleRowScn]
+        );
+        assert!(EngineRowIdPart::OracleRowid.orders_rows());
+        assert!(!EngineRowIdPart::OracleRowScn.orders_rows(), "many rows share one");
+        assert!(EngineRowId::OracleRowid.is_heap_address());
+    }
+
+    #[test]
+    fn a_postgres_row_address_is_a_place_in_the_heap_and_a_sqlite_rowid_a_key() {
         assert!(EngineRowId::PostgresCtid.is_heap_address());
         assert!(EngineRowId::PostgresTableoidCtid.is_heap_address());
         assert!(

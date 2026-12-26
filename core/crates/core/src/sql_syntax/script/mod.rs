@@ -11,6 +11,7 @@ mod lexical_settings;
 mod mysql_empty_exponent;
 mod mysql_split;
 mod open_construct;
+mod plsql_unit;
 mod script_batch;
 mod script_diagnostic;
 mod script_plan;

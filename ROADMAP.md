@@ -160,7 +160,6 @@ Microsoft's mssql-tds is checked again each release as a SQL Server client. Toda
 - **E-01** MariaDB as its own entry · Windows
 - **E-02** Test and list Redshift, YugabyteDB, TiDB, OceanBase, Databend and Valkey
 - **E-03** MongoDB sharded clusters and Amazon Keyspaces tested · core
-- **E-04** Oracle · STD · blocked: the oracle crate has one maintainer, no release since 2025-01-02, and needs the proprietary Oracle client; checked again each release
 - **E-05** Snowflake, over the SQL REST API · STD
 - **E-06** BigQuery, over REST · STD
 - **E-07** Trino and Presto, over HTTP · STD

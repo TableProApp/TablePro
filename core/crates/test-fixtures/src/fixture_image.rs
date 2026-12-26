@@ -87,6 +87,18 @@ impl FixtureImage {
         name: "mcr.microsoft.com/mssql/server",
         tag: "2025-CU9-GDR1-ubuntu-22.04",
     };
+    pub const ORACLE: Self = Self {
+        name: "gvenzl/oracle-free",
+        tag: "23-slim-faststart",
+    };
+    pub const ORACLE_21: Self = Self {
+        name: "gvenzl/oracle-xe",
+        tag: "21-slim-faststart",
+    };
+    pub const ORACLE_18: Self = Self {
+        name: "gvenzl/oracle-xe",
+        tag: "18-slim-faststart",
+    };
     pub const CLICKHOUSE: Self = Self {
         name: "clickhouse/clickhouse-server",
         tag: "26.8",

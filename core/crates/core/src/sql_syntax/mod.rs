@@ -15,6 +15,7 @@ pub mod keyword_snippet;
 mod keywords;
 mod literal_token;
 pub mod mongo;
+mod oracle_type;
 mod order_by;
 mod outside_reach;
 mod parse_expression;

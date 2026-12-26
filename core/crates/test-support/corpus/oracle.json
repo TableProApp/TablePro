@@ -1,0 +1,135 @@
+{
+  "why": "A DATE has a time to the second and no fraction. An empty string is NULL.",
+  "columns": [
+    {
+      "column": "\"v\" DATE",
+      "values": [
+        { "sql": "DATE '0001-01-01'", "shows": "0001-01-01 00:00:00" },
+        { "sql": "TO_DATE('9999-12-31 23:59:59', 'YYYY-MM-DD HH24:MI:SS')", "shows": "9999-12-31 23:59:59" },
+        { "sql": "NULL", "shows": null }
+      ]
+    },
+    {
+      "column": "\"v\" TIMESTAMP(9)",
+      "values": [
+        { "sql": "TIMESTAMP '2024-02-29 12:00:00.123456789'", "shows": "2024-02-29 12:00:00.123456789" },
+        { "sql": "TIMESTAMP '1583-01-01 00:00:00'", "shows": "1583-01-01 00:00:00.000000000" }
+      ]
+    },
+    {
+      "column": "\"v\" TIMESTAMP(3)",
+      "values": [
+        { "sql": "TIMESTAMP '2024-02-29 12:00:00.5'", "shows": "2024-02-29 12:00:00.500" }
+      ]
+    },
+    {
+      "column": "\"v\" NUMBER",
+      "values": [
+        { "sql": "0", "shows": "0" },
+        { "sql": "0.1", "shows": "0.1" },
+        { "sql": "-0.5", "shows": "-0.5" },
+        { "sql": "99999999999999999999999999999999999999", "shows": "99999999999999999999999999999999999999" },
+        { "sql": "1E-10", "shows": "0.0000000001" }
+      ]
+    },
+    {
+      "column": "\"v\" NUMBER(18)",
+      "values": [
+        { "sql": "999999999999999999", "shows": "999999999999999999" },
+        { "sql": "-999999999999999999", "shows": "-999999999999999999" }
+      ]
+    },
+    {
+      "column": "\"v\" NUMBER(38,2)",
+      "values": [
+        { "sql": "999999999999999999999999999999999999.99", "shows": "999999999999999999999999999999999999.99" },
+        { "sql": "12.5", "shows": "12.50" },
+        { "sql": "-1", "shows": "-1.00" }
+      ]
+    },
+    {
+      "column": "\"v\" NUMBER(5,-2)",
+      "values": [
+        { "sql": "1234567", "shows": "1234600" }
+      ]
+    },
+    {
+      "column": "\"v\" BINARY_DOUBLE",
+      "values": [
+        { "sql": "0.1D", "shows": "0.1" },
+        { "sql": "BINARY_DOUBLE_NAN", "shows": "NaN" },
+        { "sql": "-123456.789D", "shows": "-123456.789" }
+      ]
+    },
+    {
+      "column": "\"v\" BINARY_FLOAT",
+      "values": [
+        { "sql": "0.1F", "shows": "0.1" }
+      ]
+    },
+    {
+      "column": "\"v\" CHAR(4)",
+      "values": [
+        { "sql": "'ab'", "shows": "ab  " }
+      ]
+    },
+    {
+      "column": "\"v\" VARCHAR2(200)",
+      "values": [
+        { "sql": "''", "shows": null },
+        { "sql": "'it''s; a \"quote\" / Grüße 東京'", "shows": "it's; a \"quote\" / Grüße 東京" }
+      ]
+    },
+    {
+      "column": "\"v\" NVARCHAR2(20)",
+      "values": [
+        { "sql": "N'東京 é'", "shows": "東京 é" }
+      ]
+    },
+    {
+      "column": "\"v\" CLOB",
+      "values": [
+        { "sql": "'line one' || CHR(10) || 'line two'", "shows": "line one\nline two" }
+      ]
+    },
+    {
+      "column": "\"v\" NCLOB",
+      "values": [
+        { "sql": "N'東京'", "shows": "東京" }
+      ]
+    },
+    {
+      "column": "\"v\" RAW(16)",
+      "values": [
+        { "sql": "HEXTORAW('00FF10')", "shows": "0x00ff10" }
+      ]
+    },
+    {
+      "column": "\"v\" BLOB",
+      "values": [
+        { "sql": "HEXTORAW('00FF10')", "shows": "0x00ff10" }
+      ]
+    },
+    {
+      "column": "\"v\" INTERVAL DAY(2) TO SECOND(6)",
+      "values": [
+        { "sql": "INTERVAL '1 02:03:04.5' DAY TO SECOND", "shows": "P1DT2H3M4.5S" },
+        { "sql": "INTERVAL '-1 02:03:04' DAY TO SECOND", "shows": "P-1DT-2H-3M-4S" }
+      ]
+    },
+    {
+      "column": "\"v\" INTERVAL YEAR(2) TO MONTH",
+      "values": [
+        { "sql": "INTERVAL '1-2' YEAR TO MONTH", "shows": "P1Y2M" },
+        { "sql": "INTERVAL '-1-2' YEAR TO MONTH", "shows": "P-1Y-2M" }
+      ]
+    },
+    {
+      "column": "\"v\" XMLTYPE",
+      "values": [
+        { "sql": "XMLTYPE('<a>1</a>')", "shows": "<a>1</a>" },
+        { "sql": "XMLTYPE('<a><b>1</b><c/></a>')", "shows": "<a><b>1</b><c/></a>" }
+      ]
+    }
+  ]
+}

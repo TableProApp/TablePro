@@ -13,6 +13,7 @@ public enum SqlGrammar
     ClickHouse,
     DuckDb,
     Cql,
+    Oracle,
     Redis,
     Mongo,
 }

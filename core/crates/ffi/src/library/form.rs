@@ -3,7 +3,8 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 use tablepro_core::{
-    AiPolicy, AuthMode, ClientIdentity, ConfigError, DriverError, NetworkOptions, SafeModeLevel, TlsConfig, TlsMode,
+    AiPolicy, AuthMode, ClientIdentity, ConfigError, DriverError, NetworkOptions, OracleLogin, SafeModeLevel,
+    TlsConfig, TlsMode,
 };
 use tablepro_storage::{
     ConnectionColor, ConnectionIcon, FileEdit, LibraryIcon, SavedConnection, SavedSshConfig, StorageError, SymbolName,
@@ -89,6 +90,8 @@ pub(crate) fn apply(
     } else {
         saved.set_database_file(record.database.trim().to_owned());
     }
+    let oracle = record.oracle.map_or_else(|| saved.oracle_login(), OracleLogin::from);
+    saved.set_oracle_login(oracle);
     // Access given for the local file does not follow it to the SSH host when this save turns that tunnel on.
     if saved.gives_access_on_ssh_host() && !held_remote_access {
         saved.set_allows_file_access(false);
