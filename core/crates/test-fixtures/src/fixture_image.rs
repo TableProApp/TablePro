@@ -99,6 +99,10 @@ impl FixtureImage {
         name: "gvenzl/oracle-xe",
         tag: "18-slim-faststart",
     };
+    pub const ORACLE_11: Self = Self {
+        name: "gvenzl/oracle-xe",
+        tag: "11-slim-faststart",
+    };
     pub const CLICKHOUSE: Self = Self {
         name: "clickhouse/clickhouse-server",
         tag: "26.8",

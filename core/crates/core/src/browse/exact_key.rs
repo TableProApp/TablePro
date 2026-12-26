@@ -8,6 +8,7 @@ const ALIAS_PREFIX: &str = "__tablepro_key_";
 /// the expression that reads that value (`SqlDialect::exact_key`).
 pub(super) struct ExactKey {
     pub(super) column: usize,
+    pub(super) name: String,
     pub(super) projection: String,
 }
 
@@ -30,9 +31,11 @@ pub(super) fn exact_keys(
         })
         .filter_map(|(index, column)| {
             let expression = dialect.exact_key(column)?;
+            let name = dialect.quote_identifier(&alias(index));
             Some(ExactKey {
                 column: index,
-                projection: format!("{expression} AS {}", dialect.quote_identifier(&alias(index))),
+                projection: format!("{expression} AS {name}"),
+                name,
             })
         })
         .collect()

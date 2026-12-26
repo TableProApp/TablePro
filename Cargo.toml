@@ -278,6 +278,10 @@ sqlx-mysql = { git = "https://github.com/TableProApp/sqlx", rev = "642b5cec1deb0
 # a *_UTF8 varchar as UTF-8, and our commits: names and messages with a lone surrogate read, and
 # Config::undecodable_strings_as_bytes. Remove this once a tiberius release has them (core ADR 0005).
 tiberius = { git = "https://github.com/TableProApp/tiberius", rev = "2f83a1ddc1fa11440f885493148f245e5a98fce8" }
+# TableProApp's fork of rust-oracledb, pinned by revision on its `tablepro` branch: the v26.0.0-beta.7
+# tag plus Oracle 11.2's older protocol and the 10G password verifier. Oracle's drivers leave both out
+# on purpose, so this one stays (core ADR 0153).
+oracledb = { git = "https://github.com/TableProApp/rust-oracledb", rev = "00b36d2b87ce44ee3b9a9e157e3ae0d4d5c5f11b" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

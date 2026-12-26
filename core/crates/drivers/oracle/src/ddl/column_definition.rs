@@ -8,6 +8,8 @@ use tablepro_core::meta::TableRef;
 
 use crate::dialect::{OracleDialect, quote, string_literal};
 
+const FIRST_WITH_IDENTITIES: u32 = 12;
+
 pub(super) fn column_definition(dialect: &OracleDialect, column: &DraftColumn) -> Result<String, BuildDdlError> {
     let resolved = column.column_type.resolve(dialect, &column.name)?;
     let attributes = column.original.as_ref().map(|original| &original.attributes);
@@ -22,6 +24,9 @@ pub(super) fn column_definition(dialect: &OracleDialect, column: &DraftColumn) -
             generated.expression.as_sql()
         ));
     } else if column.auto_increment {
+        if dialect.major_version() < FIRST_WITH_IDENTITIES {
+            return Err(BuildDdlError::Unsupported(DdlOperation::AlterAutoIncrement));
+        }
         if default.is_some() {
             return Err(BuildDdlError::Refused {
                 column: column.name.clone(),

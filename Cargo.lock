@@ -5122,13 +5122,13 @@ checksum = "7c87def4c32ab89d880effc9e097653c8da5d6ef28e6b539d313baaacfbafcbe"
 [[package]]
 name = "oracledb"
 version = "26.0.0-beta.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ecc27de77428684ccbe236394838a5caf93d8c60f5c96f9ac22570d3e4efddb"
+source = "git+https://github.com/TableProApp/rust-oracledb?rev=00b36d2b87ce44ee3b9a9e157e3ae0d4d5c5f11b#00b36d2b87ce44ee3b9a9e157e3ae0d4d5c5f11b"
 dependencies = [
  "aes 0.9.4",
  "base16ct",
  "base64ct",
  "cbc 0.2.1",
+ "des",
  "jiff 1.1.1",
  "md-5",
  "pbkdf2",

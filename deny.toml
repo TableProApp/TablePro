@@ -75,5 +75,5 @@ unknown-registry = "deny"
 unknown-git = "deny"
 # tokio-postgres with the copy_in fix, sqlx-mysql reading more than 4096 columns, and tiberius
 # reading every SQL Server collation and undecodable text, until a release has each (Cargo.toml,
-# patch.crates-io).
-allow-git = ["https://github.com/TableProApp/rust-postgres", "https://github.com/TableProApp/sqlx", "https://github.com/TableProApp/tiberius"]
+# patch.crates-io). oracledb with Oracle 11.2, for good.
+allow-git = ["https://github.com/TableProApp/rust-oracledb", "https://github.com/TableProApp/rust-postgres", "https://github.com/TableProApp/sqlx", "https://github.com/TableProApp/tiberius"]
