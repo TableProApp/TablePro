@@ -39,8 +39,10 @@ struct DatabaseURLConnectionMatchTests {
             name: "Sales", host: "sql01\\SALES", port: port, database: "app", username: "sa", type: .mssql
         )
         let link = try parsed(ConnectionURLFormatter.format(connection, password: "pw", sshPassword: nil))
-        #expect(link.host == "sql01\\SALES")
         #expect(DatabaseURLConnectionMatch.matches(saved: connection, parsed: link))
+        for other in ["sqlserver://sa:pw@sql01\\SALES:1433/app", "sqlserver://sa@sql01\\SALES:1433/app", "sqlserver://sa@sql01/app"] {
+            #expect(!DatabaseURLConnectionMatch.matches(saved: connection, parsed: try parsed(other)), "\(other)")
+        }
     }
 
     @Test("Two saved sites that differ only by socket each open from their own link")

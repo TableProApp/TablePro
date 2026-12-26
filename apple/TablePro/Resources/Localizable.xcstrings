@@ -22604,7 +22604,7 @@
         }
       }
     },
-    "%1$@ did not say which port %2$@ uses. Check the instance name, that the SQL Server Browser service is running, and that the firewall allows UDP port 1434. Or enter the instance's port." : {
+    "%1$@ did not say which port %2$@ uses. Check the instance name, that the SQL Server Browser service is running, and that the firewall allows UDP port 1434. You can also enter the instance's real port, or remove the backslash and the name if it listens on 1433." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -460913,7 +460913,7 @@
         }
       }
     },
-    "The name after the backslash is not a SQL Server instance name. Correct it, or enter the instance's port." : {
+    "The name after the backslash is not a SQL Server instance name. Correct it, enter the instance's real port, or remove the backslash and the name if it listens on 1433." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },

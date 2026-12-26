@@ -1391,13 +1391,13 @@
     <value>SSH tunnels aren't available in this build of TablePro for Windows yet.</value>
   </data>
   <data name="Error_config_invalid_instance_name" xml:space="preserve">
-    <value>The name after the backslash isn't a SQL Server instance name. Correct it, or enter the instance's port.</value>
+    <value>The name after the backslash isn't a SQL Server instance name. Correct it, enter the instance's real port, or remove the backslash and the name if it listens on 1433.</value>
   </data>
   <data name="Error_config_named_instance_over_ssh" xml:space="preserve">
     <value>An SSH tunnel can't carry the lookup of a SQL Server instance's port. Enter the instance's port, or remove the backslash and the name if it's 1433.</value>
   </data>
   <data name="Error_instance_no_answer" xml:space="preserve">
-    <value>The server didn't say which port the instance uses. Check the instance name, that the SQL Server Browser service is running, and that the firewall allows UDP port 1434. Or enter the instance's port.</value>
+    <value>The server didn't say which port the instance uses. Check the instance name, that the SQL Server Browser service is running, and that the firewall allows UDP port 1434. You can also enter the instance's real port, or remove the backslash and the name if it listens on 1433.</value>
   </data>
   <data name="Error_instance_tcp_disabled" xml:space="preserve">
     <value>The instance doesn't accept TCP/IP connections. Turn on TCP/IP for it in SQL Server Configuration Manager, then restart the instance.</value>

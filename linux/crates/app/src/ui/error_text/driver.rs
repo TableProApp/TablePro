@@ -114,7 +114,7 @@ pub fn config_message(error: &ConfigError) -> String {
             "A DNS seed list names the servers itself. Remove the other hosts, or turn the seed list off.",
         ),
         ConfigError::InvalidInstanceName => crate::i18n::gettext(
-            "The name after the backslash is not a SQL Server instance name. Correct it, or enter the instance’s port.",
+            "The name after the backslash is not a SQL Server instance name. Correct it, enter the instance’s real port, or remove the backslash and the name if it listens on 1433.",
         ),
         ConfigError::NamedInstanceOverSsh => crate::i18n::gettext(
             "An SSH tunnel cannot carry the lookup of a SQL Server instance’s port. Enter the instance’s port, or remove the backslash and the name if it is 1433.",
@@ -164,7 +164,7 @@ fn named_instance_message(host: &str, instance: &str, problem: InstanceProblem) 
     let named = [("host", host), ("instance", instance)];
     match problem {
         InstanceProblem::NoAnswer => crate::i18n::gettext_f(
-            "{host} did not say which port {instance} uses. Check the instance name, that the SQL Server Browser service is running, and that the firewall allows UDP port 1434. Or enter the instance’s port.",
+            "{host} did not say which port {instance} uses. Check the instance name, that the SQL Server Browser service is running, and that the firewall allows UDP port 1434. You can also enter the instance’s real port, or remove the backslash and the name if it listens on 1433.",
             &named,
         ),
         InstanceProblem::TcpDisabled => crate::i18n::gettext_f(

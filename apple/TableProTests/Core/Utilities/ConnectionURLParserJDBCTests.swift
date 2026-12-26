@@ -72,13 +72,14 @@ struct ConnectionURLParserJDBCTests {
         #expect(try parse("jdbc:trino://trino.example.com:8443/hive?SSL=true").sslMode == .verifyIdentity)
     }
 
-    @Test("A SQL Server URL keeps an instance name, beside a port too", arguments: [
+    @Test("A SQL Server URL keeps an instance name only without a port", arguments: [
         ("sqlserver://sa:pw@db\\SALES/app", "db\\SALES", nil),
         ("sqlserver://sa:pw@db%5CSALES/app", "db\\SALES", nil),
         ("jdbc:sqlserver://db\\SALES/app", "db\\SALES", nil),
-        ("sqlserver://sa:pw@db\\SALES:1433/app", "db\\SALES", nil),
-        ("sqlserver://sa:pw@db\\SALES:1444/app", "db\\SALES", 1_444),
-        ("sqlserver+ssh://me@bastion/sa:pw@db%5CSALES:1444/app", "db\\SALES", 1_444)
+        ("sqlserver://sa:pw@db\\SALES:1433/app", "db", nil),
+        ("sqlserver://sa:pw@db\\SALES:1444/app", "db", 1_444),
+        ("sqlserver+ssh://me@bastion/sa:pw@db%5CSALES:1433/app", "db", nil),
+        ("sqlserver+ssh://me@bastion/sa:pw@db%5CSALES:1444/app", "db", 1_444)
     ] as [(String, String, Int?)])
     func sqlServerInstance(url: String, host: String, port: Int?) throws {
         let parsed = try parse(url)

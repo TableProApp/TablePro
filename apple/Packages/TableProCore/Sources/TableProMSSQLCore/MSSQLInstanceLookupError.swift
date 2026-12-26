@@ -11,7 +11,8 @@ public enum MSSQLInstanceLookupError: LocalizedError, Sendable, Equatable {
         switch self {
         case .invalidName:
             return String(localized: """
-                The name after the backslash is not a SQL Server instance name. Correct it, or enter the instance's port.
+                The name after the backslash is not a SQL Server instance name. Correct it, enter the instance's real \
+                port, or remove the backslash and the name if it listens on 1433.
                 """)
         case .hostNotFound(let host):
             return String(format: String(localized: "The host %@ could not be found."), host)
@@ -19,7 +20,8 @@ public enum MSSQLInstanceLookupError: LocalizedError, Sendable, Equatable {
             return String(
                 format: String(localized: """
                     %1$@ did not say which port %2$@ uses. Check the instance name, that the SQL Server Browser service \
-                    is running, and that the firewall allows UDP port 1434. Or enter the instance's port.
+                    is running, and that the firewall allows UDP port 1434. You can also enter the instance's \
+                    real port, or remove the backslash and the name if it listens on 1433.
                     """),
                 host,
                 instance

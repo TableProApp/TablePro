@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProCoreTypes
 import TableProPluginKit
 import TableProRedisCore
 
@@ -366,7 +367,7 @@ struct ConnectionURLParser {
                 return .failure(.missingHost)
             }
             guard !holdsJDBCProperties(host, type: type) else { return .failure(.invalidURL) }
-            return .success((bareHost(host), [:], nil))
+            return .success((instanceHost(bareHost(host), port: components.port, type: type), [:], nil))
         }
     }
 
@@ -376,6 +377,12 @@ struct ConnectionURLParser {
         let start = afterScheme[..<end].lastIndex(of: "@") ?? afterScheme.startIndex
         guard let separator = afterScheme[start..<end].firstIndex(of: "\\") else { return afterScheme }
         return afterScheme.replacingCharacters(in: separator...separator, with: "%5C")
+    }
+
+    // A written port goes straight to the instance, 1433 too, so its name says nothing more.
+    private static func instanceHost(_ host: String, port: Int?, type: DatabaseType) -> String {
+        guard type == .mssql, port != nil else { return host }
+        return ServerInstanceName(host).host
     }
 
     // `;databaseName=...` after a SQL Server's host, which URLComponents reads as part of it.
@@ -616,7 +623,7 @@ struct ConnectionURLParser {
         }
 
         if dbType == .mssql {
-            host = host.removingPercentEncoding ?? host
+            host = instanceHost(host.removingPercentEncoding ?? host, port: port, type: dbType)
         }
         guard !holdsJDBCProperties(host, type: dbType) else { return .failure(.invalidURL) }
         if host.isEmpty {

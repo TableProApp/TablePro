@@ -20,7 +20,7 @@ Every login gets its stream from the transport, so a direct route and an SSH for
 
 ## Named instances
 
-`HOST\NAME` stays in the connection's host field, in every app and in sync, so an older app reads the same record. No field says whether someone chose the port, and every form fills in 1433. So 1433 beside a name means "find the port", and any other port is dialed as it is. That holds for a URL and for an imported JDBC or ADO.NET string too, or `HOST\NAME:1433` would open the default instance. A named instance that really listens on 1433 is reached by leaving out `\NAME`. `MSSQLSERVER` is the default instance's own name, so nothing is looked up for it.
+`HOST\NAME` stays in the connection's host field, in every app and in sync, so an older app reads the same record. No field says whether someone chose the port, and every form fills in 1433. So 1433 beside a name means "find the port", and any other port is dialed as it is. A port written in a URL or an imported JDBC or ADO.NET string was chosen, 1433 too, so the name is dropped there and nothing is looked up, as in Microsoft's drivers. A link still matches the connection saved with the name. A named instance that really listens on 1433 is reached by leaving out `\NAME`. `MSSQLSERVER` is the default instance's own name, so nothing is looked up for it.
 
 `browser.rs` asks SQL Server Browser on UDP 1434 ([MC-SQLR](https://learn.microsoft.com/en-us/openspecs/windows_protocols/mc-sqlr/1ea6e25f-bff9-4364-ba21-5dc449a601b7), `CLNT_UCAST_INST`) before each login, because a dynamic port can change when the instance restarts. Only a health probe dials the port last found, since a Browser that stopped says nothing about an open session:
 

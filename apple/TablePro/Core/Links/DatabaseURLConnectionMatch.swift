@@ -5,6 +5,7 @@
 
 import Foundation
 import TableProConnectionLibrary
+import TableProCoreTypes
 import TableProPluginKit
 import TableProSSHConfig
 
@@ -30,11 +31,20 @@ internal enum DatabaseURLConnectionMatch {
               saved.localSocketFile == parsed.localSocketFile
         else { return false }
         guard parsed.localSocketFile == nil else { return true }
-        guard saved.host == parsed.host else { return false }
+        guard sharesHost(saved: saved, parsed: parsed) else { return false }
         // Without a password a link that names no port opens the connection on any. The parser reports a written
         // default port as none too, so a password, which must not reach another server, goes only to the port it means.
         guard !parsed.password.isEmpty else { return parsed.port == nil || saved.port == parsed.port }
         return saved.port == parsed.resolvedPort && !saved.reachesItsServerAnotherWay
+    }
+
+    // A URL that writes a SQL Server instance's port is read without the instance's name, so a name saved beside that port
+    // is left out here too.
+    private static func sharesHost(saved: DatabaseConnection, parsed: ParsedConnectionURL) -> Bool {
+        if saved.host == parsed.host { return true }
+        guard saved.type == .mssql, saved.port == parsed.resolvedPort else { return false }
+        let server = ServerInstanceName(saved.host)
+        return server.instanceToFind(port: saved.port) == nil && server.host == parsed.host
     }
 
     // Behind SSH, `localhost` is another server on each SSH host, and the link's passwords would go to the wrong one.

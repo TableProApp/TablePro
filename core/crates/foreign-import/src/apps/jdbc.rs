@@ -2,8 +2,6 @@ use std::collections::HashMap;
 
 use crate::{ForeignSsl, ForeignSslMode};
 
-const SQL_SERVER_PORT: u16 = 1433;
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Endpoint {
     pub host: String,
@@ -291,8 +289,8 @@ fn parse_sql_server(body: &str) -> Option<Endpoint> {
                 .or_else(|| properties.get("instance"))
                 .map(String::as_str)
         })
-        .filter(|name| port.is_none_or(|port| port == SQL_SERVER_PORT) && !name.is_empty() && !host.is_empty());
-    // Another port reaches the instance directly. The default one beside a name leaves the port to be looked up.
+        .filter(|name| port.is_none() && !name.is_empty() && !host.is_empty());
+    // A port reaches the instance directly, and only a name without one is looked up.
     let host = &match instance {
         Some(instance) => format!("{host}\\{instance}"),
         None => host.to_owned(),
@@ -493,7 +491,7 @@ mod tests {
     }
 
     #[test]
-    fn sql_server_keeps_a_named_instance_unless_another_port_reaches_it() {
+    fn sql_server_keeps_a_named_instance_only_without_a_port() {
         for url in [
             "jdbc:sqlserver://host\\SQLEXPRESS;databaseName=db",
             "jdbc:sqlserver://host;instanceName=SQLEXPRESS;databaseName=db",
@@ -507,22 +505,12 @@ mod tests {
             );
             assert_eq!(endpoint.database, "db");
         }
-        for (url, expected) in [
-            (
-                "jdbc:sqlserver://host\\SQLEXPRESS:1433;databaseName=db",
-                ("host\\SQLEXPRESS", Some(1433)),
-            ),
-            (
-                "jdbc:sqlserver://host:1433;instanceName=SQLEXPRESS",
-                ("host\\SQLEXPRESS", Some(1433)),
-            ),
-            (
-                "jdbc:sqlserver://host:1444;instanceName=SQLEXPRESS",
-                ("host", Some(1444)),
-            ),
+        for url in [
+            "jdbc:sqlserver://host\\SQLEXPRESS:1433;databaseName=db",
+            "jdbc:sqlserver://host:1433;instanceName=SQLEXPRESS",
         ] {
             let endpoint = parsed(url, "sqlserver");
-            assert_eq!((endpoint.host.as_str(), endpoint.port), expected, "{url}");
+            assert_eq!((endpoint.host.as_str(), endpoint.port), ("host", Some(1433)), "{url}");
         }
     }
 

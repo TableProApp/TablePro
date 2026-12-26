@@ -100,15 +100,14 @@ enum AppSettingsJsonExtractor {
         return nil
     }
 
-    // `tcp:HOST\NAME,port`. Another port than the default reaches the instance directly, so its name says nothing more.
+    // `tcp:HOST\NAME,port`. A port reaches the instance directly, so its name says nothing more.
     private static func sqlServerAddress(_ value: String) -> (host: String, port: Int?) {
         let address = value.lowercased().hasPrefix("tcp:") ? String(value.dropFirst(4)) : value
         let parts = address.split(separator: ",", maxSplits: 1, omittingEmptySubsequences: false)
         guard parts.count == 2, let port = Int(parts[1].trimmingCharacters(in: .whitespaces)) else {
             return (address, nil)
         }
-        let server = ServerInstanceName(String(parts[0]))
-        return (server.instanceToFind(port: port) == nil ? server.host : String(parts[0]), port)
+        return (ServerInstanceName(String(parts[0])).host, port)
     }
 
     private static func splitHostPort(_ value: String, type: DatabaseType) -> (host: String, port: Int?) {
