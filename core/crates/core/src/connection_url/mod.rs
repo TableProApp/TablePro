@@ -517,12 +517,8 @@ fn finish(engine: Engine, draft: &mut Draft, more: &[HostPort], fragment: &str) 
                     .or(draft.instance.take());
                 draft.host = server.to_owned();
             }
-            // A port goes straight to the instance, as in Microsoft's drivers, so its name says nothing more.
-            if let Some(name) = draft
-                .instance
-                .take()
-                .filter(|_| draft.port.is_none() && !draft.host.is_empty())
-            {
+            // The name stays beside a port, so a URL means what the same host and port mean in a form.
+            if let Some(name) = draft.instance.take().filter(|_| !draft.host.is_empty()) {
                 draft.host = format!("{}\\{name}", draft.host);
             }
         }

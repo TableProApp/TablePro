@@ -33,6 +33,16 @@ struct DatabaseURLConnectionMatchTests {
         return "\(scheme)://\(user)@localhost/\(database)?socket=\(encoded)"
     }
 
+    @Test("A SQL Server instance opens from the URL copied from it", arguments: [1_433, 51_433])
+    func instanceMatchesItsOwnURL(port: Int) throws {
+        let connection = DatabaseConnection(
+            name: "Sales", host: "sql01\\SALES", port: port, database: "app", username: "sa", type: .mssql
+        )
+        let link = try parsed(ConnectionURLFormatter.format(connection, password: "pw", sshPassword: nil))
+        #expect(link.host == "sql01\\SALES")
+        #expect(DatabaseURLConnectionMatch.matches(saved: connection, parsed: link))
+    }
+
     @Test("Two saved sites that differ only by socket each open from their own link")
     func socketPicksTheSite() throws {
         let connections = [saved(socket: siteA), saved(socket: siteB)]

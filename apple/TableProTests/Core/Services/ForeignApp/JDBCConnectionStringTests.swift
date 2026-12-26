@@ -63,7 +63,7 @@ struct JDBCConnectionStringTests {
         #expect(endpoint?.database == "Sales")
     }
 
-    @Test("SQL Server strips named instance")
+    @Test("SQL Server keeps a named instance")
     func sqlServerInstance() {
         let endpoint = JDBCConnectionString.parse(
             url: "jdbc:sqlserver://host\\SQLEXPRESS;databaseName=db",
@@ -77,6 +77,12 @@ struct JDBCConnectionStringTests {
             subprotocol: "sqlserver"
         )
         #expect(property?.host == "host\\SQLEXPRESS")
+        let onDefaultPort = JDBCConnectionString.parse(
+            url: "jdbc:sqlserver://host\\SQLEXPRESS:1433;databaseName=db",
+            subprotocol: "sqlserver"
+        )
+        #expect(onDefaultPort?.host == "host\\SQLEXPRESS")
+        #expect(onDefaultPort?.port == 1_433)
     }
 
     @Test("jTDS SQL Server path form")

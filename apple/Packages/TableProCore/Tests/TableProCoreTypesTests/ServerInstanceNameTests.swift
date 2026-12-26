@@ -24,5 +24,6 @@ struct ServerInstanceNameTests {
         #expect(name.instanceToFind(port: 1_433) == "SALES")
         #expect(name.instanceToFind(port: 0) == "SALES")
         #expect(name.instanceToFind(port: 1_500) == nil)
+        #expect(ServerInstanceName("sql01\\MSSQLServer").instanceToFind(port: 1_433) == nil)
     }
 }

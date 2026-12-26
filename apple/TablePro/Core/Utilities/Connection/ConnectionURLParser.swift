@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import TableProCoreTypes
 import TableProPluginKit
 import TableProRedisCore
 
@@ -366,7 +365,8 @@ struct ConnectionURLParser {
             guard let host = components.host, !host.isEmpty else {
                 return .failure(.missingHost)
             }
-            return .success((instanceHost(bareHost(host), port: components.port, type: type), [:], nil))
+            guard !holdsJDBCProperties(host, type: type) else { return .failure(.invalidURL) }
+            return .success((bareHost(host), [:], nil))
         }
     }
 
@@ -378,10 +378,9 @@ struct ConnectionURLParser {
         return afterScheme.replacingCharacters(in: separator...separator, with: "%5C")
     }
 
-    // A port in the URL reaches the instance directly, so its name says nothing more.
-    private static func instanceHost(_ host: String, port: Int?, type: DatabaseType) -> String {
-        guard type == .mssql, port != nil else { return host }
-        return ServerInstanceName(host).host
+    // `;databaseName=...` after a SQL Server's host, which URLComponents reads as part of it.
+    private static func holdsJDBCProperties(_ host: String, type: DatabaseType) -> Bool {
+        type == .mssql && host.contains(";")
     }
 
     // URLComponents keeps an IPv6 literal's brackets, which are URL syntax: a driver dials the bare address,
@@ -617,8 +616,9 @@ struct ConnectionURLParser {
         }
 
         if dbType == .mssql {
-            host = instanceHost(host.removingPercentEncoding ?? host, port: port, type: dbType)
+            host = host.removingPercentEncoding ?? host
         }
+        guard !holdsJDBCProperties(host, type: dbType) else { return .failure(.invalidURL) }
         if host.isEmpty {
             host = "127.0.0.1"
         }

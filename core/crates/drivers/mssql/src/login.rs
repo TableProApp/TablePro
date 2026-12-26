@@ -1,5 +1,6 @@
 use std::future::Future;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::Duration;
 
 use secrecy::{ExposeSecret, SecretString};
@@ -35,11 +36,22 @@ enum LoginCredentials {
 #[derive(Debug, Clone)]
 pub(crate) struct LoginPlan {
     browser: Browser,
+    /// The port the last lookup found, 0 before the first.
+    found: Arc<AtomicU16>,
     database: Option<String>,
     credentials: LoginCredentials,
     tls: TlsPlan,
     connect_timeout: Duration,
     login_timeout: Duration,
+}
+
+/// Which port a login to a named instance dials.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InstancePort {
+    Ask,
+    /// The one the last lookup found, which the connections already open
+    /// use. A probe of theirs says nothing about SQL Server Browser.
+    LastFound,
 }
 
 /// How one login attempt ended.
@@ -70,6 +82,7 @@ impl LoginPlan {
         };
         Ok(Self {
             browser: Browser::default(),
+            found: Arc::default(),
             database: target.database.clone().filter(|name| !name.is_empty()),
             credentials,
             tls: TlsPlan::new(&target.tls)?,
@@ -179,10 +192,11 @@ fn server_host(host: &str) -> &str {
 pub(crate) async fn login(
     plan: &LoginPlan,
     transport: Arc<dyn Transport>,
+    port: InstancePort,
     cancel: &CancellationToken,
 ) -> Result<MssqlLink, DriverError> {
     let logging_in = async {
-        let transport = reach_instance(plan, transport).await?;
+        let transport = reach_instance(plan, transport, port).await?;
         follow_routing(plan, transport, |config, transport| attempt(plan, config, transport)).await
     };
     tokio::select! {
@@ -193,8 +207,13 @@ pub(crate) async fn login(
 }
 
 /// The transport to the port a named instance listens on now. A dynamic port
-/// may change when the instance restarts, so every login asks again.
-async fn reach_instance(plan: &LoginPlan, transport: Arc<dyn Transport>) -> Result<Arc<dyn Transport>, DriverError> {
+/// may change when the instance restarts, so every login but a probe asks
+/// again.
+async fn reach_instance(
+    plan: &LoginPlan,
+    transport: Arc<dyn Transport>,
+    port: InstancePort,
+) -> Result<Arc<dyn Transport>, DriverError> {
     let service = transport.service_endpoint();
     let Some(instance) = service.instance_to_find() else {
         return Ok(transport);
@@ -202,7 +221,14 @@ async fn reach_instance(plan: &LoginPlan, transport: Arc<dyn Transport>) -> Resu
     if transport.kind() != TransportKind::DirectTcp {
         return Err(ConfigError::NamedInstanceOverSsh.into());
     }
-    let port = plan.browser.find_port(service.host(), instance).await?;
+    let port = match (port, plan.found.load(Ordering::Relaxed)) {
+        (InstancePort::LastFound, found) if found != 0 => found,
+        _ => {
+            let found = plan.browser.find_port(service.host(), instance).await?;
+            plan.found.store(found, Ordering::Relaxed);
+            found
+        }
+    };
     Ok(transport.reroute(service.at_port(port)?).await?)
 }
 
@@ -399,7 +425,7 @@ mod tests {
         let port = server.local_addr().unwrap().port();
         let (plan, transport, _asked) = named_instance(port).await;
 
-        let found = reach_instance(&plan, transport).await.unwrap();
+        let found = reach_instance(&plan, transport, InstancePort::Ask).await.unwrap();
 
         let endpoint = found.service_endpoint();
         assert_eq!((endpoint.host(), endpoint.port()), ("localhost", port));
@@ -414,11 +440,34 @@ mod tests {
         let endpoint = NetworkEndpoint::with_instance("localhost\\SALES", 51433, 1433).unwrap();
         let transport = DirectTcpTransport::new(endpoint, &LivenessPolicy::DESKTOP);
 
-        let reached = reach_instance(&plan, Arc::new(transport)).await.unwrap();
+        let reached = reach_instance(&plan, Arc::new(transport), InstancePort::Ask)
+            .await
+            .unwrap();
 
         assert_eq!(reached.service_endpoint().port(), 51433);
         assert!(!asked.is_finished(), "Browser was asked");
         asked.abort();
+    }
+
+    #[tokio::test]
+    async fn a_probe_dials_the_port_last_found_without_asking_again() {
+        let (plan, transport, asked) = named_instance(51433).await;
+        reach_instance(&plan, transport.clone(), InstancePort::Ask)
+            .await
+            .unwrap();
+        // Browser answered once and is gone.
+        assert_eq!(asked.await.unwrap().len(), 1);
+
+        let probed = reach_instance(&plan, transport.clone(), InstancePort::LastFound)
+            .await
+            .unwrap();
+        assert_eq!(probed.service_endpoint().port(), 51433);
+
+        let login = reach_instance(&plan, transport, InstancePort::Ask).await;
+        assert!(matches!(
+            login,
+            Err(DriverError::Transport(TransportError::NamedInstance { .. }))
+        ));
     }
 
     #[tokio::test]
@@ -427,7 +476,7 @@ mod tests {
         let (mut plan, transport, _asked) = named_instance(1).await;
         plan.browser = Browser::at(silent.local_addr().unwrap().port());
         let cancel = CancellationToken::new();
-        let asking = login(&plan, transport, &cancel);
+        let asking = login(&plan, transport, InstancePort::Ask, &cancel);
         let cancelling = async {
             let mut request = [0u8; 64];
             silent.recv(&mut request).await.unwrap();
@@ -451,7 +500,7 @@ mod tests {
         };
         let (plan, _, _) = plan("db.example");
 
-        let refused = reach_instance(&plan, Arc::new(transport)).await;
+        let refused = reach_instance(&plan, Arc::new(transport), InstancePort::Ask).await;
 
         assert!(matches!(
             refused,

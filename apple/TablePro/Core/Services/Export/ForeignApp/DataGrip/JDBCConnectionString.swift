@@ -143,6 +143,8 @@ enum JDBCConnectionString {
 
     // MARK: - SQL Server Form
 
+    private static let defaultSQLServerPort = 1_433
+
     // jdbc:sqlserver://host[\instance][:port][;prop=value;...] and jdbc:jtds:sqlserver://host:port/database
     private static func parseSQLServer(_ body: String) -> Endpoint? {
         var remainder = body
@@ -174,8 +176,8 @@ enum JDBCConnectionString {
             (host, port) = parseHostPort(slashSplit.head)
         }
         guard !host.isEmpty else { return nil }
-        // A port reaches the instance directly, and only a name without one is looked up.
-        if port == nil, let instance, !instance.isEmpty {
+        // Another port reaches the instance directly. The default one beside a name leaves the port to be looked up.
+        if port == nil || port == defaultSQLServerPort, let instance, !instance.isEmpty {
             host += "\\" + instance
         }
 

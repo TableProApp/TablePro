@@ -392,11 +392,11 @@ fn sql_server_reads_urls_and_jdbc_properties() {
         "sa"
     );
     let instance = read("jdbc:sqlserver://db\\SQLEXPRESS:1434;database=s");
-    assert_eq!((instance.host.as_str(), instance.port), ("db", Some(1434)));
+    assert_eq!((instance.host.as_str(), instance.port), ("db\\SQLEXPRESS", Some(1434)));
     let on_default_port = read("jdbc:sqlserver://db:1433;instanceName=SQLEXPRESS");
     assert_eq!(
         (on_default_port.host.as_str(), on_default_port.port),
-        ("db", Some(1433))
+        ("db\\SQLEXPRESS", Some(1433))
     );
 
     let literal = read("jdbc:sqlserver://db:1433;user=ada;password=a#b?c%41;encrypt=strict");

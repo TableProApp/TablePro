@@ -5,6 +5,8 @@ use crate::ConfigError;
 
 // MC-SQLR 2.2.3: what a request to SQL Server Browser can carry.
 const MAX_INSTANCE_NAME: usize = 32;
+// The default instance by its own name. It listens on the default port, and needs no SQL Server Browser.
+const DEFAULT_INSTANCE: &str = "MSSQLSERVER";
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct NetworkEndpoint {
@@ -16,7 +18,7 @@ pub struct NetworkEndpoint {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Instance {
     name: String,
-    port_given: bool,
+    port_known: bool,
 }
 
 impl NetworkEndpoint {
@@ -52,19 +54,20 @@ impl NetworkEndpoint {
             return Self::new(on_this_machine(text), port);
         };
         let name = name.trim();
-        let port_given = port != 0 && port != default_port;
-        let port = if port_given { port } else { default_port };
+        let named_port = port != 0 && port != default_port;
+        let port = if named_port { port } else { default_port };
+        let port_known = named_port || name.eq_ignore_ascii_case(DEFAULT_INSTANCE);
         let askable = (1..=MAX_INSTANCE_NAME).contains(&name.len())
             && name
                 .chars()
                 .all(|c| c.is_ascii_graphic() && !matches!(c, '\\' | ';' | ',' | ':'));
-        if !port_given && !askable {
+        if !port_known && !askable {
             return Err(ConfigError::InvalidInstanceName);
         }
         Ok(Self {
             instance: Some(Instance {
                 name: name.to_owned(),
-                port_given,
+                port_known,
             }),
             ..Self::new(on_this_machine(host), port)?
         })
@@ -74,7 +77,7 @@ impl NetworkEndpoint {
     pub fn instance_to_find(&self) -> Option<&str> {
         self.instance
             .as_ref()
-            .filter(|instance| !instance.port_given)
+            .filter(|instance| !instance.port_known)
             .map(|instance| instance.name.as_str())
     }
 
@@ -196,6 +199,10 @@ mod tests {
         assert_eq!(given.instance_to_find(), None);
         assert_eq!(given.named_host(), "sql01\\SALES", "saving the form keeps the name");
         assert_eq!(given.to_string(), "sql01:51433");
+
+        let default = NetworkEndpoint::with_instance("sql01\\mssqlserver", 1433, 1433).unwrap();
+        assert_eq!((default.instance_to_find(), default.port()), (None, 1433));
+        assert_eq!(default.named_host(), "sql01\\mssqlserver");
 
         let v6 = NetworkEndpoint::with_instance("[::1]\\SALES", 1433, 1433).unwrap();
         assert_eq!((v6.host(), v6.instance_to_find()), ("::1", Some("SALES")));

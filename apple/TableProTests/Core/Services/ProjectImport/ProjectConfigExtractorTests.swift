@@ -442,8 +442,9 @@ struct AppSettingsJsonExtractorTests {
         #expect(result?.parsedURL.port == 1433)
     }
 
-    @Test("A SqlClient server keeps an instance name only without a port", arguments: [
+    @Test("A SqlClient server keeps an instance name unless another port reaches it", arguments: [
         ("db\\SALES", "db\\SALES", 1_433),
+        ("tcp:db\\SALES,1433", "db\\SALES", 1_433),
         ("tcp:db\\SALES,1444", "db", 1_444),
         ("tcp:db.example.com,1433", "db.example.com", 1_433)
     ])

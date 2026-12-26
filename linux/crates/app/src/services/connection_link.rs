@@ -248,6 +248,15 @@ mod tests {
     }
 
     #[test]
+    fn a_link_to_a_sql_server_instance_matches_beside_its_port_too() {
+        let caps = &FakeDriver::NETWORK_CAPABILITIES;
+        let target = target("sqlserver://ada@sql01%5CSALES:51433/shop", caps);
+
+        assert!(target.matches(&saved("mssql", "sql01\\SALES", 51433, "shop", "ada")));
+        assert!(!target.matches(&saved("mssql", "sql01", 51433, "shop", "ada")));
+    }
+
+    #[test]
     fn a_link_matches_the_saved_connection_that_goes_where_it_goes() {
         let caps = &FakeDriver::NETWORK_CAPABILITIES;
         let shop = saved("postgres", "db.example.com", 5432, "shop", "ada");
