@@ -132,12 +132,13 @@ public sealed class LargeCatalogTests(ITestOutputHelper output) : IAsyncDisposab
             var fromPage = completion.Rank(string.Empty, CompletionRows);
             from = fromStarted.Elapsed;
             peak.Touch();
-            AssertTables(completion, string.Empty, fromPage, defaultNames);
 
+            // Before any check: those rank all 50,000 names, and collecting that garbage would count as typing.
             var narrowStarted = Stopwatch.StartNew();
             var narrowPage = completion.Rank("i", CompletionRows);
             narrow = narrowStarted.Elapsed;
             peak.Touch();
+            AssertTables(completion, string.Empty, fromPage, defaultNames);
             AssertTables(completion, "i", narrowPage, [.. defaultNames.Where(name => name.Contains('i'))]);
 
             var qualifiedText = engine == Engine.Postgres
