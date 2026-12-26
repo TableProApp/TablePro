@@ -1,6 +1,7 @@
-// A file schema 1 wrote, from `fixtures/schema_1.txt`, which that build made (0066, The state file), and one schema 2
-// wrote, from `fixtures/schema_2.txt` (0086). Each generator builds only against its own build, so neither is kept here:
-// `fixtures/schema_1.rs` is in 98bb0b75ce and `fixtures/schema_2.rs` in fb0e1f9e13. Each file opens as the file it was,
+// A file schema 1 wrote, from `fixtures/schema_1.txt`, which that build made (0066, The state file), one schema 2 wrote,
+// from `fixtures/schema_2.txt` (0086), and one schema 4 wrote, from `fixtures/schema_4.txt` (0152). Each generator builds
+// only against its own build, so none is built here: `fixtures/schema_1.rs` is in 98bb0b75ce, `fixtures/schema_2.rs` in
+// fb0e1f9e13 and `fixtures/schema_4.rs` beside its text. Each file opens as the file it was,
 // in this schema's rows and sealed again under its anchor; the anchor's format 1 checkpoint reads, and schema 3's
 // `zone_deletions` starts empty.
 
@@ -26,6 +27,7 @@ use super::support::{Disk, Items, account, get, icloud, identity, put, table};
 
 const FIXTURE: &str = include_str!("fixtures/schema_1.txt");
 const SCHEMA_2: &str = include_str!("fixtures/schema_2.txt");
+const SCHEMA_4: &str = include_str!("fixtures/schema_4.txt");
 
 const SCHEMA_1_MIGRATIONS: [&str; 2] = ["20261126000000_state_tables.sql", "20261126000001_pending_bases.sql"];
 const SCHEMA_2_MIGRATIONS: [&str; 6] = [
@@ -35,6 +37,17 @@ const SCHEMA_2_MIGRATIONS: [&str; 6] = [
     "20261126000003_moves.sql",
     "20261126000004_left_behind.sql",
     "20261128000000_last_synced.sql",
+];
+
+const SCHEMA_4_MIGRATIONS: [&str; 8] = [
+    "20261126000000_state_tables.sql",
+    "20261126000001_pending_bases.sql",
+    "20261126000002_refused_and_stores_kinds.sql",
+    "20261126000003_moves.sql",
+    "20261126000004_left_behind.sql",
+    "20261128000000_last_synced.sql",
+    "20261129000000_zone_deletions.sql",
+    "20261202000000_sealed_records.sql",
 ];
 
 type Stored = Vec<(String, Vec<u8>, Vec<u8>)>;
@@ -154,6 +167,15 @@ async fn schema_2_disk(file: &str, identity: &StateIdentity, rows: impl FnOnce(&
     let (mut stored, items) = fixture_of(SCHEMA_2, file, identity);
     rows(&mut stored);
     write_file_at(&disk, identity, &stored, &SCHEMA_2_MIGRATIONS).await;
+    disk.store.set_items(items);
+    disk
+}
+
+async fn schema_4_disk(file: &str, identity: &StateIdentity, rows: impl FnOnce(&mut Stored)) -> Disk {
+    let disk = Disk::new();
+    let (mut stored, items) = fixture_of(SCHEMA_4, file, identity);
+    rows(&mut stored);
+    write_file_at(&disk, identity, &stored, &SCHEMA_4_MIGRATIONS).await;
     disk.store.set_items(items);
     disk
 }
@@ -401,4 +423,54 @@ async fn a_changed_schema_2_file_is_refused() {
     .await;
 
     assert_eq!(disk.files.open(icloud()).await.err(), Some(StateError::Integrity));
+}
+
+// The file of every released build before sealed team libraries: the floors, ids and mark of its personal records stay,
+// or each would start over.
+#[tokio::test]
+async fn a_schema_4_file_opens_fresh_in_this_schema_with_every_row() {
+    for (file, identity) in [("service", identity()), ("icloud", icloud())] {
+        let disk = schema_4_disk(file, &identity, |_| {}).await;
+        let (stored, _) = fixture_of(SCHEMA_4, file, &identity);
+
+        let state = disk.open_as(&identity).await;
+        assert_eq!(state.opened(), &Opened::FRESH, "{file}");
+        assert_eq!(binding_of(&state).await.0, SCHEMA_VERSION, "{file}");
+        for kind in Table::SYNC
+            .into_iter()
+            .chain(Table::KEY)
+            .filter(|kind| *kind != Table::Binding)
+        {
+            let wrote = stored.iter().filter(|(name, ..)| name == kind.name()).count();
+            assert_eq!(table(&state, kind).await.len(), wrote, "{file} {}", kind.name());
+        }
+        drop(state);
+
+        let state = disk.open_as(&identity).await;
+        assert_eq!(state.opened(), &Opened::FRESH, "{file}");
+    }
+    let disk = schema_4_disk("service", &identity(), |_| {}).await;
+    let state = disk.open().await;
+    let floors = table(&state, Table::SealedFloors).await;
+    let [Row::SealedFloor(floor)] = floors.as_slice() else {
+        panic!("not one floor: {floors:?}");
+    };
+    let copy = floor.copy.as_ref().unwrap();
+    assert_eq!((copy.kv, copy.rv, copy.wrote), (v(2), v(7), true));
+    assert_eq!(copy.fields, Some(serde_json::json!({"name": "Prod"})));
+    assert_eq!(floor.sent.map(|sent| sent.rv), Some(v(8)));
+    assert_eq!(table(&state, Table::SealedIds).await.len(), 1);
+    assert_eq!(table(&state, Table::SealedMarks).await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_changed_schema_4_file_is_refused() {
+    let disk = schema_4_disk("service", &identity(), |rows| {
+        let (_, _, columns) = rows.iter_mut().find(|(table, ..)| table == "sealed_floors").unwrap();
+        let at = columns.windows(4).position(|bytes| bytes == b"Prod").unwrap();
+        columns[at..at + 4].copy_from_slice(b"Test");
+    })
+    .await;
+
+    assert_eq!(disk.files.open(identity()).await.err(), Some(StateError::Integrity));
 }

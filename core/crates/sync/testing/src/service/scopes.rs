@@ -8,8 +8,8 @@ use tablepro_keys::encoding::{AccountId, KeyDeviceId, TeamId, Version};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
 use tablepro_sync::api::ids::{DeviceRowId, ScopeName};
 use tablepro_sync::api::scopes::{
-    LineageEpoch, ScopeInfo, ScopePolicies, ScopesAnswer, ScopesBody, ServerLimits, SignInMethod, StopReport,
-    TeamMember,
+    LibraryInfo, LineageEpoch, ScopeInfo, ScopePolicies, ScopesAnswer, ScopesBody, ServerLimits, SignInMethod,
+    StopReport, TeamMember,
 };
 use tablepro_sync::api::transport::{
     ClearedKeyDevice, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RowKeyDevice, ServiceTransport,
@@ -44,7 +44,7 @@ impl FakeClient {
         let teams = state
             .teams
             .iter()
-            .filter(|(_, team)| team.members.contains_key(&self.account))
+            .filter(|(_, team)| team.members.contains_key(&self.account) && self.serves(team))
             .map(|(team, _)| *team);
         scopes.extend(teams.map(|team| self.scope_info(state, ScopeName::Team(team), None)));
         ScopesBody {
@@ -52,11 +52,14 @@ impl FakeClient {
             scopes,
             limits: ServerLimits::ADR_0051,
             server_version: "fake".to_owned(),
-            capabilities: if state.sealed_records {
-                vec!["sealed_records".to_owned()]
-            } else {
-                Vec::new()
-            },
+            capabilities: [
+                (state.sealed_records, "sealed_records"),
+                (state.sealed_library, "sealed_library"),
+            ]
+            .into_iter()
+            .filter(|(listed, _)| *listed)
+            .map(|(_, capability)| capability.to_owned())
+            .collect(),
             idempotency_retention_secs: 86_400,
             poll_interval_secs: 60,
         }
@@ -131,6 +134,16 @@ impl FakeClient {
             rotation_due,
             members,
             stopped,
+            library: match scope {
+                ScopeName::Team(team) if state.sealed_library => {
+                    state.teams.get(&team).and_then(|data| Some((data.library?, data)))
+                }
+                _ => None,
+            }
+            .map(|(library, data)| LibraryInfo {
+                state: library,
+                required_after: data.sealed_required.then(|| "2026-01-01T00:00:00Z".to_owned()),
+            }),
             approved: if matches!(scope, ScopeName::Team(_)) {
                 None
             } else {

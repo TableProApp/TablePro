@@ -45,6 +45,7 @@ pub enum Kind {
     LibraryConnection,
     LibraryFolder,
     LibraryQuery,
+    LibraryState,
     SecretEnvelope,
     HistoryEntry,
     KeyAccount,
@@ -61,7 +62,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 32] = [
+    pub const ALL: [Kind; 33] = [
         Self::Connection,
         Self::Group,
         Self::Tag,
@@ -81,6 +82,7 @@ impl Kind {
         Self::LibraryConnection,
         Self::LibraryFolder,
         Self::LibraryQuery,
+        Self::LibraryState,
         Self::SecretEnvelope,
         Self::HistoryEntry,
         Self::KeyAccount,
@@ -117,6 +119,7 @@ impl Kind {
             Self::LibraryConnection => "library_connection",
             Self::LibraryFolder => "library_folder",
             Self::LibraryQuery => "library_query",
+            Self::LibraryState => "library_state",
             Self::SecretEnvelope => "secret_envelope",
             Self::HistoryEntry => "history_entry",
             Self::KeyAccount => "key.account",
@@ -144,7 +147,11 @@ impl Kind {
     // The scopes the kind table gives the kind; an app writes it nowhere else.
     pub const fn scopes(self) -> &'static [Scope] {
         match self {
-            Self::LibraryConnection | Self::LibraryFolder | Self::LibraryQuery | Self::KeyMember => TEAM,
+            Self::LibraryConnection
+            | Self::LibraryFolder
+            | Self::LibraryQuery
+            | Self::LibraryState
+            | Self::KeyMember => TEAM,
             Self::HistoryEntry => HISTORY,
             Self::SecretEnvelope | Self::KeyVersion | Self::KeyWrap | Self::KeyRing => PERSONAL_AND_TEAM,
             _ => PERSONAL,
@@ -180,6 +187,7 @@ impl Kind {
         )
     }
 
+    // The kinds that hold a library's items; its state marker is none of them.
     pub const fn is_team_library(self) -> bool {
         matches!(self, Self::LibraryConnection | Self::LibraryFolder | Self::LibraryQuery)
     }
@@ -203,12 +211,15 @@ impl KindError {
     }
 }
 
-// Every `key.*` kind is reserved, whether or not this build knows it, and so are the envelope, the history entry and
-// the team library's kinds (0051, Kinds).
+// Every `key.*` kind is reserved, whether or not this build knows it, and so are the envelope, the history entry, and
+// the team library's kinds with its state marker (0051, Kinds; 0152).
 pub fn is_reserved(name: &str) -> bool {
     name.starts_with("key.")
         || Kind::ALL.into_iter().any(|kind| {
-            kind.as_str() == name && (kind.is_create_once() || kind.is_team_library() || kind == Kind::SecretEnvelope)
+            kind.as_str() == name
+                && (kind.is_create_once()
+                    || kind.is_team_library()
+                    || matches!(kind, Kind::SecretEnvelope | Kind::LibraryState))
         })
 }
 
@@ -216,6 +227,12 @@ pub fn is_reserved(name: &str) -> bool {
 // whether or not this build knows it (0114, Which records).
 pub fn is_personal_data(name: &str) -> bool {
     well_formed(name) && !is_reserved(name)
+}
+
+// A kind a team scope holds sealed whole under the team key once its library is encrypted: every kind it admits but the
+// key objects and the envelopes, which have seals of their own (0152, Which records).
+pub fn is_team_data(name: &str) -> bool {
+    admits(Scope::Team, name) && !name.starts_with("key.") && name != Kind::SecretEnvelope.as_str()
 }
 
 // Mirrors the server's `kind_not_in_scope`: a reserved kind only where the table gives it, the history scope only
@@ -341,6 +358,32 @@ mod tests {
     }
 
     #[test]
+    fn every_kind_a_team_holds_but_keys_and_envelopes_is_sealed_once_its_library_is_encrypted() {
+        for sealed in [
+            "library_connection",
+            "library_folder",
+            "library_query",
+            "library_state",
+            "query_snippet",
+        ] {
+            assert!(is_team_data(sealed), "{sealed}");
+        }
+        for not in [
+            "secret_envelope",
+            "history_entry",
+            "key.version",
+            "key.wrap",
+            "key.member",
+            "key.future",
+            "Bad",
+        ] {
+            assert!(!is_team_data(not), "{not}");
+        }
+        assert!(!admits(Scope::Personal, "library_state"));
+        assert!(!is_personal_data("library_state"));
+    }
+
+    #[test]
     fn the_reserved_set_is_the_key_kinds_the_envelope_history_and_the_team_library() {
         let reserved: Vec<&str> = Kind::ALL
             .into_iter()
@@ -354,6 +397,7 @@ mod tests {
                 "library_connection",
                 "library_folder",
                 "library_query",
+                "library_state",
                 "secret_envelope",
                 "history_entry",
                 "key.account",

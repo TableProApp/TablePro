@@ -39,6 +39,8 @@ const IDEMPOTENCY_KEY: &str = "Idempotency-Key";
 const IF_KEY_DEVICE: &str = "If-Key-Device";
 // Every `/v2/sync` call asks for personal records sealed (0114, Clients ask for sealed records).
 const SEALED_RECORDS: &str = "TablePro-Sealed-Records";
+// And names itself as one that reads a team's sealed library, without which the server hides such a team (0152).
+const SEALED_LIBRARY: &str = "TablePro-Sealed-Library";
 const KEY_DEVICE: &str = "Key-Device";
 
 // A page or a push keeps going while its bytes move, so a slow link still syncs and a stalled one fails: its answer
@@ -260,7 +262,7 @@ impl HttpTransport {
             request = request.header(*name, value);
         }
         if call.path.starts_with("/sync/") || call.path == "/sync" {
-            request = request.header(SEALED_RECORDS, "1");
+            request = request.header(SEALED_RECORDS, "1").header(SEALED_LIBRARY, "1");
         }
         if let Some(key) = call.proof {
             let nonce = self.nonce().clone();
@@ -522,13 +524,14 @@ impl ServiceTransport for HttpTransport {
             StatusCode::NOT_FOUND => Err(TransportError::ServerTooOld),
             status if status.is_success() => {
                 let parsed: types::SyncScopes = serde_json::from_slice(&body).map_err(|_| errors::malformed(status))?;
+                let libraries = wire::libraries(&body).map_err(|_| errors::malformed(status))?;
                 let etag = headers
                     .get(ETAG)
                     .and_then(|value| value.to_str().ok())
                     .ok_or_else(|| errors::malformed(status))?
                     .to_owned();
                 Ok(ScopesAnswer::Body {
-                    body: Box::new(wire::scopes(parsed).map_err(|_| errors::malformed(status))?),
+                    body: Box::new(wire::scopes(parsed, &libraries).map_err(|_| errors::malformed(status))?),
                     etag,
                     served_to: SignInMethod::of_access_token(&token),
                 })
