@@ -568,26 +568,33 @@ async fn a_copied_row_keeps_its_list_and_a_union_is_refused() {
     let core = core(dir.path());
     let session = core.open_file(request, None).await.unwrap();
     for sql in [
-        "CREATE TABLE lists (id INTEGER PRIMARY KEY, tags VARCHAR[], either UNION(n INTEGER, s VARCHAR))",
-        "INSERT INTO lists VALUES (1, ['a, b', NULL, '{x}'], NULL), (2, [], union_value(s := '42'))",
+        "CREATE TABLE lists (id INTEGER PRIMARY KEY, tags VARCHAR[])",
+        "CREATE TABLE unions (id INTEGER PRIMARY KEY, either UNION(n INTEGER, s VARCHAR))",
+        "INSERT INTO unions VALUES (1, union_value(s := '42'))",
+        "INSERT INTO lists VALUES (1, ['a, b', NULL, '{x}'])",
     ] {
         run(&session, sql).await;
     }
-    let lists = TableName {
+    let named = |name: &str| TableName {
         schema: None,
-        name: "lists".to_owned(),
+        name: name.to_owned(),
     };
-    let editor = session.table_editor(lists.clone(), false, None).await.unwrap();
-    let shown = page_of(&session, lists).await;
+    let unions = session.table_editor(named("unions"), false, None).await.unwrap();
+    let union_page = page_of(&session, named("unions")).await;
+    let editor = session.table_editor(named("lists"), false, None).await.unwrap();
+    let shown = page_of(&session, named("lists")).await;
 
-    let exact = [0, 1].map(|row| editor.copies_exactly(shown.clone(), row));
-    let union = editor.duplicate_rows(shown.clone(), vec![1]).unwrap_err();
+    let exact = [
+        editor.copies_exactly(shown.clone(), 0),
+        unions.copies_exactly(union_page.clone(), 0),
+    ];
+    let union = unions.duplicate_rows(union_page, vec![0]).unwrap_err();
     editor.duplicate_rows(shown.clone(), vec![0]).unwrap();
-    set(&editor, &shown, 2, 0, text("3"));
+    set(&editor, &shown, 1, 0, text("3"));
     let copied = editor.overlay(shown.clone()).drafts[0].cells[1].text.clone();
     editor.insert_row().unwrap();
-    set(&editor, &shown, 3, 0, text("4"));
-    set(&editor, &shown, 3, 1, text(&copied));
+    set(&editor, &shown, 2, 0, text("4"));
+    set(&editor, &shown, 2, 1, text(&copied));
     let outcome = editor.save(shown, false, None).await.unwrap();
     let same = run(
         &session,

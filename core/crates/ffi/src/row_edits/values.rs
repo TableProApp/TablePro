@@ -67,8 +67,9 @@ pub(super) fn copies_exactly(
 
 // The value a copy of `row` writes in column `index`, or None where none names the stored value exactly. A key matches
 // only what `stored_value` reads, but a copy also takes the text of a float or JSON value read typed, as typing it
-// would, where the column is of that type; server text a key could not match, a value of another type than its
-// column's (a document store's sampled schema), and a value the driver could not decode, copy as nothing.
+// would, where the column is of that type, and the server's own text for a type the server declared, such as hstore; a
+// value of another type than its column's (a document store's sampled schema), and a value the driver could not decode,
+// copy as nothing.
 pub(super) fn copied_value(
     dialect: Option<&dyn SqlDialect>,
     read: &[ResultColumn],
@@ -79,9 +80,12 @@ pub(super) fn copied_value(
 ) -> Option<Value> {
     let column = columns.get(index)?;
     let read_type = &read.get(index)?.column_type;
+    let as_read = || {
+        value_for_column(&rows.driver_value(row, index)?, read_type, &column.column_type)
+            .filter(|value| writes_back(dialect, value, column))
+    };
     if read_only_reason(&column.column_type.kind).is_some() {
-        let value = value_for_column(&rows.driver_value(row, index)?, read_type, &column.column_type)?;
-        return writes_back(dialect, &value, column).then_some(value);
+        return as_read();
     }
     if let Some(value) = rows.stored_value(row, index) {
         return value_for_column(&value, read_type, &column.column_type);
@@ -89,6 +93,9 @@ pub(super) fn copied_value(
     let kind = rows.cell_kind(row, index)??;
     if kind == ValueKind::Undecodable {
         return None;
+    }
+    if kind == ValueKind::Other && column.column_type.catalog.is_some() {
+        return as_read();
     }
     // A document store's JSON column has no declared type, and its text is extended JSON, where a document holding
     // only `$numberLong` would save as a number: only a JSON type the server declared copies by its text.
@@ -115,9 +122,8 @@ pub(super) fn copied_value(
     }
 }
 
-// Whether a save writes a value of a kind with no editor back as it was read. No one can correct such a cell, so one
-// the save would refuse, or store as another value, is not copied. The literal is asked too: DuckDB binds the text of a
-// UNION, which names no member, and refuses it as a literal.
+// Whether a save writes a value back as it was read, and neither refuses it nor stores another. The literal is asked
+// too: DuckDB binds the text of a UNION, which names no member, and refuses it as a literal.
 fn writes_back(dialect: Option<&dyn SqlDialect>, value: &Value, column: &ColumnInfo) -> bool {
     if value.is_null() {
         return true;
