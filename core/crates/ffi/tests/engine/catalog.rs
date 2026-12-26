@@ -11,6 +11,7 @@ COMMENT ON COLUMN parent.code IS 'Short name';
 CREATE TABLE child (id NUMBER(9), parent_id NUMBER(9), made DATE DEFAULT SYSDATE,
   twice NUMBER GENERATED ALWAYS AS (parent_id * 2) VIRTUAL,
   CONSTRAINT child_pk PRIMARY KEY (id),
+  CONSTRAINT child_made CHECK (made > DATE '2000-01-01') DISABLE,
   CONSTRAINT child_parent FOREIGN KEY (parent_id) REFERENCES parent (id) ON DELETE CASCADE);
 CREATE INDEX child_made ON child (made DESC, parent_id);
 CREATE VIEW child_view AS SELECT id FROM child;
@@ -100,6 +101,44 @@ async fn the_parts_of_a_table_are_read(session: &EngineSession) {
         ("CHILD_PARENT", "PARENT")
     );
     assert_eq!(keys[0].on_delete.as_deref(), Some("CASCADE"));
+
+    let script = session
+        .table_script(table("CHILD"), None)
+        .await
+        .unwrap()
+        .expect("a script");
+    assert_eq!(script.create.len(), 1, "{script:?}");
+    let after = script
+        .after_rows
+        .iter()
+        .map(|statement| statement.sql.as_str())
+        .collect::<Vec<_>>();
+    for part in [
+        "PRIMARY KEY",
+        "DATE '2000-01-01') DISABLE",
+        "CREATE INDEX",
+        "ON DELETE CASCADE",
+    ] {
+        assert_eq!(
+            after.iter().filter(|sql| sql.contains(part)).count(),
+            1,
+            "{part}: {after:?}"
+        );
+    }
+    assert_eq!(session.table_script(table("CHILD_VIEW"), None).await.unwrap(), None);
+    run(
+        session,
+        "ALTER TABLE child RENAME TO child_kept; ALTER TRIGGER child_guard DISABLE",
+    )
+    .await
+    .completed();
+    run(session, &script.create[0].sql).await.completed();
+    run(
+        session,
+        "DROP TABLE child PURGE; ALTER TABLE child_kept RENAME TO child; ALTER TRIGGER child_guard ENABLE",
+    )
+    .await
+    .completed();
 
     let structure = session
         .table_structure(table("CHILD"), ObjectKindTag::Table, None)

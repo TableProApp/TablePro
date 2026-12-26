@@ -15,6 +15,7 @@ mod tunnel;
 mod value;
 
 pub use browse::{EngineBrowse, EngineColumnKind, EngineFilterOp, EngineFilterRule, EngineScript, EngineSort};
+pub use catalog::{EngineScriptStatement, EngineTableScript};
 pub use connect::{EngineOptions, connect_engine};
 pub use principals::{
     EngineGrant, EngineGrantsOf, EnginePrincipal, EnginePrincipalChange, EnginePrincipalPlan, EnginePrincipalRef,

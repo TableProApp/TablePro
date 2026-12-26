@@ -139,8 +139,8 @@ pub use engine::{
     EngineFilterRule, EngineGrant, EngineGrantsOf, EngineIdentity, EngineOptions, EngineParameter, EnginePlan,
     EnginePrincipal, EnginePrincipalChange, EnginePrincipalPlan, EnginePrincipalRef, EnginePrincipalRefusal,
     EnginePrincipalStatement, EnginePrivilege, EnginePrivilegeCatalog, EnginePrivilegeCategory, EnginePrivilegeScope,
-    EngineRoleMembership, EngineRowChange, EngineRowRefusal, EngineRowWrite, EngineScript, EngineSession, EngineSort,
-    EngineTableChange, EngineValue, EngineValueKind, connect_engine,
+    EngineRoleMembership, EngineRowChange, EngineRowRefusal, EngineRowWrite, EngineScript, EngineScriptStatement,
+    EngineSession, EngineSort, EngineTableChange, EngineTableScript, EngineValue, EngineValueKind, connect_engine,
 };
 pub use error::{
     BoxedErrorInfo, CertificateFileInfo, CoreError, ErrorCategoryTag, ErrorInfo, FileIoErrorTag, HostKeyFailure,

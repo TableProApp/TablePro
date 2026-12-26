@@ -1,6 +1,7 @@
 use std::future::Future;
 use std::sync::Arc;
 
+use tablepro_core::dump::{DumpStatement, TableScript};
 use tablepro_core::meta::{ObjectInfo, TableRef};
 use tablepro_core::{CallOptions, Connection};
 
@@ -13,6 +14,37 @@ use crate::session::{RowEstimate, TableInfoRecord};
 use crate::structure::{
     StructureColumn, StructureForeignKey, StructureIndex, TableStructure, listed_column, table_structure,
 };
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct EngineTableScript {
+    pub create: Vec<EngineScriptStatement>,
+    // Its keys, indexes, foreign keys and comments, each in the state it is in.
+    pub after_rows: Vec<EngineScriptStatement>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct EngineScriptStatement {
+    // With no terminator.
+    pub sql: String,
+    // A PL/SQL block, which a file ends with a line that is only a slash.
+    pub is_block: bool,
+}
+
+impl From<TableScript> for EngineTableScript {
+    fn from(script: TableScript) -> Self {
+        let statements = |statements: Vec<DumpStatement>| {
+            let statement = |statement: DumpStatement| EngineScriptStatement {
+                sql: statement.sql,
+                is_block: statement.body,
+            };
+            statements.into_iter().map(statement).collect()
+        };
+        Self {
+            create: statements(script.create),
+            after_rows: statements(script.after_rows),
+        }
+    }
+}
 
 // What an open connection reads beyond these waits for the core's catalog details: partitions, schema sizes, triggers
 // with their timing and state, and the columns and keys of a whole schema in one read.
@@ -87,6 +119,19 @@ impl EngineSession {
         self.on_table(table, cancel, move |connection, table, options| async move {
             let definition = connection.fetch_table_definition(&table, options).await?;
             Ok(table_structure(&definition, &*connection.dialect(), kind))
+        })
+        .await
+    }
+
+    // For a file that writes the table's rows in between. None where no file can carry the table, or it is gone.
+    pub async fn table_script(
+        &self,
+        table: TableName,
+        cancel: Option<Arc<CancelToken>>,
+    ) -> Result<Option<EngineTableScript>, CoreError> {
+        self.on_table(table, cancel, |connection, table, options| async move {
+            let script = connection.fetch_table_script(&table, options).await?;
+            Ok(script.map(EngineTableScript::from))
         })
         .await
     }

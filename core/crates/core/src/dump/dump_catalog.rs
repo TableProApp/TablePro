@@ -181,6 +181,14 @@ impl DumpTable {
     }
 }
 
+// One table on its own, for a file that writes its rows in between.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableScript {
+    pub create: Vec<DumpStatement>,
+    // Its keys, indexes, foreign keys and comments, each in the state it is in.
+    pub after_rows: Vec<DumpStatement>,
+}
+
 /// An object the dump leaves out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DumpSkip {

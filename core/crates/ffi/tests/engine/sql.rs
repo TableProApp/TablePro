@@ -314,25 +314,7 @@ fn column(name: &str, type_name: &str) -> EngineColumnDefinition {
     }
 }
 
-async fn a_table_is_made_and_changed(session: &EngineSession, major: u32) {
-    let made = TableName {
-        schema: Some(OWNER.to_owned()),
-        name: "Made".to_owned(),
-    };
-    let numbered = EngineColumnDefinition {
-        identity: Some(EngineIdentity::ByDefault),
-        ..column("N", "NUMBER")
-    };
-    let refusal = session
-        .plan_table_change(
-            made.clone(),
-            EngineTableChange::AddColumn {
-                column: numbered.clone(),
-            },
-        )
-        .refusal;
-    assert_eq!(refusal.is_some(), major < 12);
-
+fn table_changes(numbered: Option<EngineColumnDefinition>) -> Vec<EngineTableChange> {
     let mut columns = vec![
         column("ID", "NUMBER(9)"),
         EngineColumnDefinition {
@@ -342,9 +324,7 @@ async fn a_table_is_made_and_changed(session: &EngineSession, major: u32) {
         },
         column("THING", "NUMBER(9)"),
     ];
-    if major >= 12 {
-        columns.push(numbered);
-    }
+    columns.extend(numbered);
     let index = |name: &str, column: &str| IndexInput {
         name: name.to_owned(),
         keys: vec![IndexKeyInput::Column {
@@ -365,7 +345,7 @@ async fn a_table_is_made_and_changed(session: &EngineSession, major: u32) {
         on_update: None,
     };
     let note = columns[1].clone();
-    let changes = vec![
+    vec![
         EngineTableChange::Create {
             columns,
             key: vec!["ID".to_owned()],
@@ -403,8 +383,29 @@ async fn a_table_is_made_and_changed(session: &EngineSession, major: u32) {
             name: "TWICE".to_owned(),
         },
         EngineTableChange::Truncate { cascade: false },
-    ];
-    for change in changes {
+    ]
+}
+
+async fn a_table_is_made_and_changed(session: &EngineSession, major: u32) {
+    let made = TableName {
+        schema: Some(OWNER.to_owned()),
+        name: "Made".to_owned(),
+    };
+    let numbered = EngineColumnDefinition {
+        identity: Some(EngineIdentity::ByDefault),
+        ..column("N", "NUMBER")
+    };
+    let refusal = session
+        .plan_table_change(
+            made.clone(),
+            EngineTableChange::AddColumn {
+                column: numbered.clone(),
+            },
+        )
+        .refusal;
+    assert_eq!(refusal.is_some(), major < 12);
+
+    for change in table_changes((major >= 12).then_some(numbered)) {
         // Two keys on the same columns are ORA-02275.
         if matches!(change, EngineTableChange::AddForeignKey { .. }) {
             let unnamed =

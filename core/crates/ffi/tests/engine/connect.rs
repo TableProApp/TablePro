@@ -67,19 +67,18 @@ async fn the_deadline_covers_the_whole_connect() {
 async fn a_cancel_ends_a_connect_the_server_does_not_answer() {
     let (_listener, port) = silent().await;
     let cancel = CancelToken::new();
-    let firing = cancel.clone();
-    tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        firing.cancel();
-    });
     let started = Instant::now();
 
-    let ended = connect_engine(
+    let connecting = connect_engine(
         options("127.0.0.1", port, "XE"),
         SecretString::from("secret"),
-        Some(cancel),
-    )
-    .await;
+        Some(cancel.clone()),
+    );
+    let firing = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        cancel.cancel();
+    };
+    let (ended, ()) = tokio::join!(connecting, firing);
 
     assert!(matches!(ended, Err(CoreError::Cancelled)), "{ended:?}");
     assert!(started.elapsed() < Duration::from_secs(5));

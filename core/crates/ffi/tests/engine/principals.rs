@@ -60,16 +60,6 @@ async fn users_roles_and_grants_are_read_and_changed() {
         .await
         .completed();
     let admin = as_admin(&fixture).await;
-    let orders = TableName {
-        schema: Some(OWNER.to_owned()),
-        name: "ORDERS".to_owned(),
-    };
-    let table = EnginePrivilegeScope::Table { table: orders.clone() };
-    let note = EnginePrivilegeScope::Column {
-        table: orders.clone(),
-        column: "NOTE".to_owned(),
-    };
-
     assert!(owner.manages_principals());
     assert_eq!(owner.current_principal(None).await.unwrap(), Some(user(OWNER)));
     assert_eq!(
@@ -77,14 +67,37 @@ async fn users_roles_and_grants_are_read_and_changed() {
         fixture.version().major() >= 12
     );
 
+    accounts_are_made_and_changed(&admin).await;
+    grants_are_given_and_taken(&owner, &admin).await;
+
+    apply(
+        &admin,
+        EnginePrincipalChange::Drop {
+            principal: user("Lisa"),
+        },
+    )
+    .await;
+    apply(
+        &admin,
+        EnginePrincipalChange::Drop {
+            principal: role("READERS"),
+        },
+    )
+    .await;
+    assert_eq!(listed(&admin, "Lisa").await, None);
+    admin.close().await.unwrap();
+    assert!(matches!(admin.principals(None).await, Err(CoreError::Failed { .. })));
+}
+
+async fn accounts_are_made_and_changed(admin: &EngineSession) {
     let create = |principal, password: Option<&str>, roles| EnginePrincipalChange::Create {
         principal,
         password: password.map(SecretString::from),
         member_of: roles,
     };
-    apply(&admin, create(role("READERS"), None, Vec::new())).await;
-    apply(&admin, create(user("Lisa"), Some("Tiger_99x"), member_of("READERS"))).await;
-    let lisa = listed(&admin, "Lisa").await.unwrap();
+    apply(admin, create(role("READERS"), None, Vec::new())).await;
+    apply(admin, create(user("Lisa"), Some("Tiger_99x"), member_of("READERS"))).await;
+    let lisa = listed(admin, "Lisa").await.unwrap();
     assert!(lisa.can_login);
     assert_eq!(lisa.member_of, member_of("READERS"));
 
@@ -94,14 +107,14 @@ async fn users_roles_and_grants_are_read_and_changed() {
         ..lisa.clone()
     };
     apply(
-        &admin,
+        admin,
         EnginePrincipalChange::Alter {
             from: lisa,
             to: locked.clone(),
         },
     )
     .await;
-    assert_eq!(listed(&admin, "Lisa").await, Some(locked.clone()));
+    assert_eq!(listed(admin, "Lisa").await, Some(locked.clone()));
     let nothing = EnginePrincipalChange::Alter {
         from: locked.clone(),
         to: locked,
@@ -115,8 +128,19 @@ async fn users_roles_and_grants_are_read_and_changed() {
     let plan = admin.plan_principal_change(password.clone()).unwrap();
     assert!(plan.statements[0].holds_password);
     assert!(!format!("{plan:?}").contains("Other_77y"));
-    apply(&admin, password).await;
+    apply(admin, password).await;
+}
 
+async fn grants_are_given_and_taken(owner: &EngineSession, admin: &EngineSession) {
+    let orders = TableName {
+        schema: Some(OWNER.to_owned()),
+        name: "ORDERS".to_owned(),
+    };
+    let table = EnginePrivilegeScope::Table { table: orders.clone() };
+    let note = EnginePrivilegeScope::Column {
+        table: orders,
+        column: "NOTE".to_owned(),
+    };
     let given = vec![
         EngineGrant {
             privilege: "SELECT".to_owned(),
@@ -130,7 +154,7 @@ async fn users_roles_and_grants_are_read_and_changed() {
         },
     ];
     apply(
-        &owner,
+        owner,
         EnginePrincipalChange::Grant {
             grants: given.clone(),
             to: user("Lisa"),
@@ -163,7 +187,7 @@ async fn users_roles_and_grants_are_read_and_changed() {
         (Some("UPDATE"), Some("NOTE"))
     );
     apply(
-        &owner,
+        owner,
         EnginePrincipalChange::Revoke {
             grants: given[..1].to_vec(),
             from: user("Lisa"),
@@ -191,22 +215,4 @@ async fn users_roles_and_grants_are_read_and_changed() {
     let catalog = owner.privilege_catalog(None).await.unwrap();
     assert!(catalog.table.iter().any(|privilege| privilege.name == "SELECT"));
     assert!(catalog.server.len() > 50);
-
-    apply(
-        &admin,
-        EnginePrincipalChange::Drop {
-            principal: user("Lisa"),
-        },
-    )
-    .await;
-    apply(
-        &admin,
-        EnginePrincipalChange::Drop {
-            principal: role("READERS"),
-        },
-    )
-    .await;
-    assert_eq!(listed(&admin, "Lisa").await, None);
-    admin.close().await.unwrap();
-    assert!(matches!(admin.principals(None).await, Err(CoreError::Failed { .. })));
 }
