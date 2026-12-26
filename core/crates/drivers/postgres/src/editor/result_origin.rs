@@ -8,6 +8,7 @@ use tokio_postgres::Client;
 
 use super::editor_dispatch::CursorOwner;
 use crate::metadata::{decode_error, text_rows};
+use crate::server_product::ServerProduct;
 
 pub(super) const SAVEPOINT: &str = "SAVEPOINT tablepro_origin_savepoint";
 pub(super) const RELEASE_SAVEPOINT: &str = "RELEASE SAVEPOINT tablepro_origin_savepoint";
@@ -31,6 +32,28 @@ WHERE c.oid = pg_catalog.to_regclass($1)
       WHERE l.locktype = 'relation' AND l.relation = c.oid AND l.pid = pg_catalog.pg_backend_pid()
   )
 ORDER BY a.attnum";
+
+// CockroachDB leaves pg_catalog.pg_locks empty, so the relation lookup skips the lock guard.
+// Unlike PostgreSQL, a table replaced under the same name between DECLARE and this lookup is not
+// caught by a held relation lock.
+pub(crate) const COCKROACH_ORIGIN_SQL: &str = "\
+SELECT n.nspname::text, c.relname::text, a.attname::text
+FROM pg_catalog.pg_class c
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+WHERE c.oid = pg_catalog.to_regclass($1)
+  AND c.relkind IN ('r', 'p')
+  AND c.relpersistence IN ('p', 'u')
+  AND n.nspname NOT IN ('information_schema', 'crdb_internal')
+  AND pg_catalog.left(n.nspname::text, 3) <> 'pg_'
+ORDER BY a.attnum";
+
+pub(super) fn origin_sql(product: ServerProduct) -> &'static str {
+    match product {
+        ServerProduct::PostgreSql => ORIGIN_SQL,
+        ServerProduct::CockroachDb => COCKROACH_ORIGIN_SQL,
+    }
+}
 
 pub(super) struct TracedTable {
     statement: SourceTable,
@@ -57,9 +80,13 @@ pub(super) fn traceable(text: &str, owner: CursorOwner) -> Option<SourceTable> {
 
 // tokio-postgres would prepare a lookup of any non-built-in column type under a name, so the statement is not
 // described; its table is resolved instead, with every projected type built in.
-pub(super) async fn lookup(client: &Client, statement: SourceTable) -> Result<Option<TracedTable>, DriverError> {
+pub(super) async fn lookup(
+    client: &Client,
+    product: ServerProduct,
+    statement: SourceTable,
+) -> Result<Option<TracedTable>, DriverError> {
     let relation = relation(&statement.table);
-    let rows = text_rows(client, ORIGIN_SQL, &[relation.as_str()]).await?;
+    let rows = text_rows(client, origin_sql(product), &[relation.as_str()]).await?;
     let Some(first) = rows.first() else {
         return Ok(None);
     };
@@ -156,5 +183,21 @@ mod tests {
             "\"Other\".\"my\"\"t\""
         );
         assert_eq!(relation(&TableRef::unqualified("t")), "\"t\"");
+    }
+
+    #[test]
+    fn postgresql_checks_pg_locks_while_cockroachdb_omits_it() {
+        let pg = origin_sql(ServerProduct::PostgreSql);
+        let crdb = origin_sql(ServerProduct::CockroachDb);
+
+        assert_eq!(pg, ORIGIN_SQL);
+        assert!(pg.contains("pg_catalog.pg_locks"));
+
+        assert_eq!(crdb, COCKROACH_ORIGIN_SQL);
+        assert!(!crdb.contains("pg_locks"));
+        assert!(crdb.contains("pg_catalog.to_regclass($1)"));
+        assert!(crdb.contains("c.relkind IN ('r', 'p')"));
+        assert!(crdb.contains("pg_catalog.pg_attribute"));
+        assert!(crdb.contains("'crdb_internal'"));
     }
 }
