@@ -11,7 +11,7 @@ pub enum EditRefusal {
     NoColumns,
     // A query result's rows wait for its save, and are read again after it.
     Saving,
-    // A query result holds a value read as the server's text, which a copied row would write as text.
+    // A query result holds a value read as the server's text, which may not name the stored one.
     NotCopyable,
 }
 

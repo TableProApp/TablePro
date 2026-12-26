@@ -101,6 +101,14 @@ final class AppSettingsStorage: Sendable {
         defaults.set(mode.rawValue, forKey: Keys.appearanceMode)
     }
 
+    func loadDockIcon() -> DockIcon {
+        DockIcon.savedChoice(in: defaults)
+    }
+
+    func saveDockIcon(_ icon: DockIcon) {
+        defaults.set(icon.rawValue, forKey: DockIcon.preferenceKey)
+    }
+
     private struct LegacyAppearanceModeField: Decodable {
         var appearanceMode: AppAppearanceMode?
     }
@@ -296,6 +304,7 @@ final class AppSettingsStorage: Sendable {
         saveGeneral(general)
         saveAppearance(.default)
         saveAppearanceMode(.auto)
+        saveDockIcon(.system)
         saveEditor(.default)
         saveFormatter(.default)
         saveDataGrid(.default)

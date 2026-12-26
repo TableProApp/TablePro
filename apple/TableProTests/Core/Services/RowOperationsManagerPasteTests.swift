@@ -8,8 +8,7 @@ import Testing
 struct RowOperationsManagerPasteTests {
     private static let columns = ["id", "name", "email"]
 
-    private func makeManager() -> RowOperationsManager {
-        let changeManager = DataChangeManager()
+    private func makeManager(_ changeManager: DataChangeManager = DataChangeManager()) -> RowOperationsManager {
         changeManager.configureForTable(
             tableName: "users",
             columns: Self.columns,
@@ -55,6 +54,20 @@ struct RowOperationsManagerPasteTests {
         #expect(values[0] == .columnDefault)
         #expect(values[1] == .text("Smith, John"))
         #expect(values[2] == .text("a@test.com"))
+    }
+
+    @Test("A pasted row carries the row it was copied from")
+    func pastedRowCarriesItsSource() throws {
+        let source: [PluginCellValue] = ["7", "Ada", "a@test.com"]
+        let clipboard = RecordingClipboard()
+        clipboard.gridRows = GridRowsClipboardPayload(columns: Self.columns, rows: [source])
+        let changeManager = DataChangeManager()
+
+        #expect(pasteValues(clipboard, manager: makeManager(changeManager)).first == .columnDefault)
+
+        let insert = try #require(changeManager.changes.first)
+        #expect(insert.type == .insert)
+        #expect(insert.originalRow == source)
     }
 
     @Test("Structured grid rows distinguish a real NULL from the literal string NULL")

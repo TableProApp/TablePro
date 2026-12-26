@@ -44,10 +44,7 @@ internal struct SetupGuideHero: View {
                 .foregroundStyle(.tint)
                 .frame(width: 56, height: 56, alignment: .leading)
         } else {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 64, height: 64)
+            AppIconImage(size: 64)
         }
     }
 

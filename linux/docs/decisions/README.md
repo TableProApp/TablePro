@@ -103,5 +103,6 @@ The Status line of each page says what later decisions changed.
 | [0057](0057-support-tablepro-on-the-welcome-page-and-the-sidebar-header.md) | Support TablePro on the welcome page and the sidebar header |
 | [0058](0058-the-terminal-takes-a-program-s-copies-and-notifications-and-jumps-between-prompts.md) | The terminal takes a program's copies and notifications, and jumps between prompts |
 | [0059](0059-drops-and-truncates-wait-for-save.md) | Drops and truncates wait for Save |
+| [0060](0060-a-servers-databases-are-listed-under-its-connection.md) | A server's databases are listed under its connection |
 
 0011 was never used.

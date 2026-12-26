@@ -1,7 +1,6 @@
-use tablepro_core::plan::{ExplainStep, ExplainVariant};
-use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan, ScriptTokenKind};
-use tablepro_core::sql_syntax::{SqlGrammar, StatementAccess, runs_while_planned, statement_access};
-use tablepro_core::{SafeModeLevel, WriteGate};
+use tablepro_core::SafeModeLevel;
+use tablepro_core::plan::{self, ExplainVariant};
+use tablepro_core::sql_syntax::SqlGrammar;
 
 // What Safe Mode lets an editor run do before it is sent. The editor sends its text whole, so one refused statement
 // keeps the whole run back.
@@ -14,52 +13,19 @@ pub struct RunGate {
     pub destructive: bool,
 }
 
+impl From<plan::RunGate> for RunGate {
+    fn from(gate: plan::RunGate) -> Self {
+        Self {
+            refused: gate.refused,
+            confirm: gate.confirm,
+            destructive: gate.destructive,
+        }
+    }
+}
+
 // Each batch is judged on its own, as the Linux app judges the batches it sends.
 pub(crate) fn gate(sql: &str, grammar: SqlGrammar, level: SafeModeLevel) -> RunGate {
-    let mut gate = RunGate::default();
-    let plan = ScriptPlan::build(sql, grammar, LexicalSettings::default_for(grammar));
-    let mut strictest = StatementAccess::Read;
-    for batch in plan.batches() {
-        let Some(text) = sql.get(batch.range.clone()) else {
-            continue;
-        };
-        // A Redis command's range is exact, and a blank Rust trims can be part of its last argument.
-        let text = if grammar.is_sql() { text.trim() } else { text };
-        if text.is_empty() {
-            continue;
-        }
-        let access = statement_access(text, grammar);
-        strictest = strictest.max(access);
-        match level.gate(access) {
-            WriteGate::Run => {}
-            WriteGate::Refuse => gate.refused = true,
-            WriteGate::Confirm => {
-                gate.destructive |= access == StatementAccess::Destructive;
-                // `GO 100` runs the batch a hundred times, which the question has to show.
-                gate.confirm.push(match batch.repeat.get() {
-                    1 => text.to_owned(),
-                    times => format!("{text}\nGO {times}"),
-                });
-            }
-        }
-    }
-    if sent_in_batches(sql, grammar, &plan) {
-        return gate;
-    }
-    // The driver splits the text it gets with the session's own settings, so a reading of the whole that is stricter
-    // than every batch decides, and the question shows the text as it is sent.
-    let whole = statement_access(sql, grammar);
-    if whole > strictest {
-        match level.gate(whole) {
-            WriteGate::Run => {}
-            WriteGate::Refuse => gate.refused = true,
-            WriteGate::Confirm => {
-                gate.destructive |= whole == StatementAccess::Destructive;
-                gate.confirm = vec![sql.trim().to_owned()];
-            }
-        }
-    }
-    gate
+    plan::gate_sql(sql, grammar, level).into()
 }
 
 // A prefix variant is judged as the text it sends, a driver variant that runs the statement as the statement, and one
@@ -70,29 +36,7 @@ pub(crate) fn gate_explain(
     grammar: SqlGrammar,
     level: SafeModeLevel,
 ) -> RunGate {
-    match variant.map(|variant| (variant.step, variant.sql_prefix)) {
-        Some((ExplainStep::SqlPrefix, prefix)) => gate(&format!("{prefix} {statement}"), grammar, level),
-        Some((ExplainStep::Driver { runs_statement: false }, _)) if !runs_while_planned(statement, grammar) => {
-            let mut gate = RunGate::default();
-            match level.gate(StatementAccess::Read) {
-                WriteGate::Run => {}
-                WriteGate::Refuse => gate.refused = true,
-                WriteGate::Confirm => gate.confirm.push(statement.trim().to_owned()),
-            }
-            gate
-        }
-        _ => gate(statement, grammar, level),
-    }
-}
-
-// The MySQL driver sends a script with a DELIMITER line and nothing left open as these batches, one at a time, so
-// no server reads the text whole, DELIMITER lines and all.
-fn sent_in_batches(sql: &str, grammar: SqlGrammar, plan: &ScriptPlan) -> bool {
-    grammar == SqlGrammar::MySql
-        && plan.diagnostics().is_empty()
-        && plan
-            .tokens(0..sql.len())
-            .any(|token| token.kind == ScriptTokenKind::Directive)
+    plan::gate_explain(statement, variant, grammar, level).into()
 }
 
 #[cfg(test)]

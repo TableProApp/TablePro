@@ -103,7 +103,7 @@ impl WorkspaceShell {
         let shell: Self = glib::Object::new();
         let imp = shell.imp();
         imp.window.set(Some(window));
-        let tree = ConnectionTree::new(services.saved_connections.clone());
+        let tree = ConnectionTree::new(services.saved_connections.clone(), services.settings.clone());
         let sidebar = gtk::Stack::new();
         sidebar.add_named(&tree.widget(), Some(TABLES));
         let favorites = super::sidebar::FavoritesPane::new(

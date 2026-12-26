@@ -816,7 +816,7 @@ fn an_image_is_written_whole_and_reported() {
         .item(0)
         .and_downcast::<ExportJobItem>()
         .expect("a job");
-    assert!(listed.is_whole_file());
+    assert_eq!(listed.kind(), ExportJobKind::WholeFile);
     let outcome = harness.finish(handle);
 
     assert!(matches!(outcome, ExportOutcome::Saved), "{outcome:?}");
@@ -885,4 +885,78 @@ fn a_window_closing_while_an_image_writes_asks_first() {
 
     assert!(matches!(outcome, ExportOutcome::Stopped(_)), "{outcome:?}");
     assert!(!path.exists(), "a stopped image was left behind");
+}
+
+fn backup(harness: &Harness, reply: FakeReply<()>) -> (FakeSession, BackupJob) {
+    let fake = harness.scripted(FakeReply::UntilStopped, |script| {
+        script.backup_to_file.always(reply);
+    });
+    let path = harness.path("shop.db");
+    let job = BackupJob {
+        destination: gio::File::for_path(&path),
+        path,
+        session: fake.session.clone(),
+    };
+    (fake, job)
+}
+
+#[gtk4::test]
+fn a_backup_is_held_while_it_runs_and_reported() {
+    let harness = Harness::new();
+    let (_fake, job) = backup(&harness, FakeReply::ok(()));
+
+    let handle = harness.ledger.begin_backup(job).expect("started");
+    assert_eq!(harness.hold.live(), 1, "the backup was not held");
+    let outcome = harness.finish(handle);
+
+    assert!(matches!(outcome, ExportOutcome::BackedUp), "{outcome:?}");
+    wait_until(WAIT, || harness.hold.live() == 0).expect("the hold to end");
+    assert_eq!(harness.ledger.jobs().n_items(), 0);
+}
+
+#[gtk4::test]
+fn a_running_backup_is_called_one_and_stops() {
+    let harness = Harness::new();
+    let (fake, job) = backup(&harness, FakeReply::UntilStopped);
+    let button = ExportOperationsButton::default();
+    button.bind(&harness.ledger.jobs());
+
+    let handle = harness.ledger.begin_backup(job).expect("started");
+    let row = button.job_list().row_at_index(0).expect("the backup's row");
+    let stop = first_descendant_of_type::<gtk::Button>(&row).expect("the stop button");
+    assert_eq!(stop.tooltip_text().as_deref(), Some("Stop Backup"));
+    let prompt = harness.ledger.blocking().expect("a running backup blocks the close");
+    assert_eq!(prompt.heading, "Stop Backups?");
+    assert_eq!(
+        prompt.body,
+        "1 backup is still running. Stopping it saves no new backup."
+    );
+    wait_until(WAIT, || fake.connection.observed_cancels("backup_to_file").len() == 1).expect("the copy to start");
+    stop.emit_clicked();
+    let outcome = harness.finish(handle);
+
+    assert!(matches!(outcome, ExportOutcome::StoppedBackup), "{outcome:?}");
+    assert_eq!(harness.ledger.blocking(), None);
+}
+
+#[gtk4::test]
+fn a_close_with_an_export_and_a_backup_says_what_becomes_of_each() {
+    let harness = Harness::new();
+    let (_fake, copying) = backup(&harness, FakeReply::UntilStopped);
+    let backed_up = harness.ledger.begin_backup(copying).expect("started");
+    let exported = harness
+        .ledger
+        .begin(job(&harness.path("rows.csv"), 10_000))
+        .expect("started");
+
+    let prompt = harness.ledger.blocking().expect("both block the close");
+    assert_eq!(prompt.heading, "Stop Exports and Backups?");
+    assert_eq!(
+        prompt.body,
+        "Exports and backups are still running. Stopping them leaves exported files unfinished and saves no new backup."
+    );
+    finish_on_main(WAIT, harness.ledger.stop()).expect("the stop to settle");
+
+    assert!(matches!(harness.finish(backed_up), ExportOutcome::StoppedBackup));
+    assert!(matches!(harness.finish(exported), ExportOutcome::Stopped(_)));
 }

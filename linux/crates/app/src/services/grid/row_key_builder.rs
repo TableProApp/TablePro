@@ -1,6 +1,7 @@
 use std::ops::Range;
 
-use tablepro_core::browse::PageLayout;
+use tablepro_core::browse::{PageLayout, exact_key_position};
+use tablepro_core::column::ResultColumn;
 use tablepro_core::meta::RowIdentity;
 use tablepro_core::{ColumnInfo, Value};
 
@@ -15,31 +16,61 @@ pub struct RowKeyBuilder {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum KeySource {
-    /// Positions among the visible cells, in key order, each with
-    /// whether its column may hold NULL.
-    Visible(Box<[(usize, bool)]>),
+    /// One cell per key column, in key order.
+    Columns(Box<[KeyCell]>),
     /// Positions among the identity cells the page projected after the
     /// visible ones.
     Identity(Range<usize>),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct KeyCell {
+    /// The key column's position among the visible cells.
+    visible: usize,
+    /// Where the page read its exact value among the identity cells, for
+    /// a column whose cell can show two values alike.
+    exact: Option<usize>,
+    /// Whether the column may hold NULL.
+    nullable: bool,
+}
+
+impl KeyCell {
+    fn read<'a>(&self, visible: &'a [Value], identity: &'a [Value]) -> Option<&'a Value> {
+        match self.exact {
+            Some(position) => identity.get(position),
+            None => visible.get(self.visible),
+        }
+    }
+}
+
 impl RowKeyBuilder {
     /// `None` when nothing on the page names a row, so its rows are
-    /// read-only: a sorting key can match several rows.
-    pub fn for_page(identity: &RowIdentity, columns: &[ColumnInfo], layout: &PageLayout) -> Option<Self> {
+    /// read-only: a sorting key can match several rows. `read` is the
+    /// columns the rows came back with, hidden ones included.
+    pub fn for_page(
+        identity: &RowIdentity,
+        columns: &[ColumnInfo],
+        layout: &PageLayout,
+        read: &[ResultColumn],
+    ) -> Option<Self> {
+        let hidden_from = layout.visible.len();
         let source = match identity {
             RowIdentity::UniqueKey { columns: key } if !key.is_empty() => {
-                let positions = key
+                let cells = key
                     .iter()
                     .map(|name| {
                         columns
                             .iter()
                             .position(|column| column.name == *name)
                             .filter(|position| layout.visible.contains(position))
-                            .map(|position| (position, columns[position].nullable))
+                            .map(|position| KeyCell {
+                                visible: position,
+                                exact: exact_key_position(read, hidden_from, position).map(|exact| exact - hidden_from),
+                                nullable: columns[position].nullable,
+                            })
                     })
-                    .collect::<Option<Box<[(usize, bool)]>>>()?;
-                KeySource::Visible(positions)
+                    .collect::<Option<Box<[KeyCell]>>>()?;
+                KeySource::Columns(cells)
             }
             RowIdentity::EngineRowId(_) if !layout.identity.is_empty() => KeySource::Identity(0..layout.identity.len()),
             RowIdentity::UniqueKey { .. }
@@ -56,12 +87,11 @@ impl RowKeyBuilder {
     /// values reads with its clustering columns NULL.
     pub fn key_for(&self, visible: &[Value], identity: &[Value]) -> Option<RowKey> {
         let parts = match &self.source {
-            KeySource::Visible(positions) => positions
+            KeySource::Columns(cells) => cells
                 .iter()
-                .map(|(position, nullable)| {
-                    visible
-                        .get(*position)
-                        .filter(|value| readable(value) && (*nullable || !value.is_null()))
+                .map(|cell| {
+                    cell.read(visible, identity)
+                        .filter(|value| readable(value) && (cell.nullable || !value.is_null()))
                 })
                 .map(|value| value.cloned().map(KeyValue::new))
                 .collect::<Option<Vec<_>>>()?,
@@ -145,7 +175,7 @@ mod tests {
             columns: vec!["id".to_owned(), "tenant".to_owned()],
         };
         let layout = layout(&identity, &columns);
-        let builder = RowKeyBuilder::for_page(&identity, &columns, &layout).expect("a keyed page");
+        let builder = RowKeyBuilder::for_page(&identity, &columns, &layout, &[]).expect("a keyed page");
 
         let row = [text("eu"), text("Ada"), Value::Int(7)];
 
@@ -154,11 +184,35 @@ mod tests {
     }
 
     #[test]
+    fn two_rows_whose_key_cells_read_alike_are_named_by_their_exact_values() {
+        let columns = columns(&["hits", "at"]);
+        let identity = RowIdentity::UniqueKey {
+            columns: vec!["at".to_owned()],
+        };
+        let layout = PageLayout {
+            visible: 0..2,
+            identity: 2..3,
+        };
+        let read: Vec<_> = ["hits", "at", "__tablepro_key_1"]
+            .iter()
+            .map(|name| column(name).result_column())
+            .collect();
+        let builder = RowKeyBuilder::for_page(&identity, &columns, &layout, &read).expect("a keyed page");
+        let shown = [Value::Int(1), text("2024-11-03 01:00:00")];
+
+        let first = builder.key_for(&shown, &[Value::Int(1_730_610_000)]);
+        let second = builder.key_for(&shown, &[Value::Int(1_730_613_600)]);
+
+        assert_eq!(first, key(&[Value::Int(1_730_610_000)]));
+        assert_eq!(second, key(&[Value::Int(1_730_613_600)]));
+    }
+
+    #[test]
     fn row_key_builder_tableoid_ctid_keys_on_both_identity_columns() {
         let columns = columns(&["name"]);
         let identity = RowIdentity::EngineRowId(EngineRowId::PostgresTableoidCtid);
         let layout = layout(&identity, &columns);
-        let builder = RowKeyBuilder::for_page(&identity, &columns, &layout).expect("a keyed page");
+        let builder = RowKeyBuilder::for_page(&identity, &columns, &layout, &[]).expect("a keyed page");
         let ctid = text("(0,1)");
         let xmin = text("812");
 
@@ -178,7 +232,7 @@ mod tests {
             visible: 0..2,
             identity: 2..3,
         };
-        let builder = RowKeyBuilder::for_page(&identity, &columns, &layout).expect("a keyed page");
+        let builder = RowKeyBuilder::for_page(&identity, &columns, &layout, &[]).expect("a keyed page");
 
         assert_eq!(
             builder.key_for(&[text("a"), text("b")], &[Value::Int(11)]),
@@ -202,7 +256,7 @@ mod tests {
             columns: vec!["id".to_owned()],
         };
         let layout = layout(&identity, &columns);
-        let builder = RowKeyBuilder::for_page(&identity, &columns, &layout).expect("a keyed page");
+        let builder = RowKeyBuilder::for_page(&identity, &columns, &layout, &[]).expect("a keyed page");
 
         assert_eq!(builder.key_for(&[unreadable, text("a")], &[]), None);
         assert_eq!(
@@ -222,7 +276,7 @@ mod tests {
             columns: vec!["team".to_owned(), "id".to_owned()],
         };
         let layout = layout(&identity, &columns);
-        let builder = RowKeyBuilder::for_page(&identity, &columns, &layout).expect("a keyed page");
+        let builder = RowKeyBuilder::for_page(&identity, &columns, &layout, &[]).expect("a keyed page");
 
         assert_eq!(builder.key_for(&[text("a"), Value::Null, text("shared")], &[]), None);
         assert_eq!(
@@ -245,14 +299,14 @@ mod tests {
             columns: vec!["gone".to_owned()],
         };
 
-        assert_eq!(RowKeyBuilder::for_page(&sorting, &columns, &layout), None);
+        assert_eq!(RowKeyBuilder::for_page(&sorting, &columns, &layout, &[]), None);
         assert_eq!(
-            RowKeyBuilder::for_page(&RowIdentity::Unordered, &columns, &layout),
+            RowKeyBuilder::for_page(&RowIdentity::Unordered, &columns, &layout, &[]),
             None
         );
-        assert_eq!(RowKeyBuilder::for_page(&missing, &columns, &layout), None);
+        assert_eq!(RowKeyBuilder::for_page(&missing, &columns, &layout, &[]), None);
         assert_eq!(
-            RowKeyBuilder::for_page(&RowIdentity::UniqueKey { columns: Vec::new() }, &columns, &layout),
+            RowKeyBuilder::for_page(&RowIdentity::UniqueKey { columns: Vec::new() }, &columns, &layout, &[]),
             None,
             "a table with no primary key"
         );

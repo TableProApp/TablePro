@@ -250,6 +250,7 @@ mod tests {
             hold: hold.clone(),
             close_timeout: Duration::from_secs(5),
             snippets: crate::test_support::builtin_snippets_only(),
+            explain_variant: None,
         });
         editor.run();
         wait_until(WAIT, || !editor.is_running()).expect("the run to end");

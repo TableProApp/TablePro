@@ -44,6 +44,9 @@ public abstract record CellEdit
     // A pending cell's double put back by its text, which as Text a column of no declared type would keep as TEXT.
     [SuppressMessage("Naming", "CA1720", Justification = "The name is the SQL value kind, not a .NET type.")]
     public sealed record Float(string Value) : CellEdit;
+
+    // What a toggle picked: a boolean even over a cell that holds text, which as Text it would stay.
+    public sealed record Toggle(bool Value) : CellEdit;
 }
 
 // A saved row's key and a server-filled column lock; Labels: an enum's or a SET's; NeedsOffset: typed times need one.
@@ -98,9 +101,10 @@ public enum PendingKind
     Default,
 }
 
-// Float: a double in a column of no declared type, which only CellEdit.Float puts back as one.
+// Float: a double in a column of no declared type, which only CellEdit.Float puts back as one. Toggle: a boolean in a
+// boolean column, which only CellEdit.Toggle puts back over text.
 [SuppressMessage("Naming", "CA1720", Justification = "The name is the SQL value kind, not a .NET type.")]
-public sealed record PendingCell(PendingKind Kind, string Text, bool Float = false);
+public sealed record PendingCell(PendingKind Kind, string Text, bool Float = false, bool Toggle = false);
 
 // One pending cell of a data row, by its place in the result set shown.
 public sealed record OverlayCell(long Row, int Column, PendingCell Cell);

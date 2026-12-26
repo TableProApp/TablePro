@@ -1,3 +1,4 @@
+use tablepro_core::WriteAtomicity;
 use tablepro_core::column::{ColumnKind, ColumnType, IntegerKind, IntegerWidth, NetworkFamily, TextLength};
 use tablepro_core::ddl::ddl_sql::{column_list, create_index_sql, default_sql, foreign_key_sql};
 use tablepro_core::ddl::{
@@ -6,7 +7,7 @@ use tablepro_core::ddl::{
     DatabaseNoun, DdlCapabilities, DdlDialect, DdlOperation, DdlPlan, DraftColumn, DropDatabaseOptions,
     GeneratedStorage, IdentityStyle, MaintenanceInfo, MaintenanceOptions, MaintenanceTarget, NameLimit, Permission,
     RefusalReason, ResolvedType, TableChanges, TableDefinition, TableDraft, catalog_name, check_database_draft, named,
-    refuse_drop_options,
+    refuse_drop_options, written_table_script,
 };
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::TableRef;
@@ -75,7 +76,7 @@ const NAME_BYTES: usize = 63;
 /// every column change. Renames cannot share it, and indexes, comments
 /// and an identity's next value are statements of their own. The write
 /// runs them in one transaction, so the whole change commits or none of
-/// it does.
+/// it does. On CockroachDB each statement lands on its own.
 impl DdlDialect for PgDialect {
     fn capabilities(&self) -> &DdlCapabilities {
         &CAPABILITIES
@@ -134,6 +135,15 @@ impl DdlDialect for PgDialect {
         Ok(DdlPlan::from_sql(statements))
     }
 
+    /// CockroachDB prints the statement itself; PostgreSQL has nothing
+    /// that does.
+    fn create_table_script(&self, definition: &TableDefinition) -> Result<DdlPlan, BuildDdlError> {
+        match &definition.source {
+            Some(source) => Ok(DdlPlan::from_sql([source.create_statement.clone()])),
+            None => written_table_script(self, definition),
+        }
+    }
+
     fn plan_alter_table(&self, original: &TableDefinition, changes: &TableChanges) -> Result<DdlPlan, BuildDdlError> {
         changes.check(self, original)?;
         let mut statements = Vec::new();
@@ -154,15 +164,36 @@ impl DdlDialect for PgDialect {
         }
 
         let mut drops = Vec::new();
+        let mut actions_after = Vec::new();
         for key in &changes.dropped_foreign_keys {
             drops.push(format!("DROP CONSTRAINT {}", self.quote_identifier(&key.name)));
         }
-        if let Some(name) = changes.dropped_primary_key_name()? {
-            drops.push(format!("DROP CONSTRAINT {}", self.quote_identifier(name)));
-        }
-        for column in &changes.dropped_columns {
-            drops.push(format!("DROP COLUMN {}", self.quote_identifier(column.name())));
-        }
+        let key_drop = changes
+            .dropped_primary_key_name()?
+            .map(|name| format!("DROP CONSTRAINT {}", self.quote_identifier(name)));
+        let key_add = changes
+            .primary_key
+            .as_ref()
+            .filter(|change| !change.to.is_empty())
+            .map(|change| format!("ADD PRIMARY KEY ({})", column_list(self, &change.to)));
+        // CockroachDB replaces a key in one statement, only with columns
+        // that are NOT NULL by then, and drops no column its key holds.
+        let (key_change, held_by_key) = match self.is_cockroach() {
+            true => (
+                key_drop.into_iter().chain(key_add).collect::<Vec<_>>(),
+                replaced_key(original, changes),
+            ),
+            false => {
+                drops.extend(key_drop);
+                actions_after.extend(key_add);
+                (Vec::new(), [].as_slice())
+            }
+        };
+        let (late_drops, early_drops): (Vec<_>, Vec<_>) = changes
+            .dropped_columns
+            .iter()
+            .partition(|column| held_by_key.iter().any(|name| name == column.name()));
+        drops.extend(self.drop_columns(&early_drops));
         // RENAME COLUMN takes a statement of its own. The drops run before
         // it, so a column can take the name of one the change drops.
         let renames = changes.ordered_renames(original);
@@ -183,35 +214,38 @@ impl DdlDialect for PgDialect {
             }
         };
         let mut sequences = Vec::new();
+        let mut retyped = Vec::new();
         for alteration in &changes.altered_columns {
+            let start = actions.len();
             self.alter_column(&table, alteration, &mut actions, &mut sequences)?;
+            // CockroachDB changes a type in a statement of its own.
+            if self.is_cockroach() && alteration.changed.column_type {
+                retyped.push(actions.remove(start));
+            }
         }
+        statements.extend(
+            retyped
+                .into_iter()
+                .map(|action| format!("ALTER TABLE {qualified} {action}")),
+        );
         for column in &changes.added_columns {
             actions.push(format!("ADD COLUMN {}", self.column_definition(column)?));
         }
-        if let Some(change) = changes.primary_key.as_ref().filter(|change| !change.to.is_empty()) {
-            actions.push(format!("ADD PRIMARY KEY ({})", column_list(self, &change.to)));
-        }
+        actions.extend(actions_after);
         for key in &changes.added_foreign_keys {
             actions.push(format!("ADD {}", foreign_key_sql(self, &table, key)));
         }
         if !actions.is_empty() {
             statements.push(format!("ALTER TABLE {qualified} {}", actions.join(", ")));
         }
+        for changes in [key_change, self.drop_columns(&late_drops)] {
+            if !changes.is_empty() {
+                statements.push(format!("ALTER TABLE {qualified} {}", changes.join(", ")));
+            }
+        }
         statements.extend(sequences);
 
-        let altered_comments = changes
-            .altered_columns
-            .iter()
-            .filter(|alteration| alteration.changed.comment)
-            .map(|alteration| &alteration.draft);
-        let added_comments = changes
-            .added_columns
-            .iter()
-            .filter(|column| column.comment_text().is_some());
-        for column in altered_comments.chain(added_comments) {
-            statements.push(self.comment_on(&table, &column.name, column.comment_text()));
-        }
+        statements.extend(self.comments(&table, changes));
         statements.extend(
             changes
                 .added_indexes
@@ -222,14 +256,17 @@ impl DdlDialect for PgDialect {
     }
 
     fn catalog_capabilities(&self) -> CatalogCapabilities {
+        // CockroachDB has no TRUNCATE ... RESTART IDENTITY, no foreign
+        // tables, no FORCE, and one encoding, locale and template.
+        let postgres = !self.is_cockroach();
         CatalogCapabilities {
             truncate_table: true,
             truncate_cascade: true,
-            truncate_restart_identity: true,
+            truncate_restart_identity: postgres,
             truncate_refused_when_referenced: false,
             drop_view: true,
             drop_materialized_view: true,
-            drop_foreign_table: true,
+            drop_foreign_table: postgres,
             drop_sequence: true,
             drop_object_cascade: true,
             create_schema: true,
@@ -238,12 +275,12 @@ impl DdlDialect for PgDialect {
             schema_owner: true,
             create_database: true,
             drop_database: true,
-            drop_database_force: self.server_version_num() >= RELEASE_13,
+            drop_database_force: postgres && self.server_version_num() >= RELEASE_13,
             database_fields: DatabaseFields {
                 owner: true,
-                template: true,
-                encoding: true,
-                locale: true,
+                template: postgres,
+                encoding: postgres,
+                locale: postgres,
                 ..DatabaseFields::default()
             },
             database_noun: DatabaseNoun::Database,
@@ -252,14 +289,25 @@ impl DdlDialect for PgDialect {
         }
     }
 
-    /// The server refuses to drop a template. `postgres` is only where
-    /// clients connect by default, and the server drops it like any other.
+    /// The server refuses to drop a template, and CockroachDB its
+    /// `system`. `postgres` is only where clients connect by default, and
+    /// the server drops it like any other.
     fn protects_database(&self, name: &str) -> bool {
-        matches!(name, "template0" | "template1")
+        match self.is_cockroach() {
+            true => name == "system",
+            false => matches!(name, "template0" | "template1"),
+        }
     }
 
     fn protects_schema(&self, name: &str) -> bool {
-        name == "information_schema" || name.starts_with("pg_")
+        name == "information_schema" || name.starts_with("pg_") || (self.is_cockroach() && name == "crdb_internal")
+    }
+
+    fn ddl_writes(&self, driver: WriteAtomicity) -> WriteAtomicity {
+        match self.is_cockroach() {
+            true => WriteAtomicity::StatementByStatement,
+            false => driver,
+        }
     }
 
     /// Only the options set are written, so the server's defaults hold
@@ -309,7 +357,7 @@ impl DdlDialect for PgDialect {
     }
 
     fn maintenance_operations(&self) -> Vec<MaintenanceInfo> {
-        crate::maintenance::operations(self.server_version_num())
+        crate::maintenance::operations(self)
     }
 
     fn plan_maintenance(
@@ -319,6 +367,14 @@ impl DdlDialect for PgDialect {
         target: &MaintenanceTarget,
     ) -> Result<DdlPlan, BuildDdlError> {
         crate::maintenance::plan(self, operation, options, target)
+    }
+}
+
+/// The columns of a primary key the change replaces.
+fn replaced_key<'a>(original: &'a TableDefinition, changes: &TableChanges) -> &'a [String] {
+    match (&original.primary_key, &changes.primary_key) {
+        (Some(key), Some(_)) => &key.columns,
+        _ => &[],
     }
 }
 
@@ -550,6 +606,29 @@ impl PgDialect {
         }
     }
 
+    fn drop_columns(&self, columns: &[&ColumnDefinition]) -> Vec<String> {
+        columns
+            .iter()
+            .map(|column| format!("DROP COLUMN {}", self.quote_identifier(column.name())))
+            .collect()
+    }
+
+    fn comments(&self, table: &TableRef, changes: &TableChanges) -> Vec<String> {
+        let altered = changes
+            .altered_columns
+            .iter()
+            .filter(|alteration| alteration.changed.comment)
+            .map(|alteration| &alteration.draft);
+        let added = changes
+            .added_columns
+            .iter()
+            .filter(|column| column.comment_text().is_some());
+        altered
+            .chain(added)
+            .map(|column| self.comment_on(table, &column.name, column.comment_text()))
+            .collect()
+    }
+
     fn comment_on(&self, table: &TableRef, column: &str, comment: Option<&str>) -> String {
         let target = format!("{}.{}", self.qualify(table), self.quote_identifier(column));
         let text = comment.map(|text| Value::Text(text.to_owned()));
@@ -757,9 +836,9 @@ mod tests {
     use tablepro_core::column::{ColumnDefault, ColumnInfo, SqlExpression};
     use tablepro_core::ddl::{
         ColumnAttributes, DraftType, DropSchemaOptions, DropTableOptions, InboundForeignKey, KeyspaceReplication,
-        PrimaryKeyConstraint, ReferentialAction, SchemaDraft, TruncateTableOptions, catalog_capabilities, diff_table,
-        plan_create_database, plan_create_schema, plan_drop_database, plan_drop_schema, plan_truncate_table,
-        protects_database, protects_schema,
+        PrimaryKeyConstraint, ReferentialAction, SchemaDraft, TableSource, TruncateTableOptions, catalog_capabilities,
+        diff_table, plan_create_database, plan_create_schema, plan_drop_database, plan_drop_schema,
+        plan_truncate_table, protects_database, protects_schema,
     };
     use tablepro_core::meta::{IndexInfo, IndexKey};
     use tablepro_core::{ForeignKeyInfo, ServerInfo, WriteKind};
@@ -826,6 +905,78 @@ mod tests {
             .into_iter()
             .map(str::to_owned)
             .collect()
+    }
+
+    fn cockroach() -> PgDialect {
+        PgDialect::new(&ServerInfo::new("CockroachDB", "CockroachDB CCL v26.4.3", 26, 4, 3))
+    }
+
+    #[test]
+    fn cockroachdb_applies_each_structure_change_on_its_own() {
+        for declared in [WriteAtomicity::Transactional, WriteAtomicity::StatementByStatement] {
+            assert_eq!(dialect().ddl_writes(declared), declared);
+            assert_eq!(cockroach().ddl_writes(declared), WriteAtomicity::StatementByStatement);
+        }
+    }
+
+    #[test]
+    fn cockroachdb_is_offered_only_the_catalog_options_it_takes() {
+        let offered = cockroach().catalog_capabilities();
+
+        assert!(offered.truncate_table && offered.truncate_cascade && offered.create_database && offered.schema_owner);
+        assert!(!offered.truncate_restart_identity && !offered.drop_database_force && !offered.drop_foreign_table);
+        assert_eq!(
+            offered.database_fields,
+            DatabaseFields {
+                owner: true,
+                ..DatabaseFields::default()
+            }
+        );
+        assert!(cockroach().protects_database("system") && !dialect().protects_database("system"));
+        assert!(cockroach().protects_schema("crdb_internal") && !dialect().protects_schema("crdb_internal"));
+    }
+
+    #[test]
+    fn cockroachdb_changes_a_type_and_a_key_in_statements_of_their_own() {
+        let mut original = users();
+        original.columns[1].info.nullable = false;
+        let mut draft = TableDraft::from_definition(&original);
+        draft.columns[1].column_type = DraftType::Typed("varchar(80)".to_owned());
+        draft.columns[1].default = ColumnDefault::Expression(SqlExpression::from_catalog_text("'none'"));
+        draft.columns[1].primary_key = true;
+        draft.columns.remove(0);
+        draft.columns.push(typed("note", "text"));
+        let changes = diff_table(&original, &draft);
+
+        assert_eq!(
+            sql(cockroach().plan_alter_table(&original, &changes)),
+            [
+                "ALTER TABLE \"app\".\"users\" ALTER COLUMN \"email\" TYPE varchar(80) USING \"email\"::varchar",
+                "ALTER TABLE \"app\".\"users\" ALTER COLUMN \"email\" SET DEFAULT 'none', ADD COLUMN \"note\" text",
+                "ALTER TABLE \"app\".\"users\" DROP CONSTRAINT \"users_pkey\", ADD PRIMARY KEY (\"email\")",
+                "ALTER TABLE \"app\".\"users\" DROP COLUMN \"id\"",
+            ]
+        );
+        assert_eq!(
+            sql(dialect().plan_alter_table(&original, &changes)),
+            [
+                "ALTER TABLE \"app\".\"users\" DROP CONSTRAINT \"users_pkey\", DROP COLUMN \"id\", \
+                 ALTER COLUMN \"email\" TYPE varchar(80) USING \"email\"::varchar, \
+                 ALTER COLUMN \"email\" SET DEFAULT 'none', ADD COLUMN \"note\" text, ADD PRIMARY KEY (\"email\")"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_table_the_server_prints_is_scripted_in_its_own_words() {
+        let printed = "CREATE TABLE app.users (\n\tid INT8 NOT NULL\n)";
+        let mut table = users();
+        table.source = Some(TableSource {
+            create_statement: printed.to_owned(),
+            dependents: Vec::new(),
+        });
+
+        assert_eq!(sql(cockroach().create_table_script(&table)), [printed]);
     }
 
     #[test]

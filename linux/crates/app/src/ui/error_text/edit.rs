@@ -44,6 +44,9 @@ pub fn edit_parse_message(error: &EditParseError) -> String {
         EditParseError::InvalidTime => gettext("Enter a time as HH:MM:SS"),
         EditParseError::TimeOutOfRange => gettext("This time is outside the range the column can hold"),
         EditParseError::InvalidTimestamp => gettext("Enter a date and time as YYYY-MM-DD HH:MM:SS"),
+        EditParseError::InvalidOffsetTimestamp => {
+            gettext("Enter a date, time and time zone offset, such as 2024-01-31 09:30:00+00:00")
+        }
         EditParseError::OffsetRequired => gettext("Add a time zone offset, such as +02:00"),
         EditParseError::InvalidInterval => gettext("Enter an interval, such as 1 day 02:00:00"),
         EditParseError::InvalidBits => gettext("Enter bits as 0 and 1"),
@@ -141,6 +144,7 @@ mod tests {
             EditParseError::InvalidTime,
             EditParseError::TimeOutOfRange,
             EditParseError::InvalidTimestamp,
+            EditParseError::InvalidOffsetTimestamp,
             EditParseError::OffsetRequired,
             EditParseError::InvalidInterval,
             EditParseError::InvalidBits,

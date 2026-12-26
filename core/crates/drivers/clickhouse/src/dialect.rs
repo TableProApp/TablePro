@@ -20,6 +20,7 @@ use tablepro_core::value::{Temporal, Value};
 
 use crate::cell_seed::CellPlan;
 use crate::clickhouse_type::ClickHouseType;
+use crate::instant_key::{InstantKey, reads_as};
 use crate::nested_text::server_text;
 use crate::param_value::param_name;
 
@@ -101,15 +102,19 @@ impl SqlDialect for ClickHouseDialect {
                     found: "an engine row address",
                 });
             }
-            BindTarget::Column(column) => match nested_param(ordinal, &value, column)? {
-                Some((sql, text)) => {
+            BindTarget::Column(column) => {
+                if let Some((sql, text)) = nested_param(ordinal, &value, column)? {
                     return Ok(Placeholder::bound(
                         sql,
                         BoundParam::new(Value::Text(text), ParamType::Text)?,
                     ));
                 }
-                None => (column_param_type(column, &value)?, bind_type(column)?),
-            },
+                let exact = InstantKey::of(column).and_then(|key| key.bind(&value, &param_name(ordinal)));
+                if let Some((param_type, sql)) = exact {
+                    return Ok(Placeholder::bound(sql, BoundParam::new(value, param_type)?));
+                }
+                (column_param_type(column, &value)?, bind_type(column)?)
+            }
         };
         let param = BoundParam::new(value, param_type)?;
         Ok(Placeholder::bound(
@@ -159,6 +164,18 @@ impl SqlDialect for ClickHouseDialect {
             direction.comparison(),
             markers.join(", ")
         )
+    }
+
+    fn exact_key(&self, column: &ColumnInfo) -> Option<String> {
+        InstantKey::of(column).map(|key| key.read(&self.quote_identifier(&column.name)))
+    }
+
+    fn key_condition(&self, column: &ColumnInfo, value: &Value, marker_sql: &str) -> String {
+        let column_sql = self.quote_identifier(&column.name);
+        match value {
+            Value::Timestamp(_) if InstantKey::of(column).is_some() => reads_as(&column_sql, marker_sql),
+            _ => format!("{column_sql} = {marker_sql}"),
+        }
     }
 
     fn engine_row_id(&self, _id: EngineRowId) -> Option<String> {
@@ -538,6 +555,63 @@ mod tests {
         let wide = bind(1, Value::UInt(7), "UInt64").expect("an unsigned value");
         assert_eq!(wide.sql, "{p1:UInt64}");
         assert_eq!(wide.param.as_ref().map(BoundParam::param_type), Some(&ParamType::Int64));
+    }
+
+    fn condition(value: Value, type_text: &str) -> String {
+        let column = column(type_text);
+        let marker = bind(0, value.clone(), type_text).expect("a key value").sql;
+        dialect().key_condition(&column, &value, &marker)
+    }
+
+    /// Two rows an hour apart read as the same wall-clock time when the
+    /// clocks go back, so a page names them by their seconds since 1970.
+    #[test]
+    fn a_time_in_the_key_is_read_and_compared_by_its_instant() {
+        for (type_text, read, value, expected) in [
+            (
+                "DateTime('America/New_York')",
+                "toInt64(`c`)",
+                Value::Int(1_730_613_600),
+                "`c` = toDateTime({p0:Int64})",
+            ),
+            (
+                "Nullable(DateTime64(3, 'America/New_York'))",
+                "toDecimal128(`c`, 3)",
+                Value::Decimal("1730613600.500".parse().expect("a decimal")),
+                "`c` = toDateTime64({p0:Decimal(38, 3)}, 3)",
+            ),
+            (
+                "DateTime64(0)",
+                "toDecimal128(`c`, 0)",
+                Value::Decimal("1730613600".parse().expect("a decimal")),
+                "`c` = toDateTime64({p0:Decimal(38, 0)}, 0)",
+            ),
+        ] {
+            assert_eq!(
+                dialect().exact_key(&column(type_text)).as_deref(),
+                Some(read),
+                "{type_text}"
+            );
+            assert_eq!(condition(value, type_text), expected, "{type_text}");
+        }
+        for type_text in ["Date", "UInt32", "String"] {
+            assert_eq!(dialect().exact_key(&column(type_text)), None, "{type_text}");
+        }
+    }
+
+    #[test]
+    fn a_time_known_only_by_its_text_matches_every_row_that_reads_so() {
+        let when = chrono::NaiveDate::from_ymd_opt(2024, 11, 3)
+            .and_then(|date| date.and_hms_opt(1, 0, 0))
+            .expect("a timestamp");
+
+        assert_eq!(
+            condition(Value::Timestamp(Temporal::Finite(when)), "DateTime('UTC')"),
+            "`c` >= toDateTime64({p0:DateTime('UTC')}, 0) - INTERVAL 86400 SECOND \
+             AND `c` <= toDateTime64({p0:DateTime('UTC')}, 0) + INTERVAL 86400 SECOND \
+             AND toString(`c`) = toString({p0:DateTime('UTC')})"
+        );
+        assert_eq!(condition(Value::Int(7), "UInt64"), "`c` = {p0:UInt64}");
     }
 
     #[test]

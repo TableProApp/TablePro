@@ -71,5 +71,6 @@ internal static partial class Mapping
             _ => Native.PendingKind.Value,
         },
         cell.Text,
-        cell.Float);
+        cell.Float,
+        cell.Toggle);
 }

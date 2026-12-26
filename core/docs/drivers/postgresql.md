@@ -1,6 +1,6 @@
 # PostgreSQL
 
-Driver id `postgres`, crate `core/crates/drivers/postgres`. It runs on tokio-postgres 0.7.18 with postgres-types and postgres-protocol, deadpool-postgres 0.14.2 for the pool and tokio-postgres-rustls 0.14 for TLS, all from crates.io ([Linux ADR 0016](../../../linux/docs/decisions/0016-driver-contract-v2.md)). The integration suite runs against PostgreSQL 17, and CI runs it again on 14, 15 and 18; every catalogue read and a row save are also checked on 10 to 13, and a server before 10 is refused when it connects (`UnsupportedFeature::MinimumVersion`) ([supported servers](../../../linux/README.md#supported-servers)). A catalogue read writes a column a later release added as a placeholder that `CatalogRelease` renders for the server it runs on. The contract it implements is in [adding-drivers.md](../adding-drivers.md).
+Driver id `postgres`, crate `core/crates/drivers/postgres`. It runs on tokio-postgres 0.7.18 with postgres-types and postgres-protocol, deadpool-postgres 0.14.2 for the pool and tokio-postgres-rustls 0.14 for TLS, all from crates.io ([Linux ADR 0016](../../../linux/docs/decisions/0016-driver-contract-v2.md)). The integration suite runs against PostgreSQL 17 and CockroachDB 26.4, and CI runs it again on PostgreSQL 14, 15 and 18 and CockroachDB 25.4; every catalogue read and a row save are also checked on 10 to 13, and a server before 10 is refused when it connects (`UnsupportedFeature::MinimumVersion`) ([supported servers](../../../linux/README.md#supported-servers)). A catalogue read writes a column a later release added as a placeholder that `CatalogRelease` renders for the server it runs on. What CockroachDB does its own way is [a section of its own](#cockroachdb); the rest of this page is PostgreSQL. The contract it implements is in [adding-drivers.md](../adding-drivers.md).
 
 ## Connections
 
@@ -160,3 +160,30 @@ The driver works behind PgBouncer in transaction pooling with `max_prepared_stat
 | `statement` | Unsupported: reads and saves run in transaction blocks, which the pooler refuses, and a save fails with the pooler's message | Unsupported: the cursor flight is a transaction block |
 
 Cancel requests go to the pooler like any other connection, and PgBouncer forwards them to the server connection the client is using.
+
+CockroachDB behind PgBouncer works the same way with `transaction` pooling, which `CockroachPoolerFixture` tests.
+
+## CockroachDB
+
+CockroachDB speaks the same protocol and comes in under the PostgreSQL driver id. `server_info` reads `version()` at connect, and `ServerProduct` tells the two apart from then on. The connection carries CockroachDB's own name and version. `server_version_num` is not used for it: 25.4 says 130000 and 26.4 says 180000, while both have the catalog that `CatalogRelease::COCKROACH` names.
+
+| | PostgreSQL | CockroachDB |
+|---|---|---|
+| Row changes | One transaction with a transaction id | One transaction, with no id to ask about |
+| Schema changes | One transaction | `StatementByStatement` |
+| A lost COMMIT answer | `resolve_commit` asks | Stays `CommitOutcomeUnknown` |
+| Row estimate | `reltuples` | The newest full `SHOW STATISTICS`, which `ANALYZE` refreshes |
+| Statement that makes a table, an index or a trigger | Built from the catalog, `pg_get_indexdef`, `pg_get_triggerdef` | `SHOW CREATE` |
+| Table sizes, server sessions, server status | Read | Not offered: the catalog has no such figures |
+| Maintenance | VACUUM, ANALYZE, REINDEX, CLUSTER | ANALYZE of one table |
+| SQL dump | Written and run | Run only: the dump's catalog reads need XML functions |
+
+**Schema changes.** `autocommit_before_ddl` is on by default: the server commits the open transaction before a schema change, and the change then stands whatever happens to the rest. Turning the setting off does not help. Tables are `schema_locked` by default in 26.4, and inside a transaction the server refuses most changes to one (57000). Schema changes also run after the COMMIT, which can keep one and drop another. So `DdlDialect::ddl_writes` answers `StatementByStatement`, and a plan that fails says which statements were kept. A new type and a new primary key each go in a statement of their own, since the server combines neither with another change.
+
+**Outcomes nobody knows.** Three answers are reported as unknown, never as rolled back: 40003 (the server cannot say), XXA00 (the rows are in, a schema change is not) and, for a schema change, 57014. The statement only waits for a job. A `statement_timeout` on the login's role, or a cancel from the server's console, ends the wait, and the job goes on in the background. The driver sets no timeout of its own there and leaves the role's in place, since `SET LOCAL` needs a transaction.
+
+**Read-only.** READ ONLY alone does not hold a transaction. A schema change sent in it commits it and runs in one of its own, and `set_config('transaction_read_only', 'off', true)` makes it writable at any time. So the driver also turns `autocommit_before_ddl` off for each read-only transaction it opens, and sets both again before each statement in the user's own transaction (`read_only.rs`). Everything is `SET LOCAL`, so a pooler can hand the connection on.
+
+**Stops.** A cursor's query runs in a session of its own, and a cancel request does not reach it while the DECLARE waits for the first row. A stop therefore also runs `CANCEL QUERIES`, from a connection of its own. It names the query by the node and the goroutine it shares with the session that declared the cursor. The client address would not do: every session on a Unix socket has the same one. The session's id is read in the message that opens the cursor's transaction (`CursorSession`), because a pooler can give the next one another session.
+
+**Transaction state.** `SAVEPOINT` succeeds outside a transaction with only a warning, so the probe is `SHOW TRANSACTION STATUS`, which answers in an aborted transaction too. It also runs after any statement in the user's transaction that returns no rows and is not a row change, because a schema change ends that transaction.

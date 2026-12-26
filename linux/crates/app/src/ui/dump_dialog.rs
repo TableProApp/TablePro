@@ -159,7 +159,7 @@ fn file_name(database: &str, scope: &DumpScope, gzip: bool) -> String {
 
 /// A name a file can carry: no path separator, and none of the
 /// characters other systems refuse.
-fn sanitized(name: &str) -> String {
+pub(crate) fn sanitized(name: &str) -> String {
     let cleaned: String = name
         .chars()
         .map(|character| match character {

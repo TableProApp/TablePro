@@ -100,7 +100,8 @@ final class RowOperationsManager {
             let delta = tableRows.appendInsertedRow(id: rowID, values: copy.values, absentColumns: copy.absentColumns)
             recorded.append(DataChangeManager.InsertedRow(
                 location: InsertedRowLocation(rowID: rowID, storageIndex: storageIndex),
-                values: copy.values, absentColumns: copy.absentColumns, expressionColumns: copy.expressionColumns
+                values: copy.values, absentColumns: copy.absentColumns, expressionColumns: copy.expressionColumns,
+                originalRow: changeManager.rowBehind(sourceRow.id, current: Array(sourceRow.values))
             ))
             results.append(AddNewRowResult(
                 rowID: rowID, values: copy.values, delta: delta, prefilledColumns: copy.prefilledColumns
@@ -269,7 +270,7 @@ final class RowOperationsManager {
         case .rowDeletion, .batchRowDeletion:
             return UndoApplicationResult(clearsSelection: false, delta: result.delta)
 
-        case .batchRowInsertion(let rows, let rowValues, let rowAbsentColumns, _):
+        case .batchRowInsertion(let rows, let rowValues, let rowAbsentColumns, _, _):
             if result.needsRowRemoval {
                 let delta = tableRows.remove(rowIDs: Set(rows.map(\.rowID)))
                 return UndoApplicationResult(clearsSelection: false, delta: delta)
@@ -629,7 +630,8 @@ final class RowOperationsManager {
             tableRows.appendInsertedRow(id: rowID, values: rowValues, absentColumns: absentColumns)
             recorded.append(DataChangeManager.InsertedRow(
                 location: InsertedRowLocation(rowID: rowID, storageIndex: storageIndex),
-                values: rowValues, absentColumns: absentColumns, expressionColumns: expressionColumns
+                values: rowValues, absentColumns: absentColumns, expressionColumns: expressionColumns,
+                originalRow: parsedRow.values
             ))
             pastedRowInfo.append(PastedRowInfo(rowID: rowID, values: rowValues))
         }

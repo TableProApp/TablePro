@@ -202,15 +202,22 @@ enum MySQLClientArguments {
         }
     }
 
+    /// What only MySQL's own `mysqldump` takes. MariaDB's stops on each with `unknown variable` or `unknown option`.
+    /// Backup only: neither restore client knows them.
+    ///
+    /// On a server with GTIDs on, `mysqldump` writes the whole server's GTID history into the file unless told not to.
+    /// Measured with 8.4.13: restoring that into the same server stops with error 3546 before any table is created,
+    /// and an account without `RELOAD` or `FLUSH_TABLES` cannot make the dump at all.
+    static func dumpCompatibility(tool: NativeDumpResolvedTool, serverVersion: String?) -> [String] {
+        guard tool.flavor == .mysql else { return [] }
+        return ["--set-gtid-purged=OFF"] + columnStatisticsFlags(tool: tool, serverVersion: serverVersion)
+    }
+
     /// `mysqldump` 8.0 and newer read `information_schema.COLUMN_STATISTICS`, which no MariaDB
     /// server and no MySQL server before 8.0 has. Measured against MariaDB 12.3.3: the dump stops
     /// on `Unknown table 'column_statistics' in information_schema (1109)` and exits 2 having
     /// written part of the file. With this flag it exits 0.
-    ///
-    /// Backup only. MariaDB's own dump tool does not know the flag, and neither restore client
-    /// takes it.
-    static func dumpCompatibility(tool: NativeDumpResolvedTool, serverVersion: String?) -> [String] {
-        guard tool.flavor == .mysql else { return [] }
+    private static func columnStatisticsFlags(tool: NativeDumpResolvedTool, serverVersion: String?) -> [String] {
         guard let major = MySQLDumpToolIdentifier.majorVersion(fromVersionText: tool.versionText), major >= 8 else {
             return []
         }

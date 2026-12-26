@@ -194,11 +194,13 @@ struct CellExpressionUndoTests {
         #expect(!manager.hasChanges)
     }
 
-    @Test("Undoing and redoing a new row keeps its expression cells")
+    @Test("Undoing and redoing a new row keeps its expression cells and the row it was copied from")
     func rowInsertionRedo() {
         let (manager, undoManager) = manager()
         let inserted = RowID.inserted(UUID())
-        manager.recordRowInsertion(rowID: inserted, values: ["1", "Ada", "now()"], expressionColumns: [2])
+        manager.recordRowInsertion(
+            rowID: inserted, values: ["1", "Ada", "now()"], expressionColumns: [2], originalRow: original
+        )
 
         undoManager.undo()
         #expect(!manager.isRowInserted(inserted))
@@ -206,14 +208,17 @@ struct CellExpressionUndoTests {
         undoManager.redo()
         #expect(manager.pending.insertedExpressionColumns(forRow: inserted) == [2])
         #expect(manager.expressionColumns(forRow: inserted) == [2])
+        #expect(manager.pending.insertedOriginalRow(forRow: inserted) == original)
     }
 
-    @Test("Undoing the removal of several new rows brings back their expression cells")
+    @Test("Undoing the removal of several new rows brings back their expression cells and the row each was copied from")
     func batchInsertionUndo() {
         let (manager, undoManager) = manager()
         let first = RowID.inserted(UUID())
         let second = RowID.inserted(UUID())
-        manager.recordRowInsertion(rowID: first, values: ["1", "Ada", "now()"], expressionColumns: [2])
+        manager.recordRowInsertion(
+            rowID: first, values: ["1", "Ada", "now()"], expressionColumns: [2], originalRow: original
+        )
         manager.recordRowInsertion(rowID: second, values: ["2", "Grace", "2026-01-01"])
 
         manager.undoBatchRowInsertion(rows: [
@@ -225,6 +230,8 @@ struct CellExpressionUndoTests {
         undoManager.undo()
         #expect(manager.pending.insertedExpressionColumns(forRow: first) == [2])
         #expect(manager.pending.insertedExpressionColumns(forRow: second).isEmpty)
+        #expect(manager.pending.insertedOriginalRow(forRow: first) == original)
+        #expect(manager.pending.insertedOriginalRow(forRow: second) == nil)
     }
 
     @Test("A marked cell is written as the SQL, an unmarked one with the same text is bound")

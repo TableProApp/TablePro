@@ -19,7 +19,7 @@ internal sealed record CellEditRequest(
     EditColumn Column,
     string Text,
     Func<bool> IsCurrent,
-    Action<string> Commit);
+    Action<CellEdit> Commit);
 
 // Built for each use: a flyout keeps the window it first opened in (microsoft/microsoft-ui-xaml#10207).
 internal static class CellEditorFlyouts
@@ -196,7 +196,7 @@ internal static class CellEditorFlyouts
     {
         if (request.IsCurrent())
         {
-            request.Commit(text);
+            request.Commit(new CellEdit.Text(text));
         }
     }
 

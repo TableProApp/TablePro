@@ -79,6 +79,28 @@ struct RedisDatabaseSelectionGateTests {
         #expect(DatabaseManager.shared.session(for: connection.id)?.browseDatabase == "2")
     }
 
+    @Test("Opening another database keeps the sidebar's list of databases")
+    func selectionKeepsTheDatabaseList() async throws {
+        let (connection, recorder) = makeSession()
+        defer { cleanUp(connection.id) }
+        let coordinator = makeCoordinator(for: connection)
+        defer { coordinator.teardown() }
+        await SchemaService.shared.reload(
+            connectionId: connection.id,
+            driver: PluginDriverAdapter(connection: connection, pluginDriver: recorder),
+            connection: connection,
+            scope: DatabaseScope(connectionId: connection.id, database: "0", schema: nil)
+        )
+        #expect(SchemaService.shared.tables(for: connection.id).map(\.name) == ["db0", "db1", "db2"])
+
+        coordinator.openTableTab("db2")
+        await coordinator.redisDatabaseSwitchTask?.value
+
+        #expect(recorder.switchedDatabases == ["2"])
+        #expect(SchemaService.shared.tables(for: connection.id).map(\.name) == ["db0", "db1", "db2"])
+        #expect(SchemaService.shared.loadedScope(for: connection.id)?.database == "2")
+    }
+
     @Test("A selection superseded while it waits never moves the connection")
     func supersededSelectionNeverSwitches() async throws {
         let (connection, recorder) = makeSession()
@@ -589,6 +611,10 @@ private final class RecordingRedisPluginDriver: PluginDriverStub, @unchecked Sen
     }
 
     func ping() async throws {}
+
+    func fetchTables(schema: String?) async throws -> [PluginTableInfo] {
+        (0 ..< 3).map { PluginTableInfo(name: "db\($0)", type: "TABLE", rowCount: nil) }
+    }
 
     func switchDatabase(to database: String) async throws {
         let refusal = lock.withLock { selectionRefusal }

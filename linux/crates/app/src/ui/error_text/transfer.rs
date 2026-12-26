@@ -1,11 +1,36 @@
+use std::io::ErrorKind;
+use std::path::Path;
+
 use tablepro_core::DriverError;
 use tablepro_core::dump::DumpError;
 use tablepro_core::import::{SqlFileError, SqlImportFault};
 use tablepro_core::sql_syntax::script::{RefusedUnit, ScriptReadError};
+use tablepro_session::OperationError;
 
 use super::driver::driver_message;
+use super::files::file_io_message;
+use super::operation::operation_error_message;
 use super::statement::browse_reason;
 use crate::i18n::{gettext, gettext_f};
+
+/// Why a database could not be backed up to `destination`. An error that
+/// names another file is about the database, as when it was moved.
+pub fn backup_error_message(error: &OperationError, destination: &Path) -> String {
+    let path = [("path", &*destination.display().to_string())];
+    match error {
+        OperationError::Driver(DriverError::FileNotFound { path: missing }) if missing == destination => {
+            gettext_f("The folder for {path} does not exist.", &path)
+        }
+        OperationError::Driver(DriverError::FileAccessDenied { path: denied }) if denied == destination => {
+            file_io_message(destination, ErrorKind::PermissionDenied)
+        }
+        OperationError::Driver(DriverError::FileIo {
+            kind: ErrorKind::ResourceBusy,
+            ..
+        }) => gettext_f("{path} is open in TablePro. Choose another file.", &path),
+        _ => operation_error_message(error),
+    }
+}
 
 /// Why a database export stopped reading the database.
 pub fn dump_error_message(error: &DumpError) -> String {
@@ -65,4 +90,41 @@ fn statement_failure(error: &DriverError) -> String {
         message.push_str(&gettext_f("Context: {context}", &[("context", context)]));
     }
     message
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_backup_names_the_file_that_failed_it() {
+        let destination = Path::new("/srv/backup.db");
+        let message = |error| backup_error_message(&OperationError::Driver(error), destination);
+
+        assert_eq!(
+            message(DriverError::FileNotFound {
+                path: destination.into()
+            }),
+            "The folder for /srv/backup.db does not exist."
+        );
+        assert_eq!(
+            message(DriverError::FileAccessDenied {
+                path: destination.into()
+            }),
+            "TablePro is not allowed to write /srv/backup.db."
+        );
+        assert_eq!(
+            message(DriverError::FileIo {
+                path: destination.into(),
+                kind: ErrorKind::ResourceBusy,
+            }),
+            "/srv/backup.db is open in TablePro. Choose another file."
+        );
+        assert_eq!(
+            message(DriverError::FileNotFound {
+                path: "/srv/moved.db".into()
+            }),
+            "No database file at /srv/moved.db."
+        );
+    }
 }

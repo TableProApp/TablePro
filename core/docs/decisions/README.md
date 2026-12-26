@@ -28,7 +28,7 @@ The Status line of each page says what later decisions changed.
 | [0018](0018-command-line.md) | One command line for the apps on the core |
 | [0019](0019-row-edits-through-the-ffi.md) | A table tab's row edits cross the FFI as typed text, and the core plans and runs the save (partly replaced by 0068) |
 | [0020](0020-a-run-keeps-a-byte-limit-of-rows.md) | A run keeps a byte limit of rows |
-| [0021](0021-an-int32-keeps-its-width.md) | An int32 keeps its width, and an edited number keeps its type |
+| [0021](0021-an-int32-keeps-its-width.md) | An int32 keeps its width, and an edited value keeps its type |
 | [0022](0022-browsing-through-the-ffi.md) | A table page is read on the session with its filter bound, and structure, definitions, export and history cross the FFI |
 | [0023](0023-mcp-client-setup-from-one-catalog.md) | Both apps set up MCP clients from one catalog |
 | [0024](0024-copy-rows-through-copy-in.md) | An imported COPY block loads through PostgreSQL's copy-in |

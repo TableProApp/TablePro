@@ -44,7 +44,7 @@ use tablepro_test_support::conformance::ResidentPeak;
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
-use super::super::sidebar::tests::{found, listed};
+use super::super::sidebar::tests::{found, listed, schema_rows};
 use super::super::sidebar::{ConnectionTree, SidebarAffordances, SidebarView, list_catalog};
 use crate::services::active_session::ActiveSession;
 use crate::services::saved_connection_list::SavedConnectionList;
@@ -682,10 +682,11 @@ impl Screen {
             "tablepro",
             crate::config::APP_ID,
         ));
-        let tree = ConnectionTree::new(SavedConnectionList::follow(
-            &connections,
-            Arc::new(tablepro_core::DriverRegistry::new()),
-        ));
+        let settings = MemorySettings::new();
+        let tree = ConnectionTree::new(
+            SavedConnectionList::follow(&connections, Arc::new(tablepro_core::DriverRegistry::new())),
+            settings.get().clone(),
+        );
         let entry = gtk4::SearchEntry::new();
         tree.follow_search(&entry);
         let sidebar = SidebarView::new(|_| {}, SidebarAffordances::for_session(session), Some(tasks.clone()));
@@ -715,7 +716,7 @@ impl Screen {
             editor: RefCell::new(None),
             session: session.clone(),
             tasks: tasks.clone(),
-            settings: MemorySettings::new(),
+            settings,
             _store: store,
         }
     }
@@ -733,41 +734,16 @@ impl Screen {
     /// Open the schema `name` under the session's connection, as a user
     /// opens the one they work in. MySQL's lone database opens itself.
     fn open_schema(&self, name: &str) {
-        let schema = self
-            .schema_rows()
+        let schema = schema_rows(&self.tree)
             .into_iter()
             .find(|row| row.item().is_some_and(|item| item.property::<String>("title") == name));
         schema.expect("the default schema's row").set_expanded(true);
         after_next_frame(&self.window);
     }
 
-    /// The rows of the session's schemas in the tree, reached through
-    /// their connections' rows: a row asked for by position is made, and
-    /// making one for each of an open schema's 50,000 tables would stall
-    /// the main loop inside the step it measures.
-    fn schema_rows(&self) -> Vec<gtk4::TreeListRow> {
-        let Some(rows) = descendants(&self.tree.widget())
-            .into_iter()
-            .find_map(|widget| widget.downcast::<gtk4::ListView>().ok())
-            .and_then(|list| list.model())
-            .and_then(|selection| selection.downcast::<gtk4::SingleSelection>().ok())
-            .and_then(|selection| selection.model())
-            .and_then(|model| model.downcast::<gtk4::TreeListModel>().ok())
-        else {
-            panic!("the tree's rows");
-        };
-        (0..rows.model().n_items())
-            .filter_map(|at| rows.child_row(at))
-            .flat_map(|connection| {
-                let count = connection.children().map_or(0, |children| children.n_items());
-                (0..count).filter_map(move |at| connection.child_row(at))
-            })
-            .collect()
-    }
-
     /// Whether a lone schema, which opens as it comes, is open.
     fn lone_schema_open(&self) -> bool {
-        match self.schema_rows().as_slice() {
+        match schema_rows(&self.tree).as_slice() {
             [lone] => lone.is_expanded(),
             _ => true,
         }
@@ -787,6 +763,7 @@ impl Screen {
             hold: Rc::new(CountingHold::new()),
             close_timeout: Duration::from_secs(5),
             snippets: crate::test_support::builtin_snippets_only(),
+            explain_variant: None,
         });
         self.panes.set_end_child(Some(&editor));
         if let Some(previous) = self.editor.replace(Some(editor.clone())) {

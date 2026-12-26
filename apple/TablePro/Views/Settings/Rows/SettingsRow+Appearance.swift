@@ -32,5 +32,11 @@ extension SettingsRow {
         aliases: ["font", "family", "size", "data grid"]
     )
 
-    static let appearanceRows: [SettingsRow] = [appearanceMode, lightTheme, darkTheme, editorFont, gridFont]
+    static let dockIcon = SettingsRow(
+        "appearance.dock-icon", .root(.appearance), String(localized: "Dock icon"),
+        detail: String(localized: "Only Default follows the icon style you set in macOS. Applies to this Mac."),
+        aliases: ["app icon"]
+    )
+
+    static let appearanceRows: [SettingsRow] = [appearanceMode, lightTheme, darkTheme, dockIcon, editorFont, gridFont]
 }

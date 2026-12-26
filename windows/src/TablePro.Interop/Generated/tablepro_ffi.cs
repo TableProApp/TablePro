@@ -46060,7 +46060,8 @@ class FfiConverterTypePastQueryInfo: FfiConverterRustBuffer<PastQueryInfo> {
 internal record PendingCell (
     PendingKind Kind, 
     string Text, 
-    bool Float
+    bool Float, 
+    bool Toggle
 ) {
 }
 
@@ -46071,7 +46072,8 @@ class FfiConverterTypePendingCell: FfiConverterRustBuffer<PendingCell> {
         return new PendingCell(
             Kind: FfiConverterTypePendingKind.INSTANCE.Read(stream),
             Text: FfiConverterString.INSTANCE.Read(stream),
-            Float: FfiConverterBoolean.INSTANCE.Read(stream)
+            Float: FfiConverterBoolean.INSTANCE.Read(stream),
+            Toggle: FfiConverterBoolean.INSTANCE.Read(stream)
         );
     }
 
@@ -46079,13 +46081,15 @@ class FfiConverterTypePendingCell: FfiConverterRustBuffer<PendingCell> {
         return 0
             + FfiConverterTypePendingKind.INSTANCE.AllocationSize(value.Kind)
             + FfiConverterString.INSTANCE.AllocationSize(value.Text)
-            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Float);
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Float)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Toggle);
     }
 
     public override void Write(PendingCell value, BigEndianStream stream) {
             FfiConverterTypePendingKind.INSTANCE.Write(value.Kind, stream);
             FfiConverterString.INSTANCE.Write(value.Text, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Float, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.Toggle, stream);
     }
 }
 
@@ -53776,6 +53780,10 @@ internal record CellEdit {
         string Value
     ) : CellEdit {}
     
+    public record Toggle (
+        bool Value
+    ) : CellEdit {}
+    
 
     
 }
@@ -53800,6 +53808,10 @@ class FfiConverterTypeCellEdit : FfiConverterRustBuffer<CellEdit>{
                 return new CellEdit.Float(
                     FfiConverterString.INSTANCE.Read(stream)
                 );
+            case 5:
+                return new CellEdit.Toggle(
+                    FfiConverterBoolean.INSTANCE.Read(stream)
+                );
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCellEdit.Read()", value));
         }
@@ -53817,6 +53829,9 @@ class FfiConverterTypeCellEdit : FfiConverterRustBuffer<CellEdit>{
             case CellEdit.Float variant_value:
                 return 4
                     + FfiConverterString.INSTANCE.AllocationSize(variant_value.Value);
+            case CellEdit.Toggle variant_value:
+                return 4
+                    + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.Value);
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCellEdit.AllocationSize()", value));
         }
@@ -53837,6 +53852,10 @@ class FfiConverterTypeCellEdit : FfiConverterRustBuffer<CellEdit>{
             case CellEdit.Float variant_value:
                 stream.WriteInt(4);
                 FfiConverterString.INSTANCE.Write(variant_value.Value, stream);
+                break;
+            case CellEdit.Toggle variant_value:
+                stream.WriteInt(5);
+                FfiConverterBoolean.INSTANCE.Write(variant_value.Value, stream);
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCellEdit.Write()", value));

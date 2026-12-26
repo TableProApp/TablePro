@@ -419,7 +419,7 @@ let package = Package(
         // Linked by a plugin bundle, so never TableProPluginKit.
         .target(
             name: "TableProDuckDBCore",
-            dependencies: ["TableProSQLQuoting"],
+            dependencies: ["TableProSQLGrammar", "TableProSQLQuoting"],
             path: "Sources/TableProDuckDBCore",
             swiftSettings: pluginCoreSettings
         ),

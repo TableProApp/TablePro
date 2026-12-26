@@ -1,15 +1,45 @@
 use tablepro_core::Value;
-use tablepro_core::column::{ColumnDefault, ColumnInfo, ColumnKind, ReadForm, ResultColumn};
+use tablepro_core::column::{BoolStorage, ColumnDefault, ColumnInfo, ColumnKind, ReadForm, ResultColumn};
 use tablepro_core::dialect::{BindTarget, SqlDialect};
-use tablepro_core::edit::{CellInput, EditContext, parse_edit_text, read_only_reason, value_for_column};
+use tablepro_core::document::OBJECT_ID_TYPE;
+use tablepro_core::edit::{
+    CellInput, EditContext, EditParseError, parse_edit_text, read_only_reason, value_for_column,
+};
 use tablepro_core::export::value_to_text;
 use tablepro_core::sql_syntax::SqlGrammar;
-use tablepro_core::value::{OtherValue, UndecodableReason, UndecodedValue};
+use tablepro_core::value::{JsonText, OtherValue, UndecodableReason, UndecodedValue};
 
 use super::{CellEdit, PendingCell, PendingKind};
 use crate::error::CoreError;
 use crate::export::array_value;
 use crate::results::{ResultSet, ValueKind};
+
+// What the user put in a cell, as a value of the column. `read` is the value the row holds, whose type typed text keeps
+// where the column's own does not decide it.
+pub(super) fn cell_input(
+    column: &ColumnInfo,
+    edit: &CellEdit,
+    context: EditContext,
+    read: Option<&Value>,
+) -> Result<CellInput, EditParseError> {
+    let typed = |text: &str| parse_edit_text(text, column, context, read);
+    match edit {
+        CellEdit::Text { text } => typed(text),
+        CellEdit::Null if column.nullable => Ok(CellInput::Value(Value::Null)),
+        CellEdit::Null => Err(EditParseError::Required),
+        CellEdit::Default => Ok(CellInput::Default),
+        CellEdit::Float { value } if keeps_float_storage(column) => exact_float(value)
+            .map(|value| CellInput::Value(Value::Float64(value)))
+            .ok_or(EditParseError::InvalidFloat),
+        CellEdit::Float { value } => typed(value),
+        CellEdit::Toggle { value } => match column.column_type.kind {
+            ColumnKind::Bool(BoolStorage::Native) => Ok(CellInput::Value(Value::Bool(*value))),
+            ColumnKind::Bool(BoolStorage::Integer) => Ok(CellInput::Value(Value::Int(i64::from(*value)))),
+            // The column changed type since the edit was kept.
+            _ => typed(if *value { "true" } else { "false" }),
+        },
+    }
+}
 
 pub(super) fn pending_cell(input: &CellInput, column: Option<&ColumnInfo>) -> PendingCell {
     match input {
@@ -17,16 +47,20 @@ pub(super) fn pending_cell(input: &CellInput, column: Option<&ColumnInfo>) -> Pe
             kind: PendingKind::Null,
             text: String::new(),
             float: false,
+            toggle: false,
         },
         CellInput::Value(value) => PendingCell {
             kind: PendingKind::Value,
             text: value_to_text(value).unwrap_or_default(),
             float: matches!(value, Value::Float64(_)) && column.is_some_and(keeps_float_storage),
+            toggle: matches!(value, Value::Bool(_))
+                && column.is_some_and(|column| matches!(column.column_type.kind, ColumnKind::Bool(_))),
         },
         CellInput::Default | CellInput::Expression(_) => PendingCell {
             kind: PendingKind::Default,
             text: String::new(),
             float: false,
+            toggle: false,
         },
     }
 }
@@ -65,12 +99,25 @@ pub(super) fn copies_exactly(
         .all(|(index, _)| edited(index) || copied_value(dialect, read, columns, rows, row, index).is_some())
 }
 
-// The value a copy of `row` writes in column `index`, or None where none names the stored value exactly. A key matches
-// only what `stored_value` reads, but a copy also takes the text of a float or JSON value read typed, as typing it
-// would, where the column is of that type, and the server's own text for a type the server declared, such as hstore; a
-// value of another type than its column's (a document store's sampled schema), and a value the driver could not decode,
-// copy as nothing.
+// The value a copy of `row` writes in column `index`, or None where none names the stored value exactly: what
+// `shown_value` reads, but for a value the server rounded.
 pub(super) fn copied_value(
+    dialect: Option<&dyn SqlDialect>,
+    read: &[ResultColumn],
+    columns: &[ColumnInfo],
+    rows: &ResultSet,
+    row: u64,
+    index: usize,
+) -> Option<Value> {
+    let rounded = read.get(index)?.column_type.read_form == ReadForm::Rounded;
+    shown_value(dialect, read, columns, rows, row, index).filter(|value| value.is_null() || !rounded)
+}
+
+// The value a cell shows, as its column's own type. A key matches only what `stored_value` reads, but this also takes
+// the text of a float or JSON value read typed, as typing it would, where the column is of that type, and the server's
+// own text for a type the server declared, such as hstore; a value of another type than its column's (a document store's
+// sampled schema), and one the driver could not decode, name nothing.
+fn shown_value(
     dialect: Option<&dyn SqlDialect>,
     read: &[ResultColumn],
     columns: &[ColumnInfo],
@@ -155,7 +202,7 @@ pub(super) fn copied_back(dialect: Option<&dyn SqlDialect>, column: &ColumnInfo,
         CellEdit::Null if column.nullable => return Some(CellInput::Value(Value::Null)),
         CellEdit::Default => return Some(CellInput::Default),
         CellEdit::Text { text } => text,
-        CellEdit::Null | CellEdit::Float { .. } => return None,
+        CellEdit::Null | CellEdit::Float { .. } | CellEdit::Toggle { .. } => return None,
     };
     let server_text = || {
         Value::Other(Box::new(OtherValue {
@@ -190,9 +237,24 @@ fn same_double(parsed: &Value, read: &Value) -> bool {
     }
 }
 
+// The value an edit takes its type from, where `stored_value` names none: a float, and in a document store's sampled
+// column a date, a document or an ObjectId, which that column's own type does not read back. It is never written.
+pub(super) fn typed_read(rows: &ResultSet, row: u64, index: usize) -> Option<Value> {
+    match rows.cell_kind(row, index)?? {
+        ValueKind::Float | ValueKind::TimestampWithOffset => Some(rows.copy_value(row, index)),
+        ValueKind::Json => JsonText::parse(rows.full_text(row, index)??).ok().map(Value::Json),
+        ValueKind::Other => Some(Value::Other(Box::new(OtherValue {
+            type_name: OBJECT_ID_TYPE.to_owned(),
+            text: rows.full_text(row, index)??,
+        }))),
+        _ => None,
+    }
+}
+
 // The original of an edit to a cell `stored` has no typed read for. A float or JSON value is not NULL, so a NULL set
-// over it is an edit: its exact copy where one names it, so typing it back drops the edit, the double it was read as
-// for a float, and otherwise a value equal to no edit, as its text may spell another type's (a document's `{}`).
+// over it is an edit: the value it shows where one names it, rounded or not, so typing it back drops the edit, the
+// double it was read as for a float, and otherwise a value equal to no edit, as its text may spell another type's (a
+// document's `{}`).
 pub(super) fn unread_original(
     dialect: Option<&dyn SqlDialect>,
     read: &[ResultColumn],
@@ -201,7 +263,7 @@ pub(super) fn unread_original(
     row: u64,
     index: usize,
 ) -> Value {
-    if let Some(value) = copied_value(dialect, read, columns, rows, row, index) {
+    if let Some(value) = shown_value(dialect, read, columns, rows, row, index) {
         return value;
     }
     match rows.cell_kind(row, index).flatten() {
@@ -271,9 +333,8 @@ mod tests {
     use std::sync::Arc;
 
     use tablepro_core::column::{
-        CatalogType, ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth, ReadForm, SqlTypeExpr, TextLength,
+        CatalogType, ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth, SqlTypeExpr, TextLength,
     };
-    use tablepro_core::value::JsonText;
 
     use super::*;
     use crate::results::ResultStore;
@@ -328,6 +389,44 @@ mod tests {
     }
 
     #[test]
+    fn a_toggle_writes_a_boolean_over_text_and_typed_text_stays_text() {
+        let sampled = catalog("bool", ColumnKind::Bool(BoolStorage::Native));
+        let read = Value::Text("yes".to_owned());
+        let put = |edit: CellEdit| cell_input(&sampled, &edit, EditContext::UpdateRow, Some(&read));
+        let typed = |text: &str| CellEdit::Text { text: text.to_owned() };
+
+        let toggled = put(CellEdit::Toggle { value: false }).unwrap();
+        let kept = put(typed("false")).unwrap();
+
+        assert_eq!(toggled, CellInput::Value(Value::Bool(false)));
+        assert_eq!(kept, CellInput::Value(Value::Text("false".to_owned())));
+        assert!(
+            pending_cell(&toggled, Some(&sampled)).toggle,
+            "a restored toggle would come back as text"
+        );
+        assert!(!pending_cell(&kept, Some(&sampled)).toggle);
+    }
+
+    #[test]
+    fn a_toggle_writes_what_the_column_stores() {
+        let stored = |kind| {
+            let edit = CellEdit::Toggle { value: true };
+            cell_input(&catalog("c", kind), &edit, EditContext::UpdateRow, None)
+        };
+
+        assert_eq!(
+            stored(ColumnKind::Bool(BoolStorage::Integer)),
+            Ok(CellInput::Value(Value::Int(1)))
+        );
+        assert_eq!(
+            stored(ColumnKind::Text {
+                length: TextLength::Unbounded
+            }),
+            Ok(CellInput::Value(Value::Text("true".to_owned())))
+        );
+    }
+
+    #[test]
     fn a_float_edit_takes_only_the_text_a_double_prints_as() {
         assert_eq!(exact_float("1.5"), Some(1.5));
         assert_eq!(exact_float("0.1"), Some(0.1));
@@ -369,6 +468,33 @@ mod tests {
 
         assert!(!copies_exactly(None, &read, &columns, &rows, 0, |_| false));
         assert!(copies_exactly(None, &read, &columns, &rows, 1, |_| false));
+    }
+
+    #[test]
+    fn a_float_the_server_rounded_is_not_copied_and_typing_it_back_is_no_edit() {
+        let columns = [catalog("ratio", ColumnKind::Float(FloatWidth::F32))];
+        let read: Arc<[ResultColumn]> = vec![ResultColumn::new(
+            "ratio",
+            ColumnType {
+                read_form: ReadForm::Rounded,
+                ..columns[0].column_type.clone()
+            },
+        )]
+        .into();
+        let store = Arc::new(ResultStore::new(read.clone()));
+        store.append_rows(vec![vec![Value::Float32(16_777_200.0)], vec![Value::Null]]);
+        let rows = ResultSet::new(0, store);
+
+        assert!(!copies_exactly(None, &read, &columns, &rows, 0, |_| false));
+        assert!(copies_exactly(None, &read, &columns, &rows, 0, |index| index == 0));
+        assert!(copies_exactly(None, &read, &columns, &rows, 1, |_| false));
+
+        let typed_back = parse_edit_text("16777200", &columns[0], EditContext::UpdateRow, None).unwrap();
+        assert_eq!(typed_back, CellInput::Value(Value::Float32(16_777_200.0)));
+        assert_eq!(
+            unread_original(None, &read, &columns, &rows, 0, 0),
+            Value::Float32(16_777_200.0)
+        );
     }
 
     #[test]

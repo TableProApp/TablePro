@@ -86,6 +86,20 @@ struct ObjectCopyColumnMappingTests {
         )
     }
 
+    @Test("A generated column is left out by its exact name, not with an ordinary one that differs in case or Unicode form",
+          arguments: [("Total", "total"), ("e\u{301}", "\u{E9}")])
+    func generatedColumnsAreMatchedExactly(ordinary: String, generated: String) throws {
+        let columns = [
+            PluginColumnInfo(name: "id", dataType: "int", isNullable: false, isPrimaryKey: true),
+            PluginColumnInfo(name: ordinary, dataType: "int"),
+            PluginColumnInfo(name: generated, dataType: "int", isGenerated: true),
+        ]
+        let pairs = ObjectCopyTableDraft.writableColumnPairs(
+            columns: columns, snapshot: try #require(Self.read(columns).snapshot), targetSnapshot: nil
+        )
+        #expect(pairs.map { Array($0.source.utf8) } == [Array("id".utf8), Array(ordinary.utf8)])
+    }
+
     @Test("Adding rows to a table pairs its columns by name and offers every column on both sides")
     func appendOffersTheColumns() throws {
         let draft = try Self.draft(policy: .appendData)
