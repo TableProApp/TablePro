@@ -94,6 +94,9 @@ impl DdlDialect for OracleDialect {
         // MODIFY leaves what it does not name as it was, so a new type keeps a DEFAULT ON NULL.
         if column.attributes.generated.is_none() {
             permissions.alter_type = Permission::Allowed;
+            if column.attributes.identity == IdentityStyle::None {
+                permissions.alter_default = Permission::Allowed;
+            }
         }
         if column.attributes.identity != IdentityStyle::None {
             permissions.alter_auto_increment = Permission::Allowed;
