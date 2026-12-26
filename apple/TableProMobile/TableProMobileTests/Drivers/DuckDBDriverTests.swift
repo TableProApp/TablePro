@@ -395,7 +395,10 @@ struct DuckDBDriverCatalogTests {
             host: "", port: 0, username: "", password: "", database: ":memory:"
         ))
         func column(_ expression: String?, comment: String? = nil) -> PluginColumnDefinition {
-            PluginColumnDefinition(name: "twice", dataType: "INTEGER", comment: comment, generationExpression: expression)
+            PluginColumnDefinition(
+                name: "twice", dataType: "INTEGER", comment: comment,
+                generationExpression: expression, generationKind: expression == nil ? nil : .virtual
+            )
         }
         func statements(from old: PluginColumnDefinition, to new: PluginColumnDefinition) -> [String]? {
             driver.generateModifyColumnStatements(table: "g", schema: "main", oldColumn: old, newColumn: new)
