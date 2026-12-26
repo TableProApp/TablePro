@@ -775,10 +775,10 @@ mod tests {
         let host = "db.abcdefghijklmnopqrst.supabase.co";
         let error = ConnectError::SupabaseDirectHost {
             host: host.to_owned(),
-            source: DriverError::Transport(TransportError::NameResolution {
+            source: Box::new(DriverError::Transport(TransportError::NameResolution {
                 host: host.to_owned(),
                 detail: "no address".to_owned(),
-            }),
+            })),
         };
 
         let info = info(error.into());

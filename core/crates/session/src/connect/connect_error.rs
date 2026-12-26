@@ -13,7 +13,7 @@ pub enum ConnectError {
     /// A Supabase direct host could not be reached. It has an IPv6
     /// address only, unless the project has the IPv4 add-on.
     #[error("could not reach the Supabase direct host {host}, which is IPv6 only by default: {source}")]
-    SupabaseDirectHost { host: String, source: DriverError },
+    SupabaseDirectHost { host: String, source: Box<DriverError> },
     #[error(transparent)]
     Keyring(#[from] KeyringError),
     #[error("the {0} driver is not available")]
@@ -70,7 +70,7 @@ impl ConnectError {
                 Some(host),
             ) => Self::SupabaseDirectHost {
                 host: host.to_owned(),
-                source,
+                source: Box::new(source),
             },
             (error, _) => error,
         }
@@ -84,7 +84,8 @@ impl ConnectError {
     pub fn failure_cause(&self) -> Option<FailureCause> {
         match self {
             Self::Driver(error) if error.category() == ErrorCategory::File => Some(FailureCause::Configuration),
-            Self::Driver(error) | Self::SupabaseDirectHost { source: error, .. } => FailureCause::of(error),
+            Self::Driver(error) => FailureCause::of(error),
+            Self::SupabaseDirectHost { source, .. } => FailureCause::of(source),
             Self::Keyring(_) => Some(FailureCause::Authentication),
             Self::UnknownDriver(_) => Some(FailureCause::Configuration),
             Self::Cancelled | Self::Panicked(_) => None,
@@ -158,7 +159,7 @@ mod tests {
                 named,
                 ConnectError::SupabaseDirectHost {
                     host: host.to_owned(),
-                    source
+                    source: Box::new(source),
                 }
             );
         }

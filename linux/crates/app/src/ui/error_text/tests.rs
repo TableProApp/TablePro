@@ -706,9 +706,9 @@ fn connect_error_text_covers_every_variant() {
         ConnectError::Panicked(TaskPanic::from_payload(Box::new("boom"))),
         ConnectError::SupabaseDirectHost {
             host: "db.abcdefghijklmnopqrst.supabase.co".to_owned(),
-            source: DriverError::Transport(TransportError::Timeout {
+            source: Box::new(DriverError::Transport(TransportError::Timeout {
                 phase: TimeoutPhase::Connect,
-            }),
+            })),
         },
     ];
 

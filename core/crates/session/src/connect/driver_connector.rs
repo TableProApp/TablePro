@@ -493,7 +493,7 @@ mod tests {
             outcome(direct, &unreachable).await,
             ConnectError::SupabaseDirectHost {
                 host: direct.to_owned(),
-                source: unreachable.clone()
+                source: Box::new(unreachable.clone()),
             }
         );
         assert_eq!(
