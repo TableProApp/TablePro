@@ -46,6 +46,7 @@ public sealed class ForeignImportFormTests
                 ForeignSourceNote.NotFound,
                 ForeignSourceNote.PicksFile,
                 ForeignSourceNote.Found,
+                ForeignSourceNote.Found,
             ],
             form.Sources.Select(ForeignImportForm.NoteFor));
     }
