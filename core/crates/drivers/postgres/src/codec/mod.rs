@@ -1,6 +1,8 @@
 //! PostgreSQL values on the wire, both ways.
 
 mod array_decode;
+mod array_text;
+mod char_byte;
 mod decode;
 mod far_temporal;
 mod interval_wire;
@@ -13,6 +15,8 @@ mod temporal_wire;
 mod text_array;
 mod wire_error;
 
+pub(crate) use array_text::array_text;
+pub(crate) use char_byte::high_char;
 pub(crate) use decode::decodes_natively;
 pub(crate) use pg_param::typed;
 pub(crate) use raw_cell::RawCell;
