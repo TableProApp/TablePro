@@ -2,17 +2,18 @@ mod alter;
 mod column_definition;
 mod constraints;
 mod drop;
+mod objects;
 #[cfg(test)]
 mod tests;
 
 use tablepro_core::ddl::ddl_sql::column_list;
 use tablepro_core::ddl::{
-    BuildDdlError, CatalogCapabilities, ColumnCapabilities, ColumnDefinition, DdlCapabilities, DdlDialect,
-    DdlOperation, DdlPlan, DropTableOptions, DroppableObject, IdentityStyle, Permission, ReferentialAction,
+    BuildDdlError, CatalogCapabilities, ColumnCapabilities, ColumnDefinition, ColumnReorder, DdlCapabilities,
+    DdlDialect, DdlOperation, DdlPlan, DropTableOptions, DroppableObject, IdentityStyle, Permission, ReferentialAction,
     RefusalReason, TableChanges, TableDefinition, TableDraft,
 };
 use tablepro_core::dialect::SqlDialect;
-use tablepro_core::meta::{IndexInfo, TableRef};
+use tablepro_core::meta::{IndexInfo, ObjectKind, TableRef};
 
 use crate::dialect::OracleDialect;
 use column_definition::{column_comment, column_definition};
@@ -200,6 +201,26 @@ impl DdlDialect for OracleDialect {
             &self.qualify(name),
             options.if_exists.then_some(missing),
         )]))
+    }
+
+    fn plan_drop_program(&self, kind: ObjectKind, name: &TableRef, if_exists: bool) -> Result<DdlPlan, BuildDdlError> {
+        objects::drop_program(self, kind, name, if_exists)
+    }
+
+    fn plan_rename_object(&self, kind: ObjectKind, name: &TableRef, to: &str) -> Result<DdlPlan, BuildDdlError> {
+        objects::rename_object(self, kind, name, to)
+    }
+
+    fn plan_comment_on(&self, kind: ObjectKind, name: &TableRef, comment: &str) -> Result<DdlPlan, BuildDdlError> {
+        objects::comment_on(self, kind, name, comment)
+    }
+
+    fn plan_reorder_columns(&self, table: &TableDefinition, wanted: &[String]) -> Result<ColumnReorder, BuildDdlError> {
+        objects::reorder_columns(self, table, wanted)
+    }
+
+    fn plan_restart_identity(&self, table: &TableDefinition) -> Result<DdlPlan, BuildDdlError> {
+        Ok(objects::restart_identity(self, table))
     }
 
     // A schema is a user, with a password and quotas of its own, and a connection reaches one database.

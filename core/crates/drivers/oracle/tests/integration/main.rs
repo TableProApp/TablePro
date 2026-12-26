@@ -4,6 +4,7 @@
 )]
 
 mod activity;
+mod catalog;
 mod conformance_engine;
 mod dump;
 mod encryption;

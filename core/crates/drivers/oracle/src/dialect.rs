@@ -58,7 +58,7 @@ pub struct OracleDialect {
 }
 
 impl OracleDialect {
-    pub fn new(major_version: u32) -> Self {
+    pub const fn new(major_version: u32) -> Self {
         Self { major_version }
     }
 
