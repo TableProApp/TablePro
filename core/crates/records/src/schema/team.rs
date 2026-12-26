@@ -43,6 +43,9 @@ pub const LIBRARY_QUERY: &[Field] = &[
     placed("sort_order", Type::Integer),
 ];
 
+// The marker that a team's library is encrypted (0152, The marker and its pin).
+pub const LIBRARY_STATE: &[Field] = &[field("state", Type::Enum(&["sealed"]), Inert)];
+
 const BUNDLE_JUMP_HOST: &[Field] = &[
     field("host", Type::Text, DESTINATION),
     field("port", Type::Integer, DESTINATION),

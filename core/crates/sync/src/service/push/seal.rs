@@ -134,7 +134,7 @@ pub(super) fn sealed_print(pending: &Pending, kv: Version) -> [u8; 32] {
     hasher.finalize().into()
 }
 
-fn next_rv(copy: Option<&FloorCopy>, kv: Version) -> Option<Version> {
+pub(super) fn next_rv(copy: Option<&FloorCopy>, kv: Version) -> Option<Version> {
     match copy {
         Some(copy) if copy.kv == kv => copy.rv.next().ok(),
         // A copy under a newer version than this device writes under is one it cannot go past yet.

@@ -664,6 +664,7 @@ fn roster(team: TeamId, rotation_due: bool) -> tablepro_sync::api::key_flows::Ro
         members: Vec::new(),
         stopped: Vec::new(),
         approved: None,
+        library: None,
     };
     let page = PulledPage {
         records: Vec::new(),

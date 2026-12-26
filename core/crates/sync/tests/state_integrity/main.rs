@@ -11,6 +11,7 @@
     reason = "the key flows take and give JSON as serde values, which compare as values whatever the member order"
 )]
 
+mod account_switch;
 mod digests;
 mod dropped;
 mod freshness;
