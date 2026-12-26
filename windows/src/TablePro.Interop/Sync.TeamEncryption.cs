@@ -110,6 +110,7 @@ public enum TeamConversionPhase
 
 public enum TeamUndecidedReason
 {
+    // It differs from this computer's copy, or sets something this computer doesn't keep from a team.
     Changed,
     NotOnThisDevice,
     NoLocalCopy,

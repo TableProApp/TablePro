@@ -10,7 +10,7 @@ Team Library items go up sealed under the team key once an owner turns encryptio
 ## Decision
 
 - **One seam.** `ITeamEncryptionCalls` in `TablePro.App.Model`, part of `ITeamCalls`, has the calls. `TableProSync` in `Sync.TeamEncryption.cs` answers them and is the only place that touches the bindings. It maps the core's records and decides nothing.
-- **The state is on the Team keys page.** Each team's expander has an encryption row with its state, its progress and what the owner can do. The connections list and the Saved queries pane show the state or the reason a library is missing, with one action. They never offer to turn it on.
+- **The state is on the Team keys page.** Each team's expander has an encryption row with its state, its progress and what the owner can do. The connections list and the Saved queries pane show the state or the reason a library is missing, with one action. They never offer to turn it on. While the library is being encrypted, everyone but the owner reads there that items can be missing or out of date, since the core doesn't count them.
 - **Null is not ready.** Before the server first answers, the core gives no access for a team this computer can open, and the app shows its items with no reason. For one it can't open, the core gives the reason at once, offline too.
 - **Turning it on follows the server.** Only a team that is off, or was encrypted and is no longer, has the button, and only for its owner. A server that doesn't offer it gets no button. A check that finds the team already encrypted starts nothing.
 - **Turning it on is one dialog.** It lists what is in the way, then each person who loses the library by name with their old computers. **Turn on anyway** names exactly the people on screen. When the server finds someone new, the dialog shows the new list and asks again. Enter doesn't start it while anyone is listed.
@@ -22,5 +22,5 @@ Team Library items go up sealed under the team key once an owner turns encryptio
 ## Consequences
 
 - The items to send again after a restore are read from the server each time the Team keys page opens, not on every change.
-- Approvals to use this computer's credentials stay while any encrypted team hides its items. An approval names a connection and its destination but no team, and a hidden team still has its connections, so clearing them would only ask again. They are cleared once every team lists its items.
+- Approvals to use this computer's credentials stay while any team hides its items or is being encrypted. An approval names a connection and its destination but no team, and a hidden team still has its connections, so clearing them would only ask again. They are cleared once every team lists all its items.
 - A row that converts changes in place. The page is drawn again only when what it lists changed, which keeps the keyboard focus on Pause.

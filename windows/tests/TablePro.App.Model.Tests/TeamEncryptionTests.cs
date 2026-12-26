@@ -175,12 +175,28 @@ public sealed class TeamEncryptionTests
     [InlineData(TeamEncryptionState.Undone, TeamAccess.ApprovalNeeded, true)]
     [InlineData(TeamEncryptionState.Sealed, TeamAccess.Ready, false)]
     [InlineData(TeamEncryptionState.Sealed, TeamAccess.RotationDue, false)]
+    [InlineData(TeamEncryptionState.Sealing, TeamAccess.Ready, true)]
+    [InlineData(TeamEncryptionState.Sealing, null, true)]
     [InlineData(TeamEncryptionState.Off, TeamAccess.Ready, false)]
     [InlineData(null, null, false)]
-    public void ATeamHidesItsItemsOnlyWhileThisAccountCanNotOpenThem(
+    public void ATeamMayMissItemsWhileItIsEncryptedOrThisAccountCanNotOpenThem(
         TeamEncryptionState? state,
         TeamAccess? access,
-        bool hides) => Assert.Equal(hides, TeamEncryptions.HidesItems(View(state, access: access)));
+        bool misses) => Assert.Equal(misses, TeamEncryptions.MayMissItems(View(state, access: access)));
+
+    [Theory]
+    [InlineData(TeamRole.Member, TeamAccess.Ready, TeamLibraryNotice.EncryptionUnfinished)]
+    [InlineData(TeamRole.Admin, TeamAccess.RotationDue, TeamLibraryNotice.EncryptionUnfinished)]
+    [InlineData(TeamRole.Member, TeamAccess.WaitingForConfirmation, TeamLibraryNotice.WaitingForConfirmation)]
+    [InlineData(TeamRole.Owner, TeamAccess.Ready, null)]
+    public void WhileALibraryIsBeingEncryptedItsMembersReadThatItemsCanBeMissing(
+        TeamRole role,
+        TeamAccess access,
+        TeamLibraryNotice? notice)
+    {
+        Assert.Equal(notice, TeamLibraryNotices.Of(View(TeamEncryptionState.Sealing, role, access)));
+        Assert.True(TeamLibraryNotices.ShowsOnConnections(TeamLibraryNotice.EncryptionUnfinished));
+    }
 
     [Fact]
     public void AServerThatWentBackIsSaidBeforeTheAccess()
@@ -426,23 +442,6 @@ public sealed class TeamEncryptionTests
         decisions.Choose(decisions.Shown[0], keep: true);
 
         Assert.True(Assert.Single(decisions.Decisions).Keep);
-    }
-
-    [Theory]
-    [InlineData(TeamUndecidedReason.Changed, false)]
-    [InlineData(TeamUndecidedReason.WaitingForApproval, true)]
-    [InlineData(TeamUndecidedReason.NewDestination, true)]
-    [InlineData(TeamUndecidedReason.SameId, true)]
-    public void AnItemThatChangedMeanwhileStillSaysWhyItIsAsked(TeamUndecidedReason reason, bool shows)
-    {
-        var decisions = new TeamItemDecisions();
-        decisions.Follow([Item("C-1", reason: reason)]);
-        Assert.True(decisions.ShowsReason(decisions.Shown[0]));
-
-        decisions.Follow([Item("C-1", "d2", reason)]);
-
-        Assert.True(decisions.Overtaken(decisions.Shown[0]));
-        Assert.Equal(shows, decisions.ShowsReason(decisions.Shown[0]));
     }
 
     [Theory]

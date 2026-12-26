@@ -88,13 +88,6 @@ public sealed class TeamItemDecisions
         return _overtaken.Contains(Key(item));
     }
 
-    // Overtaken already says that it changed. Every other reason still stands beside it.
-    public bool ShowsReason(TeamUndecidedItem item)
-    {
-        ArgumentNullException.ThrowIfNull(item);
-        return item.Reason != TeamUndecidedReason.Changed || !Overtaken(item);
-    }
-
     private static ((string Kind, string Id) Key, string Digest, TeamUndecidedReason Reason, bool Moved) Seen(
         TeamUndecidedItem item) => (Key(item), item.Digest, item.Reason, item.DestinationChanged);
 

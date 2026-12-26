@@ -350,7 +350,7 @@ internal static class TeamEncryptionDialogs
         var row = new StackPanel { Spacing = 4 };
         AutomationProperties.SetAutomationId(row, "TeamDecisionItem");
         row.Children.Add(KeyDialogs.Heading(name));
-        row.Children.Add(Caption(TeamEncryptionText.ItemReason(item, decisions)));
+        row.Children.Add(Caption(TeamEncryptionText.ItemReason(item, decisions.Overtaken(item))));
         AddContents(row, item, name);
         var keep = new RadioButton { Content = Strings.Get("TeamDecisionKeep") };
         AutomationProperties.SetName(keep, Strings.Format("TeamDecisionKeepName", name));

@@ -105,17 +105,16 @@ internal static class TeamEncryptionText
     }
 
     // "Query. Changed since this computer last read it."
-    public static string ItemReason(TeamUndecidedItem item, TeamItemDecisions decisions)
+    public static string ItemReason(TeamUndecidedItem item, bool overtaken)
     {
         ArgumentNullException.ThrowIfNull(item);
-        ArgumentNullException.ThrowIfNull(decisions);
         return Strings.Sentences(
             item.Kind is { } kind
                 ? Strings.Get("TeamItemKind_" + kind)
                 : Strings.Format("TeamItemKindUnknown", item.KindName),
-            decisions.Overtaken(item) ? Strings.Get("TeamDecisionOvertaken") : null,
+            overtaken ? Strings.Get("TeamDecisionOvertaken") : null,
             item.DestinationChanged ? Strings.Get("TeamDecisionDestinationChanged") : null,
-            decisions.ShowsReason(item) ? Strings.Format("TeamDecisionReason_" + item.Reason, item.Id) : null,
+            Strings.Format("TeamDecisionReason_" + item.Reason, item.Id),
             item.Code is { } code ? Strings.Get("TeamDecisionRefused_" + code) : null);
     }
 

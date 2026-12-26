@@ -11291,7 +11291,7 @@ New fingerprint: {2}</value>
     <value>Not encrypted. Ask the team's owner to turn it on.</value>
   </data>
   <data name="TeamEncryption_Encrypting" xml:space="preserve">
-    <value>The owner is encrypting this library. You can keep working.</value>
+    <value>The owner is encrypting this library. You can keep working, but some items can be missing or out of date until it's done.</value>
   </data>
   <data name="TeamEncryption_ReadingProgress" xml:space="preserve">
     <value>This library is being encrypted. Reading how far it got.</value>
@@ -11431,6 +11431,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamLibraryNotice_RestartHeld" xml:space="preserve">
     <value>The team key was started over. Compare the owner's words under Settings &gt; Sync &gt; Team keys.</value>
+  </data>
+  <data name="TeamLibraryNotice_EncryptionUnfinished" xml:space="preserve">
+    <value>Encryption isn't finished. Some items can be missing or out of date until the owner opens TablePro on their computer.</value>
   </data>
   <data name="TeamLibraryNotice_RotationDue" xml:space="preserve">
     <value>Changes upload once the key change is finished. A computer that holds the key finishes it the next time it syncs.</value>
@@ -11603,7 +11606,7 @@ New fingerprint: {2}</value>
     <value>Unnamed item</value>
   </data>
   <data name="TeamDecisionReason_Changed" xml:space="preserve">
-    <value>It changed since this computer last read it.</value>
+    <value>It differs from the copy on this computer.</value>
   </data>
   <data name="TeamDecisionReason_NotOnThisDevice" xml:space="preserve">
     <value>This computer never had it.</value>

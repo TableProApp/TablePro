@@ -48,11 +48,14 @@ public static class TeamEncryptions
         or TeamEncryptionState.ServerTooOld;
 
     // The team may have items this computer can't open now, so an empty list says nothing about what the team holds. The
-    // core always says why, so no access yet means it lists what it has.
-    public static bool HidesItems(TeamView team)
+    // core always says why, so no access yet means it lists what it has. While the library is being encrypted, an edit
+    // from right before the start can be missing whatever the access.
+    public static bool MayMissItems(TeamView team)
     {
         ArgumentNullException.ThrowIfNull(team);
-        return IsEncrypted(team.Encryption) && team.Access is not (null or TeamAccess.Ready or TeamAccess.RotationDue);
+        return team.Encryption?.State == TeamEncryptionState.Sealing
+            || (IsEncrypted(team.Encryption)
+                && team.Access is not (null or TeamAccess.Ready or TeamAccess.RotationDue));
     }
 
     // Accepting someone's keys counts for every team they share with this account, so one encrypted team is enough.
@@ -78,6 +81,7 @@ public enum TeamLibraryNotice
     NoTeamKey,
     NoTeamKeyOwner,
     RestartHeld,
+    EncryptionUnfinished,
     RotationDue,
 }
 
@@ -113,6 +117,9 @@ public static class TeamLibraryNotices
             TeamAccess.WaitingForConfirmation => TeamLibraryNotice.WaitingForConfirmation,
             TeamAccess.NoTeamKey => isOwner ? TeamLibraryNotice.NoTeamKeyOwner : TeamLibraryNotice.NoTeamKey,
             TeamAccess.RestartHeld => TeamLibraryNotice.RestartHeld,
+            // The owner reads how far it got on the Team keys page.
+            _ when team.Encryption?.State == TeamEncryptionState.Sealing && !isOwner =>
+                TeamLibraryNotice.EncryptionUnfinished,
             TeamAccess.RotationDue => TeamLibraryNotice.RotationDue,
             _ => null,
         };
