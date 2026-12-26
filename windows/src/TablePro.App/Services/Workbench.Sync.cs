@@ -155,6 +155,7 @@ internal sealed partial class Workbench
     // The first word from the account starts sync, and each sign-in, sign-out or switch after opens it again.
     private void FollowSignIn(AccountStatus status)
     {
+        status = Shots.Status(status);
         (AccountState, string?) signIn = (status.State, status.State == AccountState.SignedIn ? status.SessionId : null);
         _ = FollowTeamLibraryOwnerAsync(status);
         if (_syncSignIn is null)
@@ -236,6 +237,11 @@ internal sealed partial class Workbench
 
         public async Task<ISyncEngine> OpenAsync(SyncConfiguration configuration)
         {
+            if (Shots.Scene is { } scene)
+            {
+                return Shots.Engine(scene);
+            }
+
             var account = await workbench.GetAccountAsync().ConfigureAwait(true);
             var sync = await workbench.Core.OpenSyncAsync(configuration, account, workbench._settingsHost)
                 .ConfigureAwait(true);

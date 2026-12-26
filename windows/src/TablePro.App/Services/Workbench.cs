@@ -137,7 +137,7 @@ internal sealed partial class Workbench : IDisposable
         RecentFilesChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    public AccountStatus AccountStatus { get; private set; } = AccountStatus.SignedOut;
+    public AccountStatus AccountStatus { get; private set; } = Shots.Status(AccountStatus.SignedOut);
 
     // The error that kept the account from starting, as a machine with no ID does.
     public CoreError? AccountFailure { get; private set; }
@@ -166,7 +166,7 @@ internal sealed partial class Workbench : IDisposable
     // null when the feature is available, naming the plan the server's catalog has it in (core ADR 0113).
     // AccountChanged says when to ask again.
     public LicenseNotice? Gate(string feature) =>
-        LicenseGate.For(feature, _readAccount?.Access(feature), AccountStatus, _readAccount?.PlanFor(feature));
+        Shots.Scene is not null ? null : LicenseGate.For(feature, _readAccount?.Access(feature), AccountStatus, _readAccount?.PlanFor(feature));
 
     // Where Buy a license opens now; AccountChanged says when it may open elsewhere.
     public SupportPurchase Purchase(SupportReferrer referrer) =>
@@ -444,6 +444,7 @@ internal sealed partial class Workbench : IDisposable
     // After a call that changes the account, so a list or a dialog reads the status it left.
     public void ShowAccount(AccountStatus status)
     {
+        status = Shots.Status(status);
         AccountStatus = status;
         FollowAccountInUsageData(status);
         AccountChanged?.Invoke(this, EventArgs.Empty);

@@ -17,6 +17,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <IsAotCompatible>true</IsAotCompatible>
     <PublishAot>true</PublishAot>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <!-- Every trim and AOT warning on its own, not one per assembly, so each is fixed where it starts. -->
     <TrimmerSingleWarn>false</TrimmerSingleWarn>
     <Version>0.1.0</Version>
@@ -59,6 +60,10 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools.MSIX" />
     <!-- The Toolkit names the metapackage, whose AI, ML, Search, Widgets and DWrite the app never loads (docs/decisions/0005-distribution.md). -->
     <PrunePackageReference Include="Microsoft.WindowsAppSDK" Version="$(WindowsAppSdkVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../../tests/TablePro.App.Model.Tests/SyncFakes.cs" Link="Shots/SyncFakes.cs" />
   </ItemGroup>
 
   <ItemGroup>

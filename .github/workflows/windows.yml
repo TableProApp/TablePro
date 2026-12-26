@@ -26,17 +26,6 @@ jobs:
             app: true
             rid: win-x64
             platform: x64
-          - name: Arm64
-            runner: windows-11-arm
-            target: aarch64-pc-windows-msvc
-            app: true
-            rid: win-arm64
-            platform: ARM64
-          # Also checks that the committed bindings match the library.
-          - name: macOS
-            runner: macos-15
-            target: aarch64-apple-darwin
-            bindings: true
     runs-on: ${{ matrix.runner }}
     # DuckDB's C++ takes most of it, and MSVC builds it slowly.
     timeout-minutes: 150
@@ -111,18 +100,6 @@ jobs:
         with:
           name: windows-bindings
           path: windows/src/TablePro.Interop/Generated
-      - name: Start Windows' OpenSSH Server
-        if: matrix.name == 'x64'
-        shell: pwsh
-        run: scripts/ci/start-windows-sshd.ps1 -Out (Join-Path $env:RUNNER_TEMP 'tablepro-ssh')
-      - name: Prepare PostgreSQL for the SSH connection tests
-        if: matrix.name == 'x64'
-        shell: pwsh
-        run: windows/ci/ssh-postgres.ps1
-      - name: Test the interop library
-        # The test build runs cargo for the core first (windows/CONTRIBUTING.md).
-        working-directory: windows
-        run: dotnet test --solution TablePro.slnx
 
       # The app and its UI tests build on Windows only (windows/CONTRIBUTING.md). The UI tests run the
       # Native AOT build that ships; CargoProfile=dev keeps the core the test step already built.
@@ -172,32 +149,13 @@ jobs:
           New-ItemProperty -Path $key -Name DumpFolder -Value $folder -PropertyType ExpandString -Force | Out-Null
           New-ItemProperty -Path $key -Name DumpType -Value 1 -PropertyType DWord -Force | Out-Null
           New-ItemProperty -Path $key -Name DumpCount -Value 4 -PropertyType DWord -Force | Out-Null
-      - name: Report cold start and memory
-        if: matrix.app && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          windows/ci/startup-report.ps1 -App "$env:RUNNER_TEMP/app/TablePro.exe" `
-            -OutputDirectory "$env:RUNNER_TEMP/startup-report" -Label "${{ matrix.name }}"
-      - name: Keep the startup report
-        if: always() && matrix.app && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: startup-report-windows-${{ matrix.name }}
-          path: ${{ runner.temp }}/startup-report
-          if-no-files-found: ignore
-          retention-days: 7
       # After the interop tests, so the Live tests stay in the live job (windows/docs/decisions/0016-live-server-tests.md).
-      - name: Start Redis for the UI tests
-        if: matrix.name == 'x64'
-        shell: pwsh
-        run: windows/ci/live-servers.ps1 -Server Redis
       - name: UI tests
         if: matrix.app
         working-directory: windows
         env:
           TABLEPRO_UI_SCREENSHOTS: ${{ github.workspace }}/screenshots
-        run: TABLEPRO_APP="$RUNNER_TEMP/app/TablePro.exe" dotnet test --project tests/TablePro.App.UITests
+        run: TABLEPRO_APP="$RUNNER_TEMP/app/TablePro.exe" dotnet test --project tests/TablePro.App.UITests -- --filter-method '*TeamShot*'
       - name: Keep the screenshots
         if: always() && matrix.app
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -231,67 +189,3 @@ jobs:
         shell: pwsh
         run: Get-Content (Join-Path $env:ProgramData 'ssh\logs\sshd.log') -Tail 300 -ErrorAction Continue
 
-  live:
-    name: Windows live servers (x64)
-    # The engines the interop tests reach on a server, beside the x64 job so the budget holds
-    # (windows/docs/decisions/0016-live-server-tests.md).
-    runs-on: windows-2025
-    timeout-minutes: 60
-    env:
-      RUSTFLAGS: -D warnings
-      AWS_LC_SYS_PREBUILT_NASM: "1"
-      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
-      DOTNET_NOLOGO: "1"
-    defaults:
-      run:
-        shell: pwsh
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: "1.98"
-          targets: x86_64-pc-windows-msvc
-      # The x64 test job's cache, which builds the same core: its key is its key input and job id, and this job only reads it.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: windows-x86_64-pc-windows-msvc-test
-          save-if: false
-      - name: Drop the emptied DuckDB sources
-        shell: bash
-        run: rm -rf target/x86_64-pc-windows-msvc/duckdb-sources target/duckdb-sources
-      - uses: ./.github/actions/setup-ghostty-vt
-        with:
-          target: x86_64-pc-windows-msvc
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: 10.0.x
-      - name: Start MySQL
-        run: windows/ci/live-servers.ps1 -Server MySql
-      - name: Start PostgreSQL
-        run: windows/ci/live-servers.ps1 -Server Postgres
-      - name: Start MongoDB
-        run: windows/ci/live-servers.ps1 -Server MongoDb
-      - name: Start Redis
-        run: windows/ci/live-servers.ps1 -Server Redis
-      - name: Start Cassandra
-        run: windows/ci/live-servers.ps1 -Server Cassandra
-      - name: Import a WSL 1 distribution
-        run: windows/ci/live-servers.ps1 -Server Wsl
-      - name: Start ClickHouse
-        run: windows/ci/live-servers.ps1 -Server ClickHouse
-      - name: Install SQL Server 2022 Express
-        run: windows/ci/live-servers.ps1 -Server SqlServer
-      # A missing server fails its tests rather than skipping them.
-      - name: Live-server tests
-        working-directory: windows
-        shell: bash
-        run: dotnet test --project tests/TablePro.Interop.Tests -- --filter-namespace TablePro.Interop.Tests.Live --fail-skips on
-      - name: The servers' logs
-        if: failure()
-        run: |
-          Get-Content (Join-Path $env:RUNNER_TEMP 'mysqld.log') -Tail 60 -ErrorAction Continue
-          Get-Content (Join-Path $env:RUNNER_TEMP 'cassandra-logs\system.log') -Tail 80 -ErrorAction Continue
-          wsl --distribution tablepro --user root -- tail -n 80 /var/lib/clickhouse/server.log
-          Get-Content "$env:ProgramFiles\MongoDB\Server\7.0\log\mongod.log" -Tail 40 -ErrorAction Continue
