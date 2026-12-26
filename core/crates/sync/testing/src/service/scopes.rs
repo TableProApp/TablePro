@@ -8,15 +8,15 @@ use tablepro_keys::encoding::{AccountId, KeyDeviceId, TeamId, Version};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
 use tablepro_sync::api::ids::{DeviceRowId, ScopeName};
 use tablepro_sync::api::scopes::{
-    LineageEpoch, ScopeInfo, ScopePolicies, ScopesAnswer, ScopesBody, ServerLimits, SignInMethod, StopReport,
-    TeamMember,
+    LibraryInfo, LibraryState, LineageEpoch, Role, ScopeInfo, ScopePolicies, ScopesAnswer, ScopesBody, ServerLimits,
+    SignInMethod, StopReport, TeamMember,
 };
 use tablepro_sync::api::transport::{
-    ClearedKeyDevice, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RowKeyDevice, ServiceTransport,
-    StepUpChallenge, Transport, TransportError,
+    ClearedKeyDevice, DpopKey, LibraryReadiness, LibrarySeal, Proof, PullRequest, PulledPage, PushAnswer, PushBatch,
+    RowKeyDevice, ServiceTransport, StepUpChallenge, Transport, TransportError,
 };
 
-use super::{Approval, FakeClient, ScopeOwner, State};
+use super::{Approval, FakeClient, ScopeData, ScopeOwner, State, StoredRecord, begin_sealing, keep, planted, sealed};
 
 pub const STEP_UP_ACR: &str = "urn:tablepro:acr:passkey";
 
@@ -44,7 +44,7 @@ impl FakeClient {
         let teams = state
             .teams
             .iter()
-            .filter(|(_, team)| team.members.contains_key(&self.account))
+            .filter(|(_, team)| team.members.contains_key(&self.account) && self.serves(team))
             .map(|(team, _)| *team);
         scopes.extend(teams.map(|team| self.scope_info(state, ScopeName::Team(team), None)));
         ScopesBody {
@@ -52,11 +52,14 @@ impl FakeClient {
             scopes,
             limits: ServerLimits::ADR_0051,
             server_version: "fake".to_owned(),
-            capabilities: if state.sealed_records {
-                vec!["sealed_records".to_owned()]
-            } else {
-                Vec::new()
-            },
+            capabilities: [
+                (state.sealed_records, "sealed_records"),
+                (state.sealed_library, "sealed_library"),
+            ]
+            .into_iter()
+            .filter(|(listed, _)| *listed)
+            .map(|(_, capability)| capability.to_owned())
+            .collect(),
             idempotency_retention_secs: 86_400,
             poll_interval_secs: 60,
         }
@@ -131,6 +134,16 @@ impl FakeClient {
             rotation_due,
             members,
             stopped,
+            library: match scope {
+                ScopeName::Team(team) if state.sealed_library => {
+                    state.teams.get(&team).and_then(|data| Some((data.library?, data)))
+                }
+                _ => None,
+            }
+            .map(|(library, data)| LibraryInfo {
+                state: library,
+                required_after: data.sealed_required.then(|| "2026-01-01T00:00:00Z".to_owned()),
+            }),
             approved: if matches!(scope, ScopeName::Team(_)) {
                 None
             } else {
@@ -145,6 +158,85 @@ impl FakeClient {
             return Err(TransportError::DeviceNotApproved);
         }
         Ok(())
+    }
+}
+
+fn seal_said(state: &State, team: TeamId) -> LibrarySeal {
+    let data = state.teams.get(&team);
+    let library = data.and_then(|data| data.library).unwrap_or(LibraryState::Off);
+    let from = data.and_then(|data| data.sealed_from);
+    LibrarySeal {
+        state: library,
+        sealed_from: from.filter(|_| library == LibraryState::Sealing).map(|from| {
+            if data.is_some_and(|data| data.raises_sealed_from) {
+                state
+                    .scopes
+                    .get(&ScopeOwner::Team(team))
+                    .map_or(from, ScopeData::horizon)
+            } else {
+                from
+            }
+        }),
+    }
+}
+
+fn not_ready() -> TransportError {
+    TransportError::Server {
+        status: 409,
+        code: "library_not_ready".to_owned(),
+        retry_after_ms: None,
+    }
+}
+
+impl FakeClient {
+    // Only the team's owner is answered, from an approved device, and not while turning it on is closed.
+    fn library_gate(&self, state: &mut State, team: TeamId, proof: &DpopKey) -> Result<(), TransportError> {
+        self.stop_gate(state, team, proof)?;
+        let open = state.sealed_library && state.teams.get(&team).is_some_and(|data| data.library.is_some());
+        if !open || self.role(state, ScopeName::Team(team)) != Some(Role::Owner) {
+            return Err(TransportError::NotFound);
+        }
+        if state.license_key_rows.contains(&self.device_row) {
+            return Err(TransportError::InteractiveSignInRequired);
+        }
+        Ok(())
+    }
+
+    fn library_readiness(&self, state: &State, team: TeamId) -> LibraryReadiness {
+        let owner = ScopeOwner::Team(team);
+        let data = state.teams.get(&team);
+        let holds = super::push::current_version(state, owner, "team")
+            .is_some_and(|version| super::push::holds_team_key(state, team, self.account, version));
+        let blockers = [
+            (!holds, "not_holder"),
+            (data.is_some_and(|data| data.rotation_due), "rotation_due"),
+            (!team_reports(state, team).is_empty(), "stopped"),
+        ];
+        let said = seal_said(state, team);
+        let from = said.sealed_from;
+        let unsealed = state.scopes.get(&owner).map_or(0, |scope| {
+            scope
+                .records
+                .values()
+                .filter(|record| {
+                    said.state != LibraryState::Sealed
+                        && record.deleted.is_none()
+                        && record.kind.as_str() != "library_state"
+                        && sealed::is_team_data(owner, &record.kind)
+                        && from.is_none_or(|from| record.revision <= from)
+                })
+                .count()
+        });
+        LibraryReadiness {
+            seal: said,
+            unsealed: u64::try_from(unsealed).unwrap_or(u64::MAX),
+            blockers: blockers
+                .into_iter()
+                .filter(|(stands, _)| *stands)
+                .map(|(_, code)| code.to_owned())
+                .collect(),
+            people: data.map(|data| data.at_risk.clone()).unwrap_or_default(),
+        }
     }
 }
 
@@ -306,6 +398,57 @@ impl ServiceTransport for FakeClient {
             .collect();
         rows.sort_by(|a, b| a.device.0.cmp(&b.device.0));
         Ok(rows)
+    }
+
+    async fn library(&self, team: TeamId, proof: DpopKey) -> Result<LibraryReadiness, TransportError> {
+        let mut state = self.server.lock();
+        self.library_gate(&mut state, team, &proof)?;
+        Ok(self.library_readiness(&state, team))
+    }
+
+    async fn seal_library(
+        &self,
+        team: TeamId,
+        marker: serde_json::Value,
+        acknowledged: Vec<AccountId>,
+        proof: DpopKey,
+    ) -> Result<LibrarySeal, TransportError> {
+        let mut state = self.server.lock();
+        self.library_gate(&mut state, team, &proof)?;
+        if !state.stepped_up.contains(&self.device_row) {
+            return Err(TransportError::StepUpRequired(StepUpChallenge {
+                acr_values: vec![STEP_UP_ACR.to_owned()],
+                max_age_secs: 300,
+            }));
+        }
+        let ready = self.library_readiness(&state, team);
+        if ready.seal.state != LibraryState::Off {
+            return Ok(ready.seal);
+        }
+        let current = super::push::current_version(&state, ScopeOwner::Team(team), "team");
+        let sealed_under = marker.get("kv").and_then(serde_json::Value::as_u64);
+        if !ready.blockers.is_empty()
+            || ready
+                .people
+                .iter()
+                .any(|person| !acknowledged.contains(&person.account))
+            || sealed_under != current.map(u64::from)
+        {
+            return Err(not_ready());
+        }
+        let stored = StoredRecord {
+            updated_by: Some(self.account),
+            updated_device: Some(self.device_row.clone()),
+            ..planted(
+                &mut state,
+                tablepro_records::Kind::LibraryState,
+                tablepro_records::record_id::LIBRARY_STATE_ID,
+                marker,
+            )
+        };
+        keep(&mut state, ScopeOwner::Team(team), stored);
+        begin_sealing(&mut state, team);
+        Ok(seal_said(&state, team))
     }
 }
 

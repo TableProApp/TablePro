@@ -8,7 +8,7 @@ use crate::api::transport::{Change, ChangeOp};
 pub fn change_bytes(change: &Change) -> usize {
     const FRAME: usize = 96;
     let patch = match &change.op {
-        ChangeOp::Write { patch, .. } => limits::encoded_len(patch),
+        ChangeOp::Write { patch, .. } | ChangeOp::Convert { fields: patch } => limits::encoded_len(patch),
         ChangeOp::Delete => 0,
     };
     let tag = change.base.as_ref().map_or(0, |tag| match tag {

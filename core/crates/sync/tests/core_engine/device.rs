@@ -25,8 +25,8 @@ use tablepro_sync::api::secrets::{DeviceSecrets, SecretRef};
 use tablepro_sync::api::state::{Row, RowKey, ScopeRow, StateFiles, StateIdentity, StateStore};
 use tablepro_sync::api::team_library::{SignInGuard, TeamLibraryPolicy};
 use tablepro_sync::api::transport::{
-    ChangeOutcome, ClearedKeyDevice, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RowKeyDevice,
-    ServiceTransport, Transport, TransportError,
+    ChangeOutcome, ClearedKeyDevice, DpopKey, LibraryReadiness, LibrarySeal, Proof, PullRequest, PulledPage,
+    PushAnswer, PushBatch, RejectedCode, RowKeyDevice, ServiceTransport, Transport, TransportError,
 };
 use tablepro_sync::engine::{Adapters, EngineHooks, Journal, StopSignal, SystemClock, Wake};
 use tablepro_sync::keys::{Clock, KeyService, KeyServiceParts};
@@ -52,6 +52,8 @@ pub struct Wire {
     held: Mutex<Option<(Arc<Notify>, Arc<Notify>)>>,
     cut: AtomicBool,
     untagged: AtomicBool,
+    unanswered: AtomicBool,
+    marker_refused: AtomicBool,
     calls: Mutex<Vec<Call>>,
 }
 
@@ -65,6 +67,8 @@ pub enum Call {
     RevokeKeyDevice,
     RemoveDeviceRow,
     RowsWithKeyDevices,
+    Library(TeamId),
+    SealLibrary(TeamId),
 }
 
 impl Wire {
@@ -74,6 +78,8 @@ impl Wire {
             held: Mutex::new(None),
             cut: AtomicBool::new(false),
             untagged: AtomicBool::new(false),
+            unanswered: AtomicBool::new(false),
+            marker_refused: AtomicBool::new(false),
             calls: Mutex::new(Vec::new()),
         }
     }
@@ -98,6 +104,16 @@ impl Wire {
         self.cut.store(true, Ordering::SeqCst);
     }
 
+    // The next push applies, and its answer is lost.
+    pub fn lose_next_answer(&self) {
+        self.unanswered.store(true, Ordering::SeqCst);
+    }
+
+    // Every team marker sent from now on is refused and never lands, while the rest of its push does.
+    pub fn refuse_markers(&self) {
+        self.marker_refused.store(true, Ordering::SeqCst);
+    }
+
     // The next push's answer names no change tag for the writes it applied.
     pub fn untag_next_answer(&self) {
         self.untagged.store(true, Ordering::SeqCst);
@@ -111,7 +127,7 @@ impl Transport for Wire {
         self.client.pull(request).await
     }
 
-    async fn push(&self, batch: PushBatch) -> Result<PushAnswer, TransportError> {
+    async fn push(&self, mut batch: PushBatch) -> Result<PushAnswer, TransportError> {
         self.sent(Call::Push(batch.scope));
         if self.cut.swap(false, Ordering::SeqCst) {
             return Err(TransportError::Network {
@@ -123,7 +139,28 @@ impl Transport for Wire {
             reached.notify_one();
             release.notified().await;
         }
-        let mut answer = self.client.push(batch).await?;
+        let refused = batch
+            .changes
+            .iter()
+            .position(|change| change.kind.known() == Some(Kind::LibraryState))
+            .filter(|_| self.marker_refused.load(Ordering::SeqCst));
+        if let Some(at) = refused {
+            batch.changes.remove(at);
+        }
+        let mut answer = if refused.is_some() && batch.changes.is_empty() {
+            PushAnswer { outcomes: Vec::new() }
+        } else {
+            self.client.push(batch).await?
+        };
+        if let Some(at) = refused {
+            let code = RejectedCode::BadValue;
+            answer.outcomes.insert(at, ChangeOutcome::Rejected { code });
+        }
+        if self.unanswered.swap(false, Ordering::SeqCst) {
+            return Err(TransportError::Network {
+                detail: "the answer was lost".to_owned(),
+            });
+        }
         if self.untagged.swap(false, Ordering::SeqCst) {
             for outcome in &mut answer.outcomes {
                 if let ChangeOutcome::Applied { tag, .. } = outcome {
@@ -170,6 +207,34 @@ impl ServiceTransport for Wire {
     async fn rows_with_key_devices(&self) -> Result<Vec<RowKeyDevice>, TransportError> {
         self.sent(Call::RowsWithKeyDevices);
         self.client.rows_with_key_devices().await
+    }
+
+    async fn library(&self, team: TeamId, proof: DpopKey) -> Result<LibraryReadiness, TransportError> {
+        self.sent(Call::Library(team));
+        self.client.library(team, proof).await
+    }
+
+    // Cut off, or its answer lost, as a push is.
+    async fn seal_library(
+        &self,
+        team: TeamId,
+        marker: serde_json::Value,
+        acknowledged: Vec<AccountId>,
+        proof: DpopKey,
+    ) -> Result<LibrarySeal, TransportError> {
+        self.sent(Call::SealLibrary(team));
+        if self.cut.swap(false, Ordering::SeqCst) {
+            return Err(TransportError::Network {
+                detail: "the link went down".to_owned(),
+            });
+        }
+        let said = self.client.seal_library(team, marker, acknowledged, proof).await?;
+        if self.unanswered.swap(false, Ordering::SeqCst) {
+            return Err(TransportError::Network {
+                detail: "the answer was lost".to_owned(),
+            });
+        }
+        Ok(said)
     }
 }
 
@@ -273,7 +338,7 @@ pub struct Device {
     // waits at.
     pub policy_allows: Arc<AtomicBool>,
     pub policy_gate: Arc<tablepro_account::PolicyGate>,
-    account: AccountId,
+    pub account: AccountId,
     mode: ServiceMode,
     device_store: Arc<FakeDeviceStore>,
     library: Option<PersonalLibrary>,
@@ -471,6 +536,12 @@ impl Device {
                 .unwrap();
         }
         device
+    }
+
+    // The device store lost everything it held, as a wiped keychain, and the app started again over the rest.
+    pub async fn without_its_keys(mut self) -> Self {
+        self.device_store = Arc::new(FakeDeviceStore::new());
+        self.restarted().await
     }
 
     pub async fn pass(&self) -> PassReport {

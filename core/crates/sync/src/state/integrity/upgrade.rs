@@ -35,6 +35,7 @@ pub(super) async fn rows(tx: &mut Transaction<'static, Sqlite>) -> Result<bool, 
             Table::SealedMarks,
         ],
         3 => &[Table::SealedFloors, Table::SealedIds, Table::SealedMarks],
+        4 => &[],
         // A newer format the open admitted: this build's commits keep the tables it knows, so the file says it is in
         // this build's format again, and the newer build clears the tables it added when it opens the file next (0105).
         newer if newer > SCHEMA_VERSION => {
@@ -53,7 +54,7 @@ pub(super) async fn rows(tx: &mut Transaction<'static, Sqlite>) -> Result<bool, 
             .await
             .map_err(sql)?;
     }
-    // Schemas 2 and 3 kept every row of schema 1's tables as schema 4 does.
+    // Schemas 2 to 4 kept every row of schema 1's tables as schema 5 does.
     let tables: &[Table] = match binding.schema_version {
         1 => &[Table::Scopes, Table::KeyObjects, Table::KeyPins],
         _ => &[],

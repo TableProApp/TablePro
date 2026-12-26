@@ -6,6 +6,7 @@ mod commit;
 mod opened;
 mod settle;
 mod snapshot;
+mod team;
 mod waiting;
 
 use std::collections::{HashMap, HashSet};
@@ -17,6 +18,7 @@ use tablepro_records::move_marker;
 use tablepro_records::schema::readable;
 
 use super::keys::{Family, HistoryOpens, KeyMark, Opens, family, key_mark};
+use super::library_seal::{is_marker, is_sealed_body, is_team_data};
 use super::refill::Cut;
 use super::scopes::{kind_off, refresh};
 use super::sealed::{Place, Sealing, is_sealed};
@@ -26,7 +28,7 @@ use crate::api::adapter::RecordAdapter;
 use crate::api::error::SyncError;
 use crate::api::ids::{Cursor, KindName, RecordKey, ScopeName};
 use crate::api::key_flows::{ArrivalOrder, CaughtUp};
-use crate::api::scopes::ScopeInfo;
+use crate::api::scopes::{Role, ScopeInfo};
 use crate::api::state::{BaseRow, HeldReason, ScopeRow, SealedFloorRow};
 use crate::api::transport::{Proof, PullRequest, PulledPage, PulledRecord, TransportError};
 use crate::engine::{Judgement, base_of};
@@ -84,6 +86,31 @@ struct Pull {
     sealed_settle: HashMap<RecordKey, Option<BaseRow>>,
     // The floor each copy taken moves to, written only with the base its settle writes.
     sealed_floors: HashMap<RecordKey, SealedFloorRow>,
+    team: TeamPull,
+}
+
+// What a team scope's pull knows of its sealed library (0152, Reading).
+#[derive(Debug, Clone, Copy, Default)]
+struct TeamPull {
+    role: Option<Role>,
+    // This device keeps a Team Library. An app with none reads a team's marker and key objects alone.
+    library: bool,
+    // The device saw the team sealed, so it takes no unsealed item.
+    pinned: bool,
+    pinned_now: bool,
+    // The server says the team is encrypted, so an unsealed item it serves is one this device had already or none.
+    sealed: bool,
+    // A snapshot keeps its items until it is caught up, since a marker anywhere in it holds back each unsealed one.
+    waits_for_marker: bool,
+    // The rows a store refused, offered again out of the server's order.
+    again: bool,
+}
+
+impl TeamPull {
+    fn pin(&mut self) {
+        self.pinned_now |= !self.pinned;
+        self.pinned = true;
+    }
 }
 
 // A server that never lets a pull catch up, or a snapshot too large to keep, ends the pass instead of the device.
@@ -106,7 +133,7 @@ impl Pull {
         }
         if family(self.scope, &record.kind).is_some() {
             self.held_keys.push(record);
-        } else if is_sealed(self.scope, &record.kind) {
+        } else if is_sealed(self.scope, &record.kind) || is_team_data(self.scope, &record.kind) {
             self.held_sealed.push(record);
         } else {
             self.held_envelopes.push(record);
@@ -203,6 +230,7 @@ impl ServiceSync {
         reading.sort();
         let reads_more = reading.iter().any(|kind| !row.read_kinds.contains(kind));
         let snapshot = row.cursor.is_none() || row.refill || !pull_wins.is_empty() || waiting || reads_more;
+        let team = self.team_pull(ctx, info, &adapters).await?;
         let mut pull = Pull {
             scope,
             snapshot,
@@ -233,6 +261,7 @@ impl ServiceSync {
             held_sealed: Vec::new(),
             sealed_settle: HashMap::new(),
             sealed_floors: HashMap::new(),
+            team,
         };
         refresh(&mut row, info);
         pull.passwords = scope == ScopeName::Personal
@@ -264,6 +293,9 @@ impl ServiceSync {
             }
         } else if pull.new_waits {
             waited.remove(&scope);
+        }
+        if pull.team.pinned_now {
+            ctx.newly_pinned.insert(scope);
         }
         ctx.awaiting_copies.retain(|key| {
             key.scope != scope
@@ -451,6 +483,38 @@ impl ServiceSync {
                 writes.held.push(held(HeldReason::Unreadable, key, record));
                 continue;
             }
+            if is_team_data(pull.scope, &record.kind) {
+                let marker = is_marker(pull.scope, &record.kind);
+                let sealed_body = record.fields.as_ref().is_some_and(is_sealed_body);
+                let judged = marker
+                    || sealed_body
+                    || (record.deleted.is_some() && (!pull.snapshot || pull.team.waits_for_marker));
+                if pull.snapshot && (judged || pull.team.waits_for_marker) {
+                    pull.keep(record)?;
+                    continue;
+                }
+                if judged {
+                    self.flush_run(pull, run.take()).await?;
+                    let place = if pull.team.again {
+                        Place::Snapshot
+                    } else {
+                        Place::Delta(pull.in_force)
+                    };
+                    sealed.push((record, place));
+                    // What follows the marker is judged by it.
+                    if marker {
+                        self.take_sealed(pull, adapters, std::mem::take(&mut sealed), &mut writes, &mut to_settle)
+                            .await?;
+                    }
+                    continue;
+                }
+                if pull.team.pinned {
+                    if pull.team.library {
+                        writes.held.push(held(HeldReason::Unreadable, key, record));
+                    }
+                    continue;
+                }
+            }
             // A copy without what a store needs to hold it is one this build cannot read: held by id, never applied,
             // so no pass reads its absence from the store as a deletion (0054, Rules for both providers).
             if let (Some(kind), Some(fields), None) = (record.kind.known(), record.fields.as_ref(), record.deleted)
@@ -599,6 +663,7 @@ impl ServiceSync {
             held_sealed: Vec::new(),
             sealed_settle: HashMap::new(),
             sealed_floors: HashMap::new(),
+            team: TeamPull::default(),
         };
         row.older_cursor = page.cursor.clone().filter(|_| !page.records.is_empty());
         let writes = self.take_page(&mut pull, &adapters, page.records).await?;
