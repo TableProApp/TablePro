@@ -9,6 +9,7 @@ use crate::column::ColumnInfo;
 use crate::commit::{CommitResolution, CommitToken};
 use crate::connection_warning::ConnectionWarning;
 use crate::ddl::{CharacterSet, DatabaseChoices, InboundForeignKey, OutboundForeignKey, TableDefinition};
+use crate::debug::RoutineDebugger;
 use crate::dialect::SqlDialect;
 use crate::dump::{DumpCatalog, DumpScope};
 use crate::editor_session::{EditorSession, EditorSessionOptions};
@@ -58,6 +59,12 @@ pub trait Connection: Send + Sync {
     /// What the user should know about how the connection opened.
     fn warnings(&self) -> Vec<ConnectionWarning> {
         Vec::new()
+    }
+
+    /// None on a driver that cannot debug routines, so a menu can ask
+    /// without a call.
+    fn routine_debugger(&self) -> Option<&dyn RoutineDebugger> {
+        None
     }
 
     fn link_state(&self) -> LinkState;
