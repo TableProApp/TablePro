@@ -17,7 +17,7 @@ pub(super) const PADDING_SIZES: [usize; 16] = [
     63, 64, 127, 128, 255, 256, 511, 512, 1023, 1024, 2047, 2048, 4095, 4096, 8191, 8192,
 ];
 
-fn scope_json(scope: Scope) -> JsonValue {
+pub(super) fn scope_json(scope: Scope) -> JsonValue {
     obj(vec![
         ("type", s(scope.type_name())),
         ("owner", s(&uuid_to_wire(scope.owner()))),

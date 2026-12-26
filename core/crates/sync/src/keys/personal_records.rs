@@ -12,7 +12,7 @@ use tablepro_keys::body::{parse_sealed, sealed_json};
 use tablepro_keys::encoding::{KeyPurpose, Version};
 use tablepro_keys::json::{self, JsonValue};
 use tablepro_keys::keys::ScopeKey;
-use tablepro_keys::record::{self as sealing, RecordIdKey};
+use tablepro_keys::record::{self as sealing, RecordIdKey, RecordReader, RecordScope};
 use tablepro_keys::scope_key::Start;
 
 use super::KeyService;
@@ -86,7 +86,7 @@ impl KeyService {
                 let sealed = sealing::seal_record(
                     &key,
                     &self.origin,
-                    self.account,
+                    RecordScope::Personal(self.account),
                     record.kind.as_str(),
                     &record.wire_id,
                     kv,
@@ -156,10 +156,12 @@ impl KeyService {
         let plaintext = sealing::open_record(
             key,
             &self.origin,
-            self.account,
+            RecordReader::Personal {
+                account: self.account,
+                ids,
+            },
             record.kind.as_str(),
             &record.wire_id,
-            ids,
             &sealed,
         )?;
         let body = match plaintext.fields() {
