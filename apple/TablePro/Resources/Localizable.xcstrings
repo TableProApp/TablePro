@@ -7562,6 +7562,10 @@
         }
       }
     },
+    "%@ can't be called from a query." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "%@ can't match a pattern (regex). Choose another operator, such as contains." : {
       "localizations" : {
         "fr" : {
@@ -25273,6 +25277,10 @@
           }
         }
       }
+    },
+    "%1$@ takes a %2$@, which a form can't fill in. Write the call in a query tab." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "%1$@ The search path could not be set back to %2$@: %3$@" : {
       "extractionState" : "manual",
@@ -147010,6 +147018,9 @@
         }
       }
     },
+    "Couldn't Read the Parameters" : {
+
+    },
     "Couldn't Read the Parts" : {
       "localizations" : {
         "fr" : {
@@ -162737,6 +162748,9 @@
           }
         }
       }
+    },
+    "Default for %@" : {
+
     },
     "Default JSON view" : {
       "localizations" : {
@@ -301917,6 +301931,9 @@
         }
       }
     },
+    "NULL for %@" : {
+
+    },
     "NULL only equals NULL" : {
       "localizations" : {
         "fr" : {
@@ -340650,6 +340667,9 @@
         }
       }
     },
+    "Reading the Parameters…" : {
+
+    },
     "Reading the saved value…" : {
       "localizations" : {
         "fr" : {
@@ -365806,6 +365826,9 @@
         }
       }
     },
+    "Run “%@”" : {
+
+    },
     "Run %@" : {
       "localizations" : {
         "fr" : {
@@ -367779,6 +367802,9 @@
           }
         }
       }
+    },
+    "Run Routine…" : {
+
     },
     "Run Script" : {
       "localizations" : {
@@ -397049,6 +397075,10 @@
           }
         }
       }
+    },
+    "Showing the first of %d result sets this call returned." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Showing the first of %d result sets. End each statement with a semicolon to see every result." : {
       "extractionState" : "manual",
@@ -442594,6 +442624,9 @@
           }
         }
       }
+    },
+    "The call opens in a new query tab and runs there." : {
+
     },
     "The calls that led here appear while the routine is paused." : {
       "localizations" : {
@@ -505126,6 +505159,9 @@
           }
         }
       }
+    },
+    "This runs the statement again to read every row, and it may change data. Continue?" : {
+
     },
     "This save also edits key columns, and the counts don't include those edits." : {
       "localizations" : {

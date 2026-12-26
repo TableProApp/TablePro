@@ -63,14 +63,14 @@ struct PostgreSQLRoutineCallFormTests {
         #expect(form.parameters.map(\.defaultValue) == [.none, .declared, .declared])
         #expect(!form.isRepeatable)
         #expect(try form.statement([nil, "a", "c"])
-            == #"CALL "public"."place_order"(NULL::pg_catalog.int4, :a::pg_catalog.int4, :c::pg_catalog.text)"#)
+            == #"CALL "public"."place_order"(NULL::"pg_catalog"."int4", :a::pg_catalog.int4, :c::pg_catalog.text)"#)
     }
 
     @Test("A parameter left out takes the default it declares, whatever comes after it")
     func omittedParametersKeepTheirDefault() throws {
         let form = try PostgreSQLRoutineCallForm.form(for: Self.procedure)
         #expect(try form.statement([nil, nil, "c"])
-            == #"CALL "public"."place_order"(NULL::pg_catalog.int4, (5)::pg_catalog.int4, :c::pg_catalog.text)"#)
+            == #"CALL "public"."place_order"(NULL::"pg_catalog"."int4", (5)::pg_catalog.int4, :c::pg_catalog.text)"#)
     }
 
     @Test("A default the server can't show is not offered")
