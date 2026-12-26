@@ -8,4 +8,5 @@
 mod catalog;
 mod connect;
 mod run;
+mod sql;
 mod support;

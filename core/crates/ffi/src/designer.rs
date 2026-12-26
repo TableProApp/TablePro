@@ -5,9 +5,10 @@ use std::sync::{Arc, PoisonError};
 use tablepro_core::ForeignKeyInfo;
 use tablepro_core::column::ColumnDefault;
 use tablepro_core::ddl::{
-    BuildDdlError, ChangeReview, CharacterSet, DdlPlan, DefaultRefusal, DestructiveChange, DraftColumn, DraftProblem,
-    DraftTableOptions, DraftType, ForeignKeyDetails, PendingStructure, Permission, ReferentialAction, RefusalReason,
-    SaveBlocker, StructureAbilities, TableChanges, TableDefinition, TableDraft, diff_table, parse_next_auto_increment,
+    BuildDdlError, ChangeReview, CharacterSet, DdlOperation, DdlPlan, DefaultRefusal, DestructiveChange, DraftColumn,
+    DraftProblem, DraftTableOptions, DraftType, ForeignKeyDetails, PendingStructure, Permission, ReferentialAction,
+    RefusalReason, SaveBlocker, StructureAbilities, TableChanges, TableDefinition, TableDraft, diff_table,
+    parse_next_auto_increment,
 };
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{IndexInfo, IndexKey, TableRef};
@@ -559,7 +560,7 @@ impl TableDesigner {
                 };
                 (Some(plan), Some(review), None)
             }
-            Err(error) => (None, None, Some(build_blocker_tag(error, &pending))),
+            Err(error) => (None, None, Some(refused_build(error, pending.operation()))),
         };
         // The draft is checked before the engine's plan, so a draft that cannot be written says why first.
         let blocked = pending
@@ -865,7 +866,7 @@ fn draft_column(
     (column, problem)
 }
 
-fn index_info(input: IndexInput) -> IndexInfo {
+pub(crate) fn index_info(input: IndexInput) -> IndexInfo {
     IndexInfo {
         name: input.name,
         keys: input
@@ -901,7 +902,7 @@ fn restored_index(index: IndexInfo, original: Option<&TableDefinition>) -> Index
         .unwrap_or(index)
 }
 
-fn foreign_key_info(input: ForeignKeyInput) -> ForeignKeyInfo {
+pub(crate) fn foreign_key_info(input: ForeignKeyInput) -> ForeignKeyInfo {
     ForeignKeyInfo {
         name: input.name,
         columns: input.columns,
@@ -1118,7 +1119,7 @@ fn draft_tag(problem: &DraftProblem) -> SaveBlockerTag {
     }
 }
 
-fn blocker_tag(blocker: SaveBlocker, invalid_next: Option<u64>) -> SaveBlockerTag {
+pub(crate) fn blocker_tag(blocker: SaveBlocker, invalid_next: Option<u64>) -> SaveBlockerTag {
     match blocker {
         SaveBlocker::Draft(problem) => draft_tag(&problem),
         SaveBlocker::UnparsedDefault(column) => SaveBlockerTag::UnparsedDefault { column },
@@ -1129,7 +1130,7 @@ fn blocker_tag(blocker: SaveBlocker, invalid_next: Option<u64>) -> SaveBlockerTa
 }
 
 // What the engine refused while writing the draft, worded by the app as the draft's other problems are.
-fn build_blocker_tag(error: BuildDdlError, pending: &PendingStructure) -> SaveBlockerTag {
+pub(crate) fn refused_build(error: BuildDdlError, operation: DdlOperation) -> SaveBlockerTag {
     match error {
         BuildDdlError::Draft(problem) => draft_tag(&problem),
         BuildDdlError::Unsupported(operation) => SaveBlockerTag::Unsupported {
@@ -1163,7 +1164,7 @@ fn build_blocker_tag(error: BuildDdlError, pending: &PendingStructure) -> SaveBl
         BuildDdlError::NotAsReviewed
         | BuildDdlError::InvalidOption { .. }
         | BuildDdlError::InvalidMaintenanceOption { .. } => SaveBlockerTag::Unsupported {
-            operation: pending.operation().code().to_owned(),
+            operation: operation.code().to_owned(),
         },
     }
 }

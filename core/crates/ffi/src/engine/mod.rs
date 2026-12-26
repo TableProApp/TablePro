@@ -3,13 +3,19 @@
 //
 // `debugger` waits for the PL/SQL debugger of the Oracle driver and for `core::debug`.
 
+mod browse;
 mod catalog;
 mod connect;
+mod rows;
 mod run;
 mod session;
+mod structure;
 mod tunnel;
 mod value;
 
+pub use browse::{EngineBrowse, EngineColumnKind, EngineFilterOp, EngineFilterRule, EngineScript, EngineSort};
 pub use connect::{EngineOptions, connect_engine};
+pub use rows::{EngineCell, EngineCellEdit, EngineColumn, EngineRowChange, EngineRowRefusal, EngineRowWrite};
 pub use session::EngineSession;
+pub use structure::{EngineColumnDefinition, EngineIdentity, EnginePlan, EngineTableChange};
 pub use value::{EngineParameter, EngineValue, EngineValueKind};

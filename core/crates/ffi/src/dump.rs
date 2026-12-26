@@ -8,7 +8,6 @@ use tablepro_core::dump::{
     self, DumpError, DumpObjectKind, DumpOutput, DumpOutputClosed, DumpReport, DumpRequest, DumpScope, DumpSkipReason,
     GzipChunks, write_dump,
 };
-use tablepro_core::meta::TableRef;
 use tablepro_session::OperationKind;
 use tablepro_session::runtime::Tasks;
 
@@ -161,7 +160,7 @@ impl From<DumpReport> for DumpReportRecord {
                 .omitted
                 .into_iter()
                 .map(|omitted| DumpOmittedRecord {
-                    table: table_name(omitted.table),
+                    table: TableName::from(omitted.table),
                     column: omitted.column,
                     count: omitted.count,
                 })
@@ -176,15 +175,8 @@ impl From<DumpReport> for DumpReportRecord {
                     reason: skipped.reason.into(),
                 })
                 .collect(),
-            unordered: report.unordered.into_iter().map(table_name).collect(),
+            unordered: report.unordered.into_iter().map(TableName::from).collect(),
         }
-    }
-}
-
-fn table_name(table: TableRef) -> TableName {
-    TableName {
-        schema: table.schema,
-        name: table.name,
     }
 }
 
@@ -415,6 +407,8 @@ impl DumpOutput for FileDumpOutput {
 
 #[cfg(test)]
 mod tests {
+    use tablepro_core::meta::TableRef;
+
     use tablepro_core::DriverError;
     use tablepro_core::browse::BrowseSqlError;
     use tablepro_core::dump::{DumpSkip, OmittedValues};

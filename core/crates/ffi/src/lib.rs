@@ -134,7 +134,12 @@ pub use dump::{
     DumpSkipRecord,
 };
 pub use editor::{QueryEditor, RunSettings};
-pub use engine::{EngineOptions, EngineParameter, EngineSession, EngineValue, EngineValueKind, connect_engine};
+pub use engine::{
+    EngineBrowse, EngineCell, EngineCellEdit, EngineColumn, EngineColumnDefinition, EngineColumnKind, EngineFilterOp,
+    EngineFilterRule, EngineIdentity, EngineOptions, EngineParameter, EnginePlan, EngineRowChange, EngineRowRefusal,
+    EngineRowWrite, EngineScript, EngineSession, EngineSort, EngineTableChange, EngineValue, EngineValueKind,
+    connect_engine,
+};
 pub use error::{
     BoxedErrorInfo, CertificateFileInfo, CoreError, ErrorCategoryTag, ErrorInfo, FileIoErrorTag, HostKeyFailure,
     RecoveryTag, ServerMessage, TlsFailureTag,

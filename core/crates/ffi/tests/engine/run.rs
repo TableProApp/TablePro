@@ -208,7 +208,7 @@ async fn a_failure_says_where(session: &EngineSession) {
     let ended = run(session, "SELECT 1 FROM dual;\nSELECT nothing_here FROM dual").await;
 
     let server = ended.failure().server.as_ref().expect("the server's own words");
-    assert_eq!(server.code.as_deref(), Some("904"));
+    assert_eq!(server.code.as_deref(), Some("ORA-00904"));
     assert_eq!(server.position, Some(28));
     assert_eq!(ended.rows(0).len(), 1);
 }

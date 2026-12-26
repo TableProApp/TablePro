@@ -107,7 +107,7 @@ async fn a_session_names_its_server_answers_and_closes() {
     let error = wrong.as_mut().expect_err("a refused login");
     assert_eq!(
         error.server.as_ref().and_then(|server| server.code.as_deref()),
-        Some("1017"),
+        Some("ORA-01017"),
         "{error:?}"
     );
 
