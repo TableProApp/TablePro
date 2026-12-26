@@ -567,9 +567,9 @@ struct TeamEncryptionModelTests {
             == String(format: String(localized: "This version of TablePro can't show this kind of item (%@)."), "library_query"))
     }
 
-    @Test("A refused item is offered another try unless the item itself is what's refused")
+    @Test("A refused item is offered another try, but for one with a secret")
     func refusedItemTriesAgain() async throws {
-        #expect(!F.item("q1", reason: .refused(code: "too_large")).canTryAgain)
+        #expect(F.item("q1", reason: .refused(code: "too_large")).canTryAgain)
         #expect(!F.item("q1", reason: .refused(code: "secret_key")).canTryAgain)
         #expect(!F.item("q1", reason: .changed).canTryAgain)
         #expect(!F.item("q1", reason: .sameId).canTryAgain)

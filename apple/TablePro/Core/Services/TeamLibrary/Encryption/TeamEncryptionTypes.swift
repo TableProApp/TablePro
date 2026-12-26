@@ -126,7 +126,7 @@ internal struct TeamItemToDecide: Equatable, Identifiable, Sendable {
         case newDestination
         // Its id differs from another item's only in case, so only Remove settles it.
         case sameId
-        // Refused once encrypted. Remove settles it, and so can another try for what isn't in the item itself.
+        // Refused once encrypted. Remove, an edit or another try can settle it.
         case refused(code: String)
     }
 
@@ -177,10 +177,10 @@ internal struct TeamItemToDecide: Equatable, Identifiable, Sendable {
         }
     }
 
-    // The same item is refused again for its size or its secret.
+    // An edit keeps a secret no app knows, so only Remove settles that.
     var canTryAgain: Bool {
         guard case .refused(let code) = reason else { return false }
-        return !["too_large", "secret_key"].contains(code)
+        return code != "secret_key"
     }
 
     // What the owner has to look at may be in a member no named line shows, and an unknown kind has no other lines.

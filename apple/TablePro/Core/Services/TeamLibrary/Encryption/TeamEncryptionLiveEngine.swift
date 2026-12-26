@@ -13,7 +13,7 @@ extension SyncService: TeamEncryptionEngine {
             state: team.encryption.map(TeamEncryptionState.init),
             access: team.access.map(TeamLibraryAccess.init),
             unreadableItems: Int(team.unreadableItems),
-            waitingItems: 0
+            waitingItems: Int(team.waitingItems)
         )
     }
 
@@ -216,7 +216,7 @@ private extension TeamItemToDecide {
             query: info.query,
             others: info.others.map { Member(path: $0.path, value: $0.value) },
             reason: Reason(info.reason),
-            destinationChanged: false
+            destinationChanged: info.destinationChanged
         )
     }
 }
@@ -239,6 +239,10 @@ private extension TeamItemToDecide.Connection {
 private extension TeamItemToDecide.Reason {
     init(_ tag: TeamUndecidedReasonTag) {
         self = switch tag {
+        case .sameId: .sameId
+        case .notApplied: .notApplied
+        case .waitingForApproval: .waitingForApproval
+        case .newDestination: .newDestination
         case .changed: .changed
         case .notOnThisDevice: .notOnThisDevice
         case .noLocalCopy: .noLocalCopy
