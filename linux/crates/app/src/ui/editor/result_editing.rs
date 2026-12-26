@@ -692,7 +692,7 @@ fn editable_rows(target: &EditTarget, view: &ResultSetView) -> Vec<RowData> {
         visible: 0..width,
         identity: width..width,
     };
-    let keys = RowKeyBuilder::for_page(&target.identity, &target.save_columns, &layout);
+    let keys = RowKeyBuilder::for_page(&target.identity, &target.save_columns, &layout, &view.columns);
     let key_columns: Vec<usize> = (0..width)
         .filter(|index| target.traced[*index] && target.save_columns[*index].primary_key)
         .collect();
