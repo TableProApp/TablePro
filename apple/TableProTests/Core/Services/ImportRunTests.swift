@@ -153,6 +153,25 @@ struct ImportStopResultTests {
         #expect(result.fate(for: 1) == .kept)
     }
 
+    @Test("The question names a table emptied ahead of its file, until one of its files starts to fill it")
+    func tablesEmptiedAhead() {
+        let emptied = ImportFileEffect(
+            index: 1, table: "album", rollback: .transactional, admittedWrite: true, deletedRows: true, emptiedAhead: true
+        )
+        var value = ledger()
+        #expect(!value.question.contains("leaves them empty"))
+
+        value.effects[1] = emptied
+        #expect(value.tablesLeftEmpty == ["album"])
+        #expect(value.canChooseCommit)
+        #expect(value.question.contains("so a commit leaves them empty: album."))
+
+        value.effects[2] = emptied
+        value.effects[1]?.emptiedAhead = false
+        #expect(value.tablesLeftEmpty.isEmpty)
+        #expect(!value.question.contains("leaves them empty"))
+    }
+
     @Test("Duplicate target tables keep separate file counts")
     func duplicateTargets() {
         var value = ledger()

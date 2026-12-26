@@ -12,12 +12,19 @@ use crate::catalog::{result_column, text_column};
 use crate::codec::typed;
 use crate::editor::statement_class::{StatementClass, classify};
 use crate::errors::{map_error, read_only_refusal};
+use crate::read_only;
+use crate::server_product::ServerProduct;
 use crate::workspace_call::{decode_row, describe};
 
 /// The read's transaction. Its SELECT takes the snapshot, after which
-/// the server refuses SET TRANSACTION READ WRITE and any other way of
+/// PostgreSQL refuses SET TRANSACTION READ WRITE and any other way of
 /// making the transaction writable, so user SQL cannot write in it.
-const BEGIN: &str = "START TRANSACTION READ ONLY; SET LOCAL statement_timeout = 0; SELECT 1";
+fn begin(product: ServerProduct) -> String {
+    format!(
+        "{}; SET LOCAL statement_timeout = 0; SELECT 1",
+        read_only::start(product)
+    )
+}
 
 /// Every row of a read, into the sink, inside a read-only transaction
 /// with no server timeout: an export can take minutes, and the caller's
@@ -26,6 +33,7 @@ const BEGIN: &str = "START TRANSACTION READ ONLY; SET LOCAL statement_timeout = 
 /// the user's SQL.
 pub(crate) async fn stream(
     client: &Client,
+    product: ServerProduct,
     conforming: bool,
     read: &ReadStatement,
     sink: &mut dyn ResultSink,
@@ -33,7 +41,10 @@ pub(crate) async fn stream(
     if let ReadStatement::User(sql) = read {
         refuse_transaction_control(sql.as_str(), conforming)?;
     }
-    client.batch_execute(BEGIN).await.map_err(|error| map_error(&error))?;
+    client
+        .batch_execute(&begin(product))
+        .await
+        .map_err(|error| map_error(&error))?;
     let mut emitter = ReadEmitter::new(sink);
     let streamed = match read {
         ReadStatement::Generated(statement) => {

@@ -41,7 +41,7 @@ Windows share nothing but `AppServices`. CI fails on a `thread_local!` under `cr
 
 **A structure save is reviewed before it starts.** `WorkspaceHandle::save` is the one route for a tab's Save and Ctrl+S and for a close that chose Save, so the review is never skipped. For a structure tab it plans the draft with the session's `DdlDialect` into a `ChangeReview` before it takes anything from the tracker or opens a `SaveLedger` entry:
 
-- The review dialog asks first when the plan loses something (a dropped column, index or foreign key, a type change, a table rebuild), or when the engine applies DDL statement by statement (`EngineProfile`, from the driver's `ddl_writes`) and the plan has more than one statement. Cancel is the default response.
+- The review dialog asks first when the plan loses something (a dropped column, index or foreign key, a type change, a table rebuild), or when the engine applies DDL statement by statement (`EngineProfile`, from the driver's `ddl_writes`, which `DdlDialect::ddl_writes` corrects for the connected server) and the plan has more than one statement. Cancel is the default response.
 - After Save the draft is planned again, and a plan that changed while the dialog was open is refused with `BuildDdlError::NotAsReviewed`. The save itself runs only a plan that `ChangeReview::matches`, so a connection replaced in the meantime never runs statements the user did not see.
 - A tab has one review at a time. A second save while it is open gets `SaveRejection::InReview`.
 - Cancel returns `SaveRejection::ReviewDeclined`, which shows no alert. `CloseGuard` takes it as Keep Open and starts none of the saves after it.

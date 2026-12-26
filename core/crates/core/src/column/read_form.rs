@@ -10,6 +10,9 @@ pub enum ReadForm {
     /// Read as a numeric string the server formatted. Exact to the
     /// column's declared precision.
     ServerNumeric,
+    /// Decoded from text the server rounded, so it may not be the stored
+    /// value.
+    Rounded,
 }
 
 impl ReadForm {

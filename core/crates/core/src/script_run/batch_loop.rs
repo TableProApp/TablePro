@@ -8,6 +8,7 @@ use tokio_util::sync::CancellationToken;
 use crate::call_options::CallOptions;
 use crate::editor_session::{EditorSession, EditorSessionState};
 use crate::error::DriverError;
+use crate::plan::ExplainVariant;
 use crate::read_only_refusal::ReadOnlyRefusal;
 use crate::result_event::ResultEvent;
 use crate::result_sink::{ResultSink, SinkFlow};
@@ -102,13 +103,17 @@ pub async fn run_batches(
                 collector: collector.clone(),
             });
             let started = Instant::now();
-            let ran = editor.run(sql, options, sink).await;
+            let ran = match run.explain {
+                Some(variant) => editor.explain_plan(variant, sql, options, sink).await,
+                None => editor.run(sql, options, sink).await,
+            };
             let elapsed_ms = started.elapsed().as_millis();
             let collected = std::mem::replace(&mut *lock(&collector), BatchCollector::new(store.clone()));
             let state = editor.state();
             let lost = state == EditorSessionState::Lost;
             let in_transaction = transaction_open(after.transaction);
-            let outcome = collected.finish(ran, state, in_transaction, batch.error_base);
+            let mut outcome = collected.finish(ran, state, in_transaction, batch.error_base);
+            leave_out_prefix(&mut outcome.entries, run.explain, batch.error_base);
             let unsaid = outcome.transaction == Some(TransactionState::Unknown);
             unsettled = script_continues && !lost;
             // A lost session's last word describes a connection that is
@@ -147,6 +152,21 @@ pub async fn run_batches(
         settle(editor, &mut after).await;
     }
     after
+}
+
+// The server counts an error's position in the text it got, which a prefix variant starts with words the buffer does
+// not have. An error in those words is nowhere in the buffer.
+fn leave_out_prefix(entries: &mut [ScriptEntry], explain: Option<&ExplainVariant>, error_base: usize) {
+    let Some(before) = explain.map(ExplainVariant::chars_before_statement) else {
+        return;
+    };
+    for entry in entries {
+        if let ScriptEntry::Failed { error_char, .. } = entry {
+            *error_char = error_char
+                .and_then(|at| at.checked_sub(before))
+                .filter(|at| *at >= error_base);
+        }
+    }
 }
 
 // A fresh token: a stopped script still has to know where it left the session.

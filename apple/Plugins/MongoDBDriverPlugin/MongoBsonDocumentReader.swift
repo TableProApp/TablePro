@@ -18,6 +18,8 @@ nonisolated struct MongoReadDocument {
     /// The compact canonical Extended JSON of the first `_id`, or nil when the document has none.
     let identifier: String?
     let bsonSize: Int?
+    /// The bytes the server sent, which an export builds its fields from. Nil for a document a script built.
+    var stored: Data?
 
     /// A document that only exists as Extended JSON, which is what a script builds and hands back.
     init?(canonicalJSON text: String) {
@@ -97,6 +99,22 @@ nonisolated final class MongoBsonDocumentReader {
         return MongoReadDocument(
             dictionary: dictionary, canonical: canonical, identifier: state.identifier, bsonSize: length
         )
+    }
+
+    /// The top-level names in stored order, without decoding a value.
+    static func fieldNames(of stored: Data) -> [String]? {
+        let reader = MongoBsonDocumentReader(buildsCanonical: false)
+        return stored.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return nil }
+            let iterator = reader.iterator(atDepth: 0)
+            guard raw.count >= 5, bson_iter_init_from_data(iterator, base, raw.count) else { return nil }
+            var names: [String] = []
+            while bson_iter_next(iterator) {
+                guard let name = key(iterator) else { return nil }
+                names.append(name)
+            }
+            return reachedEnd(iterator) ? names : nil
+        }
     }
 
     private struct State {

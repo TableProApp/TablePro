@@ -147,6 +147,7 @@ mod tests {
         mime_types: &["application/vnd.sqlite3"],
         empty_file_is_database: true,
         opens_encrypted_files: false,
+        backs_up_to_file: false,
     }));
 
     static DUCKDB: DriverCapabilities = capabilities(EndpointKind::File(FileFormat {
@@ -158,6 +159,7 @@ mod tests {
         mime_types: &[],
         empty_file_is_database: false,
         opens_encrypted_files: false,
+        backs_up_to_file: false,
     }));
 
     static ENCRYPTING: DriverCapabilities = capabilities(EndpointKind::File(FileFormat {
@@ -169,6 +171,7 @@ mod tests {
         mime_types: &[],
         empty_file_is_database: true,
         opens_encrypted_files: true,
+        backs_up_to_file: false,
     }));
 
     static NETWORK: DriverCapabilities = capabilities(EndpointKind::Network { default_port: 5432 });

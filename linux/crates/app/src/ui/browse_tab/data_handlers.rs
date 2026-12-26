@@ -250,7 +250,12 @@ impl BrowseModel {
         let QueryResult { columns, rows, .. } = result;
         // The tracker saves a row by its primary key, so that is what
         // names it here too.
-        let keys = RowKeyBuilder::for_page(&pk_identity(&self.current_columns), &self.current_columns, &layout);
+        let keys = RowKeyBuilder::for_page(
+            &pk_identity(&self.current_columns),
+            &self.current_columns,
+            &layout,
+            &columns,
+        );
         let row_count = rows.len();
         let visible_end = layout.visible.end;
         let rows: Vec<RowData> = rows

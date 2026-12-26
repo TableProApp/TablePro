@@ -329,6 +329,13 @@ pub const ACCELERATORS: &[Accelerator] = &[
         &["<Primary><Shift>Return"],
         Listed(ShortcutSection::SqlEditor),
     ),
+    local(
+        SqlEditor,
+        CAPTURE,
+        "editor.explain",
+        &["<Primary><Alt>e"],
+        Listed(ShortcutSection::SqlEditor),
+    ),
     // Enabled only while a query runs, so otherwise Escape goes on to the
     // completion popup.
     local(

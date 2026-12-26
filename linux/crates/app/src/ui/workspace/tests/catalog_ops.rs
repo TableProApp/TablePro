@@ -681,10 +681,12 @@ fn tabs_closed_by_a_drop_cannot_be_reopened() {
     );
 }
 
+/// On MySQL, whose sidebar lists databases as schemas, so the editor's
+/// menu is the only one to ask for them.
 #[gtk4::test]
 fn a_database_change_or_a_refresh_lists_each_editor_tabs_databases_again() {
     let test = TestWindow::connected_with("RelistDatabases", |script| {
-        script.dialect = postgres();
+        script.dialect = mysql();
         script.list_databases.always(FakeReply::ok(vec![SchemaInfo {
             name: "shop".to_owned(),
             is_default: true,

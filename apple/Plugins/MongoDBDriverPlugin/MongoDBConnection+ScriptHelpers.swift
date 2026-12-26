@@ -53,7 +53,10 @@ nonisolated struct MongoScriptDocumentBatch: Sendable {
             switch document {
             case .bson(let stored):
                 #if canImport(CLibMongoc)
-                if let document = reader.read(stored) { read.append(document) }
+                if var document = reader.read(stored) {
+                    document.stored = stored
+                    read.append(document)
+                }
                 #endif
             case .json(let text):
                 if let document = MongoReadDocument(canonicalJSON: text) { read.append(document) }

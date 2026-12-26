@@ -543,6 +543,7 @@ impl SessionWindow {
             SessionWindowInput::DatabaseDropFinished(target) => self.lift_reservation(&target),
             SessionWindowInput::DatabasesChanged(key) => self.databases_changed(&key),
             SessionWindowInput::OpenDatabaseIn { key, database } => self.open_database_in(&key, database),
+            SessionWindowInput::ListDatabases(key) => self.list_databases(&key),
             SessionWindowInput::MovedTab(asked) => self.on_moved_tab(asked),
             SessionWindowInput::SessionTeardownApproved(key) => self.on_session_teardown_approved(&key),
             SessionWindowInput::ShowSession(key) => self.show_session(&key),

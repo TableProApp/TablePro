@@ -5,12 +5,21 @@
 
 import Foundation
 
+// What a Stop does to the tables that foreign keys link to the one being copied.
+internal enum TransferLinkedTables: Equatable, Sendable {
+    case none
+    // They share its transaction.
+    case takenBackTogether
+    // They were emptied before the first row went in, outside any transaction the copy can roll back.
+    case emptiedFirst
+}
+
 internal enum TransferJob: Equatable, Sendable {
     case export
     case dataImport
     case backup(databaseCount: Int)
     case restore
-    case tableTransfer(wrapsEachTable: Bool)
+    case tableTransfer(wrapsEachTable: Bool, linkedTables: TransferLinkedTables = .none)
     case objectCopy
 
     internal var title: String {
@@ -21,6 +30,22 @@ internal enum TransferJob: Equatable, Sendable {
         case .restore: return String(localized: "Restoring")
         case .tableTransfer: return String(localized: "Transferring")
         case .objectCopy: return String(localized: "Copying")
+        }
+    }
+
+    private static func transferLeaves(wrapsEachTable: Bool, linkedTables: TransferLinkedTables) -> String {
+        switch linkedTables {
+        case .emptiedFirst:
+            return String(localized: """
+                Rows already transferred stay. Tables linked by foreign keys were emptied first, so the ones not copied \
+                yet stay empty.
+                """)
+        case .takenBackTogether:
+            return String(localized: "Tables already transferred stay, except the ones linked to this table by foreign keys.")
+        case .none:
+            return wrapsEachTable
+                ? String(localized: "Tables already transferred stay.")
+                : String(localized: "Rows already transferred stay.")
         }
     }
 
@@ -64,15 +89,13 @@ internal enum TransferJob: Equatable, Sendable {
                 confirmButton: String(localized: "Stop Restore"),
                 consequence: String(localized: "The database may be left partly restored.")
             )
-        case .tableTransfer(let wrapsEachTable):
+        case .tableTransfer(let wrapsEachTable, let linkedTables):
             return TransferStopPolicy(
                 action: .stop,
                 confirmationTitle: String(localized: "Stop Transfer?"),
                 confirmButton: String(localized: "Stop Transfer"),
                 // The checkbox asks for a transaction; an engine without one cannot roll back, so nothing is promised.
-                consequence: wrapsEachTable
-                    ? String(localized: "Tables already transferred stay.")
-                    : String(localized: "Rows already transferred stay.")
+                consequence: Self.transferLeaves(wrapsEachTable: wrapsEachTable, linkedTables: linkedTables)
             )
         case .objectCopy:
             return TransferStopPolicy(

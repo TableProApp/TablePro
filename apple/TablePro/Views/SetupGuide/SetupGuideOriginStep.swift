@@ -20,7 +20,7 @@ internal struct SetupGuideOriginStep: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(String(localized: "How to start"))
-            .modifier(SetupGuideArrowKeys(move: move))
+            .modifier(ArrowKeys(move: move))
 
             Menu {
                 ForEach(Self.compact, id: \.self) { origin in
@@ -67,7 +67,7 @@ internal struct SetupGuideOriginStep: View {
     }
 
     // Up and down walk the tiles; the other ways to import are a menu, with its own keys.
-    private func move(_ direction: SetupGuideArrowKeys.Direction) -> Bool {
+    private func move(_ direction: ArrowKeys.Direction) -> Bool {
         guard direction == .up || direction == .down else { return false }
         let current = focused ?? model.origin
         guard let index = Self.tiles.firstIndex(of: current) else { return false }

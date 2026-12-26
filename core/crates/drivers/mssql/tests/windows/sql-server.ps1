@@ -11,6 +11,12 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
+# Tries again when the connection drops, which Invoke-WebRequest does not.
+function Save-Url([string]$Url, [string]$File) {
+    curl.exe --fail --location --silent --show-error --retry 4 --retry-all-errors --output $File $Url
+    if ($LASTEXITCODE -ne 0) { throw "could not download $Url" }
+}
+
 function Get-NetLibKey {
     $instance = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\Instance Names\SQL').MSSQLSERVER
     "HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\$instance\MSSQLServer\SuperSocketNetLib"
@@ -29,7 +35,7 @@ function Restart-SqlServer {
 if ($Install) {
     $exe = Join-Path $env:RUNNER_TEMP 'SQLEXPR_x64_ENU.exe'
     $extract = Join-Path $env:RUNNER_TEMP 'sqlexpr'
-    Invoke-WebRequest 'https://download.microsoft.com/download/3/8/d/38de7036-2433-4207-8eae-06e247e17b25/SQLEXPR_x64_ENU.exe' -OutFile $exe
+    Save-Url 'https://download.microsoft.com/download/3/8/d/38de7036-2433-4207-8eae-06e247e17b25/SQLEXPR_x64_ENU.exe' $exe
     $sha256 = (Get-FileHash $exe -Algorithm SHA256).Hash
     if ($sha256 -ne '2E61C8BBDE6021F9026C54AD9DB4BBB1227E68761D4C00A6A50A2C70FE7AFE05') { throw "SQLEXPR_x64_ENU.exe has SHA-256 $sha256" }
     Start-Process $exe -ArgumentList '/q', "/x:$extract" -Wait
@@ -49,7 +55,7 @@ if ($Install) {
 
     # CU1 fixes RTM's Strict RPC decoder (KB5022375, bug 2042238).
     $update = Join-Path $env:RUNNER_TEMP 'SQLServer2022-KB5022375-x64.exe'
-    Invoke-WebRequest 'https://catalog.s.download.windowsupdate.com/c/msdownload/update/software/updt/2023/03/sqlserver2022-kb5022375-x64_ab34fe7633beef56c7bce1e212a6cf56c91f4e57.exe' -OutFile $update
+    Save-Url 'https://catalog.s.download.windowsupdate.com/c/msdownload/update/software/updt/2023/03/sqlserver2022-kb5022375-x64_ab34fe7633beef56c7bce1e212a6cf56c91f4e57.exe' $update
     $updateHash = (Get-FileHash $update -Algorithm SHA256).Hash
     if ($updateHash -ne '589F5609A99EDC07AAAD2C73FFE53E1259B6BC1BCDE3ED950468C8219D2C9594') { throw "SQL Server CU1 has SHA-256 $updateHash" }
     $patched = Start-Process $update -ArgumentList '/quiet', '/IAcceptSQLServerLicenseTerms', '/Action=Patch', '/InstanceName=MSSQLSERVER' -Wait -PassThru -NoNewWindow

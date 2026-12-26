@@ -483,7 +483,7 @@ impl Emitter<'_> {
     async fn open_set(&mut self, wire_columns: &[MySqlColumn]) {
         let columns: Arc<[ResultColumn]> = wire_columns
             .iter()
-            .map(|column| result_column(column, MySqlTimestampMode::SessionLocal))
+            .map(|column| result_column(column, MySqlWireFormat::Text, MySqlTimestampMode::SessionLocal))
             .collect();
         // Taken at the first set, so a second one leaves none.
         let set_index = self.sets;

@@ -12,12 +12,13 @@ pub(super) fn bound_node(item: &gtk::ListItem) -> Option<(gtk::TreeListRow, Tree
     Some((row, node))
 }
 
-/// The connection a row belongs to: its own, or its schema's.
+/// The session a row belongs to: its own, or that of the database or
+/// connection it is under.
 pub(super) fn owning_key(row: &gtk::TreeListRow) -> Option<SessionKey> {
     let mut current = Some(row.clone());
     while let Some(row) = current {
         if let Some(node) = row.item().and_downcast::<TreeNode>()
-            && node.kind() == NodeKind::Connection
+            && matches!(node.kind(), NodeKind::Database | NodeKind::Connection)
         {
             return node.key();
         }
@@ -26,18 +27,16 @@ pub(super) fn owning_key(row: &gtk::TreeListRow) -> Option<SessionKey> {
     None
 }
 
-/// The row the keyboard focus is in or on: its expander or its eject
-/// button in the tree, the row itself in the search's list.
+/// The row of `list_view` the keyboard focus is in or on: its expander or
+/// its eject button in the tree, the row itself in the search's list.
 pub(super) fn focused_row(list_view: &gtk::ListView) -> Option<TreeRow> {
-    let mut widget = list_view.root()?.focus();
+    // The other list's row has a position too, which means nothing here.
+    let mut widget = list_view.root()?.focus().filter(|focus| focus.is_ancestor(list_view));
     while let Some(current) = widget {
         if let Some(row) = row_in(&current) {
             return Some(row);
         }
-        if &current == list_view.upcast_ref::<gtk::Widget>() {
-            return None;
-        }
-        widget = current.parent();
+        widget = current.parent().filter(|parent| parent != list_view);
     }
     None
 }
@@ -94,7 +93,7 @@ pub(super) fn rows_holding_nodes(row: &gtk::TreeListRow, node: &TreeNode) -> Vec
             (0..groups).filter_map(|position| row.child_row(position)).collect()
         }
         NodeKind::ObjectGroup | NodeKind::Placeholder => Vec::new(),
-        NodeKind::Group | NodeKind::Connection => child_rows(row),
+        NodeKind::Group | NodeKind::Connection | NodeKind::Database => child_rows(row),
     }
 }
 

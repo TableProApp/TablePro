@@ -1,6 +1,6 @@
 # 0028: A window holds several sessions in one tab view
 
-- **Status**: Accepted
+- **Status**: Accepted; the rows under a connection amended by 0060
 - **Date**: 2026-10-28
 
 ## Context

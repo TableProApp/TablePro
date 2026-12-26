@@ -14,7 +14,7 @@ final class QueryResultExportDataSource: PluginExportDataSource, @unchecked Send
     private let columns: [String]
     private let columnTypeNames: [String]
     private let rows: [[PluginCellValue]]
-    private let exportDocuments: [PluginExportDocument?]
+    private let exportDocuments: [RowExportDocument?]
     // One entry per row, by column; see `PluginQueryResult.valueTypes`.
     private let valueTypes: [[Int: String]]
     // Row index to the row, for rows holding values the page left on the server.
@@ -35,7 +35,7 @@ final class QueryResultExportDataSource: PluginExportDataSource, @unchecked Send
         columns: [String],
         columnTypeNames: [String],
         rows: [[PluginCellValue]],
-        exportDocuments: [PluginExportDocument?] = [],
+        exportDocuments: [RowExportDocument?] = [],
         valueTypes: [[Int: String]] = [],
         unloadedRows: [Int: UnloadedRow] = [:],
         fillUnloaded: UnloadedValueFill? = nil,
@@ -69,14 +69,14 @@ final class QueryResultExportDataSource: PluginExportDataSource, @unchecked Send
         let hasUnloaded = tableRows.hasUnloadedValues
         var rows: [[PluginCellValue]] = []
         rows.reserveCapacity(tableRows.count)
-        var exportDocuments: [PluginExportDocument?] = []
+        var exportDocuments: [RowExportDocument?] = []
         exportDocuments.reserveCapacity(tableRows.count)
         var valueTypes: [[Int: String]] = []
         valueTypes.reserveCapacity(tableRows.count)
         var unloadedRows: [Int: UnloadedRow] = [:]
         tableRows.forEachRow { index, row in
             rows.append(Array(row.values))
-            exportDocuments.append(tableRows.exportDocument(of: row))
+            exportDocuments.append(tableRows.exportDocument(of: row.id))
             valueTypes.append(tableRows.valueTypes(of: row.id))
             if hasUnloaded {
                 unloadedRows[index] = tableRows.unloadedRow(withID: row.id)
@@ -113,7 +113,7 @@ final class QueryResultExportDataSource: PluginExportDataSource, @unchecked Send
             columns: tableRows.columns,
             columnTypeNames: Self.columnTypeNames(of: tableRows),
             rows: rows,
-            exportDocuments: selected.map { tableRows.exportDocument(of: $0) },
+            exportDocuments: selected.map { tableRows.exportDocument(of: $0.id) },
             databaseTypeId: databaseTypeId,
             quoteIdentifier: SQLEscaping.quoteIdentifier,
             escapeStringLiteral: SQLEscaping.escapeStringLiteral
@@ -358,10 +358,10 @@ private final class ValueTypeAddingSource: @unchecked Sendable {
 // One consumer reads an export stream, so one call at a time reaches the iterator.
 private final class DocumentAligningSource: @unchecked Sendable {
     private var iterator: AsyncThrowingStream<PluginStreamElement, Error>.AsyncIterator
-    private let documents: [PluginExportDocument?]
+    private let documents: [RowExportDocument?]
     private var offset = 0
 
-    init(_ stream: AsyncThrowingStream<PluginStreamElement, Error>, documents: [PluginExportDocument?]) {
+    init(_ stream: AsyncThrowingStream<PluginStreamElement, Error>, documents: [RowExportDocument?]) {
         iterator = stream.makeAsyncIterator()
         self.documents = documents
     }
@@ -374,7 +374,7 @@ private final class DocumentAligningSource: @unchecked Sendable {
         case .rows(let rows):
             let end = offset + rows.count
             let aligned = end <= documents.count ? Array(documents[offset..<end]) : []
-            let complete = aligned.compactMap { $0 }
+            let complete = aligned.compactMap { $0?.document }
             offset = end
             return .rows(rows, documents: complete.count == rows.count ? complete : nil)
         }

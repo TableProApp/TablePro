@@ -4,7 +4,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tablepro_core::script_run::{
-    BatchReporter, ReportFlow, ScriptBatchReport, ScriptResultStore, plan_script, run_batches as drive_batches,
+    BatchReporter, ReportFlow, ScriptBatchReport, ScriptEntry, ScriptResultStore, plan_script,
+    run_batches as drive_batches,
 };
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::sql_syntax::script::{BatchErrorPolicy, ScriptDiagnostic};
@@ -105,7 +106,12 @@ impl BatchReporter for EditorReporter<'_> {
         let entries: Vec<EntryKind> = report
             .entries
             .into_iter()
-            .map(|entry| entry_kind(entry, &self.views, &statement, limit))
+            .map(|entry| match (self.run.explain, entry) {
+                (Some(variant), ScriptEntry::ResultSet { set_index, .. }) => {
+                    EntryKind::QueryPlan(self.views.plan(set_index, variant))
+                }
+                (_, entry) => entry_kind(entry, &self.views, &statement, limit),
+            })
             .collect();
         let batch_report = BatchReport {
             batch: report.batch,
@@ -265,6 +271,7 @@ mod tests {
                 row_limit: RowLimit::EDITOR_DEFAULT,
                 run_row_limit: RUN_ROW_LIMIT,
                 byte_limit: ByteLimit::EDITOR_DEFAULT,
+                explain: None,
             },
             statements,
             warnings,

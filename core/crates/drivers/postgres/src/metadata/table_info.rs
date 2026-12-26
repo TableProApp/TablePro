@@ -2,7 +2,8 @@ use tablepro_core::DriverError;
 use tablepro_core::meta::TableInfo;
 use tokio_postgres::Client;
 
-use super::{decode_error, text_rows};
+use super::{cockroach, decode_error, text_rows};
+use crate::catalog_release::CatalogRelease;
 
 /// The relation's kind, its comment, and the sizes of what it stores:
 /// its own for a table or materialized view, its leaf partitions' for a
@@ -32,7 +33,15 @@ CROSS JOIN LATERAL (
 ) AS sizes(data_bytes, index_bytes, total_bytes)
 WHERE c.oid = $1::text::oid";
 
-pub(crate) async fn table_info(client: &Client, relation: &str) -> Result<TableInfo, DriverError> {
+pub(crate) async fn table_info(
+    client: &Client,
+    release: CatalogRelease,
+    relation: &str,
+) -> Result<TableInfo, DriverError> {
+    if release.is_cockroach() {
+        let comment = cockroach::table_comment(client, relation).await?;
+        return Ok(TableInfo::default().with_comment(comment));
+    }
     let field = decode_error("pg_class");
     let rows = text_rows(client, TABLE_INFO_SQL, &[relation]).await?;
     let Some(row) = rows.first() else {

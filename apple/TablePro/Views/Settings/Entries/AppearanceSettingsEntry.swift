@@ -4,12 +4,14 @@ internal struct AppearanceSettingsEntry: View {
     internal let context: SettingsPaneContext
     @ObservedObject private var appearance: SettingsSlice<AppearanceSettings>
     @ObservedObject private var appearanceMode: SettingsSlice<AppAppearanceMode>
+    @ObservedObject private var dockIcon: SettingsSlice<DockIcon>
     @ObservedObject private var typography: SettingsSlice<TypographySettings>
 
     internal init(context: SettingsPaneContext) {
         self.context = context
         self._appearance = ObservedObject(wrappedValue: context.settings.appearanceSlice)
         self._appearanceMode = ObservedObject(wrappedValue: context.settings.appearanceModeSlice)
+        self._dockIcon = ObservedObject(wrappedValue: context.settings.dockIconSlice)
         self._typography = ObservedObject(wrappedValue: context.settings.typographySlice)
     }
 
@@ -17,6 +19,7 @@ internal struct AppearanceSettingsEntry: View {
         AppearanceSettingsView(
             settings: $appearance.value,
             appearanceMode: $appearanceMode.value,
+            dockIcon: $dockIcon.value,
             typography: $typography.value
         )
     }

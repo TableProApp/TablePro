@@ -394,8 +394,11 @@ async fn a_copy_keeps_the_key_and_the_version() {
             let copy = files.path(&format!("{stem}-copy.db"));
             let attached = files.path(&format!("{stem}-attached.db"));
 
+            let backup = files.path(&format!("{stem}-backup.db"));
+
             let into = quoted(&copy.display().to_string());
             run_ok(session.as_ref(), &format!("/* copy */ vacuum into {into}")).await;
+            connection.backup_to_file(&backup, call()).await.unwrap();
             // SQLite attaches only a file that is there.
             std::fs::write(&attached, b"").unwrap();
             let beside = quoted(&attached.display().to_string());
@@ -410,12 +413,16 @@ async fn a_copy_keeps_the_key_and_the_version() {
             session.close().await;
             connection.close().await.unwrap();
 
-            for written in [&path, &copy, &attached] {
+            for written in [&path, &copy, &attached, &backup] {
                 assert_eq!(
                     body(written, Some((secret, version))).await.unwrap(),
                     "kept",
                     "{}",
                     written.display()
+                );
+                assert_eq!(
+                    refusal(existing(written)).await,
+                    DriverError::FileKeyRequired { path: written.clone() }
                 );
             }
         }
@@ -435,7 +442,11 @@ async fn copies_made_at_once_do_not_take_each_others_version() {
         copying.push(tokio::spawn(async move {
             let connection = open(&path, KEY).await;
             let session = editor(connection.as_ref()).await;
-            for copy in &copies {
+            for (index, copy) in copies.iter().enumerate() {
+                if index % 2 == 0 {
+                    connection.backup_to_file(copy, call()).await.unwrap();
+                    continue;
+                }
                 let into = quoted(&copy.display().to_string());
                 run_ok(session.as_ref(), &format!("VACUUM INTO {into}")).await;
             }

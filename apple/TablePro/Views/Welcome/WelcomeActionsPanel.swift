@@ -35,8 +35,8 @@ struct WelcomeActionsPanel: View {
     private var identity: some View {
         VStack(spacing: 6) {
             ViewThatFits(in: .vertical) {
-                appIcon(size: 128)
-                appIcon(size: 64)
+                AppIconImage(size: 128)
+                AppIconImage(size: 64)
                 Color.clear.frame(width: 0, height: 0)
             }
             Text(verbatim: "TablePro")
@@ -48,13 +48,6 @@ struct WelcomeActionsPanel: View {
             SupportPromptLink(referrer: .welcome)
                 .font(.callout)
         }
-    }
-
-    private func appIcon(size: CGFloat) -> some View {
-        Image(nsImage: NSApp.applicationIconImage)
-            .resizable()
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
     }
 
     private var buttons: some View {

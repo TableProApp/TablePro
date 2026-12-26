@@ -120,6 +120,9 @@ pub(crate) enum SessionWindowInput {
         key: SessionKey,
         database: String,
     },
+    /// A session of the connection under the key reads its catalog again,
+    /// so the connection's row lists the server's databases again.
+    ListDatabases(SessionKey),
     MovedTab(MovedTab),
     /// The prompts approved closing the session under the key.
     SessionTeardownApproved(SessionKey),

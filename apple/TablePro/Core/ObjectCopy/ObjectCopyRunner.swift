@@ -364,7 +364,7 @@ internal struct ObjectCopyRunner {
 
             var result: DDLResult
             do {
-                result = try await Self.withForeignKeysRelaxed(
+                result = try await ForeignKeyRelaxation.run(
                     on: plugin, when: relaxesKeys && !usesTransaction && owner != .session
                 ) { _ in
                     try await Self.executeTableDDL(
@@ -578,40 +578,6 @@ internal struct ObjectCopyRunner {
             }
         }
         return ranAny
-    }
-
-    // Parents already come first, but a cycle, a self reference whose child row comes first, or a
-    // source row that already breaks a key is written only with the target's checks off.
-    nonisolated private static func withForeignKeysRelaxed<T>(
-        on plugin: any PluginDatabaseDriver,
-        when relaxes: Bool,
-        _ body: (_ relaxed: Bool) async throws -> T
-    ) async throws -> T {
-        guard relaxes else { return try await body(false) }
-        let opened: PluginSessionScope?
-        do {
-            opened = try await plugin.openSessionScope(for: .relaxedForeignKeys)
-        } catch {
-            logger.warning("Copying with foreign key checks on: \(error.publicLogShape, privacy: .public)")
-            opened = nil
-        }
-        guard let scope = opened else { return try await body(false) }
-        // Shielded like a rollback: the connection goes back to the pool after this lease.
-        func close() async {
-            do {
-                try await TaskCancellationShield.run { try await plugin.closeSessionScope(scope) }
-            } catch {
-                logger.error("Restoring foreign key checks failed: \(error.publicLogShape, privacy: .public)")
-            }
-        }
-        do {
-            let value = try await body(true)
-            await close()
-            return value
-        } catch {
-            await close()
-            throw error
-        }
     }
 
     // Each statement shielded like a rollback: the connection goes back to the pool after this
@@ -834,7 +800,7 @@ internal struct ObjectCopyRunner {
                 let checkable = usesTransaction && relaxesRows
                     ? await Self.keyChecksRun(steps, on: targetPlugin)
                     : false
-                try await Self.withForeignKeysRelaxed(on: targetPlugin, when: checkable) { relaxed in
+                try await ForeignKeyRelaxation.run(on: targetPlugin, when: checkable) { relaxed in
                     let copied = await Self.stream(
                         steps,
                         from: sourceScope,
@@ -1149,11 +1115,10 @@ internal struct ObjectCopyRunner {
                 }
                 let failure: String
                 do {
-                    let counted = try await driver.execute(query: check.sql).rows.first?.first?.asText
-                    guard let broken = counted.flatMap(Int.init), broken > 0 else { continue }
-                    failure = String(
-                        format: String(localized: "Rows in %1$@ break the foreign key %2$@."),
-                        step.qualifiedTargetName, check.constraint
+                    guard let broken = try await ForeignKeyRelaxation.brokenRows(check, on: driver), broken > 0
+                    else { continue }
+                    failure = ForeignKeyRelaxation.brokenKeyMessage(
+                        table: step.qualifiedTargetName, constraint: check.constraint
                     )
                 } catch {
                     failure = error.localizedDescription

@@ -184,12 +184,14 @@ struct PendingChanges: Equatable {
         values: [PluginCellValue],
         absentColumns: Set<Int> = [],
         expressionColumns: Set<Int> = [],
-        valueTypes: [Int: String] = [:]
+        valueTypes: [Int: String] = [:],
+        originalRow: [PluginCellValue]? = nil
     ) {
         if !valueTypes.isEmpty { copiedValueTypes[rowID] = valueTypes }
         guard !insertedRowIDs.contains(rowID) else {
             insertedRowData[rowID] = values
             if let insertIdx = changeIndex[RowChangeKey(rowID: rowID, type: .insert)] {
+                changes[insertIdx].originalRow = originalRow
                 changes[insertIdx].absentColumns = absentColumns
                 changes[insertIdx].expressionColumns = expressionColumns
             }
@@ -197,7 +199,7 @@ struct PendingChanges: Equatable {
         }
         insertedRowData[rowID] = values
         appendChange(RowChange(
-            rowID: rowID, type: .insert, cellChanges: [],
+            rowID: rowID, type: .insert, cellChanges: [], originalRow: originalRow,
             absentColumns: absentColumns, expressionColumns: expressionColumns
         ))
         insertedRowIDs.insert(rowID)
@@ -341,7 +343,8 @@ struct PendingChanges: Equatable {
         columns: [String],
         savedValues: [PluginCellValue]?,
         absentColumns: Set<Int> = [],
-        expressionColumns: Set<Int> = []
+        expressionColumns: Set<Int> = [],
+        originalRow: [PluginCellValue]? = nil
     ) {
         insertedRowIDs.insert(rowID)
         let cellChanges = columns.enumerated().map { index, columnName in
@@ -353,7 +356,7 @@ struct PendingChanges: Equatable {
             )
         }
         appendChange(RowChange(
-            rowID: rowID, type: .insert, cellChanges: cellChanges,
+            rowID: rowID, type: .insert, cellChanges: cellChanges, originalRow: originalRow,
             absentColumns: absentColumns, expressionColumns: expressionColumns
         ))
         if let savedValues {
@@ -367,6 +370,7 @@ struct PendingChanges: Equatable {
         rowValues: [[PluginCellValue]],
         rowAbsentColumns: [Set<Int>] = [],
         rowExpressionColumns: [Set<Int>] = [],
+        originalRows: [[PluginCellValue]?] = [],
         columns: [String]
     ) {
         for (offset, (rowID, values)) in zip(rowIDs, rowValues).enumerated() {
@@ -382,7 +386,7 @@ struct PendingChanges: Equatable {
                 )
             }
             appendChange(RowChange(
-                rowID: rowID, type: .insert, cellChanges: cellChanges,
+                rowID: rowID, type: .insert, cellChanges: cellChanges, originalRow: originalRows[safe: offset] ?? nil,
                 absentColumns: absentColumns, expressionColumns: expressionColumns
             ))
             insertedRowIDs.insert(rowID)
@@ -405,6 +409,10 @@ struct PendingChanges: Equatable {
 
     func insertedExpressionColumns(forRow rowID: RowID) -> Set<Int> {
         change(forRow: rowID, type: .insert)?.expressionColumns ?? []
+    }
+
+    func insertedOriginalRow(forRow rowID: RowID) -> [PluginCellValue]? {
+        change(forRow: rowID, type: .insert)?.originalRow
     }
 
     // MARK: - Reset / persistence

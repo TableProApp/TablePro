@@ -132,7 +132,8 @@ pub fn parsed_origins(statement: &SourceTable, table: &TableRef, names: &[String
 }
 
 // A driver that reads a column as the server's text, as PostgreSQL's editor does, leaves its type to the catalog; a key
-// or a copied value has to bind as that type. A value any other driver read is kept as it was stored.
+// or a copied value has to bind as that type. A value any other driver read is kept as it was stored, unless the server
+// rounded it on the way.
 pub fn value_for_column(value: &Value, read: &ColumnType, column: &ColumnType) -> Option<Value> {
     // MySQL's editor reads TIMESTAMP in the session's zone, which names no instant the column's offset binding takes.
     if matches!(
@@ -145,6 +146,9 @@ pub fn value_for_column(value: &Value, read: &ColumnType, column: &ColumnType) -
             }
         )
     ) {
+        return None;
+    }
+    if read.read_form == ReadForm::Rounded && !value.is_null() {
         return None;
     }
     let Value::Text(text) = value else {
@@ -432,6 +436,20 @@ mod tests {
             value_for_column(&Value::Text("05/11/2026".to_owned()), &read, &date),
             None
         );
+    }
+
+    #[test]
+    fn a_number_the_server_rounded_names_no_stored_value() {
+        let stored = typed("float", ColumnKind::Float(crate::column::FloatWidth::F32));
+        let read = ColumnType {
+            read_form: ReadForm::Rounded,
+            ..stored.clone()
+        };
+        let value = Value::Float32(16_777_200.0);
+
+        assert_eq!(value_for_column(&value, &read, &stored), None);
+        assert_eq!(value_for_column(&value, &stored, &stored), Some(value));
+        assert_eq!(value_for_column(&Value::Null, &read, &stored), Some(Value::Null));
     }
 
     #[test]
