@@ -487745,6 +487745,9 @@
         }
       }
     },
+    "They get an email when encryption starts, if your server sends mail." : {
+
+    },
     "They go up once an owner or admin finishes the key change." : {
 
     },
@@ -546869,7 +546872,7 @@
         }
       }
     },
-    "Your account doesn't hold the team key. Another owner or admin needs to confirm you." : {
+    "Your account doesn't hold the team key. An admin needs to confirm you." : {
 
     },
     "Your account is not allowed to read the source of %@" : {

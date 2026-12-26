@@ -232,7 +232,10 @@ private struct TeamEncryptionReview: View {
                         Text("Who Loses This Library")
                     } footer: {
                         FormFooter {
-                            Text("They can't open it until this is fixed. Turn On Anyway goes on without them.")
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("They can't open it until this is fixed. Turn On Anyway goes on without them.")
+                                Text("They get an email when encryption starts, if your server sends mail.")
+                            }
                         }
                     }
                 }

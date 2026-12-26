@@ -176,7 +176,7 @@ internal enum TeamEncryptionText {
         case .noHolderLeft:
             (String(localized: "No one holds the current team key. Start it over on the team's page."), [])
         default:
-            (String(localized: "Your account doesn't hold the team key. Another owner or admin needs to confirm you."), [])
+            (String(localized: "Your account doesn't hold the team key. An admin needs to confirm you."), [])
         }
     }
 
