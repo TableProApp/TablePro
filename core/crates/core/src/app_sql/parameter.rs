@@ -1,3 +1,4 @@
+use super::AppSqlError;
 use crate::column::{BoolStorage, ColumnDefault, ColumnInfo, ColumnKind, ColumnType, ReadForm, TextLength};
 use crate::dialect::SqlDialect;
 use crate::edit::parse_literal_text;
@@ -35,6 +36,11 @@ impl AppParameter {
         }
     }
 
+    pub fn literal(&self, dialect: &dyn SqlDialect) -> Result<String, AppSqlError> {
+        let (value, column) = self.read(dialect);
+        Ok(dialect.literal(&value, &column.column_type)?)
+    }
+
     pub(super) fn read(&self, dialect: &dyn SqlDialect) -> (Value, ColumnInfo) {
         let (value, column_type) = match (&self.value, &self.type_name) {
             (AppValue::Null, _) => (Value::Null, plain(TEXT)),
@@ -59,14 +65,20 @@ const NUMBER: ColumnKind = ColumnKind::Decimal {
 
 // Text the type does not take goes to the server as it is, which knows what is wrong with it.
 pub(super) fn typed_text(text: &str, type_name: &str, dialect: &dyn SqlDialect) -> (Value, ColumnType) {
-    dialect
-        .parse_type(type_name)
-        .ok()
-        .and_then(|column| Some((parse_literal_text(text, &column).ok()?, column)))
-        .unwrap_or_else(|| (Value::Text(text.to_owned()), plain(TEXT)))
+    let Ok(column) = dialect.parse_type(type_name) else {
+        return (Value::Text(text.to_owned()), plain(TEXT));
+    };
+    match parse_literal_text(text, &column) {
+        Ok(value) => (value, column),
+        // `1.5` for a NUMBER(10,0), which the server rounds.
+        Err(_) if column.kind.is_numeric() => {
+            number(text.trim()).unwrap_or_else(|| (Value::Text(text.to_owned()), plain(TEXT)))
+        }
+        Err(_) => (Value::Text(text.to_owned()), plain(TEXT)),
+    }
 }
 
-fn said_text(text: &str, kind: Option<AppValueKind>, dialect: &dyn SqlDialect) -> (Value, ColumnType) {
+pub(super) fn said_text(text: &str, kind: Option<AppValueKind>, dialect: &dyn SqlDialect) -> (Value, ColumnType) {
     let read = match kind {
         Some(AppValueKind::Text) => None,
         Some(AppValueKind::Number) => number(text.trim()),
@@ -78,7 +90,13 @@ fn said_text(text: &str, kind: Option<AppValueKind>, dialect: &dyn SqlDialect) -
     read.unwrap_or_else(|| (Value::Text(text.to_owned()), plain(TEXT)))
 }
 
+// Longer text of digits alone is a document or a code, which no engine keeps as a number.
+const LONGEST_NUMBER: usize = 128;
+
 fn number(text: &str) -> Option<(Value, ColumnType)> {
+    if text.len() > LONGEST_NUMBER {
+        return None;
+    }
     let digits = text.strip_prefix(['-', '+']).unwrap_or(text);
     let spelled = digits.starts_with(|first: char| first.is_ascii_digit() || first == '.')
         && digits.contains(|character: char| character.is_ascii_digit());
@@ -110,7 +128,7 @@ fn plain(kind: ColumnKind) -> ColumnType {
     }
 }
 
-fn column(column_type: ColumnType) -> ColumnInfo {
+pub(super) fn column(column_type: ColumnType) -> ColumnInfo {
     ColumnInfo {
         name: String::new(),
         column_type,

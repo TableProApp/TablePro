@@ -1,4 +1,6 @@
 mod activity;
+#[cfg(test)]
+mod app_sql_tests;
 mod call;
 mod capabilities;
 mod catalog;

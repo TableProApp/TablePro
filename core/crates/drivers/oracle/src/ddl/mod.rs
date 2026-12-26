@@ -5,11 +5,12 @@ mod drop;
 #[cfg(test)]
 mod tests;
 
+use tablepro_core::ForeignKeyInfo;
 use tablepro_core::ddl::ddl_sql::column_list;
 use tablepro_core::ddl::{
     BuildDdlError, CatalogCapabilities, ColumnCapabilities, ColumnDefinition, DdlCapabilities, DdlDialect,
-    DdlOperation, DdlPlan, DropTableOptions, DroppableObject, IdentityStyle, Permission, ReferentialAction,
-    RefusalReason, TableChanges, TableDefinition, TableDraft,
+    DdlOperation, DdlPlan, DraftColumn, DropTableOptions, DroppableObject, IdentityStyle, Permission,
+    ReferentialAction, RefusalReason, TableChanges, TableDefinition, TableDraft,
 };
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{IndexInfo, TableRef};
@@ -129,6 +130,14 @@ impl DdlDialect for OracleDialect {
 
     fn update_actions(&self) -> &'static [ReferentialAction] {
         &[ReferentialAction::NoAction]
+    }
+
+    fn column_definition(&self, column: &DraftColumn) -> Result<String, BuildDdlError> {
+        column_definition(self, column)
+    }
+
+    fn foreign_key_definition(&self, table: &TableRef, key: &ForeignKeyInfo) -> String {
+        foreign_key(self, table, key)
     }
 
     fn plan_create_table(&self, draft: &TableDraft) -> Result<DdlPlan, BuildDdlError> {

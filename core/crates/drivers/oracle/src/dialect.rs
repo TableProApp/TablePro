@@ -1,5 +1,6 @@
 use chrono::Datelike;
 use tablepro_core::admin::ActivityDialect;
+use tablepro_core::app_sql::AppScript;
 use tablepro_core::column::{
     BoolStorage, ColumnInfo, ColumnKind, ColumnType, FloatWidth, IntegerWidth, ReadForm, SqlExpression, TemporalZone,
     TextLength,
@@ -31,6 +32,7 @@ const MAX_LITERAL_BYTES: usize = 4_000;
 const MAX_RAW_LITERAL_BYTES: usize = MAX_LITERAL_BYTES / 2;
 // A comparison pads the shorter of two CHARs, and only when both are one.
 const LONGEST_CHAR: &str = "CHAR(2000)";
+const LONGEST_NCHAR: &str = "NCHAR(1000)";
 const ZONED_FORMAT: &str = "SYYYY-MM-DD HH24:MI:SS.FFTZH:TZM";
 // Characters whose longest form fits the 4,000 bytes DBMS_LOB.SUBSTR may return to SQL.
 const SORTED_CHARACTERS: u32 = 1_000;
@@ -58,7 +60,7 @@ pub struct OracleDialect {
 }
 
 impl OracleDialect {
-    pub fn new(major_version: u32) -> Self {
+    pub const fn new(major_version: u32) -> Self {
         Self { major_version }
     }
 
@@ -112,6 +114,16 @@ impl SqlDialect for OracleDialect {
                     expected: "an Oracle row address",
                     found: "another engine's row address",
                 });
+            }
+            BindTarget::Column(column) if matches!(&value, Value::Text(text) if needs_national_codes(text, &column.column_type)) =>
+            {
+                let literal = self
+                    .literal(&value, &column.column_type)
+                    .map_err(|_| BindError::Unrepresentable {
+                        expected: "text",
+                        found: value.variant_name(),
+                    })?;
+                return Ok(Placeholder::inline(literal));
             }
             BindTarget::Column(column) => column_marker(marker, value, column)?,
         };
@@ -217,9 +229,71 @@ impl SqlDialect for OracleDialect {
         }
         format!(
             "SELECT {} FROM (SELECT page.*, ROWNUM AS {ROW_NUMBER} FROM ({sorted}) page WHERE ROWNUM <= {last}) \
-             WHERE {ROW_NUMBER} > {offset}",
+             WHERE {ROW_NUMBER} > {offset} ORDER BY {ROW_NUMBER}",
             names.join(", ")
         )
+    }
+
+    fn later_pages_need_names(&self) -> bool {
+        self.major_version < FIRST_WITH_ROW_WINDOWS
+    }
+
+    fn page_by_row_address(
+        &self,
+        table_sql: &str,
+        condition: Option<&str>,
+        order_by: Option<&str>,
+        limit: u64,
+        offset: u64,
+    ) -> Option<String> {
+        let filter = condition
+            .map(|condition| format!(" WHERE {condition}"))
+            .unwrap_or_default();
+        let sort = order_by.map(|order| format!(" ORDER BY {order}")).unwrap_or_default();
+        let last = offset.saturating_add(limit);
+        Some(format!(
+            "SELECT source.* FROM {table_sql} source, (SELECT address, ROWNUM AS {ROW_NUMBER} FROM \
+             (SELECT ROWID AS address FROM {table_sql}{filter}{sort}) WHERE ROWNUM <= {last}) page \
+             WHERE source.ROWID = page.address AND page.{ROW_NUMBER} > {offset} ORDER BY page.{ROW_NUMBER}"
+        ))
+    }
+
+    fn regex_predicate(&self, column_sql: &str, pattern_sql: &str, ignores_case: bool) -> Option<String> {
+        let flags = if ignores_case { ", 'i'" } else { "" };
+        Some(format!("REGEXP_LIKE({column_sql}, {pattern_sql}{flags})"))
+    }
+
+    fn one_row_matching(&self, predicate: String) -> String {
+        format!("({predicate}) AND ROWNUM = 1")
+    }
+
+    fn app_script(&self, script: &AppScript) -> Option<String> {
+        Some(match script {
+            AppScript::NewView => {
+                "CREATE OR REPLACE VIEW view_name AS\nSELECT column1, column2\nFROM table_name\nWHERE condition;"
+                    .to_owned()
+            }
+            AppScript::ReplaceView(view) => {
+                format!(
+                    "CREATE OR REPLACE VIEW {} AS\nSELECT * FROM table_name;",
+                    self.qualify(view)
+                )
+            }
+            AppScript::NewTrigger(table) => format!(
+                "CREATE OR REPLACE TRIGGER \"TRIGGER_NAME\"\nBEFORE INSERT ON {}\nFOR EACH ROW\nBEGIN\n    \
+                 -- :NEW.column := ...;\n    NULL;\nEND;",
+                self.qualify(table)
+            ),
+            AppScript::TablesOf { schema } => format!(
+                "SELECT owner AS schema_name, table_name AS name, 'TABLE' AS kind, num_rows AS estimated_rows\n\
+                 FROM sys.all_tables\nWHERE owner = {}\nORDER BY table_name",
+                string_literal(schema)
+            ),
+        })
+    }
+
+    fn empty_text_is_null(&self) -> bool {
+        true
     }
 
     // Oracle has no `(a, b) > (:1, :2)`, so it is written out: `a > :1 OR (a = :1 AND b > :2)`.
@@ -331,7 +405,14 @@ impl SqlDialect for OracleDialect {
         match column.column_type.kind {
             ColumnKind::Text {
                 length: TextLength::Fixed(_),
-            } => format!("CAST({marker} AS {LONGEST_CHAR})"),
+            } => format!(
+                "CAST({marker} AS {})",
+                if is_national(&column.column_type) {
+                    LONGEST_NCHAR
+                } else {
+                    LONGEST_CHAR
+                }
+            ),
             _ => marker,
         }
     }
@@ -346,6 +427,10 @@ impl SqlDialect for OracleDialect {
 
     fn insert_default_row(&self, _table_sql: &str) -> Option<String> {
         None
+    }
+
+    fn insert_defaults_into(&self, table_sql: &str, column_sql: &str) -> Option<String> {
+        Some(format!("INSERT INTO {table_sql} ({column_sql}) VALUES (DEFAULT)"))
     }
 
     fn key_probe(&self, table_sql: &str, predicate_sql: &str) -> String {
@@ -533,8 +618,60 @@ pub(crate) fn one_line(prefix: &str, piece: &str) -> String {
     )
 }
 
+fn is_national(column: &ColumnType) -> bool {
+    column.name.starts_with(['N', 'n']) && matches!(column.kind, ColumnKind::Text { .. })
+}
+
+// A literal and a parameter both go through the database's character set, which may lack what the national one has.
+fn needs_national_codes(text: &str, column: &ColumnType) -> bool {
+    is_national(column) && !text.is_ascii()
+}
+
+// The most a string literal may hold, and the most a VARCHAR2 or NVARCHAR2 may, past which a server cut the text short
+// with no error. Each character counts as its widest in either national set.
+fn national_codes(text: &str, column: &ColumnType) -> String {
+    let mut pieces = vec![String::new()];
+    let mut stored = 0;
+    for character in text.chars() {
+        let mut units = [0; 2];
+        let (code, width) = match character {
+            '\'' => ("''".to_owned(), 2),
+            '\\' => ("\\\\".to_owned(), 2),
+            ' '..='~' => (character.to_string(), 2),
+            _ => {
+                let units = character.encode_utf16(&mut units);
+                let code = units.iter().map(|unit| format!("\\{unit:04X}")).collect();
+                (code, 3 * units.len())
+            }
+        };
+        let full = pieces
+            .last()
+            .is_none_or(|piece| piece.len() + code.len() > MAX_LITERAL_BYTES);
+        if full || stored + width > MAX_LITERAL_BYTES {
+            pieces.push(String::new());
+            stored = 0;
+        }
+        stored += width;
+        if let Some(piece) = pieces.last_mut() {
+            piece.push_str(&code);
+        }
+    }
+    let large = column.name.eq_ignore_ascii_case("NCLOB");
+    let pieces: Vec<String> = pieces
+        .iter()
+        .map(|piece| match large {
+            true => format!("TO_NCLOB(UNISTR('{piece}'))"),
+            false => format!("UNISTR('{piece}')"),
+        })
+        .collect();
+    pieces.join("||")
+}
+
 fn text_literal(text: &str, column: &ColumnType) -> String {
-    let national = column.name.starts_with('N') && matches!(column.kind, ColumnKind::Text { .. });
+    if needs_national_codes(text, column) {
+        return national_codes(text, column);
+    }
+    let national = is_national(column);
     let prefix = if national { "N" } else { "" };
     if text.len() <= MAX_LITERAL_BYTES {
         return one_line(prefix, text);
