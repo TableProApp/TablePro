@@ -233,7 +233,10 @@ impl Launcher {
         // A refused CONNECT_TCP ends the wait at once. One that hangs on a host nobody answers at is cut at the limit.
         tokio::select! {
             biased;
-            () = self.cancel.cancelled() => {}
+            () = self.cancel.cancelled() => {
+                target.close();
+                return Err(cancelled().into());
+            }
             accepted = listener.accept() => return Ok(accepted),
             _ = connect_call.ended() => {}
             () = tokio::time::sleep(CONNECT_LIMIT) => {}
@@ -244,9 +247,6 @@ impl Launcher {
             // It waits on the network, and closing its connection is the only way to end that.
             target.close();
             let _ = connect_call.ends_within(Duration::from_secs(5)).await;
-        }
-        if self.cancel.is_cancelled() {
-            return Err(cancelled().into());
         }
         let rejected = rejected.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let is_lost = matches!(&refusal, Some(Err(error)) if error.number.is_none());
