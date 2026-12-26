@@ -617,10 +617,13 @@ final class TableTransferService: ObservableObject {
         try await ForeignKeyRelaxation.run(on: plugin, when: holds) { relaxed in
             try await fill()
             guard relaxed else { return }
-            for key in keyChecks {
-                try checkCancellation()
-                guard let broken = try await ForeignKeyRelaxation.brokenRows(key.check, on: plugin), broken == 0 else {
-                    throw TableTransferError.brokenForeignKey(table: key.table, constraint: key.check.constraint)
+            // Counting a table this run filled can outlast the query timeout, which would take every row back.
+            try await BulkReadTimeout.lifted(on: [driver]) {
+                for key in keyChecks {
+                    try checkCancellation()
+                    guard try await ForeignKeyRelaxation.brokenRows(key.check, on: plugin) == 0 else {
+                        throw TableTransferError.brokenForeignKey(table: key.table, constraint: key.check.constraint)
+                    }
                 }
             }
         }
