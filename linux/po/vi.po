@@ -14990,10 +14990,11 @@ msgstr ""
 #: crates/app/src/ui/error_text/driver.rs
 msgid ""
 "This connection requires Oracle network encryption, and the server doesn’t "
-"offer it. Set Network encryption to Accepted, or turn TLS on."
+"offer it. Turn TLS on, or set Network encryption to Accepted to connect "
+"without encryption."
 msgstr ""
 "Kết nối này bắt buộc dùng mã hóa mạng của Oracle, nhưng máy chủ không hỗ trợ. "
-"Hãy đặt Mã hóa mạng thành Chấp nhận, hoặc bật TLS."
+"Hãy bật TLS, hoặc đặt Mã hóa mạng thành Chấp nhận để kết nối không mã hóa."
 
 #: crates/app/src/ui/error_text/saved_connection.rs
 #: crates/app/src/ui/session_window/connections.rs
