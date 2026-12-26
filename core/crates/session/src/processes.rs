@@ -7,7 +7,9 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tablepro_core::admin::{ActivityDialect, ProcessAction, ProcessList, ProcessUnsupported, ServerProcess};
+use tablepro_core::admin::{
+    ActivityDialect, LockList, ProcessAction, ProcessList, ProcessUnsupported, ServerProcess, read_uptime_seconds,
+};
 use tablepro_core::sql_syntax::StatementAccess;
 use tablepro_core::statement::StatementBuilder;
 use tablepro_core::{
@@ -117,16 +119,45 @@ pub fn server_process_actions(session: &Session) -> &'static [ProcessAction] {
 pub async fn server_processes(session: &Session, cancel: &CancellationToken) -> Result<ProcessList, ProcessError> {
     let dialect = session.current_dialect().ok_or(ProcessError::NotConnected)?;
     let activity = dialect.activity().ok_or(ProcessError::NoProcessList)?;
+    let result = run_metadata_sql(session, &activity.processes_sql(), RowLimit::LARGEST, cancel).await?;
+    listed(activity, &result)
+}
+
+/// Read the server's waiting locks and their blocking roots through the pool.
+pub async fn server_locks(session: &Session, cancel: &CancellationToken) -> Result<LockList, ProcessError> {
+    let dialect = session.current_dialect().ok_or(ProcessError::NotConnected)?;
+    let activity = dialect.activity().ok_or(ProcessError::NoProcessList)?;
+    let sql = activity.locks_sql().ok_or(ProcessError::NoProcessList)?;
+    let result = run_metadata_sql(session, &sql, RowLimit::LARGEST, cancel).await?;
+    LockList::read(&result).ok_or(ProcessError::Unreadable)
+}
+
+/// Read the server's uptime in seconds through the pool.
+pub async fn server_uptime_seconds(session: &Session, cancel: &CancellationToken) -> Result<Option<i64>, ProcessError> {
+    let dialect = session.current_dialect().ok_or(ProcessError::NotConnected)?;
+    let activity = dialect.activity().ok_or(ProcessError::NoProcessList)?;
+    let sql = activity.server_uptime_sql().ok_or(ProcessError::NoProcessList)?;
+    let row_limit = RowLimit::new(1).unwrap_or(RowLimit::LARGEST);
+    let result = run_metadata_sql(session, &sql, row_limit, cancel).await?;
+    Ok(read_uptime_seconds(&result))
+}
+
+async fn run_metadata_sql(
+    session: &Session,
+    sql: &str,
+    row_limit: RowLimit,
+    cancel: &CancellationToken,
+) -> Result<QueryResult, ProcessError> {
     let mut builder = StatementBuilder::new();
-    builder.push_sql(&activity.processes_sql());
+    builder.push_sql(sql);
     let statement = builder.finish();
     let result = session
         .run_cancellable(OperationKind::Metadata, cancel, |lease, options| {
             let statement = statement.clone();
-            async move { Ok(lease.query_bound(&statement, RowLimit::LARGEST, options).await?) }
+            async move { Ok(lease.query_bound(&statement, row_limit, options).await?) }
         })
         .await?;
-    listed(activity, &result)
+    Ok(result)
 }
 
 /// A planned action on one listed session. It runs at most once, under the Safe Mode gate captured at plan time.
