@@ -9048,6 +9048,15 @@ New fingerprint: {2}</value>
   <data name="Error_sync_team_library_id_case_collision" xml:space="preserve">
     <value>Two Team Library items have names that differ only in case. Rename one on another device.</value>
   </data>
+  <data name="Error_sync_team_library_encryption_off" xml:space="preserve">
+    <value>Turn on encryption for this team before you share anything with it.</value>
+  </data>
+  <data name="Error_sync_team_library_no_team_key" xml:space="preserve">
+    <value>This team has no keys yet. Its owner creates them under Settings &gt; Sync &gt; Team keys.</value>
+  </data>
+  <data name="Error_sync_team_library_sealing_undone" xml:space="preserve">
+    <value>The server says this team is no longer encrypted, so TablePro sends it nothing.</value>
+  </data>
   <data name="Error_keys_suite" xml:space="preserve">
     <value>Your keys use a format this version can't read. Update TablePro.</value>
   </data>
