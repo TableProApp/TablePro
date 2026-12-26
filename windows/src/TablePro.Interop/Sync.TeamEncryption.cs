@@ -49,6 +49,9 @@ public abstract record TeamEncryptionBlocker
     public sealed record OpenConflicts(int Count) : TeamEncryptionBlocker;
 
     public sealed record TooLarge(IReadOnlyList<TeamItemRef> Items) : TeamEncryptionBlocker;
+
+    // A reason a newer server gives still blocks.
+    public sealed record Unknown : TeamEncryptionBlocker;
 }
 
 public enum TeamRiskReason
@@ -57,6 +60,9 @@ public enum TeamRiskReason
     NotConfirmed,
     LicenseKey,
     OldApp,
+
+    // A reason a newer server gives still lists the person.
+    Unknown,
 }
 
 public sealed record TeamOldDevice(string? Name, string? Platform, string? AppVersion, DateTimeOffset? LastSeen);

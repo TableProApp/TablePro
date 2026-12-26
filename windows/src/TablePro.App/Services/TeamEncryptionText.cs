@@ -56,7 +56,7 @@ internal static class TeamEncryptionText
             TeamEncryptionBlocker.TooLarge large => Strings.Format(
                 "TeamBlockerTooLarge",
                 Strings.ListAnd([.. large.Items.Select(item => flow.NameOf(item) ?? item.Id)])),
-            _ => string.Empty,
+            _ => Strings.Get("TeamBlocker_Unknown"),
         };
     }
 

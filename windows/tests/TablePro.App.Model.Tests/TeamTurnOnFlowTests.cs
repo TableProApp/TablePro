@@ -94,6 +94,7 @@ public sealed class TeamTurnOnFlowTests
         new TeamEncryptionBlocker.UnsentEdits(2),
         new TeamEncryptionBlocker.OpenConflicts(1),
         new TeamEncryptionBlocker.TooLarge([new TeamItemRef(TeamItemKind.Query, "Q-1")]),
+        new TeamEncryptionBlocker.Unknown(),
     ];
 
     [Theory]

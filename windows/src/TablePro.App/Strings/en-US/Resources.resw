@@ -11530,6 +11530,9 @@ New fingerprint: {2}</value>
     <value>These items are too large to encrypt. Shorten or remove them: {0}.</value>
     <comment>{0} is a list of item names.</comment>
   </data>
+  <data name="TeamBlocker_Unknown" xml:space="preserve">
+    <value>The server gave a reason this version doesn't know. Update TablePro, then check again.</value>
+  </data>
   <data name="TeamRisk_NoKeys" xml:space="preserve">
     <value>Hasn't set up end-to-end encryption</value>
   </data>
@@ -11541,6 +11544,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamRisk_OldApp" xml:space="preserve">
     <value>Uses an old version of TablePro on these computers:</value>
+  </data>
+  <data name="TeamRisk_Unknown" xml:space="preserve">
+    <value>Isn't ready, for a reason this version doesn't know</value>
   </data>
   <data name="TeamRiskAppVersion" xml:space="preserve">
     <value>TablePro {0}</value>
