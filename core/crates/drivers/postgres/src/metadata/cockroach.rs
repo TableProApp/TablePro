@@ -1,5 +1,7 @@
 //! What CockroachDB answers only through its own SHOW statements.
 
+use std::collections::HashMap;
+
 use tablepro_core::DriverError;
 use tablepro_core::ddl::TableSource;
 use tablepro_core::meta::{RowCountEstimate, TableEstimate};
@@ -14,6 +16,21 @@ SELECT pg_catalog.quote_ident(n.nspname::text) || '.' || pg_catalog.quote_ident(
 FROM pg_catalog.pg_class c
 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 WHERE c.oid = $1::text::oid AND c.relkind IN ('r', 'm')";
+
+/// 25.4 has no function that measures a table, and the later ones answer
+/// NULL.
+pub(super) const COMMENT_SQL: &str = "\
+SELECT pg_catalog.obj_description(c.oid, 'pg_class')
+FROM pg_catalog.pg_class c
+WHERE c.oid = $1::text::oid";
+
+pub(super) async fn table_comment(client: &Client, relation: &str) -> Result<Option<String>, DriverError> {
+    let rows = text_rows(client, COMMENT_SQL, &[relation]).await?;
+    match rows.first() {
+        Some(row) => row.try_get(0).map_err(decode_error("pg_class")),
+        None => Ok(None),
+    }
+}
 
 async fn table_name(client: &Client, relation: &str) -> Result<Option<String>, DriverError> {
     text_rows(client, TABLE_NAME_SQL, &[relation])
@@ -65,4 +82,48 @@ pub(super) async fn table_source(client: &Client, relation: &str) -> Result<Opti
         create_statement: statement.trim_end().trim_end_matches(';').to_owned(),
         dependents: Vec::new(),
     }))
+}
+
+/// The statements that make the table's indexes, by name, but for those a
+/// key makes. `pg_get_indexdef` prints clauses here that the server does
+/// not take back.
+pub(super) async fn index_statements(client: &Client, relation: &str) -> Result<HashMap<String, String>, DriverError> {
+    let Some(table) = table_name(client, relation).await? else {
+        return Ok(HashMap::new());
+    };
+    let sql = format!(
+        "SELECT s.index_name, s.create_statement FROM [SHOW CREATE INDEXES FROM {table}] s \
+         WHERE NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c \
+         WHERE c.conrelid = $1::text::oid AND c.conname = s.index_name AND c.contype IN ('p', 'u'))"
+    );
+    let field = decode_error("create_statement");
+    text_rows(client, &sql, &[relation])
+        .await?
+        .iter()
+        .map(|row| Ok((row.try_get(0).map_err(&field)?, row.try_get(1).map_err(&field)?)))
+        .collect()
+}
+
+/// 25.4 has no `pg_get_triggerdef`.
+pub(super) fn trigger_sql(schema: &str, name: &str, table: &str) -> String {
+    let quoted = |name: &str| format!("\"{}\"", name.replace('"', "\"\""));
+    format!(
+        "SELECT create_statement FROM [SHOW CREATE TRIGGER {} ON {}.{}]",
+        quoted(name),
+        quoted(schema),
+        quoted(table)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_cannot_end_the_statement_that_shows_a_trigger() {
+        assert_eq!(
+            trigger_sql("public", "a\"b", "T b"),
+            "SELECT create_statement FROM [SHOW CREATE TRIGGER \"a\"\"b\" ON \"public\".\"T b\"]"
+        );
+    }
 }

@@ -3,7 +3,7 @@ use tablepro_core::sql_syntax::terminated;
 use tablepro_core::{DriverError, UnsupportedFeature};
 use tokio_postgres::Client;
 
-use super::{decode_error, text_rows};
+use super::{cockroach, decode_error, text_rows};
 use crate::catalog_release::CatalogRelease;
 
 /// `prokind` keeps a function and a procedure of one name apart, and
@@ -76,7 +76,7 @@ pub(crate) async fn fetch_object_definition(
         (ObjectKind::Function, _) => function_definitions(client, release, schema, name, "f").await?,
         (ObjectKind::Procedure, _) => function_definitions(client, release, schema, name, "p").await?,
         (ObjectKind::Sequence, _) => return sequence_definition(client, schema, name).await,
-        (ObjectKind::Trigger, Some(table)) => trigger_definition(client, schema, name, table).await?,
+        (ObjectKind::Trigger, Some(table)) => trigger_definition(client, release, schema, name, table).await?,
         _ => {
             return Err(DriverError::Unsupported {
                 feature: UnsupportedFeature::ObjectDefinitions,
@@ -141,12 +141,16 @@ async fn sequence_definition(
 
 async fn trigger_definition(
     client: &Client,
+    release: CatalogRelease,
     schema: &str,
     name: &str,
     table: &str,
 ) -> Result<Option<String>, DriverError> {
     let field = decode_error("pg_trigger");
-    let rows = text_rows(client, TRIGGER_SQL, &[schema, name, table]).await?;
+    let rows = match release.is_cockroach() {
+        true => text_rows(client, &cockroach::trigger_sql(schema, name, table), &[]).await?,
+        false => text_rows(client, TRIGGER_SQL, &[schema, name, table]).await?,
+    };
     let text: Option<String> = match rows.first() {
         Some(row) => row.try_get(0).map_err(&field)?,
         None => None,

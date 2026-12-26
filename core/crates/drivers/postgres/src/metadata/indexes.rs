@@ -4,7 +4,7 @@ use tablepro_core::DriverError;
 use tablepro_core::meta::{IndexInfo, IndexKey};
 use tokio_postgres::Client;
 
-use super::{decode_error, text_rows};
+use super::{cockroach, decode_error, text_rows};
 use crate::catalog_release::CatalogRelease;
 
 /// One row per key column, the INCLUDE columns past `indnkeyatts` left
@@ -83,8 +83,12 @@ WHERE i.indrelid = $1::text::oid
 
 pub(super) async fn fetch_index_statements(
     client: &Client,
+    release: CatalogRelease,
     relation: &str,
 ) -> Result<HashMap<String, String>, DriverError> {
+    if release.is_cockroach() {
+        return cockroach::index_statements(client, relation).await;
+    }
     let field = decode_error("pg_index");
     text_rows(client, INDEX_STATEMENTS_SQL, &[relation])
         .await?

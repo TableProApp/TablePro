@@ -2,15 +2,14 @@ use tablepro_core::DriverError;
 use tablepro_core::meta::TableInfo;
 use tokio_postgres::Client;
 
-use super::{decode_error, text_rows};
+use super::{cockroach, decode_error, text_rows};
 use crate::catalog_release::CatalogRelease;
 
 /// The relation's kind, its comment, and the sizes of what it stores:
 /// its own for a table or materialized view, its leaf partitions' for a
 /// partitioned table, which stores nothing itself. The leaves are found
 /// through `pg_inherits`, which every release has; `pg_partition_tree`
-/// came in 12 and finds the same ones. CockroachDB keeps no size for a
-/// table: its size functions answer NULL, which the sums make zero.
+/// came in 12 and finds the same ones.
 pub(super) const TABLE_INFO_SQL: &str = "\
 SELECT c.relkind::text,
        pg_catalog.obj_description(c.oid, 'pg_class'),
@@ -39,6 +38,10 @@ pub(crate) async fn table_info(
     release: CatalogRelease,
     relation: &str,
 ) -> Result<TableInfo, DriverError> {
+    if release.is_cockroach() {
+        let comment = cockroach::table_comment(client, relation).await?;
+        return Ok(TableInfo::default().with_comment(comment));
+    }
     let field = decode_error("pg_class");
     let rows = text_rows(client, TABLE_INFO_SQL, &[relation]).await?;
     let Some(row) = rows.first() else {
@@ -49,9 +52,6 @@ pub(crate) async fn table_info(
     let data: i64 = row.try_get(2).map_err(&field)?;
     let index: i64 = row.try_get(3).map_err(&field)?;
     let total: i64 = row.try_get(4).map_err(&field)?;
-    if release.is_cockroach() {
-        return Ok(TableInfo::default().with_comment(comment));
-    }
     Ok(info(&relkind, comment, [data, index, total]))
 }
 

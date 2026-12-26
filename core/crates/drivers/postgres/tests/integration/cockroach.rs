@@ -435,7 +435,9 @@ async fn a_sequence_a_function_and_a_trigger_open_as_the_statement_that_makes_th
     assert!(starts("CREATE SEQUENCE public.counter\n    AS bigint\n"), "{made:?}");
     assert!(starts("CREATE FUNCTION public.mark()"), "{made:?}");
     assert!(
-        starts("CREATE TRIGGER marks BEFORE INSERT ON public.marked"),
+        // 25.4 names the database in front of the schema.
+        starts("CREATE TRIGGER marks BEFORE INSERT ON public.marked")
+            || starts("CREATE TRIGGER marks BEFORE INSERT ON defaultdb.public.marked"),
         "{made:?}"
     );
 }

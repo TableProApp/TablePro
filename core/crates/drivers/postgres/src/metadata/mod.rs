@@ -106,7 +106,7 @@ pub(crate) async fn fetch_table_definition(
         column_rows(client, release, relation),
         text_rows(client, PRIMARY_KEY_NAME_SQL, &params),
         fetch_indexes(client, release, relation),
-        indexes::fetch_index_statements(client, relation),
+        indexes::fetch_index_statements(client, release, relation),
         fetch_foreign_keys(client, release, relation),
         fetch_inbound_foreign_keys(client, release, relation),
     )?;
@@ -208,6 +208,7 @@ mod tests {
             ("index statements", indexes::INDEX_STATEMENTS_SQL),
             ("estimate", estimate::ESTIMATE_SQL),
             ("CockroachDB table name", cockroach::TABLE_NAME_SQL),
+            ("CockroachDB comment", cockroach::COMMENT_SQL),
             ("table info", table_info::TABLE_INFO_SQL),
             ("primary key", PRIMARY_KEY_NAME_SQL),
             ("columns", COLUMNS_SQL),
