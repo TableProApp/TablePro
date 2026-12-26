@@ -360,10 +360,20 @@ internal final class TeamEncryptionModel: ObservableObject {
     func decide(_ item: TeamItemToDecide, keeps: Bool) async {
         let answer = TeamItemAnswer(record: item.record, digest: item.digest, keeps: keeps)
         await perform(.deciding(item.record), failureTitle: String(localized: "Couldn't Save Your Choice")) { [self] in
-            let next = try await library.withEncryption { [team] in try await $0.answer(owner: $1, team: team.id, [answer]) }
+            let next: TeamEncryptionProgress? = try await library.withEncryption { [self] in
+                if keeps, movedSince(item) { return nil }
+                return try await $0.answer(owner: $1, team: team.id, [answer])
+            }
+            guard let next else { return }
             answered[item.record] = item.digest
             take(next)
         }
+    }
+
+    // This Mac's own copy can change under the same digest, so the core would take a Keep given before the warning.
+    private func movedSince(_ shown: TeamItemToDecide) -> Bool {
+        guard !shown.signsInElsewhere else { return false }
+        return progress?.undecided.contains { $0.record == shown.record && $0.signsInElsewhere } ?? false
     }
 
     // MARK: - After a restore or a restart

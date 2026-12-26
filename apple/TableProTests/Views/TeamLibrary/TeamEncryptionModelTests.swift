@@ -487,6 +487,27 @@ struct TeamEncryptionModelTests {
         #expect(rig.model.changedItems.isEmpty)
     }
 
+    @Test("A Keep given before the new destination showed is dropped, and a Remove or a later Keep goes out", arguments: [
+        (false, true, false), (false, false, true), (true, true, true),
+    ])
+    func keepBeforeTheWarning(sawWarning: Bool, keeps: Bool, isSent: Bool) async throws {
+        let shown = F.item("c1", kind: .connection, reason: .changed, destinationChanged: sawWarning)
+        let moved = F.item("c1", kind: .connection, reason: .changed, destinationChanged: true)
+        let rig = try await rig(F.status(.sealing)) { state in
+            state.progress = F.progress(.waitingForDecisions, undecided: [moved])
+            state.afterAnswer = F.progress(.converting)
+        }
+        await rig.model.refresh()
+
+        await rig.model.decide(shown, keeps: keeps)
+
+        let answer = TeamItemAnswer(record: shown.record, digest: shown.digest, keeps: keeps)
+        #expect(rig.encryption.calls == (isSent ? [.answer([answer])] : []))
+        #expect(rig.model.progress?.undecided == (isSent ? [] : [moved]))
+        #expect(rig.model.work == nil)
+        #expect(rig.model.failure == nil)
+    }
+
     @Test("An item that changes after its answer was taken comes back marked by the engine's signal")
     func laterChangeComesBack() async throws {
         let shown = F.item("q1", digest: "d1")
