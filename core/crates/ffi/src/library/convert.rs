@@ -1,7 +1,9 @@
 use std::path::Path;
 
 use chrono::{DateTime, Utc};
-use tablepro_core::{AiPolicy, AuthMode, ExternalAccess, OracleLogin, OracleRole, SafeModeLevel, TlsMode};
+use tablepro_core::{
+    AiPolicy, AuthMode, ExternalAccess, OracleEncryption, OracleLogin, OracleRole, SafeModeLevel, TlsMode,
+};
 use tablepro_storage::{
     ConnectionGroup, ConnectionProject, ConnectionTag, LibraryIcon, ProjectMembership, SavedConnection,
     offers_file_access,
@@ -10,8 +12,8 @@ use uuid::Uuid;
 
 use super::ssh::ssh_settings;
 use super::{
-    AiPolicyTag, ConnectionRecord, ExternalAccessTag, GroupRecord, LibraryIconRecord, OracleLoginRecord, OracleRoleTag,
-    ProjectRecord, SafeModeTag, TagRecord, TlsModeTag, TlsSettings,
+    AiPolicyTag, ConnectionRecord, ExternalAccessTag, GroupRecord, LibraryIconRecord, OracleEncryptionTag,
+    OracleLoginRecord, OracleRoleTag, ProjectRecord, SafeModeTag, TagRecord, TlsModeTag, TlsSettings,
 };
 
 const ORACLE: &str = "oracle";
@@ -119,6 +121,12 @@ impl From<OracleLoginRecord> for OracleLogin {
                 OracleRoleTag::SysDba => OracleRole::SysDba,
                 OracleRoleTag::SysOper => OracleRole::SysOper,
             },
+            encryption: match record.encryption {
+                OracleEncryptionTag::Accepted => OracleEncryption::Accepted,
+                OracleEncryptionTag::Requested => OracleEncryption::Requested,
+                OracleEncryptionTag::Required => OracleEncryption::Required,
+                OracleEncryptionTag::Rejected => OracleEncryption::Rejected,
+            },
         }
     }
 }
@@ -131,6 +139,12 @@ impl From<OracleLogin> for OracleLoginRecord {
                 OracleRole::Normal => OracleRoleTag::Normal,
                 OracleRole::SysDba => OracleRoleTag::SysDba,
                 OracleRole::SysOper => OracleRoleTag::SysOper,
+            },
+            encryption: match login.encryption {
+                OracleEncryption::Accepted => OracleEncryptionTag::Accepted,
+                OracleEncryption::Requested => OracleEncryptionTag::Requested,
+                OracleEncryption::Required => OracleEncryptionTag::Required,
+                OracleEncryption::Rejected => OracleEncryptionTag::Rejected,
             },
         }
     }

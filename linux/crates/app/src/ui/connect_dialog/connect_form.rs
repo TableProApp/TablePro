@@ -928,7 +928,7 @@ pub fn tls_field(error: &ConfigError, config: &TlsConfig) -> FormField {
 #[cfg(test)]
 mod tests {
     use secrecy::ExposeSecret;
-    use tablepro_core::{DatabaseDriver, OracleRole};
+    use tablepro_core::{DatabaseDriver, OracleEncryption, OracleRole};
     use tablepro_storage::SavedSshAuth;
 
     use super::*;
@@ -1183,6 +1183,7 @@ mod tests {
         let login = OracleLogin {
             names_sid: true,
             role: OracleRole::SysDba,
+            encryption: OracleEncryption::Required,
         };
         let form = ConnectForm {
             options: NetworkOptions {
@@ -1191,9 +1192,9 @@ mod tests {
             },
             ..filled("oracle", oracle())
         };
-        let encryption = ("oracleNetworkEncryption".to_owned(), "required".to_owned());
+        let other = ("oraclePDB".to_owned(), "SALES".to_owned());
         let mut from_mac = saved_from(&form, oracle());
-        from_mac.details.additional_fields.extend([encryption.clone()]);
+        from_mac.details.additional_fields.extend([other.clone()]);
 
         let valid = form.validate(oracle()).expect("a SID and a role");
         let saved = form.saved_connection(oracle(), &valid, from_mac.id, Some(&from_mac));
@@ -1202,7 +1203,7 @@ mod tests {
         assert_eq!(options_of(&valid.target).oracle, login);
         assert_eq!(saved.oracle_login(), login);
         assert_eq!(saved.database_to_open(), "sales");
-        assert_eq!(saved.details.additional_fields.get(&encryption.0), Some(&encryption.1));
+        assert_eq!(saved.details.additional_fields.get(&other.0), Some(&other.1));
         assert_eq!((restored.options.oracle, restored.database.as_str()), (login, "sales"));
         let elsewhere = form.validate(postgres()).expect("PostgreSQL has no such login");
         assert!(options_of(&elsewhere.target).is_default());

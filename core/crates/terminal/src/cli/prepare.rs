@@ -2,14 +2,16 @@ use std::fmt;
 use std::path::Path;
 
 use tablepro_core::keyspace::database_number;
-use tablepro_core::{Credentials, FileEndpoint, NetworkEndpoint, NetworkOptions, OracleRole, TlsConfig};
+use tablepro_core::{
+    Credentials, FileEndpoint, NetworkEndpoint, NetworkOptions, OracleEncryption, OracleRole, TlsConfig,
+};
 use tablepro_process::{Program, ProgramError};
 use thiserror::Error;
 
 use super::probe::detect_flavour;
 use super::{
-    CliEngine, CliFlavour, CliHost, CliMongo, CliOracle, CliOracleRole, CliPlan, CliRefusal, CliRoute, CliScript,
-    CliTarget, CliTls, CliTool, cli_route, file_through_relay, plan_cli, plan_cli_script,
+    CliEngine, CliFlavour, CliHost, CliMongo, CliOracle, CliOracleEncryption, CliOracleRole, CliPlan, CliRefusal,
+    CliRoute, CliScript, CliTarget, CliTls, CliTool, cli_route, file_through_relay, plan_cli, plan_cli_script,
 };
 use crate::credentials::{CredentialError, CredentialRoot, SessionDir};
 
@@ -139,7 +141,6 @@ pub fn target_from_request(driver_id: &str, source: CliSource<'_>) -> Option<(Cl
     }
 }
 
-// The driver offers no encryption, so the client asks for none unless the server does, its own default.
 fn oracle_login(options: &NetworkOptions) -> CliOracle {
     CliOracle {
         sid: options.oracle.names_sid,
@@ -148,7 +149,12 @@ fn oracle_login(options: &NetworkOptions) -> CliOracle {
             OracleRole::SysDba => CliOracleRole::SysDba,
             OracleRole::SysOper => CliOracleRole::SysOper,
         },
-        ..CliOracle::default()
+        encryption: match options.oracle.encryption {
+            OracleEncryption::Accepted => CliOracleEncryption::Accepted,
+            OracleEncryption::Requested => CliOracleEncryption::Requested,
+            OracleEncryption::Required => CliOracleEncryption::Required,
+            OracleEncryption::Rejected => CliOracleEncryption::Rejected,
+        },
     }
 }
 

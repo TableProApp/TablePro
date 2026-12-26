@@ -135,7 +135,7 @@ pub fn config_message(error: &ConfigError) -> String {
             "This connection opens DuckDB on a server or in MotherDuck, which only TablePro for macOS can do.",
         ),
         ConfigError::OracleNetworkEncryption => crate::i18n::gettext(
-            "This connection requires Oracle network encryption, which only TablePro for macOS and iOS supports. To connect from here, turn TLS on.",
+            "This connection requires Oracle network encryption, and the server doesn’t offer it. Turn TLS on, or set Network encryption to Accepted to connect without encryption.",
         ),
     }
 }

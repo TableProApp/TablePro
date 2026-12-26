@@ -45978,7 +45978,8 @@ class FfiConverterTypeOpenMoveInfo: FfiConverterRustBuffer<OpenMoveInfo> {
 
 internal record OracleLoginRecord (
     bool NamesSid, 
-    OracleRoleTag Role
+    OracleRoleTag Role, 
+    OracleEncryptionTag Encryption
 ) {
 }
 
@@ -45988,19 +45989,22 @@ class FfiConverterTypeOracleLoginRecord: FfiConverterRustBuffer<OracleLoginRecor
     public override OracleLoginRecord Read(BigEndianStream stream) {
         return new OracleLoginRecord(
             NamesSid: FfiConverterBoolean.INSTANCE.Read(stream),
-            Role: FfiConverterTypeOracleRoleTag.INSTANCE.Read(stream)
+            Role: FfiConverterTypeOracleRoleTag.INSTANCE.Read(stream),
+            Encryption: FfiConverterTypeOracleEncryptionTag.INSTANCE.Read(stream)
         );
     }
 
     public override int AllocationSize(OracleLoginRecord value) {
         return 0
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.NamesSid)
-            + FfiConverterTypeOracleRoleTag.INSTANCE.AllocationSize(value.Role);
+            + FfiConverterTypeOracleRoleTag.INSTANCE.AllocationSize(value.Role)
+            + FfiConverterTypeOracleEncryptionTag.INSTANCE.AllocationSize(value.Encryption);
     }
 
     public override void Write(OracleLoginRecord value, BigEndianStream stream) {
             FfiConverterBoolean.INSTANCE.Write(value.NamesSid, stream);
             FfiConverterTypeOracleRoleTag.INSTANCE.Write(value.Role, stream);
+            FfiConverterTypeOracleEncryptionTag.INSTANCE.Write(value.Encryption, stream);
     }
 }
 
@@ -60464,6 +60468,48 @@ class FfiConverterTypeOpenConstructTag: FfiConverterRustBuffer<OpenConstructTag>
             case OpenConstructTag.BlockComment: stream.WriteInt(3); break;
             case OpenConstructTag.DollarQuoted: stream.WriteInt(4); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeOpenConstructTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum OracleEncryptionTag: int {
+    Accepted,
+    Requested,
+    Required,
+    Rejected
+}
+
+class FfiConverterTypeOracleEncryptionTag: FfiConverterRustBuffer<OracleEncryptionTag> {
+    public static FfiConverterTypeOracleEncryptionTag INSTANCE = new FfiConverterTypeOracleEncryptionTag();
+
+    public override OracleEncryptionTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return OracleEncryptionTag.Accepted;
+            case 2: return OracleEncryptionTag.Requested;
+            case 3: return OracleEncryptionTag.Required;
+            case 4: return OracleEncryptionTag.Rejected;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeOracleEncryptionTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(OracleEncryptionTag value) {
+        return 4;
+    }
+
+    public override void Write(OracleEncryptionTag value, BigEndianStream stream) {
+        switch (value) {
+            case OracleEncryptionTag.Accepted: stream.WriteInt(1); break;
+            case OracleEncryptionTag.Requested: stream.WriteInt(2); break;
+            case OracleEncryptionTag.Required: stream.WriteInt(3); break;
+            case OracleEncryptionTag.Rejected: stream.WriteInt(4); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeOracleEncryptionTag.Write()", value));
         }
     }
 }

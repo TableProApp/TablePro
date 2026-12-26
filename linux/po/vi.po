@@ -1369,6 +1369,30 @@ msgstr "S_ID"
 msgid "Role"
 msgstr "Vai trò"
 
+#: data/resources/ui/connect-dialog.ui
+msgid "Network encryption"
+msgstr "Mã hóa mạng"
+
+#: data/resources/ui/connect-dialog.ui
+msgctxt "oracle encryption"
+msgid "Accepted"
+msgstr "Chấp nhận"
+
+#: data/resources/ui/connect-dialog.ui
+msgctxt "oracle encryption"
+msgid "Requested"
+msgstr "Ưu tiên"
+
+#: data/resources/ui/connect-dialog.ui
+msgctxt "oracle encryption"
+msgid "Required"
+msgstr "Bắt buộc"
+
+#: data/resources/ui/connect-dialog.ui
+msgctxt "oracle encryption"
+msgid "Rejected"
+msgstr "Từ chối"
+
 #: crates/app/src/ui/connect_dialog/mod.rs
 msgid "Database (optional)"
 msgstr "Cơ sở dữ liệu (không bắt buộc)"
@@ -14965,11 +14989,12 @@ msgstr ""
 
 #: crates/app/src/ui/error_text/driver.rs
 msgid ""
-"This connection requires Oracle network encryption, which only TablePro for "
-"macOS and iOS supports. To connect from here, turn TLS on."
+"This connection requires Oracle network encryption, and the server doesn’t "
+"offer it. Turn TLS on, or set Network encryption to Accepted to connect "
+"without encryption."
 msgstr ""
-"Kết nối này bắt buộc dùng mã hóa mạng của Oracle, thứ chỉ TablePro cho macOS "
-"và iOS hỗ trợ. Để kết nối từ đây, hãy bật TLS."
+"Kết nối này bắt buộc dùng mã hóa mạng của Oracle, nhưng máy chủ không hỗ trợ. "
+"Hãy bật TLS, hoặc đặt Mã hóa mạng thành Chấp nhận để kết nối không mã hóa."
 
 #: crates/app/src/ui/error_text/saved_connection.rs
 #: crates/app/src/ui/session_window/connections.rs

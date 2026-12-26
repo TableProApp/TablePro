@@ -97,6 +97,7 @@ public sealed class ConnectionDraft
     public bool NamesSid { get; set; }
 
     public OracleRole OracleRole { get; set; } = OracleRole.Normal;
+    public OracleEncryption OracleEncryption { get; set; } = OracleEncryption.Accepted;
 
     public string UserName { get; set; } = string.Empty;
 
@@ -249,6 +250,7 @@ public sealed class ConnectionDraft
             Database = connection.Database,
             NamesSid = connection.Oracle?.NamesSid ?? false,
             OracleRole = connection.Oracle?.Role ?? OracleRole.Normal,
+            OracleEncryption = connection.Oracle?.Encryption ?? OracleEncryption.Accepted,
             AllowsFileAccess = connection.AllowsFileAccess ?? false,
             UserName = connection.UserName,
             IntegratedAuth = connection.IntegratedAuth,
@@ -416,7 +418,7 @@ public sealed class ConnectionDraft
 
     private object?[] Held() =>
     [
-        Name, Host, Port, Database, NamesSid, OracleRole, UserName, IntegratedAuth, Password,
+        Name, Host, Port, Database, NamesSid, OracleRole, OracleEncryption, UserName, IntegratedAuth, Password,
         UseSsh, SshHost, SshPort, SshUserName, SshAuth, SshKeyPath, SshPassword, JumpHosts,
         TlsMode, CaFile, ServerName, ClientCertificate, ClientKey,
         SafeMode, AiPolicy, ExternalAccess, LocalOnly, AllowsFileAccess, Timeout, ConnectTimeout, Color,
@@ -495,7 +497,7 @@ public sealed class ConnectionDraft
             ProjectId = ProjectId,
             LocalOnly = ChosenLocalOnly(),
             ConnectTimeoutSeconds = Seconds(ConnectTimeout),
-            Oracle = OffersOracleLogin ? new OracleLogin(NamesSid, OracleRole) : null,
+            Oracle = OffersOracleLogin ? new OracleLogin(NamesSid, OracleRole, OracleEncryption) : null,
         };
     }
 

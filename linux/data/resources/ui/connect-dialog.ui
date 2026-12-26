@@ -223,6 +223,23 @@
                               </object>
                             </child>
                             <child>
+                              <!-- Shown for Oracle, whose servers can encrypt a connection without TLS. -->
+                              <object class="AdwComboRow" id="oracle_encryption_row">
+                                <property name="title" translatable="yes">Network encryption</property>
+                                <property name="visible">false</property>
+                                <property name="model">
+                                  <object class="GtkStringList">
+                                    <items>
+                                      <item translatable="yes" context="oracle encryption">Accepted</item>
+                                      <item translatable="yes" context="oracle encryption">Requested</item>
+                                      <item translatable="yes" context="oracle encryption">Required</item>
+                                      <item translatable="yes" context="oracle encryption">Rejected</item>
+                                    </items>
+                                  </object>
+                                </property>
+                              </object>
+                            </child>
+                            <child>
                               <object class="AdwEntryRow" id="auth_database_row">
                                 <property name="title" translatable="yes">Authentication database (optional)</property>
                                 <property name="activates-default">true</property>

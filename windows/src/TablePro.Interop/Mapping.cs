@@ -510,6 +510,13 @@ internal static partial class Mapping
                     OracleRole.SysDba => Native.OracleRoleTag.SysDba,
                     OracleRole.SysOper => Native.OracleRoleTag.SysOper,
                     _ => Native.OracleRoleTag.Normal,
+                },
+                oracle.Encryption switch
+                {
+                    OracleEncryption.Requested => Native.OracleEncryptionTag.Requested,
+                    OracleEncryption.Required => Native.OracleEncryptionTag.Required,
+                    OracleEncryption.Rejected => Native.OracleEncryptionTag.Rejected,
+                    _ => Native.OracleEncryptionTag.Accepted,
                 })
             : null);
 
@@ -565,6 +572,13 @@ internal static partial class Mapping
                     Native.OracleRoleTag.SysDba => OracleRole.SysDba,
                     Native.OracleRoleTag.SysOper => OracleRole.SysOper,
                     _ => OracleRole.Normal,
+                },
+                oracle.Encryption switch
+                {
+                    Native.OracleEncryptionTag.Requested => OracleEncryption.Requested,
+                    Native.OracleEncryptionTag.Required => OracleEncryption.Required,
+                    Native.OracleEncryptionTag.Rejected => OracleEncryption.Rejected,
+                    _ => OracleEncryption.Accepted,
                 })
             : null,
     };

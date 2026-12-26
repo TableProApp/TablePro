@@ -3,20 +3,40 @@ use std::io;
 use tablepro_core::NetworkEndpoint;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
-#[cfg(test)]
 pub(crate) const CONNECT: u8 = 1;
 pub(crate) const ACCEPT: u8 = 2;
 pub(crate) const REDIRECT: u8 = 5;
 pub(crate) const DATA: u8 = 6;
+pub(crate) const DATA_HEADER: usize = 10;
 pub(crate) const RESEND: u8 = 11;
+const MARKER: u8 = 12;
+const MARKER_LENGTH: usize = 11;
+const CONTROL: u8 = 14;
+// The largest packet size Oracle can be set to.
+const LONGEST_PACKET: usize = 2 * 1024 * 1024;
 
 const HEADER: usize = 8;
-const DATA_HEADER: usize = 10;
 const TYPE: usize = 4;
 const FLAGS: usize = 5;
 const TLS_RENEGOTIATION: u8 = 0x08;
 // The first version whose packets carry a four-byte length, once the server has accepted it.
 const WIDE_LENGTHS: u16 = 315;
+
+const RESET: u8 = 2;
+
+// Where a CONNECT and an ACCEPT say whether network encryption can be agreed on.
+const CONNECT_SECURITY: usize = 32;
+const ACCEPT_SECURITY: usize = 22;
+const NEGOTIATION_WANTED: u8 = 0x01;
+const NEGOTIATION_OFF: u8 = 0x04;
+const NEGOTIATION_REQUIRED: u8 = 0x10;
+const NO_SECURITY_SERVICES: u8 = 0x08;
+
+const ACCEPT_PACKET_SIZE: usize = 32;
+const NARROW_ACCEPT_PACKET_SIZE: usize = 12;
+const ACCEPT_PROTOCOL_FLAGS: usize = 41;
+// The login in one packet, which a server takes only in the clear.
+const FAST_LOGIN: u8 = 0x10;
 
 // An interrupt marker, as the client library sends for its own call timeout.
 pub(crate) const BREAK: [u8; 11] = [0, 0, 0, 11, 12, 0, 0, 0, 1, 0, 3];
@@ -55,6 +75,65 @@ impl Packet {
         }
     }
 
+    // A CONNECT that lets the server ask for network encryption, which the client library turns off.
+    pub(crate) fn open_to_negotiation(mut self) -> Self {
+        if self.kind() == CONNECT
+            && let Some(flags) = self.0.get_mut(CONNECT_SECURITY..CONNECT_SECURITY + 2)
+        {
+            for flag in flags {
+                *flag = *flag & !NEGOTIATION_OFF | NEGOTIATION_WANTED;
+            }
+        }
+        self
+    }
+
+    pub(crate) fn asks_for_negotiation(&self) -> bool {
+        match self.0.get(ACCEPT_SECURITY..ACCEPT_SECURITY + 2) {
+            Some(&[first, second]) => {
+                first & NEGOTIATION_WANTED != 0 && first & NEGOTIATION_OFF == 0 && second & NO_SECURITY_SERVICES == 0
+            }
+            _ => false,
+        }
+    }
+
+    // An ACCEPT as from a server the relay needn't negotiate with.
+    pub(crate) fn negotiated(mut self) -> Self {
+        if let Some(flags) = self.0.get_mut(ACCEPT_SECURITY) {
+            *flags &= !NEGOTIATION_REQUIRED;
+        }
+        if let Some(flags) = self.0.get_mut(ACCEPT_PROTOCOL_FLAGS) {
+            *flags &= !FAST_LOGIN;
+        }
+        self
+    }
+
+    // The longest packet the server takes.
+    pub(crate) fn accepted_size(&self) -> Option<usize> {
+        let size = match self.accepted_lengths() {
+            Lengths::Wide => u32::from_be_bytes(*self.0.get(ACCEPT_PACKET_SIZE..)?.first_chunk()?),
+            Lengths::Narrow => u16::from_be_bytes(*self.0.get(NARROW_ACCEPT_PACKET_SIZE..)?.first_chunk()?).into(),
+        };
+        usize::try_from(size).ok()
+    }
+
+    pub(crate) fn is_reset(&self) -> bool {
+        self.kind() == MARKER && self.0.last() == Some(&RESET)
+    }
+
+    // A DATA packet's flags, which are always in the clear, and what follows them.
+    pub(crate) fn data(&self) -> Option<([u8; 2], &[u8])> {
+        let (flags, payload) = self.0.get(HEADER..)?.split_first_chunk()?;
+        (self.kind() == DATA).then_some((*flags, payload))
+    }
+
+    // The packets a sealed connection sends in the clear. Any other type could be someone else's.
+    pub(crate) fn goes_unsealed(&self) -> bool {
+        match self.kind() {
+            MARKER | CONTROL => true,
+            _ => self.data().is_some_and(|(_, payload)| payload.is_empty()),
+        }
+    }
+
     // The address a REDIRECT's DATA packet names, and what follows it, which the client connects with.
     pub(crate) fn redirect_target(&self) -> Option<(NetworkEndpoint, &[u8])> {
         let payload = self.0.get(DATA_HEADER..)?;
@@ -74,6 +153,23 @@ pub(crate) fn redirect_to(port: u16, connect_data: &[u8]) -> io::Result<[Packet;
     let mut data = vec![0, 0];
     data.extend_from_slice(&payload);
     Ok([packet(REDIRECT, &length.to_be_bytes())?, packet(DATA, &data)?])
+}
+
+// A packet of the lengths an accepted connection uses.
+pub(crate) fn data_packet(flags: [u8; 2], payload: &[u8], lengths: Lengths) -> io::Result<Vec<u8>> {
+    let length = DATA_HEADER + payload.len();
+    let mut bytes = Vec::with_capacity(length);
+    match lengths {
+        Lengths::Narrow => {
+            bytes.extend_from_slice(&u16::try_from(length).map_err(io::Error::other)?.to_be_bytes());
+            bytes.extend_from_slice(&[0; 2]);
+        }
+        Lengths::Wide => bytes.extend_from_slice(&u32::try_from(length).map_err(io::Error::other)?.to_be_bytes()),
+    }
+    bytes.extend_from_slice(&[DATA, 0, 0, 0]);
+    bytes.extend_from_slice(&flags);
+    bytes.extend_from_slice(payload);
+    Ok(bytes)
 }
 
 fn packet(kind: u8, body: &[u8]) -> io::Result<Packet> {
@@ -138,8 +234,14 @@ impl PacketReader {
             Lengths::Narrow => u32::from(u16::from_be_bytes([header[0], header[1]])),
             Lengths::Wide => u32::from_be_bytes([header[0], header[1], header[2], header[3]]),
         };
+        // The client library reads these bytes without looking whether they are there.
+        let shortest = match header[TYPE] {
+            DATA => DATA_HEADER,
+            MARKER => MARKER_LENGTH,
+            _ => HEADER,
+        };
         match usize::try_from(length) {
-            Ok(length) if length >= HEADER => Ok(Some(length)),
+            Ok(length) if (shortest..=LONGEST_PACKET).contains(&length) => Ok(Some(length)),
             _ => Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 format!("a TNS packet gave its length as {length}"),
@@ -197,12 +299,20 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn a_length_shorter_than_its_own_header_is_refused() {
-        let mut reader = PacketReader::new();
+    async fn a_length_no_packet_has_is_refused() {
+        for (lengths, header) in [
+            (Lengths::Narrow, [0; 8]),
+            (Lengths::Wide, [0, 0, 0, 9, DATA, 0, 0, 0]),
+            (Lengths::Wide, [0, 0, 0, 10, MARKER, 0, 0, 0]),
+            (Lengths::Wide, [0, 0x20, 0, 1, DATA, 0, 0, 0]),
+        ] {
+            let mut reader = PacketReader::new();
+            reader.set_lengths(lengths);
 
-        let error = reader.next(&mut [0_u8; 8].as_slice()).await.unwrap_err();
+            let error = reader.next(&mut header.as_slice()).await.unwrap_err();
 
-        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{header:?}");
+        }
     }
 
     #[test]

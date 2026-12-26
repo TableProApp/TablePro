@@ -690,6 +690,26 @@
     <value>SID</value>
     <comment>An Oracle database instance's ID; keep it as it is.</comment>
   </data>
+  <data name="OracleEncryptionBox.Header" xml:space="preserve">
+    <value>Network encryption</value>
+    <comment>Oracle's own encryption, which works without SSL/TLS.</comment>
+  </data>
+  <data name="OracleEncryptionAccepted.Content" xml:space="preserve">
+    <value>Accepted</value>
+    <comment>A level of Oracle's network encryption, as the server's sqlnet.ora spells it.</comment>
+  </data>
+  <data name="OracleEncryptionRequested.Content" xml:space="preserve">
+    <value>Requested</value>
+    <comment>A level of Oracle's network encryption, as the server's sqlnet.ora spells it.</comment>
+  </data>
+  <data name="OracleEncryptionRequired.Content" xml:space="preserve">
+    <value>Required</value>
+    <comment>A level of Oracle's network encryption, as the server's sqlnet.ora spells it.</comment>
+  </data>
+  <data name="OracleEncryptionRejected.Content" xml:space="preserve">
+    <value>Rejected</value>
+    <comment>A level of Oracle's network encryption, as the server's sqlnet.ora spells it.</comment>
+  </data>
   <data name="OracleServiceNameHeader" xml:space="preserve">
     <value>Service name</value>
   </data>
@@ -1444,7 +1464,7 @@
     <value>This connection opens DuckDB on a server or in MotherDuck, which TablePro for Windows can't do yet. Open it in TablePro on a Mac.</value>
   </data>
   <data name="Error_config_oracle_network_encryption" xml:space="preserve">
-    <value>This connection requires Oracle network encryption, which TablePro for Windows doesn't support. To connect from here, turn SSL/TLS on.</value>
+    <value>This connection requires Oracle network encryption, and the server doesn't offer it. Turn SSL/TLS on, or set Network encryption to Accepted to connect without encryption.</value>
   </data>
   <data name="Error_config_empty_host" xml:space="preserve">
     <value>Enter a host.</value>

@@ -14,12 +14,12 @@ use tablepro_ffi::{
     AiPolicyTag, AwsTargetKindTag, CloudflareAuthTag, CloudflareTunnelRecord, ConnectionDetailsRecord,
     ConnectionRecord, ConnectionSecrets, Core, CredentialPasswordRecord, CredentialProfileRecord,
     CredentialReferenceRecord, DeviceSettingsRecord, ExternalAccessTag, GroupRecord, HostConfig, HostSecretError,
-    HostSecrets, LibraryConnectionRecord, LibraryWriteRecord, LocalPasswordSourceRecord, OracleLoginRecord,
-    OracleRoleTag, ProfileKindTag, ProjectRecord, RemoteFileAccessTag, SafeModeTag, SecretDeletionTag, SecretItemTag,
-    SecretKindTag, SshAuthTag, SshJumpAuthTag, SshJumpHostRecord, SshOptionsRecord, SshProfileRecord, SshSettings,
-    SshTotpAlgorithmTag, SshTotpModeTag, SshTotpRecord, TableFolderItemRecord, TableRefRecord, TagRecord, TlsModeTag,
-    TlsSettings, TunnelCommandMethodTag, TunnelCommandRecord, VaultAuthRecord, connection_details_with_connect_timeout,
-    library_icon_for_symbol, library_icon_symbol, parse_jump_hosts,
+    HostSecrets, LibraryConnectionRecord, LibraryWriteRecord, LocalPasswordSourceRecord, OracleEncryptionTag,
+    OracleLoginRecord, OracleRoleTag, ProfileKindTag, ProjectRecord, RemoteFileAccessTag, SafeModeTag,
+    SecretDeletionTag, SecretItemTag, SecretKindTag, SshAuthTag, SshJumpAuthTag, SshJumpHostRecord, SshOptionsRecord,
+    SshProfileRecord, SshSettings, SshTotpAlgorithmTag, SshTotpModeTag, SshTotpRecord, TableFolderItemRecord,
+    TableRefRecord, TagRecord, TlsModeTag, TlsSettings, TunnelCommandMethodTag, TunnelCommandRecord, VaultAuthRecord,
+    connection_details_with_connect_timeout, library_icon_for_symbol, library_icon_symbol, parse_jump_hosts,
 };
 
 struct NoSecrets;
@@ -302,10 +302,12 @@ async fn an_oracle_connection_from_the_mac_edits_as_one_name_and_keeps_its_other
     let service = OracleLoginRecord {
         names_sid: false,
         role: OracleRoleTag::Normal,
+        encryption: OracleEncryptionTag::Required,
     };
     let sid = OracleLoginRecord {
         names_sid: true,
         role: OracleRoleTag::SysDba,
+        encryption: OracleEncryptionTag::Required,
     };
 
     let shown = library.snapshot().await.unwrap().connections.remove(0);
