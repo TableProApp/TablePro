@@ -202,6 +202,7 @@ public sealed partial class DataGridView : UserControl, IGridWindow
         Unloaded += OnUnloaded;
         ActualThemeChanged += (_, _) => RefreshTheme();
         InitializeInput();
+        InitializeWheel();
     }
 
     // For the app's startup, so the first non-Latin cell finds its fallback fonts loaded even in the first grid.
@@ -1013,7 +1014,8 @@ public sealed partial class DataGridView : UserControl, IGridWindow
 
     internal void ScrollTo(double x, double y)
     {
-        x = Math.Clamp(x, 0, Math.Max(0, _scroller.ScrollableWidth));
+        _scrolls++;
+        x =Math.Clamp(x, 0, Math.Max(0, _scroller.ScrollableWidth));
         y = Math.Clamp(y, 0, Math.Max(0, _scroller.ScrollableHeight));
         _held = null;
         Follow(x, y);
