@@ -47,7 +47,7 @@ internal struct ForeignKeyWriteOrder: Sendable {
         on driver: DatabaseDriver
     ) async -> ForeignKeyWriteOrder {
         let namespace: String? = switch EngineNamespaceSlot(databaseType: driver.connection.type) {
-        case .schema: schema?.nilIfEmpty ?? driver.currentSchema?.nilIfEmpty
+        case .schema: schema?.nilIfEmpty ?? (driver as? SchemaSwitchable)?.currentSchema?.nilIfEmpty
         case .database: database?.nilIfEmpty
         case .unqualified: nil
         }
