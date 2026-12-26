@@ -24,6 +24,20 @@ pub(crate) fn transaction_ended() -> DriverError {
     ))
 }
 
+/// The server broke off a result it could not write, and said why only in
+/// its own log. A statement that writes has done so before its first row.
+pub(crate) fn result_cut_short() -> DriverError {
+    DriverError::reported(ServerDiagnostics {
+        hint: Some(
+            "Read that column with CAST(name AS BLOB). If the statement changes data, check whether it did.".to_owned(),
+        ),
+        ..diagnostics(
+            None,
+            "the server cut the result short, usually at a text value that is not valid UTF-8",
+        )
+    })
+}
+
 /// An answer that is not 200.
 pub(crate) fn refused(status: StatusCode, body: &[u8]) -> DriverError {
     let refusal = refusal(body);

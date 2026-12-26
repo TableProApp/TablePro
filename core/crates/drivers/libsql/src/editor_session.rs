@@ -86,6 +86,7 @@ impl Shared {
         options: RunOptions,
         mut sink: Box<dyn ResultSink>,
     ) -> Result<RunSummary, DriverError> {
+        self.still_there()?;
         self.keep(None);
         let started = Instant::now();
         let mut session = held
@@ -128,6 +129,18 @@ impl Shared {
             end,
             transaction_state,
         })
+    }
+
+    /// Asked with the stream's lock held: the keep-alive can lose the
+    /// session while a caller waits for it, and what the caller sends was
+    /// meant for the transaction that went with it.
+    fn still_there(&self) -> Result<(), DriverError> {
+        match self.status.state() {
+            EditorSessionState::Lost => Err(DriverError::ConnectionLost {
+                during: LossPhase::Idle,
+            }),
+            EditorSessionState::Ready | EditorSessionState::Running => Ok(()),
+        }
     }
 
     /// The server stops a statement whose request closed. One that
@@ -245,11 +258,7 @@ impl EditorSession for LibsqlEditorSession {
             }
             held = self.shared.held.lock() => held,
         };
-        if self.shared.status.state() == EditorSessionState::Lost {
-            return Err(DriverError::ConnectionLost {
-                during: LossPhase::Idle,
-            });
-        }
+        self.shared.still_there()?;
         Ok(match held.as_ref().is_some_and(|session| session.in_transaction) {
             true => TransactionState::InTransaction,
             false => TransactionState::Idle,

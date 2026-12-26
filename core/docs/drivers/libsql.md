@@ -12,15 +12,15 @@ The token goes in the password with an empty user name, and is sent as `Authoriz
 
 ## Streams
 
-A Hrana stream is one SQLite connection on the server, named by the `baton` of its last answer. Each request is a `POST` of its own.
+A Hrana stream is one SQLite connection on the server. Each request is a `POST` of its own, and names its stream by the `baton` of the last answer.
 
 | Endpoint | Used for |
 |---|---|
 | `/v3/pipeline` | Saves, checks, and the keep-alive. The whole answer comes at once. |
-| `/v3/cursor` | Anything that returns rows a user asked for. The rows stream, one JSON line each. |
+| `/v3/cursor` | Anything that returns rows a user asked for. The rows stream, one JSON line each, and the baton is in the first line. |
 
-- The server lets go of a stream after ten seconds without a request, and rolls its transaction back.
-- A request whose HTTP connection closes stops its statement at once, and its stream ends the same way.
+- The server stops a statement as soon as the HTTP connection of its request closes.
+- After ten seconds without a request, the server lets go of a stream and rolls its transaction back. Hanging up on a cursor does not end the stream sooner, so until then its transaction keeps the write lock. The driver sends a `close` for each cursor it leaves early.
 - A cursor on a stream that is sent text the server cannot parse takes that stream down. So the driver has the text parsed through `/v3/pipeline` first whenever the stream holds something, in a step that never runs (`check.rs`).
 
 ## Reads
@@ -28,6 +28,8 @@ A Hrana stream is one SQLite connection on the server, named by the `baton` of i
 A page, a count or a catalog read opens a stream and closes it with the answer. A catalog read makes several queries, and runs them in one read transaction.
 
 Integers arrive as text and keep all 64 bits. An infinity reads as a value out of range, since JSON has no word for it, and never as NULL. The driver refuses to write one.
+
+The server cannot send a text value that is not valid UTF-8. It hangs up in the middle of the result, and only its own log says why. SQLite takes such values, so files loaded from Latin-1 data have them. When a cursor breaks off, the driver asks the stream for its transaction state. If the stream answers, no connection was lost: the error names this cause, the rows before the value are kept, and an open transaction goes on. A statement that writes has done so by then, even one whose `RETURNING` was cut. `CAST(column AS BLOB)` reads the value.
 
 ## Saves
 
@@ -49,14 +51,15 @@ The server gives a write lock that has been held for five seconds to another wri
 
 ## Stops and timeouts
 
-`InBand`: the driver closes the request's HTTP connection, and the server stops the statement. A transaction on that stream is rolled back, and the summary of an editor run says so.
+`InBand`: the driver closes the request's HTTP connection, and the server stops the statement. The driver then closes the stream, which rolls back its transaction and frees the lock. The summary of an editor run says so.
 
 A statement that reached its timeout is followed by a `SELECT 1`. If the server answers, the session goes on; if not, the link is lost.
 
 ## Editor sessions
 
 - One statement at a time, up to the first that fails.
-- A tab keeps its stream while it holds an open transaction or a `PRAGMA` it set, and sends an empty request every four seconds so the server does too. Without either, each run gets a new stream.
+- A tab keeps its stream while it holds an open transaction or a `PRAGMA` it set, and asks for its transaction state every four seconds so the server keeps it too. Without either, each run gets a new stream.
+- When that question gets no answer, the session is lost. A run that was waiting for it fails and sends nothing, since its statement was written for the transaction that is gone.
 - The driver learns the transaction state from a second step that runs only in autocommit mode.
 - Past the row limit the driver stops reading, which stops the statement. When the stream holds a transaction, or the statement may write, it reads to the end instead.
 - A result's cells are read-only: Hrana does not say which table a column comes from.

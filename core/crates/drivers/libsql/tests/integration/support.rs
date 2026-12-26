@@ -16,6 +16,7 @@ use tablepro_core::{
 use tablepro_driver_libsql::LibsqlDriver;
 use tablepro_net::DirectTcpTransport;
 use tablepro_test_fixtures::LibsqlFixture;
+use tablepro_test_support::FaultTransport;
 use tablepro_test_support::conformance::test_liveness;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -79,6 +80,24 @@ pub fn fixture_options(fixture: &LibsqlFixture, settings: WorkspaceSettings) -> 
         settings,
         liveness,
     )
+}
+
+/// The fixture's server over a route the test can break.
+pub fn faulty_options(
+    fixture: &LibsqlFixture,
+    settings: WorkspaceSettings,
+    liveness: LivenessPolicy,
+) -> (ConnectOptions, Arc<FaultTransport>) {
+    let endpoint = NetworkEndpoint::new(fixture.host(), fixture.port()).expect("a valid endpoint");
+    let fault = Arc::new(FaultTransport::direct(endpoint, &liveness).expect("a fault transport"));
+    let options = options_over(
+        fault.clone(),
+        token(fixture.token()),
+        TlsConfig::disabled(),
+        settings,
+        liveness,
+    );
+    (options, fault)
 }
 
 pub async fn start() -> LibsqlFixture {
@@ -190,13 +209,21 @@ impl ResultSink for EventSink {
     }
 }
 
-pub async fn run_with(session: &dyn EditorSession, sql: &str, options: RunOptions) -> (RunSummary, Events) {
+pub async fn try_run(
+    session: &dyn EditorSession,
+    sql: &str,
+    options: RunOptions,
+) -> (Result<RunSummary, DriverError>, Events) {
     let events = Events::default();
-    let summary = session
+    let ran = session
         .run(UserSql::new(sql), options, Box::new(EventSink(events.clone())))
-        .await
-        .expect("the session ran the statement");
-    (summary, events)
+        .await;
+    (ran, events)
+}
+
+pub async fn run_with(session: &dyn EditorSession, sql: &str, options: RunOptions) -> (RunSummary, Events) {
+    let (ran, events) = try_run(session, sql, options).await;
+    (ran.expect("the session ran the statement"), events)
 }
 
 pub async fn run(session: &dyn EditorSession, sql: &str) -> (RunSummary, Events) {

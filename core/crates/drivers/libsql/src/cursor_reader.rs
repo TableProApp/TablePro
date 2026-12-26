@@ -43,11 +43,9 @@ impl CursorReader {
         Ok(reader)
     }
 
-    /// What names the stream in its next request, once this answer has
-    /// been read to its end. The server drops a stream whose answer was
-    /// not.
-    pub(crate) fn baton(&self) -> Option<String> {
-        self.baton.clone()
+    /// What names the stream in its next request. It is good for one.
+    pub(crate) fn take_baton(&mut self) -> Option<String> {
+        self.baton.take()
     }
 
     /// The next entry the driver reads, or `None` at the end.

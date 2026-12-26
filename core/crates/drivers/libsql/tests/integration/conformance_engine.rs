@@ -5,8 +5,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use tablepro_core::{
-    ConnectOptions, DatabaseDriver, EditorSession, LivenessPolicy, NetworkEndpoint, TableRef, TlsConfig,
-    WorkspaceSettings,
+    ConnectOptions, DatabaseDriver, EditorSession, LivenessPolicy, TableRef, TlsConfig, WorkspaceSettings,
 };
 use tablepro_driver_libsql::LibsqlDriver;
 use tablepro_test_fixtures::LibsqlFixture;
@@ -16,7 +15,7 @@ use tablepro_test_support::conformance::{
     NetworkConformanceEngine, ServerStopEngine,
 };
 
-use crate::support::{direct, options_over, quoted, token};
+use crate::support::{direct, faulty_options, options_over, quoted, token};
 
 pub struct LibsqlEngine {
     fixture: LibsqlFixture,
@@ -81,17 +80,7 @@ impl NetworkConformanceEngine for LibsqlEngine {
         settings: WorkspaceSettings,
         liveness: LivenessPolicy,
     ) -> Result<(ConnectOptions, Arc<FaultTransport>), ConformanceFailure> {
-        let endpoint =
-            NetworkEndpoint::new(self.fixture.host(), self.fixture.port()).map_err(ConformanceFailure::setup)?;
-        let fault = Arc::new(FaultTransport::direct(endpoint, &liveness).map_err(ConformanceFailure::setup)?);
-        let options = options_over(
-            fault.clone(),
-            token(self.fixture.token()),
-            TlsConfig::disabled(),
-            settings,
-            liveness,
-        );
-        Ok((options, fault))
+        Ok(faulty_options(&self.fixture, settings, liveness))
     }
 }
 

@@ -3,10 +3,18 @@
 
 use std::time::Duration;
 
-use tablepro_core::{CallOptions, DriverError, ReadOnlyRefusal, RowLimit, RunEnd, RunOptions, TransactionState, Value};
+use tablepro_core::{
+    CallOptions, DriverError, EditorSessionState, LinkState, LossPhase, ReadOnlyRefusal, RowLimit, RunEnd, RunOptions,
+    TransactionState, Value, WorkspaceSettings,
+};
+use tablepro_test_support::conformance::test_liveness;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use crate::support::{batch, connect, count, rows, run, run_ok, run_with, session, setup, start};
+use crate::support::{
+    batch, connect, connect_with, count, faulty_options, rows, run, run_ok, run_with, session, setup, start, statement,
+    try_run,
+};
 
 fn state_call() -> CallOptions {
     crate::support::within(crate::support::CALL)
@@ -64,6 +72,131 @@ async fn a_statement_for_a_transaction_the_server_ended_does_not_run() {
         tab.close().await;
         connection.close().await.expect("a close");
     }
+}
+
+/// The route drops while the keep-alive asks, and the user runs a
+/// statement before it gives up. The transaction the statement was meant
+/// for is gone, so it must not land on a new stream.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_run_that_waited_for_a_failed_keep_alive_does_not_land() {
+    let fixture = start().await;
+    let watching = connect(&fixture, false).await;
+    setup(
+        watching.as_ref(),
+        &["CREATE TABLE t (id INTEGER PRIMARY KEY)", "INSERT INTO t VALUES (1)"],
+    )
+    .await;
+    let (options, fault) = faulty_options(&fixture, WorkspaceSettings::workspace(false), test_liveness());
+    let connection = connect_with(options).await;
+    let tab = session(connection.as_ref()).await;
+    run_ok(tab.as_ref(), "BEGIN; INSERT INTO t VALUES (2)").await;
+    fault.stall_reads_after_write_containing("get_autocommit");
+    let asked = Instant::now();
+    while fault.stalls_triggered() == 0 {
+        assert!(asked.elapsed() < Duration::from_secs(20), "the keep-alive never asked");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    let (ran, _) = try_run(tab.as_ref(), "DELETE FROM t", RunOptions::new(CancellationToken::new())).await;
+
+    assert_eq!(
+        ran.map(|summary| summary.end),
+        Err(DriverError::ConnectionLost {
+            during: LossPhase::Idle
+        })
+    );
+    assert_eq!(tab.state(), EditorSessionState::Lost);
+    assert_eq!(rows(watching.as_ref(), "SELECT id FROM t").await, [vec![Value::Int(1)]]);
+    connection.close().await.expect("a close");
+    watching.close().await.expect("a close");
+}
+
+/// The server hangs up at a text value that is not valid UTF-8, on a tab
+/// and on a table's page. No connection was lost, and the tab's
+/// transaction is still there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_value_the_server_cannot_send_is_not_a_lost_connection() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    setup(
+        connection.as_ref(),
+        &[
+            "CREATE TABLE t (id INTEGER PRIMARY KEY, label TEXT)",
+            "INSERT INTO t VALUES (1, 'one'), (2, CAST(x'ff' AS TEXT))",
+        ],
+    )
+    .await;
+    let says_why = |error: &DriverError| match error {
+        DriverError::Server(diagnostics) => diagnostics.message.contains("UTF-8"),
+        _ => false,
+    };
+
+    let page = connection
+        .query_bound(
+            &statement("SELECT id, label FROM t"),
+            RowLimit::EDITOR_DEFAULT,
+            state_call(),
+        )
+        .await;
+    assert!(page.as_ref().is_err_and(says_why), "{page:?}");
+    assert_eq!(connection.link_state(), LinkState::Live);
+
+    let tab = session(connection.as_ref()).await;
+    run_ok(tab.as_ref(), "BEGIN; INSERT INTO t VALUES (3, 'three')").await;
+    let (summary, events) = run(tab.as_ref(), "SELECT id, label FROM t").await;
+    assert!(
+        matches!(&summary.end, RunEnd::Failed(error) if says_why(error)),
+        "{:?}",
+        summary.end
+    );
+    assert_eq!(summary.transaction_state, TransactionState::InTransaction);
+    assert_eq!(
+        events.rows(),
+        [vec![Value::Int(1), Value::Text("one".to_owned())]],
+        "the rows before the value are kept"
+    );
+    run_ok(tab.as_ref(), "COMMIT").await;
+    assert_eq!(count(connection.as_ref(), "SELECT count(*) FROM t").await, 3);
+    tab.close().await;
+    connection.close().await.expect("a close");
+}
+
+/// Stop ends a tab's transaction, so its lock must not make the next
+/// writer wait for the stream to expire.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_stopped_result_frees_the_lock_of_its_transaction() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    setup(connection.as_ref(), &["CREATE TABLE t (id INTEGER PRIMARY KEY)"]).await;
+    let tab = session(connection.as_ref()).await;
+    run_ok(tab.as_ref(), "BEGIN IMMEDIATE; INSERT INTO t VALUES (1)").await;
+    let cancel = CancellationToken::new();
+    let stopping = async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        cancel.cancel();
+    };
+
+    let endless = "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r) SELECT n FROM r";
+    let running = run_with(tab.as_ref(), endless, RunOptions::new(cancel.clone()));
+    let ((summary, _), ()) = tokio::join!(running, stopping);
+    assert_eq!(summary.end, RunEnd::Cancelled);
+    assert_eq!(summary.transaction_state, TransactionState::Idle);
+    let asked = Instant::now();
+    connection
+        .write_batch(&batch(&["INSERT INTO t VALUES (2)"]), state_call())
+        .await
+        .expect("the next save");
+
+    assert!(asked.elapsed() < Duration::from_secs(3), "{:?}", asked.elapsed());
+    assert_eq!(
+        rows(connection.as_ref(), "SELECT id FROM t").await,
+        [vec![Value::Int(2)]]
+    );
+    tab.close().await;
+    connection.close().await.expect("a close");
 }
 
 /// A mistyped statement ends the run and nothing else, as in SQLite.

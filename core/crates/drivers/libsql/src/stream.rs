@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
-use tablepro_core::DriverError;
+use tablepro_core::{DriverError, LossPhase};
 use tablepro_net::http::RequestStage;
 
 use crate::cursor_reader::{CursorEntry, CursorReader};
 use crate::endpoint::LibsqlEndpoint;
+use crate::errors::result_cut_short;
 use crate::hrana::{Batch, StreamRequest, StreamResult};
 
 /// One stream on the server: a SQLite connection it keeps between two
@@ -69,27 +70,34 @@ impl HranaStream {
 
 impl Drop for HranaStream {
     fn drop(&mut self) {
-        let (Some(baton), Ok(runtime)) = (self.baton.take(), tokio::runtime::Handle::try_current()) else {
-            return;
-        };
-        let endpoint = self.endpoint.clone();
-        runtime.spawn(async move {
-            let requests = [StreamRequest::Close];
-            let closing = endpoint
-                .client()
-                .pipeline(RequestStage::Statement, Some(&baton), &requests);
-            if !matches!(
-                tokio::time::timeout(endpoint.liveness().close_timeout, closing).await,
-                Ok(Ok(_))
-            ) {
-                tracing::debug!("a stream could not be closed; the server lets it expire");
-            }
-        });
+        if let Some(baton) = self.baton.take() {
+            close_later(self.endpoint.clone(), baton);
+        }
     }
 }
 
+fn close_later(endpoint: Arc<LibsqlEndpoint>, baton: String) {
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    runtime.spawn(async move {
+        let requests = [StreamRequest::Close];
+        let closing = endpoint
+            .client()
+            .pipeline(RequestStage::Statement, Some(&baton), &requests);
+        if !matches!(
+            tokio::time::timeout(endpoint.liveness().close_timeout, closing).await,
+            Ok(Ok(_))
+        ) {
+            tracing::debug!("a stream could not be closed; the server lets it expire");
+        }
+    });
+}
+
 /// A cursor running on a stream, which gets its baton back only once the
-/// answer was read to its end.
+/// answer was read to its end. Dropping one before that closes the stream:
+/// hanging up stops the statement, and leaves its transaction and its lock
+/// until the stream expires.
 pub(crate) struct StreamCursor<'a> {
     stream: &'a mut HranaStream,
     reader: CursorReader,
@@ -97,10 +105,40 @@ pub(crate) struct StreamCursor<'a> {
 
 impl StreamCursor<'_> {
     pub(crate) async fn entry(&mut self) -> Result<Option<CursorEntry>, DriverError> {
-        let entry = self.reader.entry().await?;
-        if entry.is_none() {
-            self.stream.baton = self.reader.baton();
+        match self.reader.entry().await {
+            Ok(None) => {
+                if let Some(baton) = self.reader.take_baton() {
+                    self.stream.baton = Some(baton);
+                }
+                Ok(None)
+            }
+            Err(DriverError::ConnectionLost { during }) => Err(self.cut_off(during).await),
+            entry => entry,
         }
-        Ok(entry)
+    }
+
+    /// Why the answer broke off. The server hangs up on a result it cannot
+    /// write, and the stream is there as before. So a stream that still
+    /// answers says no connection was lost.
+    async fn cut_off(&mut self, during: LossPhase) -> DriverError {
+        let lost = DriverError::ConnectionLost { during };
+        let Some(baton) = self.reader.take_baton() else {
+            return lost;
+        };
+        self.stream.baton = Some(baton);
+        let bound = self.stream.endpoint.liveness().cancel_grace;
+        let asking = self.stream.pipeline(&[StreamRequest::GetAutocommit]);
+        match tokio::time::timeout(bound, asking).await {
+            Ok(Ok(results)) if results.iter().all(|result| result.error.is_none()) => result_cut_short(),
+            _ => lost,
+        }
+    }
+}
+
+impl Drop for StreamCursor<'_> {
+    fn drop(&mut self) {
+        if let Some(baton) = self.reader.take_baton() {
+            close_later(self.stream.endpoint.clone(), baton);
+        }
     }
 }
