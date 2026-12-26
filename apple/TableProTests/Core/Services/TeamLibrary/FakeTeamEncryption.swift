@@ -120,7 +120,8 @@ enum TeamEncryptionFixtures {
         connection: TeamItemToDecide.Connection? = nil,
         query: String? = "select 1",
         others: [TeamItemToDecide.Member] = [],
-        reason: TeamItemToDecide.Reason = .changed
+        reason: TeamItemToDecide.Reason = .changed,
+        destinationChanged: Bool = false
     ) -> TeamItemToDecide {
         TeamItemToDecide(
             record: TeamItemToDecide.Record(kindName: "library_query", id: id),
@@ -130,7 +131,8 @@ enum TeamEncryptionFixtures {
             connection: connection,
             query: query,
             others: others,
-            reason: reason
+            reason: reason,
+            destinationChanged: destinationChanged
         )
     }
 }

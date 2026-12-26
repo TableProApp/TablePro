@@ -118,6 +118,12 @@ internal struct TeamItemToDecide: Equatable, Identifiable, Sendable {
         case noLocalCopy
         // It looks encrypted and does not open.
         case unreadable
+        case waitingForApproval
+        // The owner refused it on this Mac.
+        case notApplied
+        case newDestination
+        // Its id differs from another item's only in case, so only Remove settles it.
+        case sameId
         // Refused once encrypted, so only Remove settles it.
         case refused(code: String)
     }
@@ -155,12 +161,26 @@ internal struct TeamItemToDecide: Equatable, Identifiable, Sendable {
     let query: String?
     let others: [Member]
     let reason: Reason
+    // One reason arrives per item, so a new destination can come under any of them.
+    let destinationChanged: Bool
 
     var id: Record { record }
 
+    var signsInElsewhere: Bool { destinationChanged || reason == .newDestination }
+
     var canKeep: Bool {
-        if case .refused = reason { return false }
-        return true
+        switch reason {
+        case .refused, .sameId: false
+        case .changed, .notOnThisDevice, .noLocalCopy, .unreadable, .waitingForApproval, .notApplied, .newDestination: true
+        }
+    }
+
+    // What the owner has to look at may be in a member no named line shows, and an unknown kind has no other lines.
+    var opensOthers: Bool {
+        switch reason {
+        case .changed, .waitingForApproval, .notApplied, .newDestination: true
+        case .notOnThisDevice, .noLocalCopy, .unreadable, .sameId, .refused: kind == nil || signsInElsewhere
+        }
     }
 }
 

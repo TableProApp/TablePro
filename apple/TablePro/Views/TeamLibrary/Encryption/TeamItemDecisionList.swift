@@ -46,9 +46,16 @@ internal struct TeamItemDecisionList: View {
             .accessibilityElement(children: .combine)
 
             TeamItemContents(item: item)
+                .id(item.digest)
+
+            if item.signsInElsewhere {
+                NoticeLabel(TeamEncryptionText.signsInElsewhere)
+                    .accessibilityIdentifier("team-encryption-destination-\(item.record.id)")
+            }
 
             if model.changedItems.contains(item.record) {
                 NoticeLabel(String(localized: "It changed while you were deciding. Look at it again."))
+                    .accessibilityIdentifier("team-encryption-changed-\(item.record.id)")
             }
 
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -56,6 +63,7 @@ internal struct TeamItemDecisionList: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("team-encryption-reason-\(item.record.id)")
                 Spacer(minLength: 12)
                 if model.work == .deciding(item.record) {
                     ProgressView()
@@ -72,7 +80,7 @@ internal struct TeamItemDecisionList: View {
                 Button(String(localized: "Remove…"), role: .destructive) { onRemove(item) }
                     .fixedSize()
                     .disabled(model.work != nil)
-                    .accessibilityLabel(Text(String(format: String(localized: "Remove %@"), title)))
+                    .accessibilityLabel(Text(String(format: String(localized: "Remove %@ for the whole team"), title)))
                     .accessibilityIdentifier("team-encryption-remove-\(item.record.id)")
             }
         }
@@ -83,6 +91,12 @@ internal struct TeamItemDecisionList: View {
 // Everything the server's copy sets, since Keep vouches for all of it to the whole team.
 private struct TeamItemContents: View {
     let item: TeamItemToDecide
+    @State private var showsOthers: Bool
+
+    init(item: TeamItemToDecide) {
+        self.item = item
+        _showsOthers = State(initialValue: item.opensOthers)
+    }
 
     var body: some View {
         if let query = item.query, !query.isEmpty {
@@ -104,7 +118,7 @@ private struct TeamItemContents: View {
         }
 
         if !item.others.isEmpty {
-            DisclosureGroup {
+            DisclosureGroup(isExpanded: $showsOthers) {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(item.others, id: \.path) { member in
                         line(member.path, TeamEncryptionText.value(of: member), isCode: member.value != nil)

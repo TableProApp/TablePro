@@ -71663,9 +71663,6 @@
         }
       }
     },
-    "An item this version of TablePro doesn't know" : {
-
-    },
     "An item with this key already exists" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -73624,6 +73621,9 @@
           }
         }
       }
+    },
+    "Another item has the same ID with different capitalization. It can only be removed." : {
+
     },
     "Another page replaces these rows." : {
       "localizations" : {
@@ -240691,6 +240691,9 @@
         }
       }
     },
+    "It now signs in somewhere else than the copy on this Mac. The values shown here are the server's." : {
+
+    },
     "It only passes a value on while a row is written, so the table holds nothing to copy." : {
       "localizations" : {
         "fr" : {
@@ -240890,6 +240893,9 @@
           }
         }
       }
+    },
+    "It still waits for your approval on this Mac. Keep encrypts it for the team and doesn't approve it here." : {
+
     },
     "It stopped after adding %@ rows." : {
       "localizations" : {
@@ -244327,6 +244333,9 @@
           }
         }
       }
+    },
+    "Keep encrypts the new values for the team and doesn't approve them on this Mac." : {
+
     },
     "Keep encrypts what the server has now. Remove deletes it for the whole team. Remove anything you don't recognize." : {
 
@@ -348228,6 +348237,9 @@
           }
         }
       }
+    },
+    "Remove %@ for the whole team" : {
+
     },
     "Remove %@?" : {
       "localizations" : {
@@ -509385,6 +509397,9 @@
         }
       }
     },
+    "This version of TablePro can't show this kind of item (%@)." : {
+
+    },
     "This version of the Firebase driver cannot make that kind of document write. Update the plugin." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -545888,6 +545903,9 @@
           }
         }
       }
+    },
+    "You chose not to apply it on this Mac. Keep encrypts it for the team and doesn't apply it here." : {
+
     },
     "You chose not to let this connection read environment variables, so TablePro did not connect." : {
       "localizations" : {

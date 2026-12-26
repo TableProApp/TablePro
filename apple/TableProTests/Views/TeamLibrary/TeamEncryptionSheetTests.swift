@@ -159,10 +159,17 @@ struct TeamEncryptionSheetTests {
                 TeamItemToDecide.Member(path: "additionalFields.pgPassword", value: nil),
             ], reason: .notOnThisDevice),
             F.item("q1", name: long, reason: .refused(code: "too_large")),
+            F.item("c2", kind: .connection, name: "Moved", connection: TeamItemToDecide.Connection(
+                engine: "postgresql", host: "new.example.com", port: "6432"
+            ), query: nil, others: [TeamItemToDecide.Member(path: "sshConfig.port", value: "2222")], reason: .waitingForApproval, destinationChanged: true),
+            F.item("x1", kind: nil, name: nil, query: nil, others: [
+                TeamItemToDecide.Member(path: "target", value: "example.com"),
+            ], reason: .notOnThisDevice),
+            F.item("Q1", name: "Duplicate", reason: .sameId),
         ]
     }
 
-    @Test("Keep and Remove show with the whole connection, and a refused item offers Remove only", arguments: [0, 1])
+    @Test("Keep and Remove show with the whole connection, and a refused item offers Remove only", arguments: 0..<5)
     func decisionRows(index: Int) async throws {
         let item = Self.questions("Report")[index]
         let (model, _) = try await model(F.status(.sealing)) {
@@ -180,6 +187,32 @@ struct TeamEncryptionSheetTests {
         #expect((HostedAccessibility.element("team-encryption-keep-\(item.record.id)", in: window) != nil) == item.canKeep)
         let connection = HostedAccessibility.element("team-encryption-connection-\(item.record.id)", in: window)
         #expect((connection != nil) == (item.connection != nil))
+        let destination = HostedAccessibility.element("team-encryption-destination-\(item.record.id)", in: window)
+        #expect((destination != nil) == item.signsInElsewhere)
+        #expect(HostedAccessibility.element("team-encryption-reason-\(item.record.id)", in: window) != nil)
+    }
+
+    @Test("An item that changed while the list was open still says why it is there")
+    func changedItemKeepsItsReason() async throws {
+        let shown = F.item("q1", digest: "d1", reason: .notOnThisDevice)
+        let (model, _) = try await model(F.status(.sealing)) {
+            $0.progress = F.progress(.waitingForDecisions, undecided: [shown])
+            $0.afterAnswer = F.progress(.waitingForDecisions, undecided: [F.item("q1", digest: "d2", reason: .waitingForApproval)])
+        }
+        await model.refresh()
+        await model.decide(shown, keeps: true)
+        #expect(model.changedItems == [shown.record])
+
+        let window = try await HostedAccessibility.host(
+            TeamEncryptionSheet(model: model),
+            showing: "team-encryption-reason-q1",
+            size: NSSize(width: 560, height: 700)
+        )
+        defer { window.orderOut(nil) }
+
+        let reason = try #require(HostedAccessibility.element("team-encryption-reason-q1", in: window))
+        #expect(HostedAccessibility.value(of: reason) == TeamEncryptionText.reason(.waitingForApproval))
+        #expect(HostedAccessibility.element("team-encryption-changed-q1", in: window) != nil)
     }
 
     @Test("An owner without a seat is offered the web page that gives one")

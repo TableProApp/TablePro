@@ -214,7 +214,8 @@ private extension TeamItemToDecide {
             connection: info.connection.map(Connection.init),
             query: info.query,
             others: info.others.map { Member(path: $0.path, value: $0.value) },
-            reason: Reason(info.reason)
+            reason: Reason(info.reason),
+            destinationChanged: false
         )
     }
 }

@@ -283,11 +283,13 @@ internal enum TeamEncryptionText {
 
     static func title(of item: TeamItemToDecide) -> String {
         if let name = item.name, !name.isEmpty { return name }
-        return item.kind == nil ? item.record.kindName : String(localized: "Untitled")
+        return String(localized: "Untitled")
     }
 
     static func kind(of item: TeamItemToDecide) -> String {
-        item.kind.map { kindName($0) } ?? String(localized: "An item this version of TablePro doesn't know")
+        item.kind.map { kindName($0) } ?? String(
+            format: String(localized: "This version of TablePro can't show this kind of item (%@)."), item.record.kindName
+        )
     }
 
     static func reason(_ reason: TeamItemToDecide.Reason) -> String {
@@ -296,11 +298,23 @@ internal enum TeamEncryptionText {
         case .notOnThisDevice: String(localized: "It isn't on this Mac.")
         case .noLocalCopy: String(localized: "This Mac knew this item and no longer has a copy.")
         case .unreadable: String(localized: "It looks encrypted and can't be read.")
+        case .waitingForApproval:
+            String(localized: "It still waits for your approval on this Mac. Keep encrypts it for the team and doesn't approve it here.")
+        case .notApplied:
+            String(localized: "You chose not to apply it on this Mac. Keep encrypts it for the team and doesn't apply it here.")
+        case .newDestination:
+            String(localized: "Keep encrypts the new values for the team and doesn't approve them on this Mac.")
+        case .sameId:
+            String(localized: "Another item has the same ID with different capitalization. It can only be removed.")
         case .refused(code: "too_large"): String(localized: "It's too large once encrypted. It can only be removed.")
         case .refused(code: "secret_key"):
             String(localized: "It holds a password or another secret, which the library never stores. It can only be removed.")
         case .refused: String(localized: "The server refused it once encrypted, for example as too large. It can only be removed.")
         }
+    }
+
+    static var signsInElsewhere: String {
+        String(localized: "It now signs in somewhere else than the copy on this Mac. The values shown here are the server's.")
     }
 
     struct Detail: Equatable, Identifiable {

@@ -505,10 +505,14 @@ struct TeamEncryptionModelTests {
         try await waitUntil { rig.model.changedItems == [shown.record] }
     }
 
-    @Test("Only an item the server refused can't be kept")
+    @Test("Only an item the server refused or one with another's id can't be kept")
     func refusedItemIsOnlyRemoved() {
         #expect(!F.item("q1", reason: .refused(code: "too_large")).canKeep)
-        for reason in [TeamItemToDecide.Reason.changed, .notOnThisDevice, .noLocalCopy, .unreadable] {
+        #expect(!F.item("q1", reason: .sameId).canKeep)
+        for reason in [
+            TeamItemToDecide.Reason.changed, .notOnThisDevice, .noLocalCopy, .unreadable, .waitingForApproval, .notApplied,
+            .newDestination,
+        ] {
             #expect(F.item("q1", reason: reason).canKeep)
         }
     }
@@ -532,11 +536,50 @@ struct TeamEncryptionModelTests {
     func undecidedText() {
         let reasons: [TeamItemToDecide.Reason] = [
             .changed, .notOnThisDevice, .noLocalCopy, .unreadable, .refused(code: "x"), .refused(code: "too_large"), .refused(code: "secret_key"),
+            .waitingForApproval, .notApplied, .newDestination, .sameId,
         ]
         #expect(Set(reasons.map { TeamEncryptionText.reason($0) }).count == reasons.count)
         #expect(TeamEncryptionText.title(of: F.item("q1", name: nil)) == String(localized: "Untitled"))
-        #expect(TeamEncryptionText.title(of: F.item("x", kind: nil, name: nil)) == "library_query")
-        #expect(TeamEncryptionText.kind(of: F.item("x", kind: nil)) != TeamEncryptionText.kind(of: F.item("x")))
+        #expect(TeamEncryptionText.title(of: F.item("x", kind: nil, name: nil)) == String(localized: "Untitled"))
+        #expect(TeamEncryptionText.kind(of: F.item("x", kind: nil))
+            == String(format: String(localized: "This version of TablePro can't show this kind of item (%@)."), "library_query"))
+    }
+
+    @Test("A changed item and one of an unknown kind open with every setting in sight")
+    func opensOthers() {
+        for reason in [TeamItemToDecide.Reason.changed, .waitingForApproval, .notApplied, .newDestination] {
+            #expect(F.item("c1", kind: .connection, reason: reason).opensOthers)
+        }
+        #expect(F.item("x", kind: nil, reason: .notOnThisDevice).opensOthers)
+        #expect(!F.item("c1", kind: .connection, reason: .notOnThisDevice).opensOthers)
+        #expect(F.item("c1", kind: .connection, reason: .noLocalCopy, destinationChanged: true).opensOthers)
+    }
+
+    @Test("A new destination is said under any reason")
+    func destinationUnderAnyReason() {
+        #expect(F.item("c1", reason: .newDestination).signsInElsewhere)
+        for reason in [TeamItemToDecide.Reason.sameId, .notApplied, .waitingForApproval, .changed, .refused(code: "too_large")] {
+            #expect(F.item("c1", reason: reason, destinationChanged: true).signsInElsewhere)
+            #expect(!F.item("c1", reason: reason).signsInElsewhere)
+        }
+    }
+
+    @Test("Two items whose ids differ only in case are two rows, and the answer names the one shown")
+    func idsDifferingInCase() async throws {
+        let kept = F.item("q1")
+        let duplicate = F.item("Q1", digest: "d2", reason: .sameId)
+        #expect(kept.id != duplicate.id)
+        #expect(!duplicate.canKeep)
+
+        let rig = try await rig(F.status(.sealing)) {
+            $0.progress = F.progress(.waitingForDecisions, undecided: [duplicate])
+            $0.afterAnswer = F.progress(.converting)
+        }
+        await rig.model.refresh()
+        await rig.model.decide(duplicate, keeps: false)
+        #expect(rig.encryption.calls.contains(.answer([
+            TeamItemAnswer(record: duplicate.record, digest: "d2", keeps: false),
+        ])))
     }
 
     // MARK: - After a restore or a restart
