@@ -54,6 +54,7 @@ internal struct DatabaseTreeMenuContext {
     internal var offersBrowsedFolders: Bool = false
     internal var canShowAllTables: Bool = false
     internal var listsAttachedSchemas: Bool = false
+    internal var canRunRoutine: Bool = false
     internal var canDebugRoutine: Bool = false
 }
 

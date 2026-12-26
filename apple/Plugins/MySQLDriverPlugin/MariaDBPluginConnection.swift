@@ -83,6 +83,8 @@ struct MariaDBPluginQueryResult {
     var firstRowTime: TimeInterval?
 
     var columnOrigins: [PluginColumnOrigin?]?
+    // How many more result sets a CALL sent after the one read here.
+    var resultSetsNotShown = 0
 }
 
 // The shape and run of a sink-filled text-protocol read (#4523), whose rows went into the sink. Mirrors
@@ -95,6 +97,8 @@ struct MariaDBSinkedQueryResult {
     let columnMeta: [PluginColumnInfo]
     var firstRowTime: TimeInterval?
     var columnOrigins: [PluginColumnOrigin?]?
+    // How many more result sets a CALL sent after the one read here.
+    var resultSetsNotShown = 0
 }
 
 // MARK: - Connection Class
@@ -1563,8 +1567,9 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         }
 
         mysql_free_result(resultPtr)
+        var resultSetsNotShown = 0
         do {
-            try consumeTrailingResults(on: mysql, generation: generation)
+            resultSetsNotShown = try consumeTrailingResults(on: mysql, generation: generation)
         } catch let error as MariaDBPluginError where isExpectedInterruption(
             errno: error.code, message: error.message, wasTruncated: stoppedEarly
         ) {
@@ -1585,7 +1590,8 @@ final class MariaDBPluginConnection: @unchecked Sendable {
             rows: rows, affectedRows: UInt64(rows.count), insertId: 0, isTruncated: truncated,
             columnMeta: columns.metadata,
             firstRowTime: firstRowTime ?? Date().timeIntervalSince(sentAt),
-            columnOrigins: origins
+            columnOrigins: origins,
+            resultSetsNotShown: resultSetsNotShown
         )
     }
 
@@ -1734,8 +1740,9 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         }
 
         mysql_free_result(resultPtr)
+        var resultSetsNotShown = 0
         do {
-            try consumeTrailingResults(on: mysql, generation: generation)
+            resultSetsNotShown = try consumeTrailingResults(on: mysql, generation: generation)
         } catch let error as MariaDBPluginError where isExpectedInterruption(
             errno: error.code, message: error.message, wasTruncated: stoppedEarly
         ) {
@@ -1747,7 +1754,8 @@ final class MariaDBPluginConnection: @unchecked Sendable {
             affectedRows: UInt64(outcome.keptRows), isTruncated: truncated,
             columnMeta: columns.metadata,
             firstRowTime: firstRowTime ?? Date().timeIntervalSince(sentAt),
-            columnOrigins: origins
+            columnOrigins: origins,
+            resultSetsNotShown: resultSetsNotShown
         )
     }
 
@@ -2177,7 +2185,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
             from: stmt, metadata: metadata,
             columns: columns, rowCap: rowCap, byteLimit: byteLimit, generation: generation, sentAt: sentAt
         )
-        try consumeTrailingResults(of: stmt, generation: generation)
+        let resultSetsNotShown = try consumeTrailingResults(of: stmt, generation: generation)
 
         return MariaDBPluginQueryResult(
             columns: columns.names, columnTypes: columns.typeCodes, columnTypeNames: columns.typeNames,
@@ -2191,7 +2199,8 @@ final class MariaDBPluginConnection: @unchecked Sendable {
                 encoding: connectionEncoding,
                 flavor: sessionFlavor,
                 statement: query
-            )
+            ),
+            resultSetsNotShown: resultSetsNotShown
         )
     }
 
@@ -2340,11 +2349,14 @@ final class MariaDBPluginConnection: @unchecked Sendable {
 
     /// The first result set is the statement's answer. A later one, such as a `CALL` that selects twice, is read and
     /// dropped because the session refuses the next statement with `2014` until it is, and an error in one fails this one.
-    private func consumeTrailingResults(on mysql: UnsafeMutablePointer<MYSQL>, generation: Int) throws {
+    /// Answers how many result sets it passed over, which the caller reports: only the first one is shown.
+    @discardableResult
+    private func consumeTrailingResults(on mysql: UnsafeMutablePointer<MYSQL>, generation: Int) throws -> Int {
+        var passedOver = 0
         while mysql_more_results(mysql) != 0 {
             let status = mysql_next_result(mysql)
             if status > 0 { throw noting(readError(from: mysql), generation: generation) }
-            if status < 0 { return }
+            if status < 0 { return passedOver }
             guard let result = mysql_use_result(mysql) else {
                 if mysql_field_count(mysql) != 0 { throw noting(readError(from: mysql), generation: generation) }
                 continue
@@ -2353,23 +2365,29 @@ final class MariaDBPluginConnection: @unchecked Sendable {
             let failure = mysql_errno(mysql) != 0 ? noting(readError(from: mysql), generation: generation) : nil
             mysql_free_result(result)
             if let failure { throw failure }
+            passedOver += 1
         }
+        return passedOver
     }
 
     /// A stopped statement answers with the stop, so these are read only to free the session. A kill's `1317` among
     /// them is still noted, so the latch does not absorb that kill a second time.
     private func discardTrailingResults(on mysql: UnsafeMutablePointer<MYSQL>, generation: Int) {
-        try? consumeTrailingResults(on: mysql, generation: generation)
+        _ = try? consumeTrailingResults(on: mysql, generation: generation)
     }
 
     /// `mysql_stmt_close` reads these on its own but drops an error among them, so they are read here first.
     /// `mysql_stmt_next_result` skips any rows a capped fetch left unread.
-    private func consumeTrailingResults(of stmt: UnsafeMutablePointer<MYSQL_STMT>, generation: Int) throws {
+    @discardableResult
+    private func consumeTrailingResults(of stmt: UnsafeMutablePointer<MYSQL_STMT>, generation: Int) throws -> Int {
+        var passedOver = 0
         while mysql_stmt_more_results(stmt) != 0 {
             let status = mysql_stmt_next_result(stmt)
             if status > 0 { throw noting(getStmtError(stmt), generation: generation) }
-            if status < 0 { return }
+            if status < 0 { return passedOver }
+            if mysql_stmt_field_count(stmt) > 0 { passedOver += 1 }
         }
+        return passedOver
     }
 
     // MARK: - Server Information
@@ -2456,7 +2474,13 @@ nonisolated internal struct MySQLIntegerParameter: Equatable {
     }
 
     init?(text: String, kind: PluginColumnKind?) {
-        guard kind == .integer else { return nil }
+        // TRUE and FALSE are 1 and 0 here, while the text 'true' reads as 0 wherever a number is wanted.
+        if kind == .boolean, let flag = ["true": 1, "false": 0][text.lowercased()] {
+            bits = UInt64(flag)
+            isUnsigned = false
+            return
+        }
+        guard kind == .integer || kind == .boolean else { return nil }
         if let signed = Int64(text) {
             self.bits = UInt64(bitPattern: signed)
             self.isUnsigned = false

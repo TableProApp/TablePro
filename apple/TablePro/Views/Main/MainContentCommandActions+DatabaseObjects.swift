@@ -75,6 +75,16 @@ extension MainContentCommandActions {
         coordinator?.editComment(of: ref)
     }
 
+    var canRunRoutine: Bool {
+        guard let coordinator, let ref = coordinator.windowSidebarState.pickedRoutine else { return false }
+        return coordinator.canRunRoutine(ref.routine)
+    }
+
+    func runRoutine() {
+        guard let coordinator, let ref = coordinator.windowSidebarState.pickedRoutine else { return }
+        coordinator.showRunRoutineSheet(ref.routine, database: ref.database, schema: ref.schema)
+    }
+
     var canSetSequenceNextValue: Bool {
         DatabaseObjectToolEligibility.canSetSequenceValue(
             selectedObject?.type,

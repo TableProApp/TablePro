@@ -456,6 +456,19 @@ struct PersistedTabRoundTripTests {
         #expect(restored.content.queryParameters.map(\.value) == ["0"])
     }
 
+    @Test("A routine call that must not repeat is still known after a restore, until its text is edited")
+    func unrepeatableCallRoundTrips() throws {
+        var tab = QueryTab(id: UUID(), title: "purge", query: "SELECT purge(:n);", tabType: .query)
+        tab.content.unrepeatableCall = "SELECT purge(:n);"
+
+        let encoded = try JSONEncoder().encode(tab.toPersistedTab())
+        let restored = QueryTab(from: try JSONDecoder().decode(PersistedTab.self, from: encoded), defaultPageSize: 1_000)
+
+        #expect(restored.content.forbidsRepeating("SELECT purge(:n)"))
+        #expect(!restored.content.forbidsRepeating("SELECT purge(:n) LIMIT 1"))
+        #expect(!TabQueryContent(query: "SELECT 1").forbidsRepeating("SELECT 1"))
+    }
+
     @Test("windowGroupIndex encodes and decodes")
     func windowGroupIndexRoundTrip() throws {
         var tab = tableTab().toPersistedTab()

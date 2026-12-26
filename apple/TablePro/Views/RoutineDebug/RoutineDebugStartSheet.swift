@@ -7,29 +7,19 @@ import Combine
 import SwiftUI
 import TableProPluginKit
 
+private extension RoutineArgument {
+    var debugValue: PluginDebugArgumentValue {
+        if usesDefault { return .defaultValue }
+        if isNull { return .null }
+        return .text(text)
+    }
+}
+
 @MainActor
 internal final class RoutineDebugStartModel: ObservableObject {
-    struct Argument: Identifiable, Equatable {
-        let id: Int
-        let parameter: PluginDebugParameter
-        var text = ""
-        var isNull = false
-        var usesDefault = false
-
-        var takesValue: Bool {
-            parameter.mode != .output
-        }
-
-        var value: PluginDebugArgumentValue {
-            if usesDefault { return .defaultValue }
-            if isNull { return .null }
-            return .text(text)
-        }
-    }
-
     let plan: PluginDebugPlan
     @Published private(set) var entryPointIndex = 0
-    @Published private(set) var arguments: [Argument] = []
+    @Published private(set) var arguments: [RoutineArgument] = []
     @Published private(set) var optionValues: [String: String] = [:]
 
     // `previous` is the choice a run being debugged again was started with.
@@ -77,17 +67,11 @@ internal final class RoutineDebugStartModel: ObservableObject {
     }
 
     func setNull(_ isNull: Bool, for id: Int) {
-        update(id) { argument in
-            argument.isNull = isNull
-            if isNull { argument.usesDefault = false }
-        }
+        update(id) { $0.setNull(isNull) }
     }
 
     func setUsesDefault(_ usesDefault: Bool, for id: Int) {
-        update(id) { argument in
-            argument.usesDefault = usesDefault
-            if usesDefault { argument.isNull = false }
-        }
+        update(id) { $0.setUsesDefault(usesDefault) }
     }
 
     func setOption(_ value: String, for fieldId: String) {
@@ -104,7 +88,7 @@ internal final class RoutineDebugStartModel: ObservableObject {
         return RoutineDebugStartChoice(
             entryPoint: entryPoint,
             arguments: arguments.filter(\.takesValue).map {
-                PluginDebugArgument(parameterName: $0.parameter.name, value: $0.value)
+                PluginDebugArgument(parameterName: $0.name, value: $0.debugValue)
             },
             optionValues: optionValues.filter { id, _ in
                 plan.options.contains { $0.id == id && isVisible($0) }
@@ -113,16 +97,24 @@ internal final class RoutineDebugStartModel: ObservableObject {
     }
 
     // One whole-value write, so a NULL tick and the text it clears land together.
-    private func update(_ id: Int, _ change: (inout Argument) -> Void) {
+    func update(_ id: Int, _ change: (inout RoutineArgument) -> Void) {
         guard let index = arguments.firstIndex(where: { $0.id == id }) else { return }
         var argument = arguments[index]
         change(&argument)
         arguments[index] = argument
     }
 
-    private static func arguments(for entryPoint: PluginDebugEntryPoint?) -> [Argument] {
+    private static func arguments(for entryPoint: PluginDebugEntryPoint?) -> [RoutineArgument] {
         (entryPoint?.parameters ?? []).enumerated().map { index, parameter in
-            Argument(id: index, parameter: parameter, usesDefault: parameter.hasDefault)
+            let takesValue = parameter.mode != .output
+            return RoutineArgument(
+                id: index,
+                name: parameter.name,
+                typeName: parameter.typeName,
+                takesValue: takesValue,
+                mayUseDefault: takesValue && parameter.hasDefault,
+                usesDefault: parameter.hasDefault
+            )
         }
     }
 }
@@ -185,7 +177,7 @@ internal struct RoutineDebugStartSheet: View {
                 Text(String(localized: "This routine takes no arguments."))
                     .foregroundStyle(.secondary)
             } else {
-                argumentTable
+                RoutineArgumentTable(arguments: model.arguments, update: model.update)
             }
 
             if !model.plan.options.isEmpty {
@@ -207,55 +199,6 @@ internal struct RoutineDebugStartSheet: View {
 
     private var entryPointBinding: Binding<Int> {
         Binding(get: { model.entryPointIndex }, set: { model.selectEntryPoint($0) })
-    }
-
-    // The ideal widths plus the table's insets and column gaps stay inside the sheet, or Default scrolls out of sight.
-    private var argumentTable: some View {
-        Table(model.arguments) {
-            TableColumn(String(localized: "Name")) { argument in
-                Text(argument.parameter.name)
-            }
-            .width(min: 80, ideal: 100)
-            TableColumn(String(localized: "Type")) { argument in
-                Text(argument.parameter.typeName)
-                    .foregroundStyle(.secondary)
-            }
-            .width(min: 60, ideal: 80)
-            TableColumn(String(localized: "Value")) { argument in
-                if argument.takesValue {
-                    TextField(
-                        String(localized: "Value"),
-                        text: Binding(get: { argument.text }, set: { model.setText($0, for: argument.id) })
-                    )
-                    .labelsHidden()
-                    .disabled(argument.isNull || argument.usesDefault)
-                } else {
-                    Text(String(localized: "Output"))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .width(min: 120, ideal: 140)
-            TableColumn(String(localized: "NULL")) { argument in
-                Toggle(
-                    String(localized: "NULL"),
-                    isOn: Binding(get: { argument.isNull }, set: { model.setNull($0, for: argument.id) })
-                )
-                .labelsHidden()
-                .disabled(!argument.takesValue)
-            }
-            .width(48)
-            TableColumn(String(localized: "Default")) { argument in
-                Toggle(
-                    String(localized: "Default"),
-                    isOn: Binding(get: { argument.usesDefault }, set: { model.setUsesDefault($0, for: argument.id) })
-                )
-                .labelsHidden()
-                .disabled(!argument.takesValue || !argument.parameter.hasDefault)
-            }
-            .width(56)
-        }
-        .accessibilityLabel(String(localized: "Parameters"))
-        .frame(height: min(CGFloat(model.arguments.count) * 28 + 32, 220))
     }
 
     @ViewBuilder

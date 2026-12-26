@@ -125,7 +125,8 @@ extension MainContentCoordinator {
         // A write that returned rows, such as UPDATE ... RETURNING, must not run again, as Reveal decides.
         guard let result = tab.display.activeResultSet, result.isTruncated, loaded < maxRows,
               let base = result.baseQuery, !wasReadElsewhere(result, in: tab),
-              QueryClassifier.classify(base, databaseType: connection.type).tier == .safe
+              QueryClassifier.classify(base, databaseType: connection.type).tier == .safe,
+              !repeatingMayChangeData(resultOf: tab)
         else { return nil }
         return (base, result.baseQueryParameterValues)
     }

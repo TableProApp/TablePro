@@ -83,6 +83,8 @@ class PostgreSQLPluginDriver: LibPQBackedDriver, @unchecked Sendable {
 
     // In the class body so PGlite, which inherits the debugger conformance, can turn it off.
     var canDebugRoutines: Bool { true }
+    // In the class body so PGlite and KingbaseES, where no call has been measured, can turn it off.
+    var canRunRoutines: Bool { true }
     var canFollowNotifications: Bool { true }
 
     // In the class body so KingbaseES, whose catalog is not established, can answer none.

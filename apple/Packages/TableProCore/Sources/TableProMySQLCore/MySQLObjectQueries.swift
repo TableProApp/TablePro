@@ -247,6 +247,19 @@ public enum MySQLObjectQueries {
         """
     }
 
+    /// One routine's parameters, for a form that calls it. The names compare as the server collates them, so the
+    /// reader keeps the rows whose names match exactly.
+    public static func routineParameters(schema: String, routine: String, exactSchema: Bool) -> String {
+        """
+        SELECT SPECIFIC_NAME, ROUTINE_TYPE, PARAMETER_MODE, PARAMETER_NAME, DTD_IDENTIFIER
+        FROM information_schema.PARAMETERS
+        WHERE \(schemaMatch("SPECIFIC_SCHEMA", schema, exact: exactSchema))
+          AND SPECIFIC_NAME = '\(escapeLiteral(routine))'
+          AND ORDINAL_POSITION > 0
+        ORDER BY ORDINAL_POSITION
+        """
+    }
+
     public static func eventList(schema: String, exactSchema: Bool) -> String {
         """
         SELECT EVENT_NAME, EVENT_TYPE, STATUS, EVENT_SCHEMA

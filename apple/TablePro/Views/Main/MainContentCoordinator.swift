@@ -97,6 +97,7 @@ enum ActiveSheet: Identifiable {
     // Carries the object's scope so the comment lands on the right-clicked object, not a same-named one the browser points at.
     case setSequenceNextValue(DatabaseObjectTarget)
     case editSequence(DatabaseObjectTarget)
+    case runRoutine(RoutineRunTarget)
     // Carries the source database, schema and objects: the object browser may point elsewhere by the time the sheet appears.
     case copyObjects(ObjectCopyLaunchRequest)
     case rewind
@@ -132,6 +133,7 @@ enum ActiveSheet: Identifiable {
             "setSequenceNextValue-\(target.scope.database)-\(target.scope.schema ?? "")-\(target.name)"
         case .editSequence(let target):
             "editSequence-\(target.scope.database)-\(target.scope.schema ?? "")-\(target.name)"
+        case .runRoutine(let target): "runRoutine-\(target.id.uuidString)"
         case .copyObjects(let launch): "copyObjects-\(launch.id)"
         case .rewind: "rewind"
         case .tableRebuildReview: "tableRebuildReview"
@@ -1128,7 +1130,9 @@ final class MainContentCoordinator: ObservableObject {
         tabVersions.record(tab, connectionId: connectionId, reason: .run)
 
         var parameters: [QueryParameter]?
-        if services.appSettings.editor.queryParametersEnabled, bindsNamedParameters {
+        // A tab showing the panel, as Run Routine opens one, binds its values whatever the setting says.
+        let showsPanel = tab.content.isParameterPanelVisible && !tab.content.queryParameters.isEmpty
+        if services.appSettings.editor.queryParametersEnabled || showsPanel, bindsNamedParameters {
             let combinedSQL = SQLParameterExtractor.parameterSource(of: statements)
             let detectedNames = SQLParameterExtractor.extractParameters(from: combinedSQL, grammar: lexicalGrammar)
 

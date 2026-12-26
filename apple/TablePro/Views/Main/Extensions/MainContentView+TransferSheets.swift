@@ -26,7 +26,7 @@ extension MainContentView {
         case .exportQueryResults:
             if let tab = coordinator.tabManager.selectedTab {
                 let fileName = tab.tableContext.tableName ?? "query_results"
-                if tab.pagination.hasMoreRows, let baseQuery = tab.pagination.baseQueryForMore {
+                if coordinator.exportsByRunningAgain(tab), let baseQuery = tab.pagination.baseQueryForMore {
                     ExportDialog(
                         isPresented: dismissBinding,
                         mode: .streamingQuery(

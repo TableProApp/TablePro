@@ -429,6 +429,13 @@ struct MySQLIntegerParameterTests {
             == MySQLIntegerParameter(bits: UInt64.max, isUnsigned: true))
     }
 
+    @Test("A Boolean binds as the 1 or 0 the server stores", arguments: [("true", 1), ("FALSE", 0), ("1", 1), ("0", 0)])
+    func booleansBindAsIntegers(text: String, bits: UInt64) {
+        #expect(MySQLIntegerParameter(text: text, kind: .boolean) == MySQLIntegerParameter(bits: bits, isUnsigned: false))
+        #expect(MySQLIntegerParameter(text: "true", kind: .text) == nil)
+        #expect(MySQLIntegerParameter(text: "yes", kind: .boolean) == nil)
+    }
+
     @Test("Text that is not a 64-bit integer, or no integer kind, stays a string")
     func otherValuesStayStrings() {
         #expect(MySQLIntegerParameter(text: "18446744073709551616", kind: .integer) == nil)

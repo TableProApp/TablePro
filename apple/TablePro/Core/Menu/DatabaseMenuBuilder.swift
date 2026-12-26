@@ -281,6 +281,10 @@ enum DatabaseMenuBuilder {
                 action: #selector(MainSplitViewController.copyObjectDDL(_:))
             ),
             MenuItemFactory.item(
+                String(localized: "Run Routine…"),
+                action: #selector(MainSplitViewController.runRoutine(_:))
+            ),
+            MenuItemFactory.item(
                 String(localized: "Edit Comment…"),
                 action: #selector(MainSplitViewController.editObjectComment(_:))
             ),

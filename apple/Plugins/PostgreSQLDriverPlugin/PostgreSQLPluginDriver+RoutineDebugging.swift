@@ -121,7 +121,7 @@ extension PostgreSQLPluginDriver: PluginRoutineDebugging {
         return routine.withDefaultExpressions(PostgreSQLTextArray.elements(spelled))
     }
 
-    private func debugRoutine(identity: String, name: String) async throws -> PostgreSQLDebugRoutine {
+    func debugRoutine(identity: String, name: String) async throws -> PostgreSQLDebugRoutine {
         guard let oid = PostgreSQLRoutineDebugProtocol.oid(inIdentity: identity) else {
             throw PostgreSQLRoutineDebugError.routineNotFound(name)
         }

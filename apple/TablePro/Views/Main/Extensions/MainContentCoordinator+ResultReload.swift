@@ -99,10 +99,25 @@ extension MainContentCoordinator {
         return tabManager.selectedTabId == target.tabId && rereadStillApplies(source)
     }
 
+    // Whether sending the result's own statement again could change data: a write that returned rows, or a routine
+    // call Run Routine marked. Every read that fetches the rows a second time asks this first.
+    func repeatingMayChangeData(resultOf tab: QueryTab) -> Bool {
+        guard let sql = tab.sortRerun?.sql ?? tab.pagination.baseQueryForMore else { return false }
+        return tab.content.forbidsRepeating(sql)
+            || OperationKind.worst(of: [sql], databaseType: connection.type).declaresWrite
+    }
+
+    // An export streams the statement as text, so one that ran with bound values can't be sent again either.
+    func exportsByRunningAgain(_ tab: QueryTab) -> Bool {
+        tab.pagination.hasMoreRows && tab.pagination.baseQueryForMore != nil
+            && tab.pagination.baseQueryParameterValues?.isEmpty ?? true
+            && !repeatingMayChangeData(resultOf: tab)
+    }
+
     /// Nil unless the result can be read again as it was: one statement, and a read. A write behind
     /// the rows must not run a second time.
     private func rerunBatches(for rerun: ResultRerun, of tab: QueryTab) -> [ExecutableBatch]? {
-        guard tab.tabType == .query else { return nil }
+        guard tab.tabType == .query, !tab.content.forbidsRepeating(rerun.sql) else { return nil }
         let batches = queryExecutionCoordinator.executionBatches(in: rerun.sql)
         let statements = batches.flatMap(\.statements)
         guard statements.count == 1,

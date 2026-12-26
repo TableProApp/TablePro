@@ -134,6 +134,8 @@ extension DatabaseTreeOutlineCoordinator {
             ClipboardService.shared.writeText(text)
         case .showObjectSource(let ref):
             mainCoordinator?.showObjectSource(ref)
+        case .runRoutine(let ref):
+            mainCoordinator?.showRunRoutineSheet(ref.routine, database: ref.database, schema: ref.schema)
         case .debugRoutine(let ref):
             debugRoutine(ref)
         case .dropUserType, .renameUserType, .newUserType:
