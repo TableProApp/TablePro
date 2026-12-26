@@ -11,10 +11,11 @@ internal sealed partial class Workbench
     // credentials, with the approvals in local-use-approvals.json.
     public ITeamRowLogins TeamRows => _teamRows ??= new TeamRowLogins(this);
 
-    // The approvals of rows the team no longer lists go with them, once a read of every team answered.
+    // The approvals of rows the team no longer lists go with them, once a read of every team answered. A team that hides
+    // its items still has its rows, and an approval names no team, so all of them wait until every team shows its own.
     private void ForgetGoneTeamRows(TeamLibraryModel library)
     {
-        if (library.LoadFailure is null && library.Owner is not null)
+        if (library.LoadFailure is null && library.Owner is not null && !library.Teams.Any(TeamEncryptions.HidesItems))
         {
             (_teamRows ??= new TeamRowLogins(this)).Approvals.Retain([.. library.Connections.Select(row => row.Id)]);
         }

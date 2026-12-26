@@ -91,7 +91,10 @@ public sealed partial class LocalizationTests
             .Concat(Enum.GetValues<TeamRiskReason>().Select(reason => "TeamRisk_" + reason))
             .Concat(Enum.GetValues<TeamUndecidedReason>().Select(reason => "TeamDecisionReason_" + reason))
             .Concat(Enum.GetValues<TeamItemKind>().SelectMany(kind =>
-                new[] { "TeamItemKind_" + kind, "TeamItemKindName_" + kind }));
+                new[] { "TeamItemKind_" + kind, "TeamItemKindName_" + kind }))
+            .Concat(TeamShownFacts.Of(new TeamConnectionShown("a", "a", "1", "a", "a", "a", "a", "a"))
+                .Select(fact => "TeamField_" + fact.Field))
+            .Concat(["TeamDecisionRefused_too_large", "TeamDecisionRefused_secret_key"]);
 
         var missing = names.Where(name => !s_strings.Value.ContainsKey(name)).ToList();
 
@@ -106,6 +109,10 @@ public sealed partial class LocalizationTests
     [InlineData(TeamProblems.RotationDue)]
     [InlineData(TeamProblems.SealingUndone)]
     [InlineData(TeamProblems.NotReady)]
+    [InlineData(TeamProblems.EncryptionUnavailable)]
+    [InlineData(TeamProblems.ConversionStalled)]
+    [InlineData(TeamProblems.SeatRequired)]
+    [InlineData("sync.team_library.not_owner")]
     [InlineData(TeamProblems.ServerTooOld)]
     public void EveryTeamProblemIsWordedAsAProblem(string code)
     {

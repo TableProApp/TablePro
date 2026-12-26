@@ -9,15 +9,18 @@ Team Library items go up sealed under the team key once an owner turns encryptio
 
 ## Decision
 
-- **One seam.** `ITeamEncryptionCalls` in `TablePro.App.Model`, part of `ITeamCalls`, has the calls. `TableProSync` in `Sync.TeamEncryption.cs` answers them and is the only place that touches the bindings. Until the core has the calls, each fails with `sync.not_supported` and no team carries a state, so no screen changes.
+- **One seam.** `ITeamEncryptionCalls` in `TablePro.App.Model`, part of `ITeamCalls`, has the calls. `TableProSync` in `Sync.TeamEncryption.cs` answers them and is the only place that touches the bindings. It maps the core's records and decides nothing.
 - **The state is on the Team keys page.** Each team's expander has an encryption row with its state, its progress and what the owner can do. The connections list and the Saved queries pane show the state or the reason a library is missing, with one action. They never offer to turn it on.
+- **Null is not ready.** Before the server first answers, the core gives no access. The app then shows no reason, keeps the items it last listed and doesn't call an empty encrypted team empty.
+- **Turning it on follows the server.** Only a team that is off, or was encrypted and is no longer, has the button, and only for its owner. A server that doesn't offer it gets no button. A check that finds the team already encrypted starts nothing.
 - **Turning it on is one dialog.** It lists what is in the way, then each person who loses the library by name with their old computers. **Turn on anyway** names exactly the people on screen. When the server finds someone new, the dialog shows the new list and asks again. Enter doesn't start it while anyone is listed.
-- **The first publish leads there.** Publishing to an empty team that isn't encrypted opens the dialog for the owner, then goes out. If the team has no keys, the publish creates them first.
-- **Keep or Remove has no default.** Each item shows its name and its server or query in full. An item that changed while the owner decided loses its answer. The owner can answer some and leave the rest.
+- **The first publish leads there.** Publishing to an empty team that isn't encrypted opens the dialog for the owner, then goes out. If the team has no keys, the app creates them first, since the core only answers `no_team_key`. A key another computer made meanwhile counts as made.
+- **Keep or Remove has no default.** Each item shows its name and all its copy sets: the server, the tunnel and startup commands or the query, with the rest under a row that counts it. A part that can hold a password is marked as not shown. An item the server refused once encrypted offers only Remove. An item that changed while the owner decided loses its answer. The owner can answer some and leave the rest.
 - **Starting the key over shows the loss first.** The button stays off until the preview is read.
 - **Accepting keys without comparing asks twice** once any team the person is in is encrypted, since the keys then open the whole library and not only its passwords.
 
 ## Consequences
 
-- The app counts the items no one can open from the preview it read before the restart, so the offer to remove them lasts until the app closes. The core has to report the count to change that.
+- The items to send again after a restore are read from the server each time the Team keys page opens, not on every change.
+- Approvals to use this computer's credentials stay while any encrypted team hides its items. An approval names a connection and its destination but no team, and a hidden team still has its connections, so clearing them would only ask again. They are cleared once every team lists its items.
 - A row that converts changes in place. The page is drawn again only when what it lists changed, which keeps the keyboard focus on Pause.

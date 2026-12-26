@@ -45,16 +45,17 @@ public sealed class TeamTurnOnFlow
     // The server found another reason after the list was shown, so the list was read again.
     public bool FoundMore { get; private set; }
 
-    // What the start answered; Done at once for an empty library.
-    public TeamConversion? Conversion { get; private set; }
-
     public bool IsAgain => View.Encryption?.State == TeamEncryptionState.Undone;
 
     public bool IsBlocked => Readiness is { Blockers.Count: > 0 };
 
     public bool HasPeopleAtRisk => Readiness is { People.Count: > 0 };
 
-    public bool CanTurnOn => Step == TeamTurnOnStep.Review && !IsWorking && !IsBlocked;
+    // The server can't turn it on for this team now, whatever the row said when the dialog opened.
+    public bool IsUnavailable => Readiness is
+        { State: TeamEncryptionState.Unavailable or TeamEncryptionState.ServerTooOld };
+
+    public bool CanTurnOn => Step == TeamTurnOnStep.Review && !IsWorking && !IsBlocked && !IsUnavailable;
 
     // A team with no key at all takes its first one from the owner here.
     public bool NeedsFirstKey => Step == TeamTurnOnStep.Review
@@ -62,8 +63,6 @@ public sealed class TeamTurnOnFlow
         && _keys is { } keys && TeamKeysModel.StatusOf(keys, KeysTeam.Of(View)) == TeamKeyStatus.NoKeys;
 
     public bool CanCreateKeys => NeedsFirstKey && !IsWorking;
-
-    public bool IsDone => Step == TeamTurnOnStep.Started && Conversion is null or { Phase: TeamConversionPhase.Done };
 
     // The readiness's own name, else the roster's; the account id is better than leaving someone out.
     public string NameOf(TeamPersonAtRisk person)
@@ -75,19 +74,6 @@ public sealed class TeamTurnOnFlow
             .FirstOrDefault(name => !string.IsNullOrWhiteSpace(name)) ?? person.Account;
     }
 
-    // An item too large to encrypt, by the name the library shows; null for one it doesn't hold.
-    public string? NameOf(TeamItemRef item)
-    {
-        ArgumentNullException.ThrowIfNull(item);
-        bool Is(string id) => string.Equals(id, item.Id, StringComparison.OrdinalIgnoreCase);
-        return item.Kind switch
-        {
-            TeamItemKind.Connection => View.Connections.FirstOrDefault(row => Is(row.Id))?.Name,
-            TeamItemKind.Folder => View.Folders.FirstOrDefault(folder => Is(folder.Id))?.Name,
-            _ => View.Queries.FirstOrDefault(query => Is(query.Id))?.Name,
-        };
-    }
-
     public Task CheckAsync() => RunAsync(async (calls, owner) =>
     {
         FoundMore = false;
@@ -96,7 +82,15 @@ public sealed class TeamTurnOnFlow
 
     public Task CreateKeysAsync() => RunAsync(async (calls, owner) =>
     {
-        await _stepUp.RunAsync(() => calls.CreateTeamKeysAsync(View.TeamId)).ConfigureAwait(true);
+        try
+        {
+            await _stepUp.RunAsync(() => calls.CreateTeamKeysAsync(View.TeamId)).ConfigureAwait(true);
+        }
+        catch (TableProException exception) when (TeamProblems.KeysExist(exception.Error))
+        {
+            // The check reads the key the other computer made.
+        }
+
         await ReadAsync(calls, owner).ConfigureAwait(true);
     });
 
@@ -113,7 +107,7 @@ public sealed class TeamTurnOnFlow
         {
             try
             {
-                Conversion = await _stepUp.RunAsync(() => calls.TurnOnTeamEncryptionAsync(owner, View.TeamId, acknowledged))
+                await _stepUp.RunAsync(() => calls.TurnOnTeamEncryptionAsync(owner, View.TeamId, acknowledged))
                     .ConfigureAwait(true);
                 Step = TeamTurnOnStep.Started;
             }
@@ -138,8 +132,10 @@ public sealed class TeamTurnOnFlow
         }
 
         Readiness = readiness;
-        // Another of the owner's computers finished it meanwhile.
-        Step = readiness.State == TeamEncryptionState.Sealed ? TeamTurnOnStep.Started : TeamTurnOnStep.Review;
+        // Another of the owner's computers turned it on meanwhile.
+        Step = readiness.State is TeamEncryptionState.Sealing or TeamEncryptionState.Sealed
+            ? TeamTurnOnStep.Started
+            : TeamTurnOnStep.Review;
     }
 
     private async Task RunAsync(Func<ITeamCalls, TeamLibraryOwner, Task> work)

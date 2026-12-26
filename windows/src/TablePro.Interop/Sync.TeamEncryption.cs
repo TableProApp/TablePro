@@ -1,9 +1,11 @@
+using Native = TablePro.Interop.Native;
+
 namespace TablePro.Interop;
 
 // How far a team's library is encrypted (core ADR 0152). It only moves forward.
 public enum TeamEncryptionState
 {
-    // The server can't encrypt, or keeps turning it on closed for this team.
+    // The server can't encrypt, or its administrator keeps turning it on closed.
     Unavailable,
     Off,
     Sealing,
@@ -17,12 +19,15 @@ public enum TeamEncryptionState
 // RequiredAfter is the date a company server stops taking unencrypted changes, for a team that is Off.
 public sealed record TeamEncryption(TeamEncryptionState State, DateTimeOffset? RequiredAfter = null);
 
-// Why this computer has nothing to show or send for a team.
+// Why this computer has nothing to show or send for a team; always Ready for one that isn't encrypted.
 public enum TeamAccess
 {
     Ready,
     WaitingForConfirmation,
     NoTeamKey,
+
+    // The account never set up its own keys.
+    NoAccountKeys,
     SignInNeeded,
     ApprovalNeeded,
 
@@ -30,6 +35,9 @@ public enum TeamAccess
     RotationDue,
     RestartHeld,
 }
+
+// Name is null for an item whose name can't be read.
+public sealed record TeamNamedItem(TeamItemRef Item, string? Name);
 
 // What has to be fixed before encryption can start.
 public abstract record TeamEncryptionBlocker
@@ -48,10 +56,10 @@ public abstract record TeamEncryptionBlocker
 
     public sealed record OpenConflicts(int Count) : TeamEncryptionBlocker;
 
-    public sealed record TooLarge(IReadOnlyList<TeamItemRef> Items) : TeamEncryptionBlocker;
+    public sealed record TooLarge(IReadOnlyList<TeamNamedItem> Items) : TeamEncryptionBlocker;
 
     // A reason a newer server gives still blocks.
-    public sealed record Unknown : TeamEncryptionBlocker;
+    public sealed record Unknown(string Code) : TeamEncryptionBlocker;
 }
 
 public enum TeamRiskReason
@@ -65,13 +73,19 @@ public enum TeamRiskReason
     Unknown,
 }
 
-public sealed record TeamOldDevice(string? Name, string? Platform, string? AppVersion, DateTimeOffset? LastSeen);
+public sealed record TeamOldDevice(
+    string Device,
+    string? Name,
+    string? Platform,
+    string? AppVersion,
+    DateTimeOffset? LastSeen);
 
 // Someone who loses the library until they are ready. Devices lists the computers on an old app.
 public sealed record TeamPersonAtRisk(
     string Account,
     string? Name,
     string? Email,
+    bool IsSelf,
     IReadOnlyList<TeamRiskReason> Reasons,
     IReadOnlyList<TeamOldDevice> Devices);
 
@@ -85,6 +99,8 @@ public sealed record TeamEncryptionReadiness(
 public enum TeamConversionPhase
 {
     Converting,
+
+    // Paused here, after a relaunch, or started on another computer.
     Paused,
     WaitingForDecisions,
     WaitingForNetwork,
@@ -97,22 +113,45 @@ public enum TeamUndecidedReason
     Changed,
     NotOnThisDevice,
     NoLocalCopy,
+
+    // It looks encrypted and doesn't open.
+    Unreadable,
+
+    // The server refused it once encrypted, so only removing it settles it.
+    Refused,
 }
 
-// An item the owner answers for. Kind is null for one this version doesn't know, which KindName then names. Digest
-// names the exact copy shown. Detail is a connection's destination or a query's SQL.
+// Where a connection goes and what it runs. Port is text, since the server's copy may hold anything.
+public sealed record TeamConnectionShown(
+    string? Engine = null,
+    string? Host = null,
+    string? Port = null,
+    string? Database = null,
+    string? Username = null,
+    string? SshHost = null,
+    string? TunnelCommand = null,
+    string? StartupCommands = null);
+
+// Path names the member as the item nests it, as sshConfig.port. Value is null for one named like a secret.
+public sealed record TeamMemberShown(string Path, string? Value);
+
+// An item the owner answers for, with all its copy on the server sets. Kind is null for one this version doesn't know,
+// which KindName then names. Digest names the exact copy shown, and Code is the server's own word for why a Refused one was.
 public sealed record TeamUndecidedItem(
     TeamItemKind? Kind,
     string KindName,
     string Id,
     string Digest,
     string? Name,
-    string? Detail,
-    TeamUndecidedReason Reason);
+    TeamConnectionShown? Connection,
+    string? Query,
+    IReadOnlyList<TeamMemberShown> Others,
+    TeamUndecidedReason Reason,
+    string? Code = null);
 
 public sealed record TeamItemDecision(string KindName, string Id, string Digest, bool Keep);
 
-// Code says why a Failed run stopped. Total can grow while a teammate's edit lands.
+// Code says why a Failed run stopped. Total is 0 until the server first said, and can grow while a teammate's edit lands.
 public sealed record TeamConversion(
     TeamConversionPhase Phase,
     int Done,
@@ -124,70 +163,117 @@ public sealed record TeamConversion(
 // those only the server has, which no one can open.
 public sealed record TeamRestartPreview(int LocalItems, int NewerOnServer, int OnlyOnServer);
 
-// core/crates/ffi has none of these calls yet. Each one here gets its body, and Mapping.Team reads Encryption and
-// Access, once it does.
+// The core encrypts a team's library in the background; SyncChanges.Status says when any of this changed. Turning it on
+// and the conversion are the owner's alone, else sync.team_library.not_owner.
 public sealed partial class TableProSync
 {
-    private static CoreError NotInCore { get; } = new(
-        "sync.not_supported",
-        ["sync.not_supported"],
-        "the core has no team encryption calls yet",
-        null,
-        null);
+    // Syncs first, then asks the server, so it can take a few seconds.
+    public async Task<TeamEncryptionReadiness> GetTeamEncryptionReadinessAsync(TeamLibraryOwner owner, string teamId)
+    {
+        var expected = Owner(owner);
+        ArgumentException.ThrowIfNullOrEmpty(teamId);
+        return Mapping.Readiness(await CoreCall.RunAsync(() => _service.TeamEncryptionReadiness(expected, teamId))
+            .ConfigureAwait(false));
+    }
 
-    public Task<TeamEncryptionReadiness> GetTeamEncryptionReadinessAsync(TeamLibraryOwner owner, string teamId) =>
-        NotYetAsync<TeamEncryptionReadiness>(owner, teamId);
-
-    // Acknowledged names every person the readiness listed. Throws sync.step_up_required with a challenge.
-    public Task<TeamConversion> TurnOnTeamEncryptionAsync(
+    // Acknowledged names every person the readiness listed. Throws sync.step_up_required with a challenge, and
+    // sync.team_library.not_ready for a new blocker or person.
+    public async Task<TeamConversion> TurnOnTeamEncryptionAsync(
         TeamLibraryOwner owner,
         string teamId,
         IReadOnlyList<string> acknowledged)
     {
+        var expected = Owner(owner);
+        ArgumentException.ThrowIfNullOrEmpty(teamId);
         ArgumentNullException.ThrowIfNull(acknowledged);
-        return NotYetAsync<TeamConversion>(owner, teamId);
+        var accounts = acknowledged.ToArray();
+        return Mapping.Conversion(await CoreCall.RunAsync(
+            () => _service.TurnOnTeamEncryption(expected, teamId, accounts)).ConfigureAwait(false));
     }
 
-    public Task<TeamConversion> ResumeTeamConversionAsync(TeamLibraryOwner owner, string teamId) =>
-        NotYetAsync<TeamConversion>(owner, teamId);
+    public async Task<TeamConversion> ResumeTeamConversionAsync(TeamLibraryOwner owner, string teamId)
+    {
+        var expected = Owner(owner);
+        ArgumentException.ThrowIfNullOrEmpty(teamId);
+        return Mapping.Conversion(await CoreCall.RunAsync(() => _service.ResumeTeamConversion(expected, teamId))
+            .ConfigureAwait(false));
+    }
 
-    public Task PauseTeamConversionAsync(TeamLibraryOwner owner, string teamId) => NotYetAsync<bool>(owner, teamId);
+    public Task PauseTeamConversionAsync(TeamLibraryOwner owner, string teamId)
+    {
+        var expected = Owner(owner);
+        ArgumentException.ThrowIfNullOrEmpty(teamId);
+        return CoreCall.RunAsync(() => _service.PauseTeamConversion(expected, teamId));
+    }
 
-    // Null while this computer runs none.
-    public Task<TeamConversion?> GetTeamConversionAsync(TeamLibraryOwner owner, string teamId) =>
-        NotYetAsync<TeamConversion?>(owner, teamId);
+    // Null unless the team is being encrypted or this run finished encrypting it, and until the first pass said so.
+    // Never waits on the network.
+    public async Task<TeamConversion?> GetTeamConversionAsync(TeamLibraryOwner owner, string teamId)
+    {
+        var expected = Owner(owner);
+        ArgumentException.ThrowIfNullOrEmpty(teamId);
+        return await CoreCall.RunAsync(() => _service.TeamConversion(expected, teamId)).ConfigureAwait(false) is { } running
+            ? Mapping.Conversion(running)
+            : null;
+    }
 
-    public Task<TeamConversion> DecideTeamItemsAsync(
+    // An item the server changed since comes back in Undecided with another digest.
+    public async Task<TeamConversion> DecideTeamItemsAsync(
         TeamLibraryOwner owner,
         string teamId,
         IReadOnlyList<TeamItemDecision> decisions)
     {
+        var expected = Owner(owner);
+        ArgumentException.ThrowIfNullOrEmpty(teamId);
         ArgumentNullException.ThrowIfNull(decisions);
-        return NotYetAsync<TeamConversion>(owner, teamId);
+        Native.TeamItemDecisionArg[] args =
+        [
+            .. decisions.Select(each => new Native.TeamItemDecisionArg(each.KindName, each.Id, each.Digest, each.Keep)),
+        ];
+        return Mapping.Conversion(await CoreCall.RunAsync(() => _service.DecideTeamItems(expected, teamId, args))
+            .ConfigureAwait(false));
     }
 
-    public Task<IReadOnlyList<TeamItem>> GetTeamItemsToSendAgainAsync(TeamLibraryOwner owner, string teamId) =>
-        NotYetAsync<IReadOnlyList<TeamItem>>(owner, teamId);
+    // After a restore, for an owner or admin: what this computer holds and the server lost or serves older. Reads the
+    // server.
+    public async Task<IReadOnlyList<TeamNamedItem>> GetTeamItemsToSendAgainAsync(TeamLibraryOwner owner, string teamId)
+    {
+        var expected = Owner(owner);
+        ArgumentException.ThrowIfNullOrEmpty(teamId);
+        return
+        [
+            .. (await CoreCall.RunAsync(() => _service.TeamItemsToSendAgain(expected, teamId)).ConfigureAwait(false))
+                .Select(Mapping.NamedItem),
+        ];
+    }
 
-    public Task<TeamPublish> SendTeamItemsAgainAsync(
+    public async Task<TeamPublish> SendTeamItemsAgainAsync(
         TeamLibraryOwner owner,
         string teamId,
         IReadOnlyList<TeamItemRef> items)
     {
+        var expected = Owner(owner);
+        ArgumentException.ThrowIfNullOrEmpty(teamId);
         ArgumentNullException.ThrowIfNull(items);
-        return NotYetAsync<TeamPublish>(owner, teamId);
+        Native.TeamLibraryItemRef[] refs = [.. items.Select(Mapping.ItemRef)];
+        return Mapping.Publish(await CoreCall.RunAsync(() => _service.SendTeamItemsAgain(expected, teamId, refs))
+            .ConfigureAwait(false));
     }
 
-    public Task<TeamRestartPreview> GetTeamRestartPreviewAsync(TeamLibraryOwner owner, string teamId) =>
-        NotYetAsync<TeamRestartPreview>(owner, teamId);
-
-    public Task RemoveUnreadableTeamItemsAsync(TeamLibraryOwner owner, string teamId) => NotYetAsync<bool>(owner, teamId);
-
-    private Task<T> NotYetAsync<T>(TeamLibraryOwner owner, string teamId)
+    public async Task<TeamRestartPreview> GetTeamRestartPreviewAsync(TeamLibraryOwner owner, string teamId)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        ArgumentNullException.ThrowIfNull(owner);
+        var expected = Owner(owner);
         ArgumentException.ThrowIfNullOrEmpty(teamId);
-        return Task.FromException<T>(new TableProException(NotInCore));
+        return Mapping.RestartPreview(await CoreCall.RunAsync(() => _service.TeamRestartPreview(expected, teamId))
+            .ConfigureAwait(false));
+    }
+
+    // The items TeamLibraryTeam.UnreadableItems counts, deleted for the whole team. Answers how many went.
+    public async Task<int> RemoveUnreadableTeamItemsAsync(TeamLibraryOwner owner, string teamId)
+    {
+        var expected = Owner(owner);
+        ArgumentException.ThrowIfNullOrEmpty(teamId);
+        return checked((int)await CoreCall.RunAsync(() => _service.RemoveUnreadableTeamItems(expected, teamId))
+            .ConfigureAwait(false));
     }
 }

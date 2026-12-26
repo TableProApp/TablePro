@@ -717,7 +717,7 @@ public sealed partial class HomeView : UserControl
         ?
         [
             .. _workbench.TeamLibrary.Teams
-                .Select(team => (Team: team, Notice: TeamLibraryNotices.Of(team, _workbench.Sync.Keys)))
+                .Select(team => (Team: team, Notice: TeamLibraryNotices.Of(team)))
                 .Where(each => each.Notice is { } notice && TeamLibraryNotices.ShowsOnConnections(notice))
                 .Select(each => new TeamNoticeRow(each.Team.TeamId, each.Team.Name, each.Notice!.Value)),
         ]
@@ -819,6 +819,11 @@ public sealed partial class HomeView : UserControl
     internal async Task ShowTeamOutcomeAsync(TeamPublishOutcome outcome)
     {
         ArgumentNullException.ThrowIfNull(outcome);
+        if (outcome is TeamPublishOutcome.Cancelled)
+        {
+            return;
+        }
+
         if (outcome is TeamPublishOutcome.Failed failed)
         {
             CrashLog.Note("team publish", failed.Code);

@@ -90,7 +90,7 @@ public sealed partial class SavedQueriesPane
         {
             bar = (failure, InfoBarSeverity.Error, null);
         }
-        else if (_outcome is { } outcome)
+        else if (_outcome is { } outcome and not TeamPublishOutcome.Cancelled)
         {
             bar = (TeamText.Outcome(outcome), Severity(outcome), outcome is TeamPublishOutcome.Conflicts ? ResolveButton() : null);
         }
@@ -186,13 +186,13 @@ public sealed partial class SavedQueriesPane
             }
         };
         var content = new StackPanel();
-        var notice = TeamLibraryNotices.Of(team, _workbench?.Sync.Keys);
+        var notice = TeamLibraryNotices.Of(team);
         if (notice is { } why)
         {
             content.Children.Add(NoticeRow(why));
         }
 
-        if (team.Queries.Count == 0 && notice is null)
+        if (team.Queries.Count == 0 && notice is null && !TeamEncryptions.HidesItems(team))
         {
             content.Children.Add(new TextBlock
             {

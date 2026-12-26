@@ -1224,6 +1224,12 @@ public sealed partial class ConnectionFormWindow : Window
         var outcome = await _workbench.TeamLibrary
             .PublishConnectionEditAsync(destination, row, draft.ToConnection(), TeamSecretChanges(draft))
             .ConfigureAwait(true);
+        if (outcome is TeamPublishOutcome.Cancelled)
+        {
+            SetBusy(false);
+            return;
+        }
+
         if (outcome is TeamPublishOutcome.Failed or TeamPublishOutcome.NotWritable or TeamPublishOutcome.SignedOut
             or TeamPublishOutcome.NeedsEncryption)
         {

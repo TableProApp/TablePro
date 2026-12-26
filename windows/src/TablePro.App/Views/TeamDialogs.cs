@@ -530,7 +530,6 @@ internal static class TeamDialogs
         var body = new StackPanel { Spacing = 12, MaxWidth = 520 };
         body.Children.Add(KeyDialogs.Paragraph(Strings.Format("TeamRestartMessage", TeamText.Team(model.Team.Name))));
         var library = new StackPanel { Spacing = 12 };
-        TeamRestartPreview? preview = null;
         if (encryption is { IsEncrypted: true })
         {
             library.Children.Add(KeyDialogs.Working(Strings.Get("TeamRestartReadingLibrary")));
@@ -583,8 +582,7 @@ internal static class TeamDialogs
             var shown = WindowDialogs.ShowAsync(dialog, owner);
             if (encryption is { IsEncrypted: true })
             {
-                preview = await ShowRestartPreviewAsync(library, encryption).ConfigureAwait(true);
-                dialog.IsPrimaryButtonEnabled = preview is not null;
+                dialog.IsPrimaryButtonEnabled = await ShowRestartPreviewAsync(library, encryption).ConfigureAwait(true);
             }
 
             foreach (var (member, words, match) in loads)
@@ -597,29 +595,27 @@ internal static class TeamDialogs
             answer = await shown.ConfigureAwait(true);
         }
 
-        if (answer == ContentDialogResult.Primary
-            && await model.RestartAsync([.. included]).ConfigureAwait(true)
-            && preview is not null)
+        if (answer == ContentDialogResult.Primary)
         {
-            encryption?.Restarted(preview);
+            await model.RestartAsync([.. included]).ConfigureAwait(true);
         }
     }
 
-    // Null when it could not be read: the owner then can't start over without knowing what is lost.
-    private static async Task<TeamRestartPreview?> ShowRestartPreviewAsync(StackPanel host, TeamEncryptionModel encryption)
+    // False when it could not be read: the owner then can't start over without knowing what is lost.
+    private static async Task<bool> ShowRestartPreviewAsync(StackPanel host, TeamEncryptionModel encryption)
     {
         try
         {
             var preview = await encryption.PreviewRestartAsync().ConfigureAwait(true);
             host.Children.Clear();
             TeamEncryptionDialogs.AddRestartPreview(host, preview);
-            return preview;
+            return true;
         }
         catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
         {
             host.Children.Clear();
             KeyDialogs.AddFailure(host, error);
-            return null;
+            return false;
         }
     }
 

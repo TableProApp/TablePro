@@ -10,7 +10,12 @@ public static class TeamProblems
     public const string NotConfirmed = "sync.team_library.not_confirmed";
     public const string RotationDue = "sync.team_library.rotation_due";
     public const string SealingUndone = "sync.team_library.sealing_undone";
+    public const string EncryptionUnavailable = "sync.team_library.encryption_unavailable";
     public const string NotReady = "sync.team_library.not_ready";
+
+    // The server keeps asking for items that are already encrypted, so only Resume starts that conversion again.
+    public const string ConversionStalled = "sync.team_library.conversion_stalled";
+    public const string SeatRequired = "sync.seat_required";
     public const string ServerTooOld = "sync.server_too_old";
 
     // The edits stay on this computer until someone acts, so a later pass alone never sends them.
@@ -26,6 +31,13 @@ public static class TeamProblems
         ServerTooOld => "TeamProblem_ServerTooOld",
         _ => null,
     };
+
+    // Another computer made the team's first key meanwhile, so whatever waited for it goes on.
+    public static bool KeysExist(CoreError error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return error.Sync is SyncFailure.Rejected { Code: "create_only" };
+    }
 }
 
 public static class TeamEncryptions
@@ -34,6 +46,13 @@ public static class TeamEncryptions
     public static bool IsEncrypted(TeamEncryption? encryption) => encryption?.State
         is TeamEncryptionState.Sealing or TeamEncryptionState.Sealed or TeamEncryptionState.Undone
         or TeamEncryptionState.ServerTooOld;
+
+    // The team may have items this computer can't open now, so an empty list says nothing about what the team holds.
+    public static bool HidesItems(TeamView team)
+    {
+        ArgumentNullException.ThrowIfNull(team);
+        return IsEncrypted(team.Encryption) && team.Access is not (TeamAccess.Ready or TeamAccess.RotationDue);
+    }
 
     // Accepting someone's keys counts for every team they share with this account, so one encrypted team is enough.
     public static bool KeysOpenALibrary(IEnumerable<TeamView> teams)
@@ -51,7 +70,7 @@ public enum TeamLibraryNotice
     UndoneOwner,
     SignIn,
 
-    // The account has no keys at all, so no one can confirm it yet.
+    // The account never set up its own keys, so no one can confirm it yet.
     SetUpKeys,
     ApproveComputer,
     WaitingForConfirmation,
@@ -59,7 +78,6 @@ public enum TeamLibraryNotice
     NoTeamKeyOwner,
     RestartHeld,
     RotationDue,
-    RotationDueManager,
 }
 
 public enum TeamLibraryNoticeAction
@@ -73,11 +91,11 @@ public enum TeamLibraryNoticeAction
 
 public static class TeamLibraryNotices
 {
-    public static TeamLibraryNotice? Of(TeamView team, KeyState? keys)
+    // Nothing while the core hasn't said why, as before the server first answered.
+    public static TeamLibraryNotice? Of(TeamView team)
     {
         ArgumentNullException.ThrowIfNull(team);
         var isOwner = team.Role == TeamRole.Owner;
-        var managesKeys = team.Role is TeamRole.Owner or TeamRole.Admin;
         switch (team.Encryption?.State)
         {
             case TeamEncryptionState.ServerTooOld:
@@ -89,14 +107,12 @@ public static class TeamLibraryNotices
         return team.Access switch
         {
             TeamAccess.SignInNeeded => TeamLibraryNotice.SignIn,
-            TeamAccess.ApprovalNeeded or TeamAccess.WaitingForConfirmation when keys is KeyState.NoKeys =>
-                TeamLibraryNotice.SetUpKeys,
-            TeamAccess.NoTeamKey when isOwner && keys is KeyState.NoKeys => TeamLibraryNotice.SetUpKeys,
+            TeamAccess.NoAccountKeys => TeamLibraryNotice.SetUpKeys,
             TeamAccess.ApprovalNeeded => TeamLibraryNotice.ApproveComputer,
             TeamAccess.WaitingForConfirmation => TeamLibraryNotice.WaitingForConfirmation,
             TeamAccess.NoTeamKey => isOwner ? TeamLibraryNotice.NoTeamKeyOwner : TeamLibraryNotice.NoTeamKey,
             TeamAccess.RestartHeld => TeamLibraryNotice.RestartHeld,
-            TeamAccess.RotationDue => managesKeys ? TeamLibraryNotice.RotationDueManager : TeamLibraryNotice.RotationDue,
+            TeamAccess.RotationDue => TeamLibraryNotice.RotationDue,
             _ => null,
         };
     }
@@ -106,14 +122,13 @@ public static class TeamLibraryNotices
         TeamLibraryNotice.SignIn => TeamLibraryNoticeAction.SignIn,
         TeamLibraryNotice.WaitingForConfirmation => TeamLibraryNoticeAction.ShowWords,
         TeamLibraryNotice.SetUpKeys or TeamLibraryNotice.ApproveComputer => TeamLibraryNoticeAction.OpenAccountKeys,
-        TeamLibraryNotice.UndoneOwner or TeamLibraryNotice.NoTeamKeyOwner or TeamLibraryNotice.RestartHeld
-            or TeamLibraryNotice.RotationDueManager => TeamLibraryNoticeAction.OpenTeamKeys,
+        TeamLibraryNotice.UndoneOwner or TeamLibraryNotice.NoTeamKeyOwner or TeamLibraryNotice.RestartHeld =>
+            TeamLibraryNoticeAction.OpenTeamKeys,
         _ => TeamLibraryNoticeAction.None,
     };
 
-    // A due rotation shows every item, so the Connections page keeps quiet about it.
-    public static bool ShowsOnConnections(TeamLibraryNotice notice) =>
-        notice is not (TeamLibraryNotice.RotationDue or TeamLibraryNotice.RotationDueManager);
+    // A due rotation shows every item and ends by itself, so the Connections page keeps quiet about it.
+    public static bool ShowsOnConnections(TeamLibraryNotice notice) => notice is not TeamLibraryNotice.RotationDue;
 }
 
 // A team's notice as the Connections page lists it.

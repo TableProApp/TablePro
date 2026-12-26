@@ -399,6 +399,23 @@ public sealed class TeamLibraryTests
     }
 
     [Fact]
+    public async Task ClosingTheSignInPageOfTheFirstKeyPublishesNothingAndSaysNothing()
+    {
+        _calls.Teams = [Encrypted(TeamRole.Owner, TeamAccess.NoTeamKey, TeamEncryptionState.Sealed)];
+        _calls.Fails["create"] = SyncErrors.Of("sync.step_up_required") with { StepUp = new StepUpChallenge([], null) };
+        var library = new TeamLibraryModel(
+            () => Task.FromResult<ITeamCalls>(_calls),
+            () => _session,
+            new StepUpRetry(_ => Task.FromException(new OperationCanceledException())));
+        await library.RefreshAsync();
+
+        var outcome = await library.PublishSavedQueriesAsync(library.Destination(Team), [], []);
+
+        Assert.Equal(TeamPublishOutcome.Cancelled.Instance, outcome);
+        Assert.DoesNotContain(_calls.Calls, call => call.StartsWith("publish", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task AFirstKeyThatCouldNotBeMadeSendsNothing()
     {
         _calls.Teams = [Encrypted(TeamRole.Owner, TeamAccess.NoTeamKey, TeamEncryptionState.Sealed)];
@@ -410,6 +427,56 @@ public sealed class TeamLibraryTests
 
         Assert.Equal(new TeamPublishOutcome.Failed("sync.network"), outcome);
         Assert.DoesNotContain(_calls.Calls, call => call.StartsWith("publish", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AFirstKeyAnotherComputerMadeLetsThePublishGoOn()
+    {
+        _calls.Teams = [Encrypted(TeamRole.Owner, TeamAccess.NoTeamKey, TeamEncryptionState.Sealed)];
+        _calls.Fails["create"] = SyncErrors.Of("sync.rejected") with { Sync = new SyncFailure.Rejected("create_only") };
+        var library = Library();
+        await library.RefreshAsync();
+
+        var outcome = await library.PublishSavedQueriesAsync(library.Destination(Team), [], []);
+
+        Assert.Equal(new TeamPublishOutcome.Published(2), outcome);
+    }
+
+    [Theory]
+    [InlineData(TeamEncryptionState.Off, true)]
+    [InlineData(TeamEncryptionState.Unavailable, false)]
+    public async Task WhetherTheOwnerCanTurnItOnIsReadAfterThePublishWasRefused(TeamEncryptionState now, bool canTurnOn)
+    {
+        var before = canTurnOn ? TeamEncryptionState.Unavailable : TeamEncryptionState.Off;
+        _calls.Teams = [Encrypted(TeamRole.Owner, TeamAccess.Ready, before)];
+        _calls.Fails["publish"] = SyncErrors.Of(TeamProblems.EncryptionOff);
+        var library = Library();
+        await library.RefreshAsync();
+        _calls.Teams = [Encrypted(TeamRole.Owner, TeamAccess.Ready, now)];
+
+        var outcome = await library.PublishSavedQueriesAsync(library.Destination(Team), [], []);
+
+        Assert.Equal(new TeamPublishOutcome.NeedsEncryption(canTurnOn), outcome);
+    }
+
+    [Fact]
+    public async Task AnEncryptedTeamKeepsItsItemsUntilTheServerSaysWhoOpensIt()
+    {
+        var sealedTeam = Data() with { Encryption = new TeamEncryption(TeamEncryptionState.Sealed), Access = TeamAccess.Ready };
+        _calls.Teams = [sealedTeam];
+        var library = Library();
+        await library.RefreshAsync();
+        var queries = library.Teams[0].Queries.Count;
+        Assert.NotEqual(0, queries);
+
+        _calls.Teams = [sealedTeam with { Items = [], Access = null }];
+        await library.RefreshAsync();
+        await library.RefreshAsync();
+        Assert.Equal(queries, library.Teams[0].Queries.Count);
+
+        _calls.Teams = [sealedTeam with { Items = [], Access = TeamAccess.WaitingForConfirmation }];
+        await library.RefreshAsync();
+        Assert.Empty(library.Teams[0].Queries);
     }
 
     [Fact]

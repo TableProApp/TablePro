@@ -59,6 +59,11 @@ public sealed partial class TeamKeysView : UserControl
             _ = model.RefreshAsync();
         }
 
+        foreach (var model in _encryption.Values)
+        {
+            _ = model.OpenAsync();
+        }
+
         _workbench.RefreshTeamLibrary();
     }
 
@@ -175,7 +180,8 @@ public sealed partial class TeamKeysView : UserControl
                 team.Name,
                 team.Role,
                 team.Encryption,
-                TeamLibraryNotices.Of(team, _workbench.Sync.Keys))),
+                team.UnreadableItems,
+                TeamLibraryNotices.Of(team))),
             .. _models.Values.SelectMany(model =>
                 model.ToRotate.Select(credential => TeamCopyName(model.Team.Id, credential) ?? string.Empty)),
         ]);
@@ -326,7 +332,7 @@ public sealed partial class TeamKeysView : UserControl
             TeamsHost.Children.Add(EncryptionBar(
                 InfoBarSeverity.Error,
                 Strings.Format("TeamEncryptionFailedTitle", name),
-                Strings.Error(failure)));
+                TeamText.Failure(failure)));
         }
 
         if (model.SentAgain is { } outcome)
@@ -345,7 +351,7 @@ public sealed partial class TeamKeysView : UserControl
     private void AddEncryption(SettingsExpander expander, TeamEncryptionModel model)
     {
         // The key's own status words every other notice.
-        if (TeamLibraryNotices.Of(model.View, _workbench.Sync.Keys) is { } notice)
+        if (TeamLibraryNotices.Of(model.View) is { } notice)
         {
             var act = TeamLibraryNotices.ActionOf(notice);
             if (act is TeamLibraryNoticeAction.SignIn or TeamLibraryNoticeAction.OpenAccountKeys)
@@ -387,7 +393,7 @@ public sealed partial class TeamKeysView : UserControl
                 ActionButton(
                     "TeamUnreadableOpen",
                     "TeamUnreadableEllipsis",
-                    () => TeamEncryptionDialogs.RemoveUnreadableAsync(this, model))));
+                    () => TeamEncryptionDialogs.RemoveUnreadableAsync(this, _workbench, model))));
         }
     }
 

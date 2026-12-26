@@ -51,7 +51,6 @@ public sealed record TeamEncryptionRow(TeamEncryptionLine Line, IReadOnlyList<Te
         TeamEncryption? encryption,
         KeysTeam team,
         TeamConversion? conversion,
-        bool conversionRead,
         DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(team);
@@ -66,7 +65,7 @@ public sealed record TeamEncryptionRow(TeamEncryptionLine Line, IReadOnlyList<Te
                 Overdue = off.RequiredAfter is { } date && date <= now,
             },
             { State: TeamEncryptionState.Sealing } when !team.IsOwner => new(TeamEncryptionLine.Encrypting, []),
-            { State: TeamEncryptionState.Sealing } => OfConversion(conversion, conversionRead),
+            { State: TeamEncryptionState.Sealing } => OfConversion(conversion),
             { State: TeamEncryptionState.Sealed } => new(TeamEncryptionLine.Encrypted, []),
             { State: TeamEncryptionState.Undone } when team.IsOwner =>
                 new(TeamEncryptionLine.UndoneOwner, [TeamEncryptionAction.TurnOnAgain]),
@@ -76,14 +75,12 @@ public sealed record TeamEncryptionRow(TeamEncryptionLine Line, IReadOnlyList<Te
         };
     }
 
-    private static TeamEncryptionRow OfConversion(TeamConversion? conversion, bool read)
+    private static TeamEncryptionRow OfConversion(TeamConversion? conversion)
     {
-        // The rows on the server are the progress, so a computer that runs nothing can take it up.
+        // The core names one, paused if it runs nowhere, once its first pass read the server's rows.
         if (conversion is null)
         {
-            return read
-                ? new(TeamEncryptionLine.Paused, [TeamEncryptionAction.Resume])
-                : new(TeamEncryptionLine.ReadingProgress, []);
+            return new(TeamEncryptionLine.ReadingProgress, []);
         }
 
         var asks = conversion.Undecided.Count > 0;
@@ -142,8 +139,11 @@ public sealed class TeamEncryptionModel
 
     // The owner what shows was read under, so a choice made on it never reaches another account.
     private TeamLibraryOwner? _owner;
-    private bool _conversionRead;
     private int _generation;
+
+    // The items to send again are read from the server, so once each time the page opens and never on a change.
+    private bool _wantsSendAgain = true;
+    private int _sendAgainReads;
 
     public TeamEncryptionModel(
         TeamView team,
@@ -168,10 +168,10 @@ public sealed class TeamEncryptionModel
 
     public TeamConversion? Conversion { get; private set; }
 
-    public IReadOnlyList<TeamItem> SendAgain { get; private set; } = [];
+    public IReadOnlyList<TeamNamedItem> SendAgain { get; private set; } = [];
 
-    // Items a restart left on the server under a key no one holds, as its preview counted them.
-    public int Unreadable { get; private set; }
+    // Items a restart left on the server under a key no one holds, which only the owner removes.
+    public int Unreadable => Team.IsOwner ? View.UnreadableItems : 0;
 
     public TeamEncryptionWork? Work { get; private set; }
 
@@ -185,46 +185,49 @@ public sealed class TeamEncryptionModel
 
     public bool IsEncrypted => TeamEncryptions.IsEncrypted(View.Encryption);
 
-    public TeamEncryptionRow? Row => TeamEncryptionRow.Of(View.Encryption, Team, Conversion, _conversionRead, _now());
+    public TeamEncryptionRow? Row => TeamEncryptionRow.Of(View.Encryption, Team, Conversion, _now());
+
+    private bool ReadsConversion => Team.IsOwner && View.Encryption?.State == TeamEncryptionState.Sealing;
+
+    private bool ReadsSendAgain => Team.ManagesKeys && View.Access == TeamAccess.Ready
+        && View.Encryption?.State is TeamEncryptionState.Sealing or TeamEncryptionState.Sealed;
 
     public void Follow(TeamView team)
     {
         ArgumentNullException.ThrowIfNull(team);
         View = team;
-        if (team.Encryption?.State != TeamEncryptionState.Sealing)
+        if (!ReadsConversion)
         {
             Conversion = null;
-            _conversionRead = false;
         }
+
+        if (!ReadsSendAgain)
+        {
+            SendAgain = [];
+            _wantsSendAgain = true;
+        }
+    }
+
+    // The page opened again.
+    public Task OpenAsync()
+    {
+        _wantsSendAgain = true;
+        return LoadAsync();
     }
 
     // A read that fails keeps what shows and says why.
     public async Task LoadAsync()
     {
         var generation = ++_generation;
-        var state = View.Encryption?.State;
-        var readsConversion = Team.IsOwner && state == TeamEncryptionState.Sealing;
-        var readsSendAgain = Team.ManagesKeys && View.Access == TeamAccess.Ready
-            && state is TeamEncryptionState.Sealing or TeamEncryptionState.Sealed;
         TeamConversion? conversion = null;
-        IReadOnlyList<TeamItem> sendAgain = [];
         CoreError? failure = null;
-        if (readsConversion || readsSendAgain)
+        if (ReadsConversion)
         {
             try
             {
                 var calls = await _calls().ConfigureAwait(true);
                 var owner = calls.Owner ?? throw new TableProException(TeamLibraryModel.NoOwner);
-                if (readsConversion)
-                {
-                    conversion = await calls.GetTeamConversionAsync(owner, View.TeamId).ConfigureAwait(true);
-                }
-
-                if (readsSendAgain)
-                {
-                    sendAgain = await calls.GetTeamItemsToSendAgainAsync(owner, View.TeamId).ConfigureAwait(true);
-                }
-
+                conversion = await calls.GetTeamConversionAsync(owner, View.TeamId).ConfigureAwait(true);
                 if (generation == _generation)
                 {
                     _owner = owner;
@@ -245,11 +248,38 @@ public sealed class TeamEncryptionModel
         if (failure is null)
         {
             Conversion = conversion;
-            _conversionRead = readsConversion;
-            SendAgain = sendAgain;
         }
 
         Changed?.Invoke(this, EventArgs.Empty);
+        if (_wantsSendAgain && ReadsSendAgain)
+        {
+            await LoadSendAgainAsync().ConfigureAwait(true);
+        }
+    }
+
+    // Nothing shows for a read that failed: the next time the page opens reads again.
+    private async Task LoadSendAgainAsync()
+    {
+        _wantsSendAgain = false;
+        var read = ++_sendAgainReads;
+        try
+        {
+            var calls = await _calls().ConfigureAwait(true);
+            var owner = calls.Owner ?? throw new TableProException(TeamLibraryModel.NoOwner);
+            var items = await calls.GetTeamItemsToSendAgainAsync(owner, View.TeamId).ConfigureAwait(true);
+            if (read != _sendAgainReads || !ReadsSendAgain)
+            {
+                return;
+            }
+
+            _owner = owner;
+            SendAgain = items;
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+        catch (Exception exception) when (KeyErrors.Of(exception) is not null)
+        {
+            // The rest of the row still shows.
+        }
     }
 
     public Task<bool> PauseAsync() => PerformAsync(TeamEncryptionWork.Pausing, (calls, owner) =>
@@ -274,21 +304,12 @@ public sealed class TeamEncryptionModel
             var outcome = TeamLibraryModel.Outcome(
                 await calls.SendTeamItemsAgainAsync(owner, View.TeamId, items).ConfigureAwait(true));
             SentAgain = outcome is TeamPublishOutcome.Published or TeamPublishOutcome.Unchanged ? null : outcome;
+            _wantsSendAgain = true;
         });
     }
 
-    public async Task<bool> RemoveUnreadableAsync()
-    {
-        var removed = await PerformAsync(TeamEncryptionWork.RemovingUnreadable, (calls, owner) =>
-            calls.RemoveUnreadableTeamItemsAsync(owner, View.TeamId)).ConfigureAwait(true);
-        if (removed)
-        {
-            Unreadable = 0;
-            Changed?.Invoke(this, EventArgs.Empty);
-        }
-
-        return removed;
-    }
+    public Task<bool> RemoveUnreadableAsync() => PerformAsync(TeamEncryptionWork.RemovingUnreadable, (calls, owner) =>
+        calls.RemoveUnreadableTeamItemsAsync(owner, View.TeamId));
 
     // Read before the owner starts the key over; the dialog words a failure itself.
     public async Task<TeamRestartPreview> PreviewRestartAsync()
@@ -296,13 +317,6 @@ public sealed class TeamEncryptionModel
         var calls = await _calls().ConfigureAwait(true);
         var owner = calls.Owner ?? throw new TableProException(TeamLibraryModel.NoOwner);
         return await calls.GetTeamRestartPreviewAsync(owner, View.TeamId).ConfigureAwait(true);
-    }
-
-    public void Restarted(TeamRestartPreview preview)
-    {
-        ArgumentNullException.ThrowIfNull(preview);
-        Unreadable = preview.OnlyOnServer;
-        Changed?.Invoke(this, EventArgs.Empty);
     }
 
     private async Task<bool> PerformAsync(TeamEncryptionWork work, Func<ITeamCalls, TeamLibraryOwner, Task> call)

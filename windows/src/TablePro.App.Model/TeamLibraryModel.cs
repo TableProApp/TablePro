@@ -38,7 +38,8 @@ public sealed record TeamView(
     IReadOnlyList<TeamConnectionRow> Connections,
     bool SyncsPasswords = true,
     TeamEncryption? Encryption = null,
-    TeamAccess Access = TeamAccess.Ready);
+    TeamAccess? Access = null,
+    int UnreadableItems = 0);
 
 // A team as the person picked it, under the sign-in and Team Library owner shown then: a publish goes out only while
 // that sign-in holds, and the core refuses it on another owner's engine.
@@ -78,6 +79,12 @@ public abstract record TeamPublishOutcome
     public sealed record NotWritable : TeamPublishOutcome
     {
         public static NotWritable Instance { get; } = new();
+    }
+
+    // The person closed the sign-in page the team's first key asks for. Nothing was kept and nothing is said.
+    public sealed record Cancelled : TeamPublishOutcome
+    {
+        public static Cancelled Instance { get; } = new();
     }
 
     // The sign-in the team was picked under has ended.
@@ -145,16 +152,8 @@ public static class TeamItems
             TeamConnections.Rows(team),
             team.SyncsPasswords,
             team.Encryption,
-            team.Access);
-    }
-
-    // An item's name as its record holds it; null for one this build can't read.
-    public static string? Name(TeamItem item)
-    {
-        ArgumentNullException.ThrowIfNull(item);
-        var name = item.Connection?.Connection.Name
-            ?? (Read(item.FieldsJson) is { } fields ? Text(fields, "name") : null);
-        return string.IsNullOrWhiteSpace(name) ? null : name;
+            team.Access,
+            team.UnreadableItems);
     }
 
     // The engine names a record's kind by its wire name.
@@ -359,7 +358,7 @@ public sealed class TeamLibraryModel
             }
 
             _owner = owner;
-            Teams = [.. teams.Select(TeamItems.View)];
+            Teams = [.. teams.Select(team => Kept(TeamItems.View(team)))];
             Statuses = statuses;
             Unsent = unsent;
             LoadFailure = null;
@@ -381,6 +380,14 @@ public sealed class TeamLibraryModel
             Changed?.Invoke(this, EventArgs.Empty);
         }
     }
+
+    // An engine that starts again lists an encrypted team's items only once the server says this account still opens
+    // them, so until then the last ones stay.
+    private TeamView Kept(TeamView now) =>
+        now is { Access: null, Folders.Count: 0, Queries.Count: 0, Connections.Count: 0 } && TeamEncryptions.HidesItems(now)
+        && Team(now.TeamId) is { } shown
+            ? now with { Folders = shown.Folders, Queries = shown.Queries, Connections = shown.Connections }
+            : now;
 
     // Personal conflicts need no Team Library, only a sign-in: TablePro Sync chosen again after Off can open some (core
     // ADR 0104).
@@ -663,8 +670,8 @@ public sealed class TeamLibraryModel
             outcome = error.Code switch
             {
                 "sync.team_library.not_writable" => TeamPublishOutcome.NotWritable.Instance,
-                TeamProblems.EncryptionOff => new TeamPublishOutcome.NeedsEncryption(
-                    Team(destination.TeamId) is { Role: TeamRole.Owner, Encryption.State: TeamEncryptionState.Off }),
+                TeamProblems.EncryptionOff => new TeamPublishOutcome.NeedsEncryption(false),
+                _ when error.Code == KeyErrors.Cancelled.Code => TeamPublishOutcome.Cancelled.Instance,
                 // Another account's engine took the call, or the sign-in changed under it.
                 "sync.team_library.other_owner" or "sync.team_library.signed_in_changed" or "sync.changed" =>
                     TeamPublishOutcome.SignedOut.Instance,
@@ -677,7 +684,12 @@ public sealed class TeamLibraryModel
         }
 
         await RefreshAsync().ConfigureAwait(true);
-        return outcome;
+        // Read after the refresh, since the server may have opened encryption only since the last one.
+        return outcome is TeamPublishOutcome.NeedsEncryption
+            ? new TeamPublishOutcome.NeedsEncryption(Team(destination.TeamId) is
+                { Role: TeamRole.Owner, Encryption.State:
+                    TeamEncryptionState.Off or TeamEncryptionState.Sealing or TeamEncryptionState.Sealed })
+            : outcome;
     }
 
     // An encrypted team with no key yet takes its first one from the owner's first publish (core ADR 0152, New teams).
@@ -689,7 +701,14 @@ public sealed class TeamLibraryModel
         }
 
         Task Create() => calls.CreateTeamKeysAsync(teamId);
-        await (_stepUp is { } stepUp ? stepUp.RunAsync(Create) : Create()).ConfigureAwait(true);
+        try
+        {
+            await (_stepUp is { } stepUp ? stepUp.RunAsync(Create) : Create()).ConfigureAwait(true);
+        }
+        catch (TableProException exception) when (TeamProblems.KeysExist(exception.Error))
+        {
+            // The publish takes the key the other computer made.
+        }
     }
 }
 

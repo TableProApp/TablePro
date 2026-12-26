@@ -14,8 +14,9 @@ public sealed class TeamEncryptionTests
     private static TeamView View(
         TeamEncryptionState? state,
         TeamRole role = TeamRole.Owner,
-        TeamAccess access = TeamAccess.Ready,
-        DateTimeOffset? requiredAfter = null) => new(
+        TeamAccess? access = TeamAccess.Ready,
+        DateTimeOffset? requiredAfter = null,
+        int unreadable = 0) => new(
         Team,
         "Data",
         role,
@@ -24,10 +25,14 @@ public sealed class TeamEncryptionTests
         [],
         [],
         Encryption: state is { } known ? new TeamEncryption(known, requiredAfter) : null,
-        Access: access);
+        Access: access,
+        UnreadableItems: unreadable);
 
-    private static TeamUndecidedItem Item(string id, string digest = "d1") =>
-        new(TeamItemKind.Query, "library_query", id, digest, "Orders", "SELECT 1", TeamUndecidedReason.NotOnThisDevice);
+    private static TeamUndecidedItem Item(
+        string id,
+        string digest = "d1",
+        TeamUndecidedReason reason = TeamUndecidedReason.NotOnThisDevice) =>
+        new(TeamItemKind.Query, "library_query", id, digest, "Orders", null, "SELECT 1", [], reason);
 
     private StepUpRetry StepUp() => new(_ =>
     {
@@ -42,11 +47,10 @@ public sealed class TeamEncryptionTests
         TeamEncryptionState? state,
         TeamRole role = TeamRole.Owner,
         TeamConversion? conversion = null,
-        bool read = true,
         DateTimeOffset? requiredAfter = null)
     {
         var view = View(state, role, requiredAfter: requiredAfter);
-        return TeamEncryptionRow.Of(view.Encryption, KeysTeam.Of(view), conversion, read, Now);
+        return TeamEncryptionRow.Of(view.Encryption, KeysTeam.Of(view), conversion, Now);
     }
 
     [Theory]
@@ -123,9 +127,11 @@ public sealed class TeamEncryptionTests
     [Fact]
     public void AConversionThisComputerDoesNotRunCanBeResumedOnceItIsKnown()
     {
-        Assert.Equal(TeamEncryptionLine.ReadingProgress, Row(TeamEncryptionState.Sealing, read: false)?.Line);
-        Assert.Empty(Row(TeamEncryptionState.Sealing, read: false)!.Actions);
-        Assert.Equal([TeamEncryptionAction.Resume], Row(TeamEncryptionState.Sealing)!.Actions);
+        var known = Row(TeamEncryptionState.Sealing, conversion: new TeamConversion(TeamConversionPhase.Paused, 0, 9, []));
+
+        Assert.Equal(TeamEncryptionLine.ReadingProgress, Row(TeamEncryptionState.Sealing)?.Line);
+        Assert.Empty(Row(TeamEncryptionState.Sealing)!.Actions);
+        Assert.Equal([TeamEncryptionAction.Resume], known!.Actions);
     }
 
     [Fact]
@@ -145,41 +151,49 @@ public sealed class TeamEncryptionTests
     [InlineData(TeamAccess.NoTeamKey, TeamRole.Admin, TeamLibraryNotice.NoTeamKey, TeamLibraryNoticeAction.None)]
     [InlineData(TeamAccess.SignInNeeded, TeamRole.Member, TeamLibraryNotice.SignIn, TeamLibraryNoticeAction.SignIn)]
     [InlineData(TeamAccess.ApprovalNeeded, TeamRole.Member, TeamLibraryNotice.ApproveComputer, TeamLibraryNoticeAction.OpenAccountKeys)]
-    [InlineData(TeamAccess.RotationDue, TeamRole.Admin, TeamLibraryNotice.RotationDueManager, TeamLibraryNoticeAction.OpenTeamKeys)]
+    [InlineData(TeamAccess.RotationDue, TeamRole.Admin, TeamLibraryNotice.RotationDue, TeamLibraryNoticeAction.None)]
+    [InlineData(TeamAccess.NoAccountKeys, TeamRole.Owner, TeamLibraryNotice.SetUpKeys, TeamLibraryNoticeAction.OpenAccountKeys)]
+    [InlineData(null, TeamRole.Member, null, TeamLibraryNoticeAction.None)]
     [InlineData(TeamAccess.RotationDue, TeamRole.Editor, TeamLibraryNotice.RotationDue, TeamLibraryNoticeAction.None)]
     [InlineData(TeamAccess.RestartHeld, TeamRole.Member, TeamLibraryNotice.RestartHeld, TeamLibraryNoticeAction.OpenTeamKeys)]
     public void EachAccessSaysWhyTheItemsAreMissingAndWhatThePersonCanDo(
-        TeamAccess access,
+        TeamAccess? access,
         TeamRole role,
         TeamLibraryNotice? notice,
         TeamLibraryNoticeAction action)
     {
-        var shown = TeamLibraryNotices.Of(View(TeamEncryptionState.Sealed, role, access), new KeyState.Approved(1, "D"));
+        var shown = TeamLibraryNotices.Of(View(TeamEncryptionState.Sealed, role, access));
 
         Assert.Equal(notice, shown);
         Assert.Equal(action, shown is { } kind ? TeamLibraryNotices.ActionOf(kind) : TeamLibraryNoticeAction.None);
     }
 
+    // An approval to use this computer's credentials stays while the rows it names can't be listed.
     [Theory]
-    [InlineData(TeamAccess.WaitingForConfirmation)]
-    [InlineData(TeamAccess.ApprovalNeeded)]
-    [InlineData(TeamAccess.NoTeamKey)]
-    public void AnAccountWithNoKeysIsAskedToSetThemUpFirst(TeamAccess access) => Assert.Equal(
-        TeamLibraryNotice.SetUpKeys,
-        TeamLibraryNotices.Of(View(TeamEncryptionState.Sealed, access: access), KeyState.NoKeys.Instance));
+    [InlineData(TeamEncryptionState.Sealed, null, true)]
+    [InlineData(TeamEncryptionState.Sealed, TeamAccess.WaitingForConfirmation, true)]
+    [InlineData(TeamEncryptionState.Undone, TeamAccess.ApprovalNeeded, true)]
+    [InlineData(TeamEncryptionState.Sealed, TeamAccess.Ready, false)]
+    [InlineData(TeamEncryptionState.Sealed, TeamAccess.RotationDue, false)]
+    [InlineData(TeamEncryptionState.Off, TeamAccess.Ready, false)]
+    [InlineData(null, null, false)]
+    public void ATeamHidesItsItemsOnlyWhileThisAccountCanNotOpenThem(
+        TeamEncryptionState? state,
+        TeamAccess? access,
+        bool hides) => Assert.Equal(hides, TeamEncryptions.HidesItems(View(state, access: access)));
 
     [Fact]
     public void AServerThatWentBackIsSaidBeforeTheAccess()
     {
         var waiting = TeamAccess.WaitingForConfirmation;
 
-        Assert.Equal(TeamLibraryNotice.UndoneOwner, TeamLibraryNotices.Of(View(TeamEncryptionState.Undone), null));
+        Assert.Equal(TeamLibraryNotice.UndoneOwner, TeamLibraryNotices.Of(View(TeamEncryptionState.Undone)));
         Assert.Equal(
             TeamLibraryNotice.Undone,
-            TeamLibraryNotices.Of(View(TeamEncryptionState.Undone, TeamRole.Editor, waiting), null));
+            TeamLibraryNotices.Of(View(TeamEncryptionState.Undone, TeamRole.Editor, waiting)));
         Assert.Equal(
             TeamLibraryNotice.ServerTooOld,
-            TeamLibraryNotices.Of(View(TeamEncryptionState.ServerTooOld, TeamRole.Editor, waiting), null));
+            TeamLibraryNotices.Of(View(TeamEncryptionState.ServerTooOld, TeamRole.Editor, waiting)));
     }
 
     [Fact]
@@ -188,10 +202,29 @@ public sealed class TeamEncryptionTests
         await Model(View(TeamEncryptionState.Sealing)).LoadAsync();
         await Model(View(TeamEncryptionState.Sealed, TeamRole.Admin)).LoadAsync();
         await Model(View(TeamEncryptionState.Sealed, TeamRole.Editor)).LoadAsync();
+        await Model(View(TeamEncryptionState.Sealed, access: TeamAccess.RestartHeld)).LoadAsync();
         await Model(View(TeamEncryptionState.Off)).LoadAsync();
         await Model(View(null)).LoadAsync();
 
         Assert.Equal([$"conversion {Team}", $"to-send-again {Team}", $"to-send-again {Team}"], _calls.Calls);
+    }
+
+    [Fact]
+    public async Task TheItemsToSendAgainAreReadOnceEachTimeThePageOpens()
+    {
+        var model = Model(View(TeamEncryptionState.Sealed, access: null));
+        int Reads() => _calls.Calls.Count(call => call.StartsWith("to-send-again", StringComparison.Ordinal));
+
+        await model.LoadAsync();
+        Assert.Equal(0, Reads());
+
+        model.Follow(View(TeamEncryptionState.Sealed));
+        await model.LoadAsync();
+        await model.LoadAsync();
+        Assert.Equal(1, Reads());
+
+        await model.OpenAsync();
+        Assert.Equal(2, Reads());
     }
 
     [Fact]
@@ -273,7 +306,7 @@ public sealed class TeamEncryptionTests
     [Fact]
     public async Task SendAgainNamesTheItemsPickedAndSaysWhatDidNotGo()
     {
-        _calls.ToSendAgain = [new TeamItem(TeamItemKind.Query, "Q-1", """{"name":"Orders"}""", null, null)];
+        _calls.ToSendAgain = [new TeamNamedItem(new TeamItemRef(TeamItemKind.Query, "Q-1"), "Orders")];
         var model = Model(View(TeamEncryptionState.Sealed));
         await model.LoadAsync();
 
@@ -282,28 +315,27 @@ public sealed class TeamEncryptionTests
         Assert.Equal(new TeamPublishOutcome.Waiting(TeamProblems.RotationDue), model.SentAgain);
 
         _calls.Publish = new TeamPublish(1, 0, 0, null);
+        _calls.ToSendAgain = [];
         Assert.True(await model.SendAgainAsync([new TeamItemRef(TeamItemKind.Query, "Q-1")]));
 
         Assert.Null(model.SentAgain);
         Assert.Contains($"send-again {Team} Q-1", _calls.Calls);
-        Assert.Equal("Orders", TeamItems.Name(Assert.Single(model.SendAgain)));
+        Assert.Empty(model.SendAgain);
     }
 
     [Fact]
-    public async Task ARestartOffersToRemoveWhatItLeftUnreadableUntilThatIsDone()
+    public async Task OnlyTheOwnerRemovesWhatARestartLeftUnreadable()
     {
-        _calls.Preview = new TeamRestartPreview(4, 1, 2);
-        var model = Model(View(TeamEncryptionState.Sealed));
-
-        var preview = await model.PreviewRestartAsync();
-        Assert.Equal(0, model.Unreadable);
-        model.Restarted(preview);
+        var model = Model(View(TeamEncryptionState.Sealed, unreadable: 2));
         Assert.Equal(2, model.Unreadable);
+        Assert.Equal(0, Model(View(TeamEncryptionState.Sealed, TeamRole.Admin, unreadable: 2)).Unreadable);
 
         _calls.Fails["remove-unreadable"] = SyncErrors.Of("sync.network");
         Assert.False(await model.RemoveUnreadableAsync());
-        Assert.Equal(2, model.Unreadable);
+        Assert.Equal("sync.network", model.Failure?.Code);
         Assert.True(await model.RemoveUnreadableAsync());
+
+        model.Follow(View(TeamEncryptionState.Sealed));
         Assert.Equal(0, model.Unreadable);
     }
 
@@ -361,6 +393,44 @@ public sealed class TeamEncryptionTests
         Assert.True(decisions.Overtaken(decisions.Shown[0]));
         Assert.True(decisions.ChoiceOf(decisions.Shown[1]));
         Assert.False(decisions.Overtaken(decisions.Shown[1]));
+    }
+
+    [Fact]
+    public void AnItemTheServerRefusedCanOnlyBeRemoved()
+    {
+        var decisions = new TeamItemDecisions();
+        decisions.Follow([Item("Q-1")]);
+        decisions.Choose(decisions.Shown[0], keep: true);
+
+        Assert.True(decisions.Follow([Item("Q-1", reason: TeamUndecidedReason.Refused)]));
+        Assert.False(decisions.CanApply);
+        decisions.Choose(decisions.Shown[0], keep: true);
+        Assert.False(decisions.CanApply);
+
+        decisions.Choose(decisions.Shown[0], keep: false);
+        Assert.Equal([new TeamItemDecision("library_query", "Q-1", "d1", false)], decisions.Decisions);
+    }
+
+    [Fact]
+    public void EverythingAConnectionSetsShowsButWhatCanHoldAPassword()
+    {
+        var shown = new TeamConnectionShown(
+            "mongodb", "mongodb://app:s3cret@db.example.com", "27017", null, "app", "jump", "ssh -L 1:db:2 jump", "SET ROLE x");
+
+        Assert.Equal(
+            [
+                new TeamShownFact("type", "mongodb", false),
+                new TeamShownFact("host", "mongodb://db.example.com", true),
+                new TeamShownFact("port", "27017", false),
+                new TeamShownFact("username", "app", false),
+                new TeamShownFact("sshHost", "jump", false),
+                new TeamShownFact("tunnelCommand", "ssh -L 1:db:2 jump", false),
+                new TeamShownFact("startupCommands", "SET ROLE x", false),
+            ],
+            TeamShownFacts.Of(shown));
+        Assert.Equal(new TeamShownFact("sshConfig.port", "22", false), TeamShownFacts.Of(new TeamMemberShown("sshConfig.port", "22")));
+        Assert.Equal(new TeamShownFact("color", "", false), TeamShownFacts.Of(new TeamMemberShown("color", "")));
+        Assert.Null(TeamShownFacts.Of(new TeamMemberShown("additionalFields.pgPassword", null)));
     }
 
     [Fact]

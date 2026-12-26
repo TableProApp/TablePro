@@ -673,7 +673,7 @@ internal sealed class FakeTeamCalls : ITeamCalls
     // What a start, a resume or an answer leaves the conversion at.
     public TeamConversion NextConversion { get; set; } = new(TeamConversionPhase.Done, 0, 0, []);
 
-    public IReadOnlyList<TeamItem> ToSendAgain { get; set; } = [];
+    public IReadOnlyList<TeamNamedItem> ToSendAgain { get; set; } = [];
 
     public TeamRestartPreview Preview { get; set; } = new(0, 0, 0);
 
@@ -719,7 +719,7 @@ internal sealed class FakeTeamCalls : ITeamCalls
             $"decide {teamId} {string.Join(',', decisions.Select(each => $"{each.KindName}/{each.Id}/{each.Digest}/{each.Keep}"))}",
             owner);
 
-    public Task<IReadOnlyList<TeamItem>> GetTeamItemsToSendAgainAsync(TeamLibraryOwner owner, string teamId) =>
+    public Task<IReadOnlyList<TeamNamedItem>> GetTeamItemsToSendAgainAsync(TeamLibraryOwner owner, string teamId) =>
         Answer($"to-send-again {teamId}", ToSendAgain, owner);
 
     public Task<TeamPublish> SendTeamItemsAgainAsync(
@@ -731,8 +731,8 @@ internal sealed class FakeTeamCalls : ITeamCalls
     public Task<TeamRestartPreview> GetTeamRestartPreviewAsync(TeamLibraryOwner owner, string teamId) =>
         Answer($"restart-preview {teamId}", Preview, owner);
 
-    public Task RemoveUnreadableTeamItemsAsync(TeamLibraryOwner owner, string teamId) =>
-        Answer($"remove-unreadable {teamId}", true, owner);
+    public Task<int> RemoveUnreadableTeamItemsAsync(TeamLibraryOwner owner, string teamId) =>
+        Answer($"remove-unreadable {teamId}", Teams.Sum(team => team.UnreadableItems), owner);
 
     private Task<TeamConversion> Converts(string call, TeamLibraryOwner owner)
     {

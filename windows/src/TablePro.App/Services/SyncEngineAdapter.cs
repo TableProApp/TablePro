@@ -228,7 +228,7 @@ internal sealed class TeamCallsAdapter(TableProSync sync, ConnectionLibrary libr
         string teamId,
         IReadOnlyList<TeamItemDecision> decisions) => sync.DecideTeamItemsAsync(owner, teamId, decisions);
 
-    public Task<IReadOnlyList<TeamItem>> GetTeamItemsToSendAgainAsync(TeamLibraryOwner owner, string teamId) =>
+    public Task<IReadOnlyList<TeamNamedItem>> GetTeamItemsToSendAgainAsync(TeamLibraryOwner owner, string teamId) =>
         sync.GetTeamItemsToSendAgainAsync(owner, teamId);
 
     public Task<TeamPublish> SendTeamItemsAgainAsync(
@@ -239,6 +239,6 @@ internal sealed class TeamCallsAdapter(TableProSync sync, ConnectionLibrary libr
     public Task<TeamRestartPreview> GetTeamRestartPreviewAsync(TeamLibraryOwner owner, string teamId) =>
         sync.GetTeamRestartPreviewAsync(owner, teamId);
 
-    public Task RemoveUnreadableTeamItemsAsync(TeamLibraryOwner owner, string teamId) =>
+    public Task<int> RemoveUnreadableTeamItemsAsync(TeamLibraryOwner owner, string teamId) =>
         sync.RemoveUnreadableTeamItemsAsync(owner, teamId);
 }

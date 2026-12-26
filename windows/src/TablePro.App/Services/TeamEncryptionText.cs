@@ -13,9 +13,11 @@ internal static class TeamEncryptionText
         var line = row.Line switch
         {
             TeamEncryptionLine.NeedsAnswers => Strings.Plural("TeamEncryptionNeedsAnswers", row.Undecided, row.Undecided),
+            // The core tries every other failure again by itself.
             TeamEncryptionLine.Stopped => Strings.Sentences(
                 Strings.Get("TeamEncryption_Stopped"),
-                row.Code is { } code ? TeamText.Problem(code) : null),
+                row.Code is { } code ? TeamText.Problem(code) : null,
+                row.Code == TeamProblems.ConversionStalled ? null : Strings.Get("TeamEncryptionTriesAgain")),
             _ => Strings.Get("TeamEncryption_" + row.Line),
         };
         var asks = row.Undecided > 0 && row.Line != TeamEncryptionLine.NeedsAnswers
@@ -41,23 +43,30 @@ internal static class TeamEncryptionText
     public static string? NoticeAction(TeamLibraryNoticeAction action) =>
         action == TeamLibraryNoticeAction.None ? null : Strings.Get("TeamLibraryNoticeAction_" + action);
 
-    public static string Blocker(TeamEncryptionBlocker blocker, TeamTurnOnFlow flow)
+    public static string Blocker(TeamEncryptionBlocker blocker, bool needsFirstKey)
     {
         ArgumentNullException.ThrowIfNull(blocker);
-        ArgumentNullException.ThrowIfNull(flow);
         return blocker switch
         {
             TeamEncryptionBlocker.NotHolder => Strings.Get(
-                flow.NeedsFirstKey ? "TeamBlocker_NoKeys" : "TeamBlocker_NotHolder"),
+                needsFirstKey ? "TeamBlocker_NoKeys" : "TeamBlocker_NotHolder"),
             TeamEncryptionBlocker.RotationDue => Strings.Get("TeamBlocker_RotationDue"),
             TeamEncryptionBlocker.StoppedDevice => Strings.Get("TeamBlocker_StoppedDevice"),
             TeamEncryptionBlocker.UnsentEdits unsent => Strings.Plural("TeamBlockerUnsentEdits", unsent.Count, unsent.Count),
             TeamEncryptionBlocker.OpenConflicts open => Strings.Plural("TeamBlockerOpenConflicts", open.Count, open.Count),
             TeamEncryptionBlocker.TooLarge large => Strings.Format(
                 "TeamBlockerTooLarge",
-                Strings.ListAnd([.. large.Items.Select(item => flow.NameOf(item) ?? item.Id)])),
+                Strings.ListAnd([.. large.Items.Select(item => string.IsNullOrWhiteSpace(item.Name) ? item.Item.Id : item.Name)])),
             _ => Strings.Get("TeamBlocker_Unknown"),
         };
+    }
+
+    public static string Person(TeamPersonAtRisk person, TeamTurnOnFlow flow)
+    {
+        ArgumentNullException.ThrowIfNull(person);
+        ArgumentNullException.ThrowIfNull(flow);
+        var name = flow.NameOf(person);
+        return person.IsSelf ? Strings.Format("TeamMemberYou", name) : name;
     }
 
     public static string Reason(TeamRiskReason reason) => Strings.Get("TeamRisk_" + reason);
@@ -75,10 +84,24 @@ internal static class TeamEncryptionText
         }.OfType<string>());
     }
 
-    public static string ItemName(TeamUndecidedItem item)
+    public static string ItemName(string? name) =>
+        string.IsNullOrWhiteSpace(name) ? Strings.Get("TeamDecisionUnnamed") : name;
+
+    // "Host: db.example.com", saying so where a part that can hold a password is left out.
+    public static string Fact(TeamShownFact fact)
     {
-        ArgumentNullException.ThrowIfNull(item);
-        return string.IsNullOrWhiteSpace(item.Name) ? Strings.Get("TeamDecisionUnnamed") : item.Name;
+        ArgumentNullException.ThrowIfNull(fact);
+        return Strings.Format(
+            fact.PartHidden ? "TeamDecisionFactPart" : "TeamDecisionFact",
+            TeamText.Field(fact.Field),
+            fact.Value.Length == 0 ? Strings.Get("TeamValueNone") : fact.Value);
+    }
+
+    // The path stays as the record nests it, since this app has no words for every driver's fields.
+    public static string Member(TeamMemberShown member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        return TeamShownFacts.Of(member) is { } fact ? Fact(fact) : Strings.Format("TeamDecisionSecret", member.Path);
     }
 
     // "Query. Changed since this computer last read it."
@@ -89,7 +112,9 @@ internal static class TeamEncryptionText
             item.Kind is { } kind
                 ? Strings.Get("TeamItemKind_" + kind)
                 : Strings.Format("TeamItemKindUnknown", item.KindName),
-            Strings.Get(overtaken ? "TeamDecisionOvertaken" : "TeamDecisionReason_" + item.Reason));
+            overtaken ? Strings.Get("TeamDecisionOvertaken") : null,
+            overtaken && TeamItemDecisions.CanKeep(item) ? null : Strings.Get("TeamDecisionReason_" + item.Reason),
+            item.Code is { } code ? Strings.Get("TeamDecisionRefused_" + code) : null);
     }
 
     // The button says what the click does.

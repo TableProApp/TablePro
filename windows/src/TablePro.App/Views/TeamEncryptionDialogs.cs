@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Media;
 using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.Interop;
+using Windows.System;
 
 namespace TablePro.App.Views;
 
@@ -54,7 +55,11 @@ internal static class TeamEncryptionDialogs
             AddTurnOn(body, flow, beforePublish);
             if (flow.Failure is { } failure)
             {
-                KeyDialogs.AddFailure(body, failure);
+                KeyDialogs.AddFailure(body, TeamText.Failure(failure));
+                if (failure.Code == TeamProblems.SeatRequired)
+                {
+                    body.Children.Add(ManageTeam(workbench, team));
+                }
             }
 
             if (flow.IsWorking)
@@ -102,7 +107,7 @@ internal static class TeamEncryptionDialogs
     private static void ShowTurnOnButtons(ContentDialog dialog, TeamTurnOnFlow flow)
     {
         var started = flow.Step == TeamTurnOnStep.Started;
-        dialog.PrimaryButtonText = flow.Step != TeamTurnOnStep.Review
+        dialog.PrimaryButtonText = flow.Step != TeamTurnOnStep.Review || flow.IsUnavailable
             ? string.Empty
             : Strings.Get(flow.HasPeopleAtRisk
                 ? "TeamTurnOnAnyway"
@@ -115,7 +120,8 @@ internal static class TeamEncryptionDialogs
         dialog.SecondaryButtonText = flow switch
         {
             { NeedsFirstKey: true } => Strings.Get("TeamCreateKeys"),
-            { Step: TeamTurnOnStep.Unread } or { Step: TeamTurnOnStep.Review, IsBlocked: true } =>
+            { Step: TeamTurnOnStep.Unread } or { Step: TeamTurnOnStep.Review, IsBlocked: true }
+                or { Step: TeamTurnOnStep.Review, IsUnavailable: true } =>
                 Strings.Get("TeamTurnOnCheckAgain"),
             _ => string.Empty,
         };
@@ -128,6 +134,17 @@ internal static class TeamEncryptionDialogs
         if (flow.Step == TeamTurnOnStep.Started)
         {
             body.Children.Add(KeyDialogs.Paragraph(Strings.Get("TeamTurnOnAlready")));
+            return;
+        }
+
+        if (flow.IsUnavailable)
+        {
+            body.Children.Add(Bar(
+                InfoBarSeverity.Warning,
+                TeamText.Problem(flow.Readiness?.State == TeamEncryptionState.ServerTooOld
+                    ? TeamProblems.ServerTooOld
+                    : TeamProblems.EncryptionUnavailable),
+                "TeamTurnOnUnavailable"));
             return;
         }
 
@@ -165,7 +182,7 @@ internal static class TeamEncryptionDialogs
             blockers.Children.Add(KeyDialogs.Heading(Strings.Get("TeamTurnOnFixFirst")));
             foreach (var blocker in readiness.Blockers)
             {
-                blockers.Children.Add(KeyDialogs.Paragraph(TeamEncryptionText.Blocker(blocker, flow)));
+                blockers.Children.Add(KeyDialogs.Paragraph(TeamEncryptionText.Blocker(blocker, flow.NeedsFirstKey)));
             }
 
             body.Children.Add(blockers);
@@ -194,7 +211,7 @@ internal static class TeamEncryptionDialogs
         foreach (var person in people)
         {
             var row = new StackPanel { Spacing = 2 };
-            row.Children.Add(KeyDialogs.Heading(flow.NameOf(person)));
+            row.Children.Add(KeyDialogs.Heading(TeamEncryptionText.Person(person, flow)));
             foreach (var reason in person.Reasons)
             {
                 row.Children.Add(Caption(TeamEncryptionText.Reason(reason)));
@@ -209,6 +226,16 @@ internal static class TeamEncryptionDialogs
         }
 
         body.Children.Add(list);
+    }
+
+    // The owner gives themselves a seat on the web, then turns it on here.
+    private static Button ManageTeam(Workbench workbench, TeamView team)
+    {
+        var link = new Uri(workbench.Portal, "teams/" + Uri.EscapeDataString(team.TeamId));
+        var manage = new Button { Content = Strings.Get("KeysManageTeam") };
+        AutomationProperties.SetAutomationId(manage, "TeamTurnOnManageTeam");
+        manage.Click += async (_, _) => await Launcher.LaunchUriAsync(link);
+        return manage;
     }
 
     // The items the owner answers for, a page at a time until none is left or the person decides later. The rest of the
@@ -245,7 +272,7 @@ internal static class TeamEncryptionDialogs
             body.Children.Add(KeyDialogs.Paragraph(Strings.Get("TeamDecisionMessage")));
             if (asked && model.Failure is { } failure)
             {
-                KeyDialogs.AddFailure(body, failure);
+                KeyDialogs.AddFailure(body, TeamText.Failure(failure));
             }
 
             foreach (var item in decisions.Shown)
@@ -319,16 +346,12 @@ internal static class TeamEncryptionDialogs
 
     private static StackPanel DecisionRow(TeamUndecidedItem item, TeamItemDecisions decisions, Action chosen)
     {
-        var name = TeamEncryptionText.ItemName(item);
+        var name = TeamEncryptionText.ItemName(item.Name);
         var row = new StackPanel { Spacing = 4 };
         AutomationProperties.SetAutomationId(row, "TeamDecisionItem");
         row.Children.Add(KeyDialogs.Heading(name));
         row.Children.Add(Caption(TeamEncryptionText.ItemReason(item, decisions.Overtaken(item))));
-        if (!string.IsNullOrWhiteSpace(item.Detail))
-        {
-            row.Children.Add(Detail(item, item.Detail, name));
-        }
-
+        AddContents(row, item, name);
         var keep = new RadioButton { Content = Strings.Get("TeamDecisionKeep") };
         AutomationProperties.SetName(keep, Strings.Format("TeamDecisionKeepName", name));
         AutomationProperties.SetAutomationId(keep, "TeamDecisionKeep");
@@ -344,19 +367,23 @@ internal static class TeamEncryptionDialogs
         AutomationProperties.SetAutomationId(remove, "TeamDecisionRemove");
         var choice = new RadioButtons { MaxColumns = 2 };
         AutomationProperties.SetName(choice, Strings.Format("TeamDecisionChoiceName", name));
-        choice.Items.Add(keep);
-        choice.Items.Add(remove);
-        choice.SelectedIndex = decisions.ChoiceOf(item) switch
+        if (TeamItemDecisions.CanKeep(item))
         {
-            true => 0,
-            false => 1,
-            null => -1,
+            choice.Items.Add(keep);
+        }
+
+        choice.Items.Add(remove);
+        choice.SelectedItem = decisions.ChoiceOf(item) switch
+        {
+            true => keep,
+            false => remove,
+            null => null,
         };
         choice.SelectionChanged += (_, _) =>
         {
-            if (choice.SelectedIndex >= 0)
+            if (choice.SelectedItem is { } picked)
             {
-                decisions.Choose(item, choice.SelectedIndex == 0);
+                decisions.Choose(item, ReferenceEquals(picked, keep));
                 chosen();
             }
         };
@@ -365,32 +392,63 @@ internal static class TeamEncryptionDialogs
     }
 
     // Never cut short: the owner vouches for all of it to the whole team.
-    private static FrameworkElement Detail(TeamUndecidedItem item, string detail, string name)
+    private static void AddContents(StackPanel row, TeamUndecidedItem item, string name)
     {
-        if (item.Kind == TeamItemKind.Connection)
+        if (item.Connection is { } connection)
         {
-            return new TextBlock
+            foreach (var fact in TeamShownFacts.Of(connection))
             {
-                Text = DestinationText.Shown(detail),
-                TextWrapping = TextWrapping.Wrap,
-                IsTextSelectionEnabled = true,
-            };
+                row.Children.Add(Fact(TeamEncryptionText.Fact(fact)));
+            }
         }
 
-        var box = new TextBox
+        if (!string.IsNullOrWhiteSpace(item.Query))
         {
-            Text = detail,
-            IsReadOnly = true,
-            AcceptsReturn = true,
-            TextWrapping = TextWrapping.Wrap,
-            MaxHeight = 160,
-            FontFamily = Monospace,
+            var box = new TextBox
+            {
+                Text = item.Query,
+                IsReadOnly = true,
+                AcceptsReturn = true,
+                TextWrapping = TextWrapping.Wrap,
+                MaxHeight = 160,
+                FontFamily = Monospace,
+            };
+            ScrollViewer.SetVerticalScrollBarVisibility(box, ScrollBarVisibility.Auto);
+            AutomationProperties.SetName(box, Strings.Format("TeamDecisionDetailName", name));
+            AutomationProperties.SetAutomationId(box, "TeamDecisionDetail");
+            row.Children.Add(box);
+        }
+
+        if (item.Others.Count == 0)
+        {
+            return;
+        }
+
+        var others = new StackPanel { Spacing = 4 };
+        foreach (var member in item.Others)
+        {
+            others.Children.Add(Fact(TeamEncryptionText.Member(member)));
+        }
+
+        var header = Strings.Plural("TeamDecisionOthers", item.Others.Count, item.Others.Count);
+        var expander = new Expander
+        {
+            Header = header,
+            Content = others,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
         };
-        ScrollViewer.SetVerticalScrollBarVisibility(box, ScrollBarVisibility.Auto);
-        AutomationProperties.SetName(box, Strings.Format("TeamDecisionDetailName", name));
-        AutomationProperties.SetAutomationId(box, "TeamDecisionDetail");
-        return box;
+        AutomationProperties.SetName(expander, Strings.Format("TeamDecisionOthersName", header, name));
+        AutomationProperties.SetAutomationId(expander, "TeamDecisionOthers");
+        row.Children.Add(expander);
     }
+
+    private static TextBlock Fact(string text) => new()
+    {
+        Text = text,
+        TextWrapping = TextWrapping.Wrap,
+        IsTextSelectionEnabled = true,
+    };
 
     // After a restore: what this computer holds and the server lost, sent as the person's own changes.
     public static async Task SendAgainAsync(FrameworkElement owner, Workbench workbench, TeamEncryptionModel model)
@@ -398,7 +456,7 @@ internal static class TeamEncryptionDialogs
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(workbench);
         ArgumentNullException.ThrowIfNull(model);
-        var picked = model.SendAgain.Select(item => new TeamItemRef(item.Kind, item.Id)).ToHashSet();
+        var picked = model.SendAgain.Select(each => each.Item).ToHashSet();
         var dialog = KeyDialogs.Dialog(owner, "TeamSendAgainDialog");
         dialog.Title = Strings.Get("TeamSendAgainTitle");
         dialog.PrimaryButtonText = Strings.Get("TeamSendAgainButton");
@@ -407,13 +465,13 @@ internal static class TeamEncryptionDialogs
         body.Children.Add(KeyDialogs.Paragraph(Strings.Get("TeamSendAgainMessage")));
         foreach (var item in model.SendAgain)
         {
-            var reference = new TeamItemRef(item.Kind, item.Id);
+            var reference = item.Item;
             var box = new CheckBox
             {
                 Content = Strings.List(
                 [
-                    TeamItems.Name(item) ?? Strings.Get("TeamDecisionUnnamed"),
-                    Strings.Get("TeamItemKindName_" + item.Kind),
+                    TeamEncryptionText.ItemName(item.Name),
+                    Strings.Get("TeamItemKindName_" + reference.Kind),
                 ]),
                 IsChecked = true,
             };
@@ -443,18 +501,20 @@ internal static class TeamEncryptionDialogs
         await model.SendAgainAsync([.. picked]).ConfigureAwait(true);
     }
 
-    public static async Task RemoveUnreadableAsync(FrameworkElement owner, TeamEncryptionModel model)
+    public static async Task RemoveUnreadableAsync(FrameworkElement owner, Workbench workbench, TeamEncryptionModel model)
     {
         ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(workbench);
         ArgumentNullException.ThrowIfNull(model);
         if (await KeyDialogs.ConfirmAsync(
                 owner,
                 Strings.Get("TeamUnreadableTitle"),
                 Strings.Plural("TeamUnreadableMessage", model.Unreadable, model.Unreadable),
                 Strings.Get("TeamUnreadableRemove"),
-                "TeamUnreadableDialog").ConfigureAwait(true))
+                "TeamUnreadableDialog").ConfigureAwait(true)
+            && await model.RemoveUnreadableAsync().ConfigureAwait(true))
         {
-            await model.RemoveUnreadableAsync().ConfigureAwait(true);
+            workbench.RefreshTeamLibrary();
         }
     }
 

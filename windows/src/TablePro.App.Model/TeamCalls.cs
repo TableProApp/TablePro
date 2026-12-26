@@ -99,11 +99,11 @@ public interface ITeamEncryptionCalls
         string teamId,
         IReadOnlyList<TeamItemDecision> decisions);
 
-    Task<IReadOnlyList<TeamItem>> GetTeamItemsToSendAgainAsync(TeamLibraryOwner owner, string teamId);
+    Task<IReadOnlyList<TeamNamedItem>> GetTeamItemsToSendAgainAsync(TeamLibraryOwner owner, string teamId);
 
     Task<TeamPublish> SendTeamItemsAgainAsync(TeamLibraryOwner owner, string teamId, IReadOnlyList<TeamItemRef> items);
 
     Task<TeamRestartPreview> GetTeamRestartPreviewAsync(TeamLibraryOwner owner, string teamId);
 
-    Task RemoveUnreadableTeamItemsAsync(TeamLibraryOwner owner, string teamId);
+    Task<int> RemoveUnreadableTeamItemsAsync(TeamLibraryOwner owner, string teamId);
 }

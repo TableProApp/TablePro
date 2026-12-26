@@ -10,10 +10,11 @@ public sealed class TeamTurnOnFlowTests
         "ACCT-ANA",
         null,
         null,
+        false,
         [TeamRiskReason.OldApp],
-        [new TeamOldDevice("Studio", "macos", "0.88.0", null)]);
+        [new TeamOldDevice("DEV-1", "Studio", "macos", "0.88.0", null)]);
 
-    private static readonly TeamPersonAtRisk Ben = new("ACCT-BEN", "Ben", null, [TeamRiskReason.NoKeys], []);
+    private static readonly TeamPersonAtRisk Ben = new("ACCT-BEN", "Ben", null, false, [TeamRiskReason.NoKeys], []);
 
     private readonly FakeTeamCalls _calls = new() { Keys = Keys(version: 3) };
     private int _stepUps;
@@ -35,7 +36,7 @@ public sealed class TeamTurnOnFlowTests
         TeamRole.Owner,
         true,
         [],
-        [new TeamQuery(Team, "Q-1", "Big report", "SELECT 1", null, null, 0, null, null)],
+        [],
         [],
         Encryption: new TeamEncryption(state));
 
@@ -57,7 +58,6 @@ public sealed class TeamTurnOnFlowTests
     public async Task ACheckedTeamTurnsOnOnceTheOwnerStepsUp()
     {
         _calls.Readiness = Ready();
-        _calls.NextConversion = new TeamConversion(TeamConversionPhase.Converting, 0, 42, []);
         _calls.Fails["turn-on"] = SyncErrors.Of("sync.step_up_required") with
         {
             StepUp = new StepUpChallenge(["urn:tablepro:step-up"], null),
@@ -71,19 +71,7 @@ public sealed class TeamTurnOnFlowTests
 
         Assert.Equal(1, _stepUps);
         Assert.Equal(TeamTurnOnStep.Started, flow.Step);
-        Assert.False(flow.IsDone);
         Assert.Equal(2, _calls.Calls.Count(call => call.StartsWith("turn-on", StringComparison.Ordinal)));
-    }
-
-    [Fact]
-    public async Task AnEmptyTeamIsDoneAtOnce()
-    {
-        var flow = Flow();
-        await flow.CheckAsync();
-
-        await flow.TurnOnAsync();
-
-        Assert.True(flow.IsDone);
     }
 
     public static TheoryData<TeamEncryptionBlocker> Blockers() =>
@@ -93,8 +81,8 @@ public sealed class TeamTurnOnFlowTests
         new TeamEncryptionBlocker.StoppedDevice(),
         new TeamEncryptionBlocker.UnsentEdits(2),
         new TeamEncryptionBlocker.OpenConflicts(1),
-        new TeamEncryptionBlocker.TooLarge([new TeamItemRef(TeamItemKind.Query, "Q-1")]),
-        new TeamEncryptionBlocker.Unknown(),
+        new TeamEncryptionBlocker.TooLarge([new TeamNamedItem(new TeamItemRef(TeamItemKind.Query, "Q-1"), "Big report")]),
+        new TeamEncryptionBlocker.Unknown("paused_by_admin"),
     ];
 
     [Theory]
@@ -116,16 +104,6 @@ public sealed class TeamTurnOnFlowTests
     }
 
     [Fact]
-    public async Task AnItemTooLargeIsNamedAsTheLibraryNamesIt()
-    {
-        var flow = Flow();
-        await flow.CheckAsync();
-
-        Assert.Equal("Big report", flow.NameOf(new TeamItemRef(TeamItemKind.Query, "q-1")));
-        Assert.Null(flow.NameOf(new TeamItemRef(TeamItemKind.Folder, "F-1")));
-    }
-
-    [Fact]
     public async Task ATeamWithNoKeyTakesItsFirstOneHere()
     {
         _calls.Keys = Keys(version: null);
@@ -141,6 +119,39 @@ public sealed class TeamTurnOnFlowTests
         Assert.Contains($"create {Team}", _calls.Calls);
         Assert.False(flow.NeedsFirstKey);
         Assert.True(flow.CanTurnOn);
+    }
+
+    [Fact]
+    public async Task AFirstKeyAnotherComputerMadeIsTakenAsItIs()
+    {
+        _calls.Keys = Keys(version: null);
+        _calls.Readiness = Ready([new TeamEncryptionBlocker.NotHolder()]);
+        var flow = Flow();
+        await flow.CheckAsync();
+        _calls.Keys = Keys(version: 1);
+        _calls.Readiness = Ready();
+        _calls.Fails["create"] = SyncErrors.Of("sync.rejected") with { Sync = new SyncFailure.Rejected("create_only") };
+
+        await flow.CreateKeysAsync();
+
+        Assert.Null(flow.Failure);
+        Assert.True(flow.CanTurnOn);
+    }
+
+    [Theory]
+    [InlineData(TeamEncryptionState.Unavailable)]
+    [InlineData(TeamEncryptionState.ServerTooOld)]
+    public async Task AServerThatStoppedOfferingItIsNotAsked(TeamEncryptionState state)
+    {
+        _calls.Readiness = Ready() with { State = state };
+        var flow = Flow();
+        await flow.CheckAsync();
+
+        await flow.TurnOnAsync();
+
+        Assert.True(flow.IsUnavailable);
+        Assert.False(flow.CanTurnOn);
+        Assert.DoesNotContain(_calls.Calls, call => call.StartsWith("turn-on", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -210,15 +221,17 @@ public sealed class TeamTurnOnFlowTests
         Assert.True(flow.CanTurnOn);
     }
 
-    [Fact]
-    public async Task ATeamFinishedByAnotherComputerNeedsNoStart()
+    [Theory]
+    [InlineData(TeamEncryptionState.Sealing)]
+    [InlineData(TeamEncryptionState.Sealed)]
+    public async Task ATeamAnotherComputerTurnedOnNeedsNoStart(TeamEncryptionState state)
     {
-        _calls.Readiness = Ready() with { State = TeamEncryptionState.Sealed };
+        _calls.Readiness = Ready() with { State = state };
         var flow = Flow();
 
         await flow.CheckAsync();
 
-        Assert.True(flow.IsDone);
+        Assert.Equal(TeamTurnOnStep.Started, flow.Step);
         Assert.False(flow.CanTurnOn);
     }
 

@@ -42,6 +42,10 @@ internal static class TeamText
     public static string Problem(string code) =>
         TeamProblems.TextKey(code) is { } key ? Strings.Get(key) : SyncText.Code(code);
 
+    // An encryption call's failure, whose codes say what a team waits for and not what a publish left out.
+    public static string Failure(CoreError error) =>
+        TeamProblems.TextKey(error.Code) is { } key ? Strings.Get(key) : Strings.Error(error);
+
     public static string Unsent(UnsentTeamEdit edit)
     {
         ArgumentNullException.ThrowIfNull(edit);

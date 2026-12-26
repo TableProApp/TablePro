@@ -9016,7 +9016,7 @@ New fingerprint: {2}</value>
     <value>The connections went to the team without their passwords, because this computer doesn't hold the team key yet. An owner or admin needs to confirm you.</value>
   </data>
   <data name="Error_sync_team_library_rotation_due" xml:space="preserve">
-    <value>The connections went to the team without their passwords, because the team key needs to be rotated first.</value>
+    <value>The connections went to the team without their passwords, because the team key is being changed. Publish them again once a computer that holds the key has synced.</value>
   </data>
   <data name="Error_sync_team_library_passwords_role" xml:space="preserve">
     <value>The connections went to the team without their passwords, because your role on this team doesn't share passwords.</value>
@@ -9052,13 +9052,22 @@ New fingerprint: {2}</value>
     <value>Turn on encryption for this team before you share anything with it.</value>
   </data>
   <data name="Error_sync_team_library_no_team_key" xml:space="preserve">
-    <value>This team has no keys yet. Ask its owner to create them.</value>
+    <value>This team has no keys yet. Its owner creates them under Settings &gt; Sync &gt; Team keys.</value>
   </data>
   <data name="Error_sync_team_library_sealing_undone" xml:space="preserve">
     <value>The server says this team is no longer encrypted, so TablePro sends it nothing.</value>
   </data>
   <data name="Error_sync_team_library_not_ready" xml:space="preserve">
     <value>Something changed since this was checked. Check again, then turn encryption on.</value>
+  </data>
+  <data name="Error_sync_team_library_not_owner" xml:space="preserve">
+    <value>Only the team's owner can do this.</value>
+  </data>
+  <data name="Error_sync_team_library_encryption_unavailable" xml:space="preserve">
+    <value>This server doesn't offer encryption for this team. Ask your server's administrator.</value>
+  </data>
+  <data name="Error_sync_team_library_conversion_stalled" xml:space="preserve">
+    <value>The server keeps asking for items that are already encrypted. Ask your server's administrator, then try again.</value>
   </data>
   <data name="Error_keys_suite" xml:space="preserve">
     <value>Your keys use a format this version can't read. Update TablePro.</value>
@@ -11178,6 +11187,9 @@ New fingerprint: {2}</value>
   <data name="TeamField_host" xml:space="preserve">
     <value>Host</value>
   </data>
+  <data name="TeamField_sshHost" xml:space="preserve">
+    <value>SSH host</value>
+  </data>
   <data name="TeamField_port" xml:space="preserve">
     <value>Port</value>
   </data>
@@ -11252,7 +11264,7 @@ New fingerprint: {2}</value>
     <value>An owner or admin needs to confirm you before you can use this team's library.</value>
   </data>
   <data name="TeamProblem_RotationDue" xml:space="preserve">
-    <value>Changes upload once an owner or admin rotates the team key.</value>
+    <value>Changes upload once the key change is finished. A computer that holds the key finishes it the next time it syncs.</value>
   </data>
   <data name="TeamProblem_ServerTooOld" xml:space="preserve">
     <value>This server is too old for this team's encrypted library. Ask your administrator to update it.</value>
@@ -11288,7 +11300,7 @@ New fingerprint: {2}</value>
     <value>Encrypting this library. You can keep working.</value>
   </data>
   <data name="TeamEncryption_Paused" xml:space="preserve">
-    <value>Encryption is paused, and some items aren't encrypted yet.</value>
+    <value>Encryption is paused on this computer, and some items aren't encrypted yet.</value>
   </data>
   <data name="TeamEncryption_NeedsAnswers" xml:space="preserve">
     <value>Encryption waits for your answer.</value>
@@ -11298,6 +11310,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamEncryption_Stopped" xml:space="preserve">
     <value>Encryption stopped before it was done.</value>
+  </data>
+  <data name="TeamEncryptionTriesAgain" xml:space="preserve">
+    <value>TablePro tries again the next time it syncs.</value>
   </data>
   <data name="TeamEncryption_Encrypted" xml:space="preserve">
     <value>End-to-end encrypted. Only confirmed members can read this library.</value>
@@ -11400,7 +11415,7 @@ New fingerprint: {2}</value>
     <value>This library needs a sign-in to your TablePro account. A license key can't open it.</value>
   </data>
   <data name="TeamLibraryNotice_SetUpKeys" xml:space="preserve">
-    <value>This library is encrypted. Set up end-to-end encryption under Settings &gt; Sync so an owner or admin can confirm you.</value>
+    <value>This library is encrypted. Set up end-to-end encryption under Settings &gt; Sync to use it.</value>
   </data>
   <data name="TeamLibraryNotice_ApproveComputer" xml:space="preserve">
     <value>This library is encrypted, and this computer isn't approved yet. Approve it under Settings &gt; Sync.</value>
@@ -11418,10 +11433,7 @@ New fingerprint: {2}</value>
     <value>The team key was started over. Compare the owner's words under Settings &gt; Sync &gt; Team keys.</value>
   </data>
   <data name="TeamLibraryNotice_RotationDue" xml:space="preserve">
-    <value>Changes upload once an owner or admin rotates the team key.</value>
-  </data>
-  <data name="TeamLibraryNotice_RotationDueManager" xml:space="preserve">
-    <value>Changes upload once you rotate the team key under Settings &gt; Sync &gt; Team keys.</value>
+    <value>Changes upload once the key change is finished. A computer that holds the key finishes it the next time it syncs.</value>
   </data>
   <data name="TeamLibraryNoticeAction_SignIn" xml:space="preserve">
     <value>Sign in...</value>
@@ -11487,7 +11499,7 @@ New fingerprint: {2}</value>
     <value>You're the only one who holds this team's key. Confirm a second admin too, since the library is lost if you lose your keys.</value>
   </data>
   <data name="TeamTurnOnAlready" xml:space="preserve">
-    <value>This team's library is already encrypted.</value>
+    <value>Encryption is already on for this team.</value>
   </data>
   <data name="TeamTurnOnButton" xml:space="preserve">
     <value>Turn on</value>
@@ -11508,7 +11520,7 @@ New fingerprint: {2}</value>
     <value>You don't hold this team's key. An admin needs to confirm you.</value>
   </data>
   <data name="TeamBlocker_RotationDue" xml:space="preserve">
-    <value>The team key needs to be rotated under Settings &gt; Sync &gt; Team keys.</value>
+    <value>The team key is being changed. A computer that holds the key finishes that the next time it syncs, so check again in a moment.</value>
   </data>
   <data name="TeamBlocker_StoppedDevice" xml:space="preserve">
     <value>A device stopped using the team key. Confirm it again under Settings &gt; Sync &gt; Team keys.</value>
@@ -11534,7 +11546,7 @@ New fingerprint: {2}</value>
     <comment>{0} is a list of item names.</comment>
   </data>
   <data name="TeamBlocker_Unknown" xml:space="preserve">
-    <value>The server gave a reason this version doesn't know. Update TablePro, then check again.</value>
+    <value>The server gave a reason this version doesn't know. Update TablePro, or ask your server's administrator.</value>
   </data>
   <data name="TeamRisk_NoKeys" xml:space="preserve">
     <value>Hasn't set up end-to-end encryption</value>
@@ -11599,6 +11611,18 @@ New fingerprint: {2}</value>
   <data name="TeamDecisionReason_NoLocalCopy" xml:space="preserve">
     <value>This computer no longer has a copy to compare.</value>
   </data>
+  <data name="TeamDecisionReason_Unreadable" xml:space="preserve">
+    <value>It looks encrypted, and this computer can't read it.</value>
+  </data>
+  <data name="TeamDecisionReason_Refused" xml:space="preserve">
+    <value>The server refused it once it was encrypted, so it can only be removed.</value>
+  </data>
+  <data name="TeamDecisionRefused_too_large" xml:space="preserve">
+    <value>It's too large.</value>
+  </data>
+  <data name="TeamDecisionRefused_secret_key" xml:space="preserve">
+    <value>It holds a password, which isn't allowed there.</value>
+  </data>
   <data name="TeamDecisionOvertaken" xml:space="preserve">
     <value>It changed while you were deciding. Look at it again.</value>
   </data>
@@ -11623,6 +11647,30 @@ New fingerprint: {2}</value>
   <data name="TeamDecisionDetailName" xml:space="preserve">
     <value>Contents of {0}</value>
     <comment>{0} is the item's name.</comment>
+  </data>
+  <data name="TeamDecisionFact" xml:space="preserve">
+    <value>{0}: {1}</value>
+    <comment>{0} is a setting's name, {1} its value.</comment>
+  </data>
+  <data name="TeamDecisionFactPart" xml:space="preserve">
+    <value>{0}: {1} (part of it isn't shown, since it can hold a password)</value>
+    <comment>{0} is a setting's name, {1} the part of its value that is shown.</comment>
+  </data>
+  <data name="TeamDecisionSecret" xml:space="preserve">
+    <value>{0}: not shown, since it's named like a password</value>
+    <comment>{0} is a setting's name.</comment>
+  </data>
+  <data name="TeamDecisionOthers_one" xml:space="preserve">
+    <value>{0:N0} more setting</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamDecisionOthers_other" xml:space="preserve">
+    <value>{0:N0} more settings</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamDecisionOthersName" xml:space="preserve">
+    <value>{0} of {1}</value>
+    <comment>{0} is how many more settings an item has, {1} the item's name.</comment>
   </data>
   <data name="TeamDecisionLater_one" xml:space="preserve">
     <value>{0:N0} more item after these</value>

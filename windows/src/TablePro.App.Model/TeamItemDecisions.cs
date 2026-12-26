@@ -45,16 +45,23 @@ public sealed class TeamItemDecisions
             }
         }
 
-        var now = Shown.ToDictionary(Key, item => item.Digest);
+        var now = Shown.ToDictionary(Key);
         foreach (var (key, choice) in _choices.ToList())
         {
-            if (!now.TryGetValue(key, out var digest) || digest != choice.Digest)
+            if (!now.TryGetValue(key, out var item) || item.Digest != choice.Digest || (choice.Keep && !CanKeep(item)))
             {
                 _choices.Remove(key);
             }
         }
 
-        return !shown.Select(item => (Key(item), item.Digest)).SequenceEqual(Shown.Select(item => (Key(item), item.Digest)));
+        return !shown.Select(Seen).SequenceEqual(Shown.Select(Seen));
+    }
+
+    // One the server refused once encrypted can only be removed.
+    public static bool CanKeep(TeamUndecidedItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return item.Reason != TeamUndecidedReason.Refused;
     }
 
     public bool? ChoiceOf(TeamUndecidedItem item)
@@ -66,7 +73,10 @@ public sealed class TeamItemDecisions
     public void Choose(TeamUndecidedItem item, bool keep)
     {
         ArgumentNullException.ThrowIfNull(item);
-        _choices[Key(item)] = (item.Digest, keep);
+        if (!keep || CanKeep(item))
+        {
+            _choices[Key(item)] = (item.Digest, keep);
+        }
     }
 
     // The item changed while the list was open, so the copy on screen isn't the one first shown.
@@ -76,6 +86,59 @@ public sealed class TeamItemDecisions
         return _overtaken.Contains(Key(item));
     }
 
+    private static ((string Kind, string Id) Key, string Digest, TeamUndecidedReason Reason) Seen(TeamUndecidedItem item) =>
+        (Key(item), item.Digest, item.Reason);
+
     // Ids that differ only in case are two items here.
     private static (string Kind, string Id) Key(TeamUndecidedItem item) => (item.KindName, item.Id);
+}
+
+// One thing a connection's copy sets, by its field's label. PartHidden says the value isn't shown whole.
+public sealed record TeamShownFact(string Field, string Value, bool PartHidden);
+
+// What the owner reads before they vouch for a copy to the whole team: all of it, but for what can hold a password.
+public static class TeamShownFacts
+{
+    public static IReadOnlyList<TeamShownFact> Of(TeamConnectionShown shown)
+    {
+        ArgumentNullException.ThrowIfNull(shown);
+        TeamShownFact?[] facts =
+        [
+            Plain("type", shown.Engine),
+            Destination("host", shown.Host),
+            Plain("port", shown.Port),
+            Destination("database", shown.Database),
+            Plain("username", shown.Username),
+            Destination("sshHost", shown.SshHost),
+            Plain("tunnelCommand", shown.TunnelCommand),
+            Plain("startupCommands", shown.StartupCommands),
+        ];
+        return [.. facts.OfType<TeamShownFact>()];
+    }
+
+    // Null for a member named like a secret, whose value the core never gives.
+    public static TeamShownFact? Of(TeamMemberShown member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        return member.Value switch
+        {
+            null => null,
+            var value when value.Contains("://", StringComparison.Ordinal) => Destination(member.Path, value),
+            var value => new TeamShownFact(member.Path, value, false),
+        };
+    }
+
+    private static TeamShownFact? Plain(string field, string? value) =>
+        string.IsNullOrEmpty(value) ? null : new TeamShownFact(field, value, false);
+
+    private static TeamShownFact? Destination(string field, string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return null;
+        }
+
+        var shown = DestinationText.Shown(value);
+        return new TeamShownFact(field, shown, shown != value.Trim());
+    }
 }
