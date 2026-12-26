@@ -166,10 +166,11 @@ struct TeamEncryptionSheetTests {
                 TeamItemToDecide.Member(path: "target", value: "example.com"),
             ], reason: .notOnThisDevice),
             F.item("Q1", name: "Duplicate", reason: .sameId),
+            F.item("q2", reason: .refused(code: "quota_exceeded")),
         ]
     }
 
-    @Test("Keep and Remove show with the whole connection, and a refused item offers Remove only", arguments: 0..<5)
+    @Test("Keep and Remove show with the whole connection, and a refused item offers Remove without Keep", arguments: 0..<6)
     func decisionRows(index: Int) async throws {
         let item = Self.questions("Report")[index]
         let (model, _) = try await model(F.status(.sealing)) {
@@ -185,6 +186,8 @@ struct TeamEncryptionSheetTests {
         defer { window.orderOut(nil) }
 
         #expect((HostedAccessibility.element("team-encryption-keep-\(item.record.id)", in: window) != nil) == item.canKeep)
+        let tryAgain = HostedAccessibility.element("team-encryption-try-again-\(item.record.id)", in: window)
+        #expect((tryAgain != nil) == item.canTryAgain)
         let connection = HostedAccessibility.element("team-encryption-connection-\(item.record.id)", in: window)
         #expect((connection != nil) == (item.connection != nil))
         let destination = HostedAccessibility.element("team-encryption-destination-\(item.record.id)", in: window)

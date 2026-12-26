@@ -77,6 +77,13 @@ internal struct TeamItemDecisionList: View {
                         .accessibilityLabel(Text(String(format: String(localized: "Keep %@"), title)))
                         .accessibilityIdentifier("team-encryption-keep-\(item.record.id)")
                 }
+                if item.canTryAgain {
+                    Button(String(localized: "Try Again")) { Task { await model.resume() } }
+                        .fixedSize()
+                        .disabled(model.work != nil)
+                        .accessibilityLabel(Text(String(format: String(localized: "Try %@ again"), title)))
+                        .accessibilityIdentifier("team-encryption-try-again-\(item.record.id)")
+                }
                 Button(String(localized: "Remove…"), role: .destructive) { onRemove(item) }
                     .fixedSize()
                     .disabled(model.work != nil)

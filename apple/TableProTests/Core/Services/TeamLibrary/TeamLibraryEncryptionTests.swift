@@ -87,10 +87,13 @@ struct TeamLibraryEncryptionTests {
         #expect(reason(F.status(.undone, access: .waitingForConfirmation)) == .notConfirmed)
         #expect(reason(F.status(.undone, access: .rotationDue)) == .undone)
         #expect(reason(F.status(.sealed, access: nil)) == nil)
-        #expect(reason(F.status(.sealing)) == .sealing)
-        #expect(reason(F.status(.sealing), .member) == .sealing)
-        #expect(reason(F.status(.sealing), .owner) == nil)
-        #expect(reason(F.status(.sealing, access: .waitingForConfirmation)) == .notConfirmed)
+        #expect(reason(F.status(.sealing)) == nil)
+        for state in [TeamEncryptionState.sealing, .sealed] {
+            for role in [TeamRoleTag.owner, .admin, .editor, .member] {
+                #expect(reason(F.status(state, waiting: 3), role) == .itemsWaiting(3))
+            }
+        }
+        #expect(reason(F.status(.sealing, access: .waitingForConfirmation, waiting: 3)) == .notConfirmed)
         #expect(reason(F.status(.unavailable, access: .noTeamKey)) == nil)
         #expect(reason(F.status(.off(requiredAfter: nil), access: .waitingForConfirmation)) == nil)
         #expect(reason(F.status(.off(requiredAfter: date))) == nil)
@@ -122,20 +125,20 @@ struct TeamLibraryEncryptionTests {
             status: F.status(.sealed, access: nil), role: .editor, problem: "sync.team_library.rotation_due"
         ) == .rotationDue)
         #expect(TeamLibraryWait.reason(
-            status: F.status(.sealing, access: nil), role: .editor, problem: "sync.team_library.rotation_due"
+            status: F.status(.sealing, access: nil, waiting: 3), role: .editor, problem: "sync.team_library.rotation_due"
         ) == .rotationDue)
     }
 
-    @Test("An unfinished encryption hides neither a failed sync nor what another team waits for")
-    func sealingYields() async throws {
-        let fixture = try await fixture(F.status(.sealing), role: .editor, problem: "sync.network")
-        #expect(fixture.library.waits.map { $0.reason } == [.sealing])
+    @Test("Items still to be encrypted hide neither a failed sync nor what another team waits for")
+    func waitingItemsYield() async throws {
+        let fixture = try await fixture(F.status(.sealing, waiting: 3), role: .editor, problem: "sync.network")
+        #expect(fixture.library.waits.map { $0.reason } == [.itemsWaiting(3)])
         #expect(fixture.library.status == .failed(TeamLibraryFailure(code: "sync.network")))
 
         let waits = TeamLibrary.waits(
             teams: ["a", "b"].map { TeamLibraryTeamInfo(teamId: $0, name: $0, role: .editor, canWrite: true, items: []) },
             statuses: [],
-            encryption: ["a": F.status(.sealing), "b": F.status(.undone)]
+            encryption: ["a": F.status(.sealed, waiting: 1), "b": F.status(.undone)]
         )
         #expect(waits.map { $0.teamID } == ["b", "a"])
     }
@@ -176,12 +179,15 @@ struct TeamLibraryEncryptionTests {
         #expect(notice(.noAccountKeys).action == .openEncryption)
         #expect(notice(.rotationDue, .owner) == notice(.rotationDue))
         #expect(notice(.rotationDue).severity == .info)
-        #expect(notice(.sealing).severity == .info)
+        #expect(notice(.itemsWaiting(3)).severity == .info)
+        #expect(notice(.itemsWaiting(3)).detail.contains("3"))
+        #expect(notice(.itemsWaiting(3), .owner).detail != notice(.itemsWaiting(3)).detail)
+        #expect(notice(.itemsWaiting(1)).detail == String(localized: "1 item shows once the owner's computer has encrypted it."))
         #expect(notice(.noTeamKey, .owner).detail != notice(.noTeamKey).detail)
         #expect(notice(.undone, .owner).detail != notice(.undone).detail)
         let named: [TeamLibraryWait.Reason] = [
             .noTeamKey, .noAccountKeys, .signInNeeded, .approvalNeeded, .rotationDue, .restartHeld, .undone, .serverTooOld,
-            .sealing,
+            .itemsWaiting(3),
         ]
         for reason in named {
             #expect(notice(reason).title.contains("Acme"))

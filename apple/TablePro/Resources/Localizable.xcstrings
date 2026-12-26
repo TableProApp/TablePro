@@ -4160,6 +4160,9 @@
         }
       }
     },
+    "“%@” isn't complete on this Mac" : {
+
+    },
     "“%@” May Still Be Running" : {
       "localizations" : {
         "fr" : {
@@ -34989,6 +34992,12 @@
         }
       }
     },
+    "%lld items show once the owner's computer has encrypted them." : {
+
+    },
+    "%lld items show once your computer has encrypted them." : {
+
+    },
     "%lld items stay on this Mac: Local only and sample connections, and categories you turned off." : {
       "localizations" : {
         "fr" : {
@@ -42228,6 +42237,12 @@
       }
     },
     "1 item is only on the server, and no one can open it. You can remove it afterwards." : {
+
+    },
+    "1 item shows once the owner's computer has encrypted it." : {
+
+    },
+    "1 item shows once your computer has encrypted it." : {
 
     },
     "1 item stays on this Mac: a Local only or sample connection, or a category you turned off." : {
@@ -185504,9 +185519,6 @@
     "Encryption Key" : {
 
     },
-    "Encryption of “%@” isn't finished" : {
-
-    },
     "Encrypts the connection and checks that a trusted certificate authority signed the server certificate." : {
       "localizations" : {
         "fr" : {
@@ -241394,7 +241406,7 @@
         }
       }
     },
-    "It's too large once encrypted. It can only be removed." : {
+    "It's too large once encrypted. Make it smaller, or remove it." : {
 
     },
     "Item count is approximate, updated about every six hours" : {
@@ -404078,9 +404090,6 @@
         }
       }
     },
-    "Some items can be missing or out of date until the owner opens TablePro on their computer." : {
-
-    },
     "Some items changed again. Review the new versions, then choose." : {
       "localizations" : {
         "fr" : {
@@ -462832,6 +462841,9 @@
         }
       }
     },
+    "The owner is encrypting this library. You can keep working." : {
+
+    },
     "The package name has too many parts." : {
       "localizations" : {
         "fr" : {
@@ -472090,6 +472102,9 @@
         }
       }
     },
+    "The server has no room for it. Make room there, then try again." : {
+
+    },
     "The server is busy. Try again in a few minutes." : {
       "localizations" : {
         "fr" : {
@@ -472961,7 +472976,7 @@
         }
       }
     },
-    "The server refused it once encrypted, for example as too large. It can only be removed." : {
+    "The server refused it once encrypted. Try again, or remove it if the team doesn't need it." : {
 
     },
     "The server refused the change. Try again." : {
@@ -517341,6 +517356,9 @@
         }
       }
     },
+    "Try %@ again" : {
+
+    },
     "Try Again" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -545705,9 +545723,6 @@
       }
     },
     "You can close this. It goes on while TablePro is open, and teammates can keep working." : {
-
-    },
-    "You can keep working. Some items can be missing or out of date until the owner opens TablePro on their computer." : {
 
     },
     "You can put it back from the Trash." : {

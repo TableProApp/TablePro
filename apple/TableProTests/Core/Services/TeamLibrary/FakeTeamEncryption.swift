@@ -69,9 +69,10 @@ enum TeamEncryptionFixtures {
     static func status(
         _ state: TeamEncryptionState?,
         access: TeamLibraryAccess? = .ready,
-        unreadable: Int = 0
+        unreadable: Int = 0,
+        waiting: Int = 0
     ) -> TeamEncryptionStatus {
-        TeamEncryptionStatus(state: state, access: access, unreadableItems: unreadable)
+        TeamEncryptionStatus(state: state, access: access, unreadableItems: unreadable, waitingItems: waiting)
     }
 
     static func check(

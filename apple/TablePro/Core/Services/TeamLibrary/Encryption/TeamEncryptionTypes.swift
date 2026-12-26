@@ -49,6 +49,8 @@ internal struct TeamEncryptionStatus: Equatable, Sendable {
     var access: TeamLibraryAccess?
     // Items under a key no one holds, left after a restart until the owner removes them.
     var unreadableItems = 0
+    // Items this Mac holds back, or shows an older copy of, until the owner's computer has encrypted them.
+    var waitingItems = 0
 
     var isOn: Bool {
         state?.isOn ?? false
@@ -124,7 +126,7 @@ internal struct TeamItemToDecide: Equatable, Identifiable, Sendable {
         case newDestination
         // Its id differs from another item's only in case, so only Remove settles it.
         case sameId
-        // Refused once encrypted, so only Remove settles it.
+        // Refused once encrypted. Remove settles it, and so can another try for what isn't in the item itself.
         case refused(code: String)
     }
 
@@ -173,6 +175,12 @@ internal struct TeamItemToDecide: Equatable, Identifiable, Sendable {
         case .refused, .sameId: false
         case .changed, .notOnThisDevice, .noLocalCopy, .unreadable, .waitingForApproval, .notApplied, .newDestination: true
         }
+    }
+
+    // The same item is refused again for its size or its secret.
+    var canTryAgain: Bool {
+        guard case .refused(let code) = reason else { return false }
+        return !["too_large", "secret_key"].contains(code)
     }
 
     // What the owner has to look at may be in a member no named line shows, and an unknown kind has no other lines.

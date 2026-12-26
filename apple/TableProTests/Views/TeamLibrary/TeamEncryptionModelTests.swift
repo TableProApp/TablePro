@@ -557,6 +557,7 @@ struct TeamEncryptionModelTests {
     func undecidedText() {
         let reasons: [TeamItemToDecide.Reason] = [
             .changed, .notOnThisDevice, .noLocalCopy, .unreadable, .refused(code: "x"), .refused(code: "too_large"), .refused(code: "secret_key"),
+            .refused(code: "quota_exceeded"),
             .waitingForApproval, .notApplied, .newDestination, .sameId,
         ]
         #expect(Set(reasons.map { TeamEncryptionText.reason($0) }).count == reasons.count)
@@ -564,6 +565,22 @@ struct TeamEncryptionModelTests {
         #expect(TeamEncryptionText.title(of: F.item("x", kind: nil, name: nil)) == String(localized: "Untitled"))
         #expect(TeamEncryptionText.kind(of: F.item("x", kind: nil))
             == String(format: String(localized: "This version of TablePro can't show this kind of item (%@)."), "library_query"))
+    }
+
+    @Test("A refused item is offered another try unless the item itself is what's refused")
+    func refusedItemTriesAgain() async throws {
+        #expect(!F.item("q1", reason: .refused(code: "too_large")).canTryAgain)
+        #expect(!F.item("q1", reason: .refused(code: "secret_key")).canTryAgain)
+        #expect(!F.item("q1", reason: .changed).canTryAgain)
+        #expect(!F.item("q1", reason: .sameId).canTryAgain)
+        let full = F.item("q1", reason: .refused(code: "quota_exceeded"))
+        #expect(full.canTryAgain)
+        #expect(!full.canKeep)
+
+        let rig = try await rig(F.status(.sealing)) { $0.progress = F.progress(.waitingForDecisions, undecided: [full]) }
+        await rig.model.refresh()
+        await rig.model.resume()
+        #expect(rig.encryption.calls == [.resume])
     }
 
     @Test("A changed item and one of an unknown kind open with every setting in sight")

@@ -33,12 +33,15 @@ internal struct TeamEncryptionSection: View {
 
     private func stateRow(_ state: TeamEncryptionState) -> some View {
         let line = TeamEncryptionText.line(for: state, isOwner: model.isOwner)
+        let waiting = model.status.waitingItems
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             AccountKeysStatusRow(
                 symbol: line.symbol,
                 tint: line.isWarning ? NoticeSeverity.warning.tint : .secondary,
                 title: line.title,
-                message: line.message
+                message: waiting > 0
+                    ? line.message + " " + TeamEncryptionText.waitingItems(waiting, isOwner: model.isOwner)
+                    : line.message
             )
             .accessibilityIdentifier("team-encryption-state")
 

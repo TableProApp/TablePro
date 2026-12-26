@@ -93,7 +93,7 @@ internal enum TeamEncryptionText {
                 title: title,
                 message: isOwner
                     ? String(localized: "Teammates can keep working meanwhile.")
-                    : String(localized: "You can keep working. Some items can be missing or out of date until the owner opens TablePro on their computer.")
+                    : String(localized: "The owner is encrypting this library. You can keep working.")
             )
         case .sealed:
             return TeamEncryptionStateLine(
@@ -119,6 +119,20 @@ internal enum TeamEncryptionText {
                 message: String(localized: "This server is too old for this encrypted team. Your changes stay on this Mac.")
             )
         }
+    }
+
+    nonisolated static func waitingItems(_ count: Int, isOwner: Bool) -> String {
+        if count == 1 {
+            return isOwner
+                ? String(localized: "1 item shows once your computer has encrypted it.")
+                : String(localized: "1 item shows once the owner's computer has encrypted it.")
+        }
+        return String(
+            format: isOwner
+                ? String(localized: "%lld items show once your computer has encrypted them.")
+                : String(localized: "%lld items show once the owner's computer has encrypted them."),
+            Int64(count)
+        )
     }
 
     // MARK: - The check
@@ -306,10 +320,12 @@ internal enum TeamEncryptionText {
             String(localized: "Keep encrypts the new values for the team and doesn't approve them on this Mac.")
         case .sameId:
             String(localized: "Another item has the same ID with different capitalization. It can only be removed.")
-        case .refused(code: "too_large"): String(localized: "It's too large once encrypted. It can only be removed.")
+        case .refused(code: "too_large"): String(localized: "It's too large once encrypted. Make it smaller, or remove it.")
         case .refused(code: "secret_key"):
             String(localized: "It holds a password or another secret, which the library never stores. It can only be removed.")
-        case .refused: String(localized: "The server refused it once encrypted, for example as too large. It can only be removed.")
+        case .refused(code: "quota_exceeded"):
+            String(localized: "The server has no room for it. Make room there, then try again.")
+        case .refused: String(localized: "The server refused it once encrypted. Try again, or remove it if the team doesn't need it.")
         }
     }
 

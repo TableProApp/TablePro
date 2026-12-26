@@ -12,7 +12,8 @@ extension SyncService: TeamEncryptionEngine {
         TeamEncryptionStatus(
             state: team.encryption.map(TeamEncryptionState.init),
             access: team.access.map(TeamLibraryAccess.init),
-            unreadableItems: Int(team.unreadableItems)
+            unreadableItems: Int(team.unreadableItems),
+            waitingItems: 0
         )
     }
 

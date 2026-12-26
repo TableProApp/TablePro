@@ -19,12 +19,12 @@ internal struct TeamLibraryWait: Equatable, Identifiable, Sendable {
         case undone
         case serverTooOld
         case encryptionRequired(after: Date)
-        // A teammate's Mac can miss an edit from right before the start until the owner's computer has encrypted it.
-        case sealing
+        case itemsWaiting(Int)
 
-        // Nobody here can act on it and the team still syncs, so it hides no other notice and no failed sync.
+        // The team still syncs, so this hides no other notice and no failed sync.
         var yieldsToOthers: Bool {
-            self == .sealing
+            if case .itemsWaiting = self { return true }
+            return false
         }
     }
 
@@ -39,7 +39,7 @@ internal struct TeamLibraryWait: Equatable, Identifiable, Sendable {
     static func reason(status: TeamEncryptionStatus, role: TeamRoleTag?, problem: String?) -> Reason? {
         if let found = reason(of: status, role: role) { return found }
         if status.state == nil || status.access == nil, let found = problem.flatMap(reason(of:)) { return found }
-        return status.state == .sealing && role != .owner ? .sealing : nil
+        return status.waitingItems > 0 ? .itemsWaiting(status.waitingItems) : nil
     }
 
     // What hides the items comes before what only holds edits, but for the owner of an undone team: only they can turn
