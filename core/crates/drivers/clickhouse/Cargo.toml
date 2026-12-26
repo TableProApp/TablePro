@@ -14,17 +14,13 @@ chrono.workspace = true
 # and JSON over a kept-alive HTTP connection is cheap without it.
 clickhouse.workspace = true
 clickhouse-types.workspace = true
-http.workspace = true
-hyper-rustls.workspace = true
 hyper-util.workspace = true
-rustls-pki-types.workspace = true
 secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlparser.workspace = true
 tokio = { workspace = true, features = ["io-util", "rt"] }
 tokio-util.workspace = true
-tower-service.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 

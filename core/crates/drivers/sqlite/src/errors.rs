@@ -8,16 +8,9 @@ use std::path::Path;
 use sqlx::error::DatabaseError;
 use sqlx::sqlite::SqliteError;
 use tablepro_core::{BusyReason, DriverError, LossPhase, ReadOnlyRefusal, ServerCode, ServerDiagnostics};
-
-pub(crate) const SQLITE_ERROR: i32 = 1;
-pub(crate) const SQLITE_BUSY: i32 = 5;
-pub(crate) const SQLITE_READONLY: i32 = 8;
-pub(crate) const SQLITE_INTERRUPT: i32 = 9;
-pub(crate) const SQLITE_IOERR: i32 = 10;
-pub(crate) const SQLITE_CANTOPEN: i32 = 14;
-pub(crate) const SQLITE_CONSTRAINT: i32 = 19;
-pub(crate) const SQLITE_NOTADB: i32 = 26;
-pub(crate) const SQLITE_CONSTRAINT_FOREIGNKEY: i32 = 787;
+use tablepro_sqlite_dialect::result_code::{
+    SQLITE_BUSY, SQLITE_CANTOPEN, SQLITE_ERROR, SQLITE_INTERRUPT, SQLITE_NOTADB, SQLITE_READONLY,
+};
 
 /// An error from a statement on an open connection.
 ///

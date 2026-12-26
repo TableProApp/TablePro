@@ -490,6 +490,22 @@ fn redis_paths_are_database_numbers() {
 }
 
 #[test]
+fn a_libsql_url_carries_its_token_and_is_tls_unless_it_says_not() {
+    let hosted = read("libsql://notes-ada.turso.io?authToken=ey.J.x");
+    assert_eq!(hosted.driver_id, "libsql");
+    assert_eq!((hosted.host.as_str(), hosted.port), ("notes-ada.turso.io", None));
+    assert_eq!(hosted.tls.mode, Some(TlsMode::VerifyFull));
+    assert_eq!(hosted.username, "");
+    assert_eq!(password(&hosted), Some("ey.J.x"));
+    assert!(hosted.unread.is_empty(), "{:?}", hosted.unread);
+
+    let local = read("libsql://127.0.0.1?tls=0");
+    assert_eq!(local.port, Some(8080));
+    assert_eq!(local.tls.mode, Some(TlsMode::Disable));
+    assert_eq!(read("libsql://127.0.0.1:9000?tls=0").port, Some(9000));
+}
+
+#[test]
 fn clickhouse_native_ports_become_the_http_ones() {
     let secure = read("clickhouse://default:pw@abc.eu-west-1.aws.clickhouse.cloud:9440/logs?secure");
     assert_eq!(secure.port, Some(8443));

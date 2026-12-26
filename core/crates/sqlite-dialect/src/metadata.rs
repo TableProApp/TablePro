@@ -5,9 +5,6 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet, hash_map};
 
-use futures::TryStreamExt;
-use sqlx::sqlite::{SqliteConnection as SqlxConnection, SqliteRow};
-use sqlx::{AssertSqlSafe, Row};
 use tablepro_core::column::ColumnInfo;
 use tablepro_core::ddl::{
     ColumnDefinition, GeneratedColumn, InboundForeignKey, OutboundForeignKey, PrimaryKeyConstraint, ReferentialAction,
@@ -26,10 +23,11 @@ use crate::catalog::{
     self, InboundKeyColumn, ListedKeyColumn, MAIN_SCHEMA, SchemaRow, SqliteColumnRow, TableFacts, foreign_key_names,
     generated_expressions, inbound_foreign_keys, select_dependents,
 };
+use crate::catalog_reader::{CatalogQuery, CatalogReader, first, integer, optional_text, text, unexpected_null};
 use crate::ddl::{DeclaredComparisons, declared_descending_key, declared_foreign_key_names, foreign_key_list_bytes};
-use crate::errors::{SQLITE_ERROR, map_error};
 use crate::index_sql::read_index_sql;
-use crate::statement_limit::{first_statement, parse_fits, stored_sql};
+use crate::result_code::SQLITE_ERROR;
+use crate::stored_text::{first_statement, parse_fits, stored_sql};
 
 /// What `pragma_table_list` and `pragma_table_xinfo` say about one
 /// table, read together.
@@ -52,8 +50,8 @@ impl TableShape {
     }
 }
 
-pub(crate) async fn list_schemas(connection: &mut SqlxConnection) -> Result<Vec<SchemaInfo>, DriverError> {
-    Ok(schema_names(connection)
+pub async fn list_schemas(reader: &mut dyn CatalogReader) -> Result<Vec<SchemaInfo>, DriverError> {
+    Ok(schema_names(reader)
         .await?
         .into_iter()
         .map(|name| SchemaInfo {
@@ -64,28 +62,27 @@ pub(crate) async fn list_schemas(connection: &mut SqlxConnection) -> Result<Vec<
         .collect())
 }
 
-pub(crate) async fn list_objects(
-    connection: &mut SqlxConnection,
-    scope: &ObjectScope,
-) -> Result<Vec<ObjectInfo>, DriverError> {
+pub async fn list_objects(reader: &mut dyn CatalogReader, scope: &ObjectScope) -> Result<Vec<ObjectInfo>, DriverError> {
     let schemas = match scope {
         ObjectScope::DefaultSchema => vec![MAIN_SCHEMA.to_owned()],
         ObjectScope::Schema(schema) => vec![schema.clone()],
-        ObjectScope::AllSchemas => schema_names(connection).await?,
+        ObjectScope::AllSchemas => schema_names(reader).await?,
     };
     let mut budget = CatalogBudget::default();
     let mut objects = Vec::new();
     for schema in schemas {
-        let mut rows = sqlx::query(AssertSqlSafe(catalog::objects_sql(&quote(&schema)))).fetch(&mut *connection);
-        while let Some(row) = rows.try_next().await.map_err(map_error)? {
-            let name = budget.keep(text(&row, "name")?)?;
-            let schema = budget.keep_optional(qualifier(&schema))?;
-            objects.push(match text(&row, "type")?.as_str() {
-                "trigger" => ObjectInfo::trigger(schema, name, budget.keep(text(&row, "tbl_name")?)?),
-                "view" => ObjectInfo::new(schema, name, ObjectKind::View),
-                _ => ObjectInfo::new(schema, name, ObjectKind::Table),
-            });
-        }
+        reader
+            .read(CatalogQuery::new(catalog::objects_sql(&quote(&schema))), &mut |row| {
+                let name = budget.keep(text(row, "name")?)?;
+                let schema = budget.keep_optional(qualifier(&schema))?;
+                objects.push(match row.text("type")? {
+                    Some("trigger") => ObjectInfo::trigger(schema, name, budget.keep(text(row, "tbl_name")?)?),
+                    Some("view") => ObjectInfo::new(schema, name, ObjectKind::View),
+                    _ => ObjectInfo::new(schema, name, ObjectKind::Table),
+                });
+                Ok(())
+            })
+            .await?;
     }
     Ok(objects)
 }
@@ -94,8 +91,8 @@ pub(crate) async fn list_objects(
 /// before its name. The text gets it back: an attached or temporary
 /// trigger needs it to be made where it is, and a main one so a session's
 /// temporary table of its table's name cannot take it.
-pub(crate) async fn fetch_object_definition(
-    connection: &mut SqlxConnection,
+pub async fn fetch_object_definition(
+    reader: &mut dyn CatalogReader,
     object: &ObjectInfo,
 ) -> Result<Option<ObjectDefinition>, DriverError> {
     let (ObjectKind::Trigger, Some(table)) = (object.kind, object.parent_table.as_deref()) else {
@@ -104,16 +101,10 @@ pub(crate) async fn fetch_object_definition(
         });
     };
     let schema = object.schema.as_deref().filter(|schema| !schema.is_empty());
-    let sql: Option<Option<String>> = sqlx::query(AssertSqlSafe(catalog::trigger_sql(&quote(
-        schema.unwrap_or(MAIN_SCHEMA),
-    ))))
-    .bind(object.name.as_str())
-    .bind(table)
-    .fetch_optional(&mut *connection)
-    .await
-    .map_err(map_error)?
-    .map(|row| stored_sql(&row))
-    .transpose()?;
+    let query = CatalogQuery::new(catalog::trigger_sql(&quote(schema.unwrap_or(MAIN_SCHEMA))))
+        .text(&object.name)
+        .text(table);
+    let sql = first(reader, query, stored_sql).await?;
     let schema = quote(schema.unwrap_or(MAIN_SCHEMA));
     Ok(sql.flatten().map(|sql| ObjectDefinition {
         sql: terminated(&qualify_created_name(&sql, SqlGrammar::Sqlite, &schema)),
@@ -122,47 +113,41 @@ pub(crate) async fn fetch_object_definition(
     }))
 }
 
-pub(crate) async fn fetch_columns(
-    connection: &mut SqlxConnection,
-    table: &TableRef,
-) -> Result<Vec<ColumnInfo>, DriverError> {
-    let shape = table_shape(connection, table, &mut CatalogBudget::default()).await?;
+pub async fn fetch_columns(reader: &mut dyn CatalogReader, table: &TableRef) -> Result<Vec<ColumnInfo>, DriverError> {
+    let shape = table_shape(reader, table, &mut CatalogBudget::default()).await?;
     Ok(shape
         .visible_columns()
         .map(|column| column.column_info(&shape.facts))
         .collect())
 }
 
-pub(crate) async fn fetch_indexes(
-    connection: &mut SqlxConnection,
-    table: &TableRef,
-) -> Result<Vec<IndexInfo>, DriverError> {
+pub async fn fetch_indexes(reader: &mut dyn CatalogReader, table: &TableRef) -> Result<Vec<IndexInfo>, DriverError> {
     let mut budget = CatalogBudget::default();
-    let shape = table_shape(connection, table, &mut budget).await?;
-    indexes(connection, table, &shape, &mut budget).await
+    let shape = table_shape(reader, table, &mut budget).await?;
+    indexes(reader, table, &shape, &mut budget).await
 }
 
-pub(crate) async fn fetch_foreign_keys(
-    connection: &mut SqlxConnection,
+pub async fn fetch_foreign_keys(
+    reader: &mut dyn CatalogReader,
     table: &TableRef,
 ) -> Result<Vec<ForeignKeyInfo>, DriverError> {
     let mut budget = CatalogBudget::default();
-    let create = create_statement(connection, table, &mut budget).await?;
-    let keys = foreign_key_rows(connection, table, create.as_deref(), &mut budget).await?;
-    resolve_foreign_keys(connection, table, keys, create.as_deref(), &mut budget).await
+    let create = create_statement(reader, table, &mut budget).await?;
+    let keys = foreign_key_rows(reader, table, create.as_deref(), &mut budget).await?;
+    resolve_foreign_keys(reader, table, keys, create.as_deref(), &mut budget).await
 }
 
-pub(crate) async fn fetch_outbound_foreign_keys(
-    connection: &mut SqlxConnection,
+pub async fn fetch_outbound_foreign_keys(
+    reader: &mut dyn CatalogReader,
     table: &TableRef,
 ) -> Result<Vec<OutboundForeignKey>, DriverError> {
     let mut budget = CatalogBudget::default();
-    let create = create_statement(connection, table, &mut budget).await?;
-    let keys = foreign_key_rows(connection, table, create.as_deref(), &mut budget).await?;
+    let create = create_statement(reader, table, &mut budget).await?;
+    let keys = foreign_key_rows(reader, table, create.as_deref(), &mut budget).await?;
     if keys.is_empty() {
         return Ok(Vec::new());
     }
-    let keys = resolve_foreign_keys(connection, table, keys, create.as_deref(), &mut budget).await?;
+    let keys = resolve_foreign_keys(reader, table, keys, create.as_deref(), &mut budget).await?;
     let child = create.as_deref().map(DeclaredComparisons::read);
     release(&mut budget, create);
     let mut parents: HashMap<String, Vec<usize>> = HashMap::new();
@@ -182,7 +167,7 @@ pub(crate) async fn fetch_outbound_foreign_keys(
             continue;
         };
         let parent_sql = create_statement(
-            connection,
+            reader,
             &TableRef::new(table.schema.clone(), first.ref_table.clone()),
             &mut budget,
         )
@@ -212,42 +197,44 @@ pub(crate) async fn fetch_outbound_foreign_keys(
 /// The table's foreign keys by pragma id, each with whether it points
 /// at the parent's primary key without naming its columns.
 async fn foreign_key_rows(
-    connection: &mut SqlxConnection,
+    reader: &mut dyn CatalogReader,
     table: &TableRef,
     create_statement: Option<&str>,
     budget: &mut CatalogBudget,
 ) -> Result<BTreeMap<i64, (ForeignKeyInfo, bool)>, DriverError> {
     budget.fits(create_statement.map_or(0, foreign_key_list_bytes))?;
     let schema = schema_of(table);
-    let mut rows = sqlx::query(catalog::FOREIGN_KEY_LIST_SQL)
-        .bind(table.name.as_str())
-        .bind(schema)
-        .fetch(&mut *connection);
+    let query = CatalogQuery::new(catalog::FOREIGN_KEY_LIST_SQL)
+        .text(&table.name)
+        .text(schema);
     let mut keys: BTreeMap<i64, (ForeignKeyInfo, Vec<ListedKeyColumn>)> = BTreeMap::new();
-    while let Some(row) = rows.try_next().await.map_err(map_error)? {
-        let id: i64 = row.try_get("id").map_err(map_error)?;
-        let (_, columns) = match keys.entry(id) {
-            Entry::Occupied(entry) => entry.into_mut(),
-            Entry::Vacant(entry) => entry.insert((
-                ForeignKeyInfo {
-                    name: String::new(),
-                    columns: Vec::new(),
-                    ref_schema: budget.keep_optional(table.schema.clone())?,
-                    ref_table: budget.keep(text(&row, "table")?)?,
-                    ref_columns: Vec::new(),
-                    on_delete: referential_action(&text(&row, "on_delete")?),
-                    on_update: referential_action(&text(&row, "on_update")?),
-                },
-                Vec::new(),
-            )),
-        };
-        // A column can carry REFERENCES many times over, so its declared name comes back once per key.
-        columns.push((
-            row.try_get("seq").map_err(map_error)?,
-            budget.keep(text(&row, "from")?)?,
-            budget.keep_optional(row.try_get("to").map_err(map_error)?)?,
-        ));
-    }
+    reader
+        .read(query, &mut |row| {
+            let id = integer(row, "id")?;
+            let (_, columns) = match keys.entry(id) {
+                Entry::Occupied(entry) => entry.into_mut(),
+                Entry::Vacant(entry) => entry.insert((
+                    ForeignKeyInfo {
+                        name: String::new(),
+                        columns: Vec::new(),
+                        ref_schema: budget.keep_optional(table.schema.clone())?,
+                        ref_table: budget.keep(text(row, "table")?)?,
+                        ref_columns: Vec::new(),
+                        on_delete: referential_action(&text(row, "on_delete")?),
+                        on_update: referential_action(&text(row, "on_update")?),
+                    },
+                    Vec::new(),
+                )),
+            };
+            // A column can carry REFERENCES many times over, so its declared name comes back once per key.
+            columns.push((
+                integer(row, "seq")?,
+                budget.keep(text(row, "from")?)?,
+                budget.keep_optional(optional_text(row, "to")?)?,
+            ));
+            Ok(())
+        })
+        .await?;
     Ok(keys
         .into_iter()
         .map(|(id, (mut key, mut columns))| {
@@ -274,7 +261,7 @@ async fn foreign_key_rows(
 /// spelling, and a key of it naming no columns is left with none rather
 /// than failing the read of every key of the table.
 async fn resolve_foreign_keys(
-    connection: &mut SqlxConnection,
+    reader: &mut dyn CatalogReader,
     table: &TableRef,
     keys: BTreeMap<i64, (ForeignKeyInfo, bool)>,
     create_statement: Option<&str>,
@@ -309,7 +296,7 @@ async fn resolve_foreign_keys(
     }
     for (written, indices) in parents {
         let parent = TableRef::new(table.schema.clone(), written);
-        let Some(found) = declared_table(connection, &parent, budget).await? else {
+        let Some(found) = declared_table(reader, &parent, budget).await? else {
             continue;
         };
         let primary_key = found.primary_key();
@@ -361,42 +348,47 @@ fn declared_spelling<'a>(written: &str, mut declared: impl Iterator<Item = &'a s
 
 /// `None` when no table of that name is in the schema.
 async fn declared_table(
-    connection: &mut SqlxConnection,
+    reader: &mut dyn CatalogReader,
     table: &TableRef,
     budget: &mut CatalogBudget,
 ) -> Result<Option<DeclaredTable>, DriverError> {
     let schema = schema_of(table);
-    let name: Option<String> = sqlx::query_scalar(catalog::DECLARED_TABLE_NAME_SQL)
-        .bind(table.name.as_str())
-        .bind(schema)
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(map_error)?;
-    let Some(name) = name else {
+    let Some(name) = declared_table_name(reader, &table.name, schema).await? else {
         return Ok(None);
     };
-    let columns = column_rows(connection, &name, schema, budget).await?;
+    let columns = column_rows(reader, &name, schema, budget).await?;
     Ok(Some(DeclaredTable { name, columns }))
 }
 
+pub(crate) async fn declared_table_name(
+    reader: &mut dyn CatalogReader,
+    table: &str,
+    schema: &str,
+) -> Result<Option<String>, DriverError> {
+    let query = CatalogQuery::new(catalog::DECLARED_TABLE_NAME_SQL)
+        .text(table)
+        .text(schema);
+    first(reader, query, |row| text(row, "name")).await
+}
+
 async fn column_rows(
-    connection: &mut SqlxConnection,
+    reader: &mut dyn CatalogReader,
     table: &str,
     schema: &str,
     budget: &mut CatalogBudget,
 ) -> Result<Vec<SqliteColumnRow>, DriverError> {
-    let mut rows = sqlx::query(catalog::TABLE_XINFO_SQL)
-        .bind(table)
-        .bind(schema)
-        .fetch(&mut *connection);
+    let query = CatalogQuery::new(catalog::TABLE_XINFO_SQL).text(table).text(schema);
     let mut columns = Vec::new();
-    while let Some(row) = rows.try_next().await.map_err(map_error)? {
-        let column = SqliteColumnRow::from_row(&row)?;
-        budget.charge_text(&column.name)?;
-        budget.charge_text(&column.declared_type)?;
-        budget.charge_texts(&column.default)?;
-        columns.push(column);
-    }
+    reader
+        .read(query, &mut |row| {
+            let column = SqliteColumnRow::from_row(row)?;
+            budget.charge_text(&column.name)?;
+            budget.charge_text(&column.declared_type)?;
+            budget.charge_texts(&column.default)?;
+            columns.push(column);
+            Ok(())
+        })
+        .await?;
     Ok(columns)
 }
 
@@ -410,25 +402,25 @@ fn release_columns(budget: &mut CatalogBudget, columns: &[SqliteColumnRow]) {
     }
 }
 
-pub(crate) async fn fetch_inbound_foreign_keys(
-    connection: &mut SqlxConnection,
+pub async fn fetch_inbound_foreign_keys(
+    reader: &mut dyn CatalogReader,
     table: &TableRef,
 ) -> Result<Vec<InboundForeignKey>, DriverError> {
     let mut budget = CatalogBudget::default();
-    let shape = table_shape(connection, table, &mut budget).await?;
-    inbound_keys(connection, table, &shape, &mut budget).await
+    let shape = table_shape(reader, table, &mut budget).await?;
+    inbound_keys(reader, table, &shape, &mut budget).await
 }
 
 /// The keys of the schema's other tables that point at `table`, its
 /// columns spelled as `shape` declares them, since a child's REFERENCES
 /// clause can spell them otherwise.
 async fn inbound_keys(
-    connection: &mut SqlxConnection,
+    reader: &mut dyn CatalogReader,
     table: &TableRef,
     shape: &TableShape,
     budget: &mut CatalogBudget,
 ) -> Result<Vec<InboundForeignKey>, DriverError> {
-    let parent_sql = create_statement(connection, table, budget).await?;
+    let parent_sql = create_statement(reader, table, budget).await?;
     let parent = Parent {
         table,
         shape,
@@ -436,28 +428,23 @@ async fn inbound_keys(
         primary_key: shape.primary_key(),
     };
     release(budget, parent_sql);
-    let mut keys = small_children_keys(connection, &parent, budget).await?;
+    let mut keys = small_children_keys(reader, &parent, budget).await?;
     let schema_sql = quote(schema_of(table));
     let mut large = Vec::new();
-    {
-        let mut rows = sqlx::query_as::<_, (i64, String)>(AssertSqlSafe(catalog::large_tables_sql(&schema_sql)))
-            .bind(table.name.as_str())
-            .bind(schema_of(table))
-            .bind(i64::try_from(ByteLimit::CATALOG_DEFAULT.get()).unwrap_or(i64::MAX))
-            .fetch(&mut *connection);
-        while let Some((rowid, child)) = rows.try_next().await.map_err(map_error)? {
-            large.push((rowid, budget.keep(child)?));
-        }
-    }
+    let query = CatalogQuery::new(catalog::large_tables_sql(&schema_sql))
+        .text(&table.name)
+        .text(schema_of(table))
+        .integer(catalog_bytes());
+    reader
+        .read(query, &mut |row| {
+            large.push((integer(row, "rowid")?, budget.keep(text(row, "name")?)?));
+            Ok(())
+        })
+        .await?;
     // One child at a time: its CREATE TABLE is let go before the next is read.
     for (rowid, child) in large {
-        let row: Option<(String, Option<String>)> = sqlx::query(AssertSqlSafe(catalog::schema_row_sql(&schema_sql)))
-            .bind(rowid)
-            .fetch_optional(&mut *connection)
-            .await
-            .map_err(map_error)?
-            .map(|row| Ok::<_, DriverError>((text(&row, "name")?, stored_sql(&row)?)))
-            .transpose()?;
+        let query = CatalogQuery::new(catalog::schema_row_sql(&schema_sql)).integer(rowid);
+        let row = first(reader, query, |row| Ok((text(row, "name")?, stored_sql(row)?))).await?;
         // A row another connection gave to another table since is not this child's.
         let sql = budget.keep_optional(row.filter(|(name, _)| *name == child).and_then(|(_, sql)| sql))?;
         if !sql.as_deref().is_some_and(|sql| names_table(sql, &table.name)) {
@@ -466,7 +453,7 @@ async fn inbound_keys(
             continue;
         }
         budget.fits(sql.as_deref().map_or(0, foreign_key_list_bytes))?;
-        let (columns, count) = key_columns_into(connection, &child, table, budget).await?;
+        let (columns, count) = key_columns_into(reader, &child, table, budget).await?;
         match columns.is_empty() {
             true => {
                 release(budget, sql);
@@ -480,45 +467,46 @@ async fn inbound_keys(
 }
 
 async fn small_children_keys(
-    connection: &mut SqlxConnection,
+    reader: &mut dyn CatalogReader,
     parent: &Parent<'_>,
     budget: &mut CatalogBudget,
 ) -> Result<Vec<InboundForeignKey>, DriverError> {
     let schema_sql = quote(schema_of(parent.table));
-    let mut rows = sqlx::query(AssertSqlSafe(catalog::small_children_keys_sql(&schema_sql)))
-        .bind(parent.table.name.as_str())
-        .bind(schema_of(parent.table))
-        .bind(i64::try_from(ByteLimit::CATALOG_DEFAULT.get()).unwrap_or(i64::MAX))
-        .fetch(&mut *connection);
+    let query = CatalogQuery::new(catalog::small_children_keys_sql(&schema_sql))
+        .text(&parent.table.name)
+        .text(schema_of(parent.table))
+        .integer(catalog_bytes());
     let mut keys = Vec::new();
     let mut child: Option<ChildRows> = None;
-    while let Some(row) = rows.try_next().await.map_err(map_error)? {
-        let name: &str = row.try_get("child").map_err(map_error)?;
-        if child.as_ref().is_none_or(|read| read.name != name) {
-            if let Some(done) = child.take() {
-                keys.extend(done.keys(parent, budget)?);
+    reader
+        .read(query, &mut |row| {
+            let name = row.text("child")?.ok_or_else(|| unexpected_null("child"))?;
+            if child.as_ref().is_none_or(|read| read.name != name) {
+                if let Some(done) = child.take() {
+                    keys.extend(done.keys(parent, budget)?);
+                }
+                child = Some(ChildRows::new(budget.keep(name.to_owned())?));
             }
-            child = Some(ChildRows::new(budget.keep(name.to_owned())?));
-        }
-        let Some(read) = &mut child else {
-            continue;
-        };
-        let id: i64 = row.try_get("id").map_err(map_error)?;
-        read.ids.insert(id);
-        if !row.try_get::<bool, _>("points_here").map_err(map_error)? {
-            continue;
-        }
-        if read.sql.is_none() {
-            let sql: Option<String> = row.try_get("sql").map_err(map_error)?;
-            read.sql = budget.keep_optional(sql.map(first_statement))?;
-        }
-        read.columns.push(InboundKeyColumn {
-            id,
-            seq: row.try_get("seq").map_err(map_error)?,
-            from: budget.keep(text(&row, "from")?)?,
-            to: budget.keep_optional(row.try_get("to").map_err(map_error)?)?,
-        });
-    }
+            let Some(read) = &mut child else {
+                return Ok(());
+            };
+            let id = integer(row, "id")?;
+            read.ids.insert(id);
+            if integer(row, "points_here")? == 0 {
+                return Ok(());
+            }
+            if read.sql.is_none() {
+                read.sql = budget.keep_optional(optional_text(row, "sql")?.map(first_statement))?;
+            }
+            read.columns.push(InboundKeyColumn {
+                id,
+                seq: integer(row, "seq")?,
+                from: budget.keep(text(row, "from")?)?,
+                to: budget.keep_optional(optional_text(row, "to")?)?,
+            });
+            Ok(())
+        })
+        .await?;
     if let Some(done) = child {
         keys.extend(done.keys(parent, budget)?);
     }
@@ -567,31 +555,35 @@ fn names_table(sql: &str, table: &str) -> bool {
 
 // The count is of every key of the child, wherever it points, since the ids number them all.
 async fn key_columns_into(
-    connection: &mut SqlxConnection,
+    reader: &mut dyn CatalogReader,
     child: &str,
     parent: &TableRef,
     budget: &mut CatalogBudget,
 ) -> Result<(Vec<InboundKeyColumn>, usize), DriverError> {
-    let mut rows = sqlx::query(catalog::FOREIGN_KEY_LIST_SQL)
-        .bind(child)
-        .bind(schema_of(parent))
-        .fetch(&mut *connection);
+    let query = CatalogQuery::new(catalog::FOREIGN_KEY_LIST_SQL)
+        .text(child)
+        .text(schema_of(parent));
     let mut ids = HashSet::new();
     let mut columns = Vec::new();
-    while let Some(row) = rows.try_next().await.map_err(map_error)? {
-        let id: i64 = row.try_get("id").map_err(map_error)?;
-        ids.insert(id);
-        let target: &str = row.try_get("table").map_err(map_error)?;
-        if !target.eq_ignore_ascii_case(&parent.name) {
-            continue;
-        }
-        columns.push(InboundKeyColumn {
-            id,
-            seq: row.try_get("seq").map_err(map_error)?,
-            from: budget.keep(text(&row, "from")?)?,
-            to: budget.keep_optional(row.try_get("to").map_err(map_error)?)?,
-        });
-    }
+    reader
+        .read(query, &mut |row| {
+            let id = integer(row, "id")?;
+            ids.insert(id);
+            if !row
+                .text("table")?
+                .is_some_and(|target| target.eq_ignore_ascii_case(&parent.name))
+            {
+                return Ok(());
+            }
+            columns.push(InboundKeyColumn {
+                id,
+                seq: integer(row, "seq")?,
+                from: budget.keep(text(row, "from")?)?,
+                to: budget.keep_optional(optional_text(row, "to")?)?,
+            });
+            Ok(())
+        })
+        .await?;
     Ok((columns, ids.len()))
 }
 
@@ -671,12 +663,9 @@ fn compares_alike<'a>(
 
 /// How a row can be named again: the primary key, else a unique index
 /// over NOT NULL columns covering every row, else the rowid.
-pub(crate) async fn row_identity(
-    connection: &mut SqlxConnection,
-    table: &TableRef,
-) -> Result<RowIdentity, DriverError> {
+pub async fn row_identity(reader: &mut dyn CatalogReader, table: &TableRef) -> Result<RowIdentity, DriverError> {
     let mut budget = CatalogBudget::default();
-    let shape = table_shape(connection, table, &mut budget).await?;
+    let shape = table_shape(reader, table, &mut budget).await?;
     // A view has no rowid and no key, and a virtual table's rowid is
     // whatever its module makes of it.
     if shape.kind != "table" {
@@ -692,7 +681,7 @@ pub(crate) async fn row_identity(
         .filter(|column| column.not_null)
         .map(|column| column.name.as_str())
         .collect();
-    let unique = indexes(connection, table, &shape, &mut budget)
+    let unique = indexes(reader, table, &shape, &mut budget)
         .await?
         .into_iter()
         .find(|index| {
@@ -719,24 +708,17 @@ pub(crate) async fn row_identity(
 }
 
 /// The row count ANALYZE last saw, where it ran.
-pub(crate) async fn table_estimate(
-    connection: &mut SqlxConnection,
-    table: &TableRef,
-) -> Result<TableEstimate, DriverError> {
+pub async fn table_estimate(reader: &mut dyn CatalogReader, table: &TableRef) -> Result<TableEstimate, DriverError> {
     let schema = quote(schema_of(table));
     let unknown = TableEstimate {
         rows: RowCountEstimate::Unknown,
         heap_blocks: None,
     };
-    if !has_table(connection, &schema, "sqlite_stat1").await? {
+    if !has_table(reader, &schema, "sqlite_stat1").await? {
         return Ok(unknown);
     }
-    let stat: Option<String> = sqlx::query_scalar(AssertSqlSafe(catalog::statistics_sql(&schema)))
-        .bind(table.name.as_str())
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(map_error)?
-        .flatten();
+    let query = CatalogQuery::new(catalog::statistics_sql(&schema)).text(&table.name);
+    let stat = first(reader, query, |row| optional_text(row, "stat")).await?.flatten();
     let rows = stat
         .as_deref()
         .and_then(|stat| stat.split_whitespace().next())
@@ -751,17 +733,12 @@ pub(crate) async fn table_estimate(
 }
 
 /// A table that is not there keeps nothing a column's type depends on.
-pub(crate) async fn table_storage(
-    connection: &mut SqlxConnection,
-    table: &TableRef,
-) -> Result<TableStorage, DriverError> {
+pub async fn table_storage(reader: &mut dyn CatalogReader, table: &TableRef) -> Result<TableStorage, DriverError> {
     let schema = table.schema.as_deref().filter(|schema| !schema.is_empty());
-    let strict: Option<i64> = sqlx::query_scalar(catalog::TABLE_STORAGE_SQL)
-        .bind(table.name.as_str())
-        .bind(schema)
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(map_error)?;
+    let query = CatalogQuery::new(catalog::TABLE_STORAGE_SQL)
+        .text(&table.name)
+        .optional_text(schema);
+    let strict = first(reader, query, |row| integer(row, "strict")).await?;
     Ok(TableStorage {
         strict: strict.is_some_and(|strict| strict != 0),
         row_store: false,
@@ -770,36 +747,40 @@ pub(crate) async fn table_storage(
 
 /// The bytes `dbstat` counts for the table and its indexes. SQLite keeps
 /// no comment.
-pub(crate) async fn table_info(connection: &mut SqlxConnection, table: &TableRef) -> Result<TableInfo, DriverError> {
+pub async fn table_info(reader: &mut dyn CatalogReader, table: &TableRef) -> Result<TableInfo, DriverError> {
     let schema = schema_of(table);
-    let read: Result<Vec<(String, i64)>, sqlx::Error> =
-        sqlx::query_as(AssertSqlSafe(catalog::table_pages_sql(&quote(schema))))
-            .bind(schema)
-            .bind(table.name.as_str())
-            .fetch_all(&mut *connection)
-            .await;
+    let query = CatalogQuery::new(catalog::table_pages_sql(&quote(schema)))
+        .text(schema)
+        .text(&table.name);
+    let mut bytes = Vec::new();
+    let read = reader
+        .read(query, &mut |row| {
+            bytes.push((text(row, "type")?, integer(row, "bytes")?));
+            Ok(())
+        })
+        .await;
     match read {
-        Ok(bytes) => Ok(catalog::table_sizes(&bytes)),
+        Ok(()) => Ok(catalog::table_sizes(&bytes)),
         Err(error) if cannot_count_pages(&error) => Ok(TableInfo::default()),
-        Err(error) => Err(map_error(error)),
+        Err(error) => Err(error),
     }
 }
 
 // dbstat is missing from a system SQLite built without SQLITE_ENABLE_DBSTAT_VTAB, and a table or view the user named
 // dbstat hides it and lacks its columns. An interrupt, a lock or an I/O error still fails the read.
-fn cannot_count_pages(error: &sqlx::Error) -> bool {
-    matches!(error, sqlx::Error::Database(database)
-        if database.message() == "no such table: dbstat" || database.message().starts_with("no such column: d."))
+fn cannot_count_pages(error: &DriverError) -> bool {
+    matches!(error, DriverError::Server(diagnostics)
+        if diagnostics.message.contains("no such table: dbstat") || diagnostics.message.contains("no such column: d."))
 }
 
-pub(crate) async fn fetch_table_definition(
-    connection: &mut SqlxConnection,
+pub async fn fetch_table_definition(
+    reader: &mut dyn CatalogReader,
     table: &TableRef,
 ) -> Result<TableDefinition, DriverError> {
     let mut budget = CatalogBudget::default();
-    let shape = table_shape(connection, table, &mut budget).await?;
+    let shape = table_shape(reader, table, &mut budget).await?;
     let schema_sql = quote(schema_of(table));
-    let create_statement = create_statement(connection, table, &mut budget).await?;
+    let create_statement = create_statement(reader, table, &mut budget).await?;
 
     let expressions = match (
         &create_statement,
@@ -824,23 +805,17 @@ pub(crate) async fn fetch_table_definition(
         name: None,
         columns: key_columns,
     });
-    let indexes = indexes(connection, table, &shape, &mut budget).await?;
-    let foreign_keys = foreign_key_rows(connection, table, create_statement.as_deref(), &mut budget).await?;
-    let foreign_keys = resolve_foreign_keys(
-        connection,
-        table,
-        foreign_keys,
-        create_statement.as_deref(),
-        &mut budget,
-    )
-    .await?;
+    let indexes = indexes(reader, table, &shape, &mut budget).await?;
+    let foreign_keys = foreign_key_rows(reader, table, create_statement.as_deref(), &mut budget).await?;
+    let foreign_keys =
+        resolve_foreign_keys(reader, table, foreign_keys, create_statement.as_deref(), &mut budget).await?;
 
-    let inbound = inbound_keys(connection, table, &shape, &mut budget).await?;
+    let inbound = inbound_keys(reader, table, &shape, &mut budget).await?;
 
     let source = match create_statement {
         Some(create_statement) => Some(TableSource {
             create_statement,
-            dependents: dependents(connection, &schema_sql, &table.name, &mut budget).await?,
+            dependents: dependents(reader, &schema_sql, &table.name, &mut budget).await?,
         }),
         None => None,
     };
@@ -859,19 +834,13 @@ pub(crate) async fn fetch_table_definition(
 
 /// The CREATE statement SQLite stored for the table.
 async fn create_statement(
-    connection: &mut SqlxConnection,
+    reader: &mut dyn CatalogReader,
     table: &TableRef,
     budget: &mut CatalogBudget,
 ) -> Result<Option<String>, DriverError> {
     let schema_sql = quote(schema_of(table));
-    let sql = sqlx::query(AssertSqlSafe(catalog::object_sql(&schema_sql)))
-        .bind(table.name.as_str())
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(map_error)?
-        .map(|row| stored_sql(&row))
-        .transpose()?
-        .flatten();
+    let query = CatalogQuery::new(catalog::object_sql(&schema_sql)).text(&table.name);
+    let sql = first(reader, query, stored_sql).await?.flatten();
     budget.keep_optional(sql)
 }
 
@@ -882,54 +851,56 @@ fn release(budget: &mut CatalogBudget, text: Option<String>) {
 }
 
 async fn dependents(
-    connection: &mut SqlxConnection,
+    reader: &mut dyn CatalogReader,
     schema_sql: &str,
     table: &str,
     budget: &mut CatalogBudget,
 ) -> Result<Vec<tablepro_core::ddl::SchemaObjectSource>, DriverError> {
-    let mut rows = sqlx::query(AssertSqlSafe(catalog::dependents_sql(schema_sql))).fetch(&mut *connection);
     let mut schema_rows = Vec::new();
-    while let Some(row) = rows.try_next().await.map_err(map_error)? {
-        let kind = match text(&row, "type")?.as_str() {
-            "index" => SchemaObjectKind::Index,
-            "trigger" => SchemaObjectKind::Trigger,
-            _ => SchemaObjectKind::View,
-        };
-        schema_rows.push(SchemaRow {
-            kind,
-            name: budget.keep(text(&row, "name")?)?,
-            table: budget.keep(text(&row, "tbl_name")?)?,
-            sql: budget.keep(stored_sql(&row)?.unwrap_or_default())?,
-        });
-    }
+    reader
+        .read(CatalogQuery::new(catalog::dependents_sql(schema_sql)), &mut |row| {
+            let kind = match row.text("type")? {
+                Some("index") => SchemaObjectKind::Index,
+                Some("trigger") => SchemaObjectKind::Trigger,
+                _ => SchemaObjectKind::View,
+            };
+            schema_rows.push(SchemaRow {
+                kind,
+                name: budget.keep(text(row, "name")?)?,
+                table: budget.keep(text(row, "tbl_name")?)?,
+                sql: budget.keep(stored_sql(row)?.unwrap_or_default())?,
+            });
+            Ok(())
+        })
+        .await?;
     Ok(select_dependents(table, schema_rows))
 }
 
 async fn indexes(
-    connection: &mut SqlxConnection,
+    reader: &mut dyn CatalogReader,
     table: &TableRef,
     shape: &TableShape,
     budget: &mut CatalogBudget,
 ) -> Result<Vec<IndexInfo>, DriverError> {
     let schema = schema_of(table);
     let mut listed = Vec::new();
-    {
-        let mut rows = sqlx::query(catalog::INDEX_LIST_SQL)
-            .bind(table.name.as_str())
-            .bind(schema)
-            .fetch(&mut *connection);
-        while let Some(entry) = rows.try_next().await.map_err(map_error)? {
+    let query = CatalogQuery::new(catalog::INDEX_LIST_SQL)
+        .text(&table.name)
+        .text(schema);
+    reader
+        .read(query, &mut |row| {
             listed.push((
-                budget.keep(text(&entry, "name")?)?,
-                entry.try_get::<i64, _>("unique").map_err(map_error)? != 0,
-                entry.try_get::<i64, _>("partial").map_err(map_error)? != 0,
-                text(&entry, "origin")? == "pk",
+                budget.keep(text(row, "name")?)?,
+                integer(row, "unique")? != 0,
+                integer(row, "partial")? != 0,
+                row.text("origin")? == Some("pk"),
             ));
-        }
-    }
+            Ok(())
+        })
+        .await?;
     let mut indexes = Vec::with_capacity(listed.len() + 1);
     for (name, unique, partial, primary) in listed {
-        indexes.push(index(connection, schema, name, unique, partial, primary, budget).await?);
+        indexes.push(index(reader, schema, name, unique, partial, primary, budget).await?);
     }
     // An INTEGER PRIMARY KEY is the rowid itself and has no index of its
     // own, but the structure tab still shows the key.
@@ -954,7 +925,7 @@ async fn indexes(
 }
 
 async fn index(
-    connection: &mut SqlxConnection,
+    reader: &mut dyn CatalogReader,
     schema: &str,
     name: String,
     unique: bool,
@@ -962,26 +933,17 @@ async fn index(
     primary: bool,
     budget: &mut CatalogBudget,
 ) -> Result<IndexInfo, DriverError> {
-    let read: Option<String> = sqlx::query(AssertSqlSafe(catalog::index_sql(&quote(schema))))
-        .bind(name.as_str())
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(map_error)?
-        .map(|row| stored_sql(&row))
-        .transpose()?
-        .flatten();
-    let stored_sql = budget.keep_optional(read)?;
+    let query = CatalogQuery::new(catalog::index_sql(&quote(schema))).text(&name);
+    let stored_sql = budget.keep_optional(first(reader, query, stored_sql).await?.flatten())?;
     let mut listed = Vec::new();
-    let mut rows = sqlx::query(catalog::INDEX_XINFO_SQL)
-        .bind(name.as_str())
-        .bind(schema)
-        .fetch(&mut *connection);
-    while let Some(key) = rows.try_next().await.map_err(map_error)? {
-        let cid: i64 = key.try_get("cid").map_err(map_error)?;
-        let descending = key.try_get::<i64, _>("desc").map_err(map_error)? != 0;
-        let column: Option<String> = budget.keep_optional(key.try_get("name").map_err(map_error)?)?;
-        listed.push((cid, descending, column));
-    }
+    let query = CatalogQuery::new(catalog::INDEX_XINFO_SQL).text(&name).text(schema);
+    reader
+        .read(query, &mut |row| {
+            let column = budget.keep_optional(optional_text(row, "name")?)?;
+            listed.push((integer(row, "cid")?, integer(row, "desc")? != 0, column));
+            Ok(())
+        })
+        .await?;
     let parsed = match stored_sql.as_deref() {
         Some(sql) if partial || listed.iter().any(|(cid, _, _)| *cid == -2) => {
             parse_fits(budget, sql)?;
@@ -1034,25 +996,27 @@ async fn index(
 }
 
 async fn table_shape(
-    connection: &mut SqlxConnection,
+    reader: &mut dyn CatalogReader,
     table: &TableRef,
     budget: &mut CatalogBudget,
 ) -> Result<TableShape, DriverError> {
     let schema = schema_of(table);
-    let listed = sqlx::query(catalog::TABLE_LIST_SQL)
-        .bind(table.name.as_str())
-        .bind(schema)
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(map_error)?;
-    let Some(listed) = listed else {
+    let query = CatalogQuery::new(catalog::TABLE_LIST_SQL)
+        .text(&table.name)
+        .text(schema);
+    let listed = first(reader, query, |row| {
+        Ok((
+            text(row, "type")?,
+            integer(row, "wr")? != 0,
+            integer(row, "strict")? != 0,
+        ))
+    })
+    .await?;
+    let Some((kind, without_rowid, strict)) = listed else {
         return Err(no_such_table(schema, &table.name));
     };
-    let kind = text(&listed, "type")?;
-    let without_rowid = listed.try_get::<i64, _>("wr").map_err(map_error)? != 0;
-    let strict = listed.try_get::<i64, _>("strict").map_err(map_error)? != 0;
 
-    let columns = column_rows(connection, &table.name, schema, budget).await?;
+    let columns = column_rows(reader, &table.name, schema, budget).await?;
     let single_column_key = columns.iter().filter(|column| column.pk > 0).count() == 1;
     let mut facts = TableFacts {
         strict,
@@ -1061,7 +1025,7 @@ async fn table_shape(
         descending_key: false,
     };
     if let Some(candidate) = columns.iter().find(|column| column.is_rowid_candidate(&facts)) {
-        let sql = create_statement(connection, table, budget).await?;
+        let sql = create_statement(reader, table, budget).await?;
         facts.descending_key = sql
             .as_deref()
             .is_some_and(|sql| declared_descending_key(sql, &candidate.name));
@@ -1070,23 +1034,32 @@ async fn table_shape(
     Ok(TableShape { kind, facts, columns })
 }
 
-async fn has_table(connection: &mut SqlxConnection, schema_sql: &str, name: &str) -> Result<bool, DriverError> {
-    let found: i64 = sqlx::query_scalar(AssertSqlSafe(catalog::has_table_sql(schema_sql)))
-        .bind(name)
-        .fetch_one(&mut *connection)
-        .await
-        .map_err(map_error)?;
-    Ok(found > 0)
+pub(crate) async fn has_table(
+    reader: &mut dyn CatalogReader,
+    schema_sql: &str,
+    name: &str,
+) -> Result<bool, DriverError> {
+    let query = CatalogQuery::new(catalog::has_table_sql(schema_sql)).text(name);
+    let found = first(reader, query, |row| integer(row, "found")).await?;
+    Ok(found.is_some_and(|found| found > 0))
 }
 
-async fn schema_names(connection: &mut SqlxConnection) -> Result<Vec<String>, DriverError> {
-    sqlx::query_scalar(catalog::DATABASE_LIST_SQL)
-        .fetch_all(&mut *connection)
-        .await
-        .map_err(map_error)
+async fn schema_names(reader: &mut dyn CatalogReader) -> Result<Vec<String>, DriverError> {
+    let mut names = Vec::new();
+    reader
+        .read(CatalogQuery::new(catalog::DATABASE_LIST_SQL), &mut |row| {
+            names.push(text(row, "name")?);
+            Ok(())
+        })
+        .await?;
+    Ok(names)
 }
 
-fn schema_of(table: &TableRef) -> &str {
+fn catalog_bytes() -> i64 {
+    i64::try_from(ByteLimit::CATALOG_DEFAULT.get()).unwrap_or(i64::MAX)
+}
+
+pub(crate) fn schema_of(table: &TableRef) -> &str {
     table
         .schema
         .as_deref()
@@ -1111,12 +1084,8 @@ fn in_schema(sql: &str, schema: &str) -> String {
     }
 }
 
-fn quote(name: &str) -> String {
+pub(crate) fn quote(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
-}
-
-fn text(row: &SqliteRow, column: &str) -> Result<String, DriverError> {
-    row.try_get(column).map_err(map_error)
 }
 
 fn referential_action(keyword: &str) -> Option<ReferentialAction> {

@@ -1,0 +1,145 @@
+//! Editor sessions on a libSQL server, whose stream is what a tab's
+//! transaction lives on.
+
+use std::time::Duration;
+
+use tablepro_core::{CallOptions, DriverError, ReadOnlyRefusal, RowLimit, RunEnd, RunOptions, TransactionState, Value};
+use tokio_util::sync::CancellationToken;
+
+use crate::support::{connect, count, run, run_ok, run_with, session, setup, start};
+
+fn state_call() -> CallOptions {
+    crate::support::within(crate::support::CALL)
+}
+
+/// The server drops a stream after ten seconds without a request.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_transaction_outlives_the_servers_idle_limit() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    setup(connection.as_ref(), &["CREATE TABLE t (id INTEGER PRIMARY KEY)"]).await;
+    let tab = session(connection.as_ref()).await;
+    run_ok(tab.as_ref(), "BEGIN").await;
+    run_ok(tab.as_ref(), "INSERT INTO t VALUES (1)").await;
+
+    tokio::time::sleep(Duration::from_secs(14)).await;
+
+    let state = tab.transaction_state(state_call()).await.expect("a state");
+    assert_eq!(state, TransactionState::InTransaction);
+    run_ok(tab.as_ref(), "COMMIT").await;
+    assert_eq!(count(connection.as_ref(), "SELECT count(*) FROM t").await, 1);
+    tab.close().await;
+    connection.close().await.expect("a close");
+}
+
+/// A mistyped statement ends the run and nothing else, as in SQLite.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_statement_that_does_not_parse_keeps_the_transaction() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    setup(connection.as_ref(), &["CREATE TABLE t (id INTEGER PRIMARY KEY)"]).await;
+    let tab = session(connection.as_ref()).await;
+    run_ok(tab.as_ref(), "BEGIN; INSERT INTO t VALUES (1)").await;
+
+    for wrong in ["SELEC 1", "SELECT * FROM missing", "INSERT INTO t VALUES (1)"] {
+        let (summary, _) = run(tab.as_ref(), wrong).await;
+        assert!(
+            matches!(summary.end, RunEnd::Failed(DriverError::Server(_))),
+            "{wrong}: {:?}",
+            summary.end
+        );
+        assert_eq!(summary.transaction_state, TransactionState::InTransaction, "{wrong}");
+    }
+
+    run_ok(tab.as_ref(), "COMMIT").await;
+    assert_eq!(count(connection.as_ref(), "SELECT count(*) FROM t").await, 1);
+    tab.close().await;
+    connection.close().await.expect("a close");
+}
+
+/// The rows past the limit are not shown, and the insert still happens.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_row_limit_does_not_undo_a_write_that_returns_rows() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    setup(connection.as_ref(), &["CREATE TABLE t (id INTEGER PRIMARY KEY)"]).await;
+    let tab = session(connection.as_ref()).await;
+    let limit = RowLimit::new(2).expect("a limit");
+    let inserts = [
+        "INSERT INTO t VALUES (1), (2), (3), (4) RETURNING id",
+        "WITH more(n) AS (VALUES (5), (6), (7), (8)) INSERT INTO t SELECT n FROM more RETURNING id",
+    ];
+
+    for (done, insert) in (1..).zip(inserts) {
+        let options = RunOptions::new(CancellationToken::new()).with_row_limit(limit);
+        let (summary, events) = run_with(tab.as_ref(), insert, options).await;
+        assert_eq!(summary.end, RunEnd::Completed);
+        assert_eq!(events.rows().len(), 2);
+        assert_eq!(count(connection.as_ref(), "SELECT count(*) FROM t").await, done * 4);
+    }
+    tab.close().await;
+    connection.close().await.expect("a close");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_pragma_holds_for_the_tab_that_set_it() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let tab = session(connection.as_ref()).await;
+    let other = session(connection.as_ref()).await;
+
+    run_ok(tab.as_ref(), "PRAGMA foreign_keys = OFF").await;
+
+    let here = run_ok(tab.as_ref(), "PRAGMA foreign_keys").await.rows();
+    let there = run_ok(other.as_ref(), "PRAGMA foreign_keys").await.rows();
+    assert_eq!(here, [vec![Value::Int(0)]]);
+    assert_eq!(there, [vec![Value::Int(1)]]);
+    tab.close().await;
+    other.close().await;
+    connection.close().await.expect("a close");
+}
+
+/// The server enforces no read-only connection, so nothing a user can
+/// write may get past the check: not after a read, nor under a CTE.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_read_only_tab_runs_no_statement_that_writes() {
+    let fixture = start().await;
+    let writable = connect(&fixture, false).await;
+    setup(writable.as_ref(), &["CREATE TABLE t (id INTEGER PRIMARY KEY)"]).await;
+    let connection = connect(&fixture, true).await;
+    let tab = session(connection.as_ref()).await;
+    let writes = [
+        "INSERT INTO t VALUES (1)",
+        "SELECT 1; INSERT INTO t VALUES (1)",
+        "/* SELECT */ ;; INSERT INTO t VALUES (1)",
+        "WITH more(n) AS (VALUES (5)) INSERT INTO t SELECT n FROM more RETURNING id",
+        "PRAGMA user_version = 4",
+        "CREATE TABLE u (id INTEGER)",
+        "BEGIN IMMEDIATE",
+    ];
+
+    for write in writes {
+        let (summary, _) = run(tab.as_ref(), write).await;
+        assert_eq!(
+            summary.end,
+            RunEnd::Failed(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard)),
+            "{write}"
+        );
+    }
+    run_ok(
+        tab.as_ref(),
+        "SELECT count(*) FROM t; EXPLAIN QUERY PLAN SELECT * FROM t; PRAGMA table_info(t)",
+    )
+    .await;
+
+    assert_eq!(count(writable.as_ref(), "SELECT count(*) FROM t").await, 0);
+    assert_eq!(count(writable.as_ref(), "SELECT count(*) FROM sqlite_schema").await, 1);
+    tab.close().await;
+    connection.close().await.expect("a close");
+    writable.close().await.expect("a close");
+}

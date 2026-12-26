@@ -541,6 +541,7 @@ jobs:
           - tablepro-driver-postgres
           - tablepro-driver-clickhouse
           - tablepro-test-fixtures
+          - tablepro-driver-libsql
           - tablepro-driver-mongodb
           - tablepro-ssh
           - tablepro-driver-redis

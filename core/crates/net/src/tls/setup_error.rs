@@ -1,4 +1,4 @@
-use tablepro_core::ConfigError;
+use tablepro_core::{ConfigError, DriverError, TlsFailure};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -27,5 +27,54 @@ impl TlsSetupError {
             Self::Rustls(..) => "tls_setup.rustls",
             Self::PemEncoding(..) => "tls_setup.pem_encoding",
         }
+    }
+}
+
+impl From<TlsSetupError> for DriverError {
+    fn from(error: TlsSetupError) -> Self {
+        match error {
+            TlsSetupError::Config(error) => Self::Config(error),
+            TlsSetupError::ClientIdentity(error) => Self::Tls {
+                failure: TlsFailure::ClientIdentityInvalid,
+                detail: error.to_string(),
+            },
+            other => Self::Tls {
+                failure: TlsFailure::Other,
+                detail: other.to_string(),
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_refused_client_certificate_is_a_client_identity_failure() {
+        let refused_identity = DriverError::from(TlsSetupError::ClientIdentity(rustls::Error::InconsistentKeys(
+            rustls::InconsistentKeys::KeyMismatch,
+        )));
+        let no_trust_store = DriverError::from(TlsSetupError::Rustls(rustls::Error::General(
+            "no system certificates".to_owned(),
+        )));
+
+        assert!(matches!(
+            refused_identity,
+            DriverError::Tls {
+                failure: TlsFailure::ClientIdentityInvalid,
+                ..
+            }
+        ));
+        assert!(
+            matches!(
+                no_trust_store,
+                DriverError::Tls {
+                    failure: TlsFailure::Other,
+                    ..
+                }
+            ),
+            "{no_trust_store:?}"
+        );
     }
 }

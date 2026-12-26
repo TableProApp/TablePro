@@ -76,15 +76,15 @@ pub async fn dropped_caller_stops_server_statement<E: ServerStopEngine>(engine: 
         .open_editor_session(EditorSessionOptions::default(), CancellationToken::new())
         .await?;
     let marker = unique("dropped");
-    let count_sql = engine.running_statement_count_sql(&marker);
     let unbounded = statement(&engine.unbounded_statement_sql(&marker));
 
     {
         let call = connection.query_bound(&unbounded, RowLimit::EDITOR_DEFAULT, no_deadline());
         let seen = wait_for_running(
             DROPPED_CASE,
+            &engine,
             monitor.as_ref(),
-            &count_sql,
+            &marker,
             |running| running >= 1,
             SEEN_LIMIT,
         );
@@ -99,8 +99,9 @@ pub async fn dropped_caller_stops_server_statement<E: ServerStopEngine>(engine: 
     }
     wait_for_running(
         DROPPED_CASE,
+        &engine,
         monitor.as_ref(),
-        &count_sql,
+        &marker,
         |running| running == 0,
         bound,
     )
@@ -126,15 +127,15 @@ pub async fn dropped_editor_run_stops_server_statement<E: ServerStopEngine>(
         .open_editor_session(EditorSessionOptions::default(), CancellationToken::new())
         .await?;
     let marker = unique("dropped_editor");
-    let count_sql = engine.running_statement_count_sql(&marker);
     let unbounded = engine.unbounded_statement_sql(&marker);
 
     {
         let run = run_editor(session.as_ref(), &unbounded, run_options());
         let seen = wait_for_running(
             DROPPED_EDITOR_CASE,
+            &engine,
             monitor.as_ref(),
-            &count_sql,
+            &marker,
             |running| running >= 1,
             SEEN_LIMIT,
         );
@@ -152,8 +153,9 @@ pub async fn dropped_editor_run_stops_server_statement<E: ServerStopEngine>(
     }
     wait_for_running(
         DROPPED_EDITOR_CASE,
+        &engine,
         monitor.as_ref(),
-        &count_sql,
+        &marker,
         |running| running == 0,
         bound,
     )

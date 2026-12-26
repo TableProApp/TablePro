@@ -85,6 +85,7 @@ A server error keeps the shape the server sent it in. `ServerCode` holds each en
 | `Tds { number, state, class }` | SQL Server | SQL Server error 2627 |
 | `ClickHouse { code }` | ClickHouse | ClickHouse code 62 |
 | `Sqlite { primary, extended }` | SQLite | SQLite error 2067 |
+| `LibSql { code }` | libSQL | libSQL error SQLITE_CONSTRAINT |
 | `Cql { code }` | Cassandra, ScyllaDB | CQL error 0x2200 |
 | `Redis { prefix }` | Redis | the error reply's first word, such as WRONGTYPE |
 | `Mongo { code, name }` | MongoDB | MongoDB error 11000 |

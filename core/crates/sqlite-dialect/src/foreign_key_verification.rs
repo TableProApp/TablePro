@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use tablepro_core::ddl::ColumnRename;
 use tablepro_core::{CatalogBudget, DriverError, ServerCode, ServerDiagnostics};
 
-use crate::errors::{SQLITE_CONSTRAINT, SQLITE_CONSTRAINT_FOREIGNKEY};
+use crate::result_code::{SQLITE_CONSTRAINT, SQLITE_CONSTRAINT_FOREIGNKEY};
 
 // The rows of `foreign_key_check` for each child table checked, in its order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

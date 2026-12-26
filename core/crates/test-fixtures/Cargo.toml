@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64.workspace = true
 rcgen.workspace = true
 rustls.workspace = true
 tablepro-test-support.workspace = true

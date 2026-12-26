@@ -4,8 +4,6 @@
 //! and their shadow tables with them: their rows belong to a module the
 //! loading side may not have.
 
-use sqlx::Row;
-use sqlx::sqlite::{SqliteConnection as SqlxConnection, SqliteRow};
 use tablepro_core::dump::{
     DumpCatalog, DumpDialect, DumpObject, DumpObjectKind, DumpScope, DumpSection, DumpSkip, DumpSkipReason,
     DumpStatement, DumpTable,
@@ -13,9 +11,11 @@ use tablepro_core::dump::{
 use tablepro_core::meta::TableRef;
 use tablepro_core::{DriverError, UnsupportedFeature};
 
-use crate::catalog::{self, MAIN_SCHEMA};
+use crate::catalog::MAIN_SCHEMA;
+use crate::catalog_reader::{CatalogQuery, CatalogReader, CatalogRow, integer, text};
 use crate::dialect::SqliteDialect;
-use crate::errors::map_error;
+use crate::metadata::has_table;
+use crate::stored_text::{capped, stored_sql};
 
 impl DumpDialect for SqliteDialect {
     /// Foreign keys go off before the transaction, the only place the
@@ -43,7 +43,7 @@ fn objects_sql() -> String {
          LEFT JOIN pragma_table_list AS l ON m.type = 'table' AND l.schema = ?1 AND l.name = m.name \
          WHERE m.sql IS NOT NULL AND m.name NOT LIKE 'sqlite!_%' ESCAPE '!' \
          ORDER BY m.rowid",
-        crate::statement_limit::capped("m.sql")
+        capped("m.sql")
     )
 }
 
@@ -59,10 +59,7 @@ struct SchemaEntry {
 
 /// The objects of `main`. An attached database's names would follow it
 /// into the file, so only `main` is dumped.
-pub(crate) async fn read_dump_catalog(
-    connection: &mut SqlxConnection,
-    scope: &DumpScope,
-) -> Result<DumpCatalog, DriverError> {
+pub async fn read_dump_catalog(reader: &mut dyn CatalogReader, scope: &DumpScope) -> Result<DumpCatalog, DriverError> {
     if let DumpScope::Schema(schema) = scope
         && schema != MAIN_SCHEMA
     {
@@ -70,47 +67,32 @@ pub(crate) async fn read_dump_catalog(
             feature: UnsupportedFeature::SqlDump,
         });
     }
-    let entries = sqlx::query(sqlx::AssertSqlSafe(objects_sql()))
-        .bind(MAIN_SCHEMA)
-        .fetch_all(&mut *connection)
-        .await
-        .map_err(map_error)?
-        .iter()
-        .map(schema_entry)
-        .collect::<Result<Vec<_>, _>>()?;
-    let counters = match has_sequence_table(connection).await? {
-        true => sqlx::query(SEQUENCE_SQL)
-            .fetch_all(&mut *connection)
-            .await
-            .map_err(map_error)?
-            .iter()
-            .map(|row| Ok((text(row, "name")?, row.try_get::<i64, _>("seq").map_err(map_error)?)))
-            .collect::<Result<Vec<_>, DriverError>>()?,
-        false => Vec::new(),
-    };
+    let mut entries = Vec::new();
+    reader
+        .read(CatalogQuery::new(objects_sql()).text(MAIN_SCHEMA), &mut |row| {
+            entries.push(schema_entry(row)?);
+            Ok(())
+        })
+        .await?;
+    let mut counters = Vec::new();
+    if has_table(reader, "\"main\"", "sqlite_sequence").await? {
+        reader
+            .read(CatalogQuery::new(SEQUENCE_SQL), &mut |row| {
+                counters.push((text(row, "name")?, integer(row, "seq")?));
+                Ok(())
+            })
+            .await?;
+    }
     Ok(dump_catalog(entries, &counters))
 }
 
-async fn has_sequence_table(connection: &mut SqlxConnection) -> Result<bool, DriverError> {
-    let found: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(catalog::has_table_sql("\"main\"")))
-        .bind("sqlite_sequence")
-        .fetch_one(&mut *connection)
-        .await
-        .map_err(map_error)?;
-    Ok(found > 0)
-}
-
-fn schema_entry(row: &SqliteRow) -> Result<SchemaEntry, DriverError> {
+fn schema_entry(row: &dyn CatalogRow) -> Result<SchemaEntry, DriverError> {
     Ok(SchemaEntry {
         kind: text(row, "type")?,
         name: text(row, "name")?,
-        sql: crate::statement_limit::stored_sql(row)?.unwrap_or_default(),
+        sql: stored_sql(row)?.unwrap_or_default(),
         table_kind: text(row, "kind")?,
     })
-}
-
-fn text(row: &SqliteRow, column: &str) -> Result<String, DriverError> {
-    row.try_get(column).map_err(map_error)
 }
 
 /// The counters go back after the rows, which move them, and before the

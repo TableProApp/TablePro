@@ -5,11 +5,14 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use http::Uri;
+use hyper_rustls::{FixedServerNameResolver, HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::rt::TokioIo;
-use tablepro_core::{TimeoutPhase, Transport, TransportError};
+use rustls::ClientConfig;
+use rustls_pki_types::ServerName;
+use tablepro_core::{ConfigError, DriverError, TimeoutPhase, Transport, TransportError};
 use tower_service::Service;
 
-use crate::transport_io::TransportIo;
+use super::transport_io::TransportIo;
 
 type Connecting = Pin<Box<dyn Future<Output = Result<TokioIo<TransportIo>, TransportError>> + Send>>;
 
@@ -21,13 +24,13 @@ type Connecting = Pin<Box<dyn Future<Output = Result<TokioIo<TransportIo>, Trans
 /// direct socket and an SSH forward, and an SSH forward never reaches a
 /// DNS lookup of a name only the far side can resolve.
 #[derive(Clone)]
-pub(crate) struct TransportConnector {
+pub struct TransportConnector {
     transport: Arc<dyn Transport>,
     connect_timeout: Duration,
 }
 
 impl TransportConnector {
-    pub(crate) fn new(transport: Arc<dyn Transport>, connect_timeout: Duration) -> Self {
+    pub fn new(transport: Arc<dyn Transport>, connect_timeout: Duration) -> Self {
         Self {
             transport,
             connect_timeout,
@@ -58,6 +61,23 @@ impl Service<Uri> for TransportConnector {
             }
         })
     }
+}
+
+/// TLS over the transport's stream, against the trust `config` holds and
+/// the name the target checks, whatever host the URL carries.
+pub fn secured(
+    connector: TransportConnector,
+    config: Arc<ClientConfig>,
+    server_name: &str,
+) -> Result<HttpsConnector<TransportConnector>, DriverError> {
+    let name = ServerName::try_from(server_name.to_owned())
+        .map_err(|_| DriverError::Config(ConfigError::InvalidServerName))?;
+    Ok(HttpsConnectorBuilder::new()
+        .with_tls_config((*config).clone())
+        .https_only()
+        .with_server_name_resolver(FixedServerNameResolver::new(name))
+        .enable_http1()
+        .wrap_connector(connector))
 }
 
 #[cfg(test)]

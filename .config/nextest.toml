@@ -4,6 +4,7 @@ mysql = { max-threads = 1 }
 mssql = { max-threads = 1 }
 clickhouse = { max-threads = 1 }
 cassandra = { max-threads = 1 }
+libsql = { max-threads = 1 }
 redis = { max-threads = 1 }
 mongodb = { max-threads = 1 }
 ssh = { max-threads = 1 }
@@ -47,6 +48,10 @@ test-group = 'clickhouse'
 [[profile.default.overrides]]
 filter = 'package(tablepro-driver-cassandra)'
 test-group = 'cassandra'
+
+[[profile.default.overrides]]
+filter = 'package(tablepro-driver-libsql)'
+test-group = 'libsql'
 
 [[profile.default.overrides]]
 filter = 'package(tablepro-driver-redis)'

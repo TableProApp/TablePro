@@ -55,6 +55,7 @@ body:
         - ClickHouse
         - Oracle
         - DuckDB
+        - libSQL / Turso
         - BigQuery
         - Spanner
         - Cassandra

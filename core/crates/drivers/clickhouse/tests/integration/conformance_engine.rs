@@ -15,7 +15,7 @@ use tablepro_test_fixtures::ClickHouseFixture;
 use tablepro_test_support::FaultTransport;
 use tablepro_test_support::conformance::{
     ConformanceDdlEngine, ConformanceEngine, ConformanceFailure, LargeTableEngine, NetworkConformanceEngine,
-    ServerStopEngine, TypedConformanceEngine, UnsupportedTypeCase,
+    StatementListEngine, TypedConformanceEngine, UnsupportedTypeCase,
 };
 
 use crate::support::{DATABASE, direct, options_over, password, quoted};
@@ -97,7 +97,7 @@ impl NetworkConformanceEngine for ClickHouseEngine {
     }
 }
 
-impl ServerStopEngine for ClickHouseEngine {
+impl StatementListEngine for ClickHouseEngine {
     fn running_statement_count_sql(&self, marker: &str) -> String {
         format!(
             "SELECT count() FROM system.processes \

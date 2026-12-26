@@ -154,3 +154,4 @@ The Status line of each page says what later decisions changed.
 | [0148](0148-never-hides-a-connection-from-every-tool.md) | An AI policy of Never hides a connection from every tool |
 | [0149](0149-schema-and-database-drops-join-the-changes-held-until-save.md) | Schema and database drops join the changes held until Save |
 | [0150](0150-linux-and-windows-link-sqlcipher.md) | Linux and Windows link SQLCipher as their SQLite |
+| [0151](0151-libsql-shares-sqlite-s-sql-and-clickhouse-s-http.md) | libSQL shares SQLite's SQL and ClickHouse's HTTP client |

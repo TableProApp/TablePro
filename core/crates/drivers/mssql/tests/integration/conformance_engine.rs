@@ -14,7 +14,7 @@ use tablepro_test_fixtures::MssqlFixture;
 use tablepro_test_support::FaultTransport;
 use tablepro_test_support::conformance::{
     BoundedDdlEngine, ConformanceDdlEngine, ConformanceEngine, ConformanceFailure, EditorTransactionEngine,
-    LargeTableEngine, NetworkConformanceEngine, PooledConformanceEngine, ServerStopEngine, TypedConformanceEngine,
+    LargeTableEngine, NetworkConformanceEngine, PooledConformanceEngine, StatementListEngine, TypedConformanceEngine,
     UnsupportedTypeCase,
 };
 
@@ -96,7 +96,7 @@ impl NetworkConformanceEngine for MssqlEngine {
     }
 }
 
-impl ServerStopEngine for MssqlEngine {
+impl StatementListEngine for MssqlEngine {
     fn running_statement_count_sql(&self, marker: &str) -> String {
         format!(
             "SELECT COUNT(*) FROM sys.dm_exec_requests r \

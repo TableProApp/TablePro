@@ -119,6 +119,10 @@ impl FixtureImage {
         name: "mongo",
         tag: "7.0",
     };
+    pub const LIBSQL: Self = Self {
+        name: "ghcr.io/tursodatabase/libsql-server",
+        tag: "v0.24.33",
+    };
     pub const PGBOUNCER: Self = Self {
         name: "edoburu/pgbouncer",
         tag: "v1.25.2-p0",

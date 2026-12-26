@@ -151,6 +151,12 @@ fn diagnostics_codes_rendered_per_engine() {
         (ServerCode::ClickHouse { code: 60 }, "ClickHouse code 60"),
         (ServerCode::Cql { code: 0x2200 }, "CQL error 0x2200"),
         (
+            ServerCode::LibSql {
+                code: "SQLITE_CONSTRAINT".to_owned(),
+            },
+            "libSQL error SQLITE_CONSTRAINT",
+        ),
+        (
             ServerCode::Sqlite {
                 primary: 19,
                 extended: 2067,

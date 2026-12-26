@@ -24,14 +24,15 @@ use tablepro_core::{
 use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
+use tablepro_sqlite_dialect::{SqliteDialect, metadata};
+
+use crate::catalog::SqlxCatalog;
 use crate::cipher::Access;
 use crate::create_file::make_file;
 use crate::deadline;
-use crate::dialect::SqliteDialect;
 use crate::editor_session::SqliteEditorSession;
 use crate::errors::{map_error, map_open_error};
 use crate::interrupt::{InterruptFlag, SqliteStop};
-use crate::metadata;
 use crate::open::connect_options;
 use crate::opened_file::{FileOpener, OpenedFile};
 use crate::result_stream::{StreamOutcome, collect, count, run_bound, run_script, stream_bound as stream_bound_rows};
@@ -386,14 +387,16 @@ impl Connection for SqliteConnection {
     }
 
     async fn list_schemas(&self, options: CallOptions) -> Result<Vec<SchemaInfo>, DriverError> {
-        self.read_catalog(options, |connection| Box::pin(metadata::list_schemas(connection)))
-            .await
+        self.read_catalog(options, |connection| {
+            Box::pin(async move { metadata::list_schemas(&mut SqlxCatalog::new(connection)).await })
+        })
+        .await
     }
 
     async fn list_objects(&self, scope: &ObjectScope, options: CallOptions) -> Result<Vec<ObjectInfo>, DriverError> {
         let scope = scope.clone();
         self.read_catalog(options, move |connection| {
-            Box::pin(async move { metadata::list_objects(connection, &scope).await })
+            Box::pin(async move { metadata::list_objects(&mut SqlxCatalog::new(connection), &scope).await })
         })
         .await
     }
@@ -405,7 +408,7 @@ impl Connection for SqliteConnection {
     ) -> Result<Option<ObjectDefinition>, DriverError> {
         let object = object.clone();
         self.read_catalog(options, move |connection| {
-            Box::pin(async move { metadata::fetch_object_definition(connection, &object).await })
+            Box::pin(async move { metadata::fetch_object_definition(&mut SqlxCatalog::new(connection), &object).await })
         })
         .await
     }
@@ -413,7 +416,9 @@ impl Connection for SqliteConnection {
     async fn read_dump_catalog(&self, scope: &DumpScope, options: CallOptions) -> Result<DumpCatalog, DriverError> {
         let scope = scope.clone();
         self.read_catalog(options, move |connection| {
-            Box::pin(async move { crate::dump::read_dump_catalog(connection, &scope).await })
+            Box::pin(async move {
+                tablepro_sqlite_dialect::read_dump_catalog(&mut SqlxCatalog::new(connection), &scope).await
+            })
         })
         .await
     }
@@ -421,7 +426,7 @@ impl Connection for SqliteConnection {
     async fn fetch_columns(&self, table: &TableRef, options: CallOptions) -> Result<Vec<ColumnInfo>, DriverError> {
         let table = table.clone();
         self.read_catalog(options, move |connection| {
-            Box::pin(async move { metadata::fetch_columns(connection, &table).await })
+            Box::pin(async move { metadata::fetch_columns(&mut SqlxCatalog::new(connection), &table).await })
         })
         .await
     }
@@ -429,7 +434,7 @@ impl Connection for SqliteConnection {
     async fn fetch_indexes(&self, table: &TableRef, options: CallOptions) -> Result<Vec<IndexInfo>, DriverError> {
         let table = table.clone();
         self.read_catalog(options, move |connection| {
-            Box::pin(async move { metadata::fetch_indexes(connection, &table).await })
+            Box::pin(async move { metadata::fetch_indexes(&mut SqlxCatalog::new(connection), &table).await })
         })
         .await
     }
@@ -441,7 +446,7 @@ impl Connection for SqliteConnection {
     ) -> Result<Vec<ForeignKeyInfo>, DriverError> {
         let table = table.clone();
         self.read_catalog(options, move |connection| {
-            Box::pin(async move { metadata::fetch_foreign_keys(connection, &table).await })
+            Box::pin(async move { metadata::fetch_foreign_keys(&mut SqlxCatalog::new(connection), &table).await })
         })
         .await
     }
@@ -453,7 +458,9 @@ impl Connection for SqliteConnection {
     ) -> Result<Vec<OutboundForeignKey>, DriverError> {
         let table = table.clone();
         self.read_catalog(options, move |connection| {
-            Box::pin(async move { metadata::fetch_outbound_foreign_keys(connection, &table).await })
+            Box::pin(
+                async move { metadata::fetch_outbound_foreign_keys(&mut SqlxCatalog::new(connection), &table).await },
+            )
         })
         .await
     }
@@ -465,7 +472,9 @@ impl Connection for SqliteConnection {
     ) -> Result<Vec<InboundForeignKey>, DriverError> {
         let table = table.clone();
         self.read_catalog(options, move |connection| {
-            Box::pin(async move { metadata::fetch_inbound_foreign_keys(connection, &table).await })
+            Box::pin(
+                async move { metadata::fetch_inbound_foreign_keys(&mut SqlxCatalog::new(connection), &table).await },
+            )
         })
         .await
     }
@@ -477,7 +486,7 @@ impl Connection for SqliteConnection {
     ) -> Result<TableDefinition, DriverError> {
         let table = table.clone();
         self.read_catalog(options, move |connection| {
-            Box::pin(async move { metadata::fetch_table_definition(connection, &table).await })
+            Box::pin(async move { metadata::fetch_table_definition(&mut SqlxCatalog::new(connection), &table).await })
         })
         .await
     }
@@ -485,7 +494,7 @@ impl Connection for SqliteConnection {
     async fn row_identity(&self, table: &TableRef, options: CallOptions) -> Result<RowIdentity, DriverError> {
         let table = table.clone();
         self.read_catalog(options, move |connection| {
-            Box::pin(async move { metadata::row_identity(connection, &table).await })
+            Box::pin(async move { metadata::row_identity(&mut SqlxCatalog::new(connection), &table).await })
         })
         .await
     }
@@ -493,7 +502,7 @@ impl Connection for SqliteConnection {
     async fn table_estimate(&self, table: &TableRef, options: CallOptions) -> Result<TableEstimate, DriverError> {
         let table = table.clone();
         self.read_catalog(options, move |connection| {
-            Box::pin(async move { metadata::table_estimate(connection, &table).await })
+            Box::pin(async move { metadata::table_estimate(&mut SqlxCatalog::new(connection), &table).await })
         })
         .await
     }
@@ -501,7 +510,7 @@ impl Connection for SqliteConnection {
     async fn table_info(&self, table: &TableRef, options: CallOptions) -> Result<TableInfo, DriverError> {
         let table = table.clone();
         self.read_catalog(options, move |connection| {
-            Box::pin(async move { metadata::table_info(connection, &table).await })
+            Box::pin(async move { metadata::table_info(&mut SqlxCatalog::new(connection), &table).await })
         })
         .await
     }
@@ -509,7 +518,7 @@ impl Connection for SqliteConnection {
     async fn table_storage(&self, table: &TableRef, options: CallOptions) -> Result<TableStorage, DriverError> {
         let table = table.clone();
         self.read_catalog(options, move |connection| {
-            Box::pin(async move { metadata::table_storage(connection, &table).await })
+            Box::pin(async move { metadata::table_storage(&mut SqlxCatalog::new(connection), &table).await })
         })
         .await
     }

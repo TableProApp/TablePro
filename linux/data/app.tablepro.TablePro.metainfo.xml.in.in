@@ -9,9 +9,9 @@
   <summary>Work with your databases</summary>
   <description>
     <p>
-      TablePro connects to PostgreSQL, MySQL, MariaDB, SQLite, DuckDB, SQL
-      Server, ClickHouse, Cassandra, ScyllaDB, Redis and MongoDB. Browse tables,
-      edit rows in place, run SQL with syntax highlighting, and reach servers
+      TablePro connects to PostgreSQL, MySQL, MariaDB, SQLite, libSQL,
+      DuckDB, SQL Server, ClickHouse, Cassandra, ScyllaDB, Redis and MongoDB.
+      Browse tables, edit rows in place, run SQL with syntax highlighting, and reach servers
       behind an SSH bastion.
     </p>
     <p>It can:</p>

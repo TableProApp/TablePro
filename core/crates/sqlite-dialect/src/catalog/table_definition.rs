@@ -124,7 +124,7 @@ pub(crate) fn generated_expressions(
     };
     let mut expressions = HashMap::new();
     for (name, text) in texts {
-        crate::statement_limit::parse_fits(budget, text)?;
+        crate::stored_text::parse_fits(budget, text)?;
         match parsed_expression(text) {
             Some(expression) => {
                 let rendered = budget.keep(expression.to_string())?;

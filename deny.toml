@@ -66,7 +66,7 @@ deny = [
     { crate = "rust_decimal", reason = "decimals use tablepro_core::value::SqlDecimal; rust_decimal stops at 28 digits and has no NaN or infinity" },
     { crate = "backoff", reason = "unmaintained" },
     { crate = "instant", reason = "unmaintained" },
-    { crate = "tablepro-test-fixtures", wrappers = ["tablepro", "tablepro-driver-cassandra", "tablepro-driver-clickhouse", "tablepro-driver-mongodb", "tablepro-driver-mssql", "tablepro-driver-mysql", "tablepro-driver-postgres", "tablepro-driver-redis", "tablepro-session", "tablepro-ssh"], reason = "container fixtures are a dev-only leaf; extend the wrappers with each new dependent" },
+    { crate = "tablepro-test-fixtures", wrappers = ["tablepro", "tablepro-driver-cassandra", "tablepro-driver-clickhouse", "tablepro-driver-libsql", "tablepro-driver-mongodb", "tablepro-driver-mssql", "tablepro-driver-mysql", "tablepro-driver-postgres", "tablepro-driver-redis", "tablepro-session", "tablepro-ssh"], reason = "container fixtures are a dev-only leaf; extend the wrappers with each new dependent" },
     { crate = "libsqlite3-sys", deny-multiple-versions = true, reason = "two SQLite builds in one binary conflict" },
 ]
 
