@@ -151,10 +151,14 @@ extension RedisPluginDriver {
 
     private func valueCell(for content: RedisKeyContents) -> PluginCellValue? {
         guard let preview = content.preview else { return nil }
-        guard content.kind == .string, let byteLimit = content.stringByteLimit else {
-            return previewCell(preview, kind: content.kind)
+        let cell: PluginCellValue
+        if content.kind == .string, let byteLimit = content.stringByteLimit {
+            cell = shownStringCell(preview, length: content.length, byteLimit: byteLimit)
+        } else {
+            cell = previewCell(preview, kind: content.kind)
         }
-        return shownStringCell(preview, length: content.length, byteLimit: byteLimit)
+        RedisShownValues.shared.remember(RedisShownLoss(showing: content), showing: cell, of: content.kind)
+        return cell
     }
 
     private func shownStringCell(_ reply: RedisReply, length: Int?, byteLimit: Int) -> PluginCellValue {
@@ -175,11 +179,11 @@ extension RedisPluginDriver {
         case .string:
             return stringCell(from: reply)
         case .hash:
-            return .fromOptional(RedisKeySummary.jsonObject(flatPairs: scanElements(from: reply).map(\.displayText)))
+            return .fromOptional(RedisKeySummary.jsonObject(flatPairs: reply.scannedElements.map(\.displayText)))
         case .list:
             return .fromOptional(RedisKeySummary.jsonArray(elements: (reply.arrayValue ?? []).map(\.displayText)))
         case .set:
-            return .fromOptional(RedisKeySummary.jsonArray(elements: scanElements(from: reply).map(\.displayText)))
+            return .fromOptional(RedisKeySummary.jsonArray(elements: reply.scannedElements.map(\.displayText)))
         case .zset:
             return .fromOptional(RedisKeySummary.jsonScorePairs(flatPairs: (reply.arrayValue ?? []).map(\.displayText)))
         case .stream:
@@ -196,13 +200,6 @@ extension RedisPluginDriver {
         default:
             return .text(reply.displayText)
         }
-    }
-
-    func scanElements(from reply: RedisReply) -> [RedisReply] {
-        if case .array(let parts) = reply, parts.count == 2, let items = parts[1].arrayValue {
-            return items
-        }
-        return reply.arrayValue ?? []
     }
 
     func streamEntries(from reply: RedisReply) -> [(id: String, flatFields: [String])] {

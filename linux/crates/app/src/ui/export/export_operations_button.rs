@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use gtk4 as gtk;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
@@ -5,9 +7,11 @@ use gtk4::{gio, glib};
 use libadwaita as adw;
 use libadwaita::subclass::prelude::*;
 
-use super::ExportJobItem;
 use super::export_failure_text::{progress_text, tables_progress_text};
+use super::{ExportJobItem, ExportJobKind};
 use crate::i18n::gettext;
+
+const PULSE_EVERY: Duration = Duration::from_millis(100);
 
 mod imp {
     use super::*;
@@ -102,8 +106,12 @@ fn job_row(item: &ExportJobItem) -> gtk::Widget {
     text.append(&subtitle);
 
     let stop = gtk::Button::from_icon_name(crate::ui::icons::PROCESS_STOP);
-    crate::ui::a11y::describe_icon_button(&stop, &gettext("Stop Export"), None);
-    // Every job has a bar and a Stop Export, so each says which file.
+    let stop_label = match item.kind() {
+        ExportJobKind::Rows | ExportJobKind::WholeFile => gettext("Stop Export"),
+        ExportJobKind::Backup => gettext("Stop Backup"),
+    };
+    crate::ui::a11y::describe_icon_button(&stop, &stop_label, None);
+    // Every job has a bar and a stop button, so each says which file.
     progress.update_relation(&[gtk::accessible::Relation::LabelledBy(&[title.upcast_ref()])]);
     stop.update_relation(&[gtk::accessible::Relation::DescribedBy(&[title.upcast_ref()])]);
     stop.set_valign(gtk::Align::Center);
@@ -127,6 +135,9 @@ fn job_row(item: &ExportJobItem) -> gtk::Widget {
     content.append(&stop);
 
     show_progress(item, &progress, &subtitle);
+    if item.kind() != ExportJobKind::Rows {
+        keep_pulsing(&progress);
+    }
     let (progress_bar, subtitle_label) = (progress.downgrade(), subtitle.downgrade());
     item.connect_rows_notify(move |item| {
         if let (Some(progress), Some(subtitle)) = (progress_bar.upgrade(), subtitle_label.upgrade()) {
@@ -141,13 +152,33 @@ fn job_row(item: &ExportJobItem) -> gtk::Widget {
         .upcast()
 }
 
+/// Nothing tells how far such a job is, so its bar moves to say that it
+/// still runs.
+fn keep_pulsing(progress: &gtk::ProgressBar) {
+    progress.pulse();
+    let bar = progress.downgrade();
+    glib::timeout_add_local(PULSE_EVERY, move || match bar.upgrade() {
+        Some(bar) => {
+            bar.pulse();
+            glib::ControlFlow::Continue
+        }
+        None => glib::ControlFlow::Break,
+    });
+}
+
 /// A bar that fills when the total is known, and pulses with each
 /// chunk written when it is not.
 fn show_progress(item: &ExportJobItem, progress: &gtk::ProgressBar, subtitle: &gtk::Label) {
-    if item.is_whole_file() {
-        progress.pulse();
-        subtitle.set_label(&gettext("Writing the file…"));
-        return;
+    match item.kind() {
+        ExportJobKind::Rows => {}
+        ExportJobKind::WholeFile => {
+            subtitle.set_label(&gettext("Writing the file…"));
+            return;
+        }
+        ExportJobKind::Backup => {
+            subtitle.set_label(&gettext("Writing the backup…"));
+            return;
+        }
     }
     match item.fraction() {
         Some(fraction) => progress.set_fraction(fraction),

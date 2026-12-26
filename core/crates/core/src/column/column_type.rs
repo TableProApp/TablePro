@@ -28,6 +28,17 @@ impl ColumnType {
         Self::untyped_text(String::new())
     }
 
+    /// Whether the column declares no type, as SQLite's `v` in
+    /// `t (id, v)` or ANY in a STRICT table: it keeps each value's own
+    /// type, and compares 2 and '2' as two values.
+    pub fn stores_any_type(&self) -> bool {
+        let declared = self.name.trim();
+        matches!(self.kind, ColumnKind::Other)
+            && self.dynamic_storage
+            && self.read_form == ReadForm::Native
+            && (declared.is_empty() || declared.eq_ignore_ascii_case("ANY"))
+    }
+
     /// The fallback for a type no driver placed: the value is the
     /// server's text and the grid treats it as such.
     pub fn untyped_text(name: impl Into<String>) -> Self {

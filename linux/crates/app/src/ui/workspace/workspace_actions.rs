@@ -24,10 +24,13 @@ type ActionInput = fn() -> WorkspaceInput;
 /// they are not left greyed out with no reason.
 const HISTORY_ACTIONS: [&str; 2] = ["show-history", "show-saved-queries"];
 
-const ENTRIES: [(&str, ActionInput); 12] = [
+const ENTRIES: [(&str, ActionInput); 13] = [
     ("new-editor-tab", || WorkspaceInput::NewEditorTab),
     (EXPORT_DATABASE, || {
         WorkspaceInput::Transfer(TransferInput::ExportDatabase)
+    }),
+    (BACKUP_DATABASE, || {
+        WorkspaceInput::Transfer(TransferInput::BackupDatabase)
     }),
     (IMPORT_SQL_FILE, || {
         WorkspaceInput::Transfer(TransferInput::ImportSqlFile)
@@ -55,6 +58,7 @@ const ENTRIES: [(&str, ActionInput); 12] = [
 pub(super) const SAVE_PENDING: &str = "save-pending-changes";
 
 const EXPORT_DATABASE: &str = "export-database";
+const BACKUP_DATABASE: &str = "backup-database";
 const IMPORT_SQL_FILE: &str = "import-sql-file";
 const SERVER_PROCESSES: &str = "server-processes";
 const REOPEN_CLOSED_TAB: &str = "reopen-closed-tab";
@@ -156,6 +160,7 @@ pub(super) fn install(window: &adw::ApplicationWindow, shell: &WorkspaceShell) {
     for name in HISTORY_ACTIONS {
         set_enabled(window, name, false);
     }
+    set_enabled(window, BACKUP_DATABASE, false);
 }
 
 /// Take the actions off the window as its shell goes.
@@ -172,13 +177,19 @@ pub(super) fn remove(window: &adw::ApplicationWindow) {
 }
 
 /// Offer Export Database and Import SQL File where the session in front
-/// has a SQL dump, Import only where it may write, and Server Processes
-/// where the engine has a process list.
+/// has a SQL dump, Back Up Database where the driver supports a file
+/// backup, Import only where it may write, and Server Processes where the
+/// engine has a process list.
 pub(crate) fn show_transfer_actions(window: &adw::ApplicationWindow, front: Option<&tablepro_session::Session>) {
     set_enabled(
         window,
         EXPORT_DATABASE,
         front.is_some_and(super::database_transfer::dumps),
+    );
+    set_enabled(
+        window,
+        BACKUP_DATABASE,
+        front.is_some_and(super::database_transfer::backs_up_to_file),
     );
     set_enabled(
         window,

@@ -35,13 +35,13 @@ struct DataGridCellPasteBlock: Equatable {
             return DataGridCellPasteBlock(lines: copied.fields, isGridCopy: true, expressionFields: copied.expressionFields ?? [:])
         }
         guard (text as NSString).length <= maxLength else { return nil }
-        return DataGridCellPasteBlock(lines: pastedLines(text).map { $0.components(separatedBy: "\t") }, isGridCopy: false)
+        return DataGridCellPasteBlock(lines: pastedLines(text), isGridCopy: false)
     }
 
-    // A CRLF copy folds to LF; empty lines at the end are a spreadsheet's trailing breaks, not rows.
-    static func pastedLines(_ text: String) -> [String] {
-        var lines = text.replacingOccurrences(of: "\r\n", with: "\n", options: .literal).components(separatedBy: .newlines)
-        while lines.count > 1, lines.last?.isEmpty == true {
+    // Empty lines at the end are a spreadsheet's trailing breaks, not rows.
+    private static func pastedLines(_ text: String) -> [[String]] {
+        var lines = TabSeparatedText.lines(in: text)
+        while lines.count > 1, lines.last == [""] {
             lines.removeLast()
         }
         return lines

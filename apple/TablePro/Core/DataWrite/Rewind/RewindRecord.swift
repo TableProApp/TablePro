@@ -31,6 +31,8 @@ struct RewindRecord: Codable, Sendable, Identifiable, Equatable {
     let operations: [RowWriteOperation]
     // Nil in a record saved before views could be edited, and in one that wrote a table.
     var writtenThroughView: Bool?
+    // The table under that view, whose tabs show the rows too. Nil in a record saved before it was kept.
+    var viewBaseTable: DataWriteTarget?
 
     var reversibleOperations: [RowWriteOperation] {
         operations.filter { refusal(of: $0) == nil }

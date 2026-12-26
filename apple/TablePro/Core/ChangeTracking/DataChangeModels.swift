@@ -127,6 +127,8 @@ struct RowChange: Identifiable, Equatable {
     let rowID: RowID
     let type: ChangeType
     var cellChanges: [CellChange]
+
+    // The row as it was read. For an insert, the row a duplicate or a paste was filled from, nil for a blank one.
     var originalRow: [PluginCellValue]?
 
     /// The columns the row has no field for: as it was read for an update or a delete, and as it
@@ -278,12 +280,13 @@ struct InsertedRowLocation {
 }
 
 /// What a new row held when its insertion was undone: its values, the fields it had none of, and the cells that
-/// held an expression. Redoing the insertion puts back all three, since the row's change is gone by then and cannot
-/// say.
+/// held an expression, with the row it was copied from. Redoing the insertion puts back all of them, since the row's
+/// change is gone by then and cannot say.
 struct InsertedRowImage {
     let values: [PluginCellValue]?
     let absentColumns: Set<Int>
     var expressionColumns: Set<Int> = []
+    var originalRow: [PluginCellValue]?
 }
 
 enum UndoAction {
@@ -307,6 +310,7 @@ enum UndoAction {
             rows: [InsertedRowLocation],
             rowValues: [[PluginCellValue]],
             rowAbsentColumns: [Set<Int>] = [],
-            rowExpressionColumns: [Set<Int>] = []
+            rowExpressionColumns: [Set<Int>] = [],
+            originalRows: [[PluginCellValue]?] = []
          )
 }

@@ -81,7 +81,7 @@ pub(crate) use self::database_transfer::TransferInput;
 pub(crate) use self::pending_catalog_bar::PendingCatalogBar;
 pub(crate) use self::saves::SaveRequest;
 use self::session_watches::SessionWatches;
-pub(crate) use self::sidebar::folder_destinations;
+pub(crate) use self::sidebar::{SidebarInput, folder_destinations};
 pub(crate) use self::status_pages::SearchInput;
 #[cfg(feature = "terminal")]
 pub(crate) use self::tab_spec::TerminalOpen;
@@ -155,9 +155,7 @@ pub(crate) struct WorkspaceModel {
     /// The schemas the sidebar's sections are made from, which also
     /// decide whether tab titles name their schema.
     catalog_schemas: Arc<[SchemaInfo]>,
-    /// The last schema read the sidebar asked for; an older one landing
-    /// late is not shown.
-    sidebar_read: u64,
+    sidebar_reads: sidebar::SidebarReads,
     schema_filter: schema_chooser::SidebarFilter,
     definition_reads: u64,
     /// The Show Definition read in flight, which a newer one supersedes.
@@ -382,7 +380,7 @@ fn build_tabs(shell: &WorkspaceShell, init: TabsInit<'_>, input: &WorkspaceSende
         structures: structure_trackers.clone(),
         directory: window_tabs,
         events: Rc::new(move |event| events.deliver(WorkspaceInput::Workspace(event))),
-        engine: crate::workspace::EngineProfile::of(&context.drivers, &session.metadata().driver_id),
+        engine: crate::workspace::EngineProfile::of_session(&context.drivers, session),
     });
     let saves = input.clone();
     workspace_handle
@@ -493,7 +491,7 @@ impl Workspace {
             label,
             sidebar,
             catalog_schemas: Arc::from([]),
-            sidebar_read: 0,
+            sidebar_reads: sidebar::SidebarReads::default(),
             schema_filter: schema_chooser::SidebarFilter::new(&workspace),
             definition_reads: 0,
             definition_read: None,

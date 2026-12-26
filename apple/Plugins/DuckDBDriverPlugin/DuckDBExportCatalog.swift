@@ -43,20 +43,25 @@ nonisolated enum DuckDBExportCatalog {
         )
         // By bytes: a table can hold two columns whose names differ only in Unicode form.
         let pkColumns = Set(pkResult.rows.compactMap { $0[safe: 0]?.asText.map { Array($0.utf8) } })
+        var expressions: [[UInt8]: String] = [:]
+        if result.rows.contains(where: { $0[safe: 3]?.asText != nil }) {
+            let ddl = try await run(DuckDBSchemaQueries.tableDDL, [.text(catalog), .text(schema), .text(table)])
+            expressions = generationExpressions(inTableDDL: ddl.rows.first?[safe: 0]?.asText)
+        }
 
         return result.rows.compactMap { row in
             guard let name = row[safe: 0]?.asText,
                   let dataType = row[safe: 1]?.asText else {
                 return nil
             }
-            return PluginColumnInfo(
+            return columnInfo(
                 name: name,
                 dataType: dataType,
                 isNullable: isNullableFlag(row[safe: 2]?.asText),
                 isPrimaryKey: pkColumns.contains(Array(name.utf8)),
-                defaultValue: row[safe: 3]?.asText,
-                comment: row[safe: 5]?.asText?.nilIfEmpty,
-                allowedValues: enumValues(dataType: dataType)
+                catalogDefault: row[safe: 3]?.asText,
+                comment: row[safe: 5]?.asText,
+                generationExpression: expressions[Array(name.utf8)]
             )
         }
     }
@@ -79,6 +84,15 @@ nonisolated enum DuckDBExportCatalog {
             }
         }
 
+        var expressions: [String: [[UInt8]: String]] = [:]
+        if result.rows.contains(where: { $0[safe: 4]?.asText != nil }) {
+            let ddl = try await run(DuckDBSchemaQueries.tableDDLForSchema, [.text(catalog), .text(schema)])
+            for row in ddl.rows {
+                guard let tableName = row[safe: 0]?.asText else { continue }
+                expressions[tableName] = generationExpressions(inTableDDL: row[safe: 1]?.asText)
+            }
+        }
+
         var allColumns: [String: [PluginColumnInfo]] = [:]
         for row in result.rows {
             guard let tableName = row[safe: 0]?.asText,
@@ -86,18 +100,46 @@ nonisolated enum DuckDBExportCatalog {
                   let dataType = row[safe: 2]?.asText else {
                 continue
             }
-            let column = PluginColumnInfo(
+            let column = columnInfo(
                 name: columnName,
                 dataType: dataType,
                 isNullable: isNullableFlag(row[safe: 3]?.asText),
                 isPrimaryKey: pkMap[tableName]?.contains(Array(columnName.utf8)) ?? false,
-                defaultValue: row[safe: 4]?.asText,
-                comment: row[safe: 6]?.asText?.nilIfEmpty,
-                allowedValues: enumValues(dataType: dataType)
+                catalogDefault: row[safe: 4]?.asText,
+                comment: row[safe: 6]?.asText,
+                generationExpression: expressions[tableName]?[Array(columnName.utf8)]
             )
             allColumns[tableName, default: []].append(column)
         }
         return allColumns
+    }
+
+    // The catalog lists a generated column's expression as its default, so that text is never a default to write back.
+    private static func columnInfo(
+        name: String,
+        dataType: String,
+        isNullable: Bool,
+        isPrimaryKey: Bool,
+        catalogDefault: String?,
+        comment: String?,
+        generationExpression: String?
+    ) -> PluginColumnInfo {
+        PluginColumnInfo(
+            name: name,
+            dataType: dataType,
+            isNullable: isNullable,
+            isPrimaryKey: isPrimaryKey,
+            defaultValue: generationExpression == nil ? catalogDefault : nil,
+            comment: comment?.nilIfEmpty,
+            isGenerated: generationExpression != nil,
+            allowedValues: enumValues(dataType: dataType),
+            generationExpression: generationExpression,
+            generationKind: generationExpression == nil ? nil : .virtual
+        )
+    }
+
+    private static func generationExpressions(inTableDDL sql: String?) -> [[UInt8]: String] {
+        sql.map(DuckDBGeneratedColumns.expressions(inCreateStatement:)) ?? [:]
     }
 
     // A failed read lists no keys rather than failing the caller.

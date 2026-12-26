@@ -1,5 +1,5 @@
 use crate::column::{
-    ColumnDefault, ColumnInfo, ColumnKind, ColumnType, IntegerKind, IntegerWidth, ReadForm, TextLength,
+    ColumnDefault, ColumnInfo, ColumnKind, ColumnType, IntegerKind, IntegerWidth, ReadForm, TemporalZone, TextLength,
 };
 use crate::dialect::{RecordedTarget, TestDialect, TestMarkers};
 use crate::filter::{Combinator, FilterOp, FilterRule, FilterSet, FilterValue};
@@ -376,6 +376,73 @@ fn build_page_layout_identity_follows_visible() {
         assert_eq!(spec.row_key, row_key, "{identity:?}");
         assert_eq!(spec.visible_columns(), 2);
     }
+}
+
+/// The cell of such a column can show two values alike, so the page reads
+/// what names the row beside it, for every column the apps save a row by.
+#[test]
+fn a_page_reads_the_exact_value_of_a_key_whose_cell_does_not_name_it() {
+    let time = |name: &str, primary_key: bool| ColumnInfo {
+        primary_key,
+        ..column(
+            name,
+            ColumnKind::Timestamp {
+                fractional_digits: Some(0),
+                zone: TemporalZone::Naive,
+            },
+        )
+    };
+    let columns = [
+        column("id", bigint()),
+        time("seen", false),
+        time("day", true),
+        time("at", true),
+    ];
+    let page = |identity: RowIdentity| {
+        build_page(
+            &TestDialect::estimated().reading_exact_times(),
+            &PageRequest {
+                table: &table(),
+                columns: &columns,
+                filter: &FilterSet::default(),
+                sort: &[],
+                identity: &identity,
+                position: &PagePosition::First,
+                limit: 50,
+            },
+        )
+        .expect("a page")
+    };
+
+    // `day` is in the partition key alone, which the identity leaves out.
+    let keyed = page(RowIdentity::SortingKey {
+        expressions: vec!["at".to_owned(), "id".to_owned()],
+    });
+    let unkeyed = page(RowIdentity::Unordered);
+
+    assert!(
+        keyed.statement.sql().starts_with(
+            r#"SELECT "id", "seen", "day", "at", epoch("day") AS "__tablepro_key_2", epoch("at") AS "__tablepro_key_3" FROM"#
+        ),
+        "{}",
+        keyed.statement.sql()
+    );
+    assert_eq!(keyed.layout.visible, 0..4);
+    assert_eq!(keyed.layout.identity, 4..6);
+    assert_eq!(keyed.row_key, RowKeyLayout::Columns(vec![5, 0]));
+    assert_eq!(unkeyed.layout.identity, 4..6);
+
+    let read: Vec<_> = ["id", "seen", "day", "at", "__tablepro_key_2", "__tablepro_key_3"]
+        .iter()
+        .map(|name| column(name, bigint()).result_column())
+        .collect();
+    assert_eq!(exact_key_position(&read, 4, 3), Some(5));
+    assert_eq!(exact_key_position(&read, 4, 0), None);
+    assert_eq!(
+        exact_key_position(&read, 6, 3),
+        None,
+        "a visible column of that name is the user's own"
+    );
 }
 
 #[test]

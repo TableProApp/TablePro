@@ -38,6 +38,7 @@
     <file compressed="true" preprocess="xml-stripblanks">ui/preferences-history-group.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/preferences-ai-page.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/preferences-mcp-group.ui</file>
+    <file compressed="true" preprocess="xml-stripblanks">ui/query-plan-view.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/results-pane.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/row-detail-pane.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/saved-queries-dialog.ui</file>

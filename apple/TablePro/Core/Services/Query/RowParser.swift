@@ -43,8 +43,7 @@ private func fittedRow(
     )
 }
 
-/// TSV (Tab-Separated Values) parser
-/// Matches the format produced by RowOperationsManager.copySelectedRowsToClipboard()
+/// Tab-separated rows, as spreadsheets copy them.
 struct TSVRowParser: RowDataParser {
     func parse(_ text: String, schema: TableSchema) -> Result<[ParsedRow], RowParseError> {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -52,29 +51,17 @@ struct TSVRowParser: RowDataParser {
         }
 
         // Only tested for blankness: trimming the line itself drops a leading empty field and shifts the row left.
-        let lines = text.components(separatedBy: .newlines)
-            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        let lines = TabSeparatedText.lines(in: text).filter { fields in
+            fields.contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        }
 
         guard !lines.isEmpty else {
             return .failure(.noValidRows)
         }
 
-        var parsedRows: [ParsedRow] = []
-
-        for (index, line) in lines.enumerated() {
-            parsedRows.append(fittedRow(
-                line.components(separatedBy: "\t"),
-                lineNumber: index + 1,
-                schema: schema,
-                normalize: normalizeValue
-            ))
-        }
-
-        guard !parsedRows.isEmpty else {
-            return .failure(.noValidRows)
-        }
-
-        return .success(parsedRows)
+        return .success(lines.enumerated().map { index, fields in
+            fittedRow(fields, lineNumber: index + 1, schema: schema, normalize: normalizeValue)
+        })
     }
 
     // A cell's own leading and trailing spaces are data; only a blank or NULL cell reads as no value.

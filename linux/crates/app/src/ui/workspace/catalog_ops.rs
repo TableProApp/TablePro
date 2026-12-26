@@ -1040,6 +1040,7 @@ impl WorkspaceModel {
     /// A database was created or dropped somewhere on the connection.
     pub(super) fn on_databases_changed(&mut self) {
         self.relist_editor_databases();
+        self.list_sidebar_databases();
         self.catalog_shape_changed();
     }
 

@@ -540,6 +540,7 @@ fn application_and_session_commands_have_separate_native_menus() {
         "win.show-history",
         "win.show-saved-queries",
         "win.export-database",
+        "win.backup-database",
         "win.import-sql-file",
         "win.server-processes",
         "win.disconnect",

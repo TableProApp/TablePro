@@ -56,12 +56,27 @@ The driver does not detect any of these. Open such a file read-only, or copy it 
 | Connection | Used for |
 |---|---|
 | One workspace connection (`WORKSPACE_POOL_MAX_SIZE` is 1) | The sidebar, the grid, counts, saves |
-| One read-only connection per call | `stream_read` (exports) |
+| One read-only connection per call | `stream_read` (exports), `backup_to_file` |
 | One connection per editor tab | `EditorSession` |
 
 One workspace connection is enough because SQLite takes one writer at a time anyway, and it keeps a temporary table or an attached database where the next call can see it. Calls wait for it for up to the pool wait (5 s).
 
 The health probe runs `SELECT 1` on the workspace connection when it is free. When it is busy, the probe opens a read-only connection of its own and closes it again without running a statement: opening runs only pragmas that set connection flags, which need no lock, whereas its first SELECT would read the schema on SQLite 3.51 and so wait for any lock another connection holds, often the one the busy call is waiting for too.
+
+## Backups
+
+`backup_to_file` copies the whole database with `VACUUM INTO` on a read-only connection of its own, so the workspace connection stays free however long the copy takes. In rollback-journal mode the copy holds a read lock on the file, so a save that commits meanwhile waits for it and can fail as `Busy(FileLocked)`; in WAL mode it does not.
+
+1. An empty file is made beside the destination with mode 0600, so nobody else can read the copy while it is written. Apple's SQLite refuses a file that is there, so on macOS SQLite makes it and the mode is set afterwards.
+2. `VACUUM INTO` fills it, with `CipherDefault` held at the file's own version, so the copy of an encrypted file opens with the same key ([Encrypted files](#encrypted-files)). `synchronous` is off for this connection.
+3. The copy is flushed in a step of its own, since nothing interrupts a flush: a stop during it answers within the cancel grace.
+4. It is renamed over the destination, and the sidecars an older database left there are removed. The rename is the point of success. A destination that is a symbolic link stays one, and the file it points to is replaced.
+
+Until the rename, the destination is as it was. A copy that is given up is removed before the call answers, even while a slow disk still holds its file open, because the app may quit right after. Windows removes it only once SQLite has closed it.
+
+A disk that refuses a write is a `FileIo` that names the destination, never SQLite's own "disk I/O error", which reads as if the database were damaged. The source is open read-only, so `SQLITE_FULL`, `SQLITE_IOERR_WRITE`, `SQLITE_IOERR_FSYNC` and `SQLITE_IOERR_TRUNCATE` can only be about the copy, and `sqlite3_system_errno` tells a file that is too large and a used-up quota apart.
+
+The database itself, a file SQLite keeps beside it and any file this app has open are refused as `FileIo` with `ResourceBusy`, at the start and again before the rename.
 
 ## Stops and timeouts
 
@@ -108,6 +123,10 @@ A `COMMIT` never crosses a network, so nothing is left to resolve afterwards (`C
 ### Row identity
 
 The grid names a row by its primary key, then by a unique index whose columns are all `NOT NULL`, then by `rowid`. A `WITHOUT ROWID` table with neither key, or a table with a column named `rowid` that hides the real one, is read-only in the grid.
+
+### Columns with no type
+
+A column with no declared type, or `ANY` in a STRICT table, keeps each value as it was given, so the number 2 and the text `'2'` are two values and `v = '2'` finds only the text. A filter types nothing, so it looks for both: `=` and `<>` become `IN` and `NOT IN` over the text and the number it spells. A cell that holds a number stays one when it is edited ([ADR 0021](../decisions/0021-an-int32-keeps-its-width.md)).
 
 ## Structure changes
 

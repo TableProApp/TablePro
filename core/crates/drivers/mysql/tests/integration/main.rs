@@ -13,6 +13,7 @@ mod ddl;
 mod decode;
 mod dump;
 mod editor_session;
+mod filter;
 mod flavour_suite;
 mod lenient_server;
 #[cfg(unix)]

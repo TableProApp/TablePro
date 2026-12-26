@@ -59,6 +59,8 @@ public struct PluginRowChange: Sendable {
     public let rowIndex: Int
     public let type: ChangeType
     public let cellChanges: [(columnIndex: Int, columnName: String, oldValue: PluginCellValue, newValue: PluginCellValue)]
+    // An insert made by duplicating or pasting carries the row it was filled from, as the grid had read it. A value
+    // edited since is only in `insertedRowData`, which is what a driver writes.
     public let originalRow: [PluginCellValue]?
 
     /// The columns the row has no field for once the change is applied: a field an update removes,

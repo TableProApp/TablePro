@@ -112,6 +112,11 @@
         <attribute name="hidden-when">action-missing</attribute>
       </item>
       <item>
+        <attribute name="label" translatable="yes">_Back Up Database…</attribute>
+        <attribute name="action">win.backup-database</attribute>
+        <attribute name="hidden-when">action-disabled</attribute>
+      </item>
+      <item>
         <attribute name="label" translatable="yes">Import SQL _File…</attribute>
         <attribute name="action">win.import-sql-file</attribute>
         <attribute name="hidden-when">action-missing</attribute>

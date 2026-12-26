@@ -34,6 +34,7 @@ pub struct TestDialect {
     insert_conflict: InsertConflict,
     update_default: bool,
     missing_reads_null: bool,
+    exact_times: bool,
     binds: Mutex<Vec<RecordedBind>>,
 }
 
@@ -76,6 +77,7 @@ impl Default for TestDialect {
             insert_conflict: InsertConflict::Refused,
             update_default: true,
             missing_reads_null: false,
+            exact_times: false,
             binds: Mutex::new(Vec::new()),
         }
     }
@@ -144,6 +146,14 @@ impl TestDialect {
     pub fn reading_missing_as_null(self) -> Self {
         Self {
             missing_reads_null: true,
+            ..self
+        }
+    }
+
+    /// Reads a timestamp key column's instant beside its cell.
+    pub fn reading_exact_times(self) -> Self {
+        Self {
+            exact_times: true,
             ..self
         }
     }
@@ -269,6 +279,11 @@ impl SqlDialect for TestDialect {
             direction.comparison(),
             markers.join(", ")
         )
+    }
+
+    fn exact_key(&self, column: &ColumnInfo) -> Option<String> {
+        let timestamp = matches!(column.column_type.kind, crate::column::ColumnKind::Timestamp { .. });
+        (self.exact_times && timestamp).then(|| format!("epoch({})", self.quote_identifier(&column.name)))
     }
 
     fn engine_row_id(&self, id: EngineRowId) -> Option<String> {

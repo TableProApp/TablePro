@@ -59,11 +59,7 @@ struct WhatsNewView: View {
     // The window hides its drawn title, so this is the one title, and VoiceOver reads it as the heading.
     private var header: some View {
         VStack(spacing: 8) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 64, height: 64)
-                .accessibilityHidden(true)
+            AppIconImage(size: 64)
 
             Text(Self.heading(for: content.title))
                 .font(.title.bold())

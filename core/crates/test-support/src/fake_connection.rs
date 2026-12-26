@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -452,6 +453,19 @@ impl Connection for FakeConnection {
             )
             .await?;
         send_query_result(apply_limit(result, limit), sink).await
+    }
+
+    async fn backup_to_file(&self, _destination: &Path, options: CallOptions) -> Result<(), DriverError> {
+        let counter = &self.counters.backup_to_file;
+        self.answer(
+            "backup_to_file",
+            counter,
+            |s| &mut s.backup_to_file,
+            None,
+            &options,
+            TimeoutPhase::Statement,
+        )
+        .await
     }
 
     async fn count_rows(&self, statement: &Statement, options: CallOptions) -> Result<u64, DriverError> {

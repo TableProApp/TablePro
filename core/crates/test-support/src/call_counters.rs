@@ -24,6 +24,7 @@ pub struct CallCounters {
     pub query_bound: Arc<AtomicUsize>,
     pub count_rows: Arc<AtomicUsize>,
     pub stream_read: Arc<AtomicUsize>,
+    pub backup_to_file: Arc<AtomicUsize>,
     pub write_batch: Arc<AtomicUsize>,
     pub resolve_commit: Arc<AtomicUsize>,
     pub open_editor_session: Arc<AtomicUsize>,

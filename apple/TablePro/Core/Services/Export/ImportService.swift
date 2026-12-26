@@ -380,7 +380,7 @@ final class ImportService: ObservableObject {
             workload: .bulk,
             cancellation: .protectedWrite
         ) { driver in
-            try await self.runFiles(files, plugins: plugins, driver: driver, schema: scope.schema, policy: policy)
+            try await self.runFiles(files, plugins: plugins, driver: driver, scope: scope, policy: policy)
         }
         state.transactionOutcome = report.transaction
 
@@ -412,23 +412,27 @@ final class ImportService: ObservableObject {
         _ files: [RowImportRunItem],
         plugins: [any ImportFormatPlugin],
         driver: DatabaseDriver,
-        schema: String?,
+        scope: DatabaseScope,
         policy: RowImportBatchPolicy
     ) async throws -> RowImportBatchReport {
         let control = run
         return try await withTaskCancellationHandler {
-            try await self.runFilesControlled(files, plugins: plugins, driver: driver, schema: schema, policy: policy)
+            try await self.runFilesControlled(files, plugins: plugins, driver: driver, scope: scope, policy: policy)
         } onCancel: { control.stop(.rollBack) }
     }
 
     private func runFilesControlled(
-        _ files: [RowImportRunItem],
-        plugins: [any ImportFormatPlugin],
+        _ chosenFiles: [RowImportRunItem],
+        plugins chosenPlugins: [any ImportFormatPlugin],
         driver: DatabaseDriver,
-        schema: String?,
+        scope: DatabaseScope,
         policy: RowImportBatchPolicy
     ) async throws -> RowImportBatchReport {
         let started = Date()
+        let schema = scope.schema
+        // In the order they run from here on, the report included, so "the files before it" means what it says.
+        var files = chosenFiles
+        var plugins = chosenPlugins
         let owner = ImportDataSinkAdapter(
             driver: driver,
             databaseType: connection.type,
@@ -444,7 +448,21 @@ final class ImportService: ObservableObject {
         do {
             try await owner.prepareImportRun()
             sessionScope = try await owner.withImportSession { await self.openPreservingScope(on: driver) }
+            let order = try await owner.withImportSession {
+                await self.fileOrder(chosenFiles, plugins: chosenPlugins, driver: driver, scope: scope)
+            }
+            files = order.files.map { chosenFiles[$0] }
+            plugins = order.files.map { chosenPlugins[$0] }
             if policy.usesTransaction { try await owner.beginTransaction() }
+            // Only where a rollback can bring the rows back, as nothing has read the files yet. Elsewhere each file
+            // empties its own table once it has been read, and the server refuses that for a parent still in use.
+            if policy.usesTransaction, run.snapshot.holder != .none {
+                for index in order.emptiedFirst.compactMap({ order.files.firstIndex(of: $0) }) {
+                    currentIndex = index
+                    try await owner.importCheckpoint()
+                    try await emptyTable(of: files[index], index: index, driver: driver, schema: schema)
+                }
+            }
             for (index, file) in files.enumerated() {
                 currentIndex = index
                 try await owner.importCheckpoint()
@@ -475,9 +493,12 @@ final class ImportService: ObservableObject {
             }
         }
         let commits: Bool
+        var leftEmpty: [String] = []
         switch ending {
         case .completed: commits = true
-        case .failed: commits = policy.errorHandling == .stopAndCommit
+        case .failed:
+            if policy.errorHandling == .stopAndCommit { leftEmpty = run.snapshot.tablesLeftEmpty }
+            commits = policy.errorHandling == .stopAndCommit && leftEmpty.isEmpty
         case .stopped: commits = false
         }
         if let error = await finishOwner(owner, commit: commits), ending == .completed, !files.isEmpty {
@@ -498,9 +519,54 @@ final class ImportService: ObservableObject {
         if run.stopChoice != nil { ending = .stopped(file: currentIndex) }
         let report = RowImportBatchReport(
             files: files, outcomes: outcomes, ending: ending, transaction: transaction,
-            executionTime: Date().timeIntervalSince(started), stopResult: stopResult
+            executionTime: Date().timeIntervalSince(started), stopResult: stopResult,
+            tablesSpared: transaction == .rolledBack ? leftEmpty : []
         )
         return report
+    }
+
+    private func fileOrder(
+        _ files: [RowImportRunItem],
+        plugins: [any ImportFormatPlugin],
+        driver: DatabaseDriver,
+        scope: DatabaseScope
+    ) async -> RowImportFileOrder {
+        let tables = files.map(\.targetTable)
+        let distinct = RowImportFileOrder.distinctTables(in: tables)
+        guard distinct.count > 1 else { return RowImportFileOrder(files: Array(files.indices)) }
+        return RowImportFileOrder(
+            tables: tables,
+            emptying: Set(files.indices.filter { plugins[$0].rowImportConfiguration?.deleteExistingRows == true }),
+            order: await ForeignKeyWriteOrder.read(
+                tables: distinct, schema: scope.schema, database: scope.database, on: driver
+            )
+        )
+    }
+
+    private func emptyTable(
+        of file: RowImportRunItem,
+        index: Int,
+        driver: DatabaseDriver,
+        schema: String?
+    ) async throws {
+        state.fileIndex = index
+        state.fileName = file.sourceName
+        let control = run
+        let sink = ImportDataSinkAdapter(
+            driver: driver,
+            databaseType: connection.type,
+            targetTable: file.targetTable,
+            targetSchema: schema,
+            columnMapping: file.columnMapping,
+            joinsTransaction: true,
+            importRun: control,
+            fileIndex: index,
+            isCancelled: { control.stopChoice != nil }
+        )
+        try await sink.prepareImportRun()
+        // Before the delete, so a Stop asked while it runs already knows the table waits for its file.
+        run.record { $0.effects[index]?.emptiedAhead = true }
+        try await sink.deleteAllRowsFromTargetTable()
     }
 
     private func submittedRows(for index: Int) -> Int {

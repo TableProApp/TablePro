@@ -211,7 +211,8 @@ struct RewindPlanner {
         return byLocator
     }
 
-    /// One query for a single-column key, one per row for a composite one.
+    /// A query per group of rows the engine takes in one condition for a single-column key, one per row for a
+    /// composite one.
     ///
     /// `OR` over equality conditions is the only shape every engine's filter builder can express,
     /// and a composite key needs `AND` within a row, which the builder applies to the whole query.
@@ -231,17 +232,11 @@ struct RewindPlanner {
                     return TableFilter(columnName: keyColumn, filterOperator: .equal, value: value)
                 }
             }
-            guard !filters.isEmpty,
-                  let query = queryBuilder.buildFilteredQuery(
-                      tableName: record.target.table,
-                      schemaName: record.target.schema,
-                      filters: filters,
-                      logicMode: .or,
-                      columns: columns,
-                      selectColumns: columns,
-                      limit: filters.count
-                  ) else { return [] }
-            return [query]
+            let maxRows = SQLImportStatements.maxChainedRowConditions(forDatabaseTypeId: record.databaseType.rawValue)
+            return stride(from: 0, to: filters.count, by: maxRows).compactMap { start in
+                let group = Array(filters[start...].prefix(maxRows))
+                return keyQuery(group, logicMode: .or, columns: columns, limit: group.count)
+            }
         }
 
         return operations.flatMap { operation in
@@ -251,17 +246,35 @@ struct RewindPlanner {
                     return TableFilter(columnName: column, filterOperator: .equal, value: value)
                 }
                 guard filters.count == keyColumns.count else { return nil }
-                return queryBuilder.buildFilteredQuery(
-                    tableName: record.target.table,
-                    schemaName: record.target.schema,
-                    filters: filters,
-                    logicMode: .and,
-                    columns: columns,
-                    selectColumns: columns,
-                    limit: 1
-                )
+                return keyQuery(filters, logicMode: .and, columns: columns, limit: 1)
             }
         }
+    }
+
+    // Typed by the record, so a text key that reads as a number is still written as text. SQLite needs no type: without
+    // one a key is matched by the text it reads as, whatever it is stored as.
+    private func keyQuery(
+        _ filters: [TableFilter],
+        logicMode: FilterLogicMode,
+        columns: [String],
+        limit: Int
+    ) -> String? {
+        let family = SQLTypeFamily.of(record.databaseType)
+        let typeNames = family == .sqlite ? [:] : record.columnTypeNames ?? [:]
+        let classifier = ColumnTypeClassifier(family: family)
+        let typed = Set(filters.map(\.columnName)).sorted().compactMap { column in
+            typeNames[column].map { (name: column, type: classifier.classify(rawTypeName: $0)) }
+        }
+        return queryBuilder.buildFilteredQuery(
+            tableName: record.target.table,
+            schemaName: record.target.schema,
+            filters: filters,
+            logicMode: logicMode,
+            columns: typed.map(\.name),
+            columnTypes: typed.map(\.type),
+            selectColumns: columns,
+            limit: limit
+        )
     }
 
     // MARK: - Statements
@@ -343,15 +356,7 @@ struct RewindPlanner {
             return TableFilter(columnName: column, filterOperator: .equal, value: value)
         }
         guard !filters.isEmpty, filters.count == operation.primaryKeyColumns.count else { return nil }
-        return queryBuilder.buildFilteredQuery(
-            tableName: record.target.table,
-            schemaName: record.target.schema,
-            filters: filters,
-            logicMode: .and,
-            columns: operation.columns,
-            selectColumns: operation.columns,
-            limit: 1
-        )
+        return keyQuery(filters, logicMode: .and, columns: operation.columns, limit: 1)
     }
 
     // Sets the step's columns back, keyed on the row as that step left it.

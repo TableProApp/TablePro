@@ -91,9 +91,31 @@ struct ImportTypeMapperTests {
     @Test("Unhandled database types fall back to generic SQL types")
     func testFallback() {
         #expect(ImportTypeMapper.sqlType(for: .text, databaseType: .clickhouse) == "TEXT")
-        #expect(ImportTypeMapper.sqlType(for: .integer, databaseType: .clickhouse) == "INTEGER")
+        #expect(ImportTypeMapper.sqlType(for: .integer, databaseType: .clickhouse) == "BIGINT")
         #expect(ImportTypeMapper.sqlType(for: .boolean, databaseType: .clickhouse) == "BOOLEAN")
     }
+
+    @Test(
+        "An integer column holds 64 bits on every engine without its own mapping",
+        arguments: [DatabaseType.clickhouse, .duckdb, .databend, .pglite, .teradata, .snowflake, .dameng]
+    )
+    func fallbackIntegerIs64Bit(databaseType: DatabaseType) {
+        #expect(ImportTypeMapper.sqlType(for: .integer, databaseType: databaseType) == "BIGINT")
+    }
+
+    @Test(
+        "Engines built on SQLite use its storage classes",
+        arguments: [DatabaseType.libsql, .turso, .cloudflareD1]
+    )
+    func sqliteFamily(databaseType: DatabaseType) {
+        for type in [PluginImportFieldType.integer, .real, .boolean, .json, .text] {
+            #expect(
+                ImportTypeMapper.sqlType(for: type, databaseType: databaseType)
+                    == ImportTypeMapper.sqlType(for: type, databaseType: .sqlite)
+            )
+        }
+    }
+
     @Test("KingbaseES imports keep 64-bit integers and native JSON")
     func kingbaseImportTypes() {
         #expect(ImportTypeMapper.sqlType(for: .integer, databaseType: .kingbasees) == "BIGINT")

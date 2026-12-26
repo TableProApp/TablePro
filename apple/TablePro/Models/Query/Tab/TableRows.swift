@@ -254,9 +254,19 @@ struct TableRows: Sendable {
         sparse.exportSnapshots[id]
     }
 
-    // The driver's document while the row still holds the values it came with.
-    func exportDocument(of row: Row) -> PluginExportDocument? {
-        sparse.exportSnapshots[row.id]?.document(matching: row.values, absentColumns: absentColumns(of: row.id))
+    // The driver's document while the row still holds the values it came with, so an undo makes it exportable again.
+    func exportDocument(of id: RowID) -> RowExportDocument? {
+        guard let snapshot = sparse.exportSnapshots[id], let store,
+              let storeIndex = storeIndexByID[id], storeIndex < store.rowCount,
+              absentColumns(of: id) == snapshot.absentColumns else { return nil }
+        let holdsFetchedValues = overlay.edits[id, default: [:]].allSatisfy { column, value in
+            value == masks.value(store.cell(row: storeIndex, column: column), column: column)
+        }
+        guard holdsFetchedValues else { return nil }
+        return RowExportDocument(
+            snapshot: snapshot,
+            fetchedValues: snapshot.isMasked ? columns.indices.map { store.cell(row: storeIndex, column: $0) } : []
+        )
     }
 
     func record(withID id: RowID) -> RowRecord? {
@@ -358,20 +368,9 @@ struct TableRows: Sendable {
         }
         overlay.maskValues(columns: added.keys) { addedMasks.value($0, column: $1) }
         sparse.dropUnloadedHeads(inColumns: Set(added.keys))
-        let columns = columns
-        let policy = exportPolicy
-        let table = exportTable
-        sparse.mapExportSnapshots { original in
-            var snapshot = original
-            let masked = Self.maskedFields(in: snapshot.document, columns: columns, masks: addedMasks, policy: policy, table: table)
-            snapshot.document = ExportDocumentMasking.document(
-                snapshot.document, columns: columns, masks: addedMasks, policy: policy,
-                table: table, excluding: snapshot.maskedFields, row: Array(snapshot.values)
-            )
-            snapshot.maskedFields.formUnion(masked)
-            snapshot.values = ContiguousArray(addedMasks.row(Array(snapshot.values)))
-            return snapshot
-        }
+        sparse.maskExportSnapshots(
+            RowShape(columns: columns, masks: addedMasks, exportPolicy: exportPolicy, exportTable: exportTable).documentMaskings
+        )
         masks = ColumnMasks(styles: masks.styles.merging(added) { current, _ in current })
         return .fullReplace
     }
@@ -399,6 +398,8 @@ struct TableRows: Sendable {
         }
         copy.overlay.maskValues(columns: extra.styles.keys) { extra.value($0, column: $1) }
         copy.masks = ColumnMasks(styles: masks.styles.merging(extra.styles) { _, stricter in stricter })
+        // Their fields are not masked this strictly, and a reader outside the app takes cells.
+        copy.sparse.dropExportSnapshots()
         return copy
     }
 
@@ -552,6 +553,8 @@ struct TableRows: Sendable {
         // The store appends after the loop, so its current count is the index the first appended row lands at.
         let firstStoreIndex = store?.rowCount ?? 0
         rows.reserveCapacity(rows.count + pageRows.count)
+        let documents = Self.documents(exportDocuments, rowCount: pageRows.count)
+        let maskings = rowShape.documentMaskings
         var storeBatch: [ContiguousArray<PluginCellValue>] = []
         storeBatch.reserveCapacity(pageRows.count)
         for (idx, read) in pageRows.enumerated() {
@@ -559,17 +562,15 @@ struct TableRows: Sendable {
             let (values, heads) = Self.liftingHeads(read, unloaded: unloaded, masks: masks)
             let normalized = Self.normalize(values: masks.row(values), toCount: columns.count)
             let id = RowID.existing(offset + idx)
-            sparse.setAbsentColumns(Self.clamp(absentCells[idx] ?? [], toCount: columns.count), for: id)
+            let absent = Self.clamp(absentCells[idx] ?? [], toCount: columns.count)
+            sparse.setAbsentColumns(absent, for: id)
             sparse.setUnloadedColumns(unloaded, for: id)
             sparse.setUnloadedHeads(heads, for: id)
-            sparse.setExportSnapshot(
-                Self.exportSnapshot(
-                    documents: exportDocuments, index: idx, count: pageRows.count,
-                    columns: columns, values: normalized, rawValues: values, absent: absentCells[idx] ?? [], masks: masks,
-                    policy: exportPolicy, table: exportTable
-                ),
-                for: id
-            )
+            if let documents {
+                sparse.setExportSnapshot(
+                    DocumentExportSnapshot(document: documents[idx], absentColumns: absent, maskings: maskings), for: id
+                )
+            }
             let newIndex = firstIndex + idx
             rows.append(Row(id: id, values: store == nil ? normalized : []))
             positions.append(id, at: newIndex)
@@ -921,6 +922,8 @@ struct TableRows: Sendable {
         var positions = RowPositions()
         var sparse = SparseRowState()
         var storeIndexByID = StoreIndexMap()
+        let documents = documents(exportDocuments, rowCount: count)
+        let maskings = shape.documentMaskings
         // The store holds the original values; masks apply at read. Type names are cosmetic here (columns stay untyped).
         let filledStore = StoredResult.building(columns: shape.columns, columnTypeNames: [])
         var storeBatch: [ContiguousArray<PluginCellValue>] = []
@@ -934,20 +937,16 @@ struct TableRows: Sendable {
             }
             let unloaded = clamp(unloadedCells[position] ?? [:], toCount: columnCount)
             let (values, heads) = liftingHeads(queryRows[rowIndex], unloaded: unloaded, masks: shape.masks)
-            let normalized = normalize(values: shape.masks.row(values), toCount: columnCount)
-            let absent = absentCells[position] ?? []
+            let absent = clamp(absentCells[position] ?? [], toCount: columnCount)
             let id = RowID.existing(offset + position)
-            sparse.setAbsentColumns(clamp(absent, toCount: columnCount), for: id)
+            sparse.setAbsentColumns(absent, for: id)
             sparse.setUnloadedColumns(unloaded, for: id)
             sparse.setUnloadedHeads(heads, for: id)
-            sparse.setExportSnapshot(
-                exportSnapshot(
-                    documents: exportDocuments, index: position, count: count,
-                    columns: shape.columns, values: normalized, rawValues: values, absent: absent, masks: shape.masks,
-                    policy: shape.exportPolicy, table: shape.exportTable
-                ),
-                for: id
-            )
+            if let documents {
+                sparse.setExportSnapshot(
+                    DocumentExportSnapshot(document: documents[position], absentColumns: absent, maskings: maskings), for: id
+                )
+            }
             // The store holds the values; the buffer keeps only the id and order for a store-backed result.
             rows.append(Row(id: id, values: []))
             positions.append(id, at: position)
@@ -973,40 +972,9 @@ struct TableRows: Sendable {
         )
     }
 
-    private static func exportSnapshot(
-        documents: [PluginExportDocument]?, index: Int, count: Int,
-        columns: [String], values: ContiguousArray<PluginCellValue>, rawValues: [PluginCellValue],
-        absent: Set<Int>, masks: ColumnMasks,
-        policy: MaskingPolicy, table: String?
-    ) -> DocumentExportSnapshot? {
-        guard let documents, documents.count == count else { return nil }
-        // Nothing can mask a field, so each document is kept as read instead of rebuilt field by field.
-        guard !masks.isEmpty || !policy.isEmpty else {
-            return DocumentExportSnapshot(
-                document: documents[index],
-                values: values,
-                absentColumns: clamp(absent, toCount: columns.count),
-                maskedFields: []
-            )
-        }
-        return DocumentExportSnapshot(
-            document: ExportDocumentMasking.document(
-                documents[index], columns: columns, masks: masks, policy: policy, table: table, row: rawValues
-            ),
-            values: values,
-            absentColumns: clamp(absent, toCount: columns.count),
-            maskedFields: maskedFields(in: documents[index], columns: columns, masks: masks, policy: policy, table: table)
-        )
-    }
-
-    private static func maskedFields(
-        in document: PluginExportDocument, columns: [String], masks: ColumnMasks, policy: MaskingPolicy, table: String?
-    ) -> Set<String> {
-        Set(document.fields.compactMap { field in
-            let columnStyle = columns.firstIndex(of: field.name).flatMap { masks.styles[$0] }
-            let style = columnStyle ?? policy.style(table: table, column: field.name, typeName: field.typeName)
-            return style == nil ? nil : field.name
-        })
+    // Documents that do not pair one to one with the rows are dropped, as locators are.
+    private static func documents(_ documents: [PluginExportDocument]?, rowCount: Int) -> [PluginExportDocument]? {
+        documents?.count == rowCount ? documents : nil
     }
 
     /// Locators that do not pair one to one with the rows are dropped rather than guessed at.
@@ -1097,6 +1065,11 @@ extension TableRows {
         let masks: ColumnMasks
         let exportPolicy: MaskingPolicy
         let exportTable: String?
+
+        // Empty when nothing can mask a field, so the document is exported as the driver sent it.
+        var documentMaskings: [RowShape] {
+            masks.isEmpty && exportPolicy.isEmpty ? [] : [self]
+        }
     }
 
     // Rows built from one result with their index, which install by assignment while the shape still holds.

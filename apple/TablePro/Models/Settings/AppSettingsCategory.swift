@@ -23,10 +23,11 @@ internal enum AppSettingsCategory {
     // Not a field of `dataGrid`, for the same reason.
     internal static let valueColors = "valueColors"
     internal static let appearanceMode = "appearanceMode"
+    internal static let dockIcon = "dockIcon"
 
     // `sync` holds the switch that turns syncing on, `mcp` a port and server setup for one machine,
-    // and `appearanceMode` the Auto, Light or Dark choice each Mac makes for itself.
-    internal static let deviceLocal: Set<String> = ["sync", "mcp", appearanceMode]
+    // and each Mac chooses its own appearance mode and Dock icon.
+    internal static let deviceLocal: Set<String> = ["sync", "mcp", appearanceMode, dockIcon]
 
     internal static let synced: [String] = [
         general, appearance, editor, dataGrid, history, tabs, keyboard, ai, notifications, formatter, valueColors

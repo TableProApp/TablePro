@@ -28,6 +28,7 @@ enum DiscardAction {
     case columnVisibility
     case run
     case containerChange
+    case restore
 
     var consequence: String {
         switch self {
@@ -44,6 +45,7 @@ enum DiscardAction {
         case .columnVisibility: String(localized: "Showing or hiding columns reloads the rows.")
         case .run: String(localized: "Running the query replaces this result.")
         case .containerChange: String(localized: "Moving this tab to another database or schema reloads it.")
+        case .restore: String(localized: "Restoring previous values reloads the rows.")
         }
     }
 }

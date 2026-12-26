@@ -251,7 +251,7 @@ impl WorkspaceModel {
             WorkspaceInput::CatalogReadFailed(message) => self.on_catalog_read_failed(&message),
             WorkspaceInput::RefreshCatalog => self.refresh_catalog(),
             WorkspaceInput::DefaultListCommitted(snapshot) => self.on_default_list_committed(snapshot),
-            WorkspaceInput::SidebarRead { read, listing } => self.on_sidebar_read(read, listing),
+            WorkspaceInput::Sidebar(input) => self.on_sidebar_input(input),
             WorkspaceInput::ShowSchema { name, shown } => self.on_schema_shown(&name, shown),
             WorkspaceInput::ShowAllSchemas => self.on_all_schemas_shown(),
             WorkspaceInput::ListKeys => self.list_keys(),

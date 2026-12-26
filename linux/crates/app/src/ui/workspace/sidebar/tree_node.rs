@@ -19,6 +19,9 @@ pub(crate) enum NodeKind {
     /// A saved connection, or one the window opens or connects to that
     /// no saved connection names.
     Connection,
+    /// One of the server's databases, under a connection whose catalog
+    /// describes only its own.
+    Database,
     /// One schema, or database, of an open connection.
     Schema,
     ObjectGroup,
@@ -64,6 +67,9 @@ mod imp {
         /// lost, or empty.
         #[property(get, set)]
         pub(super) problem: RefCell<String>,
+        /// The database is one the server keeps for itself.
+        #[property(get, set)]
+        pub(super) system: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -98,6 +104,14 @@ impl TreeNode {
     /// A connection's row, which lists nothing until its session opens.
     pub(crate) fn connection(key: SessionKey, title: &str) -> Self {
         let node = Self::of(NodeKind::Connection, title);
+        node.imp().key.replace(Some(key));
+        node
+    }
+
+    /// A database's row, which lists nothing until its session opens. The
+    /// connection's own database has the connection's key.
+    pub(crate) fn database(key: SessionKey, title: &str) -> Self {
+        let node = Self::of(NodeKind::Database, title);
         node.imp().key.replace(Some(key));
         node
     }
@@ -147,6 +161,11 @@ impl TreeNode {
 
     pub(crate) fn key(&self) -> Option<SessionKey> {
         self.imp().key.borrow().clone()
+    }
+
+    /// Whether the row is the database its connection opened.
+    pub(crate) fn is_active_database(&self) -> bool {
+        self.kind() == NodeKind::Database && matches!(*self.imp().key.borrow(), Some(SessionKey::Saved(_)))
     }
 
     pub(crate) fn group_id(&self) -> Option<Uuid> {

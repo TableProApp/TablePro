@@ -51,7 +51,24 @@ impl QueryPlanNode {
             None => Some(format!("{total:.digits$}", digits = fraction_digits)),
         }
     }
+
+    /// The engine's own properties worth showing, by name. The rest only say that
+    /// something does not apply.
+    pub fn visible_properties(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.properties
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+            .filter(|(name, value)| {
+                !NOISE.contains(name) && (TELLING_ZEROS.contains(name) || !matches!(*value, "false" | "0"))
+            })
+    }
 }
+
+// Flags PostgreSQL reports on nearly every node, whatever the query.
+const NOISE: &[&str] = &["Parallel Aware", "Async Capable", "Disabled", "Inner Unique"];
+
+// Where zero is the answer: two workers planned and none launched is why the query was slow.
+const TELLING_ZEROS: &[&str] = &["Workers Launched", "Actual Rows", "Actual Loops", "Heap Fetches"];
 
 /// An index the engine's plan says would help, and the statement to create it.
 #[derive(Debug, Clone, PartialEq)]
@@ -178,6 +195,27 @@ mod tests {
         assert_eq!(only_total.cost_range_text(2).as_deref(), Some("12.00"));
         only_total.estimated_startup_cost = Some(4.0);
         assert_eq!(only_total.cost_range_text(2).as_deref(), Some("4.00..12.00"));
+    }
+
+    #[test]
+    fn a_property_that_only_says_no_is_left_out() {
+        let node = QueryPlanNode {
+            properties: [
+                ("Async Capable", "true"),
+                ("Filter", "(total > 10)"),
+                ("Parallel Aware", "false"),
+                ("Rows Removed by Filter", "0"),
+                ("Workers Launched", "0"),
+            ]
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .into(),
+            ..QueryPlanNode::default()
+        };
+
+        assert_eq!(
+            node.visible_properties().collect::<Vec<_>>(),
+            [("Filter", "(total > 10)"), ("Workers Launched", "0")]
+        );
     }
 
     #[test]

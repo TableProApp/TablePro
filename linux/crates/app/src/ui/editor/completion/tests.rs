@@ -585,6 +585,7 @@ impl OnScreen {
             hold: Rc::new(tablepro_session::runtime::CountingHold::new()),
             close_timeout: Duration::from_secs(5),
             snippets,
+            explain_variant: None,
         });
         let window = gtk4::Window::new();
         window.set_child(Some(&editor));

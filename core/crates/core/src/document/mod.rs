@@ -33,6 +33,9 @@ use crate::sql_syntax::SqlGrammar;
 /// The type of a JSON column of numbers of more than one BSON type.
 pub const NUMBER_TYPE: &str = "number";
 
+/// The type name an ObjectId is read under.
+pub const OBJECT_ID_TYPE: &str = "objectId";
+
 /// Whether the dialect's statements are shell calls rather than SQL.
 pub(crate) fn speaks_shell(dialect: &dyn SqlDialect) -> bool {
     dialect.grammar() == SqlGrammar::Mongo

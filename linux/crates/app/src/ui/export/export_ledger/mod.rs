@@ -18,8 +18,9 @@ use uuid::Uuid;
 use super::dump_job::{DumpJob, start_dump_producer};
 use super::export_producer::{start_query_producer, start_rows_producer};
 use super::{
-    ExportFailure, ExportJob, ExportJobId, ExportJobItem, ExportMessage, ExportOutcome, ExportQuery, ExportReporter,
-    ExportSinkParts, ExportSource, ExportStreamFailure, FinishError, ReplaceFileWriter,
+    AbortOutcome, BackupJob, ExportFailure, ExportJob, ExportJobId, ExportJobItem, ExportJobKind, ExportMessage,
+    ExportOutcome, ExportQuery, ExportReporter, ExportSinkParts, ExportSource, ExportStreamFailure, FinishError,
+    ReplaceFileWriter,
 };
 use crate::i18n::{gettext, ngettext_f};
 use crate::workspace::{CloseBlockPrompt, CloseBlocker, InhibitReason, WindowInhibitor, WorkOutcome};
@@ -60,6 +61,7 @@ struct LedgerState {
 }
 
 struct Running {
+    kind: ExportJobKind,
     cancel: CancellationToken,
     _hold: HoldToken,
 }
@@ -146,6 +148,19 @@ impl ExportLedger {
         })
     }
 
+    /// Start copying a whole database into a file, listed with a moving
+    /// bar and Stop.
+    pub(crate) fn begin_backup(self: &Rc<Self>, job: BackupJob) -> Option<ExportJobHandle> {
+        let cancel = CancellationToken::new();
+        let item = ExportJobItem::backup(&file_name(&job.destination), cancel.clone());
+        let destination = job.destination.clone();
+        let tasks = self.tasks.clone();
+        let running = item.clone();
+        self.start(item, cancel.clone(), destination, None, async move {
+            run_backup(&tasks, job, &cancel, &running).await
+        })
+    }
+
     /// Start writing `image`, as `begin` starts an export of rows: listed
     /// with Stop, holding the process and the session, and asked about
     /// when the window closes.
@@ -178,6 +193,7 @@ impl ExportLedger {
             state.running.insert(
                 id,
                 Running {
+                    kind: item.kind(),
                     cancel,
                     _hold: self.hold.acquire(),
                 },
@@ -281,18 +297,56 @@ impl ExportLedger {
 
 impl CloseBlocker for ExportLedger {
     fn blocking(&self) -> Option<CloseBlockPrompt> {
-        let running = self.in_flight();
-        (running > 0).then(|| CloseBlockPrompt {
-            heading: gettext("Stop Exports?"),
-            body: ngettext_f(
-                "{n} export is still running. Stopping it leaves the file unfinished.",
-                "{n} exports are still running. Stopping them leaves the files unfinished.",
-                running,
-                &[("n", &running.to_string())],
-            ),
-            keep_label: gettext("_Keep Exporting"),
-            stop_label: gettext("_Stop Exports"),
-        })
+        let (running, backups) = {
+            let state = self.state.borrow();
+            let running = state.running.len();
+            let backups = state
+                .running
+                .values()
+                .filter(|job| job.kind == ExportJobKind::Backup)
+                .count();
+            (running, backups)
+        };
+        if running == 0 {
+            return None;
+        }
+        let n = running.to_string();
+        let count = [("n", n.as_str())];
+        let prompt = if backups == 0 {
+            CloseBlockPrompt {
+                heading: gettext("Stop Exports?"),
+                body: ngettext_f(
+                    "{n} export is still running. Stopping it leaves the file unfinished.",
+                    "{n} exports are still running. Stopping them leaves the files unfinished.",
+                    running,
+                    &count,
+                ),
+                keep_label: gettext("_Keep Exporting"),
+                stop_label: gettext("_Stop Exports"),
+            }
+        } else if backups == running {
+            CloseBlockPrompt {
+                heading: gettext("Stop Backups?"),
+                body: ngettext_f(
+                    "{n} backup is still running. Stopping it saves no new backup.",
+                    "{n} backups are still running. Stopping them saves no new backups.",
+                    running,
+                    &count,
+                ),
+                keep_label: gettext("_Keep Backing Up"),
+                stop_label: gettext("_Stop Backups"),
+            }
+        } else {
+            CloseBlockPrompt {
+                heading: gettext("Stop Exports and Backups?"),
+                body: gettext(
+                    "Exports and backups are still running. Stopping them leaves exported files unfinished and saves no new backup.",
+                ),
+                keep_label: gettext("_Keep Running"),
+                stop_label: gettext("_Stop All"),
+            }
+        };
+        Some(prompt)
     }
 
     fn stop(&self) -> LocalBoxFuture<'static, ()> {
@@ -470,6 +524,32 @@ async fn run_dump(tasks: &Tasks, job: DumpJob, cancel: &CancellationToken, item:
             failure: error.into(),
             file: Some(file),
         },
+    }
+}
+
+/// Copy the session's database into the job's file. The driver replaces
+/// the file only once the copy is complete, so any other end leaves it as
+/// it was.
+async fn run_backup(tasks: &Tasks, job: BackupJob, cancel: &CancellationToken, item: &ExportJobItem) -> ExportOutcome {
+    show_display_name(&job.destination, item).await;
+    let BackupJob { path, session, .. } = job;
+    let stop = cancel.clone();
+    let destination = path.clone();
+    let copied = tasks
+        .spawn_task(async move { session.backup_to_file(&destination, &stop).await })
+        .await;
+    let failure = match copied {
+        Ok(Ok(())) => return ExportOutcome::BackedUp,
+        Ok(Err(OperationError::Cancelled)) => return ExportOutcome::StoppedBackup,
+        Ok(Err(error)) => ExportFailure::Backup {
+            path,
+            error: Box::new(error),
+        },
+        Err(failure) => ExportFailure::BackupTask(failure),
+    };
+    ExportOutcome::Failed {
+        failure,
+        file: Some(AbortOutcome::Untouched),
     }
 }
 
