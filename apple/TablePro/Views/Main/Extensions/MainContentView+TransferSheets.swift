@@ -43,7 +43,8 @@ extension MainContentView {
                             connection: connectionWithCurrentDatabase,
                             tableRows: coordinator.tabSessionRegistry.tableRows(for: tab.id),
                             suggestedFileName: fileName,
-                            fillUnloaded: coordinator.unloadedValueFill(for: tab)
+                            fillUnloaded: coordinator.unloadedValueFill(for: tab),
+                            hasMoreRows: tab.pagination.hasMoreRows
                         ),
                         sheetWork: coordinator.sheetWork
                     )

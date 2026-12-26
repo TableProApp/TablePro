@@ -96,7 +96,7 @@ struct ExportDialog: View {
 
     private var singleResultRowCount: Int? {
         switch mode {
-        case .queryResults(_, let tableRows, _, _):
+        case .queryResults(_, let tableRows, _, _, _):
             return tableRows.count
         case .dataSource:
             return selectedDataSourceScope?.rowCount
@@ -596,6 +596,10 @@ struct ExportDialog: View {
                             Text("^[\(singleResultRowCount) row](inflect: true) to export")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
+                        }
+                        if let notice = mode.partialRowsNotice {
+                            NoticeLabel(notice)
+                                .font(.subheadline)
                         }
                     } else {
                         Text("^[\(exportableCount) table](inflect: true) to export")
@@ -1106,7 +1110,7 @@ struct ExportDialog: View {
                 ) { driver in
                     try await runStreamingExport(on: driver, databaseType: connection.type, query: query, to: url)
                 }
-            case .queryResults(let connection, let tableRows, _, let fillUnloaded):
+            case .queryResults(let connection, let tableRows, _, let fillUnloaded, _):
                 let service = ExportService(
                     queryResultsDriver: DatabaseManager.shared.driver(for: connection.id),
                     databaseType: connection.type

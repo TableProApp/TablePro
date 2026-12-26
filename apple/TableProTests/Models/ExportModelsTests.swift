@@ -181,4 +181,19 @@ struct ExportModelsTests {
         let reset = original.resettingOptionValues(to: [true, true, true])
         #expect(reset[0].objects.allSatisfy { $0.optionValues == [true, true, true] })
     }
+
+    @Test("An export that leaves out rows the server still has says so")
+    func partialResultIsAnnounced() {
+        func mode(hasMoreRows: Bool) -> ExportMode {
+            .queryResults(
+                connection: TestFixtures.makeConnection(), tableRows: TableRows(), suggestedFileName: "r",
+                hasMoreRows: hasMoreRows
+            )
+        }
+        #expect(mode(hasMoreRows: true).partialRowsNotice != nil)
+        #expect(mode(hasMoreRows: false).partialRowsNotice == nil)
+        #expect(ExportMode.streamingQuery(
+            connection: TestFixtures.makeConnection(), query: "SELECT 1", suggestedFileName: "r"
+        ).partialRowsNotice == nil)
+    }
 }

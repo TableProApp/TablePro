@@ -466562,6 +466562,9 @@
         }
       }
     },
+    "The result has more rows than are loaded. Only the loaded ones are exported." : {
+
+    },
     "The result has no rows." : {
       "localizations" : {
         "fr" : {
