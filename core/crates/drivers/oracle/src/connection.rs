@@ -81,11 +81,6 @@ impl OracleConnection {
     }
 
     #[cfg(feature = "debugger")]
-    pub(crate) fn server(&self) -> &Server {
-        &self.server
-    }
-
-    #[cfg(feature = "debugger")]
     pub(crate) fn is_read_only(&self) -> bool {
         self.settings.read_only
     }
