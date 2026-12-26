@@ -100,3 +100,48 @@ async fn equals_on_bytea_takes_the_hex_form() {
         vec![Value::Int(2)]
     );
 }
+
+/// None of these has a LIKE of its own but citext, whose LIKE ignores
+/// case, a domain over it included.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn text_operators_on_types_with_no_text_form_of_their_own_and_on_citext() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    setup(
+        connection.as_ref(),
+        &[
+            "CREATE EXTENSION hstore",
+            "CREATE EXTENSION ltree",
+            "CREATE EXTENSION citext",
+            "CREATE DOMAIN email AS citext",
+            "CREATE TABLE docs (id int PRIMARY KEY, h hstore, v tsvector, l ltree, r int4range, d daterange, \
+             c citext, e email)",
+            "INSERT INTO docs VALUES \
+             (1, 'color=>red', 'red fox', 'top.red', '[10,20)', '[2024-01-01,2024-02-01)', 'Red', 'Red@example.com'), \
+             (2, 'color=>blue', 'blue whale', 'sea.blue', '[30,40)', '[2025-01-01,2025-02-01)', 'Blue', \
+              'Blue@example.com')",
+        ],
+    )
+    .await;
+
+    for (column, op, text) in [
+        ("h", FilterOp::Contains, "red"),
+        ("v", FilterOp::Contains, "red"),
+        ("l", FilterOp::StartsWith, "top"),
+        ("l", FilterOp::EndsWith, ".red"),
+        ("r", FilterOp::StartsWith, "[10"),
+        ("r", FilterOp::EndsWith, "20)"),
+        ("d", FilterOp::Like, "%2024-02%"),
+        ("c", FilterOp::Contains, "red"),
+        ("c", FilterOp::Eq, "RED"),
+        ("e", FilterOp::StartsWith, "red@"),
+        ("e", FilterOp::Eq, "red@EXAMPLE.com"),
+    ] {
+        assert_eq!(
+            ids_where(connection.as_ref(), column, op, text).await,
+            vec![Value::Int(1)],
+            "{column} {op:?} {text}"
+        );
+    }
+}

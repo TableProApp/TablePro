@@ -1,6 +1,7 @@
 //! Values that only survive a round trip when every digit and byte is
 //! kept: wide numbers, sub-second keys and keys that are not UTF-8.
 
+use tablepro_core::column::ColumnType;
 use tablepro_core::edit::CellInput;
 use tablepro_core::save::{ChangeSet, RowChange, RowUpdate};
 use tablepro_core::value::{SqlDecimal, Temporal};
@@ -235,5 +236,77 @@ async fn map_and_tuple_keep_server_key_order() {
         let text = exported[0][column].as_str().unwrap_or_default();
         assert!(b_before_a(text), "the export reordered {column}: {json}");
     }
+    connection.close().await.expect("a close");
+}
+
+/// Duplicate Rows inserts the values the grid read.
+#[tokio::test]
+#[ignore = "requires docker"]
+async fn a_copied_row_keeps_its_arrays() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let name = unique("lists");
+    let qualified = quoted(&name);
+    setup(
+        connection.as_ref(),
+        &[
+            &format!(
+                "CREATE TABLE {qualified} (id Int32, t Array(Nullable(String)), n Array(Array(Int32)), \
+                 d Array(Decimal(38, 18)), f Array(Float64), m Map(String, Int32), u Tuple(String, Int8), \
+                 md Map(UInt64, Decimal(38, 18)), mm Map(Date, Map(FixedString(2), Array(Nullable(String)))), \
+                 ud Tuple(a Decimal(38, 18), `b c` Int128, z DateTime64(3, 'UTC')), \
+                 am Array(Map(UInt8, UInt256)), p Point) \
+                 ENGINE = MergeTree ORDER BY id"
+            ),
+            &format!(
+                "INSERT INTO {qualified} VALUES (1, ['a,b', 'it''s', 'back\\\\slash', NULL], [[1, 2], [3]], \
+                 [toDecimal128('12345678901234567.123456789012345678', 18)], [1.5, -2], map('a', 1), ('x', -1), \
+                 map(7, toDecimal128('12345678901234567.123456789012345678', 18)), \
+                 map(toDate('2020-01-01'), map('ab', ['it''s', NULL, 'tab\\t'])), \
+                 (toDecimal128('12345678901234567.123456789012345678', 18), \
+                  toInt128('170141183460469231731687303715884105727'), '2020-01-01 01:02:03.123'), \
+                 [map(1, toUInt256('115792089237316195423570985008687907853269984665640564039457584007913129639935'))], \
+                 (1.5, -2))"
+            ),
+        ],
+    )
+    .await;
+    let read = rows(connection.as_ref(), &format!("SELECT * EXCEPT id FROM {qualified}")).await;
+    assert!(matches!(read[0][0], Value::Array(_)), "{:?}", read[0][0]);
+
+    let cells = std::iter::once(Value::Int(2)).chain(read[0].iter().cloned());
+    let changes = ChangeSet {
+        changes: vec![RowChange::Insert {
+            cells: cells.map(CellInput::Value).collect(),
+        }],
+    };
+    let batch = planned(connection.as_ref(), &table(&name), &changes).await;
+    connection
+        .write_batch(&batch, within(CALL))
+        .await
+        .expect("the planned insert");
+
+    let copied = rows(
+        connection.as_ref(),
+        &format!("SELECT * EXCEPT id FROM {qualified} WHERE id = 2"),
+    )
+    .await;
+    assert_eq!(copied, read);
+
+    // A SQL export writes the same values as literals.
+    let dialect = connection.dialect();
+    let untyped = ColumnType::untyped_text("String");
+    let literals: Vec<String> = read[0]
+        .iter()
+        .map(|value| dialect.literal(value, &untyped).expect("a literal"))
+        .collect();
+    let insert = format!("INSERT INTO {qualified} VALUES (3, {})", literals.join(", "));
+    setup(connection.as_ref(), &[&insert]).await;
+    let exported = rows(
+        connection.as_ref(),
+        &format!("SELECT * EXCEPT id FROM {qualified} WHERE id = 3"),
+    )
+    .await;
+    assert_eq!(exported, read);
     connection.close().await.expect("a close");
 }

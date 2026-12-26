@@ -11,6 +11,7 @@ use tablepro_core::value::{
 
 use super::WireError;
 use super::array_decode::decode_array;
+use super::char_byte::char_text;
 use super::far_temporal;
 use super::interval_wire::interval_from_sql;
 use super::network_text::{inet_text, macaddr_text, macaddr8_text};
@@ -113,7 +114,7 @@ fn decode(ty: &Type, raw: &[u8]) -> Result<Value, Failure> {
         oid::TEXT | oid::VARCHAR | oid::BPCHAR | oid::NAME | oid::XML | oid::UNKNOWN => {
             Value::Text(text(raw)?.to_owned())
         }
-        oid::CHAR => Value::Text(char::from(raw.first().copied().ok_or(WireError::Malformed)?).to_string()),
+        oid::CHAR => Value::Text(char_text(raw.first().copied().ok_or(WireError::Malformed)?)),
         oid::BYTEA => Value::Bytes(wire::bytea_from_sql(raw).to_vec()),
         oid::UUID => Value::Uuid(uuid::Uuid::from_bytes(wire::uuid_from_sql(raw).map_err(malformed)?)),
         oid::JSON => json(raw)?,
@@ -324,14 +325,14 @@ pub(crate) fn quote_element(text: &str, specials: &str) -> String {
     quoted
 }
 
-fn other(ty: &Type, text: String) -> Value {
+pub(super) fn other(ty: &Type, text: String) -> Value {
     Value::Other(Box::new(OtherValue {
         type_name: ty.name().to_owned(),
         text,
     }))
 }
 
-fn undecodable(ty: &Type, reason: UndecodableReason) -> Value {
+pub(super) fn undecodable(ty: &Type, reason: UndecodableReason) -> Value {
     Value::Undecodable(Box::new(UndecodedValue {
         type_name: ty.name().to_owned(),
         reason,
@@ -457,6 +458,17 @@ mod tests {
             panic!("jsonb did not decode");
         };
         assert_eq!(read.as_str(), r#"{"b": 1, "a": [2]}"#);
+    }
+
+    #[test]
+    fn a_one_byte_char_reads_as_the_server_prints_it() {
+        for (byte, text) in [(0u8, ""), (b'r', "r"), (0xE9, "\\351")] {
+            assert_eq!(
+                decode_binary(&Type::CHAR, &[byte]),
+                Value::Text(text.to_owned()),
+                "{byte:#x}"
+            );
+        }
     }
 
     #[test]
