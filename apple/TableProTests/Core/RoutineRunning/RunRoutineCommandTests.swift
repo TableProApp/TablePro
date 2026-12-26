@@ -5,6 +5,7 @@
 
 import Foundation
 @testable import TablePro
+import TableProEditorKit
 import TableProPluginKit
 import TableProTestSupport
 import Testing
@@ -146,6 +147,83 @@ extension GlobalStateSuites {
             let sent = try #require(driver.sent.first { $0.sql.contains("purge_orders") })
             #expect(sent.sql.contains("?"))
             #expect(sent.parameters == [.text("30")])
+        }
+
+        // The caret starts at 0, on a `SET` that is only the first of the call's three statements.
+        @Test("Run in the parameter fields sends the whole call again, and keeps every value")
+        func runFromTheFieldsSendsTheWholeCall() async throws {
+            let (fixture, driver) = makeFixture(gate: AlwaysAllowGate())
+            defer { fixture.coordinator.cancelAllQueryTasks() }
+            let tabId = try await runSplitCall(in: fixture, driver)
+            let before = driver.sent.count
+
+            fixture.tabManager.mutate(tabId: tabId) { $0.content.queryParameters[0].value = "8" }
+            fixture.coordinator.cursorPositions = [CursorPosition(range: NSRange(location: 0, length: 0))]
+            fixture.coordinator.runFromParameterFields(onTab: tabId)
+            try await waitUntil { driver.sent.dropFirst(before).contains { $0.sql.hasPrefix("SELECT @b") } }
+
+            let sent = driver.sent.dropFirst(before).filter { $0.sql.contains("@b") }
+            #expect(sent.map { String($0.sql.prefix(4)) } == ["SET ", "CALL", "SELE"])
+            #expect(sent.map(\.parameters) == [[.text("8")], [.text("30")], []])
+            #expect(fixture.tabManager.selectedTab?.content.queryParameters.map(\.value) == ["8", "30"])
+        }
+
+        @Test("Running one statement keeps the values the others in the tab name, and drops one nothing names")
+        func oneStatementKeepsTheOthersValues() async throws {
+            let (fixture, driver) = makeFixture(gate: AlwaysAllowGate())
+            defer { fixture.coordinator.cancelAllQueryTasks() }
+            let tabId = try await runSplitCall(in: fixture, driver)
+            let before = driver.sent.count
+
+            fixture.tabManager.mutate(tabId: tabId) {
+                $0.content.queryParameters.append(QueryParameter(name: "gone", value: "1", type: .integer))
+            }
+            fixture.coordinator.cursorPositions = [CursorPosition(range: NSRange(location: 0, length: 0))]
+            fixture.coordinator.runQuery(onTab: tabId, viewport: .keepPlace)
+            try await waitUntil {
+                driver.sent.count > before && !fixture.coordinator.tabExecution.isExecuting(tabId)
+            }
+
+            let sent = driver.sent.dropFirst(before).filter { $0.sql.contains("@b") }
+            #expect(sent.map(\.parameters) == [[.text("7")]])
+            let kept = try #require(fixture.tabManager.selectedTab?.content.queryParameters)
+            #expect(kept.map(\.name) == ["b", "a"])
+            #expect(kept.map(\.value) == ["7", "30"])
+        }
+
+        @Test("Once the call is edited, the fields run the statement at the caret as in any tab")
+        func fieldsFollowAnEditedCall() async throws {
+            let (fixture, driver) = makeFixture(gate: AlwaysAllowGate())
+            defer { fixture.coordinator.cancelAllQueryTasks() }
+            let tabId = try await runSplitCall(in: fixture, driver)
+            let before = driver.sent.count
+
+            fixture.tabManager.mutate(tabId: tabId) { $0.content.query += "\nDELETE FROM audit;" }
+            fixture.coordinator.cursorPositions = [CursorPosition(range: NSRange(location: 0, length: 0))]
+            fixture.coordinator.runFromParameterFields(onTab: tabId)
+            try await waitUntil {
+                driver.sent.count > before && !fixture.coordinator.tabExecution.isExecuting(tabId)
+            }
+            #expect(driver.sent.dropFirst(before).filter { $0.sql.contains("@b") }.count == 1)
+            #expect(!driver.sent.contains { $0.sql.contains("audit") })
+        }
+
+        private func runSplitCall(in fixture: CoordinatorFixture, _ driver: RoutineDriver) async throws -> UUID {
+            let call = RoutineRunCall(
+                sql: "SET @b = :b;\nCALL purge_orders(:a, @b);\nSELECT @b AS `b`;",
+                parameters: [
+                    QueryParameter(name: "b", value: "7", type: .integer),
+                    QueryParameter(name: "a", value: "30", type: .integer)
+                ],
+                isRepeatable: false
+            )
+            fixture.coordinator.runRoutine(call, for: target(in: fixture))
+            let tabId = try #require(fixture.tabManager.selectedTabId)
+            try await waitUntil {
+                driver.sent.contains { $0.sql.hasPrefix("SELECT @b") }
+                    && !fixture.coordinator.tabExecution.isExecuting(tabId)
+            }
+            return tabId
         }
 
         @Test("A read-only connection refuses a procedure and says so on the tab")

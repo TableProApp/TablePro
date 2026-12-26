@@ -811,6 +811,8 @@ struct TabQueryContent: Equatable {
         return sql.trimmingCharacters(in: terminators) == unrepeatableCall.trimmingCharacters(in: terminators)
     }
 
+    var holdsUnrepeatableCall: Bool { forbidsRepeating(query) }
+
     var isFileDirty: Bool {
         guard sourceFileURL != nil, let saved = savedFileContent else { return false }
         let queryNS = query as NSString
