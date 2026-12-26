@@ -11037,6 +11037,17 @@ msgstr "Kết quả tìm kiếm"
 msgid "{schema} ({connection})"
 msgstr "{schema} ({connection})"
 
+#. Translators: the databases the search found on a connection's server.
+#: crates/app/src/ui/workspace/sidebar/connection_tree/layout.rs
+#, rust-format
+msgid "Databases ({connection})"
+msgstr "Cơ sở dữ liệu ({connection})"
+
+#. Translators: the database a connection opened, until the server says which one it is.
+#: crates/app/src/ui/workspace/sidebar/connection_tree/databases.rs
+msgid "Default Database"
+msgstr "Cơ sở dữ liệu mặc định"
+
 #: crates/app/src/ui/workspace/sidebar/connection_tree.rs
 #: data/resources/ui/welcome-view.ui
 msgid "No Results Found"
@@ -11341,6 +11352,10 @@ msgid "_New"
 msgstr "Mớ_i"
 
 #: crates/app/src/ui/workspace/sidebar/tree_menu.rs
+msgid "Show S_ystem Databases"
+msgstr "_Hiện cơ sở dữ liệu hệ thống"
+
+#: crates/app/src/ui/workspace/sidebar/tree_menu.rs
 #, rust-format
 msgid "Open _in {client}"
 msgstr "Mở t_rong {client}"
@@ -11370,6 +11385,28 @@ msgstr "Kết nối, đã kết nối"
 #, rust-format
 msgid "Connection, could not connect. {problem}"
 msgstr "Kết nối, không kết nối được. {problem}"
+
+#: crates/app/src/ui/workspace/sidebar/tree_row.rs
+msgid "Database, active"
+msgstr "Cơ sở dữ liệu, đang hoạt động"
+
+#: crates/app/src/ui/workspace/sidebar/tree_row.rs
+msgid "Database, opening"
+msgstr "Cơ sở dữ liệu, đang mở"
+
+#: crates/app/src/ui/workspace/sidebar/tree_row.rs
+#, rust-format
+msgid "Database, connected. {problem}"
+msgstr "Cơ sở dữ liệu, đã kết nối. {problem}"
+
+#: crates/app/src/ui/workspace/sidebar/tree_row.rs
+msgid "Database, connected"
+msgstr "Cơ sở dữ liệu, đã kết nối"
+
+#. Translators: a database the server keeps for itself, such as postgres or master.
+#: crates/app/src/ui/workspace/sidebar/tree_row.rs
+msgid "System database"
+msgstr "Cơ sở dữ liệu hệ thống"
 
 #: crates/app/src/ui/workspace/sidebar/tree_row.rs
 #, rust-format
@@ -12345,6 +12382,20 @@ msgid ""
 msgstr ""
 "Các kết nối đang mở khi thoát TablePro có được mở lại ở lần khởi chạy sau "
 "hay không."
+
+#: data/app.tablepro.TablePro.gschema.xml.in
+msgid "Show system databases"
+msgstr "Hiện cơ sở dữ liệu hệ thống"
+
+#: data/app.tablepro.TablePro.gschema.xml.in
+msgid ""
+"Whether the sidebar lists the databases a server keeps for itself, such as "
+"postgres or master, under a connection. One that is open is listed either "
+"way."
+msgstr ""
+"Thanh bên có liệt kê các cơ sở dữ liệu mà máy chủ giữ cho riêng nó, như "
+"postgres hoặc master, bên dưới kết nối hay không. Cơ sở dữ liệu đang mở thì "
+"luôn được liệt kê."
 
 #: data/app.tablepro.TablePro.gschema.xml.in
 msgid "Newest version launched"
@@ -14043,6 +14094,22 @@ msgstr "Khôi phục phiên làm việc"
 #: data/resources/ui/preferences-general-page.ui
 msgid "Reopen the connections that were open when TablePro quit"
 msgstr "Mở lại các kết nối đang mở khi thoát TablePro"
+
+#: data/resources/ui/preferences-general-page.ui
+msgid "Sidebar"
+msgstr "Thanh bên"
+
+#: data/resources/ui/preferences-general-page.ui
+msgid "System Databases"
+msgstr "Cơ sở dữ liệu hệ thống"
+
+#: data/resources/ui/preferences-general-page.ui
+msgid ""
+"List the databases a PostgreSQL or SQL Server server keeps for itself, such "
+"as postgres and master"
+msgstr ""
+"Liệt kê các cơ sở dữ liệu mà máy chủ PostgreSQL hoặc SQL Server giữ cho "
+"riêng nó, như postgres và master"
 
 #: data/resources/ui/preferences-general-page.ui
 msgid "Privacy"

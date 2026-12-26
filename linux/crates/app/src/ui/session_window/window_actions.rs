@@ -51,13 +51,14 @@ const ACTIONS: [(&str, ActionInput); 15] = [
 
 /// The actions a connection tree row, a pane or a toast fires for its own
 /// session, which take the session as their target (`session_target`).
-const SESSION_ACTIONS: [(&str, SessionInput); 13] = [
+const SESSION_ACTIONS: [(&str, SessionInput); 14] = [
     ("show-session", SessionWindowInput::ShowSession),
     ("disconnect-session", SessionWindowInput::DisconnectSession),
     ("stop-connecting", SessionWindowInput::StopConnecting),
     ("new-query-in", SessionWindowInput::NewQueryIn),
     ("refresh-in", SessionWindowInput::RefreshIn),
     ("open-database-in", SessionWindowInput::ChooseDatabaseIn),
+    ("open-database", open_database),
     ("new-table-in", SessionWindowInput::NewTableIn),
     ("new-database-in", SessionWindowInput::NewDatabaseIn),
     ("new-schema-in", SessionWindowInput::NewSchemaIn),
@@ -66,6 +67,18 @@ const SESSION_ACTIONS: [(&str, SessionInput); 13] = [
     ("forget-connect-failure", SessionWindowInput::ForgetConnectFailure),
     ("edit-assistant-setting", SessionWindowInput::EditAssistantSetting),
 ];
+
+/// The action of a closed database's row, whose key is the database's. A
+/// connection's own database is open with it, so that one only shows.
+fn open_database(key: SessionKey) -> SessionWindowInput {
+    match key {
+        SessionKey::SavedIn { id, database } => SessionWindowInput::OpenDatabaseIn {
+            key: SessionKey::Saved(id),
+            database,
+        },
+        key => SessionWindowInput::ShowSession(key),
+    }
+}
 
 pub(super) fn install(window: &adw::ApplicationWindow, input: &InputSender<SessionWindowInput>) {
     let entries = ACTIONS.map(|(name, message)| {

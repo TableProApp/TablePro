@@ -43,11 +43,7 @@ impl SessionWatches {
             committed.deliver(WorkspaceInput::DefaultListCommitted(snapshot));
         });
         let relinked = input.clone();
-        let link = WatchForwarder::new(
-            session.link_changes(),
-            move |_| relinked.deliver(WorkspaceInput::LinkChanged),
-            sidebar::spawn_local,
-        );
+        let link = sidebar::link_watch(session, move || relinked.deliver(WorkspaceInput::LinkChanged));
         let changed = input.clone();
         let model = saved.model();
         let handler =

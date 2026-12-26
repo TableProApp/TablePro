@@ -25,12 +25,14 @@ use super::sidebar_event::SidebarEvent;
 use super::sidebar_menu::{SchemaDrop, object_menu, schema_menu};
 use super::sidebar_object::SidebarObject;
 use super::sidebar_view::Holds;
-use super::tree_node::TreeNode;
+use super::tree_node::{NodeKind, TreeNode};
 use super::tree_row::TreeRow;
 use super::*;
 use crate::services::library_outline::{LibraryItem, LibraryMove, LibraryOutline, LibrarySection};
 use crate::services::saved_connection_list::SavedConnectionList;
-use crate::test_support::{NestedLibrary, descendants, drain_main_context, test_runtime, wait_until};
+use crate::test_support::{
+    MemorySettings, NestedLibrary, after_next_frame, descendants, drain_main_context, test_runtime, wait_until,
+};
 use crate::ui::library_drag::LibraryDragItem;
 use crate::ui::session_window::tests::{TestWindow, WAIT};
 use crate::ui::workspace::WorkspaceTab;
@@ -56,6 +58,29 @@ fn count_rows(schemas: &gio::ListModel, rows: fn(&TreeNode) -> Option<gio::ListM
         .filter_map(|node| rows(&node))
         .map(|list| list.n_items())
         .sum()
+}
+
+/// The rows of the open sessions' schemas in the tree, reached through
+/// the rows they are under: a row asked for by position is made, and
+/// making one for each of an open schema's 50,000 tables would stall the
+/// main loop inside the step a test measures.
+pub(crate) fn schema_rows(tree: &ConnectionTree) -> Vec<gtk::TreeListRow> {
+    let rows = &tree.inner.rows;
+    let mut above: Vec<gtk::TreeListRow> = (0..rows.model().n_items())
+        .filter_map(|at| rows.child_row(at))
+        .collect();
+    let mut schemas = Vec::new();
+    while let Some(row) = above.pop() {
+        match row.item().and_downcast::<TreeNode>().map(|node| node.kind()) {
+            Some(NodeKind::Schema) => schemas.push(row),
+            Some(NodeKind::Group | NodeKind::Connection | NodeKind::Database) => {
+                let count = row.children().map_or(0, |children| children.n_items());
+                above.extend((0..count).rev().filter_map(|at| row.child_row(at)));
+            }
+            _ => {}
+        }
+    }
+    schemas
 }
 
 /// How many rows the lists of what the search found made.
@@ -115,7 +140,6 @@ fn every_affordance() -> SidebarAffordances {
         can_create_table: true,
         can_edit_structure: true,
         speaks_sql: true,
-        opens_databases: true,
         ..SidebarAffordances::default()
     }
 }
@@ -132,6 +156,7 @@ fn catalog_affordance() -> SidebarAffordances {
             drop_database: true,
             ..tablepro_core::ddl::CatalogCapabilities::default()
         },
+        opens_databases: true,
         own_database_droppable: true,
         ..every_affordance()
     }
@@ -213,6 +238,7 @@ struct Shown {
     window: gtk::ApplicationWindow,
     fired: Fired,
     moves: Moves,
+    settings: MemorySettings,
 }
 
 impl Shown {
@@ -238,7 +264,8 @@ impl Shown {
             list.library().is_some_and(|library| library.connections.len() == count)
         })
         .expect("the list to have them");
-        let tree = ConnectionTree::new(list.clone());
+        let settings = MemorySettings::new();
+        let tree = ConnectionTree::new(list.clone(), settings.get().clone());
         let entry = gtk::SearchEntry::new();
         entry.set_search_delay(0);
         tree.follow_search(&entry);
@@ -255,6 +282,7 @@ impl Shown {
             "refresh-in",
             "new-database-in",
             "drop-database-in",
+            "open-database",
             "show-connect-failure",
             "forget-connect-failure",
         ] {
@@ -280,6 +308,7 @@ impl Shown {
             window,
             fired,
             moves,
+            settings,
         }
     }
 
@@ -2019,7 +2048,13 @@ fn a_middle_click_opens_the_table_it_was_pressed_on() {
 fn the_connection_menu_holds_the_pickers_items() {
     let (alpha, beta) = (connection("Alpha", None), connection("Beta", Some("Work")));
     let shown = Shown::new(&[alpha.clone(), beta.clone()]);
-    let (view, _) = session(&[object("public", "orders")], every_affordance());
+    let (view, _) = session(
+        &[object("public", "orders")],
+        SidebarAffordances {
+            opens_databases: true,
+            ..every_affordance()
+        },
+    );
     shown.open(&alpha, &view);
     shown.row("Work").set_expanded(true);
     let popover = shown.popover();
@@ -2088,13 +2123,7 @@ fn the_connection_menu_holds_the_pickers_items() {
 fn a_connection_listing_every_database_offers_none_to_open() {
     let alpha = connection("Alpha", None);
     let shown = Shown::new(std::slice::from_ref(&alpha));
-    let (view, _) = session(
-        &[object("public", "orders")],
-        SidebarAffordances {
-            opens_databases: false,
-            ..every_affordance()
-        },
-    );
+    let (view, _) = session(&[object("public", "orders")], every_affordance());
     shown.open(&alpha, &view);
     let popover = shown.popover();
 
@@ -2243,24 +2272,29 @@ fn a_read_only_connection_refuses_writes_from_a_stale_menu() {
     assert!(events.take().is_empty());
 }
 
+/// Whether the keyboard is on the row named `name` of either list: its
+/// expander in the tree, the list's own row in what the search finds.
+fn keyboard_is_on(shown: &Shown, name: &str) -> bool {
+    gtk::prelude::GtkWindowExt::focus(&shown.window)
+        .filter(|focus| focus.is_ancestor(&shown.pane().list_view))
+        .and_then(|focus| match focus.downcast::<gtk::TreeExpander>() {
+            Ok(expander) => expander.child(),
+            Err(row) => row.first_child(),
+        })
+        .and_downcast::<TreeRow>()
+        .and_then(|row| row.imp().item.upgrade()?.item())
+        .and_then(|item| item_title(&item))
+        .as_deref()
+        == Some(name)
+}
+
 /// The scroll marks the row the list focuses next; the grab carries the
-/// focus to its expander.
+/// focus to it.
 fn focus_row(shown: &Shown, name: &str) {
     let list_view = shown.pane().list_view.clone();
     list_view.scroll_to(shown.position(name), gtk::ListScrollFlags::FOCUS, None);
     list_view.grab_focus();
-    wait_until(WAIT, || {
-        let focused = gtk::prelude::GtkWindowExt::focus(&shown.window);
-        focused.is_some_and(|widget| {
-            widget
-                .downcast_ref::<gtk::TreeExpander>()
-                .and_then(|expander| expander.list_row())
-                .and_then(|row| item_title(row.upcast_ref()))
-                .as_deref()
-                == Some(name)
-        })
-    })
-    .expect("the row's expander focused");
+    wait_until(WAIT, || keyboard_is_on(shown, name)).expect("the row focused");
 }
 
 #[gtk4::test]
@@ -2334,6 +2368,8 @@ fn the_keyboard_focus_is_on_the_rows_expander() {
 
     focus_row(&shown, "Work");
 
+    let focus = gtk::prelude::GtkWindowExt::focus(&shown.window).expect("the focus");
+    assert!(focus.is::<gtk::TreeExpander>(), "the focus is on {focus:?}");
     let item = shown.row_widget("Work").imp().item.upgrade().expect("the row's item");
     assert!(!item.is_focusable(), "the row takes the focus the expander's keys need");
 }
@@ -2598,7 +2634,7 @@ fn an_empty_schema_has_its_row_and_a_menu_that_works() {
     shown.open(&alpha, &view);
     let popover = shown.popover();
 
-    assert_eq!(shown.rows(), ["Alpha", "public", "sales"]);
+    assert_eq!(shown.rows(), ["Alpha", "Default Database", "public", "sales"]);
     shown.menu("sales");
     assert_eq!(
         menu_actions(&popover),
@@ -2944,7 +2980,7 @@ fn a_connections_row_makes_and_drops_databases_and_a_databases_row_drops_its_own
         ]
     );
     assert_eq!(
-        offered("Alpha · shop"),
+        offered("shop"),
         [
             ("win.new-database-in".to_owned(), target(&sibling)),
             ("win.drop-database-in".to_owned(), target(&sibling)),
@@ -3068,4 +3104,365 @@ fn a_new_schema_shows_once_the_schemas_are_read_again() {
         .expect("the new schema, which holds nothing yet");
     WidgetExt::activate_action(&test.window, "win.refresh-tables", None).expect("win.refresh-tables");
     wait_until(WAIT, || titles() == Some(vec!["public".to_owned()])).expect("the dropped schema gone on Refresh");
+}
+
+fn database(name: &str, is_default: bool, is_system: bool) -> SchemaInfo {
+    SchemaInfo {
+        name: name.to_owned(),
+        is_default,
+        is_system,
+    }
+}
+
+/// The databases of a server the connection opened `app` on.
+fn server() -> Arc<[SchemaInfo]> {
+    Arc::from([
+        database("analytics", false, false),
+        database("app", true, false),
+        database("postgres", false, true),
+    ])
+}
+
+/// A session of an engine whose catalog describes its own database only.
+fn one_database(tables: &[&str]) -> SidebarView {
+    let objects: Vec<ObjectInfo> = tables.iter().map(|name| object("public", name)).collect();
+    session(&objects, catalog_affordance()).0
+}
+
+fn beside(saved: &SavedConnection, database: &str) -> SessionKey {
+    SessionKey::SavedIn {
+        id: saved.id,
+        database: database.to_owned(),
+    }
+}
+
+impl Shown {
+    fn join(&self, key: &SessionKey, view: &SidebarView) {
+        self.tree.add_session(key, "", view, std::rc::Rc::new(|| None));
+    }
+}
+
+#[gtk4::test]
+fn a_connection_lists_its_servers_databases_and_activating_one_opens_it() {
+    let alpha = connection("Alpha", None);
+    let shown = Shown::new(std::slice::from_ref(&alpha));
+    let view = one_database(&["orders"]);
+    view.set_own_database(Some("app".to_owned()));
+    let key = shown.open(&alpha, &view);
+    assert_eq!(
+        shown.rows(),
+        ["Alpha", "app", "public", "orders"],
+        "until the server answers"
+    );
+    view.set_databases(server());
+
+    assert_eq!(shown.rows(), ["Alpha", "app", "public", "orders", "analytics"]);
+    let own = shown.row_widget("app");
+    assert_eq!(own.kind().label(), "Active");
+    assert!(own.kind().is_visible());
+    assert!(!own.status().eject.is_visible(), "its connection's row disconnects it");
+    assert!(
+        !shown.row("analytics").is_expandable(),
+        "a closed database has an expander"
+    );
+    assert!(shown.fired().is_empty(), "listing the databases opened one");
+
+    let analytics = beside(&alpha, "analytics");
+    shown.activate("app");
+    shown.activate("analytics");
+    assert_eq!(
+        shown.fired(),
+        [
+            ("win.show-session".to_owned(), target(&key)),
+            ("win.open-database".to_owned(), target(&analytics)),
+        ]
+    );
+
+    let other = one_database(&["events"]);
+    shown.join(&analytics, &other);
+    assert_eq!(
+        shown.rows(),
+        ["Alpha", "app", "public", "orders", "analytics", "public", "events"]
+    );
+    let row = shown.row_widget("analytics");
+    assert!(row.status().eject.is_visible());
+    assert!(row.kind().label() != "Active" || !row.kind().is_visible());
+    shown.activate("analytics");
+    assert_eq!(shown.fired(), [("win.show-session".to_owned(), target(&analytics))]);
+
+    shown.tree.select(Some(&analytics), Some(&table("events")));
+    assert_eq!(shown.selected().as_deref(), Some("events"));
+    assert_eq!(shown.tree.selected_session(), Some(analytics.clone()));
+    shown.tree.select(Some(&key), Some(&table("orders")));
+    assert_eq!(shown.selected().as_deref(), Some("orders"));
+    assert_eq!(shown.tree.selected_session(), Some(key));
+
+    shown.tree.remove_session(&analytics);
+    assert_eq!(shown.rows(), ["Alpha", "app", "public", "orders", "analytics"]);
+    assert!(!shown.row("analytics").is_expandable());
+    assert_eq!(shown.selected().as_deref(), Some("orders"));
+}
+
+#[gtk4::test]
+fn the_servers_list_landing_late_keeps_what_was_folded_and_selected() {
+    let alpha = connection("Alpha", None);
+    let shown = Shown::new(std::slice::from_ref(&alpha));
+    let view = one_database(&["orders", "users"]);
+    let key = shown.open(&alpha, &view);
+    // The connection names none, so the server's default is not known yet.
+    assert_eq!(shown.rows(), ["Alpha", "Default Database", "public", "orders", "users"]);
+    shown.tree.select(Some(&key), Some(&table("users")));
+    focus_row(&shown, "Default Database");
+
+    view.set_databases(server());
+
+    assert_eq!(shown.rows(), ["Alpha", "app", "public", "orders", "users", "analytics"]);
+    assert_eq!(shown.selected().as_deref(), Some("users"));
+    assert!(keyboard_is_on(&shown, "app"));
+
+    shown.row("app").set_expanded(false);
+    view.set_databases(Arc::from([
+        database("app", true, false),
+        database("billing", false, false),
+    ]));
+    assert_eq!(shown.rows(), ["Alpha", "app", "billing"], "a new list opened the row");
+}
+
+#[gtk4::test]
+fn the_keyboard_stays_on_a_database_as_it_opens_and_closes() {
+    let alpha = connection("Alpha", None);
+    let shown = Shown::new(std::slice::from_ref(&alpha));
+    let view = one_database(&["orders"]);
+    view.set_databases(server());
+    shown.open(&alpha, &view);
+    let analytics = beside(&alpha, "analytics");
+    focus_row(&shown, "analytics");
+
+    shown.join(&analytics, &one_database(&["events"]));
+    after_next_frame(&shown.window);
+    wait_until(WAIT, || keyboard_is_on(&shown, "analytics")).expect("the keyboard on the database that opened");
+
+    shown.tree.remove_session(&analytics);
+    after_next_frame(&shown.window);
+    wait_until(WAIT, || keyboard_is_on(&shown, "analytics")).expect("the keyboard on the database that closed");
+}
+
+/// The tree makes the database's row again as it opens. The search's list
+/// keeps its own, or the next Enter would act on another row.
+#[gtk4::test]
+fn the_keyboard_stays_on_a_database_the_search_found_as_it_opens_and_closes() {
+    let alpha = connection("Alpha", None);
+    let shown = Shown::new(std::slice::from_ref(&alpha));
+    let view = one_database(&["orders"]);
+    view.set_databases(Arc::from([
+        database("app", true, false),
+        database("sales_eu", false, false),
+        database("sales_us", false, false),
+    ]));
+    shown.open(&alpha, &view);
+    let sales = beside(&alpha, "sales_us");
+    shown.search("sales");
+    wait_until(WAIT, || shown.rows() == ["sales_eu", "sales_us"]).expect("the databases found");
+    wait_until(WAIT, || shown.pane().list_view.height() > 0).expect("the list laid out");
+    focus_row(&shown, "sales_us");
+
+    shown.join(&sales, &one_database(&["events"]));
+    after_next_frame(&shown.window);
+    assert_eq!(shown.rows(), ["sales_eu", "sales_us"]);
+    assert!(
+        keyboard_is_on(&shown, "sales_us"),
+        "the keyboard left the database that opened"
+    );
+
+    shown.tree.remove_session(&sales);
+    after_next_frame(&shown.window);
+    assert!(
+        keyboard_is_on(&shown, "sales_us"),
+        "the keyboard left the database that closed"
+    );
+}
+
+/// GtkTreeExpander opens a folded row a drag stays over, so a closed
+/// database must not be one: opening it would connect (0028).
+#[gtk4::test]
+fn a_drag_held_over_a_closed_database_opens_nothing() {
+    let alpha = connection("Alpha", None);
+    let shown = Shown::new(std::slice::from_ref(&alpha));
+    let view = one_database(&["orders"]);
+    view.set_databases(server());
+    shown.open(&alpha, &view);
+    shown.row("app").set_expanded(false);
+    let enter = |name: &str| {
+        let expander = expander_of(&shown.row_widget(name));
+        controller::<gtk::DropControllerMotion>(&expander).emit_by_name::<()>("enter", &[&1.0_f64, &1.0_f64]);
+    };
+
+    enter("analytics");
+    enter("app");
+    // Both waits started together, so the open one says the time is up.
+    wait_until(WAIT, || shown.row("app").is_expanded()).expect("a drag to open the active database's row");
+
+    assert!(shown.fired().is_empty(), "a drag opened a database");
+    assert!(!shown.row("analytics").is_expanded());
+}
+
+#[gtk4::test]
+fn a_database_on_its_way_spins_until_its_open_ends() {
+    let alpha = connection("Alpha", None);
+    let shown = Shown::new(std::slice::from_ref(&alpha));
+    let view = one_database(&["orders"]);
+    view.set_databases(server());
+    shown.open(&alpha, &view);
+
+    // One the server's list does not have yet, as a database just made.
+    shown
+        .tree
+        .set_opening(alpha.id, vec!["analytics".to_owned(), "billing".to_owned()]);
+    assert_eq!(
+        shown.rows(),
+        ["Alpha", "app", "public", "orders", "analytics", "billing"]
+    );
+    assert!(shown.row_widget("analytics").status().spinner.is_visible());
+    shown.activate("analytics");
+    assert!(shown.fired().is_empty(), "one on its way opened again");
+
+    shown.tree.set_opening(alpha.id, Vec::new());
+    assert_eq!(shown.rows(), ["Alpha", "app", "public", "orders", "analytics"]);
+    assert!(!shown.row_widget("analytics").status().spinner.is_visible());
+}
+
+#[gtk4::test]
+fn a_databases_row_says_how_its_session_does() {
+    let alpha = connection("Alpha", None);
+    let shown = Shown::new(std::slice::from_ref(&alpha));
+    let view = one_database(&["orders"]);
+    view.set_databases(server());
+    let key = shown.open(&alpha, &view);
+    let analytics = beside(&alpha, "analytics");
+    shown.join(&analytics, &one_database(&["events"]));
+
+    shown
+        .tree
+        .set_session_state(&analytics, SessionRowState::Trouble("Lost".to_owned()));
+    let status = shown.row_widget("analytics");
+    assert!(status.status().problem.is_visible() && !status.status().eject.is_visible());
+    shown.tree.set_session_state(&analytics, SessionRowState::Ready);
+    assert!(status.status().eject.is_visible() && !status.status().problem.is_visible());
+
+    shown.tree.set_session_state(&key, SessionRowState::Busy);
+    assert!(shown.row_widget("Alpha").status().spinner.is_visible());
+    assert!(
+        !status.status().spinner.is_visible(),
+        "a database is as busy as its connection"
+    );
+}
+
+#[gtk4::test]
+fn a_search_finds_databases_open_or_not() {
+    let alpha = connection("Alpha", None);
+    let shown = Shown::new(std::slice::from_ref(&alpha));
+    let view = one_database(&["orders", "analysis"]);
+    view.set_databases(server());
+    shown.open(&alpha, &view);
+    shown.join(&beside(&alpha, "billing"), &one_database(&["analysts"]));
+
+    shown.search("anal");
+    wait_until(WAIT, || shown.rows() == ["analytics", "analysis", "analysts"]).expect("the database and the tables");
+    wait_until(WAIT, || {
+        shown.headings() == ["Databases (Alpha)", "public (Alpha)", "public (Alpha · billing)"]
+    })
+    .expect("a heading for each");
+    shown.activate("analytics");
+    assert_eq!(
+        shown.fired(),
+        [("win.open-database".to_owned(), target(&beside(&alpha, "analytics")))]
+    );
+
+    shown.search("app");
+    wait_until(WAIT, || shown.rows() == ["Alpha", "app"]).expect("the connection it is on, and the database");
+    view.set_databases(Arc::from([
+        database("app", true, false),
+        database("apparel", false, false),
+    ]));
+    wait_until(WAIT, || shown.rows() == ["Alpha", "app", "apparel"]).expect("a list landing during the search");
+    shown.search("");
+    assert_eq!(shown.rows()[..2], ["Alpha", "app"]);
+}
+
+#[gtk4::test]
+fn the_servers_own_databases_are_listed_once_the_setting_says_so() {
+    let alpha = connection("Alpha", None);
+    let shown = Shown::new(std::slice::from_ref(&alpha));
+    let view = one_database(&["orders"]);
+    view.set_databases(server());
+    shown.open(&alpha, &view);
+    let postgres = beside(&alpha, "postgres");
+    let listed = || {
+        let own = ["Alpha", "app", "public", "orders"].map(str::to_owned);
+        let rows = shown.rows();
+        assert_eq!(rows[..4], own);
+        rows[4..].to_vec()
+    };
+    assert_eq!(listed(), ["analytics"]);
+
+    // The item of a database's menu is the setting Preferences shows.
+    shown.menu("analytics");
+    WidgetExt::activate_action(&shown.popover(), "tree.show-system-databases", None).expect("the menu's item");
+    shown.popover().popdown();
+    wait_until(WAIT, || listed() == ["analytics", "postgres"]).expect("the server's own after the user's");
+    assert!(shown.settings.get().show_system_databases());
+
+    shown.join(&postgres, &one_database(&[]));
+    shown
+        .settings
+        .get()
+        .set_show_system_databases(false)
+        .expect("store the setting");
+    drain_main_context();
+    assert!(listed().contains(&"postgres".to_owned()), "an open one is hidden");
+
+    shown.tree.remove_session(&postgres);
+    assert_eq!(listed(), ["analytics"]);
+}
+
+#[gtk4::test]
+fn a_key_value_engines_databases_stay_beside_their_connection() {
+    let cache = connection("Cache", None);
+    let shown = Shown::new(std::slice::from_ref(&cache));
+    let keys = |title: &str| {
+        let (view, _) = session(&[], catalog_affordance());
+        view.hold_keys(|| {});
+        view.show_keys(SidebarIndex::keys(&[], title.to_owned()), false);
+        view
+    };
+    let view = keys("Database 0");
+    view.set_databases(Arc::from([database("0", true, false), database("1", false, false)]));
+    shown.open(&cache, &view);
+    shown.join(&beside(&cache, "1"), &keys("Database 1"));
+
+    let rows = shown.rows();
+    assert!(rows.contains(&"Cache · 1".to_owned()), "{rows:?}");
+    assert!(!rows.contains(&"0".to_owned()), "{rows:?}");
+}
+
+#[gtk4::test]
+fn a_server_of_thousands_of_databases_binds_only_the_rows_on_screen() {
+    let alpha = connection("Alpha", None);
+    let shown = Shown::new(std::slice::from_ref(&alpha));
+    let view = one_database(&["orders"]);
+    let mut databases = vec![database("app", true, false)];
+    databases.extend(names(5_000).iter().map(|name| database(name, false, false)));
+    shown.open(&alpha, &view);
+
+    view.set_databases(databases.into());
+    drain_main_context();
+
+    assert_eq!(shown.rows().len(), 5_004);
+    let made = built(&shown.inner().tree.list_view);
+    assert!(made < 400, "{made} rows built for a list on one screen");
+    shown.join(&beside(&alpha, "t04999"), &one_database(&["events"]));
+    assert_eq!(
+        shown.rows()[5_003..],
+        ["t04999".to_owned(), "public".to_owned(), "events".to_owned()]
+    );
 }

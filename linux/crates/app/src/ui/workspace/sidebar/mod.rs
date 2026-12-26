@@ -31,10 +31,11 @@ use tablepro_core::DataModel;
 use tablepro_core::ddl;
 use tablepro_core::dialect::{DatabaseLayout, SqlDialect};
 use tablepro_core::meta::{ObjectInfo, ObjectScope, SchemaInfo, TableRef};
+use tablepro_session::operation::OperationKind;
 use tablepro_session::runtime::{TaskFailure, Tasks};
-use tablepro_session::{ObjectListSnapshot, Session};
+use tablepro_session::{ObjectListSnapshot, Session, SessionKey};
 
-pub(super) use catalog_watch::{catalog_watch, reconnect_watch, spawn_local};
+pub(super) use catalog_watch::{catalog_watch, link_watch, reconnect_watch, spawn_local};
 pub(crate) use connection_tree::{ClientName, ConnectionTree, SessionRowState};
 pub(crate) use favorites_pane::{FavoriteAction, FavoritesPane, folder_destinations};
 pub(crate) use key_listing::{KeySidebar, KeysListed};
@@ -60,6 +61,7 @@ pub(super) fn build(input: &WorkspaceSender, session: &Session, tasks: &Tasks, m
         SidebarAffordances::for_session(session),
         Some(tasks.clone()),
     );
+    view.set_own_database(session.database().map(str::to_owned));
     match model {
         DataModel::KeyValue => {
             let listing = input.clone();
@@ -107,6 +109,25 @@ fn workspace_input(event: SidebarEvent) -> WorkspaceInput {
         SidebarEvent::ShowDiagram(schema) => WorkspaceInput::ShowDiagram { schema },
         SidebarEvent::ShowDefinition(object) => WorkspaceInput::ShowDefinition(object),
     }
+}
+
+/// What the sidebar asked to read, and what it read.
+#[derive(Debug)]
+pub(crate) enum SidebarInput {
+    /// An object list, indexed.
+    Read { read: u64, listing: SidebarListing },
+    /// Read the server's databases for the connection's row again.
+    ListDatabases,
+    /// The server's databases, for the connection's row.
+    DatabasesRead { read: u64, databases: Arc<[SchemaInfo]> },
+}
+
+/// The last read of each list. An older one landing late is not shown.
+#[derive(Debug, Default)]
+pub(super) struct SidebarReads {
+    /// The schemas and their tables, or the keys.
+    objects: u64,
+    databases: u64,
 }
 
 /// What the sidebar shows for one object list: its index, and the
@@ -198,6 +219,57 @@ impl WorkspaceModel {
         };
         self.read_sidebar(objects);
         self.list_all_schemas();
+        self.list_sidebar_databases();
+    }
+
+    /// Read the server's databases where the connection's row lists them,
+    /// which its own session does for every session of the connection.
+    pub(super) fn list_sidebar_databases(&mut self) {
+        if !matches!(self.key, SessionKey::Saved(_)) || !self.sidebar.nests_databases() {
+            return;
+        }
+        let Some(session) = self.context.active.get() else {
+            return;
+        };
+        self.sidebar_reads.databases += 1;
+        let read = self.sidebar_reads.databases;
+        let input = self.input.clone();
+        let listing = async move {
+            session
+                .run(OperationKind::Metadata, |lease, options| async move {
+                    Ok(lease.list_databases(options).await?)
+                })
+                .await
+        };
+        crate::runtime::spawn_and_deliver(&self.context.tasks, listing, move |listed| match listed {
+            Ok(Ok(databases)) => {
+                input.deliver(WorkspaceInput::Sidebar(SidebarInput::DatabasesRead {
+                    read,
+                    databases: Arc::from(databases),
+                }));
+            }
+            Ok(Err(error)) => {
+                tracing::debug!(%error, "the server's databases could not be read for the sidebar");
+            }
+            Err(failure) => {
+                tracing::warn!(%failure, "the sidebar's database list task failed");
+            }
+        });
+    }
+
+    pub(super) fn on_sidebar_input(&mut self, input: SidebarInput) {
+        match input {
+            SidebarInput::Read { read, listing } => self.on_sidebar_read(read, listing),
+            SidebarInput::ListDatabases => self.list_sidebar_databases(),
+            SidebarInput::DatabasesRead { read, databases } => self.on_sidebar_databases_read(read, databases),
+        }
+    }
+
+    fn on_sidebar_databases_read(&mut self, read: u64, databases: Arc<[SchemaInfo]>) {
+        if read != self.sidebar_reads.databases {
+            return;
+        }
+        self.sidebar.set_databases(databases);
     }
 
     fn list_all_schemas(&self) {
@@ -220,8 +292,8 @@ impl WorkspaceModel {
         let Some(session) = self.context.active.get() else {
             return;
         };
-        self.sidebar_read += 1;
-        let read = self.sidebar_read;
+        self.sidebar_reads.objects += 1;
+        let read = self.sidebar_reads.objects;
         let input = self.input.clone();
         self.schema_filter.remember(&objects);
         let listing = list_catalog(
@@ -233,14 +305,14 @@ impl WorkspaceModel {
         );
         crate::runtime::spawn_and_deliver(&self.context.tasks, listing, move |listing| {
             match listing.and_then(|listing| listing) {
-                Ok(listing) => input.deliver(WorkspaceInput::SidebarRead { read, listing }),
+                Ok(listing) => input.deliver(WorkspaceInput::Sidebar(SidebarInput::Read { read, listing })),
                 Err(failure) => tracing::warn!(%failure, "the sidebar's list could not be indexed"),
             }
         });
     }
 
-    pub(super) fn on_sidebar_read(&mut self, read: u64, listing: SidebarListing) {
-        if read != self.sidebar_read {
+    fn on_sidebar_read(&mut self, read: u64, listing: SidebarListing) {
+        if read != self.sidebar_reads.objects {
             // A catalog's index frees a few strings per table.
             drop(self.context.tasks.spawn_blocking_task(move || drop(listing)));
             return;
@@ -282,6 +354,10 @@ impl WorkspaceModel {
     /// too.
     pub(super) fn refresh_catalog(&mut self) {
         self.relist_editor_databases();
+        self.list_sidebar_databases();
+        if let (SessionKey::SavedIn { .. }, Some(shell)) = (&self.key, self.shell.upgrade()) {
+            shell.tell_window(crate::ui::SessionWindowInput::ListDatabases(self.key.clone()));
+        }
         if self.keys.is_some() {
             self.list_keys();
             return;
@@ -363,8 +439,9 @@ impl WorkspaceModel {
 
     /// The connection was replaced, perhaps by one to another server
     /// version, so what the sidebar offers is read again.
-    pub(super) fn on_link_changed(&self) {
+    pub(super) fn on_link_changed(&mut self) {
         self.show_affordances();
+        self.list_sidebar_databases();
     }
 
     pub(super) fn show_affordances(&self) {

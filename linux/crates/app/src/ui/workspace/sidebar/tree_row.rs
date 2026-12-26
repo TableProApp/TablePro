@@ -89,7 +89,16 @@ mod imp {
             // position, and a search binds two hundred rows at once.
             row.set_has_tooltip(true);
             row.connect_query_tooltip(|row, _, _, _, tooltip| {
-                let Some(object) = row.shown().and_downcast::<SidebarObject>() else {
+                let shown = row.shown();
+                // A database's row is indented, so a long name is cut off.
+                let database = shown
+                    .and_downcast_ref::<TreeNode>()
+                    .filter(|node| node.kind() == NodeKind::Database);
+                if let Some(node) = database {
+                    tooltip.set_text(Some(&node.title()));
+                    return true;
+                }
+                let Some(object) = shown.and_downcast::<SidebarObject>() else {
                     return false;
                 };
                 let name = object.qualified_name();
@@ -365,6 +374,7 @@ impl TreeRow {
             NodeKind::ObjectGroup => self.show_object_group(item, node),
             NodeKind::Placeholder => self.show_plain(item, crate::ui::icons::VIEW_GRID, ""),
             NodeKind::Connection => self.show_connection(node),
+            NodeKind::Database => self.show_database(item, node),
         }
     }
 
@@ -428,6 +438,62 @@ impl TreeRow {
                 },
             )));
         self.follow(node);
+    }
+
+    /// A database, and what its session is doing, which follow the node
+    /// while the row shows it. The connection's own says it is active, and
+    /// its connection's row says how the session does.
+    fn show_database(&self, item: &gtk::ListItem, node: &TreeNode) {
+        self.show_plain(item, crate::ui::icons::DRIVE_HARDDISK, "");
+        if node.is_active_database() {
+            let label = self.kind();
+            // Translators: the database a connection opened, among the server's databases.
+            label.set_label(&crate::i18n::gettext("Active"));
+            label.set_visible(true);
+            describe(item, &crate::i18n::gettext("Database, active"));
+            return;
+        }
+        if let Some(key) = node.key() {
+            self.status()
+                .eject
+                .set_action_target_value(Some(&crate::ui::session_target::to_variant(&key)));
+        }
+        let mut watches = Vec::new();
+        for property in ["open", "busy", "problem", "system"] {
+            let row = self.downgrade();
+            watches.push(node.connect_notify_local(Some(property), move |node, _| {
+                if let Some(row) = row.upgrade() {
+                    row.follow_database(node);
+                }
+            }));
+        }
+        self.imp().watched.replace(Some((node.clone(), watches)));
+        self.follow_database(node);
+    }
+
+    fn follow_database(&self, node: &TreeNode) {
+        let problem = node.problem();
+        let (open, busy, failed) = (node.open(), node.busy(), !problem.is_empty());
+        self.show_suffix(busy, open && !busy && !failed, !busy && failed);
+        let shown = &self.status().problem;
+        if failed && shown.tooltip_text().as_deref() != Some(problem.as_str()) {
+            shown.set_tooltip_text(Some(&problem));
+        }
+        let description = if busy && !open {
+            crate::i18n::gettext("Database, opening")
+        } else if open && failed {
+            crate::i18n::gettext_f("Database, connected. {problem}", &[("problem", &problem)])
+        } else if open {
+            crate::i18n::gettext("Database, connected")
+        } else if node.system() {
+            // Translators: a database the server keeps for itself, such as postgres or master.
+            crate::i18n::gettext("System database")
+        } else {
+            crate::i18n::gettext("Database")
+        };
+        if let Some(item) = self.imp().item.upgrade() {
+            describe(&item, &description);
+        }
     }
 
     /// The connection's color, on its icon or, in high contrast, on the
