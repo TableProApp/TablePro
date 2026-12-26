@@ -1025,6 +1025,29 @@ struct RedisCollectionInsertTests {
         ])
     }
 
+    @Test("A copied collection is written entry by entry from the JSON the grid shows", arguments: [
+        ("list", #"["a","b c","a"]"#, #"RPUSH copy:tablepro-staging:t a "b c" a"#),
+        ("set", #"["a","b"]"#, "SADD copy:tablepro-staging:t a b"),
+        ("zset", #"[["m","3"],["n o","-1.5"],["z","inf"]]"#, #"ZADD copy:tablepro-staging:t 3 m -1.5 "n o" inf z"#),
+        ("list", #"["[1,2]","{\"id\":7}"]"#, #"RPUSH copy:tablepro-staging:t [1,2] "{\"id\":7}""#),
+        ("list", #"["", "\u0000"]"#, #"RPUSH copy:tablepro-staging:t "" "\x00""#),
+        ("list", #"[1, true, {"id": 7}]"#, #"RPUSH copy:tablepro-staging:t 1 true "{\"id\":7}""#),
+        ("zset", #"[["m", 3]]"#, "ZADD copy:tablepro-staging:t 3 m")
+    ])
+    func copiedCollectionKeepsItsEntries(type: String, value: String, write: String) throws {
+        #expect(try statements(key: "copy", type: type, value: .text(value)).first == write)
+    }
+
+    @Test("Text that is not the JSON the grid shows stays one entry", arguments: [
+        ("list", "[draft", #"RPUSH copy:tablepro-staging:t [draft"#),
+        ("set", #"{"id":7}"#, #"SADD copy:tablepro-staging:t "{\"id\":7}""#),
+        ("zset", #"["m"]"#, #"ZADD copy:tablepro-staging:t 0 "[\"m\"]""#),
+        ("zset", #"[["m","high"]]"#, #"ZADD copy:tablepro-staging:t 0 "[[\"m\",\"high\"]]""#)
+    ])
+    func otherTextIsOneEntry(type: String, value: String, write: String) throws {
+        #expect(try statements(key: "copy", type: type, value: .text(value)).first == write)
+    }
+
     @Test("The expiry is set on the staging key, which the rename carries over")
     func stagedInsertCarriesItsTTL() throws {
         #expect(try statements(key: "queue", type: "list", ttl: "60", value: "job") == [
@@ -1273,51 +1296,108 @@ struct RedisStatementGeneratorRefusalTests {
     }
 }
 
-// Duplicate copies the Value cell the grid showed, which for a long string or a large collection is only its start.
-struct RedisCopiedPreviewInsertTests {
-    private static let browseColumns = ["Key", "Type", "TTL", "Length", "Value"]
+// The app sends a new row with its Length left to a default, which is all the driver learns of where the row came from.
+struct RedisCopiedRowInsertTests {
+    private static let columns = RedisPluginDriver.keyBrowseColumns
 
     private static let partRefusal = PluginRowWriteRefusal(
         rowIndex: 0,
         reason: "This row holds only the part of a value the grid shows, so adding it would store that part. "
             + "Add the key with a command in the query editor."
     )
+    private static let binaryRefusal = PluginRowWriteRefusal(
+        rowIndex: 0,
+        reason: "This row holds binary entries the grid shows as Base64, so adding it would store that text. "
+            + "Copy the key with a command in the query editor."
+    )
 
-    private func statements(type: String, length: PluginCellValue, value: PluginCellValue) throws -> [String] {
-        var gen = RedisStatementGenerator(namespaceName: "", columns: Self.browseColumns)
-        gen.stagingToken = { "t" }
-        let change = PluginRowChange(rowIndex: 0, type: .insert, cellChanges: [], originalRow: nil)
-        return try gen.generateRowWrites(
-            from: [change],
-            insertedRowData: [0: ["copy", .text(type), nil, length, value]],
-            deletedRowIndices: [],
-            insertedRowIndices: [0]
-        ).map(\.statement)
+    private let driver = RedisPluginDriver(config: DriverConnectionConfig(
+        host: "127.0.0.1", port: 6_379, username: "", password: "", database: "0"
+    ))
+
+    private func insert(type: String, value: PluginCellValue, defaults: Set<Int> = [3]) throws -> [String] {
+        var change = PluginRowChange(rowIndex: 0, type: .insert, cellChanges: [], originalRow: nil)
+        change.defaultColumns = defaults
+        return try driver.generateRowWrites(
+            table: "", schema: nil, columns: Self.columns, primaryKeyColumns: ["Key"], changes: [change],
+            insertedRowData: [0: ["copy", .text(type), nil, "__DEFAULT__", value]],
+            deletedRowIndices: [], insertedRowIndices: [0]
+        )?.map(\.statement) ?? []
     }
 
-    @Test("A copied string the grid showed in part is refused")
-    func copiedShortenedStringRefused() {
-        let shown = String(repeating: "a", count: RedisStringPreview.byteLimit) + RedisStringPreview.marker
-        let length = PluginCellValue.text(String(RedisStringPreview.byteLimit + 10))
-        #expect(throws: Self.partRefusal) { try statements(type: "string", length: length, value: .text(shown)) }
-        #expect(throws: Self.partRefusal) {
-            try statements(type: "string", length: length, value: .bytes(Data(repeating: 0xFF, count: RedisStringPreview.byteLimit)))
+    // Browses one key, then adds a row holding the type and value the browse showed.
+    private func duplicate(type: String, length: RedisReply, preview: RedisReply) async throws -> [String] {
+        let channel = StubRedisChannel([
+            .array([.string("0"), .array([.string("k")])]), .status(type), .integer(-1), length, preview,
+        ])
+        let result = try await driver.executeOperation(
+            try RedisCommandParser.parse("KEYBROWSE LIMIT 100 OFFSET 0"), connection: channel, startTime: Date()
+        )
+        let row = try #require(result.rows.first)
+        return try insert(type: try #require(row[1].asText), value: row[4])
+    }
+
+    private static func scan(_ entries: [RedisReply]) -> RedisReply {
+        .array([.string("0"), .array(entries)])
+    }
+
+    @Test("A new row is added although its Length is left to the server")
+    func newRowIsAdded() throws {
+        #expect(try insert(type: "string", value: "hello") == ["MUSTAPPLY SET copy hello NX"])
+    }
+
+    @Test("Any other cell of a new row left to a default is still refused")
+    func otherDefaultsRefused() {
+        #expect(throws: PluginRowWriteRefusal.self) { try insert(type: "string", value: "hello", defaults: [3, 4]) }
+    }
+
+    @Test("A string the grid showed in part is refused, as text and as bytes")
+    func shortenedStringRefused() async {
+        let limit = RedisStringPreview.byteLimit
+        let shown: [RedisReply] = [
+            .string(String(repeating: "a", count: limit)), .data(Data(repeating: 0xFF, count: limit)),
+        ]
+        for preview in shown {
+            await #expect(throws: Self.partRefusal) {
+                try await duplicate(type: "string", length: .integer(Int64(limit + 10)), preview: preview)
+            }
         }
     }
 
-    @Test("A copied string shown whole is added")
-    func copiedWholeStringAdded() throws {
-        #expect(try statements(type: "string", length: "5", value: "hello") == ["MUSTAPPLY SET copy hello NX"])
+    @Test("A string shown whole is copied")
+    func wholeStringCopied() async throws {
+        let statements = try await duplicate(type: "string", length: .integer(5), preview: .string("hello"))
+        #expect(statements == ["MUSTAPPLY SET copy hello NX"])
     }
 
-    @Test("A copied collection holding fewer elements than its length is refused")
-    func copiedCollectionPreviewRefused() {
-        #expect(throws: Self.partRefusal) { try statements(type: "list", length: "250", value: #"["a","b"]"#) }
-        #expect(throws: Self.partRefusal) { try statements(type: "hash", length: "3", value: #"{"f":"v"}"#) }
+    @Test("A collection the grid showed in part is refused")
+    func partialCollectionRefused() async {
+        await #expect(throws: Self.partRefusal) {
+            try await duplicate(type: "list", length: .integer(250), preview: .array([.string("a"), .string("b")]))
+        }
+        await #expect(throws: Self.partRefusal) {
+            try await duplicate(type: "hash", length: .integer(3), preview: Self.scan([.string("f"), .string("v")]))
+        }
     }
 
-    @Test("A copied collection holding every element is added")
-    func copiedWholeCollectionAdded() throws {
-        #expect(try statements(type: "set", length: "2", value: #"["a","b"]"#).count == 3)
+    @Test("A collection with a binary entry is refused, since the grid holds only its Base64")
+    func binaryEntriesRefused() async {
+        let blob = RedisReply.data(Data([0xFF]))
+        await #expect(throws: Self.binaryRefusal) {
+            try await duplicate(type: "set", length: .integer(2), preview: Self.scan([blob, .string("/w==")]))
+        }
+        await #expect(throws: Self.binaryRefusal) {
+            try await duplicate(type: "zset", length: .integer(1), preview: .array([blob, .string("3")]))
+        }
+    }
+
+    @Test("A collection shown whole is copied entry by entry")
+    func wholeCollectionCopied() async throws {
+        let list = try await duplicate(
+            type: "list", length: .integer(2), preview: .array([.string("a"), .string("b c")])
+        )
+        #expect(list.first?.hasSuffix(#" a "b c""#) == true)
+        let sortedSet = try await duplicate(type: "zset", length: .integer(1), preview: .array([.string("m"), .string("3")]))
+        #expect(sortedSet.first?.hasSuffix(" 3 m") == true)
     }
 }

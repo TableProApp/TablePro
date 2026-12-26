@@ -125,11 +125,10 @@ extension RedisPluginDriver {
         switch operation {
         case .get(let key):
             let result = try await conn.run(["GET", key])
-            let value = result.stringValue
             return PluginQueryResult(
                 columns: ["Key", "Value"],
                 columnTypeNames: ["String", "String"],
-                rows: [[key, value].asCells],
+                rows: [[.text(key), stringCell(from: result)]],
                 rowsAffected: 0,
                 executionTime: Date().timeIntervalSince(startTime)
             )
@@ -260,11 +259,10 @@ extension RedisPluginDriver {
         switch operation {
         case .hget(let key, let field):
             let result = try await conn.run(["HGET", key, field])
-            let value = result.stringValue
             return PluginQueryResult(
                 columns: ["Field", "Value"],
                 columnTypeNames: ["String", "String"],
-                rows: [[field, value].asCells],
+                rows: [[.text(field), stringCell(from: result)]],
                 rowsAffected: 0,
                 executionTime: Date().timeIntervalSince(startTime)
             )

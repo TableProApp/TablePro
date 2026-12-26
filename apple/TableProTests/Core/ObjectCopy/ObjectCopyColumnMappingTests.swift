@@ -86,6 +86,19 @@ struct ObjectCopyColumnMappingTests {
         )
     }
 
+    @Test("A generated column is left out by its exact name, not with an ordinary one spelled in another case")
+    func generatedColumnsAreMatchedExactly() throws {
+        let columns = [
+            PluginColumnInfo(name: "id", dataType: "int", isNullable: false, isPrimaryKey: true),
+            PluginColumnInfo(name: "Total", dataType: "int"),
+            PluginColumnInfo(name: "total", dataType: "int", isGenerated: true),
+        ]
+        let pairs = ObjectCopyTableDraft.writableColumnPairs(
+            columns: columns, snapshot: try #require(Self.read(columns).snapshot), targetSnapshot: nil
+        )
+        #expect(pairs.map(\.source) == ["id", "Total"])
+    }
+
     @Test("Adding rows to a table pairs its columns by name and offers every column on both sides")
     func appendOffersTheColumns() throws {
         let draft = try Self.draft(policy: .appendData)

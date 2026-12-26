@@ -354,6 +354,57 @@ struct DuckDBDriverSessionTests {
 }
 
 struct DuckDBDriverCatalogTests {
+    @Test("A generated column is reported as one, without its expression as a default, and an insert leaves it out")
+    func generatedColumnsAreNotWritten() async throws {
+        let driver = try await connectedDuckDB()
+        _ = try await driver.execute(query: """
+            CREATE TABLE g (a INTEGER PRIMARY KEY, b VARCHAR DEFAULT 'x', twice INTEGER GENERATED ALWAYS AS (a * 2))
+            """)
+        let columns = try await driver.fetchColumns(table: "g", schema: nil)
+        let writable = columns.filter { !$0.isGenerated }.map(\.name)
+        let insert = try #require(SQLBuilder.buildInsert(
+            table: "g", schema: nil, type: .duckdb, driver: driver, columns: writable, values: ["4", "y"]
+        ))
+        try await driver.executeWrite([insert])
+        let rows = try await driver.execute(query: "SELECT a, b, twice FROM g").rows
+        try await driver.disconnect()
+
+        #expect(columns.map(\.isGenerated) == [false, false, true])
+        #expect(columns.map(\.defaultValue) == [nil, "'x'", nil])
+        #expect(rows == [["4", "y", "8"]])
+    }
+
+    @Test("A table with a generated column is created again as DuckDB wrote it")
+    func generatedColumnIsWrittenBack() throws {
+        let statements = try #require(duckdbCreateTableStatements(
+            definition: PluginCreateTableDefinition(tableName: "g", columns: [
+                PluginColumnDefinition(name: "a", dataType: "INTEGER", isNullable: false, isPrimaryKey: true),
+                PluginColumnDefinition(
+                    name: "twice", dataType: "INTEGER", generationExpression: "(a * 2)", generationKind: .virtual
+                ),
+            ]),
+            schema: "main",
+            quote: DuckDBSchemaQueries.quoteIdentifier
+        ))
+        #expect(statements.first?.contains(#""twice" INTEGER GENERATED ALWAYS AS ((a * 2))"#) == true)
+    }
+
+    @Test("A change to what a column is generated from is refused whole, not written without it")
+    func generationExpressionChangeIsRefused() {
+        let driver = DuckDBPluginDriver(config: DriverConnectionConfig(
+            host: "", port: 0, username: "", password: "", database: ":memory:"
+        ))
+        func column(_ expression: String?, comment: String? = nil) -> PluginColumnDefinition {
+            PluginColumnDefinition(name: "twice", dataType: "INTEGER", comment: comment, generationExpression: expression)
+        }
+        func statements(from old: PluginColumnDefinition, to new: PluginColumnDefinition) -> [String]? {
+            driver.generateModifyColumnStatements(table: "g", schema: "main", oldColumn: old, newColumn: new)
+        }
+        #expect(statements(from: column("a * 2"), to: column("a * 3", comment: "x")) == nil)
+        #expect(statements(from: column(nil), to: column("a * 2", comment: "x")) == nil)
+        #expect(statements(from: column("a * 2"), to: column("a * 2", comment: "x"))?.count == 1)
+    }
+
     @Test("Tables and columns list with their keys and nullability")
     func fetchTablesAndColumns() async throws {
         let driver = try await connectedDuckDB()

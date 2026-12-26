@@ -14,7 +14,7 @@ nonisolated public enum RedisKeyKind: String, CaseIterable, Sendable {
 }
 
 nonisolated public enum RedisKeySummary {
-    static let collectionPreviewLimit = 100
+    public static let collectionPreviewLimit = 100
     static let streamPreviewLimit = 5
 
     public static func lengthCommand(for kind: RedisKeyKind, key: String) -> [String] {

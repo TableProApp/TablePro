@@ -219,9 +219,9 @@ internal struct ObjectCopyTableDraft {
     ) -> [(source: String, target: String)] {
         let generated = includesGenerated
             ? Set<String>()
-            : Set(columns.filter(\.isGenerated).map { $0.name.lowercased() })
+            : Set(columns.filter(\.isGenerated).map(\.name))
         let sourceColumns = snapshot.columns
-            .filter { !$0.isComputed && $0.isReadable && !generated.contains($0.name.lowercased()) }
+            .filter { !$0.isComputed && $0.isReadable && !generated.contains($0.name) }
             .map(\.name)
         guard let targetSnapshot else { return sourceColumns.map { ($0, $0) } }
 

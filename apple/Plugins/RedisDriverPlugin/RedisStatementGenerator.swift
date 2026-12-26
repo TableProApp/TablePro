@@ -28,6 +28,8 @@ struct RedisStatementGenerator {
     var keepsTTLOnSet = true
     var partitionsKeyspace = false
     var stagingToken: @Sendable () -> String = { UUID().uuidString.lowercased() }
+    // What a browse lost in showing this value for a key of this type, if it showed it at all.
+    var shownLoss: @Sendable (PluginCellValue, String) -> RedisShownLoss? = { _, _ in nil }
 
     static func serverKeepsTTLOnSet(version: String?) -> Bool {
         guard let major = version?.split(separator: ".").first.flatMap({ Int($0) }) else { return true }
@@ -121,7 +123,6 @@ struct RedisStatementGenerator {
         var valueCell: PluginCellValue?
         var type: String?
         var ttlText: String?
-        var lengthText: String?
 
         if let values = insertedRowData[change.rowIndex] {
             if let ki = keyColumnIndex, ki < values.count {
@@ -137,9 +138,6 @@ struct RedisStatementGenerator {
             if let ttli = ttlColumnIndex, ttli < values.count {
                 ttlText = values[ttli].asText
             }
-            if let li = lengthColumnIndex, li < values.count {
-                lengthText = values[li].asText
-            }
         } else {
             for cellChange in change.cellChanges {
                 switch cellChange.columnName {
@@ -149,7 +147,6 @@ struct RedisStatementGenerator {
                     value = Self.encodedArgument(cellChange.newValue)
                     valueCell = cellChange.newValue
                 case "TTL": ttlText = cellChange.newValue.asText
-                case "Length": lengthText = cellChange.newValue.asText
                 default: break
                 }
             }
@@ -163,14 +160,8 @@ struct RedisStatementGenerator {
         guard typeName.isEmpty || Self.insertableTypes.contains(typeName) else {
             throw Self.notAddable(typeName, rowIndex: change.rowIndex)
         }
-        if let length = lengthText.flatMap({ Int($0) }), let valueCell,
-           Self.holdsPart(of: length, value: valueCell, typeName: typeName) {
-            throw PluginRowWriteRefusal(
-                rowIndex: change.rowIndex,
-                reason: String(
-                    localized: "This row holds only the part of a value the grid shows, so adding it would store that part. Add the key with a command in the query editor."
-                )
-            )
+        if let valueCell, let loss = shownLoss(valueCell, typeName) {
+            throw PluginRowWriteRefusal(rowIndex: change.rowIndex, reason: loss.refusalReason)
         }
 
         var ttl: Int?
@@ -209,23 +200,6 @@ struct RedisStatementGenerator {
 
     private static let collectionTypes: Set<String> = ["hash", "list", "set", "zset"]
 
-    // A duplicated row carries the Length the read reported beside the preview it showed.
-    private static func holdsPart(of length: Int, value: PluginCellValue, typeName: String) -> Bool {
-        switch (typeName, value) {
-        case ("string", .text(let text)), ("", .text(let text)):
-            return length > RedisStringPreview.byteLimit && text.hasSuffix(RedisStringPreview.marker)
-                && text.utf8.count - RedisStringPreview.marker.utf8.count <= RedisStringPreview.byteLimit
-        case ("string", .bytes(let bytes)), ("", .bytes(let bytes)):
-            return length > RedisStringPreview.byteLimit && bytes.count <= RedisStringPreview.byteLimit
-        case (_, .text(let text)) where collectionTypes.contains(typeName):
-            guard let parsed = try? JSONSerialization.jsonObject(with: Data(text.utf8)) else { return false }
-            let count = (parsed as? [String: Any])?.count ?? (parsed as? [Any])?.count
-            return count.map { $0 < length } ?? false
-        default:
-            return false
-        }
-    }
-
     private static func notAddable(_ typeName: String, rowIndex: Int) -> PluginRowWriteRefusal {
         PluginRowWriteRefusal(
             rowIndex: rowIndex,
@@ -247,22 +221,42 @@ struct RedisStatementGenerator {
             }
             return "HSET \(quotedKey) value \(encodedValue)"
         case "list":
-            return "RPUSH \(quotedKey) \(encodedValue)"
+            return "RPUSH \(quotedKey) \(Self.elementArguments(fromEncoded: encodedValue) ?? encodedValue)"
         case "set":
-            return "SADD \(quotedKey) \(encodedValue)"
+            return "SADD \(quotedKey) \(Self.elementArguments(fromEncoded: encodedValue) ?? encodedValue)"
         case "zset":
-            return "ZADD \(quotedKey) 0 \(encodedValue)"
+            return "ZADD \(quotedKey) \(Self.scoreMemberArguments(fromEncoded: encodedValue) ?? "0 \(encodedValue)")"
         default:
             return nil
         }
     }
 
-    private static func hashFields(fromEncoded encoded: String) -> [(name: String, value: String)]? {
-        guard let decoded = RedisArgumentCodec.split(encoded)?.first,
-              let json = try? JSONSerialization.jsonObject(with: decoded) as? [String: Any] else {
-            return nil
+    // The grid shows a list or a set as `["a","b"]`. Nil for other text, which is the key's one element.
+    private static func elementArguments(fromEncoded encoded: String) -> String? {
+        guard let elements = json(fromEncoded: encoded) as? [Any] else { return nil }
+        return elements.map { RedisArgumentCodec.quote(fieldText($0)) }.joined(separator: " ")
+    }
+
+    // The grid shows a sorted set as `[["member","score"]]`. Nil for other text, which is the key's one member.
+    private static func scoreMemberArguments(fromEncoded encoded: String) -> String? {
+        guard let entries = json(fromEncoded: encoded) as? [Any] else { return nil }
+        var arguments: [String] = []
+        for entry in entries {
+            guard let pair = entry as? [Any], pair.count == 2 else { return nil }
+            let score = fieldText(pair[1])
+            guard Double(score) != nil else { return nil }
+            arguments += [RedisArgumentCodec.quote(score), RedisArgumentCodec.quote(fieldText(pair[0]))]
         }
-        return json
+        return arguments.joined(separator: " ")
+    }
+
+    private static func json(fromEncoded encoded: String) -> Any? {
+        RedisArgumentCodec.split(encoded)?.first.flatMap { try? JSONSerialization.jsonObject(with: $0) }
+    }
+
+    private static func hashFields(fromEncoded encoded: String) -> [(name: String, value: String)]? {
+        guard let fields = json(fromEncoded: encoded) as? [String: Any] else { return nil }
+        return fields
             .map { (name: $0.key, value: fieldText($0.value)) }
             .sorted { $0.name < $1.name }
     }

@@ -166,6 +166,13 @@ nonisolated enum DuckDBSchemaQueries {
           AND table_name = $3
         """
 
+    static let tableDDLForSchema = """
+        SELECT table_name, sql
+        FROM system.main.duckdb_tables()
+        WHERE database_name = $1
+          AND schema_name = $2
+        """
+
     static let viewDefinition = """
         SELECT sql
         FROM system.main.duckdb_views()
