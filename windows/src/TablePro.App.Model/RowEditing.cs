@@ -115,10 +115,10 @@ internal sealed class RowEditing(IRowEditHost host, TabWork work)
     }
 
     // Read as the save will read it, so a cell the user leaves says why it would not save.
-    public EditRefusal? CommitEdit(int row, int column, string text)
+    public EditRefusal? CommitEdit(int row, int column, CellEdit edit)
     {
-        ArgumentNullException.ThrowIfNull(text);
-        return host.Refusal() ?? host.Rows!.CommitEdit(row, column, text);
+        ArgumentNullException.ThrowIfNull(edit);
+        return host.Refusal() ?? host.Rows!.CommitEdit(row, column, edit);
     }
 
     public bool CanSetValue(int row, int column, CellValueKind kind) =>

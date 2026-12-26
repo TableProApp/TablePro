@@ -766,6 +766,55 @@ async fn a_float_in_a_column_of_no_declared_type_is_duplicated_as_a_real() {
 }
 
 #[tokio::test]
+async fn an_edited_number_in_a_column_of_no_declared_type_stays_a_number() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("loose.sqlite");
+    let core = core(dir.path());
+    let (session, editor, shown) = table_page(
+        &core,
+        &path,
+        "CREATE TABLE loose (id INTEGER PRIMARY KEY, v); \
+         INSERT INTO loose VALUES (1, 10), (2, 1.5), (3, '10'), (4, 1.5)",
+        "loose",
+    )
+    .await;
+
+    for row in 0..3 {
+        set(&editor, &shown, row, 1, text("11"));
+    }
+    set(&editor, &shown, 3, 1, text(".5"));
+    editor.save(shown, false, None).await.unwrap();
+    let stored = run(&session, "SELECT typeof(v) FROM loose ORDER BY id").await.unwrap();
+    let classes: Vec<_> = (0..4).map(|row| stored.cell_text(row, 0).unwrap().unwrap()).collect();
+    session.close().await.unwrap();
+
+    assert_eq!(classes, ["integer", "real", "text", "real"]);
+}
+
+#[tokio::test]
+async fn a_toggle_over_text_saves_the_number_a_sqlite_boolean_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("flags.sqlite");
+    let core = core(dir.path());
+    let (session, editor, shown) = table_page(
+        &core,
+        &path,
+        "CREATE TABLE flags (id INTEGER PRIMARY KEY, active BOOLEAN); INSERT INTO flags VALUES (1, 'yes')",
+        "flags",
+    )
+    .await;
+
+    set(&editor, &shown, 0, 1, CellEdit::Toggle { value: false });
+    editor.save(shown, false, None).await.unwrap();
+    let stored = run(&session, "SELECT typeof(active), active FROM flags").await.unwrap();
+    let class = stored.cell_text(0, 0).unwrap();
+    let value = stored.cell_text(0, 1).unwrap();
+    session.close().await.unwrap();
+
+    assert_eq!((class.as_deref(), value.as_deref()), (Some("integer"), Some("0")));
+}
+
+#[tokio::test]
 async fn a_float_set_to_null_is_an_edit_a_duplicate_copies() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("measured.sqlite");

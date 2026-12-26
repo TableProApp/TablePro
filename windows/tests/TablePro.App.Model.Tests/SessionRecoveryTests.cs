@@ -71,6 +71,33 @@ public sealed class SessionRecoveryTests : IDisposable
         Assert.Equal<CellEdit>([new CellEdit.Float("1.5")], sent);
     }
 
+    // A toggle over the text "yes" in a boolean field of a document store; its text would come back as the text "false".
+    [Fact]
+    public void AToggledBooleanComesBackFromTheSessionFileAsABoolean()
+    {
+        var store = new SessionStore(Path.Combine(_directory, "session.json"));
+        var edits = NewEdits(1);
+        edits.SetCell(0, 2, new CellEdit.Toggle(false));
+
+        store.Save(WithTab(new SessionTab
+        {
+            Kind = TabKind.Table, Title = "users", Table = "users", Edits = SavedEdits.From(edits, Page("1")),
+        }));
+        var loaded = Assert.Single(store.Load().Connections).Tabs[0].Edits!;
+        var restoring = NewEdits(1);
+        List<CellEdit> sent = [];
+        var (restored, _, waiting) = loaded.RestoreTo(restoring, Page("1"), (row, column, edit) =>
+        {
+            sent.Add(edit);
+            return Typed(restoring)(row, column, edit);
+        });
+
+        Assert.Equal(new SavedCell { Kind = "Toggle", Text = "false" }, Assert.Single(loaded.Rows).Cells["note"]);
+        Assert.Equal(1, restored);
+        Assert.Null(waiting);
+        Assert.Equal<CellEdit>([new CellEdit.Toggle(false)], sent);
+    }
+
     // A file from before the float kind holds only text cells, which still go back as typed.
     [Fact]
     public void ASessionFileWithoutTheFloatKindStillRestoresItsText()

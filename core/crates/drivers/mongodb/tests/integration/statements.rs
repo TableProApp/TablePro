@@ -6,10 +6,10 @@ use std::str::FromStr;
 
 use secrecy::SecretString;
 use tablepro_core::browse::SortKey;
-use tablepro_core::browse::{PageRead, PageRequest, read_page};
+use tablepro_core::browse::{PageRead, PageRequest, build_count, read_page};
 use tablepro_core::column::ColumnKind;
 use tablepro_core::edit::{CellInput, EditContext, parse_edit_text};
-use tablepro_core::filter::FilterSet;
+use tablepro_core::filter::{FilterOp, FilterRule, FilterSet, FilterValue};
 use tablepro_core::import::CsvImportOptions;
 use tablepro_core::meta::{ObjectKind, ObjectScope, PagePosition, RowIdentity, TableRef};
 use tablepro_core::save::{ChangeSet, RowChange, RowUpdate, plan_save};
@@ -378,10 +378,10 @@ async fn a_nested_field_edited_as_json_keeps_its_types() {
 }
 
 // Each edit carries the value its cell was read as, as a table tab's save does.
-fn number_edits<const N: usize>(
+fn cell_edits<const N: usize, const CELLS: usize>(
     rows: &[Vec<Value>],
     columns: &[ColumnInfo],
-    edits: [(i32, [(usize, &str); 2]); N],
+    edits: [(i32, [(usize, &str); CELLS]); N],
 ) -> Vec<RowChange> {
     edits
         .into_iter()
@@ -394,7 +394,7 @@ fn number_edits<const N: usize>(
             let mut read = Vec::new();
             for (column, text) in cells {
                 let edited = parse_edit_text(text, &columns[column], EditContext::UpdateRow, Some(&row[column]))
-                    .expect("a number");
+                    .expect("a value the cell takes");
                 assignments.push((column, edited));
                 read.push((column, row[column].clone()));
             }
@@ -454,7 +454,7 @@ async fn an_edited_number_keeps_its_own_bson_type() {
     let read = read_page::<Box<dyn std::error::Error + Send + Sync>>(connection.as_ref(), &request, &within(CALL))
         .await
         .expect("a page");
-    let changes = number_edits(
+    let changes = cell_edits(
         &read.result.rows,
         &columns,
         [
@@ -500,6 +500,128 @@ async fn an_edited_number_keeps_its_own_bson_type() {
         assert_eq!(typed.end, RunEnd::Completed);
         assert_eq!(rows(&events), [vec![Value::Int(1)]], "{why}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn an_edited_value_past_the_census_keeps_its_own_bson_type() {
+    let fixture = start().await;
+    let connection = connect(&fixture).await;
+    let session = editor(connection.as_ref()).await;
+    let collection = unique("postcodes");
+    let sampled: Vec<String> = (1..=1_000)
+        .map(|id| format!("{{_id: {id}, zip: NumberInt({id}), code: 'c{id}', at: ISODate('2024-01-01T00:00:00Z')}}"))
+        .collect();
+    let past = "{_id: 1001, zip: '02500', code: NumberInt(5), at: 'soon'}, \
+                {_id: 1002, zip: '02600', code: true, at: 'late'}";
+    let (inserted, _) = run(
+        session.as_ref(),
+        &format!(
+            "db.getCollection('{collection}').insertMany([{}, {past}])",
+            sampled.join(", ")
+        ),
+    )
+    .await;
+    assert_eq!(inserted.end, RunEnd::Completed);
+    let table = TableRef::new(Some(DATABASE.to_owned()), collection.clone());
+    let columns = connection
+        .fetch_columns(&table, within(CALL))
+        .await
+        .expect("the fields");
+    let types: Vec<&str> = columns.iter().map(|column| column.column_type.name.as_str()).collect();
+    assert_eq!(
+        types,
+        ["int", "int", "string", "date"],
+        "the census saw one type per field"
+    );
+    let identity = connection
+        .row_identity(&table, within(CALL))
+        .await
+        .expect("an identity");
+    let request = PageRequest {
+        table: &table,
+        columns: &columns,
+        filter: &FilterSet::default(),
+        sort: &[SortKey {
+            column: 0,
+            ascending: false,
+        }],
+        identity: &identity,
+        position: &PagePosition::First,
+        limit: 2,
+    };
+    let read = read_page::<Box<dyn std::error::Error + Send + Sync>>(connection.as_ref(), &request, &within(CALL))
+        .await
+        .expect("a page");
+    let changes = cell_edits(
+        &read.result.rows,
+        &columns,
+        [
+            (1001, [(1, "01234"), (2, "6"), (3, "later")]),
+            (1002, [(1, "K1A 0B1"), (2, "false"), (3, "2024")]),
+        ],
+    );
+    let plan = plan_save(
+        &*connection.dialect(),
+        &table,
+        &columns,
+        &identity,
+        &ChangeSet { changes },
+    )
+    .expect("a save plan");
+    let report = connection
+        .write_batch(&plan.batch, within(CALL))
+        .await
+        .expect("the save");
+    assert_eq!(report.rows_affected, [Some(1), Some(1)]);
+
+    for conditions in [
+        "{_id: 1001}, {zip: '01234'}, {code: 6}, {code: {$type: 'int'}}, {at: 'later'}",
+        "{_id: 1002}, {zip: 'K1A 0B1'}, {code: false}, {at: '2024'}",
+    ] {
+        let (typed, events) = run(
+            session.as_ref(),
+            &format!("db.getCollection('{collection}').countDocuments({{$and: [{conditions}]}})"),
+        )
+        .await;
+        assert_eq!(typed.end, RunEnd::Completed);
+        assert_eq!(rows(&events), [vec![Value::Int(1)]], "{conditions}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_filter_reads_a_date_alone_as_midnight_in_utc() {
+    let fixture = start().await;
+    let connection = connect(&fixture).await;
+    let session = editor(connection.as_ref()).await;
+    let collection = unique("days");
+    let (inserted, _) = run(
+        session.as_ref(),
+        &format!(
+            "db.getCollection('{collection}').insertMany([{{_id: 1, at: ISODate('2023-12-31T23:59:59Z')}}, \
+             {{_id: 2, at: ISODate('2024-01-01T00:00:00Z')}}, {{_id: 3, at: ISODate('2024-01-02T00:00:00Z')}}])"
+        ),
+    )
+    .await;
+    assert_eq!(inserted.end, RunEnd::Completed);
+    let table = TableRef::new(Some(DATABASE.to_owned()), collection);
+    let columns = connection
+        .fetch_columns(&table, within(CALL))
+        .await
+        .expect("the fields");
+    let filter = FilterSet {
+        rules: vec![FilterRule {
+            column: "at".to_owned(),
+            op: FilterOp::GtEq,
+            value: Some(FilterValue::Single("2024-01-01".to_owned())),
+        }],
+        ..FilterSet::default()
+    };
+
+    let count = build_count(&*connection.dialect(), &table, &columns, &filter).expect("a count");
+
+    assert_eq!(connection.count_rows(&count, within(CALL)).await.expect("the count"), 2);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -219,12 +219,14 @@ public sealed record SavedEdits
         return named;
     }
 
-    // A copied double the core marks as a float goes back as one, since its text would bind as TEXT where it stood.
+    // A copied double the core marks as a float goes back as one, since its text would bind as TEXT where it stood, and
+    // a toggled boolean as one, since its text would stay text over text.
     private static CellEdit Edit(PendingCell cell) => cell.Kind switch
     {
         PendingKind.Null => CellEdit.Null.Instance,
         PendingKind.Default => CellEdit.ServerDefault.Instance,
         _ when cell.Float => new CellEdit.Float(cell.Text),
+        _ when cell.Toggle => new CellEdit.Toggle(cell.Text == "true"),
         _ => new CellEdit.Text(cell.Text),
     };
 
@@ -436,6 +438,8 @@ public sealed record SavedCell
         {
             CellEdit.Text text => new SavedCell { Kind = nameof(CellEdit.Text), Text = text.Value },
             CellEdit.Float number => new SavedCell { Kind = nameof(CellEdit.Float), Text = number.Value },
+            CellEdit.Toggle flag =>
+                new SavedCell { Kind = nameof(CellEdit.Toggle), Text = flag.Value ? "true" : "false" },
             CellEdit.Null => new SavedCell { Kind = nameof(CellEdit.Null) },
             _ => new SavedCell { Kind = nameof(CellEdit.ServerDefault) },
         };
@@ -445,6 +449,7 @@ public sealed record SavedCell
     {
         nameof(CellEdit.Text) => new CellEdit.Text(Text ?? string.Empty),
         nameof(CellEdit.Float) when Text is not null => new CellEdit.Float(Text),
+        nameof(CellEdit.Toggle) when Text is "true" or "false" => new CellEdit.Toggle(Text == "true"),
         nameof(CellEdit.Null) => CellEdit.Null.Instance,
         nameof(CellEdit.ServerDefault) => CellEdit.ServerDefault.Instance,
         _ => null,

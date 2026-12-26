@@ -2,7 +2,8 @@ use std::borrow::Cow;
 
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
 
-use crate::column::{BoolStorage, ColumnKind, ColumnType, FloatWidth, IntegerKind, TemporalZone, TimeRange};
+use crate::column::{BoolStorage, ColumnKind, ColumnType, FloatWidth, IntegerKind, ReadForm, TemporalZone, TimeRange};
+use crate::document::OBJECT_ID_TYPE;
 use crate::value::{
     BitString, JsonText, OffsetTimestamp, OtherValue, SqlDecimal, SqlInterval, SqlTime, Temporal, TimeRangeError,
     TimeWithOffset, Value, WideInteger,
@@ -21,27 +22,117 @@ pub fn parse_literal_text(input: &str, column: &ColumnType) -> Result<Value, Edi
     parse(input, column, Purpose::Store)
 }
 
-// A column typed from a sample, as MongoDB's, holds numbers its kind does not; a declared column never reads one.
+/// The text as a value of the type the cell was read as, where the
+/// column's type does not decide what a cell holds: a column typed from a
+/// sample, as MongoDB's, or one that stores each value as given, as
+/// SQLite's. `None` leaves the text to the column's type.
 pub(super) fn parse_as_read(input: &str, read: &Value, column: &ColumnType) -> Option<Value> {
-    let census = matches!(
-        column.kind,
-        ColumnKind::Integer(_)
-            | ColumnKind::Float(_)
-            | ColumnKind::Decimal { .. }
-            | ColumnKind::Money { .. }
-            | ColumnKind::Json { .. }
-    );
-    if column.dynamic_storage || !census || kind_holds(&column.kind, read) {
+    if kind_holds(&column.kind, read) {
         return None;
     }
-    let trimmed = input.trim();
+    let sampled = column.catalog.is_none() && !column.dynamic_storage;
     match read {
-        Value::Int32(_) => trimmed.parse::<i32>().ok().map(Value::Int32),
-        Value::Int(_) => trimmed.parse::<i64>().ok().map(Value::Int),
-        Value::Float64(_) => exact_double(trimmed).map(Value::Float64),
-        Value::Decimal(_) => trimmed.parse::<SqlDecimal>().ok().map(Value::Decimal),
+        _ if sampled => parse_as_sampled(input, read, column),
+        Value::Int(_) | Value::Float64(_) if stores_numbers_as_given(column) => {
+            let trimmed = input.trim();
+            is_plain_number(trimmed).then(|| parse_as_number(trimmed, read))?
+        }
         _ => None,
     }
+}
+
+fn parse_as_sampled(input: &str, read: &Value, column: &ColumnType) -> Option<Value> {
+    let trimmed = input.trim();
+    match read {
+        Value::Text(_) => Some(Value::Text(input.to_owned())),
+        Value::Int32(_) | Value::Int(_) | Value::Float64(_) | Value::Decimal(_) => {
+            // A column of numbers takes the ones this type does not hold; any other would keep their text.
+            let numbers = column.kind.is_numeric() || matches!(column.kind, ColumnKind::Json { .. });
+            if !numbers && !is_plain_number(trimmed) {
+                return None;
+            }
+            let same = match read {
+                Value::Int32(_) => trimmed.parse::<i32>().ok().map(Value::Int32),
+                Value::Int(_) => trimmed.parse::<i64>().ok().map(Value::Int),
+                Value::Float64(_) => exact_double(trimmed).map(Value::Float64),
+                _ => trimmed.parse::<SqlDecimal>().ok().map(Value::Decimal),
+            };
+            match same {
+                None if !numbers => parse_as_number(trimmed, read),
+                same => same,
+            }
+        }
+        Value::Bool(_) => match trimmed.to_ascii_lowercase().as_str() {
+            "true" => Some(Value::Bool(true)),
+            "false" => Some(Value::Bool(false)),
+            _ => None,
+        },
+        Value::TimestampTz(_) => match parse_timestamp_with_offset(trimmed) {
+            Ok(value @ Value::TimestampTz(Temporal::Finite(_)))
+                if check_declared_fraction(&value, Some(BSON_DATE_DIGITS)).is_ok() =>
+            {
+                Some(value)
+            }
+            _ => None,
+        },
+        Value::Uuid(_) => trimmed.parse().ok().map(Value::Uuid),
+        Value::Json(_) => JsonText::parse(input.to_owned()).ok().map(Value::Json),
+        Value::Other(other) if other.type_name == OBJECT_ID_TYPE => {
+            let id = trimmed.len() == 24 && trimmed.bytes().all(|byte| byte.is_ascii_hexdigit());
+            id.then(|| {
+                Value::Other(Box::new(OtherValue {
+                    type_name: other.type_name.clone(),
+                    text: trimmed.to_owned(),
+                }))
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Whether text a column can also keep as text is meant as a number: a
+/// postcode typed over 2500 as `02500` would lose its zero as one, and a
+/// phone number its `+`.
+fn is_plain_number(trimmed: &str) -> bool {
+    match trimmed.strip_prefix('-').unwrap_or(trimmed).as_bytes() {
+        [b'0', next, ..] => !next.is_ascii_digit(),
+        [b'.', next, ..] | [next, ..] => next.is_ascii_digit(),
+        [] => false,
+    }
+}
+
+/// A BSON date counts milliseconds.
+const BSON_DATE_DIGITS: u8 = 3;
+
+/// The text as a number, of the type `read` is when it is one.
+fn parse_as_number(trimmed: &str, read: &Value) -> Option<Value> {
+    let integer = || trimmed.parse::<i64>().ok().map(Value::Int);
+    // A fraction is the nearest double, as SQLite and mongosh read one. A whole number that no type here holds is none:
+    // it can be an identifier, whose digits all matter.
+    let fraction = || trimmed.contains(['.', 'e', 'E']).then(|| trimmed.parse::<f64>().ok())?;
+    let double = || {
+        exact_double(trimmed)
+            .or_else(fraction)
+            .filter(|double| double.is_finite())
+            .map(Value::Float64)
+    };
+    match read {
+        Value::Float64(_) => double().or_else(integer),
+        _ => integer().or_else(double),
+    }
+}
+
+/// Whether SQLite keeps a number in the column that its declared type does
+/// not name: any number where no type is declared, a fraction in an
+/// INTEGER column, seconds since 1970 in a DATETIME one.
+fn stores_numbers_as_given(column: &ColumnType) -> bool {
+    column.stores_any_type()
+        || (column.dynamic_storage
+            && column.read_form == ReadForm::Native
+            && matches!(
+                column.kind,
+                ColumnKind::Integer(_) | ColumnKind::Date | ColumnKind::Time { .. } | ColumnKind::Timestamp { .. }
+            ))
 }
 
 fn kind_holds(kind: &ColumnKind, read: &Value) -> bool {
@@ -49,6 +140,19 @@ fn kind_holds(kind: &ColumnKind, read: &Value) -> bool {
         (ColumnKind::Integer(kind), Value::Int(number)) => WideInteger::from_i128(i128::from(*number)).fits(*kind),
         (ColumnKind::Float(_), Value::Float64(_)) => true,
         (ColumnKind::Decimal { .. } | ColumnKind::Money { .. }, Value::Decimal(_)) => true,
+        (ColumnKind::Text { .. }, Value::Text(_)) => true,
+        // Extended JSON is JSON even where it is held as its text.
+        (ColumnKind::Json { .. }, Value::Json(_) | Value::Text(_)) => true,
+        (ColumnKind::Bool(_), Value::Bool(_)) => true,
+        (ColumnKind::Uuid, Value::Uuid(_)) => true,
+        (
+            ColumnKind::Timestamp {
+                zone: TemporalZone::Offset,
+                ..
+            },
+            Value::TimestampTz(_),
+        ) => true,
+        (ColumnKind::Other, Value::Other(_)) => true,
         _ => false,
     }
 }
@@ -84,9 +188,12 @@ fn parse(input: &str, column: &ColumnType, purpose: Purpose) -> Result<Value, Ed
         }
         Ok(value) => Ok(value),
         Err(_) if column.dynamic_storage && keeps_text_on_failure(&column.kind) => Ok(Value::Text(input.to_owned())),
-        Err(EditParseError::InvalidDate | EditParseError::InvalidTime | EditParseError::InvalidTimestamp)
-            if column.dynamic_storage && keeps_text_when_valid(&column.kind) && is_time_value_text(input.trim()) =>
-        {
+        Err(
+            EditParseError::InvalidDate
+            | EditParseError::InvalidTime
+            | EditParseError::InvalidTimestamp
+            | EditParseError::InvalidOffsetTimestamp,
+        ) if column.dynamic_storage && keeps_text_when_valid(&column.kind) && is_time_value_text(input.trim()) => {
             Ok(Value::Text(input.trim().to_owned()))
         }
         Err(error) => Err(error),
@@ -176,6 +283,7 @@ fn strict_value(input: &str, column: &ColumnType, purpose: Purpose) -> Result<Va
             zone: TemporalZone::Offset,
             ..
         } => parse_timestamp_with_offset(trimmed)
+            .or_else(|error| utc_midnight(trimmed, purpose).ok_or(error))
             .or_else(|error| far_temporal(trimmed, column, purpose, parse_timestamp_with_offset).unwrap_or(Err(error))),
         ColumnKind::Timestamp { .. } => parse_timestamp(trimmed)
             .or_else(|error| far_temporal(trimmed, column, purpose, parse_timestamp).unwrap_or(Err(error))),
@@ -378,7 +486,23 @@ fn parse_timestamp(input: &str) -> Result<Value, EditParseError> {
             return Ok(Value::Timestamp(Temporal::Finite(stamp)));
         }
     }
-    Err(EditParseError::InvalidTimestamp)
+    // A date alone is its first moment, as the servers read it.
+    NaiveDate::parse_from_str(&input, "%Y-%m-%d")
+        .map(|date| Value::Timestamp(Temporal::Finite(date.and_time(NaiveTime::MIN))))
+        .map_err(|_| EditParseError::InvalidTimestamp)
+}
+
+/// A date with no time, compared with a column of instants: its midnight
+/// in UTC. A value to store has to name its own zone, because a guessed
+/// one would be written.
+fn utc_midnight(input: &str, purpose: Purpose) -> Option<Value> {
+    if purpose == Purpose::Store {
+        return None;
+    }
+    let date = NaiveDate::parse_from_str(&chrono_year(input)?, "%Y-%m-%d").ok()?;
+    Some(Value::TimestampTz(Temporal::Finite(OffsetTimestamp::from_datetime(
+        date.and_time(NaiveTime::MIN).and_utc().fixed_offset(),
+    ))))
 }
 
 /// The text with its year spelled the way chrono's `%Y` reads one. The
@@ -487,6 +611,16 @@ pub fn parse_filter_text(input: &str, column: &ColumnType) -> Result<Value, Edit
     }
 }
 
+/// The number a text spells, for a column that declares no type.
+pub fn parse_untyped_number(input: &str) -> Option<Value> {
+    let trimmed = input.trim();
+    if let Ok(integer) = trimmed.parse::<i64>() {
+        return Some(Value::Int(integer));
+    }
+    let real = trimmed.parse::<f64>().ok().filter(|real| real.is_finite())?;
+    Some(Value::Float64(real))
+}
+
 fn parse_hex_bytes(input: &str) -> Result<Value, EditParseError> {
     input
         .strip_prefix("0x")
@@ -522,7 +656,7 @@ pub fn parse_timestamp_with_offset(input: &str) -> Result<Value, EditParseError>
     if let Some(temporal) = infinite_temporal(trimmed) {
         return Ok(Value::TimestampTz(temporal));
     }
-    let dated = chrono_year(trimmed).ok_or(EditParseError::InvalidTimestamp)?;
+    let dated = chrono_year(trimmed).ok_or(EditParseError::InvalidOffsetTimestamp)?;
     for format in [
         "%Y-%m-%d %H:%M:%S%.f%#z",
         "%Y-%m-%dT%H:%M:%S%.f%#z",
@@ -534,10 +668,14 @@ pub fn parse_timestamp_with_offset(input: &str) -> Result<Value, EditParseError>
             ))));
         }
     }
-    if NaiveDateTime::parse_from_str(&dated, "%Y-%m-%d %H:%M:%S%.f").is_ok() {
-        return Err(EditParseError::OffsetRequired);
-    }
-    Err(EditParseError::InvalidTimestamp)
+    let timed = ["%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%d %H:%M"]
+        .iter()
+        .any(|format| NaiveDateTime::parse_from_str(&dated, format).is_ok());
+    Err(match timed {
+        true => EditParseError::OffsetRequired,
+        // A date alone lacks both, so one message asks for both.
+        false => EditParseError::InvalidOffsetTimestamp,
+    })
 }
 
 #[cfg(test)]
@@ -918,6 +1056,48 @@ mod tests {
             parse(stamp(TemporalZone::Named("UTC".to_owned())), "2024-06-15 12:00:00"),
             Ok(Value::Timestamp(Temporal::Finite(_)))
         ));
+    }
+
+    #[test]
+    fn a_date_alone_is_midnight_where_the_column_has_no_zone() {
+        let midnight = NaiveDate::from_ymd_opt(2024, 1, 1).map(|date| date.and_time(NaiveTime::MIN));
+        let expected = Ok(Value::Timestamp(Temporal::Finite(midnight.expect("a date"))));
+
+        for zone in [TemporalZone::Naive, TemporalZone::Named("America/New_York".to_owned())] {
+            let column = column(stamp(zone), false);
+            assert_eq!(parse_literal_text("2024-01-01", &column), expected);
+            assert_eq!(parse_filter_text(" 2024-01-01 ", &column), expected);
+        }
+        assert_eq!(
+            parse(stamp(TemporalZone::Naive), "2024-02-30"),
+            Err(EditParseError::InvalidTimestamp)
+        );
+    }
+
+    #[test]
+    fn a_date_alone_is_utc_midnight_in_a_filter_on_instants_and_no_value_to_store() {
+        let instants = column(stamp(TemporalZone::Offset), false);
+
+        let Ok(Value::TimestampTz(Temporal::Finite(compared))) = parse_filter_text("2024-01-01", &instants) else {
+            panic!("a filter refused a date");
+        };
+        assert_eq!(compared.to_datetime().to_rfc3339(), "2024-01-01T00:00:00+00:00");
+        assert_eq!(
+            parse_literal_text("2024-01-01", &instants),
+            Err(EditParseError::InvalidOffsetTimestamp),
+            "a guessed zone would be written, or asked for only after the time"
+        );
+        assert_eq!(
+            parse_filter_text("2024-01-01 00:00:00", &instants),
+            Err(EditParseError::OffsetRequired)
+        );
+        for timed in ["2024-01-01T10:00:00", "2024-01-01 10:00"] {
+            assert_eq!(
+                parse_literal_text(timed, &instants),
+                Err(EditParseError::OffsetRequired),
+                "{timed}"
+            );
+        }
     }
 
     #[test]

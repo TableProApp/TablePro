@@ -1,13 +1,43 @@
 use tablepro_core::Value;
-use tablepro_core::column::{ColumnDefault, ColumnInfo, ColumnKind, ReadForm, ResultColumn};
+use tablepro_core::column::{BoolStorage, ColumnDefault, ColumnInfo, ColumnKind, ReadForm, ResultColumn};
 use tablepro_core::dialect::SqlDialect;
-use tablepro_core::edit::{CellInput, EditContext, parse_edit_text, read_only_reason, value_for_column};
+use tablepro_core::document::OBJECT_ID_TYPE;
+use tablepro_core::edit::{
+    CellInput, EditContext, EditParseError, parse_edit_text, read_only_reason, value_for_column,
+};
 use tablepro_core::export::value_to_text;
-use tablepro_core::value::{UndecodableReason, UndecodedValue};
+use tablepro_core::value::{JsonText, OtherValue, UndecodableReason, UndecodedValue};
 
-use super::{PendingCell, PendingKind};
+use super::{CellEdit, PendingCell, PendingKind};
 use crate::error::CoreError;
 use crate::results::{ResultSet, ValueKind};
+
+// What the user put in a cell, as a value of the column. `read` is the value the row holds, whose type typed text keeps
+// where the column's own does not decide it.
+pub(super) fn cell_input(
+    column: &ColumnInfo,
+    edit: &CellEdit,
+    context: EditContext,
+    read: Option<&Value>,
+) -> Result<CellInput, EditParseError> {
+    let typed = |text: &str| parse_edit_text(text, column, context, read);
+    match edit {
+        CellEdit::Text { text } => typed(text),
+        CellEdit::Null if column.nullable => Ok(CellInput::Value(Value::Null)),
+        CellEdit::Null => Err(EditParseError::Required),
+        CellEdit::Default => Ok(CellInput::Default),
+        CellEdit::Float { value } if keeps_float_storage(column) => exact_float(value)
+            .map(|value| CellInput::Value(Value::Float64(value)))
+            .ok_or(EditParseError::InvalidFloat),
+        CellEdit::Float { value } => typed(value),
+        CellEdit::Toggle { value } => match column.column_type.kind {
+            ColumnKind::Bool(BoolStorage::Native) => Ok(CellInput::Value(Value::Bool(*value))),
+            ColumnKind::Bool(BoolStorage::Integer) => Ok(CellInput::Value(Value::Int(i64::from(*value)))),
+            // The column changed type since the edit was kept.
+            _ => typed(if *value { "true" } else { "false" }),
+        },
+    }
+}
 
 pub(super) fn pending_cell(input: &CellInput, column: Option<&ColumnInfo>) -> PendingCell {
     match input {
@@ -15,16 +45,20 @@ pub(super) fn pending_cell(input: &CellInput, column: Option<&ColumnInfo>) -> Pe
             kind: PendingKind::Null,
             text: String::new(),
             float: false,
+            toggle: false,
         },
         CellInput::Value(value) => PendingCell {
             kind: PendingKind::Value,
             text: value_to_text(value).unwrap_or_default(),
             float: matches!(value, Value::Float64(_)) && column.is_some_and(keeps_float_storage),
+            toggle: matches!(value, Value::Bool(_))
+                && column.is_some_and(|column| matches!(column.column_type.kind, ColumnKind::Bool(_))),
         },
         CellInput::Default | CellInput::Expression(_) => PendingCell {
             kind: PendingKind::Default,
             text: String::new(),
             float: false,
+            toggle: false,
         },
     }
 }
@@ -133,6 +167,20 @@ fn same_double(parsed: &Value, read: &Value) -> bool {
     }
 }
 
+// The value an edit takes its type from, where `stored_value` names none: a float, and in a document store's sampled
+// column a date, a document or an ObjectId, which that column's own type does not read back. It is never written.
+pub(super) fn typed_read(rows: &ResultSet, row: u64, index: usize) -> Option<Value> {
+    match rows.cell_kind(row, index)?? {
+        ValueKind::Float | ValueKind::TimestampWithOffset => Some(rows.copy_value(row, index)),
+        ValueKind::Json => JsonText::parse(rows.full_text(row, index)??).ok().map(Value::Json),
+        ValueKind::Other => Some(Value::Other(Box::new(OtherValue {
+            type_name: OBJECT_ID_TYPE.to_owned(),
+            text: rows.full_text(row, index)??,
+        }))),
+        _ => None,
+    }
+}
+
 // The original of an edit to a cell `stored` has no typed read for. A float or JSON value is not NULL, so a NULL set
 // over it is an edit: the value it shows where one names it, rounded or not, so typing it back drops the edit, the
 // double it was read as for a float, and otherwise a value equal to no edit, as its text may spell another type's (a
@@ -211,7 +259,6 @@ mod tests {
     use tablepro_core::column::{
         CatalogType, ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth, SqlTypeExpr, TextLength,
     };
-    use tablepro_core::value::JsonText;
 
     use super::*;
     use crate::results::ResultStore;
@@ -263,6 +310,44 @@ mod tests {
             "a REAL column parses the text as the same double"
         );
         assert!(!pending_cell(&CellInput::Value(Value::Text("1.5".to_owned())), Some(&loose)).float);
+    }
+
+    #[test]
+    fn a_toggle_writes_a_boolean_over_text_and_typed_text_stays_text() {
+        let sampled = catalog("bool", ColumnKind::Bool(BoolStorage::Native));
+        let read = Value::Text("yes".to_owned());
+        let put = |edit: CellEdit| cell_input(&sampled, &edit, EditContext::UpdateRow, Some(&read));
+        let typed = |text: &str| CellEdit::Text { text: text.to_owned() };
+
+        let toggled = put(CellEdit::Toggle { value: false }).unwrap();
+        let kept = put(typed("false")).unwrap();
+
+        assert_eq!(toggled, CellInput::Value(Value::Bool(false)));
+        assert_eq!(kept, CellInput::Value(Value::Text("false".to_owned())));
+        assert!(
+            pending_cell(&toggled, Some(&sampled)).toggle,
+            "a restored toggle would come back as text"
+        );
+        assert!(!pending_cell(&kept, Some(&sampled)).toggle);
+    }
+
+    #[test]
+    fn a_toggle_writes_what_the_column_stores() {
+        let stored = |kind| {
+            let edit = CellEdit::Toggle { value: true };
+            cell_input(&catalog("c", kind), &edit, EditContext::UpdateRow, None)
+        };
+
+        assert_eq!(
+            stored(ColumnKind::Bool(BoolStorage::Integer)),
+            Ok(CellInput::Value(Value::Int(1)))
+        );
+        assert_eq!(
+            stored(ColumnKind::Text {
+                length: TextLength::Unbounded
+            }),
+            Ok(CellInput::Value(Value::Text("true".to_owned())))
+        );
     }
 
     #[test]
