@@ -9,7 +9,7 @@ use tablepro_core::ddl::{
     check_database_draft, named, refuse_drop_options,
 };
 use tablepro_core::dialect::SqlDialect;
-use tablepro_core::meta::TableRef;
+use tablepro_core::meta::{IndexInfo, TableRef};
 use tablepro_core::value::Value;
 use tablepro_core::{ForeignKeyInfo, WriteAtomicity};
 
@@ -158,26 +158,19 @@ impl DdlDialect for PgDialect {
         let qualified = self.qualify(&table);
         // A column drop takes its indexes with it, so the explicit drops
         // go first.
-        for index in &changes.dropped_indexes {
-            // The index of a UNIQUE or EXCLUDE constraint has no statement
-            // of its own, and goes only with the constraint.
-            statements.push(match index.definition {
-                Some(_) => {
-                    let index = TableRef::new(table.schema.clone(), index.name.clone());
-                    format!("DROP INDEX {}", self.qualify(&index))
-                }
-                None => format!(
-                    "ALTER TABLE {qualified} DROP CONSTRAINT {}",
-                    self.quote_identifier(&index.name)
-                ),
-            });
-        }
+        statements.extend(
+            changes
+                .dropped_indexes
+                .iter()
+                .map(|index| self.drop_index(&table, index)),
+        );
 
-        let mut drops = Vec::new();
         let mut actions_after = Vec::new();
-        for key in &changes.dropped_foreign_keys {
-            drops.push(format!("DROP CONSTRAINT {}", self.quote_identifier(&key.name)));
-        }
+        let mut drops: Vec<String> = changes
+            .dropped_foreign_keys
+            .iter()
+            .map(|key| format!("DROP CONSTRAINT {}", self.quote_identifier(&key.name)))
+            .collect();
         let key_drop = changes
             .dropped_primary_key_name()?
             .map(|name| format!("DROP CONSTRAINT {}", self.quote_identifier(name)));
@@ -213,13 +206,11 @@ impl DdlDialect for PgDialect {
                 if !drops.is_empty() {
                     statements.push(format!("ALTER TABLE {qualified} {}", drops.join(", ")));
                 }
-                for rename in &renames {
-                    statements.push(format!(
-                        "ALTER TABLE {qualified} RENAME COLUMN {} TO {}",
-                        self.quote_identifier(&rename.from),
-                        self.quote_identifier(&rename.to)
-                    ));
-                }
+                statements.extend(renames.iter().map(|rename| {
+                    let from = self.quote_identifier(&rename.from);
+                    let to = self.quote_identifier(&rename.to);
+                    format!("ALTER TABLE {qualified} RENAME COLUMN {from} TO {to}")
+                }));
                 Vec::new()
             }
         };
@@ -622,6 +613,22 @@ impl PgDialect {
                 self.quote_identifier(&collation.name)
             ),
             None => self.quote_identifier(&collation.name),
+        }
+    }
+
+    /// The index of a UNIQUE or EXCLUDE constraint has no statement of its
+    /// own, and goes only with the constraint.
+    fn drop_index(&self, table: &TableRef, index: &IndexInfo) -> String {
+        match index.definition {
+            Some(_) => {
+                let index = TableRef::new(table.schema.clone(), index.name.clone());
+                format!("DROP INDEX {}", self.qualify(&index))
+            }
+            None => format!(
+                "ALTER TABLE {} DROP CONSTRAINT {}",
+                self.qualify(table),
+                self.quote_identifier(&index.name)
+            ),
         }
     }
 
