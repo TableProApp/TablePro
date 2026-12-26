@@ -460,26 +460,6 @@ public sealed class TeamLibraryTests
     }
 
     [Fact]
-    public async Task AnEncryptedTeamKeepsItsItemsUntilTheServerSaysWhoOpensIt()
-    {
-        var sealedTeam = Data() with { Encryption = new TeamEncryption(TeamEncryptionState.Sealed), Access = TeamAccess.Ready };
-        _calls.Teams = [sealedTeam];
-        var library = Library();
-        await library.RefreshAsync();
-        var queries = library.Teams[0].Queries.Count;
-        Assert.NotEqual(0, queries);
-
-        _calls.Teams = [sealedTeam with { Items = [], Access = null }];
-        await library.RefreshAsync();
-        await library.RefreshAsync();
-        Assert.Equal(queries, library.Teams[0].Queries.Count);
-
-        _calls.Teams = [sealedTeam with { Items = [], Access = TeamAccess.WaitingForConfirmation }];
-        await library.RefreshAsync();
-        Assert.Empty(library.Teams[0].Queries);
-    }
-
-    [Fact]
     public async Task AnEditorsPublishToATeamWithNoKeyWaitsForTheOwner()
     {
         _calls.Teams = [Encrypted(TeamRole.Editor, TeamAccess.NoTeamKey, TeamEncryptionState.Sealed)];

@@ -170,7 +170,7 @@ public sealed class TeamEncryptionTests
 
     // An approval to use this computer's credentials stays while the rows it names can't be listed.
     [Theory]
-    [InlineData(TeamEncryptionState.Sealed, null, true)]
+    [InlineData(TeamEncryptionState.Sealed, null, false)]
     [InlineData(TeamEncryptionState.Sealed, TeamAccess.WaitingForConfirmation, true)]
     [InlineData(TeamEncryptionState.Undone, TeamAccess.ApprovalNeeded, true)]
     [InlineData(TeamEncryptionState.Sealed, TeamAccess.Ready, false)]

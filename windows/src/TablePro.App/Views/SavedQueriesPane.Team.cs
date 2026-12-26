@@ -192,7 +192,7 @@ public sealed partial class SavedQueriesPane
             content.Children.Add(NoticeRow(why));
         }
 
-        if (team.Queries.Count == 0 && notice is null && !TeamEncryptions.HidesItems(team))
+        if (team.Queries.Count == 0 && notice is null)
         {
             content.Children.Add(new TextBlock
             {

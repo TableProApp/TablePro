@@ -358,7 +358,7 @@ public sealed class TeamLibraryModel
             }
 
             _owner = owner;
-            Teams = [.. teams.Select(team => Kept(TeamItems.View(team)))];
+            Teams = [.. teams.Select(TeamItems.View)];
             Statuses = statuses;
             Unsent = unsent;
             LoadFailure = null;
@@ -380,14 +380,6 @@ public sealed class TeamLibraryModel
             Changed?.Invoke(this, EventArgs.Empty);
         }
     }
-
-    // An engine that starts again lists an encrypted team's items only once the server says this account still opens
-    // them, so until then the last ones stay.
-    private TeamView Kept(TeamView now) =>
-        now is { Access: null, Folders.Count: 0, Queries.Count: 0, Connections.Count: 0 } && TeamEncryptions.HidesItems(now)
-        && Team(now.TeamId) is { } shown
-            ? now with { Folders = shown.Folders, Queries = shown.Queries, Connections = shown.Connections }
-            : now;
 
     // Personal conflicts need no Team Library, only a sign-in: TablePro Sync chosen again after Off can open some (core
     // ADR 0104).

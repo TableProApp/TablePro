@@ -47,11 +47,12 @@ public static class TeamEncryptions
         is TeamEncryptionState.Sealing or TeamEncryptionState.Sealed or TeamEncryptionState.Undone
         or TeamEncryptionState.ServerTooOld;
 
-    // The team may have items this computer can't open now, so an empty list says nothing about what the team holds.
+    // The team may have items this computer can't open now, so an empty list says nothing about what the team holds. The
+    // core always says why, so no access yet means it lists what it has.
     public static bool HidesItems(TeamView team)
     {
         ArgumentNullException.ThrowIfNull(team);
-        return IsEncrypted(team.Encryption) && team.Access is not (TeamAccess.Ready or TeamAccess.RotationDue);
+        return IsEncrypted(team.Encryption) && team.Access is not (null or TeamAccess.Ready or TeamAccess.RotationDue);
     }
 
     // Accepting someone's keys counts for every team they share with this account, so one encrypted team is enough.
