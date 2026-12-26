@@ -224,6 +224,13 @@ pub trait SqlDialect: Send + Sync + std::fmt::Debug {
         None
     }
 
+    /// The marker of a bound value of the column's own type where it meets
+    /// the column, for a type the engine compares only once the value is
+    /// cast to it.
+    fn compared_marker(&self, _column: &ColumnInfo, marker: String) -> String {
+        marker
+    }
+
     /// `!` rather than a backslash: a backslash means something else
     /// inside a string literal under some PostgreSQL and MySQL session
     /// modes, and is no escape at all on SQLite and SQL Server.

@@ -150,6 +150,15 @@ impl SqlDialect for MySqlDialect {
         escaped
     }
 
+    /// MySQL compares a document with a string as two JSON types, which
+    /// are never equal. MariaDB keeps JSON as text and has no such cast.
+    fn compared_marker(&self, column: &ColumnInfo, marker: String) -> String {
+        match (self.flavour, &column.column_type.kind) {
+            (MySqlFlavour::MySql, ColumnKind::Json { .. }) => format!("CAST({marker} AS JSON)"),
+            _ => marker,
+        }
+    }
+
     /// LOWER() on both sides is what makes a match case-insensitive
     /// whatever the column's collation, `_bin` included.
     fn like_predicate(&self, column_sql: &str, pattern_sql: &str, form: LikeForm) -> String {
@@ -392,7 +401,7 @@ fn literal(value: &Value) -> Result<String, LiteralError> {
         Value::UInt(integer) => integer.to_string(),
         Value::WideInt(integer) => integer.to_string(),
         Value::Float32(float) if float.is_finite() => float.to_string(),
-        Value::Float64(float) if float.is_finite() => float.to_string(),
+        Value::Float64(float) if float.is_finite() => double_literal(*float),
         Value::Decimal(decimal) if decimal.is_finite() => decimal.to_string(),
         Value::Bytes(bytes) => format!("X'{}'", tablepro_core::hex::encode_lower(bytes)),
         Value::Bits(bits) => format!("b'{bits}'"),
@@ -438,6 +447,16 @@ fn literal(value: &Value) -> Result<String, LiteralError> {
             }
         },
     })
+}
+
+/// A number written without an exponent is a DECIMAL, which holds 65 digits
+/// and no negative zero, so a DOUBLE past what it keeps goes with one.
+fn double_literal(float: f64) -> String {
+    let positive_zero = float.to_bits() == 0;
+    match positive_zero || (1e-5..1e16).contains(&float.abs()) {
+        true => float.to_string(),
+        false => format!("{float:e}"),
+    }
 }
 
 /// A string literal that reads the same under any sql_mode. A backslash
@@ -584,6 +603,38 @@ mod tests {
             Ok("b'0101'".to_owned())
         );
         assert!(literal(&Value::Float64(f64::NAN)).is_err());
+    }
+
+    #[test]
+    fn a_double_past_a_decimal_s_digits_goes_with_an_exponent() {
+        for (float, expected) in [
+            (0.0, "0"),
+            (1.5, "1.5"),
+            (-2.5e-5, "-0.000025"),
+            (1234567890123456.8, "1234567890123456.8"),
+            (-0.0, "-0e0"),
+            (4.2e-85, "4.2e-85"),
+            (3.123456789012345e-60, "3.123456789012345e-60"),
+            (5e-324, "5e-324"),
+            (1e82, "1e82"),
+            (-1e300, "-1e300"),
+            (f64::MAX, "1.7976931348623157e308"),
+        ] {
+            assert_eq!(literal(&Value::Float64(float)), Ok(expected.to_owned()));
+        }
+    }
+
+    #[test]
+    fn a_json_document_is_compared_as_json_on_mysql_only() {
+        let json = column(ColumnKind::Json { binary: true });
+        let text = column(ColumnKind::Text {
+            length: TextLength::Unbounded,
+        });
+        let compared = |flavour, column| dialect(flavour).compared_marker(column, "?".to_owned());
+
+        assert_eq!(compared(MySqlFlavour::MySql, &json), "CAST(? AS JSON)");
+        assert_eq!(compared(MySqlFlavour::MySql, &text), "?");
+        assert_eq!(compared(MySqlFlavour::MariaDb, &json), "?");
     }
 
     #[test]
