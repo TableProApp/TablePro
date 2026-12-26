@@ -193,6 +193,20 @@ fn malformed_xml_is_a_parse_error() {
 }
 
 #[test]
+fn an_export_nested_past_the_stack_is_refused() {
+    let nested = format!(
+        "{}{}",
+        "<Connections>".repeat(200_000),
+        "</Connections>".repeat(200_000)
+    );
+    let folder = tempfile::tempdir().expect("a folder");
+    let file = folder.path().join("deep.ncx");
+    std::fs::write(&file, nested).expect("a file");
+    let outcome = import_of(file, ForeignPlatform::current(), &request(true, false));
+    assert!(matches!(outcome, Err(ForeignImportError::Parse { .. })));
+}
+
+#[test]
 fn an_export_with_a_document_type_is_refused() {
     let outcome = import("doctype.ncx", &request(true, false));
     assert!(matches!(outcome, Err(ForeignImportError::Parse { .. })));

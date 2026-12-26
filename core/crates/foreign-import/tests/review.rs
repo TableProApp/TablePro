@@ -250,6 +250,7 @@ fn collected(connections: Vec<CollectedConnection>, saved_queries: Vec<Collected
         connections,
         saved_queries,
         passwords: PasswordOutcome::Read,
+        connections_missing: false,
     }
 }
 
@@ -1278,6 +1279,22 @@ fn a_field_the_core_has_no_home_for_is_noted() {
         row.notes,
         [RowNote::FieldsNotKept {
             fields: vec!["awsRegion".to_owned()]
+        }]
+    );
+}
+
+#[test]
+fn an_ssh_config_file_the_tunnel_used_is_named_by_its_path() {
+    let mut imported = settings();
+    imported.ssh = tunnel("bastion", ForeignSshAuth::Agent, "");
+    imported
+        .additional_fields
+        .insert("sshConfigFile".to_owned(), "/home/me/.ssh/config".to_owned());
+
+    assert_eq!(
+        only_row(imported).notes,
+        [RowNote::SshConfigFileNotKept {
+            path: "/home/me/.ssh/config".to_owned()
         }]
     );
 }

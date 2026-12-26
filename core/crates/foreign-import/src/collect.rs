@@ -22,6 +22,8 @@ pub struct CollectedImport {
     pub connections: Vec<CollectedConnection>,
     pub saved_queries: Vec<CollectedSavedQuery>,
     pub passwords: PasswordOutcome,
+    // One of the app's stores, or a connection in it, could not be read.
+    pub connections_missing: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -113,6 +115,7 @@ pub(crate) fn assemble(
         connections: collected,
         saved_queries: queries,
         passwords,
+        connections_missing: false,
     })
 }
 

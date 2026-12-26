@@ -14,6 +14,7 @@ pub enum ForeignApp {
     BeekeeperStudio,
     Navicat,
     Dbx,
+    MySqlWorkbench,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,7 +38,7 @@ pub enum SavedQuerySupport {
 }
 
 impl ForeignApp {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::TablePlus,
         Self::SequelAce,
         Self::DBeaver,
@@ -45,6 +46,7 @@ impl ForeignApp {
         Self::BeekeeperStudio,
         Self::Navicat,
         Self::Dbx,
+        Self::MySqlWorkbench,
     ];
 
     pub fn id(self) -> &'static str {
@@ -56,6 +58,7 @@ impl ForeignApp {
             Self::BeekeeperStudio => "beekeeperstudio",
             Self::Navicat => "navicat",
             Self::Dbx => "dbx",
+            Self::MySqlWorkbench => "mysqlworkbench",
         }
     }
 
@@ -72,6 +75,7 @@ impl ForeignApp {
             Self::BeekeeperStudio => "Beekeeper Studio",
             Self::Navicat => "Navicat",
             Self::Dbx => "DBX",
+            Self::MySqlWorkbench => "MySQL Workbench",
         }
     }
 
@@ -86,14 +90,18 @@ impl ForeignApp {
 
     pub fn password_source(self) -> PasswordSource {
         match self {
-            Self::TablePlus | Self::SequelAce | Self::DataGrip | Self::Dbx => PasswordSource::Keychain,
+            Self::TablePlus | Self::SequelAce | Self::DataGrip | Self::Dbx | Self::MySqlWorkbench => {
+                PasswordSource::Keychain
+            }
             Self::DBeaver | Self::BeekeeperStudio | Self::Navicat => PasswordSource::AppFiles,
         }
     }
 
     pub fn saved_query_support(self) -> SavedQuerySupport {
         match self {
-            Self::TablePlus | Self::SequelAce | Self::BeekeeperStudio => SavedQuerySupport::GlobalFolder,
+            Self::TablePlus | Self::SequelAce | Self::BeekeeperStudio | Self::MySqlWorkbench => {
+                SavedQuerySupport::GlobalFolder
+            }
             Self::DBeaver | Self::Dbx => SavedQuerySupport::Scripts,
             Self::DataGrip => SavedQuerySupport::Consoles,
             Self::Navicat => SavedQuerySupport::NotInExport,
@@ -211,6 +219,10 @@ impl ForeignImporter {
             ForeignApp::BeekeeperStudio => Box::new(apps::beekeeper::Beekeeper::locate(&self.dirs)),
             ForeignApp::Navicat => Box::new(apps::navicat::Navicat::new(self.picked_file.clone())),
             ForeignApp::Dbx => Box::new(apps::dbx::Dbx::locate(&self.dirs, self.host.as_ref())),
+            ForeignApp::MySqlWorkbench => Box::new(apps::mysql_workbench::MySqlWorkbench::locate(
+                &self.dirs,
+                self.host.as_ref(),
+            )),
         }
     }
 }

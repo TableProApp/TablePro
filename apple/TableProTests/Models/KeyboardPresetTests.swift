@@ -427,6 +427,10 @@ struct KeyboardPresetGoldenTests {
             "copyWithHeaders": "newConnection",
             "saveAsFavorite": "duplicateRow",
         ],
+        "mysqlworkbench": [
+            "switchToRecentTab": "showNextTab",
+            "switchToLeastRecentTab": "showPreviousTab",
+        ],
     ]
 
     @Test("Every preset offered on the Mac has a golden")

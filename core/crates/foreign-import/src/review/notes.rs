@@ -25,6 +25,7 @@ pub enum RowNote {
     // A file engine opens a local file, never through a tunnel.
     SshNotKept,
     SshKeyNotKept { path: String },
+    SshConfigFileNotKept { path: String },
     // The host or user cannot be written as one hop of the jump list.
     JumpHostNotKept { host: String },
     // A hop signs in through the SSH agent or the SSH config.

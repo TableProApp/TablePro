@@ -123,6 +123,7 @@ mod workspace_settings;
 mod write_batch;
 mod write_ledger;
 mod write_report;
+pub mod xml_nesting;
 
 pub use ai_policy::AiPolicy;
 pub use ai_provider::AiProvider;

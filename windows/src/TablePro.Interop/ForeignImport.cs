@@ -11,6 +11,7 @@ public enum ForeignApp
     BeekeeperStudio,
     Navicat,
     Dbx,
+    MySqlWorkbench,
 }
 
 // Where other apps keep their files: the profile folder, %APPDATA% and %LOCALAPPDATA%.
@@ -172,6 +173,8 @@ public abstract record ForeignRowNote
     public sealed record JumpHostKeyNotKept(string Host, string Path) : ForeignRowNote;
 
     public sealed record FieldsNotKept(IReadOnlyList<string> Fields) : ForeignRowNote;
+
+    public sealed record SshConfigFileNotKept(string Path) : ForeignRowNote;
 }
 
 public sealed record ExistingConnection(Guid Id, string Name);
@@ -269,6 +272,7 @@ public sealed class ForeignImportReview : IDisposable
         _review = review;
         App = Mapping.ForeignApp(review.App());
         Passwords = Mapping.Outcome(review.Passwords());
+        ConnectionsMissing = review.ConnectionsMissing();
         Connections = [.. review.Connections().Select(Mapping.ForeignRow)];
         SavedQueries = [.. review.SavedQueries().Select(query => new ForeignQueryRow(
             query.Reference,
@@ -281,6 +285,9 @@ public sealed class ForeignImportReview : IDisposable
     public ForeignApp App { get; }
 
     public ForeignPasswordOutcome Passwords { get; }
+
+    // One of the app's stores, or a connection in it, could not be read, so the list lacks some.
+    public bool ConnectionsMissing { get; }
 
     public IReadOnlyList<ForeignConnectionRow> Connections { get; }
 

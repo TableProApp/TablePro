@@ -41,6 +41,7 @@ impl ImportReview {
         Self {
             app: collected.app,
             passwords: collected.passwords,
+            connections_missing: collected.connections_missing,
             connections,
             queries,
             library: inputs.library,

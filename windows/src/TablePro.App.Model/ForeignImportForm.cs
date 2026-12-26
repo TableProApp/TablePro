@@ -23,6 +23,8 @@ public interface IForeignReview : IDisposable
 
     ForeignPasswordOutcome Passwords { get; }
 
+    bool ConnectionsMissing { get; }
+
     IReadOnlyList<ForeignConnectionRow> Connections { get; }
 
     IReadOnlyList<ForeignQueryRow> SavedQueries { get; }
@@ -57,6 +59,8 @@ public sealed class CoreForeignImporter(TableProCore core, ForeignAppDirs dirs) 
         public ForeignApp App => review.App;
 
         public ForeignPasswordOutcome Passwords => review.Passwords;
+
+        public bool ConnectionsMissing => review.ConnectionsMissing;
 
         public IReadOnlyList<ForeignConnectionRow> Connections => review.Connections;
 
@@ -303,6 +307,8 @@ public sealed class ForeignImportForm : IDisposable
     public ForeignApp? ReviewedApp => _review?.App;
 
     public ForeignPasswordOutcome PasswordOutcome => _review?.Passwords ?? ForeignPasswordOutcome.NotRequested;
+
+    public bool ConnectionsMissing => _review?.ConnectionsMissing ?? false;
 
     // A new list after each change, since a check can move another row.
     public IReadOnlyList<ForeignConnectionLine> Connections { get; private set; } = [];

@@ -114,7 +114,11 @@ struct ForeignSourceScannerTests {
         beekeeper.dataDirectoryURL = root.appendingPathComponent("beekeeper-studio", isDirectory: true)
         beekeeper.resolveAppURL = Self.appLookup(installed: installed.contains("beekeeperstudio"))
 
-        return [tablePlus, sequelAce, dbeaver, dataGrip, beekeeper, NavicatImporter()]
+        var workbench = MySQLWorkbenchImporter()
+        workbench.applicationSupportURL = root
+        workbench.resolveAppURL = Self.appLookup(installed: installed.contains("mysqlworkbench"))
+
+        return [tablePlus, sequelAce, dbeaver, dataGrip, beekeeper, NavicatImporter(), workbench]
     }
 
     private func writeTablePlus(_ names: [String]) throws {
