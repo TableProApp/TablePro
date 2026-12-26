@@ -167,3 +167,15 @@ fn the_payload_helper_is_declared_last() {
         assert!(block.find("l_status BINARY_INTEGER;").unwrap() < helper);
     }
 }
+
+// On 11.2 a paused target takes up to 2 seconds to answer now and then.
+#[test]
+fn a_question_gets_longer_than_a_wait() {
+    let block = resume(Resume::ToNextLine);
+    let at = |text: &str| block.find(text).unwrap();
+
+    let short = at("SET_TIMEOUT(1)");
+    let long = at("SET_TIMEOUT(10)");
+    assert!(short < at("CONTINUE(") && at("CONTINUE(") < long && long < at("PRINT_BACKTRACE"));
+    assert!(attach().contains("SET_TIMEOUT(10)"));
+}

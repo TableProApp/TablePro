@@ -54,6 +54,9 @@ pub(super) const PING_INTERVAL: Duration = Duration::from_secs(10);
 // the longest a stop's kill waits behind that wait.
 pub(super) const SUPERVISOR_TIMEOUT: Duration = Duration::from_secs(1);
 
+// How long a target that is paused gets to answer a question. An answer that comes later leaves the two out of step.
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
+
 // Through CALL, so that SYS resolves in SQL and a package of that name in the user's schema does not capture it.
 pub(super) fn target_setup() -> String {
     format!(
@@ -83,7 +86,7 @@ BEGIN
   l_timeout := SYS.DBMS_DEBUG.SET_TIMEOUT({});
   SYS.DBMS_DEBUG.ATTACH_SESSION(:1);
 END;",
-        SUPERVISOR_TIMEOUT.as_secs()
+        ANSWER_TIMEOUT.as_secs()
     )
 }
 
@@ -99,9 +102,12 @@ pub(super) fn resume(how: Resume) -> String {
   l_info SYS.DBMS_DEBUG.RUNTIME_INFO;
   l_trace SYS.DBMS_DEBUG.BACKTRACE_TABLE;
   l_status BINARY_INTEGER;
+  l_timeout BINARY_INTEGER;
 {helpers}
 BEGIN
+  l_timeout := SYS.DBMS_DEBUG.SET_TIMEOUT({wait});
   l_status := {call};
+  l_timeout := SYS.DBMS_DEBUG.SET_TIMEOUT({answer});
   put(TO_CHAR(l_status));
   put(TO_CHAR(l_info.Terminated));
   put(TO_CHAR(l_info.Line#));
@@ -124,6 +130,8 @@ BEGIN
 END;",
         helpers = payload::declarations(),
         call = how.call(),
+        wait = SUPERVISOR_TIMEOUT.as_secs(),
+        answer = ANSWER_TIMEOUT.as_secs(),
         open_cursor = payload::open_cursor(),
     )
 }
