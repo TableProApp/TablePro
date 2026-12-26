@@ -57232,7 +57232,8 @@ internal enum ForeignAppTag: int {
     DataGrip,
     BeekeeperStudio,
     Navicat,
-    Dbx
+    Dbx,
+    MySqlWorkbench
 }
 
 class FfiConverterTypeForeignAppTag: FfiConverterRustBuffer<ForeignAppTag> {
@@ -57248,6 +57249,7 @@ class FfiConverterTypeForeignAppTag: FfiConverterRustBuffer<ForeignAppTag> {
             case 5: return ForeignAppTag.BeekeeperStudio;
             case 6: return ForeignAppTag.Navicat;
             case 7: return ForeignAppTag.Dbx;
+            case 8: return ForeignAppTag.MySqlWorkbench;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeForeignAppTag.Read()", value));
         }
     }
@@ -57265,6 +57267,7 @@ class FfiConverterTypeForeignAppTag: FfiConverterRustBuffer<ForeignAppTag> {
             case ForeignAppTag.BeekeeperStudio: stream.WriteInt(5); break;
             case ForeignAppTag.Navicat: stream.WriteInt(6); break;
             case ForeignAppTag.Dbx: stream.WriteInt(7); break;
+            case ForeignAppTag.MySqlWorkbench: stream.WriteInt(8); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeForeignAppTag.Write()", value));
         }
     }
