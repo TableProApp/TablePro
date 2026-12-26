@@ -6,7 +6,7 @@
 import Foundation
 import TableProFFI
 
-// A team whose items don't show, or whose edits stay on this Mac, until someone acts.
+// A team whose items don't show or can be out of date, or whose edits stay on this Mac, until someone acts.
 internal struct TeamLibraryWait: Equatable, Identifiable, Sendable {
     enum Reason: Equatable, Sendable {
         case notConfirmed
@@ -19,6 +19,13 @@ internal struct TeamLibraryWait: Equatable, Identifiable, Sendable {
         case undone
         case serverTooOld
         case encryptionRequired(after: Date)
+        // A teammate's Mac can miss an edit from right before the start until the owner's computer has encrypted it.
+        case sealing
+
+        // Nobody here can act on it and the team still syncs, so it hides no other notice and no failed sync.
+        var yieldsToOthers: Bool {
+            self == .sealing
+        }
     }
 
     let teamID: String
@@ -31,8 +38,8 @@ internal struct TeamLibraryWait: Equatable, Identifiable, Sendable {
     // `problem` is the last pass's code, which says the same until the core has read the team's state this run.
     static func reason(status: TeamEncryptionStatus, role: TeamRoleTag?, problem: String?) -> Reason? {
         if let found = reason(of: status, role: role) { return found }
-        guard status.state == nil || status.access == nil else { return nil }
-        return problem.flatMap(reason(of:))
+        if status.state == nil || status.access == nil, let found = problem.flatMap(reason(of:)) { return found }
+        return status.state == .sealing && role != .owner ? .sealing : nil
     }
 
     // What hides the items comes before what only holds edits, but for the owner of an undone team: only they can turn

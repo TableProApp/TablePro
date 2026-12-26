@@ -102,6 +102,11 @@ internal struct TeamLibraryWaitPresentation: Equatable {
                 date.formatted(date: .long, time: .omitted)
             )
             action = team
+        case .sealing:
+            severity = .info
+            title = Self.format(String(localized: "Encryption of “%@” isn't finished"), wait)
+            detail = String(localized: "Some items can be missing or out of date until the owner opens TablePro on their computer.")
+            action = team
         }
     }
 

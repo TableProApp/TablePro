@@ -665,7 +665,7 @@ internal final class TeamLibrary: ObservableObject {
     }
 
     private var currentStatus: TeamLibrarySyncStatus {
-        Self.status(of: lastStatuses, besides: Set(waits.map(\.teamID)))
+        Self.status(of: lastStatuses, besides: Set(waits.filter { !$0.reason.yieldsToOthers }.map(\.teamID)))
     }
 
     nonisolated private static func problem(of teamID: String, in statuses: [TeamScopeStatusInfo]) -> String? {
@@ -685,7 +685,7 @@ internal final class TeamLibrary: ObservableObject {
         statuses: [TeamScopeStatusInfo],
         encryption: [String: TeamEncryptionStatus]
     ) -> [TeamLibraryWait] {
-        teams.compactMap { team -> TeamLibraryWait? in
+        let waiting = teams.compactMap { team -> TeamLibraryWait? in
             let problem = Self.problem(of: team.teamId, in: statuses)
             let status = encryption[team.teamId] ?? .unknown
             guard let reason = TeamLibraryWait.reason(status: status, role: team.role, problem: problem) else { return nil }
@@ -697,6 +697,7 @@ internal final class TeamLibrary: ObservableObject {
             )
         }
         .sorted { ($0.teamName, $0.teamID) < ($1.teamName, $1.teamID) }
+        return waiting.filter { !$0.reason.yieldsToOthers } + waiting.filter { $0.reason.yieldsToOthers }
     }
 
     // A member that only reads is no failure; a team past its license's grace is, since its edits wait.

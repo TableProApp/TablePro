@@ -87,7 +87,10 @@ struct TeamLibraryEncryptionTests {
         #expect(reason(F.status(.undone, access: .waitingForConfirmation)) == .notConfirmed)
         #expect(reason(F.status(.undone, access: .rotationDue)) == .undone)
         #expect(reason(F.status(.sealed, access: nil)) == nil)
-        #expect(reason(F.status(.sealing)) == nil)
+        #expect(reason(F.status(.sealing)) == .sealing)
+        #expect(reason(F.status(.sealing), .member) == .sealing)
+        #expect(reason(F.status(.sealing), .owner) == nil)
+        #expect(reason(F.status(.sealing, access: .waitingForConfirmation)) == .notConfirmed)
         #expect(reason(F.status(.unavailable, access: .noTeamKey)) == nil)
         #expect(reason(F.status(.off(requiredAfter: nil), access: .waitingForConfirmation)) == nil)
         #expect(reason(F.status(.off(requiredAfter: date))) == nil)
@@ -118,6 +121,23 @@ struct TeamLibraryEncryptionTests {
         #expect(TeamLibraryWait.reason(
             status: F.status(.sealed, access: nil), role: .editor, problem: "sync.team_library.rotation_due"
         ) == .rotationDue)
+        #expect(TeamLibraryWait.reason(
+            status: F.status(.sealing, access: nil), role: .editor, problem: "sync.team_library.rotation_due"
+        ) == .rotationDue)
+    }
+
+    @Test("An unfinished encryption hides neither a failed sync nor what another team waits for")
+    func sealingYields() async throws {
+        let fixture = try await fixture(F.status(.sealing), role: .editor, problem: "sync.network")
+        #expect(fixture.library.waits.map { $0.reason } == [.sealing])
+        #expect(fixture.library.status == .failed(TeamLibraryFailure(code: "sync.network")))
+
+        let waits = TeamLibrary.waits(
+            teams: ["a", "b"].map { TeamLibraryTeamInfo(teamId: $0, name: $0, role: .editor, canWrite: true, items: []) },
+            statuses: [],
+            encryption: ["a": F.status(.sealing), "b": F.status(.undone)]
+        )
+        #expect(waits.map { $0.teamID } == ["b", "a"])
     }
 
     @Test("A pass's problem says the same before the team's state is known", arguments: [
@@ -156,10 +176,12 @@ struct TeamLibraryEncryptionTests {
         #expect(notice(.noAccountKeys).action == .openEncryption)
         #expect(notice(.rotationDue, .owner) == notice(.rotationDue))
         #expect(notice(.rotationDue).severity == .info)
+        #expect(notice(.sealing).severity == .info)
         #expect(notice(.noTeamKey, .owner).detail != notice(.noTeamKey).detail)
         #expect(notice(.undone, .owner).detail != notice(.undone).detail)
         let named: [TeamLibraryWait.Reason] = [
             .noTeamKey, .noAccountKeys, .signInNeeded, .approvalNeeded, .rotationDue, .restartHeld, .undone, .serverTooOld,
+            .sealing,
         ]
         for reason in named {
             #expect(notice(reason).title.contains("Acme"))

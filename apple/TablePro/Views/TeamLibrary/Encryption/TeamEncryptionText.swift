@@ -93,7 +93,7 @@ internal enum TeamEncryptionText {
                 title: title,
                 message: isOwner
                     ? String(localized: "Teammates can keep working meanwhile.")
-                    : String(localized: "The owner is encrypting this library. You can keep working.")
+                    : String(localized: "You can keep working. Some items can be missing or out of date until the owner opens TablePro on their computer.")
             )
         case .sealed:
             return TeamEncryptionStateLine(
@@ -294,7 +294,7 @@ internal enum TeamEncryptionText {
 
     static func reason(_ reason: TeamItemToDecide.Reason) -> String {
         switch reason {
-        case .changed: String(localized: "It changed since this Mac last synced.")
+        case .changed: String(localized: "Differs from the copy on this Mac.")
         case .notOnThisDevice: String(localized: "It isn't on this Mac.")
         case .noLocalCopy: String(localized: "This Mac knew this item and no longer has a copy.")
         case .unreadable: String(localized: "It looks encrypted and can't be read.")

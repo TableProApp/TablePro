@@ -85,8 +85,8 @@ internal struct WelcomeNoticeArea: View {
 
     private var current: WelcomeNotice? {
         WelcomeNotices.first(of: [
-            damagedStore, license, sync, teamLibrarySync, syncKeys, teamLibraryWait, conflictsNotice, approvalsNotice,
-            teamLibraryPublishNotice, whatsNew,
+            damagedStore, license, sync, teamLibrarySync, syncKeys, waitYields ? nil : teamLibraryWait, conflictsNotice,
+            approvalsNotice, teamLibraryPublishNotice, whatsNew, waitYields ? teamLibraryWait : nil,
         ])
     }
 
@@ -102,6 +102,10 @@ internal struct WelcomeNoticeArea: View {
 
     private var teamLibraryWait: WelcomeNotice? {
         waitNotice.map { WelcomeNotice(kind: .teamLibraryWait, severity: $0.severity, message: $0.title, detail: $0.detail) }
+    }
+
+    private var waitYields: Bool {
+        teamLibrary.waits.first?.reason.yieldsToOthers ?? false
     }
 
     private var waitNotice: TeamLibraryWaitPresentation? {

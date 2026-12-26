@@ -170615,6 +170615,9 @@
         }
       }
     },
+    "Differs from the copy on this Mac." : {
+
+    },
     "Digits" : {
       "localizations" : {
         "fr" : {
@@ -185499,6 +185502,9 @@
 
     },
     "Encryption Key" : {
+
+    },
+    "Encryption of “%@” isn't finished" : {
 
     },
     "Encrypts the connection and checks that a trusted certificate authority signed the server certificate." : {
@@ -240174,9 +240180,6 @@
           }
         }
       }
-    },
-    "It changed since this Mac last synced." : {
-
     },
     "It changed since you opened it, and too many lines differ to compare them line by line." : {
       "localizations" : {
@@ -404075,6 +404078,9 @@
         }
       }
     },
+    "Some items can be missing or out of date until the owner opens TablePro on their computer." : {
+
+    },
     "Some items changed again. Review the new versions, then choose." : {
       "localizations" : {
         "fr" : {
@@ -462825,9 +462831,6 @@
           }
         }
       }
-    },
-    "The owner is encrypting this library. You can keep working." : {
-
     },
     "The package name has too many parts." : {
       "localizations" : {
@@ -545702,6 +545705,9 @@
       }
     },
     "You can close this. It goes on while TablePro is open, and teammates can keep working." : {
+
+    },
+    "You can keep working. Some items can be missing or out of date until the owner opens TablePro on their computer." : {
 
     },
     "You can put it back from the Trash." : {
