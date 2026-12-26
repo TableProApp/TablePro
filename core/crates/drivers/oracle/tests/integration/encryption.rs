@@ -34,7 +34,7 @@ async fn serve(fixture: &OracleFixture, settings: &[(&str, &str)]) {
     assert!(output.succeeded(), "{}", output.stderr_text());
 }
 
-// What the server says this session uses.
+// What the server says this session uses, which 11.2 words in small letters.
 async fn adapters(connection: &dyn Connection) -> String {
     let banners = rows(
         connection,
@@ -44,7 +44,7 @@ async fn adapters(connection: &dyn Connection) -> String {
     banners
         .iter()
         .flatten()
-        .map(text)
+        .map(|banner| text(banner).to_lowercase())
         .filter(|banner| banner.contains("service adapter"))
         .collect::<Vec<_>>()
         .join("\n")
@@ -54,16 +54,15 @@ async fn adapters(connection: &dyn Connection) -> String {
 #[ignore = "requires docker"]
 async fn a_server_that_requires_encryption_is_worked_with_in_every_algorithm() {
     let fixture = start().await;
-    let mut algorithms = vec![
-        ("AES256", "SHA512"),
-        ("AES192", "SHA384"),
-        ("AES128", "SHA256"),
-        ("AES256", "SHA1"),
-    ];
-    // Oracle 23 took it out.
-    if fixture.version().major() < 23 {
-        algorithms.push(("AES256", "MD5"));
-    }
+    let sha2 = [("AES256", "SHA512"), ("AES192", "SHA384"), ("AES128", "SHA256")];
+    let older = [("AES192", "MD5"), ("AES128", "SHA1")];
+    let sha1 = [("AES256", "SHA1")];
+    // 12.1 brought SHA-2, and 23 took MD5 out.
+    let algorithms = match fixture.version().major() {
+        ..12 => [&sha1[..], &older].concat(),
+        12..23 => [&sha2[..], &sha1, &older].concat(),
+        23.. => [&sha2[..], &sha1].concat(),
+    };
     for (cipher, checksum) in algorithms {
         serve(
             &fixture,
@@ -80,8 +79,11 @@ async fn a_server_that_requires_encryption_is_worked_with_in_every_algorithm() {
             .unwrap_or_else(|error| panic!("{cipher} with {checksum}: {error:?}"));
 
         let used = adapters(connection.as_ref()).await;
-        assert!(used.contains(&format!("{cipher} Encryption")), "{used}");
-        assert!(used.contains(&format!("{checksum} Crypto-checksumming")), "{used}");
+        assert!(used.contains(&format!("{cipher} encryption").to_lowercase()), "{used}");
+        assert!(
+            used.contains(&format!("{checksum} crypto-checksumming").to_lowercase()),
+            "{used}"
+        );
 
         let session = session(connection.as_ref()).await;
         // Longer than a packet, both ways.
@@ -129,7 +131,7 @@ async fn both_ends_levels_decide_whether_a_login_is_encrypted() {
         Ok::<_, DriverError>(
             adapters(connection.as_ref())
                 .await
-                .contains(" Encryption service adapter"),
+                .contains(" encryption service adapter"),
         )
     };
 

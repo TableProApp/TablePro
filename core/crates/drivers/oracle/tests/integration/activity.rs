@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use tablepro_core::admin::{ProcessAction, ProcessActivity, ProcessList, ServerProcess};
-use tablepro_core::{Connection, DriverError, RowLimit, RunEnd, RunOptions, UserSql, WorkspaceSettings};
+use tablepro_core::{Connection, DriverError, EditorSession, RowLimit, RunEnd, RunOptions, UserSql, WorkspaceSettings};
 use tablepro_test_fixtures::OracleFixture;
 use tokio_util::sync::CancellationToken;
 
@@ -69,28 +69,10 @@ async fn a_running_statement_is_cancelled_and_its_session_ended() {
     let acting = session(admin.as_ref()).await;
     let working = session(connection.as_ref()).await;
 
-    let cancelled = async {
-        let process = running(admin.as_ref(), "to_cancel").await;
-        assert_eq!(process.user.as_deref(), Some("TABLEPRO"));
-        let sql = action_sql(admin.as_ref(), ProcessAction::Cancel, &process);
-        run_ok(acting.as_ref(), &sql).await;
-        sql
-    };
-    let ((summary, _), cancel_sql) = tokio::join!(
-        run(working.as_ref(), "SELECT /* to_cancel */ work_for(120) FROM dual"),
-        cancelled
-    );
-    assert_ne!(summary.end, RunEnd::Completed);
-    run_ok(working.as_ref(), "SELECT 1 FROM dual").await;
-
-    let (late, _) = run(acting.as_ref(), &cancel_sql).await;
-    let dialect = admin.dialect();
-    let activity = dialect.activity().expect("the engine acts on its sessions");
-    assert!(
-        matches!(&late.end, RunEnd::Failed(error) if activity.process_action_missed(error)),
-        "{:?}",
-        late.end
-    );
+    // ALTER SYSTEM CANCEL SQL came with 18.
+    if fixture.version().major() >= 18 {
+        a_statement_is_cancelled(admin.as_ref(), acting.as_ref(), working.as_ref()).await;
+    }
 
     let ended = async {
         let process = running(admin.as_ref(), "to_end").await;
@@ -108,6 +90,31 @@ async fn a_running_statement_is_cancelled_and_its_session_ended() {
     assert!(
         !matches!(&outcome, Ok(summary) if summary.end == RunEnd::Completed),
         "{outcome:?}"
+    );
+}
+
+async fn a_statement_is_cancelled(admin: &dyn Connection, acting: &dyn EditorSession, working: &dyn EditorSession) {
+    let cancelled = async {
+        let process = running(admin, "to_cancel").await;
+        assert_eq!(process.user.as_deref(), Some("TABLEPRO"));
+        let sql = action_sql(admin, ProcessAction::Cancel, &process);
+        run_ok(acting, &sql).await;
+        sql
+    };
+    let ((summary, _), cancel_sql) = tokio::join!(
+        run(working, "SELECT /* to_cancel */ work_for(120) FROM dual"),
+        cancelled
+    );
+    assert_ne!(summary.end, RunEnd::Completed);
+    run_ok(working, "SELECT 1 FROM dual").await;
+
+    let (late, _) = run(acting, &cancel_sql).await;
+    let dialect = admin.dialect();
+    let activity = dialect.activity().expect("the engine acts on its sessions");
+    assert!(
+        matches!(&late.end, RunEnd::Failed(error) if activity.process_action_missed(error)),
+        "{:?}",
+        late.end
     );
 }
 

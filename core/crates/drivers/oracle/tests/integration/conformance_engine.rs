@@ -95,6 +95,13 @@ impl ConformanceEngine for OracleEngine {
         )
     }
 
+    fn snippet_sql(&self, written: String) -> String {
+        match self.has_identities() {
+            true => written,
+            false => written.replace("GENERATED ALWAYS AS IDENTITY", "DEFAULT 1"),
+        }
+    }
+
     fn trivial_read_sql(&self) -> String {
         "SELECT 1 FROM dual".to_owned()
     }

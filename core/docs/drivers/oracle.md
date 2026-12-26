@@ -108,7 +108,8 @@ External tables, tables of objects and tables with a nested table are skipped to
 
 - **The dictionary.** Nothing marks Oracle's own accounts there, so `catalog/dictionary.rs` lists them. It also says what stands in for each column and view 12.1 added.
 - **Paging** wraps the sorted read in two queries that count with `ROWNUM` (`OracleDialect::page_read`).
-- **No identity columns.** A new table with one is refused before anything is sent.
+- **No identity columns.** A new table with one is refused before anything is sent, and the editor's `ctab` snippet has one.
+- **Stop from the sessions list** ends a session. `ALTER SYSTEM CANCEL SQL` came with 18.
 - **Checksums** are SHA-1 and MD5 only.
 
 ## Values
