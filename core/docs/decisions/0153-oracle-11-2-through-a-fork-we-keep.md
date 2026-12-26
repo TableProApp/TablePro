@@ -11,14 +11,14 @@ Oracle's thin drivers leave both out on purpose, in every language, so a pull re
 
 ## Decision
 
-- **`TableProApp/rust-oracledb`, pinned by revision**, is the released tag plus one commit: protocol 314 and its narrow packets, the shapes 11.2 gives an answer, and the 10G verifier.
+- **`TableProApp/rust-oracledb`, pinned by revision**, is the released tag plus our commits: protocol 314 and its narrow packets, the shapes 11.2 gives an answer, the 10G verifier, how 11.2 describes an object type, and two fixes for every version, a server with small packets and an object type that can't be read.
 - **The driver keeps one set of dictionary queries.** What 12.1 added is a name in braces, and `catalog/dictionary.rs` says what stands in for it on 11.2.
 - **A dialect can build the whole read of a page** (`SqlDialect::page_read`), since 11.2 has no `OFFSET`, and `ROWNUM` can only be used around a sorted query.
 - **11.2 is the oldest version.** There is no image of 11.1 to test with.
 
 ## Consequences
 
-- Each release of the crate means moving the commit to it and running the suite against 11.2.
+- Each release of the crate means moving the commits to it and running the suite against 11.2.
 - An account with only a 10G verifier signs in with DES and a hash without a salt. The server chose that, and a newer verifier always wins where the account has one.
 - The nightly runs the Oracle suite on 11.2 beside 18 and 21.
 
