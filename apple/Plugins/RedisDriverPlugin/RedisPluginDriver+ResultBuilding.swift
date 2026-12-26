@@ -157,9 +157,7 @@ extension RedisPluginDriver {
         } else {
             cell = previewCell(preview, kind: content.kind)
         }
-        if let loss = RedisShownLoss(showing: content) {
-            shownValues.remember(loss, showing: cell, of: content.kind)
-        }
+        RedisShownValues.shared.remember(RedisShownLoss(showing: content), showing: cell, of: content.kind)
         return cell
     }
 

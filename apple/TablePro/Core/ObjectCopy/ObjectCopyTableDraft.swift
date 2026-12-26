@@ -217,11 +217,12 @@ internal struct ObjectCopyTableDraft {
         targetSnapshot: TableStructureSnapshot?,
         includesGenerated: Bool = false
     ) -> [(source: String, target: String)] {
+        // By bytes: a table can hold two columns whose names differ only in case or in Unicode form.
         let generated = includesGenerated
-            ? Set<String>()
-            : Set(columns.filter(\.isGenerated).map(\.name))
+            ? Set<[UInt8]>()
+            : Set(columns.filter(\.isGenerated).map { Array($0.name.utf8) })
         let sourceColumns = snapshot.columns
-            .filter { !$0.isComputed && $0.isReadable && !generated.contains($0.name) }
+            .filter { !$0.isComputed && $0.isReadable && !generated.contains(Array($0.name.utf8)) }
             .map(\.name)
         guard let targetSnapshot else { return sourceColumns.map { ($0, $0) } }
 

@@ -66,8 +66,6 @@ final class RedisPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     private var issuedStagingTokens: Set<String> = []
     private static let maxIssuedStagingTokens = 10_000
 
-    let shownValues = RedisShownValues()
-
     // The key browses paged forward, by what they list, so the next page continues each from its saved cursor.
     private let keyBrowseLock = NSLock()
     private var keyBrowseWalks: [RedisKeyBrowseWalk.Scope: RedisKeyBrowseWalk] = [:]
@@ -782,7 +780,7 @@ final class RedisPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             keepsTTLOnSet: RedisStatementGenerator.serverKeepsTTLOnSet(version: redisConnection?.serverVersion()),
             partitionsKeyspace: partitioned,
             stagingToken: { [weak self] in self?.issueStagingToken() ?? UUID().uuidString.lowercased() },
-            shownLoss: { [shownValues] in shownValues.loss(of: $0, typeName: $1) }
+            shownLoss: { RedisShownValues.shared.loss(of: $0, typeName: $1) }
         )
         let writes = try generator.generateRowWrites(
             from: changes, insertedRowData: insertedRowData,

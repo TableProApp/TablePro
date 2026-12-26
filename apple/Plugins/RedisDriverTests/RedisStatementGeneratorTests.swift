@@ -1311,9 +1311,11 @@ struct RedisCopiedRowInsertTests {
             + "Copy the key with a command in the query editor."
     )
 
-    private let driver = RedisPluginDriver(config: DriverConnectionConfig(
-        host: "127.0.0.1", port: 6_379, username: "", password: "", database: "0"
-    ))
+    private var driver: RedisPluginDriver {
+        RedisPluginDriver(config: DriverConnectionConfig(
+            host: "127.0.0.1", port: 6_379, username: "", password: "", database: "0"
+        ))
+    }
 
     private func insert(type: String, value: PluginCellValue, defaults: Set<Int> = [3]) throws -> [String] {
         var change = PluginRowChange(rowIndex: 0, type: .insert, cellChanges: [], originalRow: nil)
@@ -1325,7 +1327,7 @@ struct RedisCopiedRowInsertTests {
         )?.map(\.statement) ?? []
     }
 
-    // Browses one key, then adds a row holding the type and value the browse showed.
+    // Browses one key, then has a driver connected later add a row holding the type and value the browse showed.
     private func duplicate(type: String, length: RedisReply, preview: RedisReply) async throws -> [String] {
         let channel = StubRedisChannel([
             .array([.string("0"), .array([.string("k")])]), .status(type), .integer(-1), length, preview,
@@ -1389,6 +1391,31 @@ struct RedisCopiedRowInsertTests {
         await #expect(throws: Self.binaryRefusal) {
             try await duplicate(type: "zset", length: .integer(1), preview: .array([blob, .string("3")]))
         }
+    }
+
+    @Test("A list trimmed to the entries its preview held can be copied")
+    func trimmedListCopied() async throws {
+        let preview = RedisReply.array([.string("t1"), .string("t2")])
+        await #expect(throws: Self.partRefusal) {
+            try await duplicate(type: "list", length: .integer(250), preview: preview)
+        }
+        #expect(try await duplicate(type: "list", length: .integer(2), preview: preview).count == 3)
+    }
+
+    @Test("Hash fields that differ only in Unicode form are both copied")
+    func unicodeFieldsKeptApart() async throws {
+        let entries: [RedisReply] = [.string("e\u{301}"), .string("1"), .string("\u{E9}"), .string("2")]
+        let statements = try await duplicate(type: "hash", length: .integer(2), preview: Self.scan(entries))
+        let written = try #require(statements.first)
+        let expected = Array(" e\u{301} 1 \u{E9} 2".utf8)
+        #expect(Array(written.utf8.suffix(expected.count)) == expected)
+    }
+
+    @Test("The latest losses survive a store that has filled up")
+    func fullStoreKeepsTheLatest() {
+        let store = RedisShownValues(limit: 2)
+        for value in ["a", "b", "c"] { store.remember(.part, showing: .text(value), of: .list) }
+        #expect(["a", "b", "c", "d"].map { store.loss(of: .text($0), typeName: "list") } == [.part, .part, .part, nil])
     }
 
     @Test("A collection shown whole is copied entry by entry")

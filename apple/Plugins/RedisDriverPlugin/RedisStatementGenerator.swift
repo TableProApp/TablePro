@@ -255,10 +255,11 @@ struct RedisStatementGenerator {
     }
 
     private static func hashFields(fromEncoded encoded: String) -> [(name: String, value: String)]? {
-        guard let fields = json(fromEncoded: encoded) as? [String: Any] else { return nil }
+        // A Swift dictionary would merge two field names that differ only in Unicode form.
+        guard let fields = json(fromEncoded: encoded) as? NSDictionary else { return nil }
         return fields
-            .map { (name: $0.key, value: fieldText($0.value)) }
-            .sorted { $0.name < $1.name }
+            .compactMap { field, value in (field as? String).map { (name: $0, value: fieldText(value)) } }
+            .sorted { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }
     }
 
     // A field holds text: a JSON string as its text, any other value as the JSON that wrote it.

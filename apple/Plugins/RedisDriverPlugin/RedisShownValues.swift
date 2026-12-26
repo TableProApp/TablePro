@@ -61,22 +61,39 @@ enum RedisShownLoss: Sendable, Equatable {
 }
 
 // A duplicated row reaches the driver as its cells alone, with nothing of the key it was copied from, so the values a
-// browse showed with a loss are remembered here by hash. Past the limit it starts over from the latest browse.
+// browse showed with a loss are remembered here by hash. A staged copy outlives a reconnect, which makes a new driver,
+// so every driver shares one store.
 final class RedisShownValues: @unchecked Sendable {
+    static let shared = RedisShownValues()
+
     private struct Shown: Hashable {
         let typeName: String
         let cell: PluginCellValue
     }
 
-    static let limit = 100_000
-
+    private let limit: Int
     private let lock = NSLock()
     private var losses: [Int: RedisShownLoss] = [:]
+    private var olderLosses: [Int: RedisShownLoss] = [:]
 
-    func remember(_ loss: RedisShownLoss, showing cell: PluginCellValue, of kind: RedisKeyKind) {
+    // At least the latest `limit` losses are kept, and never more than twice as many.
+    init(limit: Int = 100_000) {
+        self.limit = limit
+    }
+
+    // The latest browse decides, so a list trimmed to the entries its preview held can be copied.
+    func remember(_ loss: RedisShownLoss?, showing cell: PluginCellValue, of kind: RedisKeyKind) {
         let key = Shown(typeName: kind.rawValue, cell: cell).hashValue
         lock.withLock {
-            if losses.count >= Self.limit { losses.removeAll() }
+            guard let loss else {
+                losses[key] = nil
+                olderLosses[key] = nil
+                return
+            }
+            if losses.count >= limit {
+                olderLosses = losses
+                losses = [:]
+            }
             losses[key] = loss
         }
     }
@@ -84,6 +101,6 @@ final class RedisShownValues: @unchecked Sendable {
     // A new row with no type is written as a string.
     func loss(of cell: PluginCellValue, typeName: String) -> RedisShownLoss? {
         let key = Shown(typeName: typeName.isEmpty ? RedisKeyKind.string.rawValue : typeName, cell: cell).hashValue
-        return lock.withLock { losses[key] }
+        return lock.withLock { losses[key] ?? olderLosses[key] }
     }
 }
