@@ -52,7 +52,8 @@ fn the_bundled_file_parses_at_the_schema_version() {
             "datagrip",
             "beekeeperstudio",
             "navicat",
-            "dbx"
+            "dbx",
+            "mysqlworkbench"
         ]
     );
 }
@@ -182,9 +183,17 @@ fn mac_falls_back_to_key_and_linux_and_windows_take_their_own_first() {
 fn a_preset_lists_only_where_its_app_runs() {
     assert_eq!(
         keymap::preset_ids(Platform::Linux).expect("ids"),
-        ["tableplus", "dbeaver", "datagrip", "beekeeperstudio", "navicat", "dbx"]
+        [
+            "tableplus",
+            "dbeaver",
+            "datagrip",
+            "beekeeperstudio",
+            "navicat",
+            "dbx",
+            "mysqlworkbench"
+        ]
     );
-    assert_eq!(keymap::preset_ids(Platform::MacOs).expect("ids").len(), 7);
+    assert_eq!(keymap::preset_ids(Platform::MacOs).expect("ids").len(), 8);
     let refused = keymap::preset("sequelace", Platform::Windows).expect_err("refused");
     assert_eq!(refused.code(), "keymap.not_on_platform");
     let unknown = keymap::preset("tablepro", Platform::MacOs).expect_err("refused");

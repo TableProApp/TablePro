@@ -221,3 +221,9 @@ fn the_registry_reads_the_sql_server_format() {
         Some("Clustered Index Scan".to_owned())
     );
 }
+
+#[test]
+fn a_plan_nested_past_the_stack_is_left_to_the_raw_view() {
+    let deep = format!("<ShowPlanXML {NS}>{}", "<RelOp>".repeat(500_000));
+    assert!(super::super::parse(ExplainPlanFormat::SQL_SERVER_SHOWPLAN_XML.as_str(), &deep).is_none());
+}

@@ -2605,6 +2605,8 @@ static class _UniFFILib {
     
     
     
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -4422,6 +4424,17 @@ static class _UniFFILib {
     public static extern
 #endif
      RustBuffer uniffi_tablepro_ffi_fn_method_foreignimportreview_connections(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     sbyte uniffi_tablepro_ffi_fn_method_foreignimportreview_connections_missing(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -13705,6 +13718,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_foreignimportreview_connections_missing(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_foreignimportreview_passwords(
     );
 
@@ -20139,6 +20163,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_foreignimportreview_connections();
             if (checksum != 4892) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_foreignimportreview_connections` checksum `4892`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_foreignimportreview_connections_missing();
+            if (checksum != 60071) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_foreignimportreview_connections_missing` checksum `60071`, library returned `{checksum}`");
             }
         }
         {
@@ -29790,6 +29820,7 @@ internal interface IForeignImportReview {
     Task<ForeignImportOutcome> Apply(string? @projectId);
     ForeignImportChoices Choices();
     ForeignConnectionRow[] Connections();
+    bool ConnectionsMissing();
     PasswordOutcomeTag Passwords();
     /// <exception cref="CoreException"></exception>
     bool Resolve(string @reference, ResolutionTag @resolution);
@@ -29928,6 +29959,14 @@ internal class ForeignImportReview : IForeignImportReview, IDisposable {
         return CallWithPointer(thisPtr => FfiConverterSequenceTypeForeignConnectionRow.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_method_foreignimportreview_connections(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    public bool ConnectionsMissing() {
+        return CallWithPointer(thisPtr => FfiConverterBoolean.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_foreignimportreview_connections_missing(thisPtr,  ref _status)
 )));
     }
     
@@ -57292,7 +57331,8 @@ internal enum ForeignAppTag: int {
     DataGrip,
     BeekeeperStudio,
     Navicat,
-    Dbx
+    Dbx,
+    MySqlWorkbench
 }
 
 class FfiConverterTypeForeignAppTag: FfiConverterRustBuffer<ForeignAppTag> {
@@ -57308,6 +57348,7 @@ class FfiConverterTypeForeignAppTag: FfiConverterRustBuffer<ForeignAppTag> {
             case 5: return ForeignAppTag.BeekeeperStudio;
             case 6: return ForeignAppTag.Navicat;
             case 7: return ForeignAppTag.Dbx;
+            case 8: return ForeignAppTag.MySqlWorkbench;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeForeignAppTag.Read()", value));
         }
     }
@@ -57325,6 +57366,7 @@ class FfiConverterTypeForeignAppTag: FfiConverterRustBuffer<ForeignAppTag> {
             case ForeignAppTag.BeekeeperStudio: stream.WriteInt(5); break;
             case ForeignAppTag.Navicat: stream.WriteInt(6); break;
             case ForeignAppTag.Dbx: stream.WriteInt(7); break;
+            case ForeignAppTag.MySqlWorkbench: stream.WriteInt(8); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeForeignAppTag.Write()", value));
         }
     }
@@ -62590,6 +62632,10 @@ internal record RowNoteInfo {
         string[] Fields
     ) : RowNoteInfo {}
     
+    public record SshConfigFileNotKept (
+        string Path
+    ) : RowNoteInfo {}
+    
 
     
 }
@@ -62673,6 +62719,10 @@ class FfiConverterTypeRowNoteInfo : FfiConverterRustBuffer<RowNoteInfo>{
                 return new RowNoteInfo.FieldsNotKept(
                     FfiConverterSequenceString.INSTANCE.Read(stream)
                 );
+            case 19:
+                return new RowNoteInfo.SshConfigFileNotKept(
+                    FfiConverterString.INSTANCE.Read(stream)
+                );
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeRowNoteInfo.Read()", value));
         }
@@ -62735,6 +62785,9 @@ class FfiConverterTypeRowNoteInfo : FfiConverterRustBuffer<RowNoteInfo>{
             case RowNoteInfo.FieldsNotKept variant_value:
                 return 4
                     + FfiConverterSequenceString.INSTANCE.AllocationSize(variant_value.Fields);
+            case RowNoteInfo.SshConfigFileNotKept variant_value:
+                return 4
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Path);
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeRowNoteInfo.AllocationSize()", value));
         }
@@ -62814,6 +62867,10 @@ class FfiConverterTypeRowNoteInfo : FfiConverterRustBuffer<RowNoteInfo>{
             case RowNoteInfo.FieldsNotKept variant_value:
                 stream.WriteInt(18);
                 FfiConverterSequenceString.INSTANCE.Write(variant_value.Fields, stream);
+                break;
+            case RowNoteInfo.SshConfigFileNotKept variant_value:
+                stream.WriteInt(19);
+                FfiConverterString.INSTANCE.Write(variant_value.Path, stream);
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeRowNoteInfo.Write()", value));

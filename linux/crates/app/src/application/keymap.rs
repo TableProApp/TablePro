@@ -873,7 +873,7 @@ mod tests {
 
     #[gtk4::test]
     fn each_preset_moves_these_keys_and_displaces_these_commands() {
-        let goldens: [(&str, Changed, &[&str]); 6] = [
+        let goldens: [(&str, Changed, &[&str]); 7] = [
             (
                 "tableplus",
                 golden(&[
@@ -968,6 +968,17 @@ mod tests {
                     ("editor.find-replace", &["<Primary>r"]),
                 ]),
                 &["win.switch-recent-tab"],
+            ),
+            (
+                "mysqlworkbench",
+                golden(&[
+                    ("win.new-connection", &["<Primary>u"]),
+                    ("editor.run", &["<Primary><Shift>Return"]),
+                    ("editor.run-statement", &["<Primary>Return"]),
+                    ("editor.explain", &["<Primary><Alt>x"]),
+                    ("editor.format", &["<Primary>b"]),
+                ]),
+                &[],
             ),
         ];
         let covered: Vec<String> = goldens.iter().map(|(id, _, _)| (*id).to_owned()).collect();

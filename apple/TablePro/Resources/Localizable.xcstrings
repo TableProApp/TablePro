@@ -403226,6 +403226,9 @@
         }
       }
     },
+    "Some %@ connections could not be read, so they are not listed." : {
+
+    },
     "Some bulk operations failed." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -407573,6 +407576,9 @@
         }
       }
     },
+    "SQL snippets in MySQL Workbench aren't imported." : {
+
+    },
     "SQL statements" : {
       "localizations" : {
         "fr" : {
@@ -408351,6 +408357,9 @@
           }
         }
       }
+    },
+    "SSH config file not imported: %@" : {
+
     },
     "SSH Host" : {
       "localizations" : {
@@ -484891,6 +484900,9 @@
           }
         }
       }
+    },
+    "The XML nests too deeply" : {
+
     },
     "Theater Masks" : {
       "extractionState" : "manual",

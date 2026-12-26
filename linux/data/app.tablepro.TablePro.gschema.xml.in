@@ -244,6 +244,7 @@
         <choice value="beekeeperstudio"/>
         <choice value="navicat"/>
         <choice value="dbx"/>
+        <choice value="mysqlworkbench"/>
       </choices>
       <default>'tablepro'</default>
       <summary>Keyboard shortcut preset</summary>

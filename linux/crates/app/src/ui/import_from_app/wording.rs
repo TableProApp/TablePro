@@ -111,6 +111,13 @@ pub(super) fn saved_query_option(app: ForeignApp) -> OptionText {
     }
 }
 
+pub(super) fn missing_banner(app: ForeignApp) -> String {
+    gettext_f(
+        "Some {app} connections could not be read, so they are not listed",
+        &[("app", app.display_name())],
+    )
+}
+
 pub(super) fn password_banner(app: ForeignApp, outcome: PasswordOutcome) -> Option<String> {
     match outcome {
         PasswordOutcome::LeftInKeychain => Some(gettext_f(
@@ -225,6 +232,7 @@ pub(super) fn note_text(note: &RowNote) -> String {
             "The key {path} of jump host {host} is not kept",
             &[("host", host), ("path", path)],
         ),
+        RowNote::SshConfigFileNotKept { path } => gettext_f("SSH config file {path} is not kept", &[("path", path)]),
         RowNote::FieldsNotKept { fields } => gettext_f("Not kept: {fields}", &[("fields", &fields.join(", "))]),
     }
 }

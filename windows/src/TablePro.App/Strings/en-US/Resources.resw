@@ -5864,6 +5864,9 @@ New fingerprint: {2}</value>
   <data name="ImportAppPasswordsStopped" xml:space="preserve">
     <value>Some passwords weren't read. Enter them when you connect.</value>
   </data>
+  <data name="ImportAppConnectionsMissing" xml:space="preserve">
+    <value>Some of {0}'s connections couldn't be read, so they aren't listed.</value>
+  </data>
   <data name="ImportAppConnectionsHeader" xml:space="preserve">
     <value>Connections</value>
   </data>
@@ -5941,6 +5944,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="ImportAppNote_FieldsNotKept" xml:space="preserve">
     <value>Not kept: {0}</value>
+  </data>
+  <data name="ImportAppNote_SshConfigFileNotKept" xml:space="preserve">
+    <value>SSH config file {0} isn't kept</value>
   </data>
   <data name="ImportAppSsl_Disabled" xml:space="preserve">
     <value>Disabled</value>

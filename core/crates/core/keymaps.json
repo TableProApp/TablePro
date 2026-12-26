@@ -169,6 +169,25 @@
         { "action": "findAndReplace", "key": "ctrl+r", "mac": "cmd+r" },
         { "action": "showSettings", "key": "ctrl+,", "mac": "cmd+," }
       ]
+    },
+    {
+      "id": "mysqlworkbench",
+      "name": "MySQL Workbench",
+      "platforms": ["macos", "linux", "windows"],
+      "bindings": [
+        { "action": "executeQuery", "key": "ctrl+enter", "mac": "cmd+enter" },
+        { "action": "executeAllStatements", "key": "ctrl+shift+enter", "mac": "shift+cmd+enter" },
+        { "action": "explainQuery", "key": "ctrl+alt+x", "mac": "alt+cmd+x" },
+        { "action": "formatQuery", "key": "ctrl+b", "mac": "cmd+b" },
+        { "action": "newTab", "key": "ctrl+t", "mac": "cmd+t" },
+        { "action": "closeTab", "key": "ctrl+w", "mac": "cmd+w" },
+        { "action": "showNextTab", "mac": "ctrl+tab", "linux": "ctrl+shift+pagedown" },
+        { "action": "showPreviousTab", "mac": "ctrl+shift+tab", "linux": "ctrl+shift+pageup" },
+        { "action": "newConnection", "key": "ctrl+u", "mac": "cmd+u" },
+        { "action": "saveChanges", "key": "ctrl+s", "mac": "cmd+s" },
+        { "action": "find", "key": "ctrl+f", "mac": "cmd+f" },
+        { "action": "findAndReplace", "key": "ctrl+h", "mac": "alt+cmd+f" }
+      ]
     }
   ]
 }

@@ -114,6 +114,19 @@ public sealed class KeymapTests
             },
             ["newConnection", "focusSidebarSearch"]
         },
+        {
+            "mysqlworkbench",
+            new()
+            {
+                ["executeQuery"] = "ctrl+enter",
+                ["executeAllStatements"] = "ctrl+shift+enter",
+                ["newConnection"] = "ctrl+u",
+                // Its Ctrl+B beautifies a query, so Objects keeps no key.
+                ["formatQuery"] = "ctrl+b",
+                ["toggleTableBrowser"] = string.Empty,
+            },
+            ["toggleTableBrowser"]
+        },
     };
 
     [Fact]

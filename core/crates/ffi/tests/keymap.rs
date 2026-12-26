@@ -66,9 +66,17 @@ fn the_presets_a_platform_offers_leave_out_a_mac_only_app() {
 
     assert_eq!(
         ids(KeymapPlatformTag::Windows),
-        ["tableplus", "dbeaver", "datagrip", "beekeeperstudio", "navicat", "dbx"]
+        [
+            "tableplus",
+            "dbeaver",
+            "datagrip",
+            "beekeeperstudio",
+            "navicat",
+            "dbx",
+            "mysqlworkbench"
+        ]
     );
-    assert_eq!(ids(KeymapPlatformTag::MacOs).len(), 7);
+    assert_eq!(ids(KeymapPlatformTag::MacOs).len(), 8);
     assert_eq!(
         keymap_presets(KeymapPlatformTag::Linux)
             .ok()
