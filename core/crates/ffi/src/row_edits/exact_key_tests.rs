@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use tablepro_core::column::{ColumnDefault, ColumnInfo};
+use tablepro_core::column::{ColumnDefault, ColumnInfo, ColumnType};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::RowIdentity;
 use tablepro_core::query_result::QueryResult;
@@ -21,10 +21,10 @@ impl RunListener for Quiet {
     fn events_pending(&self) {}
 }
 
-fn column(dialect: &ClickHouseDialect, name: &str, type_text: &str, primary_key: bool) -> ColumnInfo {
+fn column(name: &str, column_type: ColumnType, primary_key: bool) -> ColumnInfo {
     ColumnInfo {
         name: name.to_owned(),
-        column_type: dialect.parse_type(type_text).expect("a ClickHouse type"),
+        column_type,
         nullable: false,
         primary_key,
         is_auto_increment: false,
@@ -40,8 +40,8 @@ fn column(dialect: &ClickHouseDialect, name: &str, type_text: &str, primary_key:
 async fn an_edit_names_the_row_picked_of_two_whose_times_read_alike() {
     let dialect = ClickHouseDialect::new(&ServerInfo::new("ClickHouse", "26.8", 26, 8, 0));
     let columns = [
-        column(&dialect, "ts", "DateTime", true),
-        column(&dialect, "hits", "UInt32", false),
+        column("ts", dialect.parse_type("DateTime").unwrap(), true),
+        column("hits", dialect.parse_type("UInt32").unwrap(), false),
     ];
     let shown_at = chrono::NaiveDate::from_ymd_opt(2024, 11, 3)
         .and_then(|date| date.and_hms_opt(1, 0, 0))
@@ -55,7 +55,7 @@ async fn an_edit_names_the_row_picked_of_two_whose_times_read_alike() {
     };
     let read = columns
         .iter()
-        .chain([&column(&dialect, "__tablepro_key_0", "Int64", false)])
+        .chain([&column("__tablepro_key_0", dialect.parse_type("Int64").unwrap(), false)])
         .map(ColumnInfo::result_column)
         .collect::<Vec<_>>();
     let mut script = ConnectionScript {
