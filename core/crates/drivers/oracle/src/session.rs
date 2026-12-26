@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use oracledb::{Connection, Cursor, ToDbValue};
+use oracledb::{Connection, Cursor, Error, Row, ToDbValue};
 use tablepro_core::column::ResultColumn;
 use tablepro_core::statement::Statement;
 use tablepro_core::{DriverError, ResultBatch, ResultEvent, RowLimit, Truncation, Value};
@@ -8,7 +8,7 @@ use tokio::sync::mpsc;
 
 use crate::catalog::column_type;
 use crate::column_type::result_column;
-use crate::decode::decode_row;
+use crate::decode::{RegionNames, Zones, decode_row};
 use crate::describe::{Described, Description, load_object_types};
 use crate::encode::{Bind, as_binds, encode_params};
 use crate::errors::{ends_connection, map_error, map_statement_error};
@@ -23,6 +23,7 @@ const MAX_ROWS_PER_FETCH: u32 = 1_000;
 pub(crate) struct Session<'a> {
     client: &'a Connection,
     gate: &'a StopGate,
+    regions: &'a RegionNames,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,8 +33,8 @@ pub(crate) enum Streamed {
 }
 
 impl<'a> Session<'a> {
-    pub(crate) fn new(client: &'a Connection, gate: &'a StopGate) -> Self {
-        Self { client, gate }
+    pub(crate) fn new(client: &'a Connection, gate: &'a StopGate, regions: &'a RegionNames) -> Self {
+        Self { client, gate, regions }
     }
 
     pub(crate) fn client(&self) -> &Connection {
@@ -147,11 +148,30 @@ impl<'a> Session<'a> {
     // Every row of a query about the catalogue.
     pub(crate) fn rows(&self, sql: &str, binds: &[Bind]) -> Result<Vec<Vec<Value>>, DriverError> {
         let mut cursor = self.query(sql, &as_binds(binds), u64::from(MAX_ROWS_PER_FETCH))?;
+        let zones = self.zones();
         let mut rows = Vec::new();
-        while let Some(row) = self.next(&mut cursor)? {
+        while let Some(row) = self.next(&mut cursor, &zones)? {
             rows.push(row);
         }
         Ok(rows)
+    }
+
+    // The rows as the crate has them, for what no value says.
+    pub(crate) fn each_row(
+        &self,
+        sql: &str,
+        mut read: impl FnMut(&mut Row) -> Result<(), Error>,
+    ) -> Result<(), DriverError> {
+        let mut cursor = self.query_by(sql, &[], u64::from(MAX_ROWS_PER_FETCH), MAX_ROWS_PER_FETCH)?;
+        while let Some(row) = self.next_row(&mut cursor)? {
+            let mut row = row;
+            read(&mut row).map_err(|error| map_error(&error))?;
+        }
+        Ok(())
+    }
+
+    fn zones(&self) -> Zones<'_> {
+        Zones::new(self, self.regions)
     }
 
     pub(crate) fn count(&self, statement: &Statement) -> Result<u64, DriverError> {
@@ -208,18 +228,23 @@ impl<'a> Session<'a> {
     }
 
     pub(crate) fn drain(&self, read: &mut OpenRead) -> Result<(), DriverError> {
-        while self.next(&mut read.cursor)?.is_some() {}
+        while self.next_row(&mut read.cursor)?.is_some() {}
         Ok(())
     }
 
-    fn next(&self, cursor: &mut Cursor) -> Result<Option<Vec<Value>>, DriverError> {
-        match cursor.next() {
-            Some(row) => {
-                let mut row = self.answer(row.map_err(|error| map_error(&error)))?;
-                Ok(Some(decode_row(&mut row)))
-            }
-            None => Ok(None),
-        }
+    fn next(&self, cursor: &mut Cursor, zones: &Zones<'_>) -> Result<Option<Vec<Value>>, DriverError> {
+        let Some(mut row) = self.next_row(cursor)? else {
+            return Ok(None);
+        };
+        let values = decode_row(&mut row, zones);
+        zones.take_failure().map_or(Ok(Some(values)), Err)
+    }
+
+    fn next_row(&self, cursor: &mut Cursor) -> Result<Option<Row>, DriverError> {
+        cursor
+            .next()
+            .map(|row| self.answer(row.map_err(|error| map_error(&error))))
+            .transpose()
     }
 
     fn answer<T>(&self, outcome: Result<T, DriverError>) -> Result<T, DriverError> {
@@ -246,7 +271,8 @@ impl<'a> Session<'a> {
         }
         let keep = limit.map_or(u64::MAX, RowLimit::get);
         let mut truncation = Truncation::Complete;
-        while let Some(row) = self.next(cursor)? {
+        let zones = self.zones();
+        while let Some(row) = self.next(cursor, &zones)? {
             if rows >= keep {
                 truncation = Truncation::ReadPastLimit;
                 break;

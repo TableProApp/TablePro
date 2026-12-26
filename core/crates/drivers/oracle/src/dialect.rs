@@ -21,6 +21,7 @@ use tablepro_core::sql_syntax::{
 use tablepro_core::statement::{BoundParam, ParamType};
 use tablepro_core::value::{SqlInterval, Temporal, Value};
 
+use crate::bfile;
 use crate::catalog::column_type;
 use crate::dump::OracleDump;
 use crate::encode::oracle_year;
@@ -31,6 +32,7 @@ const MAX_RAW_LITERAL_BYTES: usize = MAX_LITERAL_BYTES / 2;
 // A comparison pads the shorter of two CHARs, and only when both are one.
 const LONGEST_CHAR: &str = "CHAR(2000)";
 const ZONED_FORMAT: &str = "SYYYY-MM-DD HH24:MI:SS.FFTZH:TZM";
+const REGION_FORMAT: &str = "SYYYY-MM-DD HH24:MI:SS.FF TZR TZD";
 // Characters whose longest form fits the 4,000 bytes DBMS_LOB.SUBSTR may return to SQL.
 const SORTED_CHARACTERS: u32 = 1_000;
 
@@ -111,6 +113,13 @@ impl SqlDialect for OracleDialect {
                     found: "another engine's row address",
                 });
             }
+            BindTarget::Column(column) if is_bfile(&column.column_type) => {
+                let call = bfile_sql(&value).ok_or(BindError::Unrepresentable {
+                    expected: BFILE_SHAPE,
+                    found: value.variant_name(),
+                })?;
+                return Ok(Placeholder::inline(call));
+            }
             BindTarget::Column(column) => column_marker(marker, value, column)?,
         };
         Ok(Placeholder::bound(sql, BoundParam::new(value, param_type)?))
@@ -122,6 +131,7 @@ impl SqlDialect for OracleDialect {
         };
         Ok(match value {
             Value::Null => "NULL".to_owned(),
+            value if is_bfile(column) => bfile_sql(value).ok_or_else(unrepresentable)?,
             Value::Bool(flag) => if *flag { "TRUE" } else { "FALSE" }.to_owned(),
             Value::Int32(integer) => integer.to_string(),
             Value::Int(integer) => integer.to_string(),
@@ -130,7 +140,9 @@ impl SqlDialect for OracleDialect {
             Value::Decimal(decimal) if decimal.is_finite() => decimal.to_string(),
             Value::Float32(real) => binary_float(f64::from(*real), &format!("{real:e}"), 'f', "BINARY_FLOAT"),
             Value::Float64(real) => binary_float(*real, &format!("{real:e}"), 'd', "BINARY_DOUBLE"),
-            Value::Text(text) if matches!(column.kind, ColumnKind::Timestamp { .. }) => zoned(&string_literal(text)),
+            Value::Text(text) if matches!(column.kind, ColumnKind::Timestamp { .. }) => {
+                zoned(&string_literal(text), text)
+            }
             Value::Text(text) => text_literal(text, column),
             Value::Json(json) => text_literal(json.as_str(), column),
             Value::Bytes(bytes) if bytes.len() <= MAX_RAW_LITERAL_BYTES => {
@@ -279,11 +291,6 @@ impl SqlDialect for OracleDialect {
         let name = quote(&column.name);
         match (column.column_type.read_form, &column.column_type.kind) {
             (ReadForm::ServerText, ColumnKind::Xml) => format!("{} AS {name}", serialized_xml(&name)),
-            (ReadForm::ServerText, ColumnKind::Timestamp { .. }) => format!(
-                "LTRIM(TO_CHAR(CAST({name} AS TIMESTAMP({}) WITH TIME ZONE), '{}')) AS {name}",
-                fraction_digits(&column.column_type),
-                zoned_format(&column.column_type)
-            ),
             (ReadForm::ServerText, ColumnKind::Json { .. }) => {
                 format!("JSON_SERIALIZE({name} RETURNING CLOB EXTENDED) AS {name}")
             }
@@ -377,6 +384,22 @@ impl SqlDialect for OracleDialect {
     }
 }
 
+const BFILE_SHAPE: &str = "BFILENAME('DIRECTORY', 'file')";
+
+fn is_bfile(column: &ColumnType) -> bool {
+    column.name.eq_ignore_ascii_case("BFILE")
+}
+
+// Its two names can't go in one parameter.
+fn bfile_sql(value: &Value) -> Option<String> {
+    match value {
+        Value::Null => Some("NULL".to_owned()),
+        Value::Text(text) => bfile::call(text),
+        Value::Other(other) => bfile::call(&other.text),
+        _ => None,
+    }
+}
+
 fn declared_name(column: &ColumnInfo) -> &str {
     column.column_type.name.as_str()
 }
@@ -390,18 +413,6 @@ fn marked_when_empty(name: &str, mark: &str) -> String {
 
 fn serialized_xml(column: &str) -> String {
     format!("XMLSERIALIZE(CONTENT {column} AS CLOB NO INDENT)")
-}
-
-fn fraction_digits(column: &ColumnType) -> u8 {
-    column.kind.fractional_digits().unwrap_or(6).min(9)
-}
-
-fn zoned_format(column: &ColumnType) -> String {
-    let fraction = match fraction_digits(column) {
-        0 => String::new(),
-        digits => format!(".FF{digits}"),
-    };
-    format!("SYYYY-MM-DD HH24:MI:SS{fraction}TZH:TZM")
 }
 
 // What the statement says for the value, and the value as it is sent.
@@ -439,7 +450,7 @@ fn column_marker(marker: String, value: Value, column: &ColumnInfo) -> Result<(S
         ColumnKind::Xml if value.is_null() => (marker, ParamType::Text),
         ColumnKind::Xml => (format!("XMLTYPE({marker})"), ParamType::Text),
         // A key read as text names its row again.
-        ColumnKind::Timestamp { .. } if matches!(value, Value::Text(_)) => (zoned(&marker), ParamType::Text),
+        ColumnKind::Timestamp { .. } if let Value::Text(text) = &value => (zoned(&marker, text), ParamType::Text),
         ColumnKind::Timestamp {
             zone: TemporalZone::Offset,
             ..
@@ -461,8 +472,13 @@ fn column_marker(marker: String, value: Value, column: &ColumnInfo) -> Result<(S
     Ok((sql, param_type, value))
 }
 
-fn zoned(text_sql: &str) -> String {
-    format!("TO_TIMESTAMP_TZ({text_sql}, '{ZONED_FORMAT}')")
+// `text_sql` names or writes `text`, which ends in an offset or in the name of a region.
+fn zoned(text_sql: &str, text: &str) -> String {
+    let format = match text.contains(|c: char| c.is_ascii_alphabetic()) {
+        true => REGION_FORMAT,
+        false => ZONED_FORMAT,
+    };
+    format!("TO_TIMESTAMP_TZ({text_sql}, '{format}')")
 }
 
 // An interval of nothing does not say which of the two kinds it is.
@@ -473,7 +489,7 @@ fn is_zero_in_months(interval: &SqlInterval, column: &ColumnType) -> bool {
         && column.name.to_ascii_uppercase().starts_with("INTERVAL YEAR")
 }
 
-fn day(day: impl Datelike) -> String {
+pub(crate) fn day(day: impl Datelike) -> String {
     let year = oracle_year(&day);
     let sign = if year < 0 { "-" } else { "" };
     format!("{sign}{:04}-{:02}-{:02}", year.abs(), day.month(), day.day())
@@ -629,6 +645,53 @@ mod tests {
                 Value::Text("2024-01-02 03:04:05.500000+05:30".to_owned())
             ),
             "TO_TIMESTAMP_TZ(:2, 'SYYYY-MM-DD HH24:MI:SS.FFTZH:TZM')"
+        );
+    }
+
+    #[test]
+    fn a_moment_in_a_region_goes_back_in_it() {
+        let shown = "2024-10-27 02:30:00.5 Europe/Paris CET";
+        let written = dialect().literal(
+            &Value::Text(shown.to_owned()),
+            &column_type("TIMESTAMP(6) WITH TIME ZONE"),
+        );
+
+        assert_eq!(
+            bound("TIMESTAMP(6) WITH TIME ZONE", Value::Text(shown.to_owned())),
+            "TO_TIMESTAMP_TZ(:2, 'SYYYY-MM-DD HH24:MI:SS.FF TZR TZD')"
+        );
+        assert_eq!(
+            written.as_deref(),
+            Ok("TO_TIMESTAMP_TZ('2024-10-27 02:30:00.5 Europe/Paris CET', 'SYYYY-MM-DD HH24:MI:SS.FF TZR TZD')")
+        );
+    }
+
+    #[test]
+    fn a_file_is_written_by_the_call_it_reads_as_and_by_nothing_else() {
+        let place =
+            |text: &str| dialect().placeholder(0, Value::Text(text.to_owned()), BindTarget::Column(&column("BFILE")));
+
+        assert_eq!(
+            place("BFILENAME('DOCS', 'it''s.pdf')"),
+            Ok(Placeholder::inline("BFILENAME('DOCS', 'it''s.pdf')"))
+        );
+        assert!(place("(SELECT f FROM t)").is_err());
+        assert_eq!(bound("BFILE", Value::Null), "NULL");
+    }
+
+    #[test]
+    fn a_row_of_defaults_names_one_column() {
+        let columns = [column("NUMBER")];
+        let insert = tablepro_core::dml::build_insert(
+            &dialect(),
+            &TableRef::new(Some("SHOP".to_owned()), "ORDERS"),
+            &columns,
+            &[tablepro_core::edit::CellInput::Default],
+        );
+
+        assert_eq!(
+            insert.unwrap().sql(),
+            "INSERT INTO \"SHOP\".\"ORDERS\" (\"C\") VALUES (DEFAULT)"
         );
     }
 

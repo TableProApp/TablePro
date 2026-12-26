@@ -1,9 +1,9 @@
 use oracledb::{
-    DB_TYPE_BFILE, DB_TYPE_BINARY_DOUBLE, DB_TYPE_BINARY_FLOAT, DB_TYPE_BLOB, DB_TYPE_BOOLEAN, DB_TYPE_CHAR,
-    DB_TYPE_CLOB, DB_TYPE_DATE, DB_TYPE_INTERVAL_DS, DB_TYPE_INTERVAL_YM, DB_TYPE_JSON, DB_TYPE_LONG,
-    DB_TYPE_LONG_NVARCHAR, DB_TYPE_LONG_RAW, DB_TYPE_NCHAR, DB_TYPE_NCLOB, DB_TYPE_NUMBER, DB_TYPE_NVARCHAR,
-    DB_TYPE_OBJECT, DB_TYPE_RAW, DB_TYPE_ROWID, DB_TYPE_TIMESTAMP, DB_TYPE_TIMESTAMP_LTZ, DB_TYPE_TIMESTAMP_TZ,
-    DB_TYPE_UROWID, DB_TYPE_VARCHAR, DB_TYPE_VECTOR, DB_TYPE_XMLTYPE, Metadata,
+    DB_TYPE_BINARY_DOUBLE, DB_TYPE_BINARY_FLOAT, DB_TYPE_BLOB, DB_TYPE_BOOLEAN, DB_TYPE_CHAR, DB_TYPE_CLOB,
+    DB_TYPE_DATE, DB_TYPE_INTERVAL_DS, DB_TYPE_INTERVAL_YM, DB_TYPE_JSON, DB_TYPE_LONG, DB_TYPE_LONG_NVARCHAR,
+    DB_TYPE_LONG_RAW, DB_TYPE_NCHAR, DB_TYPE_NCLOB, DB_TYPE_NUMBER, DB_TYPE_NVARCHAR, DB_TYPE_OBJECT, DB_TYPE_RAW,
+    DB_TYPE_ROWID, DB_TYPE_TIMESTAMP, DB_TYPE_TIMESTAMP_LTZ, DB_TYPE_TIMESTAMP_TZ, DB_TYPE_UROWID, DB_TYPE_VARCHAR,
+    DB_TYPE_VECTOR, DB_TYPE_XMLTYPE, Metadata,
 };
 use tablepro_core::column::{
     BoolStorage, ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth, ReadForm, ResultColumn, TemporalZone,
@@ -21,7 +21,10 @@ pub(crate) fn result_column(metadata: &Metadata) -> ResultColumn {
             kind: kind(metadata),
             catalog: None,
             dynamic_storage: false,
-            read_form: ReadForm::Native,
+            read_form: match metadata.db_type() == DB_TYPE_TIMESTAMP_TZ {
+                true => ReadForm::ServerText,
+                false => ReadForm::Native,
+            },
         },
     )
 }
@@ -131,7 +134,7 @@ fn kind(metadata: &Metadata) -> ColumnKind {
         ColumnKind::Bytes {
             length: TextLength::Varying(size),
         }
-    } else if [DB_TYPE_LONG_RAW, DB_TYPE_BLOB, DB_TYPE_BFILE].contains(&db_type) {
+    } else if [DB_TYPE_LONG_RAW, DB_TYPE_BLOB].contains(&db_type) {
         ColumnKind::Bytes {
             length: TextLength::Unbounded,
         }

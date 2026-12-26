@@ -15,4 +15,5 @@ mod sessions;
 mod support;
 mod tls;
 mod value_corpus;
+mod values;
 mod write_batch;

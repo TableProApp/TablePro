@@ -1,4 +1,5 @@
 mod activity;
+mod bfile;
 mod call;
 mod capabilities;
 mod catalog;

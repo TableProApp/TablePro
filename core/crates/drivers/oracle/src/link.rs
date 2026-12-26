@@ -4,6 +4,7 @@ use std::time::Duration;
 use oracledb::{Connection, Error};
 use tablepro_core::{DriverError, LossPhase};
 
+use crate::decode::RegionNames;
 use crate::errors::{ends_connection, map_error};
 use crate::relay::Relay;
 use crate::session::Session;
@@ -19,13 +20,15 @@ const LOGOFF_WAIT: Duration = Duration::from_secs(5);
 pub(crate) struct OracleLink {
     client: Option<Arc<Connection>>,
     relay: Option<Arc<Relay>>,
+    regions: Arc<RegionNames>,
 }
 
 impl OracleLink {
-    pub(crate) fn new(client: Connection, relay: Arc<Relay>) -> Self {
+    pub(crate) fn new(client: Connection, relay: Arc<Relay>, regions: Arc<RegionNames>) -> Self {
         Self {
             client: Some(Arc::new(client)),
             relay: Some(relay),
+            regions,
         }
     }
 
@@ -61,7 +64,9 @@ impl OracleLink {
         T: Send + 'static,
         W: FnOnce(&Session<'_>) -> Result<T, DriverError> + Send + 'static,
     {
-        self.call(move |client| work(&Session::new(client, &gate))).await
+        let regions = self.regions.clone();
+        self.call(move |client| work(&Session::new(client, &gate, &regions)))
+            .await
     }
 
     pub(crate) async fn ping(&self) -> Result<(), DriverError> {

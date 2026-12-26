@@ -283,6 +283,7 @@ fn strict_value(input: &str, column: &ColumnType, purpose: Purpose) -> Result<Va
             zone: TemporalZone::Offset,
             ..
         } => parse_timestamp_with_offset(trimmed)
+            .or_else(|error| timestamp_in_region(trimmed, column).ok_or(error))
             .or_else(|error| utc_midnight(trimmed, purpose).ok_or(error))
             .or_else(|error| far_temporal(trimmed, column, purpose, parse_timestamp_with_offset).unwrap_or(Err(error))),
         ColumnKind::Timestamp { .. } => parse_timestamp(trimmed)
@@ -648,6 +649,29 @@ pub fn parse_time_with_offset(input: &str) -> Result<Value, EditParseError> {
         return Err(EditParseError::OffsetRequired);
     }
     Err(EditParseError::InvalidTime)
+}
+
+/// A moment in a named region, `2024-01-02 03:04:05 Europe/Paris`, kept as
+/// text for a column whose values the server may give as text. An hour a
+/// clock runs twice can end in the name of the time in use, `CET`.
+fn timestamp_in_region(input: &str, column: &ColumnType) -> Option<Value> {
+    if !column.read_form.is_server_text() {
+        return None;
+    }
+    let parts: Vec<&str> = input.split_whitespace().collect();
+    let (date, time, region, time_name) = match parts.as_slice() {
+        [date, time, region] => (date, time, region, None),
+        [date, time, region, time_name] => (date, time, region, Some(time_name)),
+        _ => return None,
+    };
+    let names_region = region.starts_with(|c: char| c.is_ascii_alphabetic())
+        && region
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '+'));
+    let names_time = time_name.is_none_or(|name| name.chars().all(|c| c.is_ascii_alphabetic()));
+    let moment = parse_timestamp(&format!("{date} {time}")).ok()?;
+    (names_region && names_time && matches!(moment, Value::Timestamp(Temporal::Finite(_))))
+        .then(|| Value::Text(parts.join(" ")))
 }
 
 /// A `TimestampTz` from text.
@@ -1304,6 +1328,37 @@ mod tests {
         assert_eq!(
             parse_literal_text("294276-12-31 23:59:59.5", &whole_seconds),
             Err(EditParseError::ScaleExceeded { scale: 0 })
+        );
+    }
+
+    #[test]
+    fn a_moment_in_a_region_is_kept_as_text_where_the_server_may_give_text() {
+        let zoned = |read_form| ColumnType {
+            read_form,
+            ..column(stamp(TemporalZone::Offset), false)
+        };
+        let typed = |text: &str| parse_literal_text(text, &zoned(ReadForm::ServerText));
+        let kept = |text: &str| Ok(Value::Text(text.to_owned()));
+
+        assert_eq!(
+            typed(" 2024-01-02 03:04:05.5  Europe/Paris "),
+            kept("2024-01-02 03:04:05.5 Europe/Paris")
+        );
+        assert_eq!(
+            typed("2024-10-27 02:30:00 Europe/Paris CET"),
+            kept("2024-10-27 02:30:00 Europe/Paris CET")
+        );
+        assert!(matches!(typed("2024-01-02 03:04:05+01:00"), Ok(Value::TimestampTz(_))));
+        for refused in [
+            "2024-01-02 03:04:05",
+            "2024-01-02 Europe/Paris",
+            "2024-13-02 03:04:05 Europe/Paris",
+        ] {
+            assert!(typed(refused).is_err(), "{refused}");
+        }
+        assert!(
+            parse_literal_text("2024-01-02 03:04:05 Europe/Paris", &zoned(ReadForm::Native)).is_err(),
+            "a column read as a value took a region"
         );
     }
 

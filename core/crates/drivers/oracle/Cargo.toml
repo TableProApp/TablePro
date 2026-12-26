@@ -10,6 +10,7 @@ async-trait.workspace = true
 aws-lc-rs.workspace = true
 chrono.workspace = true
 deadpool.workspace = true
+jiff.workspace = true
 md-5.workspace = true
 num-bigint.workspace = true
 oracledb.workspace = true
