@@ -44,7 +44,11 @@ public sealed partial class DataGridView
     private void OnWheel(object sender, PointerRoutedEventArgs e)
     {
         var properties = e.GetCurrentPoint(this).Properties;
-        if (e.KeyModifiers != VirtualKeyModifiers.Shift || properties.IsHorizontalMouseWheel)
+        // Pointer modifiers missed a Shift sent by SendInput on the runners; the thread's key state has it.
+        var shift = e.KeyModifiers.HasFlag(VirtualKeyModifiers.Shift) || IsDown(VirtualKey.Shift);
+        var other = (e.KeyModifiers & ~VirtualKeyModifiers.Shift) != 0
+            || IsDown(VirtualKey.Control) || IsDown(VirtualKey.Menu);
+        if (!shift || other || properties.IsHorizontalMouseWheel)
         {
             StopGlide();
             return;
