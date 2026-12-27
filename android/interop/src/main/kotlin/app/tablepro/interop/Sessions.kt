@@ -5,16 +5,20 @@ import app.tablepro.ffi.ConnectionWarningTag
 import app.tablepro.ffi.Core
 import app.tablepro.ffi.FileOpenRequest
 import app.tablepro.ffi.HostKeyFailure
-import app.tablepro.ffi.HostPrompter
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
+import java.util.concurrent.ConcurrentHashMap
 import app.tablepro.ffi.DatabaseSession as CoreDatabaseSession
 
 /** Opens connections. Whoever opens one closes it. */
 public class Sessions internal constructor(
     private val core: Core,
+    private val library: ConnectionLibrary,
 ) {
+    // In memory only, as a session keeps its own.
+    private val unproved = ConcurrentHashMap<String, SecretQuestions>()
+
     /**
      * Connects to a saved connection. [secrets] go before the stored ones, and [keep] is stored once it has logged in.
      * [database] opens another of the server's databases.
@@ -25,24 +29,45 @@ public class Sessions internal constructor(
         database: String? = null,
         secrets: TypedSecrets = TypedSecrets.None,
         keep: TypedSecrets = TypedSecrets.None,
-    ): DatabaseSession {
-        val session =
-            asking(prompter) { host ->
-                coreOpen(::disconnect) { cancel ->
-                    core.connectSaved(connectionId, database, secrets.toCore(), keep.toCore(), host, cancel)
+    ): DatabaseSession =
+        asking(prompter) { host ->
+            val before = unproved.remove(connectionId)
+            val questions =
+                SecretQuestions(prompter, before?.secrets ?: secrets, before?.keep ?: keep) {
+                    library.find(connectionId)
                 }
-            }
-        return DatabaseSession(session)
-    }
+            val session =
+                try {
+                    questions.answering { typed, kept ->
+                        coreOpen(::disconnect) { cancel ->
+                            core.connectSaved(connectionId, database, typed.toCore(), kept.toCore(), host, cancel)
+                        }
+                    }
+                } catch (error: TableProException) {
+                    // The server never saw the answers, so trying again must not ask for them again.
+                    val isBeforeLogin = error.code.startsWith("transport.") || error.info.hostKey != null
+                    if (isBeforeLogin) unproved[connectionId] = questions
+                    throw error
+                }
+            library.opened()
+            // A reconnect the person asks for can have a question too.
+            val later = SupervisorJob()
+            host.questions = later
+            DatabaseSession(session, later)
+        }
 
-    /** Opens a database file that is not saved as a connection. [path] is absolute. */
+    /**
+     * Opens a database file that is not saved as a connection. [path] is absolute. Without a [driverId] the core tells
+     * the engine from the file.
+     */
     public suspend fun openFile(
         path: String,
         create: Boolean = false,
         readOnly: Boolean = false,
         key: String? = null,
+        driverId: String? = null,
     ): DatabaseSession {
-        val request = FileOpenRequest(path, driverId = null, readOnly, create, key)
+        val request = FileOpenRequest(path, driverId, readOnly, create, key)
         return DatabaseSession(coreOpen(::disconnect) { cancel -> core.openFile(request, cancel) })
     }
 
@@ -53,7 +78,9 @@ public class Sessions internal constructor(
         prompter: Prompter,
     ): List<ConnectionWarningTag> =
         asking(prompter) { host ->
-            coreCall { cancel -> core.testConnection(record, secrets.toCore(), host, cancel) }
+            SecretQuestions(prompter, secrets, isTest = true) { record }.answering { typed, _ ->
+                coreCall { cancel -> core.testConnection(record, typed.toCore(), host, cancel) }
+            }
         }
 
     /** Forgets the key a server used to have, after the person has read [failure] and trusts the new one. */
@@ -65,7 +92,7 @@ public class Sessions internal constructor(
     /** Ends a question still on the screen when the call ends, so the core's thread is free again. */
     private suspend fun <T> asking(
         prompter: Prompter,
-        call: suspend (HostPrompter) -> T,
+        call: suspend (PrompterAdapter) -> T,
     ): T {
         val questions = SupervisorJob(currentCoroutineContext().job)
         try {

@@ -6,6 +6,7 @@ import app.tablepro.ffi.ObjectScopeArg
 import app.tablepro.ffi.SessionHealthTag
 import app.tablepro.ffi.TableFilterArg
 import app.tablepro.ffi.TableName
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -26,6 +27,12 @@ public interface LiveSession {
     /** Connects again now, the only way out of `SessionHealthTag.Failed`. An open transaction is lost. */
     public fun reconnect()
 
+    /** Asks the server for an answer now, and connects again if there is none. A connection that is fine is left alone. */
+    public fun checkConnection()
+
+    /** Says whether the device has a network. Without one, a lost connection waits instead of dialling. */
+    public fun reachability(reachable: Boolean)
+
     public suspend fun close()
 }
 
@@ -35,6 +42,7 @@ public interface LiveSession {
  */
 public class DatabaseSession internal constructor(
     session: CoreDatabaseSession,
+    private val questions: Job? = null,
 ) : LiveSession {
     private val handle = Handle(session, TableProException::sessionClosed)
 
@@ -52,6 +60,10 @@ public class DatabaseSession internal constructor(
         }
 
     override fun reconnect(): Unit = handle.borrow { it.reconnect() }
+
+    override fun checkConnection(): Unit = handle.borrow { it.checkConnection() }
+
+    override fun reachability(reachable: Boolean): Unit = handle.borrow { it.reachability(reachable) }
 
     /** Tables, views and the rest of what [scope] holds, from the core's catalog unless [refresh] reads it again. */
     public suspend fun objects(
@@ -99,10 +111,18 @@ public class DatabaseSession internal constructor(
             },
         )
 
+    /**
+     * Writes the whole database file to [path], with what its write-ahead log still holds. An encrypted one keeps its
+     * key.
+     */
+    public suspend fun backUpFile(path: String): Unit =
+        handle.borrow { session -> coreCall { cancel -> session.backUpFile(path, cancel) } }
+
     /** Disconnects. The query editors opened from it close on their own. */
     override suspend fun close(): Unit =
         withContext(NonCancellable) {
             if (handle.isClosed) return@withContext
+            questions?.cancel()
             handle.borrow { session ->
                 handle.close()
                 coreCall { _ -> session.disconnect() }
