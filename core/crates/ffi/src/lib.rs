@@ -147,10 +147,11 @@ pub use engine::{
     EngineHeldState, EngineIdentity, EngineOptions, EngineParameter, EnginePartition, EnginePlan, EnginePrincipal,
     EnginePrincipalChange, EnginePrincipalPlan, EnginePrincipalRef, EnginePrincipalRefusal, EnginePrincipalStatement,
     EnginePrivilege, EnginePrivilegeCatalog, EnginePrivilegeCategory, EnginePrivilegeScope, EngineProgramKind,
-    EngineRelationKind, EngineRoleMembership, EngineRoutineSummary, EngineRowChange, EngineRowRefusal, EngineRowWrite,
-    EngineSchemaSummary, EngineScript, EngineScriptStatement, EngineSession, EngineSort, EngineTableChange,
-    EngineTableColumns, EngineTableForeignKeys, EngineTableScript, EngineTableSummary, EngineTriggerScope,
-    EngineTriggerSummary, EngineTriggerTarget, EngineTriggerTiming, EngineValue, EngineValueKind, connect_engine,
+    EngineRelationKind, EngineRoleMembership, EngineRoutineSummary, EngineRowChange, EngineRowRefusal, EngineRowStream,
+    EngineRowWrite, EngineSchemaSummary, EngineScript, EngineScriptStatement, EngineSession, EngineSort,
+    EngineStreamPart, EngineTableChange, EngineTableColumns, EngineTableForeignKeys, EngineTableScript,
+    EngineTableSummary, EngineTriggerScope, EngineTriggerSummary, EngineTriggerTarget, EngineTriggerTiming,
+    EngineValue, EngineValueKind, connect_engine,
 };
 pub use error::{
     BoxedErrorInfo, CertificateFileInfo, CoreError, ErrorCategoryTag, ErrorInfo, FileIoErrorTag, HostKeyFailure,

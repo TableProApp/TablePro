@@ -9,6 +9,7 @@ mod debug_error;
 mod debug_session;
 mod debugger;
 mod principals;
+mod row_stream;
 mod rows;
 mod run;
 mod session;
@@ -39,6 +40,7 @@ pub use principals::{
     EnginePrincipalRefusal, EnginePrincipalStatement, EnginePrivilege, EnginePrivilegeCatalog, EnginePrivilegeCategory,
     EnginePrivilegeScope, EngineRoleMembership,
 };
+pub use row_stream::{EngineRowStream, EngineStreamPart};
 pub use rows::{EngineCell, EngineCellEdit, EngineColumn, EngineRowChange, EngineRowRefusal, EngineRowWrite};
 pub use session::{EngineHeldState, EngineSession};
 pub use structure::{
