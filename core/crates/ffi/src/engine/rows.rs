@@ -9,12 +9,12 @@ use crate::catalog::TableName;
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct EngineColumn {
     pub name: String,
-    // As the catalog spells it. Without one a value goes in as it was typed.
+    // As the catalog spells it. Without one a value is written and compared as text.
     pub type_name: Option<String>,
     // An identity or a computed column, which takes no value.
     #[uniffi(default = false)]
     pub server_owned: bool,
-    // False where the app shows less of a value than the column holds, so it can't be compared with it.
+    // False where the app shows less of a value than the column holds, so it can't be compared with it, in a key either.
     #[uniffi(default = true)]
     pub finds_row: bool,
 }
@@ -70,7 +70,7 @@ pub enum EngineRowRefusal {
     KeyNotLoaded { row: i64 },
     #[error("nothing tells the row from another")]
     NoIdentity { row: i64 },
-    // The table has no key, and this column's type has no `=`.
+    // The app shows less of this column than it holds, or the table has no key and the column's type has no `=`.
     #[error("{column} cannot be compared to find the row")]
     NotComparable { row: i64, column: String },
     #[error("{column} takes no value written as this one is")]
