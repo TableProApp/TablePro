@@ -14,6 +14,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -27,6 +28,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -89,18 +91,32 @@ class SessionStoreTest {
         }
 
     @Test
-    fun `disconnecting gives up a dial, and what it opened is closed`() =
+    fun `disconnecting gives up a dial, and what it still opened is closed`() =
         runTest {
-            val store = store()
+            val store = SessionStore(backgroundScope, GRACE) { withContext(NonCancellable) { open() } }
             val waiting = async { errorOf { store.connect("a") } }
             runCurrent()
 
             store.disconnect("a")
 
             assertEquals(TableProException.CANCELLED, waiting.await().code)
-            assertSame(SessionState.Closed, store.state("a").value)
             advanceTimeBy(DIAL * 2)
-            assertTrue(dialed.all { it.isClosed })
+            assertTrue(dialed.single().isClosed)
+            assertSame(SessionState.Closed, store.state("a").value)
+        }
+
+    @Test
+    fun `a dial that fails after it was given up does not show its error`() =
+        runTest {
+            refusal = TableProException.cancelled()
+            val store = SessionStore(backgroundScope, GRACE) { withContext(NonCancellable) { open() } }
+            launch { errorOf { store.connect("a") } }
+            runCurrent()
+
+            store.disconnect("a")
+            advanceTimeBy(DIAL * 2)
+
+            assertSame(SessionState.Closed, store.state("a").value)
         }
 
     @Test
@@ -153,6 +169,40 @@ class SessionStoreTest {
         }
 
     @Test
+    fun `a window that opens while the session closes does not leave it open unseen`() =
+        runTest {
+            val store = store()
+            val window = store.hold("a")
+            val session = store.connect("a")
+            session.letsGoAfter = 1.seconds
+            window.close()
+            advanceTimeBy(GRACE + 500.milliseconds)
+            assertSame(SessionState.Closed, store.state("a").value)
+
+            store.hold("a")
+            val next = store.connect("a")
+
+            advanceTimeBy(1.seconds)
+            assertTrue(session.isClosed)
+            assertFalse(next.isClosed)
+        }
+
+    @Test
+    fun `a caller that leaves while it disconnects still closes the session`() =
+        runTest {
+            val store = store()
+            val session = store.connect("a")
+            session.letsGoAfter = 1.seconds
+            runCurrent()
+            val caller = launch { store.disconnect("a") }
+            runCurrent()
+
+            caller.cancelAndJoin()
+
+            assertTrue(session.isClosed)
+        }
+
+    @Test
     fun `disconnecting closes the session for every window, and connecting opens another`() =
         runTest {
             val store = store()
@@ -202,9 +252,18 @@ class SessionStoreTest {
                 withContext(NonCancellable) { delay(givesUpAfter) }
                 throw error
             }
-            refusal?.let { throw it }
-            FakeSession().also(dialed::add)
+            opened()
         }
+
+    private suspend fun open(): FakeSession {
+        delay(DIAL)
+        return opened()
+    }
+
+    private fun opened(): FakeSession {
+        refusal?.let { throw it }
+        return FakeSession().also(dialed::add)
+    }
 
     private fun SessionStore<FakeSession>.open() = buildList { forEachOpen(::add) }
 
@@ -228,9 +287,14 @@ private class FakeSession : LiveSession {
     var isClosed = false
     var reconnects = 0
 
+    /** How long the core takes to give up a question about the health. */
+    var letsGoAfter = Duration.ZERO
+
     val ending = CompletableDeferred<Nothing>()
 
-    override val health = merge(reported, flow { emit(ending.await()) })
+    override val health =
+        merge(reported, flow { emit(ending.await()) })
+            .onCompletion { withContext(NonCancellable) { delay(letsGoAfter) } }
 
     override fun reconnect() {
         reconnects += 1

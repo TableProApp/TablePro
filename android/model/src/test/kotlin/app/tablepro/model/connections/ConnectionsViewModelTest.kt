@@ -9,12 +9,14 @@ import app.tablepro.model.MainDispatcherRule
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import kotlin.time.Duration.Companion.seconds
 
 class ConnectionsViewModelTest {
     @get:Rule
@@ -64,6 +66,21 @@ class ConnectionsViewModelTest {
             val state = ConnectionsViewModel(starting).uiState.first { it != ConnectionsUiState.Loading }
 
             assertEquals(error.code, (state as ConnectionsUiState.Failed).error.code)
+        }
+
+    @Test
+    fun `a library that could not be read is read again on the next try`() =
+        runBlocking<Unit> {
+            val storage = folder.newFolder()
+            starting.complete(hostCore(storage))
+            val inTheWay = File(storage, "connections.json").also { it.mkdirs() }
+            val connections = ConnectionsViewModel(starting)
+            connections.uiState.first { it is ConnectionsUiState.Failed }
+
+            inTheWay.delete()
+            connections.retry()
+
+            withTimeout(10.seconds) { connections.uiState.first { it == ConnectionsUiState.Loaded(emptyList()) } }
         }
 
     private fun loaded(state: ConnectionsUiState) = (state as ConnectionsUiState.Loaded).connections

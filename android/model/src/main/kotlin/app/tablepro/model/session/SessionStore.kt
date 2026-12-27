@@ -17,6 +17,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -68,7 +69,7 @@ public class SessionStore<S : LiveSession>(
             val entry = entry(connectionId)
             entry.holders += 1
             entry.closing?.cancel()
-            Hold(connectionId, entry)
+            Hold(entry)
         }
 
     /**
@@ -92,18 +93,25 @@ public class SessionStore<S : LiveSession>(
     }
 
     /** Closes the connection for every window, and gives up a dial under way. */
-    public suspend fun disconnect(connectionId: String) {
-        val (watcher, session) =
-            locked {
-                val entry = entry(connectionId)
-                entry.dial?.cancel()
-                entry.state.value = SessionState.Closed
-                entry.health to entry.release()
-            }
-        // It asks the session for its health, which a closed one cannot answer.
-        watcher?.join()
-        session?.closeQuietly()
-    }
+    public suspend fun disconnect(connectionId: String): Unit = close(locked { entry(connectionId) })
+
+    /** Nobody else can reach a session its entry let go of, so a caller that is cancelled still closes it. */
+    private suspend fun close(
+        entry: Entry<S>,
+        onlyUnheld: Boolean = false,
+    ): Unit =
+        withContext(NonCancellable) {
+            val (watcher, session) =
+                locked {
+                    if (onlyUnheld && entry.holders > 0) return@withContext
+                    entry.dial?.cancel()
+                    entry.state.value = SessionState.Closed
+                    entry.health to entry.release()
+                }
+            // It asks the session for its health, which a closed one cannot answer.
+            watcher?.join()
+            session?.closeQuietly()
+        }
 
     private fun startDial(
         connectionId: String,
@@ -119,9 +127,7 @@ public class SessionStore<S : LiveSession>(
                     try {
                         dial(connectionId)
                     } catch (error: TableProException) {
-                        locked {
-                            if (entry.dial === coroutineContext.job) entry.state.value = SessionState.Failed(error)
-                        }
+                        locked { if (isActive) entry.state.value = SessionState.Failed(error) }
                         throw error
                     }
                 if (!adopt(entry, session, coroutineContext.job)) {
@@ -196,7 +202,6 @@ public class SessionStore<S : LiveSession>(
     }
 
     private inner class Hold(
-        private val connectionId: String,
         private val entry: Entry<S>,
     ) : AutoCloseable {
         private var isClosed = false
@@ -210,7 +215,7 @@ public class SessionStore<S : LiveSession>(
                 entry.closing =
                     scope.launch {
                         delay(grace)
-                        disconnect(connectionId)
+                        close(entry, onlyUnheld = true)
                     }
             }
     }
