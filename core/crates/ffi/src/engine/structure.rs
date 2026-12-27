@@ -7,15 +7,13 @@ use tablepro_core::ddl::{
     BuildDdlError, ColumnReorder, DdlDialect, DdlOperation, DdlPlan, DropTableOptions, DroppableObject,
 };
 use tablepro_core::dialect::SqlDialect;
-use tablepro_core::meta::ObjectKind;
+use tablepro_core::meta::{IndexInfo, ObjectKind};
 
 use super::session::EngineSession;
 use crate::cancel_token::CancelToken;
 use crate::catalog::TableName;
 use crate::catalog_change::DroppableObjectTag;
-use crate::designer::{
-    ForeignKeyInput, IndexInput, SaveBlockerTag, blocker_tag, foreign_key_info, index_info, refused_build,
-};
+use crate::designer::{ForeignKeyInput, IndexKeyInput, SaveBlockerTag, blocker_tag, foreign_key_info, refused_build};
 use crate::error::CoreError;
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -68,12 +66,24 @@ impl From<EngineDefaultOnNull> for AppDefaultOnNull {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct EngineIndex {
+    pub name: String,
+    pub keys: Vec<IndexKeyInput>,
+    pub unique: bool,
+    pub primary: bool,
+    #[uniffi(default = None)]
+    pub predicate: Option<String>,
+    // A constraint owns the index, and `name` is the constraint's.
+    pub is_constraint: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum EngineTableChange {
     Create {
         columns: Vec<EngineColumnDefinition>,
         key: Vec<String>,
-        indexes: Vec<IndexInput>,
+        indexes: Vec<EngineIndex>,
         foreign_keys: Vec<ForeignKeyInput>,
     },
     AddColumn {
@@ -87,10 +97,12 @@ pub enum EngineTableChange {
         name: String,
     },
     AddIndex {
-        index: IndexInput,
+        index: EngineIndex,
     },
+    // `is_constraint` as the index was read.
     DropIndex {
         name: String,
+        is_constraint: bool,
     },
     AddForeignKey {
         key: ForeignKeyInput,
@@ -334,6 +346,33 @@ impl From<EngineColumnDefinition> for AppColumnDefinition {
     }
 }
 
+impl From<&IndexInfo> for EngineIndex {
+    fn from(index: &IndexInfo) -> Self {
+        Self {
+            name: index.name.clone(),
+            keys: index.keys.iter().cloned().map(Into::into).collect(),
+            unique: index.unique,
+            primary: index.primary,
+            predicate: index.predicate.clone(),
+            is_constraint: index.constraint.is_some(),
+        }
+    }
+}
+
+impl From<EngineIndex> for IndexInfo {
+    fn from(index: EngineIndex) -> Self {
+        Self {
+            name: index.name,
+            keys: index.keys.into_iter().map(Into::into).collect(),
+            unique: index.unique,
+            primary: index.primary,
+            predicate: index.predicate,
+            definition: None,
+            constraint: index.is_constraint.then(String::new),
+        }
+    }
+}
+
 impl From<EngineTableChange> for AppTableChange {
     fn from(change: EngineTableChange) -> Self {
         match change {
@@ -345,7 +384,7 @@ impl From<EngineTableChange> for AppTableChange {
             } => Self::Create {
                 columns: columns.into_iter().map(Into::into).collect(),
                 key,
-                indexes: indexes.into_iter().map(index_info).collect(),
+                indexes: indexes.into_iter().map(Into::into).collect(),
                 foreign_keys: foreign_keys.into_iter().map(foreign_key_info).collect(),
             },
             EngineTableChange::AddColumn { column } => Self::AddColumn(column.into()),
@@ -354,8 +393,8 @@ impl From<EngineTableChange> for AppTableChange {
                 to: to.into(),
             },
             EngineTableChange::DropColumn { name } => Self::DropColumn(name),
-            EngineTableChange::AddIndex { index } => Self::AddIndex(index_info(index)),
-            EngineTableChange::DropIndex { name } => Self::DropIndex(name),
+            EngineTableChange::AddIndex { index } => Self::AddIndex(index.into()),
+            EngineTableChange::DropIndex { name, is_constraint } => Self::DropIndex { name, is_constraint },
             EngineTableChange::AddForeignKey { key } => Self::AddForeignKey(foreign_key_info(key)),
             EngineTableChange::DropForeignKey { name } => Self::DropForeignKey(name),
             EngineTableChange::Rename { name } => Self::Rename(name),

@@ -19,6 +19,15 @@ pub struct EnginePrincipalRef {
     pub is_role: bool,
 }
 
+// None in both where users and roles belong to the server.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct EnginePrincipalDatabase {
+    // Where the lists and grants are read.
+    pub listed: Option<String>,
+    // Where a statement in the person's session changes them.
+    pub changed: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct EngineRoleMembership {
     pub role: String,
@@ -215,12 +224,28 @@ impl EngineSession {
         .await
     }
 
-    // The database they belong to, or None where they belong to the server.
-    pub async fn principal_database(&self, cancel: Option<Arc<CancelToken>>) -> Result<Option<String>, CoreError> {
-        self.on_catalog(cancel, |connection, options| async move {
+    pub async fn principal_database(
+        &self,
+        cancel: Option<Arc<CancelToken>>,
+    ) -> Result<EnginePrincipalDatabase, CoreError> {
+        let read = |connection: Arc<dyn Connection>, options| async move {
             Ok(management(&*connection)?.principal_database(options).await?)
+        };
+        let listed = self.on_catalog(cancel.clone(), read).await?;
+        // Only what the person ran in their session moves it.
+        let changed = match (&listed, self.shared.opened_editor()) {
+            (Some(_), Some(_)) => {
+                self.on_editor(cancel, |editor, options| async move {
+                    Ok(editor.principal_database(options).await?)
+                })
+                .await?
+            }
+            _ => None,
+        };
+        Ok(EnginePrincipalDatabase {
+            changed: changed.or_else(|| listed.clone()),
+            listed,
         })
-        .await
     }
 
     // The GRANT statements an export writes.

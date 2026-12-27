@@ -1,8 +1,8 @@
 use tablepro_ffi::{
     DroppableObjectTag, EngineBrowse, EngineCell, EngineCellEdit, EngineColumn, EngineColumnDefinition,
-    EngineColumnKind, EngineFilterOp, EngineFilterRule, EngineIdentity, EngineParameter, EnginePlan, EngineRowChange,
-    EngineRowRefusal, EngineScript, EngineSession, EngineSort, EngineTableChange, EngineValue, ForeignKeyInput,
-    IndexInput, IndexKeyInput, ObjectScopeArg, ReferentialActionTag, TableName,
+    EngineColumnKind, EngineFilterOp, EngineFilterRule, EngineIdentity, EngineIndex, EngineParameter, EnginePlan,
+    EngineRowChange, EngineRowRefusal, EngineScript, EngineSession, EngineSort, EngineTableChange, EngineValue,
+    ForeignKeyInput, IndexKeyInput, ObjectScopeArg, ReferentialActionTag, TableName,
 };
 
 use crate::support::{OWNER, cell, connect, run, run_with, start, text, untyped};
@@ -326,7 +326,7 @@ fn table_changes(numbered: Option<EngineColumnDefinition>) -> Vec<EngineTableCha
         column("THING", "NUMBER(9)"),
     ];
     columns.extend(numbered);
-    let index = |name: &str, column: &str, descending: bool| IndexInput {
+    let index = |name: &str, column: &str, descending: bool| EngineIndex {
         name: name.to_owned(),
         keys: vec![IndexKeyInput::Column {
             name: column.to_owned(),
@@ -335,6 +335,7 @@ fn table_changes(numbered: Option<EngineColumnDefinition>) -> Vec<EngineTableCha
         unique: false,
         primary: false,
         predicate: None,
+        is_constraint: false,
     };
     let key = |name: &str| ForeignKeyInput {
         name: name.to_owned(),
@@ -376,6 +377,7 @@ fn table_changes(numbered: Option<EngineColumnDefinition>) -> Vec<EngineTableCha
         },
         EngineTableChange::DropIndex {
             name: "By note".to_owned(),
+            is_constraint: false,
         },
         EngineTableChange::AddForeignKey { key: key("TO_THING") },
         EngineTableChange::DropForeignKey {

@@ -69,7 +69,11 @@ pub enum AppTableChange {
     },
     DropColumn(String),
     AddIndex(IndexInfo),
-    DropIndex(String),
+    // An index a constraint owns goes with the constraint, under the constraint's name.
+    DropIndex {
+        name: String,
+        is_constraint: bool,
+    },
     AddForeignKey(ForeignKeyInfo),
     DropForeignKey(String),
     Rename(String),
@@ -160,8 +164,8 @@ pub fn plan_table_change(
             original.columns.push(before);
         }
         AppTableChange::AddIndex(index) => changes.added_indexes.push(index.clone()),
-        AppTableChange::DropIndex(name) => {
-            let index = named_index(name);
+        AppTableChange::DropIndex { name, is_constraint } => {
+            let index = named_index(name, *is_constraint);
             original.indexes.push(index.clone());
             changes.dropped_indexes.push(index);
         }
@@ -365,7 +369,7 @@ fn known_table(table: &TableRef) -> TableDefinition {
     }
 }
 
-fn named_index(name: &str) -> IndexInfo {
+fn named_index(name: &str, is_constraint: bool) -> IndexInfo {
     IndexInfo {
         name: name.to_owned(),
         keys: Vec::new(),
@@ -373,7 +377,7 @@ fn named_index(name: &str) -> IndexInfo {
         primary: false,
         predicate: None,
         definition: None,
-        constraint: None,
+        constraint: is_constraint.then(String::new),
     }
 }
 

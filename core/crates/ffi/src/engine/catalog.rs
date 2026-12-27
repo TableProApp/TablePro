@@ -6,14 +6,14 @@ use tablepro_core::meta::{ObjectInfo, TableRef};
 use tablepro_core::{CallOptions, Connection};
 
 use super::session::EngineSession;
+use super::structure::EngineIndex;
 use crate::cancel_token::CancelToken;
 use crate::catalog::{ObjectEntry, ObjectKindTag, ObjectScopeArg, SchemaEntry, TableName};
 use crate::definition::ObjectSource;
 use crate::error::CoreError;
 use crate::session::{RowEstimate, TableInfoRecord};
 use crate::structure::{
-    StructureColumn, StructureForeignKey, StructureIndex, TableStructure, listed_column, structure_column,
-    table_structure,
+    StructureColumn, StructureForeignKey, TableStructure, listed_column, structure_column, table_structure,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -98,10 +98,10 @@ impl EngineSession {
         &self,
         table: TableName,
         cancel: Option<Arc<CancelToken>>,
-    ) -> Result<Vec<StructureIndex>, CoreError> {
+    ) -> Result<Vec<EngineIndex>, CoreError> {
         self.on_table(table, cancel, |connection, table, options| async move {
             let indexes = connection.fetch_indexes(&table, options).await?;
-            Ok(indexes.iter().map(StructureIndex::from).collect())
+            Ok(indexes.iter().map(EngineIndex::from).collect())
         })
         .await
     }

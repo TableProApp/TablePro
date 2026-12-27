@@ -52,10 +52,9 @@ async fn users_roles_and_grants_are_read_and_changed() {
     let admin = as_admin(&fixture).await;
     assert!(owner.manages_principals());
     assert_eq!(owner.current_principal(None).await.unwrap(), Some(user(OWNER)));
-    assert_eq!(
-        owner.principal_database(None).await.unwrap().is_some(),
-        fixture.version().major() >= 12
-    );
+    let database = owner.principal_database(None).await.unwrap();
+    assert_eq!(database.listed.is_some(), fixture.version().major() >= 12);
+    assert_eq!(database.changed, database.listed);
 
     accounts_are_made_and_changed(&admin).await;
     grants_are_given_and_taken(&owner, &admin).await;
@@ -75,6 +74,12 @@ async fn users_roles_and_grants_are_read_and_changed() {
     )
     .await;
     assert_eq!(listed(&admin, "Lisa").await, None);
+    if fixture.version().major() >= 12 {
+        run(&admin, "ALTER SESSION SET CONTAINER = CDB$ROOT").await.completed();
+        let moved = admin.principal_database(None).await.unwrap();
+        assert_eq!(moved.listed, database.listed);
+        assert_eq!(moved.changed.as_deref(), Some("CDB$ROOT"));
+    }
     admin.close().await.unwrap();
     assert!(matches!(admin.principals(None).await, Err(CoreError::Failed { .. })));
 }

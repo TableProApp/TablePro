@@ -1,5 +1,6 @@
 use tablepro_ffi::{
-    CancelToken, CoreError, EngineSession, ObjectEntry, ObjectKindTag, ObjectScopeArg, RowEstimate, TableName,
+    CancelToken, CoreError, EngineIndex, EngineSession, EngineTableChange, IndexKeyInput, ObjectEntry, ObjectKindTag,
+    ObjectScopeArg, RowEstimate, TableName,
 };
 
 use crate::support::{OWNER, connect, run, start};
@@ -33,6 +34,13 @@ fn table(name: &str) -> TableName {
     TableName {
         schema: Some(OWNER.to_owned()),
         name: name.to_owned(),
+    }
+}
+
+fn key(name: &str, descending: bool) -> IndexKeyInput {
+    IndexKeyInput::Column {
+        name: name.to_owned(),
+        descending,
     }
 }
 
@@ -70,6 +78,7 @@ async fn the_catalog_is_read() {
     }
 
     the_parts_of_a_table_are_read(&session).await;
+    an_index_is_changed_as_it_was_read(&session).await;
     figures_are_read(&session).await;
     definitions_are_read(&session, &listed).await;
     a_call_that_waits_can_be_cancelled(&session).await;
@@ -91,8 +100,8 @@ async fn the_parts_of_a_table_are_read(session: &EngineSession) {
 
     let indexes = session.indexes(table("CHILD"), None).await.unwrap();
     let made = indexes.iter().find(|index| index.name == "CHILD_MADE").unwrap();
-    assert_eq!(made.keys, ["MADE DESC", "PARENT_ID"]);
-    assert!(!made.unique);
+    assert_eq!(made.keys, [key("MADE", true), key("PARENT_ID", false)]);
+    assert!(!made.unique && !made.is_constraint);
 
     let keys = session.foreign_keys(table("CHILD"), None).await.unwrap();
     assert_eq!(keys.len(), 1);
@@ -145,6 +154,65 @@ async fn the_parts_of_a_table_are_read(session: &EngineSession) {
         ddl.contains("CREATE TABLE") && ddl.contains("\"CHILD_PARENT\"") && ddl.contains("\"CHILD_MADE\""),
         "{ddl}"
     );
+}
+
+const PRICED: &str = "\
+CREATE TABLE priced (price NUMBER, \"PRICE DESC\" NUMBER, code NUMBER);
+CREATE INDEX by_code ON priced (code);
+CREATE INDEX by_price ON priced (\"PRICE DESC\", LOWER(code) DESC);
+ALTER TABLE priced ADD CONSTRAINT uq_priced UNIQUE (code) USING INDEX by_code;
+CREATE TABLE unrelated (id NUMBER);
+CREATE INDEX uq_priced ON unrelated (id)";
+
+async fn index_of(session: &EngineSession, of: &str, name: &str) -> Option<EngineIndex> {
+    let indexes = session.indexes(table(of), None).await.unwrap();
+    indexes.into_iter().find(|index| index.name == name)
+}
+
+async fn change(session: &EngineSession, change: EngineTableChange) {
+    let plan = session.plan_table_change(table("PRICED"), change);
+    assert_eq!(plan.refusal, None);
+    for sql in plan.statements {
+        run(session, &sql).await.completed();
+    }
+}
+
+async fn drop_index(session: &EngineSession, index: &EngineIndex) {
+    let dropped = EngineTableChange::DropIndex {
+        name: index.name.clone(),
+        is_constraint: index.is_constraint,
+    };
+    change(session, dropped).await;
+    assert_eq!(index_of(session, "PRICED", &index.name).await, None);
+}
+
+async fn an_index_is_changed_as_it_was_read(session: &EngineSession) {
+    run(session, PRICED).await.completed();
+
+    let by_price = index_of(session, "PRICED", "BY_PRICE").await.unwrap();
+    assert_eq!(by_price.keys[0], key("PRICE DESC", false));
+    assert!(matches!(&by_price.keys[1], IndexKeyInput::Expression { sql, descending: true } if sql.contains("LOWER")));
+    drop_index(session, &by_price).await;
+    change(
+        session,
+        EngineTableChange::AddIndex {
+            index: by_price.clone(),
+        },
+    )
+    .await;
+    assert_eq!(index_of(session, "PRICED", "BY_PRICE").await, Some(by_price));
+
+    let unique = index_of(session, "PRICED", "UQ_PRICED").await.unwrap();
+    assert_eq!(unique.keys, [key("CODE", false)]);
+    assert!(unique.is_constraint && unique.unique);
+    drop_index(session, &unique).await;
+    assert!(index_of(session, "UNRELATED", "UQ_PRICED").await.is_some());
+    let renamed = EngineIndex {
+        name: "UQ_CODE".to_owned(),
+        ..unique
+    };
+    change(session, EngineTableChange::AddIndex { index: renamed.clone() }).await;
+    assert_eq!(index_of(session, "PRICED", "UQ_CODE").await, Some(renamed));
 }
 
 async fn figures_are_read(session: &EngineSession) {

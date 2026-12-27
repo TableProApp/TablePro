@@ -104,7 +104,11 @@ impl EngineSession {
 }
 
 impl EngineSession {
-    async fn on_editor<T, Work, Running>(&self, cancel: Option<Arc<CancelToken>>, work: Work) -> Result<T, CoreError>
+    pub(super) async fn on_editor<T, Work, Running>(
+        &self,
+        cancel: Option<Arc<CancelToken>>,
+        work: Work,
+    ) -> Result<T, CoreError>
     where
         T: Send + 'static,
         Work: FnOnce(Arc<dyn EditorSession>, CallOptions) -> Running + Send + 'static,

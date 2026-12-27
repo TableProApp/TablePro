@@ -643,8 +643,25 @@ fn each_edit_of_a_table_is_one_statement() {
             "CREATE UNIQUE INDEX \"SHOP\".\"BY_C\" ON \"SHOP\".\"ORDERS\" (\"C\")".to_owned(),
         ),
         (
-            AppTableChange::DropIndex("BY_C".to_owned()),
+            AppTableChange::AddIndex(IndexInfo {
+                constraint: Some("UNIQUE (\"C\")".to_owned()),
+                ..index()
+            }),
+            format!("{alter} ADD CONSTRAINT \"BY_C\" UNIQUE (\"C\")"),
+        ),
+        (
+            AppTableChange::DropIndex {
+                name: "BY_C".to_owned(),
+                is_constraint: false,
+            },
             "DROP INDEX \"SHOP\".\"BY_C\"".to_owned(),
+        ),
+        (
+            AppTableChange::DropIndex {
+                name: "BY_C".to_owned(),
+                is_constraint: true,
+            },
+            format!("{alter} DROP CONSTRAINT \"BY_C\""),
         ),
         (
             AppTableChange::DropForeignKey("FK".to_owned()),

@@ -49,6 +49,24 @@ pub enum IndexKeyInput {
     Expression { sql: String, descending: bool },
 }
 
+impl From<IndexKeyInput> for IndexKey {
+    fn from(key: IndexKeyInput) -> Self {
+        match key {
+            IndexKeyInput::Column { name, descending } => Self::Column { name, descending },
+            IndexKeyInput::Expression { sql, descending } => Self::Expression { sql, descending },
+        }
+    }
+}
+
+impl From<IndexKey> for IndexKeyInput {
+    fn from(key: IndexKey) -> Self {
+        match key {
+            IndexKey::Column { name, descending } => Self::Column { name, descending },
+            IndexKey::Expression { sql, descending } => Self::Expression { sql, descending },
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct IndexInput {
     pub name: String,
@@ -869,14 +887,7 @@ fn draft_column(
 pub(crate) fn index_info(input: IndexInput) -> IndexInfo {
     IndexInfo {
         name: input.name,
-        keys: input
-            .keys
-            .into_iter()
-            .map(|key| match key {
-                IndexKeyInput::Column { name, descending } => IndexKey::Column { name, descending },
-                IndexKeyInput::Expression { sql, descending } => IndexKey::Expression { sql, descending },
-            })
-            .collect(),
+        keys: input.keys.into_iter().map(Into::into).collect(),
         unique: input.unique,
         primary: input.primary,
         predicate: input.predicate,

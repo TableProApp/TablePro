@@ -36,16 +36,16 @@ pub use debugger::{
     EngineDebugPreparation, EngineDebugPreparationReason, EngineDebugRequest, EngineDebugUnit, EngineDebugUnitKind,
 };
 pub use principals::{
-    EngineGrant, EngineGrantsOf, EnginePrincipal, EnginePrincipalChange, EnginePrincipalPlan, EnginePrincipalRef,
-    EnginePrincipalRefusal, EnginePrincipalStatement, EnginePrivilege, EnginePrivilegeCatalog, EnginePrivilegeCategory,
-    EnginePrivilegeScope, EngineRoleMembership,
+    EngineGrant, EngineGrantsOf, EnginePrincipal, EnginePrincipalChange, EnginePrincipalDatabase, EnginePrincipalPlan,
+    EnginePrincipalRef, EnginePrincipalRefusal, EnginePrincipalStatement, EnginePrivilege, EnginePrivilegeCatalog,
+    EnginePrivilegeCategory, EnginePrivilegeScope, EngineRoleMembership,
 };
 pub use row_stream::{EngineRowStream, EngineStreamPart};
 pub use rows::{EngineCell, EngineCellEdit, EngineColumn, EngineRowChange, EngineRowRefusal, EngineRowWrite};
 pub use session::{EngineHeldState, EngineSession};
 pub use structure::{
-    EngineColumnDefinition, EngineColumnReorder, EngineDefaultOnNull, EngineIdentity, EnginePlan, EngineProgramKind,
-    EngineRelationKind, EngineTableChange,
+    EngineColumnDefinition, EngineColumnReorder, EngineDefaultOnNull, EngineIdentity, EngineIndex, EnginePlan,
+    EngineProgramKind, EngineRelationKind, EngineTableChange,
 };
 pub use tunnel::{EngineForwardReply, EngineForwarder};
 pub use value::{EngineParameter, EngineValue, EngineValueKind};
