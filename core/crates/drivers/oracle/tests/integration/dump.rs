@@ -120,12 +120,13 @@ const EVERY_KIND: &str = "CREATE TABLE kinds (
   small_ratio BINARY_FLOAT,
   ratio BINARY_DOUBLE,
   binary_digits FLOAT(20),
+  ages INTERVAL YEAR(9) TO MONTH,
   story LONG
 )";
 const KINDS: [&str; 4] = [
     "INSERT INTO kinds VALUES (1, TIMESTAMP '2024-07-02 03:04:05.5 +00:00', TIMESTAMP '2024-07-02 03:04:05 Europe/Paris',
   BFILENAME('DOCS', 'it''s.pdf'), 'AAAR3sAAEAAAACXAAA', 'AAAR3sAAEAAAACXAAA', 'ab', N'é', BINARY_FLOAT_INFINITY,
-  BINARY_DOUBLE_NAN, 0.1, 'a long; story' || CHR(10) || '/')",
+  BINARY_DOUBLE_NAN, 0.1, TO_YMINTERVAL('-200000000-11'), 'a long; story' || CHR(10) || '/')",
     "INSERT INTO kinds (id, region, ratio) VALUES (2, TIMESTAMP '2024-10-27 02:30:00 Europe/Paris CET',
   -BINARY_DOUBLE_INFINITY)",
     "CREATE TABLE raw_kinds (id NUMBER, bytes LONG RAW)",

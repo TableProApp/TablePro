@@ -189,8 +189,8 @@ impl SqlDialect for OracleDialect {
                 "INTERVAL '0-0' YEAR TO MONTH".to_owned()
             }
             Value::Interval(interval) => interval_literal(interval).ok_or_else(unrepresentable)?,
-            Value::Other(other) if matches!(column.kind, ColumnKind::Interval(_)) => {
-                format!("TO_DSINTERVAL({})", string_literal(&other.text))
+            Value::Other(other) if let ColumnKind::Interval(kind) = column.kind => {
+                interval_text(kind, &string_literal(&other.text))
             }
             Value::Undecodable(undecodable) => {
                 return Err(LiteralError::Undecodable {
@@ -532,13 +532,8 @@ fn column_marker(marker: String, value: Value, column: &ColumnInfo) -> Result<(S
                 Value::Text("0-0".to_owned()),
             ));
         }
-        // Finer than a microsecond, which no interval of ours is.
-        Value::Other(other) if matches!(column_type.kind, ColumnKind::Interval(_)) => {
-            return Ok((
-                format!("TO_DSINTERVAL({marker})"),
-                ParamType::Text,
-                Value::Text(other.text),
-            ));
+        Value::Other(other) if let ColumnKind::Interval(kind) = column_type.kind => {
+            return Ok((interval_text(kind, &marker), ParamType::Text, Value::Text(other.text)));
         }
         value => value,
     };
@@ -588,6 +583,15 @@ fn zoned(text_sql: &str, text: &str) -> String {
         false => ZONED_FORMAT,
     };
     format!("TO_TIMESTAMP_TZ({text_sql}, '{format}')")
+}
+
+// One finer than a microsecond, or of more months than 32 bits count, which no interval of ours is.
+fn interval_text(kind: IntervalText, text_sql: &str) -> String {
+    let read = match kind {
+        IntervalText::YearToMonth => "TO_YMINTERVAL",
+        _ => "TO_DSINTERVAL",
+    };
+    format!("{read}({text_sql})")
 }
 
 // An interval of nothing does not say which of the two kinds it is.
@@ -928,6 +932,21 @@ mod tests {
         assert_eq!(
             dialect().literal(&typed, &column).as_deref(),
             Ok("TO_DSINTERVAL('-1 02:03:04.000000001')")
+        );
+    }
+
+    #[test]
+    fn an_interval_of_more_months_than_32_bits_count_is_sent_as_its_text() {
+        let column = column_type("INTERVAL YEAR(9) TO MONTH");
+        let ages = Value::Other(Box::new(tablepro_core::value::OtherValue {
+            type_name: "INTERVAL YEAR TO MONTH".to_owned(),
+            text: "-200000000-11".to_owned(),
+        }));
+
+        assert_eq!(bound("INTERVAL YEAR(9) TO MONTH", ages.clone()), "TO_YMINTERVAL(:2)");
+        assert_eq!(
+            dialect().literal(&ages, &column).as_deref(),
+            Ok("TO_YMINTERVAL('-200000000-11')")
         );
     }
 

@@ -35,9 +35,8 @@ pub(super) fn written_value(
             Ok(plain("EMPTY_BLOB()".to_owned()))
         }
         Value::Bytes(bytes) if bytes.len() > MAX_RAW_LITERAL_BYTES => bytes_variable(bytes, column_type, variable),
-        // Finer than a microsecond, so it is no interval of ours.
-        Value::Other(other) if matches!(column_type.kind, ColumnKind::Interval(_)) => {
-            Ok(plain(format!("TO_DSINTERVAL({})", string_literal(&other.text))))
+        Value::Other(_) if matches!(column_type.kind, ColumnKind::Interval(_)) => {
+            dialect.literal(value, column_type).map(plain)
         }
         _ => dialect.literal(value, &column.column_type).map(plain),
     }
@@ -293,15 +292,21 @@ mod tests {
     }
 
     #[test]
-    fn an_interval_finer_than_a_microsecond_keeps_its_digits() {
-        let interval = Value::Other(Box::new(OtherValue {
-            type_name: "INTERVAL DAY TO SECOND".to_owned(),
-            text: "-3 04:05:06.789000001".to_owned(),
-        }));
+    fn an_interval_that_is_none_of_ours_keeps_its_digits_and_its_kind() {
+        let interval = |text: &str| {
+            Value::Other(Box::new(OtherValue {
+                type_name: "INTERVAL".to_owned(),
+                text: text.to_owned(),
+            }))
+        };
 
         assert_eq!(
-            written("INTERVAL DAY(2) TO SECOND(9)", &interval),
+            written("INTERVAL DAY(2) TO SECOND(9)", &interval("-3 04:05:06.789000001")),
             Ok(plain("TO_DSINTERVAL('-3 04:05:06.789000001')".to_owned()))
+        );
+        assert_eq!(
+            written("INTERVAL YEAR(9) TO MONTH", &interval("200000000-00")),
+            Ok(plain("TO_YMINTERVAL('200000000-00')".to_owned()))
         );
     }
 
