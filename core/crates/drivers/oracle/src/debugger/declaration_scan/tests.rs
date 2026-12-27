@@ -104,6 +104,43 @@ end p;",
 }
 
 #[test]
+fn a_local_may_have_the_name_of_a_method_modifier() {
+    let scan = DeclarationScan::new(
+        "procedure p is
+  member number := 7;
+  static constant varchar2(9) := 'x';
+  final map;
+  constructor exception;
+begin
+  null;
+end p;",
+    );
+
+    assert_eq!(names(&scan, 7), ["MEMBER", "STATIC", "FINAL"]);
+    assert_eq!(named(&scan, 7, "MEMBER").type_text.as_deref(), Some("NUMBER"));
+}
+
+#[test]
+fn a_method_of_a_type_body_is_a_subprogram() {
+    let scan = DeclarationScan::new(
+        "type body spot as
+  overriding member function away(p_x number) return number is
+    member number;
+  begin
+    return p_x;
+  end;
+  constructor function spot(p_y number) return self as result is
+  begin
+    return;
+  end;
+end;",
+    );
+
+    assert_eq!(names(&scan, 5), ["P_X", "MEMBER"]);
+    assert_eq!(names(&scan, 9), ["P_Y"]);
+}
+
+#[test]
 fn types_cursors_and_exceptions_are_no_variables() {
     let scan = DeclarationScan::new(
         "function f_calc(p_a number, p_b in out nocopy varchar2 default 'x') return number is

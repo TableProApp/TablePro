@@ -136,19 +136,45 @@ pub(crate) fn names(sql: &str) -> impl Iterator<Item = String> {
         .map(|word| word.text)
 }
 
-// The one structure change that commits nothing is a private temporary table that goes with its transaction, made or
-// dropped. A drop doesn't say which kind it is, and a transaction taken for open is still there to be rolled back.
+// The one structure change that commits nothing is of a private temporary table: made to go with its transaction, emptied
+// or dropped. A drop doesn't say which kind it is, and a transaction taken for open is still there to be rolled back.
 pub(crate) fn may_keep_transaction(sql: &str) -> bool {
     let words = words(sql, usize::MAX);
     let holds = |at: usize, keywords: &[&str]| {
         let found = words.iter().skip(at).map(HeaderWord::keyword);
         found.take(keywords.len()).eq(keywords.iter().copied())
     };
-    if holds(0, &["DROP", "TABLE"]) {
+    if holds(0, &["DROP", "TABLE"]) || holds(0, &["TRUNCATE", "TABLE"]) {
         return words.iter().any(|word| word.text.starts_with(PRIVATE_TABLE));
     }
     holds(0, &["CREATE", "PRIVATE", "TEMPORARY", "TABLE"])
         && !(0..words.len()).any(|at| holds(at, &["ON", "COMMIT", "PRESERVE"]))
+}
+
+// Whether running the statement leaves a plan of its own to read.
+pub(crate) fn runs_by_a_plan(sql: &str) -> bool {
+    match StatementRole::of(sql) {
+        StatementRole::Query | StatementRole::RowChange => true,
+        StatementRole::Definition => fills_a_new_table(sql),
+        _ => false,
+    }
+}
+
+fn fills_a_new_table(sql: &str) -> bool {
+    let words = words(sql, usize::MAX);
+    let word = |index: usize| words.get(index).map(HeaderWord::keyword).unwrap_or_default();
+    let makes_a_table = word(0) == "CREATE" && (1..=3).any(|at| word(at) == "TABLE");
+    let mut depth = 0_i32;
+    makes_a_table
+        && (0..words.len()).any(|at| {
+            match word(at) {
+                "(" => depth += 1,
+                ")" => depth -= 1,
+                _ => {}
+            }
+            let query = (at + 1..words.len()).map(word).find(|word| *word != "(");
+            depth == 0 && word(at) == "AS" && matches!(query, Some("SELECT" | "WITH"))
+        })
 }
 
 pub(crate) fn commits(sql: &str) -> bool {
@@ -237,9 +263,38 @@ mod tests {
             ("DROP TABLE ora$ptt_t", true),
             ("drop table shop.\"ORA$PTT_T\"", true),
             ("DROP TABLE t", false),
+            ("TRUNCATE TABLE ora$ptt_t", true),
+            ("TRUNCATE TABLE t", false),
             ("ALTER TABLE t ADD ora$ptt_a NUMBER", false),
         ] {
             assert_eq!(may_keep_transaction(sql), keeps, "{sql}");
+        }
+    }
+
+    #[test]
+    fn only_a_statement_with_a_plan_is_run_for_one() {
+        for sql in [
+            "SELECT 1 FROM dual",
+            "WITH a AS (SELECT 1 x FROM dual) SELECT * FROM a",
+            "MERGE INTO t USING s ON (1=1) WHEN MATCHED THEN UPDATE SET a = 1",
+            "CREATE TABLE c AS SELECT * FROM t",
+            "CREATE GLOBAL TEMPORARY TABLE c (a) ON COMMIT PRESERVE ROWS AS (WITH q AS (SELECT 1 a FROM dual) SELECT a FROM q)",
+        ] {
+            assert!(runs_by_a_plan(sql), "{sql}");
+        }
+        for sql in [
+            "COMMIT",
+            "/* c */ rollback",
+            "BEGIN COMMIT; END;",
+            "CREATE TABLE c (a NUMBER, b NUMBER AS (a + 1))",
+            "CREATE TABLE \"AS\" (a CLOB) LOB (a) STORE AS (TABLESPACE users)",
+            "CREATE VIEW v AS SELECT 1 a FROM dual",
+            "CREATE INDEX i ON t (a)",
+            "TRUNCATE TABLE t",
+            "SAVEPOINT here",
+            "",
+        ] {
+            assert!(!runs_by_a_plan(sql), "{sql}");
         }
     }
 

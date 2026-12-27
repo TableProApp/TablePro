@@ -201,7 +201,15 @@ impl Writer<'_> {
             let original = original.filter(|values| !values.is_empty() && values.len() == self.columns.len());
             let values = original.ok_or(AppRowRefusal::NoIdentity { row })?;
             let pairs = self.columns.iter().map(|column| column.name.as_str()).zip(values);
-            let predicate = self.predicate(row, pairs, parameters)?;
+            let first = parameters.len();
+            let mut predicate = self.predicate(row, pairs, parameters)?;
+            if let Some(alike) = self.alike(values) {
+                parameters.extend_from_within(first..);
+                predicate = format!(
+                    "{predicate} AND EXISTS (SELECT 1 FROM {} WHERE {predicate} HAVING {alike})",
+                    self.table
+                );
+            }
             return Ok(self.dialect.one_row_matching(predicate));
         }
         let values = self
@@ -217,6 +225,29 @@ impl Writer<'_> {
         self.predicate(row, values.into_iter(), parameters)
     }
 
+    // True of rows that hold the same where they all read as NULL. Rows that differ there read alike, and then none of
+    // them is the one the person meant for sure.
+    fn alike(&self, values: &[AppValue]) -> Option<String> {
+        let nulls = self
+            .columns
+            .iter()
+            .zip(values)
+            .filter(|(_, value)| **value == AppValue::Null);
+        let same: Vec<String> = nulls
+            .filter_map(|(column, _)| self.empty_read_as_null(&column.name))
+            .map(|empty| format!("COUNT(DISTINCT CASE WHEN {empty} THEN 1 ELSE 0 END) = 1"))
+            .collect();
+        (!same.is_empty()).then(|| same.join(" AND "))
+    }
+
+    fn empty_read_as_null(&self, name: &str) -> Option<String> {
+        let column_type = self
+            .column(name)
+            .and_then(|column| self.dialect.parse_type(column.type_name.as_deref()?).ok());
+        self.dialect
+            .empty_read_as_null(&self.dialect.quote_identifier(name), column_type.as_ref())
+    }
+
     fn predicate<'v>(
         &self,
         row: i64,
@@ -227,7 +258,10 @@ impl Writer<'_> {
             .map(|(name, value)| {
                 let quoted = self.dialect.quote_identifier(name);
                 if *value == AppValue::Null {
-                    return Ok(format!("{quoted} IS NULL"));
+                    return Ok(match self.empty_read_as_null(name) {
+                        Some(empty) => format!("({quoted} IS NULL OR {empty})"),
+                        None => format!("{quoted} IS NULL"),
+                    });
                 }
                 if !self.is_comparable(name) {
                     return Err(AppRowRefusal::NotComparable {

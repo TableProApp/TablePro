@@ -12,17 +12,29 @@ pub(crate) const ENABLE_SQL: &str = "CALL sys.DBMS_OUTPUT.ENABLE(NULL)";
 
 const FIRST_WITH_LONG_CALLS: u32 = 12;
 
-// What a block reads the next printed line with, into a VARCHAR2(32767) and an INTEGER that is 0 when there was one. A
-// call of 11.2 brings no line over 4,000 bytes, so there the block asks the package itself.
-pub(crate) fn get_line(major: u32, line: &str, status: &str) -> String {
-    match major < FIRST_WITH_LONG_CALLS {
-        true => format!("sys.DBMS_OUTPUT.GET_LINE({line}, {status})"),
-        false => call_line(line, status),
+// Sets the statement that brings the next printed line. A call of 11.2 brings none over 4,000 bytes, so there a block of
+// its own asks, once the server says that `sys` in a block is the schema.
+pub(crate) fn choose_get_line(major: u32, statement: &str) -> String {
+    let call = format!("{statement} := 'CALL sys.DBMS_OUTPUT.GET_LINE(:1, :2)';");
+    if major >= FIRST_WITH_LONG_CALLS {
+        return call;
     }
+    format!(
+        "{call} \
+        DECLARE a VARCHAR2(200); b VARCHAR2(200); c VARCHAR2(200); d VARCHAR2(200); e NUMBER; g NUMBER; BEGIN \
+            EXECUTE IMMEDIATE 'CALL sys.DBMS_UTILITY.NAME_RESOLVE(''sys.DBMS_OUTPUT'', 1, :1, :2, :3, :4, :5, :6)' \
+                USING OUT a, OUT b, OUT c, OUT d, OUT e, OUT g; \
+            IF a = 'SYS' AND b = 'DBMS_OUTPUT' AND c IS NULL AND d IS NULL THEN \
+                {statement} := 'BEGIN sys.DBMS_OUTPUT.GET_LINE(:1, :2); END;'; \
+            END IF; \
+            EXCEPTION WHEN OTHERS THEN IF SQLCODE = -1013 THEN RAISE; END IF; \
+        END;"
+    )
 }
 
-fn call_line(line: &str, status: &str) -> String {
-    format!("EXECUTE IMMEDIATE 'CALL sys.DBMS_OUTPUT.GET_LINE(:1, :2)' USING OUT {line}, OUT {status}")
+// Into a VARCHAR2(32767) and an INTEGER that is 0 when there was a line.
+pub(crate) fn get_line(statement: &str, line: &str, status: &str) -> String {
+    format!("EXECUTE IMMEDIATE {statement} USING OUT {line}, OUT {status}")
 }
 
 const TRANSACTION_SQL: &str = "SELECT sys.DBMS_TRANSACTION.LOCAL_TRANSACTION_ID FROM sys.dual";
@@ -52,12 +64,15 @@ fn pieces(variable: &str, first_bind: usize) -> String {
 
 // One line may fill a VARCHAR2 too: the line that no longer fits goes on its own.
 // The transaction comes first: a login that may not ask still has its lines.
-fn read_sql(transaction_sql: &str, get_line: &str) -> String {
+fn read_sql(transaction_sql: &str, major: u32) -> String {
+    let (choose, get_line) = (choose_get_line(major, "r"), get_line("r", "l", "s"));
     let (lines, line) = (pieces("o", 1), pieces("l", PIECES + 1));
     let (more, open, schema) = (2 * PIECES + 1, 2 * PIECES + 2, 2 * PIECES + 3);
     format!(
-        "DECLARE l VARCHAR2(32767); o VARCHAR2(32767); s INTEGER; f VARCHAR2(1); t VARCHAR2(200); BEGIN \
+        "DECLARE l VARCHAR2(32767); o VARCHAR2(32767); s INTEGER; f VARCHAR2(1); t VARCHAR2(200); \
+            r VARCHAR2(200); BEGIN \
             EXECUTE IMMEDIATE '{transaction_sql}' INTO t; \
+            {choose} \
             LOOP \
                 {get_line}; \
                 EXIT WHEN s <> 0; \
@@ -120,11 +135,11 @@ impl Notices {
     // What DBMS_OUTPUT holds, and how the session stands. A login may have lost either package, and the one it still has
     // counts.
     pub(crate) fn collect(&mut self, session: &Session<'_>, events: &Events) -> Result<Settled, DriverError> {
-        let get_line = get_line(session.version()?.major, "l", "s");
-        if let Some(settled) = self.read(session, events, &read_sql(TRANSACTION_SQL, &get_line))? {
+        let major = session.version()?.major;
+        if let Some(settled) = self.read(session, events, &read_sql(TRANSACTION_SQL, major))? {
             return Ok(settled);
         }
-        self.read(session, events, &read_sql("SELECT NULL FROM sys.dual", &get_line))?;
+        self.read(session, events, &read_sql("SELECT NULL FROM sys.dual", major))?;
         Ok(Settled {
             in_transaction: holds_transaction(session)?,
             schema: current_schema(session)?,

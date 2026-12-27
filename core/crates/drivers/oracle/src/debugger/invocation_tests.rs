@@ -306,17 +306,32 @@ fn a_value_is_written_whole_whatever_its_type() {
     }
 }
 
-// A CALL of 11.2 brings no line over 4,000 bytes and fails instead, after the routine did its work.
+// A CALL of 11.2 brings no line over 4,000 bytes, and a block may read one only where `sys` is the schema.
 #[test]
-fn an_old_server_is_asked_for_a_printed_line_by_the_block_itself() {
+fn an_old_server_is_asked_for_a_printed_line_by_a_block_of_its_own() {
     let entry = procedure(Vec::new());
-    let old = Invocation::of(&entry, &given(&[]), 11).unwrap();
-    holds(&old, &["    sys.DBMS_OUTPUT.GET_LINE(l_line, l_status);"]);
-    let new = Invocation::of(&entry, &given(&[]), 12).unwrap();
-    holds(
-        &new,
-        &["'CALL sys.DBMS_OUTPUT.GET_LINE(:1, :2)' USING OUT l_line, OUT l_status;"],
-    );
+    let of = |major| Invocation::of(&entry, &given(&[]), major).unwrap();
+    let call = "l_get_line := 'CALL sys.DBMS_OUTPUT.GET_LINE(:1, :2)';";
+    let read = "EXECUTE IMMEDIATE l_get_line USING OUT l_line, OUT l_status;";
+    let block = "l_get_line := 'BEGIN sys.DBMS_OUTPUT.GET_LINE(:1, :2); END;';";
+    holds(&of(11), &[call, "NAME_RESOLVE(''sys.DBMS_OUTPUT''", block, read]);
+    holds(&of(12), &[call, read]);
+    assert!(!of(12).block.contains("NAME_RESOLVE"));
+}
+
+// A package named SYS in the routine's schema would answer such a call itself, as the person.
+#[test]
+fn the_block_calls_no_supplied_package_by_itself() {
+    for major in [11, 12, 23] {
+        let block = Invocation::of(&procedure(vec![output("P", "RAW")]), &given(&[]), major)
+            .unwrap()
+            .block;
+        for (at, _) in block.to_lowercase().match_indices("sys.") {
+            let before = &block[..at];
+            let is_text = before.lines().last().unwrap_or_default().matches('\'').count() % 2 == 1;
+            assert!(is_text || block[at..].starts_with("SYS.DUAL"), "{}", &block[at..]);
+        }
+    }
 }
 
 #[test]

@@ -74,12 +74,6 @@ END;"
     )
 }
 
-// The supervisor runs nothing of the person's, so its schema can be its own, where SYS means the schema.
-pub(super) const OWN_SCHEMA: &str = "BEGIN
-  EXECUTE IMMEDIATE 'ALTER SESSION SET CURRENT_SCHEMA = \"' \
-    || REPLACE(SYS_CONTEXT('USERENV', 'SESSION_USER'), '\"', '\"\"') || '\"';
-END;";
-
 pub(super) fn attach() -> String {
     format!(
         "DECLARE

@@ -204,6 +204,24 @@ impl Parser {
             .map(|header| header.len() + 1)
     }
 
+    // How many words stand before a method of a type body. A variable may have the name of any of them.
+    fn method_modifiers(&self) -> Option<usize> {
+        const MODIFIERS: &[&str] = &[
+            "MEMBER",
+            "STATIC",
+            "CONSTRUCTOR",
+            "MAP",
+            "ORDER",
+            "OVERRIDING",
+            "FINAL",
+            "INSTANTIABLE",
+        ];
+        let tokens = self.tokens.get(self.position..)?;
+        let length = tokens.iter().take_while(|token| token.is_word(MODIFIERS)).count();
+        let method = tokens.get(length)?.is_word(&["PROCEDURE", "FUNCTION"]);
+        (length > 0 && method).then_some(length)
+    }
+
     fn outside(&mut self, token: &Token) {
         if token.is_word(&["PROCEDURE", "FUNCTION"]) {
             self.subprogram_header(token.line);
@@ -236,6 +254,7 @@ impl Parser {
         if self.current().is_some_and(|token| token.is_symbol("(")) {
             self.parameters(index, block);
         }
+        let mut returns_self = false;
         let mut depth = 0;
         while let Some(token) = self.tokens.get(self.position) {
             depth += depth_change(token);
@@ -243,9 +262,12 @@ impl Parser {
             if depth == 0 && token.is_symbol(";") {
                 return;
             }
-            if depth == 0 && token.is_word(&["IS", "AS"]) {
+            // A constructor returns SELF AS RESULT, and its body comes after that.
+            let is_result = token.is_word(&["AS"]) && self.current_is_word(&["RESULT"]);
+            if depth == 0 && token.is_word(&["IS", "AS"]) && !(is_result && returns_self) {
                 break;
             }
+            returns_self = token.is_word(&["SELF"]);
         }
         // A body in another language has no PL/SQL to step through.
         if self.current_is_word(&["LANGUAGE", "EXTERNAL"]) {
@@ -329,18 +351,8 @@ impl Parser {
             self.open(token.line, Phase::Declare);
             return;
         }
-        // What may stand before a method of a type body.
-        if token.is_word(&[
-            "MEMBER",
-            "STATIC",
-            "CONSTRUCTOR",
-            "MAP",
-            "ORDER",
-            "OVERRIDING",
-            "FINAL",
-            "INSTANTIABLE",
-        ]) {
-            self.position += 1;
+        if let Some(length) = self.method_modifiers() {
+            self.position += length;
             return;
         }
         if token.is_word(&["TYPE", "SUBTYPE", "CURSOR", "PRAGMA"]) || !token.is_name() {

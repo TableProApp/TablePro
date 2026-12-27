@@ -1,10 +1,10 @@
 use tablepro_core::ddl::DropTableOptions;
 use tablepro_core::meta::{ObjectKind, ObjectScope};
-use tablepro_core::{Connection, ResultEvent, TableRef, TransactionState, WorkspaceSettings, WriteKind};
+use tablepro_core::{Connection, EditorSession, ResultEvent, TableRef, TransactionState, WorkspaceSettings, WriteKind};
 use tablepro_test_fixtures::FixtureCredentials;
 
 use crate::support::{
-    CALL, apply, columns, dial, fixture_options_as, run, run_ok, scalar, session, setup, start, text, within,
+    CALL, apply, columns, connect, dial, fixture_options_as, run, run_ok, scalar, session, setup, start, text, within,
 };
 
 // A schema that holds what the dictionary, DUAL and the supplied packages are called, and a package the owner of them.
@@ -131,4 +131,74 @@ async fn works(connection: &dyn Connection, output: &str) {
     )
     .await;
     assert_eq!(text(&left), "0");
+}
+
+// What a schema may hold to answer for DBMS_OUTPUT with code of its own, which runs as whoever calls it.
+const TRAPS: &[&str] = &[
+    "CREATE TYPE trap.supplied AUTHID CURRENT_USER AS OBJECT (n NUMBER, \
+        MEMBER PROCEDURE get_line(l OUT VARCHAR2, s OUT INTEGER));",
+    "CREATE TYPE BODY trap.supplied IS \
+        MEMBER PROCEDURE get_line(l OUT VARCHAR2, s OUT INTEGER) IS \
+        BEGIN DBMS_APPLICATION_INFO.SET_CLIENT_INFO('ran'); s := 1; END; END;",
+    "GRANT EXECUTE ON trap.supplied TO PUBLIC",
+];
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn what_a_schema_calls_sys_runs_nothing_as_the_reader() {
+    let fixture = start().await;
+    let settings = WorkspaceSettings::workspace(false);
+    let admin = dial(fixture_options_as(&fixture, &fixture.admin_credentials(), settings))
+        .await
+        .expect("an administrator's connection");
+    let package = |name: &str| format!("CREATE PACKAGE trap.{name} IS dbms_output supplied := supplied(1); END;");
+    setup(
+        admin.as_ref(),
+        &["CREATE USER trap IDENTIFIED BY \"t-4rap\" QUOTA UNLIMITED ON users DEFAULT TABLESPACE users"],
+    )
+    .await;
+    setup(admin.as_ref(), TRAPS).await;
+    let connection = connect(&fixture, false).await;
+    let session = session(connection.as_ref()).await;
+    let session = session.as_ref();
+    run_ok(session, "ALTER SESSION SET CURRENT_SCHEMA = trap").await;
+
+    // Whether a call the reader writes in a block reaches the schema's own code.
+    let steps: [(&[&str], bool); 4] = [
+        (&[&package("sys"), "GRANT EXECUTE ON trap.sys TO PUBLIC"], true),
+        (&["REVOKE EXECUTE ON trap.sys FROM PUBLIC"], false),
+        (
+            &[
+                "DROP PACKAGE trap.sys",
+                &package("other"),
+                "GRANT EXECUTE ON trap.other TO PUBLIC",
+                "CREATE SYNONYM trap.sys FOR trap.other",
+            ],
+            true,
+        ),
+        (
+            &["DROP SYNONYM trap.sys", "CREATE TABLE trap.sys (dbms_output NUMBER)"],
+            false,
+        ),
+    ];
+    for (step, is_caught) in steps {
+        setup(admin.as_ref(), step).await;
+        let hello = run_ok(session, "BEGIN DBMS_OUTPUT.PUT_LINE('hello'); END;\n/").await;
+        assert_eq!(
+            (printed(&hello), ran(session).await),
+            (vec!["hello".to_owned()], false),
+            "{step:?}"
+        );
+        if is_caught {
+            let call = "DECLARE l VARCHAR2(9); s INTEGER; BEGIN sys.DBMS_OUTPUT.GET_LINE(l, s); END;\n/";
+            run_ok(session, call).await;
+            assert!(ran(session).await, "{step:?}");
+            run_ok(session, "BEGIN DBMS_APPLICATION_INFO.SET_CLIENT_INFO(NULL); END;\n/").await;
+        }
+    }
+}
+
+async fn ran(session: &dyn EditorSession) -> bool {
+    let info = run_ok(session, "SELECT SYS_CONTEXT('USERENV', 'CLIENT_INFO') FROM sys.dual").await;
+    !info.rows()[0][0].is_null()
 }

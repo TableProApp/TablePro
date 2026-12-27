@@ -42,7 +42,8 @@ const SORTED_CHARACTERS: u32 = 1_000;
 
 const FIRST_WITH_ROW_WINDOWS: u32 = 12;
 const FIRST_WITH_BOOLEAN: u32 = 23;
-const ROW_NUMBER: &str = "\"__tablepro_row\"";
+// The last column of a page whose columns nobody named. No result shows it.
+pub(crate) const ROW_NUMBER: &str = "__tablepro_row";
 
 const NULL_TESTS: &[FilterOp] = &[FilterOp::IsNull, FilterOp::IsNotNull];
 // Oracle compares none of the large types with `=`.
@@ -278,10 +279,14 @@ impl SqlDialect for OracleDialect {
         if offset == 0 {
             return format!("SELECT * FROM ({sorted}) WHERE ROWNUM <= {last}");
         }
-        format!(
-            "SELECT {} FROM (SELECT page.*, ROWNUM AS {ROW_NUMBER} FROM ({sorted}) page WHERE ROWNUM <= {last}) \
-             WHERE {ROW_NUMBER} > {offset} ORDER BY {ROW_NUMBER}",
+        let names = if names.is_empty() {
+            "*".to_owned()
+        } else {
             names.join(", ")
+        };
+        format!(
+            "SELECT {names} FROM (SELECT page.*, ROWNUM AS \"{ROW_NUMBER}\" FROM ({sorted}) page \
+             WHERE ROWNUM <= {last}) WHERE \"{ROW_NUMBER}\" > {offset} ORDER BY \"{ROW_NUMBER}\""
         )
     }
 
@@ -289,29 +294,15 @@ impl SqlDialect for OracleDialect {
         self.major_version < FIRST_WITH_ROW_WINDOWS
     }
 
-    fn page_by_row_address(
-        &self,
-        table_sql: &str,
-        condition: Option<&str>,
-        order_by: Option<&str>,
-        limit: u64,
-        offset: u64,
-    ) -> Option<String> {
-        let filter = condition
-            .map(|condition| format!(" WHERE {condition}"))
-            .unwrap_or_default();
-        let sort = order_by.map(|order| format!(" ORDER BY {order}")).unwrap_or_default();
-        let last = offset.saturating_add(limit);
-        Some(format!(
-            "SELECT source.* FROM {table_sql} source, (SELECT address, ROWNUM AS {ROW_NUMBER} FROM \
-             (SELECT ROWID AS address FROM {table_sql}{filter}{sort}) WHERE ROWNUM <= {last}) page \
-             WHERE source.ROWID = page.address AND page.{ROW_NUMBER} > {offset} ORDER BY page.{ROW_NUMBER}"
-        ))
-    }
-
     fn regex_predicate(&self, column_sql: &str, pattern_sql: &str, ignores_case: bool) -> Option<String> {
         let flags = if ignores_case { ", 'i'" } else { "" };
         Some(format!("REGEXP_LIKE({column_sql}, {pattern_sql}{flags})"))
+    }
+
+    fn empty_read_as_null(&self, column_sql: &str, column_type: Option<&ColumnType>) -> Option<String> {
+        column_type
+            .is_none_or(|column_type| matches!(column_type.name.as_str(), "CLOB" | "NCLOB" | "BLOB"))
+            .then(|| format!("LENGTH({column_sql}) = 0"))
     }
 
     fn one_row_matching(&self, predicate: String) -> String {

@@ -41,7 +41,8 @@ pub(super) fn declarations() -> String {
 }
 
 // For a routine's own values, which may be longer than a VARCHAR2 or hold what the database's character set does not.
-// A slice of a CLOB that would cut a character in two comes back one unit short, and the next has to start there.
+// A slice of a CLOB that would cut a character in two comes back one unit short, and the next has to start there. The
+// block runs in the person's schema, where a package named SYS would capture a call of its own to a supplied one.
 pub(super) fn long_declarations() -> String {
     let lob = |name: &str, lob: &str, text: &str| {
         format!(
@@ -74,10 +75,15 @@ pub(super) fn long_declarations() -> String {
     finish(p IS NULL);
   END;
   PROCEDURE put_raw(p RAW) IS
-    l_length INTEGER := NVL(SYS.UTL_RAW.LENGTH(p), 0);
+    l_bytes BLOB := p;
+    l_at INTEGER := 1;
+    l_part RAW({RAW_SLICE});
   BEGIN
-    FOR i IN 0 .. CEIL(l_length / {RAW_SLICE}) - 1 LOOP
-      append(RAWTOHEX(SYS.UTL_RAW.SUBSTR(p, i * {RAW_SLICE} + 1, LEAST({RAW_SLICE}, l_length - i * {RAW_SLICE}))));
+    LOOP
+      EXECUTE IMMEDIATE 'CALL sys.DBMS_LOB.SUBSTR(:1, {RAW_SLICE}, :2) INTO :3' USING l_bytes, l_at, OUT l_part;
+      EXIT WHEN l_part IS NULL;
+      append(RAWTOHEX(l_part));
+      l_at := l_at + {RAW_SLICE};
     END LOOP;
     finish(p IS NULL);
   END;{}{}",

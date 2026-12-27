@@ -10,9 +10,10 @@ use tablepro_core::{
 use crate::catalog::{Cells, column_type};
 use crate::editor_run::{RunOutcome, stopped};
 use crate::errors::ends_connection;
+use crate::server_output::holds_transaction;
 use crate::session::{Events, Session};
 use crate::session_state::current_schema;
-use crate::statement_role::{StatementRole, bare};
+use crate::statement_role::{StatementRole, bare, may_keep_transaction, runs_by_a_plan};
 
 pub(crate) const VARIANTS: &[ExplainVariant] = &[
     ExplainVariant::driver(
@@ -106,10 +107,13 @@ impl PlanRun<'_> {
         let sql = bare(sql);
         let plan = match kind {
             PlanKind::Estimated => self.estimated(sql),
+            // The server would run it all the same, and a COMMIT ends the person's transaction.
+            PlanKind::Actual if !runs_by_a_plan(sql) => Ok(Vec::new()),
             PlanKind::Actual => self.actual(sql),
         };
         self.session.gate().hold();
         self.session.settle()?;
+        let open = self.open && self.leaves_open(kind, sql, plan.is_ok())?;
         let end = match plan {
             Ok(rows) if rows.is_empty() => RunEnd::Failed(DriverError::Unsupported {
                 feature: UnsupportedFeature::QueryPlan,
@@ -122,7 +126,7 @@ impl PlanRun<'_> {
             Err(error) if ends_connection(&error) => return Err(error),
             Err(error) => RunEnd::Failed(error),
         };
-        if !self.open {
+        if !open {
             // An actual plan ran its statement, which is saved like any other.
             match end {
                 RunEnd::Completed => self.session.commit()?,
@@ -136,11 +140,19 @@ impl PlanRun<'_> {
                 PlanKind::Actual => current_schema(self.session)?,
                 PlanKind::Estimated => None,
             },
-            transaction: match self.open {
+            transaction: match open {
                 true => TransactionState::InTransaction,
                 false => TransactionState::Idle,
             },
         })
+    }
+
+    // A table filled as it is made commits, before it and after it. Nothing else with a plan ends a transaction.
+    fn leaves_open(&self, kind: PlanKind, sql: &str, made: bool) -> Result<bool, DriverError> {
+        if kind == PlanKind::Estimated || !runs_by_a_plan(sql) || StatementRole::of(sql) != StatementRole::Definition {
+            return Ok(true);
+        }
+        Ok(holds_transaction(self.session)?.unwrap_or(!made || may_keep_transaction(sql)))
     }
 
     fn estimated(&self, sql: &str) -> Result<Vec<Vec<Value>>, DriverError> {

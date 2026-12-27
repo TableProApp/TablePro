@@ -554,6 +554,7 @@ async fn private_tables_leave_the_transaction_open(session: &dyn EditorSession) 
         "DROP TABLE ora$ptt_t",
         "CREATE PRIVATE TEMPORARY TABLE ora$ptt_u AS SELECT 1 AS id FROM dual",
         "SELECT id FROM ora$ptt_u",
+        "TRUNCATE TABLE ora$ptt_u",
     ] {
         run_ok(session, sql).await;
         assert_eq!(
@@ -619,7 +620,8 @@ async fn a_private_temporary_table_leaves_the_transaction_open() {
     run_ok(
         session.as_ref(),
         "SAVEPOINT here; INSERT INTO kept VALUES (1); \
-         CREATE PRIVATE TEMPORARY TABLE ora$ptt_t (id NUMBER) ON COMMIT DROP DEFINITION",
+         CREATE PRIVATE TEMPORARY TABLE ora$ptt_t (id NUMBER) ON COMMIT DROP DEFINITION; \
+         TRUNCATE TABLE ora$ptt_t",
     )
     .await;
 

@@ -135,6 +135,7 @@ fn block(call: &Call, statement: &str, major: u32) -> String {
   l_error VARCHAR2(32767);
   l_line VARCHAR2(32767);
   l_status INTEGER;
+  l_get_line VARCHAR2(200);
   l_lines PLS_INTEGER := 0;
 {declarations}
 {helpers}
@@ -157,6 +158,7 @@ BEGIN
     put('{count}');
 {outputs}
   END IF;
+  {choose_get_line}
   LOOP
     EXIT WHEN l_lines >= {MAX_OUTPUT_LINES};
     {get_line};
@@ -168,7 +170,8 @@ BEGIN
 END;",
         declarations = call.declarations.join("\n"),
         helpers = payload::long_declarations(),
-        get_line = server_output::get_line(major, "l_line", "l_status"),
+        choose_get_line = server_output::choose_get_line(major, "l_get_line"),
+        get_line = server_output::get_line("l_get_line", "l_line", "l_status"),
         assignments = call.assignments.join("\n"),
         count = call.outputs.len(),
         outputs = outputs.join("\n"),
