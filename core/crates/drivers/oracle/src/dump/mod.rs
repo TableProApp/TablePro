@@ -42,6 +42,12 @@ const IDENTITIES_SQL: &str = "SELECT i.owner, i.table_name, i.column_name, {colu
     JOIN sys.all_sequences s ON s.sequence_owner = i.owner AND s.sequence_name = i.sequence_name \
     WHERE i.owner {owner} AND i.table_name {table}";
 
+// What 12.1.0.1 has instead of the sequence's name, which Oracle makes from the table's number.
+const UNNAMED_IDENTITIES: &str = "(SELECT c.owner, c.table_name, c.column_name, \
+        'ISEQ$$_' || o.object_id AS sequence_name \
+    FROM sys.all_tab_identity_cols c \
+    JOIN sys.all_objects o ON o.owner = c.owner AND o.object_name = c.table_name AND o.object_type = 'TABLE')";
+
 // What another object makes is left out: a materialized view's own table and its logs, a nested table's storage, an
 // index-organized table's overflow and the tables behind an index of another kind.
 const TABLES_SQL: &str = "SELECT t.owner, t.table_name, t.temporary, t.duration, t.table_type, \
@@ -289,7 +295,11 @@ impl CatalogRead<'_> {
     // The options of each identity's sequence, which starts where it is now.
     fn identities(&self) -> Result<HashMap<TableKey, HashMap<String, String>>, DriverError> {
         let mut identities: HashMap<TableKey, HashMap<String, String>> = HashMap::new();
-        for row in self.rows(&IDENTITIES_SQL.replace("{columns}", SEQUENCE_COLUMNS))? {
+        let mut sql = IDENTITIES_SQL.replace("{columns}", SEQUENCE_COLUMNS);
+        if self.server.info.major == 12 && !self.server.names_identity_sequences {
+            sql = sql.replace("{identities}", UNNAMED_IDENTITIES);
+        }
+        for row in self.rows(&sql)? {
             let cells = Cells::new(&row, "ALL_TAB_IDENTITY_COLS");
             let create = sequence_statement("", &cells, 3)?;
             let options = create.trim_start_matches("CREATE SEQUENCE").trim_start().to_owned();

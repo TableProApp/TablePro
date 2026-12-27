@@ -259,6 +259,7 @@ mod tests {
         Grant::new(privilege, PrivilegeScope::Table(employees()))
     }
 
+            names_identity_sequences: true,
     fn on_column(privilege: &str, column: &str) -> Grant {
         let scope = PrivilegeScope::Column {
             table: employees(),
