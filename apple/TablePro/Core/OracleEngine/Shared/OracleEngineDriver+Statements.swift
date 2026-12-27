@@ -116,8 +116,7 @@ nonisolated extension OracleEngineDriver {
 
     // The host's health check is `SELECT 1`, which a server before 23ai refuses.
     private func healthCheck(_ query: String) async throws -> PluginQueryResult? {
-        guard query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "select 1",
-              serverRelease?.selectsWithoutFrom != true else { return nil }
+        guard Self.lacksFrom(query, on: serverRelease) else { return nil }
         let started = ContinuousClock.now
         try await ping()
         return PluginQueryResult(
@@ -127,6 +126,15 @@ nonisolated extension OracleEngineDriver {
             rowsAffected: 0,
             executionTime: (ContinuousClock.now - started).seconds
         )
+    }
+
+    private static func lacksFrom(_ query: String, on release: OracleServerRelease?) -> Bool {
+        release?.selectsWithoutFrom != true
+            && query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "select 1"
+    }
+
+    static func readable(_ query: String, on release: OracleServerRelease?) -> String {
+        lacksFrom(query, on: release) ? "SELECT 1 FROM SYS.DUAL" : query
     }
 
     func executeParameterized(query: String, parameters: [PluginCellValue]) async throws -> PluginQueryResult {
@@ -184,7 +192,7 @@ nonisolated extension OracleEngineDriver {
         context: PluginStatementContext
     ) async throws -> FinishedRun {
         try await follow(
-            query,
+            Self.readable(query, on: serverRelease),
             parameters: OracleEngineParameters.parameters(parameters ?? [], context: context),
             limits: .capped(rowCap, bytes: context.resultByteLimit),
             isPersonsStatement: true
@@ -192,7 +200,7 @@ nonisolated extension OracleEngineDriver {
     }
 
     func executeBoundedQuery(query: String, rowCap: Int) async throws -> PluginQueryResult? {
-        try await follow(query, limits: .capped(max(rowCap, 1))).result()
+        try await follow(Self.readable(query, on: serverRelease), limits: .capped(max(rowCap, 1))).result()
     }
 
     func fetchServerOutput() async throws -> PluginServerOutput {
@@ -201,25 +209,27 @@ nonisolated extension OracleEngineDriver {
 
     // MARK: - Streaming
 
+    // For a file or another table, where an empty cell would pass for the value.
     func streamRows(query: String) -> AsyncThrowingStream<PluginStreamElement, Error> {
-        rowStream(query: query, rowsPerBatch: 1_000, rowBudget: nil)
+        rowStream(query: query, rowsPerBatch: 1_000, rowBudget: nil, refusesUnreadable: true)
     }
 
     // Each row on its own, for the iOS grid, which cuts every value for display as it arrives.
     func streamEachRow(query: String, rowBudget: Int?) -> AsyncThrowingStream<PluginStreamElement, Error> {
-        rowStream(query: query, rowsPerBatch: 1, rowBudget: rowBudget)
+        rowStream(query: query, rowsPerBatch: 1, rowBudget: rowBudget, refusesUnreadable: false)
     }
 
     // The server waits while the reader does, so a table of any size passes through without being held.
     private func rowStream(
         query: String,
         rowsPerBatch: UInt64,
-        rowBudget: Int?
+        rowBudget: Int?,
+        refusesUnreadable: Bool
     ) -> AsyncThrowingStream<PluginStreamElement, Error> {
         PluginRowStream.makeBounded { continuation, abort in
             let reading = Task {
                 do {
-                    var delivery = OracleRowDelivery(rowsPerBatch: rowsPerBatch) {
+                    var delivery = OracleRowDelivery(rowsPerBatch: rowsPerBatch, refusesUnreadable: refusesUnreadable) {
                         _ = await PluginRowStream.deliver($0, to: continuation)
                     }
                     try await self.read(query, rowBudget: rowBudget, into: &delivery)
@@ -235,6 +245,7 @@ nonisolated extension OracleEngineDriver {
     private func read(_ query: String, rowBudget: Int?, into delivery: inout OracleRowDelivery) async throws {
         try Task.checkCancellation()
         let heldTransaction = state.withLockUnchecked { $0.holdsTransaction }
+        let query = Self.readable(query, on: serverRelease)
         let rows = try openEngine().stream(sql: query, parameters: [], settings: OracleRunLimits.streaming(rowBudget))
         var report = OracleRunReport()
         var failure: (any Error)?
@@ -266,12 +277,18 @@ nonisolated extension OracleEngineDriver {
 // rows.
 nonisolated struct OracleRowDelivery {
     let rowsPerBatch: UInt64
+    let refusesUnreadable: Bool
     let send: @Sendable (PluginStreamElement) async -> Void
     private var header: PluginStreamHeader?
     private var sentHeader = false
 
-    init(rowsPerBatch: UInt64, send: @escaping @Sendable (PluginStreamElement) async -> Void) {
+    init(
+        rowsPerBatch: UInt64,
+        refusesUnreadable: Bool = false,
+        send: @escaping @Sendable (PluginStreamElement) async -> Void
+    ) {
         self.rowsPerBatch = rowsPerBatch
+        self.refusesUnreadable = refusesUnreadable
         self.send = send
     }
 
@@ -286,6 +303,9 @@ nonisolated struct OracleRowDelivery {
             break
         case .rows(let set):
             guard set.index() == 0 else { return }
+            if refusesUnreadable, let column = set.undecodableColumn() {
+                throw OracleEngineError(.valueNotExported(column: set.columns()[Int(column)].name))
+            }
             await sendHeader()
             var start: UInt64 = 0
             while start < set.rowCount(), !Task.isCancelled {

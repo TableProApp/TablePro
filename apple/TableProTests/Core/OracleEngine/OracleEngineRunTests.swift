@@ -73,6 +73,15 @@ struct OracleEngineRunTests {
         #expect(OracleRunLimits.streaming(501).rowLimit == 501)
     }
 
+    @Test("SELECT 1 names a table where the server wants one, and any other statement goes as typed")
+    func readableStatement() {
+        let before23 = OracleServerRelease(major: 11, update: 2)
+        #expect(OracleEngineDriver.readable(" select 1 ", on: before23) == "SELECT 1 FROM SYS.DUAL")
+        #expect(OracleEngineDriver.readable("SELECT 1", on: nil) == "SELECT 1 FROM SYS.DUAL")
+        #expect(OracleEngineDriver.readable("SELECT 1", on: OracleServerRelease(major: 23)) == "SELECT 1")
+        #expect(OracleEngineDriver.readable("SELECT 1 FROM t", on: before23) == "SELECT 1 FROM t")
+    }
+
     @Test("Only a run that ended by itself leaves a session to ask")
     func openSession() {
         #expect(report([.finished(outcome: .completed(elapsedMs: 1), transaction: .idle)]).leftSessionOpen)
