@@ -15,7 +15,7 @@ use super::super::push::{asks_again, next_rv};
 use super::super::sealed;
 use super::super::transfers::cut_off;
 use super::super::{PassCtx, ServiceSync, begin};
-use super::send::{Opened, Outgoing, Rows, SEND_ITEMS, Sent, envelopes_of, row_key};
+use super::send::{Opened, Outgoing, Rows, SEND_ITEMS, Sent, row_key};
 use super::shown;
 use super::{colliding_ids, library_kind};
 use crate::adapters::approval;
@@ -297,7 +297,7 @@ fn why(known: &Known<'_>, elsewhere: bool) -> TeamUndecidedReason {
     }
 }
 
-fn step(known: &Known<'_>, rows: &Rows, kv: Version, job: &Job) -> Step {
+fn step(known: &Known<'_>, kv: Version, job: &Job) -> Step {
     let Known {
         key,
         record,
@@ -335,7 +335,7 @@ fn step(known: &Known<'_>, rows: &Rows, kv: Version, job: &Job) -> Step {
                 .map(|_| RejectedCode::SecretKey.as_str().to_owned())
         });
     let elsewhere = shown::goes_elsewhere(key, known.stored, fields);
-    let send = |body: RecordBody, convert: bool, envelopes| match next_rv(floor.as_ref(), kv) {
+    let send = |body: RecordBody, convert: bool| match next_rv(floor.as_ref(), kv) {
         Some(rv) => Step::Send(ToSend {
             write: Outgoing {
                 key: key.clone(),
@@ -343,7 +343,6 @@ fn step(known: &Known<'_>, rows: &Rows, kv: Version, job: &Job) -> Step {
                 rv,
                 body,
                 convert,
-                envelopes,
             },
             digest: digest.clone(),
             elsewhere,
@@ -352,7 +351,7 @@ fn step(known: &Known<'_>, rows: &Rows, kv: Version, job: &Job) -> Step {
     };
     let ask = |reason| Step::Ask(shown::undecided(key, digest.clone(), fields, elsewhere, reason));
     if answer == Some(false) {
-        return send(RecordBody::Deleted, false, envelopes_of(rows, key));
+        return send(RecordBody::Deleted, false);
     }
     let seen = as_seen(known);
     if *twin && copy.is_none() && !seen {
@@ -364,11 +363,11 @@ fn step(known: &Known<'_>, rows: &Rows, kv: Version, job: &Job) -> Step {
     if let Some(copy) = copy {
         return match opened {
             Some(Opened::Record(opened)) if (opened.kv, opened.rv) > (copy.kv, copy.rv) => Step::Later,
-            _ => send(body, false, Vec::new()),
+            _ => send(body, false),
         };
     }
     if seen || answer == Some(true) {
-        return send(body, true, Vec::new());
+        return send(body, true);
     }
     ask(why(known, elsewhere))
 }
@@ -697,7 +696,7 @@ impl ServiceSync {
                     floor,
                     base,
                 };
-                match step(&known, rows, kv, job) {
+                match step(&known, kv, job) {
                     Step::Send(send) => sends.push(send),
                     Step::Ask(item) => asks.push(item),
                     Step::Later => later.push(known.key),

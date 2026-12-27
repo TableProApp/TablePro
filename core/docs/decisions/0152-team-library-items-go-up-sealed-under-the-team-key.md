@@ -68,7 +68,13 @@ Where this ADR is silent, 0114's rules for a personal record hold for a sealed t
 - An item is sealed at push time under the newest TK version the device holds. An edit made offline waits as today and is sealed when it goes up.
 - `rv` is the floor's plus one under the floor's `kv`, and 1 under a newer version or with no floor.
 - Every write sends the whole record: `patch` is the sealed body, on the stored `base_tag`, or with none for a create.
-- A deletion is the sealed deletion at the next revision. A connection's envelopes are deleted once the team took its deletion, sealed or not, so one the team refuses or contests keeps its passwords. While a rotation is due both wait.
+- A deletion is the sealed deletion at the next revision.
+- **A connection's envelopes** live as long as the team has the connection.
+  - Any device that writes the library deletes them once the team took the connection's deletion, sealed or not. That deletion is the only evidence: a connection that is held, contested or only missing on the device proves nothing. So one whose deletion the team refuses or contests keeps its passwords, and what a cut push, a lost answer or a kill left over goes with the next push of any such device.
+  - The only other deletion is the person's clear of one secret, on a connection the device has.
+  - A connection that comes back ends the deletions a device still owed its envelopes. The device that brings it back seals them again, so a deletion another device already sent meets a newer copy.
+  - They need no encryption, so they also go up while an empty team waits for its owner to turn encryption on. While a rotation is due they wait, as every envelope write does.
+- **An edit of an item the team still has in the clear** waits while the review asks about a value the server changed in it, or after the person refused one. Sealed with the edit, that value would go to everyone in the person's name. The conversion asks the owner about the item first.
 - Push order stays 0075's: live writes first, then deletions of queries, folders and connections.
 - Nothing goes up from a device that does not hold the current TK, or while the team is `rotation_due`. The edits stay on the device.
 - `key_version_stale`: pull, merge, seal again. A lost answer is settled by the digest in the floor's `sent` (0114, Writing).
@@ -276,6 +282,8 @@ Under **Server > Sync**, owners and admins of the install get:
 
 - **Encrypt new teams,** on by default. It comes with teams created `sealed`, not before. Off while computers are still being updated.
 - **Require encryption,** with a date. Owners of unencrypted teams are asked to turn it on. After the date, unsealed item writes to an `off` team are refused, deletes not included: `sealed_required` on `/v2/sync`, 503 on the facade, 403 on `/v1`, both `library_sealed`. Pulls go on.
+  - **An app with no `TablePro-Sealed-Library` header** gets 404 for the whole push after the date instead. Released builds keep a change's own refusal as final and would never send the edit again.
+  - **An app with it** keeps the edit waiting, says `sync.team_library.encryption_off`, and sends it again on each pass: as it is once the requirement is lifted, sealed once the owner turned encryption on. A `sealed_required` or `library_not_sealed` an older build stored does not hold the edit back either. The owner's own edits that wait for this do not stop the start.
 
 Neither setting changes a team that is `sealing` or `sealed`, and an app never lowers protection because of one. Each change is audited. There is no "forbid": it would be a downgrade switch, and an admin who must read queries already controls the endpoints.
 
@@ -312,7 +320,7 @@ The threats are in the [sync threat model](../security/sync-threat-model.md).
 | `keys.open`, `keys.encoding`, `keys.mismatch`, `keys.stale` | client | As in 0114, plus: an unsealed item after the marker, a secret-named key, a bad marker (`keys.encoding`) |
 | `sync.server_too_old` | client | A pinned team on a server that lists no `sealed_library` |
 | `sync.team_library.sealing_undone` | client | A pinned team the server says is `off`, or gives no state for |
-| `sync.team_library.encryption_off` | client | A first publish to an empty `off` team |
+| `sync.team_library.encryption_off` | client | A first publish to an empty `off` team, or an edit the server takes only from an encrypted one |
 | `sync.team_library.no_team_key` | client | An item write in a `sealed` team with no TK version 1 |
 | `sync.team_library.not_owner` | client | A call around turning on, or a restart's preview or clean-up, by anyone but the owner |
 | `sync.team_library.not_ready` | client | A start with a blocker, or the server's `library_not_ready` |
@@ -353,12 +361,16 @@ The threats are in the [sync threat model](../security/sync-threat-model.md).
   - a device with no pin takes no new unsealed item once the scopes body says `sealing` or `sealed`;
   - turning on again after a restore: pinned devices take the marker, floors go up, other rows wait for the owner;
   - turning on again asks about an item edited in the clear after the restore, and an item whose case twin the owner removed goes on everywhere;
-  - a `sealed` team with items in the clear says so on every device, after a restart too;
+  - a `sealed` team with items in the clear, of an unknown kind too, says so on every device, after a restart too;
   - a restore in the middle of a conversion sends its rows again, and a team called `sealed` with a row in the clear is not done;
   - a connection's envelopes stay while its deletion is refused, by the owner's Remove and by an ordinary one;
+  - they go once it is taken, whatever is cut, lost or killed in between, though the remover never returns, and with the last item of a team that is not encrypted;
+  - a connection a teammate adds again or keeps has its password on every device, also with the password's deletion on its way;
+  - an edit never seals a value of the server's that the owner refused or was not asked about yet;
   - a removal after a restart is a conflict on the owner's other computer that holds the item;
   - a pull killed before its commit opens no conflict with the next edit;
   - Send Again after a restore that follows a rotation;
+  - an edit, a new item and a new connection the server takes only encrypted wait, and go up once the requirement is lifted or the owner turned encryption on, after a restart too and after a refusal an older build stored;
   - a plaintext edit that races the start call comes back `sealed_required` and goes up sealed;
   - a restart with and without a local copy, and during a conversion;
   - format 5 is refused by a format 4 build with `sync.state.newer_format`, and a format 4 file opens in format 5 with its rows.

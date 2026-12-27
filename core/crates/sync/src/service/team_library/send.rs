@@ -5,17 +5,14 @@ use std::collections::{BTreeMap, VecDeque};
 
 use tablepro_keys::body::parse_sealed;
 use tablepro_keys::encoding::{TeamId, Version};
-use tablepro_records::Kind;
-use tablepro_records::record_id::{library_ids_match, parse_envelope_id};
 use uuid::Uuid;
 
 use super::super::library_seal::{is_sealed_body, is_team_data};
 use super::super::push::sent_floor;
 use super::super::sealed::{self, SentPlain};
 use super::super::{ServiceSync, begin};
-use super::secrets::EnvelopeWrites;
 use crate::api::error::SyncError;
-use crate::api::ids::{ChangeTag, EpochId, IdempotencyKey, KindName, RecordKey, ScopeName};
+use crate::api::ids::{ChangeTag, EpochId, IdempotencyKey, RecordKey, ScopeName};
 use crate::api::key_flows::{OpenedRecord, RecordBody, RecordToOpen, RecordToSeal};
 use crate::api::scopes::ServerLimits;
 use crate::api::state::Row;
@@ -42,8 +39,6 @@ pub(super) struct Outgoing {
     pub(super) rv: Version,
     pub(super) body: RecordBody,
     pub(super) convert: bool,
-    // The envelopes a removed connection takes with it, deleted once the server took its deletion.
-    pub(super) envelopes: Vec<(String, ChangeTag)>,
 }
 
 pub(super) enum Sent {
@@ -69,33 +64,6 @@ pub(super) fn sealed_version(record: &PulledRecord) -> Option<Version> {
 
 pub(super) fn row_key(scope: ScopeName, record: &PulledRecord) -> RecordKey {
     RecordKey::new(scope, record.kind.clone(), record.record_id.clone())
-}
-
-// The live envelopes of a connection's secrets, by the ids the server holds them under. Those name the connection without
-// case, so with another row of the same id in other case they are that one's too, and stay.
-pub(super) fn envelopes_of(rows: &Rows, key: &RecordKey) -> Vec<(String, ChangeTag)> {
-    if key.kind.known() != Some(Kind::LibraryConnection) {
-        return Vec::new();
-    }
-    let shared = rows.values().any(|record| {
-        record.kind == key.kind
-            && record.deleted.is_none()
-            && record.record_id != key.record_id
-            && library_ids_match(&record.record_id, &key.record_id)
-    });
-    if shared {
-        return Vec::new();
-    }
-    let kind = KindName::of(Kind::SecretEnvelope);
-    rows.values()
-        .filter(|record| record.kind == kind && record.deleted.is_none())
-        .filter(|record| {
-            parse_envelope_id(&record.record_id).is_some_and(|(parent, connection, _)| {
-                parent == Kind::LibraryConnection && library_ids_match(connection, &key.record_id)
-            })
-        })
-        .map(|record| (record.record_id.clone(), record.tag.clone()))
-        .collect()
 }
 
 fn too_large(error: &TransportError) -> bool {
@@ -243,59 +211,11 @@ impl ServiceSync {
                 outcomes[index] = Some(answer);
             }
         }
-        let outcomes: Vec<ChangeOutcome> = outcomes
+        outcomes
             .into_iter()
             .collect::<Option<_>>()
-            .ok_or(SyncError::Malformed { what: "push answer" })?;
-        let gone: Vec<(String, ChangeTag)> = items
-            .iter()
-            .zip(&outcomes)
-            .filter(|(_, outcome)| matches!(outcome, ChangeOutcome::Applied { .. }))
-            .flat_map(|(item, _)| item.envelopes.clone())
-            .collect();
-        if !gone.is_empty()
-            && let Err(error) = self.delete_envelopes(scope, epoch, gone).await
-        {
-            tracing::debug!(
-                code = error.code(),
-                "a removed connection's secrets go with a later pass"
-            );
-        }
-        Ok(Sent::Answered(outcomes))
-    }
-
-    // Out of the store first, so the ordinary push deletes what this one could not.
-    async fn delete_envelopes(
-        &self,
-        scope: ScopeName,
-        epoch: EpochId,
-        gone: Vec<(String, ChangeTag)>,
-    ) -> Result<(), SyncError> {
-        let writes = EnvelopeWrites {
-            removes: gone.iter().map(|(id, _)| id.clone()).collect(),
-            ..EnvelopeWrites::default()
-        };
-        self.write_envelopes(scope, &writes, None).await?;
-        for batch in gone.chunks(SEND_ITEMS) {
-            self.check_stop()?;
-            let request = PushBatch {
-                scope,
-                epoch: Some(epoch),
-                idempotency_key: Some(IdempotencyKey(Uuid::new_v4().to_string())),
-                changes: batch
-                    .iter()
-                    .map(|(id, tag)| Change {
-                        kind: KindName::of(Kind::SecretEnvelope),
-                        record_id: id.clone(),
-                        base: Some(tag.clone()),
-                        op: ChangeOp::Delete,
-                    })
-                    .collect(),
-                proof: self.keys.dpop_key().await?.map_or(Proof::None, Proof::Dpop),
-            };
-            self.transport.push(request).await?;
-        }
-        Ok(())
+            .map(Sent::Answered)
+            .ok_or(SyncError::Malformed { what: "push answer" })
     }
 
     async fn sealed_changes(

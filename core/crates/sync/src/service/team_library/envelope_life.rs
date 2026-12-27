@@ -1,0 +1,226 @@
+// A team connection's envelopes live as long as the connection does (0152, Writing). Two things delete one: the person's
+// clear of a secret of a connection that is here, which is an envelope missing in the store while the team has it, and
+// the connection's own deletion once the team took it, which the bases alone say. Any device that writes the library
+// sends the second, and the store keeps the envelope until the team let go of it, so neither is ever read as the other.
+
+use std::collections::{HashMap, HashSet};
+
+use tablepro_records::Kind;
+use tablepro_storage::TeamLibraryKind;
+
+use super::super::{ServiceSync, begin};
+use super::secrets::{EnvelopeWrites, connection_of};
+use crate::api::error::SyncError;
+use crate::api::ids::{KindName, RecordKey, ScopeName};
+use crate::api::state::{BaseRow, HeldRow, Row, RowRange, Table};
+use crate::api::transport::{DeletedReason, PulledRecord};
+use crate::engine::{Pending, PendingOp, base_of};
+
+// The ids of a team's connections, without case as an envelope names one.
+#[derive(Debug, Default)]
+pub(in crate::service) struct TeamConnections {
+    here: HashSet<String>,
+    live: HashSet<String>,
+    deleted: HashSet<String>,
+    // Held or contested: what the server has of it is not what the base says.
+    open: HashSet<String>,
+}
+
+impl TeamConnections {
+    fn ended(&self, id: &str) -> bool {
+        self.deleted.contains(id) && !self.live.contains(id) && !self.here.contains(id)
+    }
+
+    fn removed(&self, id: &str) -> bool {
+        self.ended(id) && !self.open.contains(id)
+    }
+
+    // Here again over the deletion the team took, which another device may still delete the envelopes for.
+    fn comes_back(&self, id: &str) -> bool {
+        self.here.contains(id) && self.deleted.contains(id) && !self.live.contains(id) && !self.open.contains(id)
+    }
+
+    fn takes_envelope(&self, envelope: &str) -> bool {
+        parent(envelope).is_some_and(|id| self.removed(&id))
+    }
+
+    pub(super) fn brings_envelope_back(&self, envelope: &str) -> bool {
+        parent(envelope).is_some_and(|id| self.comes_back(&id))
+    }
+
+    // Whether a change the diff found of an envelope goes up now: a clear while the connection is here, a write once the
+    // team has the connection, and what is left of a removed one.
+    pub(in crate::service) fn lets(&self, pending: &Pending) -> bool {
+        if pending.key.kind.known() != Some(Kind::SecretEnvelope) {
+            return true;
+        }
+        let Some(id) = parent(&pending.key.record_id) else {
+            return true;
+        };
+        match pending.op {
+            PendingOp::Delete => self.here.contains(&id) || self.removed(&id),
+            PendingOp::Write { .. } => self.live.contains(&id) || !self.deleted.contains(&id),
+        }
+    }
+}
+
+fn parent(envelope: &str) -> Option<String> {
+    connection_of(envelope).map(|(connection, _)| connection.to_lowercase())
+}
+
+impl ServiceSync {
+    pub(in crate::service) async fn team_connections(&self, scope: ScopeName) -> Result<TeamConnections, SyncError> {
+        let mut out = TeamConnections::default();
+        for base in self.bases_in(scope, Kind::LibraryConnection).await? {
+            let id = base.key.record_id.to_lowercase();
+            match base.deleted {
+                None => out.live.insert(id),
+                Some(DeletedReason::User) => out.deleted.insert(id),
+                Some(DeletedReason::Policy) => false,
+            };
+        }
+        for (kind, adapter) in self.library_adapters(scope) {
+            if kind == TeamLibraryKind::Connection {
+                let local = adapter.records(scope).await?;
+                let ids = local.records.into_iter().map(|record| record.record_id);
+                out.here.extend(ids.chain(local.unreadable).map(|id| id.to_lowercase()));
+            }
+        }
+        let connection = KindName::of(Kind::LibraryConnection);
+        let mut txn = begin(&self.state).await?;
+        for table in [Table::Held, Table::Conflicts] {
+            for row in txn.scan(&RowRange::ScopeKind(table, scope, connection.clone())).await? {
+                match row {
+                    Row::Held(row) => out.open.insert(row.key.record_id.to_lowercase()),
+                    Row::Conflict(row) => out.open.insert(row.key.record_id.to_lowercase()),
+                    _ => false,
+                };
+            }
+        }
+        Ok(out)
+    }
+
+    // The envelopes the store still has of connections that ended, once the team has them no more: sent, each would bring
+    // back a secret the team deleted. `back` names those a page is about to bring back; None is every one.
+    async fn drop_ended_envelopes(&self, scope: ScopeName, back: Option<&HashSet<String>>) -> Result<(), SyncError> {
+        if self.readable().is_err() {
+            return Ok(());
+        }
+        let held = self.team_envelopes(scope).await?;
+        if held.is_empty() {
+            return Ok(());
+        }
+        let connections = self.team_connections(scope).await?;
+        let live: HashSet<String> = self
+            .bases_in(scope, Kind::SecretEnvelope)
+            .await?
+            .into_iter()
+            .filter(|base| base.deleted.is_none())
+            .map(|base| base.key.record_id)
+            .collect();
+        let ended = |envelope: &str| {
+            parent(envelope).is_some_and(|id| match back {
+                Some(back) => back.contains(&id) && connections.ended(&id),
+                None => connections.removed(&id),
+            })
+        };
+        let removes: Vec<String> = held
+            .into_iter()
+            .map(|envelope| envelope.id)
+            .filter(|id| !live.contains(id) && ended(id))
+            .collect();
+        let writes = EnvelopeWrites {
+            removes,
+            ..EnvelopeWrites::default()
+        };
+        self.write_envelopes(scope, &writes, None).await
+    }
+
+    pub(in crate::service) async fn drop_removed_envelopes(&self, scope: ScopeName) -> Result<(), SyncError> {
+        self.drop_ended_envelopes(scope, None).await
+    }
+
+    // Before a page settles, so what it brings of a connection meets no copy from before the connection's deletion.
+    pub(in crate::service) async fn drop_envelopes_before(
+        &self,
+        scope: ScopeName,
+        records: &[PulledRecord],
+    ) -> Result<(), SyncError> {
+        let back: HashSet<String> = records
+            .iter()
+            .filter(|record| record.deleted.is_none())
+            .filter_map(|record| match record.kind.known() {
+                Some(Kind::LibraryConnection) => Some(record.record_id.to_lowercase()),
+                Some(Kind::SecretEnvelope) => parent(&record.record_id),
+                _ => None,
+            })
+            .collect();
+        if !matches!(scope, ScopeName::Team(_)) || back.is_empty() {
+            return Ok(());
+        }
+        self.drop_ended_envelopes(scope, Some(&back)).await
+    }
+
+    // The deletions of every envelope the team still has of a connection it removed. One this device could not take goes
+    // under the tag the server serves.
+    pub(in crate::service) async fn envelopes_of_removed(
+        &self,
+        scope: ScopeName,
+        connections: &TeamConnections,
+    ) -> Result<Vec<Pending>, SyncError> {
+        let mut bases: HashMap<RecordKey, BaseRow> = self
+            .bases_in(scope, Kind::SecretEnvelope)
+            .await?
+            .into_iter()
+            .filter(|base| base.deleted.is_none())
+            .map(|base| (base.key.clone(), base))
+            .collect();
+        let envelope = KindName::of(Kind::SecretEnvelope);
+        for row in begin(&self.state)
+            .await?
+            .scan(&RowRange::ScopeKind(Table::Held, scope, envelope))
+            .await?
+        {
+            if let Row::Held(HeldRow { key, record, .. }) = row
+                && record.deleted.is_none()
+            {
+                bases.insert(key.clone(), base_of(&key, false, &record));
+            }
+        }
+        let mut out: Vec<Pending> = bases
+            .into_values()
+            .filter(|base| connections.takes_envelope(&base.key.record_id))
+            .map(|base| Pending {
+                key: base.key.clone(),
+                base: Some(base),
+                op: PendingOp::Delete,
+                wire_id: None,
+            })
+            .collect();
+        out.sort_by(|a, b| a.key.record_id.cmp(&b.key.record_id));
+        Ok(out)
+    }
+
+    // Whether the team still has an envelope of a connection whose deletion goes up now.
+    pub(in crate::service) async fn leaves_envelopes(
+        &self,
+        scope: ScopeName,
+        pending: &[Pending],
+    ) -> Result<bool, SyncError> {
+        let going: HashSet<String> = pending
+            .iter()
+            .filter(|pending| {
+                pending.op == PendingOp::Delete && pending.key.kind.known() == Some(Kind::LibraryConnection)
+            })
+            .map(|pending| pending.key.record_id.to_lowercase())
+            .collect();
+        if going.is_empty() {
+            return Ok(false);
+        }
+        Ok(self
+            .bases_in(scope, Kind::SecretEnvelope)
+            .await?
+            .iter()
+            .any(|base| base.deleted.is_none() && parent(&base.key.record_id).is_some_and(|id| going.contains(&id))))
+    }
+}

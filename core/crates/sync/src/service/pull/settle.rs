@@ -148,6 +148,7 @@ impl ServiceSync {
             .map(|record| RecordKey::new(pull.scope, record.kind.clone(), record.record_id.clone()))
             .collect();
         let inputs = self.settle_inputs(&keys).await?;
+        self.drop_envelopes_before(pull.scope, &records).await?;
         // One read of the stores for the page and the floor's copies alike, the one their writes are judged against.
         let locals = local_indexes(pull.scope, adapters, &records, &writes.repairs).await?;
         keep_repairs(pull, &locals, writes);
