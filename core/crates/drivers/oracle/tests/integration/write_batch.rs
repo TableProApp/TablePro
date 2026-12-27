@@ -7,12 +7,12 @@ use tablepro_core::{Connection, DriverError, RowLimit, ServerCode, TableRef, Val
 
 use crate::support::{CALL, columns, connect, owned, rows, scalar, setup, start, statement, text, within, write};
 
-struct Page {
-    rows: Vec<Vec<Value>>,
-    keys: Vec<Vec<Value>>,
+pub struct Page {
+    pub rows: Vec<Vec<Value>>,
+    pub keys: Vec<Vec<Value>>,
 }
 
-async fn page(connection: &dyn Connection, table: &TableRef) -> Page {
+pub async fn page(connection: &dyn Connection, table: &TableRef) -> Page {
     let columns = columns(connection, table).await;
     let identity = connection.row_identity(table, within(CALL)).await.expect("an identity");
     let spec = build_page(
@@ -39,7 +39,7 @@ async fn page(connection: &dyn Connection, table: &TableRef) -> Page {
     }
 }
 
-async fn save(
+pub async fn save(
     connection: &dyn Connection,
     table: &TableRef,
     changes: Vec<RowChange>,
@@ -57,7 +57,7 @@ async fn save(
     connection.write_batch(&plan.batch, within(CALL)).await
 }
 
-fn update(key: &[Value], column: usize, value: Value) -> RowChange {
+pub fn update(key: &[Value], column: usize, value: Value) -> RowChange {
     RowChange::Update(RowUpdate {
         key: key.to_vec(),
         assignments: vec![(column, CellInput::Value(value))],

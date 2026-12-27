@@ -23,13 +23,22 @@
       ]
     },
     {
+      "column": "\"v\" TIMESTAMP(6) WITH TIME ZONE",
+      "values": [
+        { "sql": "TIMESTAMP '2026-10-06 15:22:20.000001 -05:30'", "shows": "2026-10-06 15:22:20.000001-05:30" },
+        { "sql": "TIMESTAMP '2026-07-01 00:00:00 Europe/Paris'", "shows": "2026-07-01 00:00:00 Europe/Paris" }
+      ]
+    },
+    {
       "column": "\"v\" NUMBER",
       "values": [
         { "sql": "0", "shows": "0" },
         { "sql": "0.1", "shows": "0.1" },
         { "sql": "-0.5", "shows": "-0.5" },
         { "sql": "99999999999999999999999999999999999999", "shows": "99999999999999999999999999999999999999" },
-        { "sql": "1E-10", "shows": "0.0000000001" }
+        { "sql": "1E-10", "shows": "0.0000000001" },
+        { "sql": "12345678901234567890.123456789", "shows": "12345678901234567890.123456789" },
+        { "sql": "1E40", "shows": "10000000000000000000000000000000000000000" }
       ]
     },
     {
@@ -58,6 +67,7 @@
       "values": [
         { "sql": "0.1D", "shows": "0.1" },
         { "sql": "BINARY_DOUBLE_NAN", "shows": "NaN" },
+        { "sql": "BINARY_DOUBLE_INFINITY", "shows": "Infinity" },
         { "sql": "-123456.789D", "shows": "-123456.789" }
       ]
     },
@@ -77,7 +87,17 @@
       "column": "\"v\" VARCHAR2(200)",
       "values": [
         { "sql": "''", "shows": null },
-        { "sql": "'it''s; a \"quote\" / Grüße 東京'", "shows": "it's; a \"quote\" / Grüße 東京" }
+        { "sql": "'it''s; a \"quote\" / Grüße 東京'", "shows": "it's; a \"quote\" / Grüße 東京" },
+        { "sql": "'🎉 back\\slash'", "shows": "🎉 back\\slash" },
+        { "sql": "'=1+1'", "shows": "=1+1" },
+        { "sql": "'true'", "shows": "true" },
+        { "sql": "'007'", "shows": "007" }
+      ]
+    },
+    {
+      "column": "\"v\" NCHAR(3)",
+      "values": [
+        { "sql": "N'é'", "shows": "é  " }
       ]
     },
     {
@@ -96,6 +116,36 @@
       "column": "\"v\" NCLOB",
       "values": [
         { "sql": "N'東京'", "shows": "東京" }
+      ]
+    },
+    {
+      "column": "\"v\" LONG",
+      "values": [
+        { "sql": "'long text'", "shows": "long text" }
+      ]
+    },
+    {
+      "column": "\"v\" ROWID",
+      "values": [
+        { "sql": "CHARTOROWID('AAAR3sAAEAAAACXAAA')", "shows": "AAAR3sAAEAAAACXAAA" }
+      ]
+    },
+    {
+      "column": "\"v\" UROWID",
+      "values": [
+        { "sql": "'AAAR3sAAEAAAACXAAA'", "shows": "AAAR3sAAEAAAACXAAA" }
+      ]
+    },
+    {
+      "column": "\"v\" BFILE",
+      "values": [
+        { "sql": "BFILENAME('DOCS', 'it''s.pdf')", "shows": "BFILENAME('DOCS', 'it''s.pdf')" }
+      ]
+    },
+    {
+      "column": "\"v\" LONG RAW",
+      "values": [
+        { "sql": "HEXTORAW('CAFE')", "shows": "0xcafe" }
       ]
     },
     {

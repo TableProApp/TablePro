@@ -4,7 +4,7 @@ use tablepro_core::dump::{DumpValue, DumpVariable};
 use tablepro_core::hex::encode_lower;
 use tablepro_core::value::Value;
 
-use crate::dialect::{EMPTY_MARK, one_line, string_literal};
+use crate::dialect::{EMPTY_MARK, is_reference, one_line, string_literal};
 
 // What SQL takes in one literal, and what one expression of them can add up to.
 const MAX_LITERAL_BYTES: usize = 4_000;
@@ -27,7 +27,7 @@ pub(super) fn written_value(
 ) -> Result<DumpValue, LiteralError> {
     let column_type = declared.map_or(&column.column_type, |declared| &declared.column_type);
     match value {
-        Value::Text(_) if matches!(column_type.kind, ColumnKind::Timestamp { .. }) => {
+        Value::Text(_) if matches!(column_type.kind, ColumnKind::Timestamp { .. }) || is_reference(column_type) => {
             dialect.literal(value, column_type).map(plain)
         }
         Value::Text(text) => text_value(text, column_type, variable),
@@ -234,6 +234,14 @@ mod tests {
             literal("NVARCHAR2(40)", "Tố\\'\n😀"),
             "UNISTR('T\\1ED1\\\\''\\000A\\D83D\\DE00')"
         );
+    }
+
+    #[test]
+    fn a_reference_is_left_out_and_counted() {
+        let digits = Value::Text("0000220208".to_owned());
+
+        assert!(written("REF \"SHOP\".\"POINT\"", &digits).is_err());
+        assert!(written("REF \"SHOP\".\"POINT\"", &Value::Null).is_ok());
     }
 
     #[test]

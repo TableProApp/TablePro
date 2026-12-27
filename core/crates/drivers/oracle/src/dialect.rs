@@ -166,6 +166,7 @@ impl SqlDialect for OracleDialect {
             Value::Text(text) if matches!(column.kind, ColumnKind::Timestamp { .. }) => {
                 zoned(&string_literal(text), text)
             }
+            Value::Text(_) if is_reference(column) => return Err(unrepresentable()),
             Value::Text(text) => text_literal(text, column),
             Value::Json(json) => text_literal(json.as_str(), column),
             Value::Bytes(bytes) if bytes.len() <= MAX_RAW_LITERAL_BYTES => {
@@ -480,6 +481,11 @@ const BFILE_SHAPE: &str = "BFILENAME('DIRECTORY', 'file')";
 
 fn is_bfile(column: &ColumnType) -> bool {
     column.name.eq_ignore_ascii_case("BFILE")
+}
+
+// Its digits are read, and no SQL turns them back.
+pub(crate) fn is_reference(column: &ColumnType) -> bool {
+    column.name.starts_with("REF ")
 }
 
 // Its two names can't go in one parameter.

@@ -1,8 +1,7 @@
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan, ScriptTokenKind};
 
-// What a statement does to the session's transaction, read from its first words. The Mac app decides it the same way,
-// in OracleTransactionRole.
+// What a statement does to the session's transaction, read from its first words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StatementRole {
     Query,

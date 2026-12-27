@@ -2,7 +2,7 @@ use tablepro_core::column::ColumnDefault;
 use tablepro_core::ddl::{TableDraft, diff_table};
 use tablepro_core::dml::build_insert;
 use tablepro_core::edit::{CellInput, parse_literal_text};
-use tablepro_core::{Connection, TableRef, Value};
+use tablepro_core::{Connection, ResultEvent, TableRef, Value};
 
 use crate::support::{CALL, columns, connect, owned, rows, run_ok, scalar, session, setup, start, text, within, write};
 
@@ -181,4 +181,54 @@ async fn a_row_of_defaults_goes_in_and_a_default_on_null_stays_one() {
     assert_eq!(edited.attributes.unmodeled.len(), usize::from(modern));
     let cleared = edit(ColumnDefault::None).await;
     assert!(cleared.attributes.unmodeled.is_empty(), "{cleared:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_value_of_a_rare_type_never_costs_the_rows_beside_it() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let connection = connection.as_ref();
+    setup(
+        connection,
+        &[
+            "CREATE TYPE spot AS OBJECT (x NUMBER, label VARCHAR2(10))",
+            "CREATE TYPE names_t AS TABLE OF VARCHAR2(10)",
+            "CREATE TYPE scores_t AS VARRAY(3) OF NUMBER",
+            "CREATE TABLE spots OF spot",
+            "INSERT INTO spots VALUES (1, 'it''s')",
+            "CREATE TABLE rare (id NUMBER PRIMARY KEY, points REF spot, names names_t, scores scores_t, at spot) \
+             NESTED TABLE names STORE AS rare_names",
+            "INSERT INTO rare SELECT 1, REF(s), names_t('a', NULL), scores_t(1, 2.5), VALUE(s) FROM spots s",
+            "INSERT INTO rare (id) VALUES (2)",
+            "CREATE TABLE by_key (id NUMBER PRIMARY KEY, note VARCHAR2(5)) ORGANIZATION INDEX",
+            "INSERT INTO by_key VALUES (7, 'n')",
+        ],
+    )
+    .await;
+    let session = session(connection).await;
+    let read = async |sql: &str| run_ok(session.as_ref(), sql).await;
+
+    let rare = read("SELECT id, points, names, scores, at FROM rare ORDER BY id").await;
+    let named = rare.all().into_iter().find_map(|event| match event {
+        ResultEvent::ResultSetStarted { columns } => Some(columns[1].column_type.name.clone()),
+        _ => None,
+    });
+    assert_eq!(named.as_deref(), Some("REF \"TABLEPRO\".\"SPOT\""));
+    let rows = rare.rows();
+    let digits = scalar(connection, "SELECT REFTOHEX(points) FROM rare WHERE id = 1").await;
+    assert_eq!(rows[0][1], digits);
+    assert_eq!(rows[0][2], Value::Array(vec![Value::Text("a".to_owned()), Value::Null]));
+    assert_eq!(text(&rows[0][3]), "[\"1\",\"2.5\"]");
+    assert_eq!(text(&rows[0][4]), "TABLEPRO.SPOT(1, 'it''s')");
+    assert!(rows[1][1..].iter().all(Value::is_null), "{:?}", rows[1]);
+
+    let address = read("SELECT ROWID, id FROM by_key").await.rows();
+    let Value::Text(address) = &address[0][0] else {
+        panic!("{address:?}")
+    };
+    assert!(address.starts_with('*'), "{address}");
+    let cursor = read("SELECT id, CURSOR(SELECT 1 FROM dual) FROM by_key").await.rows();
+    assert_eq!(text(&cursor[0][0]), "7");
+    assert!(matches!(cursor[0][1], Value::Undecodable(_)), "{cursor:?}");
 }

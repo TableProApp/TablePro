@@ -264,6 +264,11 @@ fn a_written_value_never_hangs_on_the_sessions_formats() {
             "2024-01-02 03:04:05+02:00",
             "TIMESTAMP '2024-01-02 03:04:05 +02:00'",
         ),
+        (
+            "TIMESTAMP(6) WITH LOCAL TIME ZONE",
+            "2024-01-02 03:04:05",
+            "TO_TIMESTAMP_TZ('2024-01-02 03:04:05', 'SYYYY-MM-DD HH24:MI:SS.FFTZH:TZM')",
+        ),
         ("BINARY_DOUBLE", "nan", "BINARY_DOUBLE_NAN"),
         ("VARCHAR2(20)", "00123", "'00123'"),
         ("NVARCHAR2(20)", "it's", "N'it''s'"),

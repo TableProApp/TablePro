@@ -132,14 +132,14 @@ impl<'a> Session<'a> {
             described.load_object_types(self)?;
         }
         let readable = described.and_then(|described| described.readable(sql));
-        let (sql, documents) = match &readable {
-            Some(readable) => (readable.sql.as_str(), readable.documents.clone()),
+        let (sql, texts) = match &readable {
+            Some(readable) => (readable.sql.as_str(), readable.texts.clone()),
             None => (sql, Vec::new()),
         };
         Ok(OpenRead {
             cursor: self.query_by(sql, binds, first.unwrap_or(u64::from(fetch)), fetch)?,
             fetch,
-            documents,
+            texts,
         })
     }
 
@@ -343,8 +343,8 @@ fn markers(sql: &str) -> Vec<usize> {
 pub(crate) struct OpenRead {
     cursor: Cursor,
     fetch: u32,
-    // Columns read as the text of a document the crate has no type for.
-    documents: Vec<usize>,
+    // Columns read as the text of a type the crate has none for.
+    texts: Vec<(usize, String)>,
 }
 
 impl OpenRead {
@@ -355,9 +355,9 @@ impl OpenRead {
             .enumerate()
             .map(|(index, column)| {
                 let column = result_column(column);
-                match self.documents.contains(&index) {
-                    true => ResultColumn::new(column.name, column_type("XMLTYPE")),
-                    false => column,
+                match self.texts.iter().find(|(text, _)| *text == index) {
+                    Some((_, name)) => ResultColumn::new(column.name, column_type(name)),
+                    None => column,
                 }
             })
             .collect()

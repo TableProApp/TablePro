@@ -25,6 +25,10 @@ impl OracleEngine {
         self.fixture.version().major() >= 21
     }
 
+    pub fn has_booleans(&self) -> bool {
+        self.fixture.version().major() >= 23
+    }
+
     // 12.1 brought identity columns, and defaults that ask a sequence.
     pub fn has_identities(&self) -> bool {
         self.fixture.version().major() >= 12
