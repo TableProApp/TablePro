@@ -72,7 +72,7 @@ The health probe runs `SELECT 1` on the workspace connection when it is free. Wh
 3. The copy is flushed in a step of its own, since nothing interrupts a flush: a stop during it answers within the cancel grace.
 4. It is renamed over the destination, and the sidecars an older database left there are removed. The rename is the point of success. A destination that is a symbolic link stays one, and the file it points to is replaced.
 
-Until the rename, the destination is as it was. A copy that is given up is removed before the call answers, even while a slow disk still holds its file open, because the app may quit right after. Windows removes it only once SQLite has closed it.
+Until the rename, the destination is as it was. A copy that is given up is removed before the call answers, even while a slow disk still holds its file open, because the app may quit right after. Windows removes it only once SQLite has closed it, so there a stop can take longer than the cancel grace: up to 30 s more, and past that the copy goes when the close ends.
 
 A disk that refuses a write is a `FileIo` that names the destination, never SQLite's own "disk I/O error", which reads as if the database were damaged. The source is open read-only, so `SQLITE_FULL`, `SQLITE_IOERR_WRITE`, `SQLITE_IOERR_FSYNC` and `SQLITE_IOERR_TRUNCATE` can only be about the copy, and `sqlite3_system_errno` tells a file that is too large and a used-up quota apart.
 
