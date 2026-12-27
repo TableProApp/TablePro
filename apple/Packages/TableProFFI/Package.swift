@@ -18,6 +18,10 @@ let package = Package(
         .target(
             name: "TableProFFI",
             dependencies: ["TableProFFIC"],
+            // UniFFI 0.32's Swift for an async foreign trait still starts a Task over non-Sendable closures. Swift 6 refuses
+            // that, though only a full compile says so, not -typecheck. So the generated code alone is checked in Swift 5
+            // mode; the apps stay in Swift 6.
+            swiftSettings: [.swiftLanguageMode(.v5)],
             linkerSettings: [
                 .linkedFramework("CoreFoundation"),
                 .linkedFramework("Security"),
