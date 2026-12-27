@@ -42,7 +42,7 @@ struct OracleDebugMappingTests {
         #expect(informativeText(resets: false)?.contains("ORA-04068") == false)
     }
 
-    @Test("A request carries its arguments, breakpoints and the schema the tab is on")
+    @Test("A request carries its arguments, breakpoints, the schema the tab is on and the startup commands")
     func request() {
         let request = PluginDebugRequest(
             entryPoint: PluginDebugEntryPoint(identity: "PROCEDURE/APP/P", displayName: "P", parameters: []),
@@ -54,12 +54,13 @@ struct OracleDebugMappingTests {
             breakpoints: [PluginDebugBreakpoint(unitIdentity: "PROCEDURE/APP/P", line: 4)]
         )
 
-        let mapped = OracleDebugMapping.request(request, schema: "APP")
+        let mapped = OracleDebugMapping.request(request, schema: "APP", startup: ["ALTER SESSION SET NLS_LANGUAGE = FRENCH"])
 
         #expect(mapped.entryPoint == "PROCEDURE/APP/P")
         #expect(mapped.arguments.map(\.value) == [.text(text: "1"), .null, .default])
         #expect(mapped.breakpoints == [EngineDebugBreakpoint(unitIdentity: "PROCEDURE/APP/P", line: 4)])
         #expect(mapped.schema == "APP")
+        #expect(mapped.startup == ["ALTER SESSION SET NLS_LANGUAGE = FRENCH"])
     }
 
     @Test("A missing grant names the statement a DBA runs, or the server's words when it refused")

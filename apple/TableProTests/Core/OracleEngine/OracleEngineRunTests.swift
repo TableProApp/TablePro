@@ -1,4 +1,5 @@
 import Foundation
+import os
 @testable import TablePro
 import TableProFFI
 import TableProPluginKit
@@ -13,14 +14,14 @@ struct OracleEngineRunTests {
 
     @Test("A unit stored with compile errors fails, names itself and says it ran")
     func compileError() {
-        let sql = "create or replace editionable package body \"App\".pkg_tax is begin null; end;"
+        let unit = CompiledUnit(schema: "App", name: "PKG_TAX", kind: "PACKAGE BODY")
         let report = report([
-            .notice(severity: "ERROR", message: "3:7 PLS-00103: Encountered the symbol \"END\"", code: nil),
-            .notice(severity: "ERROR", message: "4:1 PL/SQL: Statement ignored", code: nil),
+            .notice(severity: "ERROR", message: "3:7 PLS-00103: Encountered the symbol \"END\"", code: nil, unit: unit),
+            .notice(severity: "ERROR", message: "4:1 PL/SQL: Statement ignored", code: nil, unit: unit),
             .finished(outcome: .completed(elapsedMs: 1), transaction: .idle),
         ])
 
-        let error = #expect(throws: OracleEngineError.self) { try report.check(sql: sql, heldTransaction: false) }
+        let error = #expect(throws: OracleEngineError.self) { try report.check(heldTransaction: false) }
 
         #expect(error?.statementRanOnServer == true)
         #expect(error?.pluginErrorMessage == """
@@ -33,13 +34,13 @@ struct OracleEngineRunTests {
     @Test("What the server printed is kept line by line, apart from errors")
     func serverOutput() throws {
         let report = report([
-            .notice(severity: "NOTICE", message: "one\n\ntwo", code: nil),
+            .notice(severity: "NOTICE", message: "one\n\ntwo", code: nil, unit: nil),
             .noticeLimitReached(retained: 1),
             .commandCompleted(rowsAffected: 3),
             .finished(outcome: .completed(elapsedMs: 1), transaction: .inTransaction),
         ])
 
-        try report.check(sql: "BEGIN NULL; END;", heldTransaction: false)
+        try report.check(heldTransaction: false)
         #expect(report.output == ["one", "", "two"])
         #expect(report.outputIsTruncated)
         #expect(report.rowsAffected == 3)
@@ -49,13 +50,13 @@ struct OracleEngineRunTests {
     @Test("A run that ended early throws why")
     func earlyEnds() {
         #expect(throws: CancellationError.self) {
-            try report([.finished(outcome: .cancelled, transaction: .idle)]).check(sql: "", heldTransaction: false)
+            try report([.finished(outcome: .cancelled, transaction: .idle)]).check(heldTransaction: false)
         }
         #expect(throws: OracleEngineError(.queryTimedOut)) {
-            try report([.finished(outcome: .timedOut(serverCancelled: true), transaction: .idle)]).check(sql: "", heldTransaction: false)
+            try report([.finished(outcome: .timedOut(serverCancelled: true), transaction: .idle)]).check(heldTransaction: false)
         }
         #expect(throws: OracleEngineError(.connectionClosed)) {
-            try report([]).check(sql: "", heldTransaction: false)
+            try report([]).check(heldTransaction: false)
         }
     }
 
@@ -66,18 +67,38 @@ struct OracleEngineRunTests {
         #expect(OracleRunLimits.capped(0).settings.rowLimit == 5_000_000)
     }
 
-    @Test("The unit a CREATE names is read past comments, modifiers and its owner", arguments: [
-        ("CREATE PROCEDURE p AS BEGIN NULL; END;", "PROCEDURE", "P"),
-        ("/* x */ create -- y\n or replace function hr . \"Total\"\"s\" return number", "FUNCTION", "Total\"s"),
-        ("CREATE TRIGGER IF NOT EXISTS hr.audit_t BEFORE INSERT", "TRIGGER", "AUDIT_T"),
-        ("CREATE OR REPLACE NONEDITIONABLE TYPE BODY t_addr AS", "TYPE BODY", "T_ADDR"),
-    ])
-    func unitHeader(sql: String, type: String, name: String) {
-        #expect(OraclePLSQLUnit.definition(in: sql) == OraclePLSQLUnit(type: type, name: name))
+    @Test("A stream takes every row, unless the reader names a number")
+    func streamLimits() {
+        #expect(OracleRunLimits.streaming(nil) == RunSettings(rowLimit: nil, timeoutMs: nil, byteLimit: nil))
+        #expect(OracleRunLimits.streaming(501).rowLimit == 501)
     }
 
-    @Test("A statement that stores no unit names none", arguments: ["CREATE TABLE t (a NUMBER)", "SELECT 1 FROM dual", ""])
-    func noUnit(sql: String) {
-        #expect(OraclePLSQLUnit.definition(in: sql) == nil)
+    @Test("Only a run that ended by itself leaves a session to ask")
+    func openSession() {
+        #expect(report([.finished(outcome: .completed(elapsedMs: 1), transaction: .idle)]).leftSessionOpen)
+        #expect(report([.finished(outcome: .timedOut(serverCancelled: true), transaction: .idle)]).leftSessionOpen)
+        #expect(!report([.finished(outcome: .cancelled, transaction: .idle)]).leftSessionOpen)
+        #expect(!report([]).leftSessionOpen)
+    }
+
+    @Test("A stream names its columns once, by the types the server settled on, also with no rows")
+    func streamHeader() async throws {
+        func columns(_ type: String) -> [ResultColumnInfo] {
+            [ResultColumnInfo(name: "NOTE", typeName: type, valueKind: .text)]
+        }
+        let sent = OSAllocatedUnfairLock(initialState: [PluginStreamHeader]())
+        var delivery = OracleRowDelivery(rowsPerBatch: 10) { element in
+            if case .header(let header) = element { sent.withLock { $0.append(header) } }
+        }
+
+        try await delivery.deliver(.event(event: .resultSetStarted(setIndex: 0, columns: columns("LONG"))))
+        #expect(sent.withLock { $0.isEmpty })
+        try await delivery.deliver(.event(event: .columnsResolved(setIndex: 0, columns: columns("CLOB"))))
+        try await delivery.deliver(.event(event: .resultSetFinished(
+            setIndex: 0, rowCount: 0, totalRows: nil, truncation: .complete
+        )))
+        try await delivery.deliver(.event(event: .resultSetStarted(setIndex: 1, columns: columns("DATE"))))
+
+        #expect(sent.withLock { $0.map(\.columnTypeNames) } == [["CLOB"]])
     }
 }

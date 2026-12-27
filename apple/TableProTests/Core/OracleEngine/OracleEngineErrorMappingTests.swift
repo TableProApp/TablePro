@@ -12,11 +12,13 @@ struct OracleEngineErrorMappingTests {
         outer: String? = nil,
         message: String = "",
         server: ServerMessage? = nil,
-        tls: TlsFailureTag? = nil
+        tls: TlsFailureTag? = nil,
+        redirect: NetworkAddress? = nil,
+        timeout: TimeoutPhaseTag? = nil
     ) -> ErrorInfo {
         ErrorInfo(
             code: code, codes: [outer ?? code, code], message: message, server: server,
-            path: nil, secret: nil, hostKey: nil, tlsFailure: tls
+            path: nil, secret: nil, hostKey: nil, tlsFailure: tls, redirect: redirect, timeout: timeout
         )
     }
 
@@ -62,12 +64,36 @@ struct OracleEngineErrorMappingTests {
         #expect(sid?.message.contains("ORA-12505") == true)
     }
 
-    @Test("A listener refusal keeps its number, also when only the client's text has it")
+    @Test("A listener refusal keeps its number, and one without a number the server's words")
     func listenerRefusal() {
-        let coded = info("driver.login_refused", server: server("ORA-12519", "no handler"))
-        let quoted = info("driver.login_refused", server: server(nil, "DPY-6005: refused. Similar to ORA-12516"))
-        #expect(failure(coded, at: login) == .listenerRefused(code: 12_519))
-        #expect(failure(quoted, at: login) == .listenerRefused(code: 12_516))
+        let numbered = info("driver.login_refused", server: server("ORA-12519", "no handler"))
+        let worded = info("driver.login_refused", server: server(nil, "not today"))
+        #expect(failure(numbered, at: login) == .listenerRefused(code: 12_519))
+        #expect(failure(worded, at: login) == .connectionFailed("not today"))
+        #expect(failure(info("driver.login_refused"), at: login) == .listenerRefused(code: nil))
+    }
+
+    @Test("A redirect names the address the listener sent the connection to", arguments: [
+        ("redirect.not_forwarded", OracleRedirectFailure.throughTunnel), ("redirect.needs_tls", .needsTLS),
+        ("redirect.too_many", .tooManyRedirects),
+    ])
+    func redirects(code: String, expected: OracleRedirectFailure) {
+        let sent = info(code, outer: "driver.transport", redirect: NetworkAddress(host: "node2", port: 1_522))
+        #expect(failure(sent, at: login) == .listenerRedirectFailed(expected, target: "node2:1522"))
+    }
+
+    @Test("A timeout says what it was waiting for")
+    func timeouts() {
+        #expect(failure(info("driver.timeout", timeout: .connect), at: login) == .connectTimedOut)
+        #expect(failure(info("driver.timeout", timeout: .login), at: login) == .loginTimedOut)
+        #expect(failure(info("driver.timeout", timeout: .lockWait), at: statement) == .lockWaitTimedOut)
+        #expect(failure(info("driver.timeout", timeout: .statement), at: statement) == .queryTimedOut)
+    }
+
+    @Test("A write a read-only database refused shows the server's words")
+    func readOnly() {
+        let refused = info("driver.read_only", message: "log text", server: server("ORA-16000", "database open for read-only access"))
+        #expect(failure(refused, at: statement) == .queryFailed("ORA-16000: database open for read-only access"))
     }
 
     @Test("What cuts a login short has its own sentence", arguments: [
@@ -77,7 +103,8 @@ struct OracleEngineErrorMappingTests {
         ("transport.timeout", .connectTimedOut),
         ("config.oracle_network_encryption", .nativeEncryptionRequired),
         ("config.client_identity_incomplete", .clientIdentityIncomplete),
-        ("driver.login_refused", .versionNotSupported),
+        ("unsupported.minimum_version", .versionNotSupported),
+        ("unsupported.password_verifier", .verifierUnsupported(detail: "")),
     ])
     func loginFailures(code: String, expected: OracleEngineFailure) {
         #expect(failure(info(code), at: login) == expected)
@@ -99,11 +126,12 @@ struct OracleEngineErrorMappingTests {
     }
 
     @Test("What a statement can end with besides the server's words", arguments: [
-        ("driver.timeout", OracleEngineFailure.lockWaitTimedOut),
-        ("driver.busy", .sessionLimitReached),
+        ("driver.busy", OracleEngineFailure.sessionLimitReached),
+        ("driver.editor_session_busy", .sessionBusy),
         ("driver.protocol", .protocolError),
         ("unsupported.editor_command", .unfilledParameters),
         ("unsupported.object_definitions", .unavailable),
+        ("engine.no_debugger", .unavailable),
     ])
     func statementFailures(code: String, expected: OracleEngineFailure) {
         #expect(failure(info(code), at: statement) == expected)
@@ -127,7 +155,7 @@ struct OracleEngineErrorMappingTests {
     @Test("Every failure has a sentence, and none shows the core's log text or a client library's name", arguments: [
         OracleEngineFailure.notConnected, .loginDropped, .loginTimedOut, .versionNotSupported, .nativeEncryptionRequired,
         .certificateAuthorityRequired, .clientIdentityIncomplete, .queryTimedOut, .lockWaitTimedOut, .sessionLimitReached,
-        .connectionClosed, .transactionLost, .protocolError, .unfilledParameters, .unavailable,
+        .sessionBusy,         .connectionClosed, .transactionLost, .protocolError, .unfilledParameters, .unavailable,
         .listenerRedirectFailed(.throughTunnel, target: "node2:1521"), .listenerRedirectFailed(.throughTunnel, target: nil),
         .listenerRedirectFailed(.tooManyRedirects, target: nil), .connectionFailed(""), .queryFailed(""),
     ])
