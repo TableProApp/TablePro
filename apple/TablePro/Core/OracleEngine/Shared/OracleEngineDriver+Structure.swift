@@ -26,16 +26,16 @@ nonisolated extension OracleEngineDriver {
 
     func generateCreateTableStatements(definition: PluginCreateTableDefinition, schema: String?) -> [String]? {
         guard !definition.columns.isEmpty else { return nil }
+        return statements(creation(definition), table: definition.tableName, schema: schema)
+    }
+
+    private func creation(_ definition: PluginCreateTableDefinition) -> EngineTableChange {
         let hasIdentity = supportsIdentityColumns
-        return statements(
-            .create(
-                columns: definition.columns.map { OracleEngineStructure.column($0, supportsIdentity: hasIdentity) },
-                key: definition.columns.filter(\.isPrimaryKey).map(\.name),
-                indexes: definition.indexes.map(OracleEngineStructure.index),
-                foreignKeys: definition.foreignKeys.map(OracleEngineStructure.foreignKey)
-            ),
-            table: definition.tableName,
-            schema: schema
+        return .create(
+            columns: definition.columns.map { OracleEngineStructure.column($0, supportsIdentity: hasIdentity) },
+            key: definition.columns.filter(\.isPrimaryKey).map(\.name),
+            indexes: definition.indexes.map(OracleEngineStructure.index),
+            foreignKeys: definition.foreignKeys.map(OracleEngineStructure.foreignKey)
         )
     }
 
@@ -123,25 +123,32 @@ nonisolated extension OracleEngineDriver {
                     from: OracleEngineStructure.column(old, supportsIdentity: true),
                     to: OracleEngineStructure.column(new, supportsIdentity: true)
                 ),
-                column: old.name
+                subject: old.name
             )
         case .addColumn(let column):
             return OracleEngineStructure.addRefusal(column, release: serverRelease) ?? planRefusal(
                 .addColumn(column: OracleEngineStructure.column(column, supportsIdentity: supportsIdentityColumns)),
-                column: column.name
+                subject: column.name
             )
         case .modifyIndex(let old, _):
             return OracleEngineStructure.unvalidatedRefusal(old)
-        case .addIndex, .renameCheckConstraint, .dropIndex, .dropColumn:
+        case .addIndex(let index):
+            return planRefusal(.addIndex(index: OracleEngineStructure.index(index)), subject: index.name)
+        case .addForeignKey(let key):
+            return planRefusal(.addForeignKey(key: OracleEngineStructure.foreignKey(key)), subject: key.name)
+        case .createTable(let definition):
+            guard !definition.columns.isEmpty else { return nil }
+            return planRefusal(creation(definition), table: definition.tableName, subject: definition.tableName)
+        case .renameCheckConstraint, .dropIndex, .dropColumn:
             return nil
         @unknown default:
             return nil
         }
     }
 
-    // The table's name plays no part in what is refused.
-    private func planRefusal(_ change: EngineTableChange, column: String) -> String? {
-        plan(change, table: "T", schema: nil)?.refusal.map { OracleEngineStructure.sentence(for: $0, column: column) }
+    // The table's name plays a part only when the change makes the table.
+    private func planRefusal(_ change: EngineTableChange, table: String = "T", subject: String) -> String? {
+        plan(change, table: table, schema: nil)?.refusal.map { OracleEngineStructure.sentence(for: $0, column: subject) }
     }
 }
 

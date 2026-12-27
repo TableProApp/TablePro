@@ -72,7 +72,7 @@ nonisolated extension OracleEnginePlugin: PluginDiagnosticProvider {
                 message: message,
                 suggestedActions: [
                     String(localized: "The server requires Oracle native network encryption, and negotiating it with this server did not complete."),
-                    String(localized: "Ask the DBA which encryption and checksum algorithms the server requires. The driver supports AES with a SHA-2 checksum."),
+                    String(localized: "Ask the DBA which encryption and checksum algorithms the server requires. TablePro supports AES with a SHA-2, SHA-1 or MD5 checksum."),
                     String(localized: "File an issue with your Oracle version and the details below so the driver can add support.")
                 ],
                 supportURL: issuesURL

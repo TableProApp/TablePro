@@ -77642,30 +77642,30 @@
         }
       }
     },
-    "This table is partitioned, and TablePro can't write its partitions into a definition yet." : {
+    "This table is partitioned, and TablePro can't write its partitions into a definition." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 테이블은 파티션되어 있으며, TablePro는 아직 파티션을 정의에 작성할 수 없습니다."
+            "value" : "이 테이블은 파티션되어 있으며, TablePro는 파티션을 정의에 작성할 수 없습니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bảng này được phân vùng, và TablePro chưa viết được các phân vùng vào định nghĩa."
+            "value" : "Bảng này được phân vùng, và TablePro không viết được các phân vùng vào định nghĩa."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此表已分区，TablePro 尚无法将其分区写入定义。"
+            "value" : "此表已分区，TablePro 无法将其分区写入定义。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此資料表已分割，TablePro 尚無法將其分割區寫入定義。"
+            "value" : "此資料表已分割，TablePro 無法將其分割區寫入定義。"
           }
         }
       }

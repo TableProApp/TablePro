@@ -139,7 +139,7 @@ nonisolated extension OracleEngineFailure {
                 TablePro doesn't write its definition without it.
                 """)
         case .tableScriptPartitioned:
-            return String(localized: "This table is partitioned, and TablePro can't write its partitions into a definition yet.")
+            return String(localized: "This table is partitioned, and TablePro can't write its partitions into a definition.")
         case .scriptRunsCommands:
             return String(localized: "SQL*Plus would run a line of this definition as a command, so TablePro doesn't write it to a file.")
         case .connectionClosed:

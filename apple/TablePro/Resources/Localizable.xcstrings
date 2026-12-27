@@ -80853,44 +80853,44 @@
         }
       }
     },
-    "Ask the DBA which encryption and checksum algorithms the server requires. The driver supports AES with a SHA-2 checksum." : {
+    "Ask the DBA which encryption and checksum algorithms the server requires. TablePro supports AES with a SHA-2, SHA-1 or MD5 checksum." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Demandez au DBA quels algorithmes de chiffrement et de somme de contrôle le serveur exige. Le pilote prend en charge AES avec une somme de contrôle SHA-2."
+            "value" : "Demandez au DBA quels algorithmes de chiffrement et de somme de contrôle le serveur exige. TablePro prend en charge AES avec une somme de contrôle SHA-2, SHA-1 ou MD5."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DBA에게 서버에 필요한 암호화 및 체크섬 알고리즘을 문의하십시오. 드라이버는 SHA-2 체크섬을 사용하는 AES를 지원합니다."
+            "value" : "DBA에게 서버에 필요한 암호화 및 체크섬 알고리즘을 문의하십시오. TablePro는 SHA-2, SHA-1 또는 MD5 체크섬을 사용하는 AES를 지원합니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DBA'ya sunucunun hangi şifreleme ve sağlama toplamı algoritmalarını gerektirdiğini sorun. Sürücü, SHA-2 sağlama toplamıyla AES'i destekler."
+            "value" : "DBA'ya sunucunun hangi şifreleme ve sağlama toplamı algoritmalarını gerektirdiğini sorun. TablePro, SHA-2, SHA-1 veya MD5 sağlama toplamıyla AES'i destekler."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hãy hỏi DBA máy chủ yêu cầu thuật toán mã hóa và checksum nào. Driver hỗ trợ AES với checksum SHA-2."
+            "value" : "Hãy hỏi DBA máy chủ yêu cầu thuật toán mã hóa và checksum nào. TablePro hỗ trợ AES với checksum SHA-2, SHA-1 hoặc MD5."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请询问 DBA 服务器要求哪些加密和校验和算法。该驱动支持 AES 搭配 SHA-2 校验和。"
+            "value" : "请询问 DBA 服务器要求哪些加密和校验和算法。TablePro 支持 AES 搭配 SHA-2、SHA-1 或 MD5 校验和。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請詢問 DBA，伺服器需要哪些加密和總和檢查演算法。驅動程式支援 AES 搭配 SHA-2 總和檢查。"
+            "value" : "請詢問 DBA，伺服器需要哪些加密和總和檢查演算法。TablePro 支援 AES 搭配 SHA-2、SHA-1 或 MD5 總和檢查。"
           }
         }
       }
@@ -509971,42 +509971,42 @@
         }
       }
     },
-    "This table is partitioned, and TablePro can't write its partitions into a definition yet." : {
+    "This table is partitioned, and TablePro can't write its partitions into a definition." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cette table est partitionnée, et TablePro ne sait pas encore écrire ses partitions dans une définition."
+            "value" : "Cette table est partitionnée, et TablePro ne peut pas écrire ses partitions dans une définition."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 테이블은 파티션되어 있으며, TablePro는 아직 파티션을 정의에 작성할 수 없습니다."
+            "value" : "이 테이블은 파티션되어 있으며, TablePro는 파티션을 정의에 작성할 수 없습니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu tablo bölümlenmiş ve TablePro henüz bölümlerini bir tanıma yazamıyor."
+            "value" : "Bu tablo bölümlenmiş ve TablePro bölümlerini bir tanıma yazamaz."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bảng này được phân vùng, và TablePro chưa viết được các phân vùng vào định nghĩa."
+            "value" : "Bảng này được phân vùng, và TablePro không viết được các phân vùng vào định nghĩa."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此表已分区，TablePro 尚无法将其分区写入定义。"
+            "value" : "此表已分区，TablePro 无法将其分区写入定义。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此資料表已分割，TablePro 尚無法將其分割區寫入定義。"
+            "value" : "此資料表已分割，TablePro 無法將其分割區寫入定義。"
           }
         }
       }
