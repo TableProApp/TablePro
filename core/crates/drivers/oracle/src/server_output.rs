@@ -6,9 +6,16 @@ use crate::session::{Events, Session};
 use crate::session_state::{CURRENT_SCHEMA, current_schema};
 use crate::statement_role::CompiledUnit;
 
-pub(crate) const ENABLE_SQL: &str = "BEGIN sys.DBMS_OUTPUT.ENABLE(NULL); END;";
+// In a block, `sys` is first a package of that name in the session's schema, whose code would run as the reader. SQL
+// takes it for the schema.
+pub(crate) const ENABLE_SQL: &str = "CALL sys.DBMS_OUTPUT.ENABLE(NULL)";
 
-const TRANSACTION: &str = "sys.DBMS_TRANSACTION.LOCAL_TRANSACTION_ID";
+const CALL_LINE: &str = "EXECUTE IMMEDIATE 'CALL sys.DBMS_OUTPUT.GET_LINE(:1, :2)' USING OUT l, OUT s";
+// A call of 11.2 brings no line over 4,000 bytes.
+const BLOCK_LINE: &str = "sys.DBMS_OUTPUT.GET_LINE(l, s)";
+const FIRST_WITH_LONG_CALLS: u32 = 12;
+
+const TRANSACTION_SQL: &str = "SELECT sys.DBMS_TRANSACTION.LOCAL_TRANSACTION_ID FROM sys.dual";
 
 // What the server says of the session after a run. None for what the login may not ask.
 #[derive(Debug, Default)]
@@ -34,18 +41,20 @@ fn pieces(variable: &str, first_bind: usize) -> String {
 }
 
 // One line may fill a VARCHAR2 too: the line that no longer fits goes on its own.
-fn read_sql(transaction: &str) -> String {
+// The transaction comes first: a login that may not ask still has its lines.
+fn read_sql(transaction_sql: &str, get_line: &str) -> String {
     let (lines, line) = (pieces("o", 1), pieces("l", PIECES + 1));
     let (more, open, schema) = (2 * PIECES + 1, 2 * PIECES + 2, 2 * PIECES + 3);
     format!(
-        "DECLARE l VARCHAR2(32767); o VARCHAR2(32767); s INTEGER; f VARCHAR2(1); BEGIN \
+        "DECLARE l VARCHAR2(32767); o VARCHAR2(32767); s INTEGER; f VARCHAR2(1); t VARCHAR2(200); BEGIN \
+            EXECUTE IMMEDIATE '{transaction_sql}' INTO t; \
             LOOP \
-                sys.DBMS_OUTPUT.GET_LINE(l, s); \
+                {get_line}; \
                 EXIT WHEN s <> 0; \
                 IF NVL(LENGTHB(o), 0) + NVL(LENGTHB(l), 0) > 32000 THEN f := 'Y'; EXIT; END IF; \
                 o := o || l || CHR(10); \
             END LOOP; \
-            {lines}{line}:{more} := f; :{open} := {transaction}; :{schema} := {CURRENT_SCHEMA}; \
+            {lines}{line}:{more} := f; :{open} := t; :{schema} := {CURRENT_SCHEMA}; \
         END;"
     )
 }
@@ -100,10 +109,14 @@ impl Notices {
     // What DBMS_OUTPUT holds, and how the session stands. A login may have lost either package, and the one it still has
     // counts.
     pub(crate) fn collect(&mut self, session: &Session<'_>, events: &Events) -> Result<Settled, DriverError> {
-        if let Some(settled) = self.read(session, events, &read_sql(TRANSACTION))? {
+        let get_line = match session.version()?.major < FIRST_WITH_LONG_CALLS {
+            true => BLOCK_LINE,
+            false => CALL_LINE,
+        };
+        if let Some(settled) = self.read(session, events, &read_sql(TRANSACTION_SQL, get_line))? {
             return Ok(settled);
         }
-        self.read(session, events, &read_sql("NULL"))?;
+        self.read(session, events, &read_sql("SELECT NULL FROM sys.dual", CALL_LINE))?;
         Ok(Settled {
             in_transaction: holds_transaction(session)?,
             schema: current_schema(session)?,
@@ -195,7 +208,7 @@ impl Notices {
 
 // None for a login that may not ask.
 pub(crate) fn holds_transaction(session: &Session<'_>) -> Result<Option<bool>, DriverError> {
-    match session.rows(&format!("SELECT {TRANSACTION} FROM sys.dual"), &[]) {
+    match session.rows(TRANSACTION_SQL, &[]) {
         Ok(rows) => Ok(Some(
             rows.first().and_then(|row| row.first()).is_some_and(|id| !id.is_null()),
         )),

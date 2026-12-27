@@ -12,6 +12,7 @@ mod dump;
 mod encryption;
 mod login;
 mod metadata;
+mod namesakes;
 mod plsql_terminators;
 mod principals;
 mod query_plan;
