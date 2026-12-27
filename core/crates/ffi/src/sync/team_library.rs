@@ -966,6 +966,25 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_shared_mariadb_row_opens_on_mysql_and_stays_mariadb_through_an_edit() {
+        let row = |host: &str| {
+            json!({"name": "Shop", "host": host, "port": 3306, "database": "shop", "username": "app",
+                "type": "MariaDB"})
+        };
+        let shared = team_connection(Uuid::from_u128(1), &row("db"), DriverNames::Core);
+        let mut record = LibraryConnectionRecord::from(&shared);
+        "db2".clone_into(&mut record.connection.host);
+
+        let moved = saved(record).unwrap();
+
+        assert_eq!(
+            (shared.driver_id.as_str(), moved.driver_id.as_str()),
+            ("mysql", "mysql")
+        );
+        assert_eq!(published(&moved, DriverNames::Core, &[]).settings, row("db2"));
+    }
+
     // The app gets the core's one list for a shared row: a key-less tunnel's agent and default keys, and a SQLite file.
     #[cfg(feature = "engines")]
     #[test]

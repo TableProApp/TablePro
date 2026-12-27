@@ -245,6 +245,7 @@ async fn details_and_device_settings_round_trip_and_a_form_save_keeps_them() {
         ssh_profile_unlinked: true,
         recorded_database: None,
         recorded_server: None,
+        recorded_type: None,
     };
 
     library

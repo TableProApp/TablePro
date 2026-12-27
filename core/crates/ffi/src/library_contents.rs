@@ -326,6 +326,7 @@ fn connection_from(
     if let Some(before) = before {
         device.recorded_database.clone_from(&before.device.recorded_database);
         device.recorded_server.clone_from(&before.device.recorded_server);
+        device.recorded_type.clone_from(&before.device.recorded_type);
     }
     let tls_unknown = before.map(|before| before.tls.unknown.clone()).unwrap_or_default();
     let ssh_unknown = before

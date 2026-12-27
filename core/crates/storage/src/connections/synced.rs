@@ -114,6 +114,7 @@ impl ConnectionsDocument {
                 ssh_profile_unlinked: connection.device.ssh_profile_unlinked,
                 recorded_database: connection.device.recorded_database.take(),
                 recorded_server: connection.device.recorded_server.take(),
+                recorded_type: connection.device.recorded_type.take(),
                 ..stored.device.clone()
             };
             connection.last_opened_at = stored.last_opened_at;

@@ -107,6 +107,7 @@ const SAVED_CONNECTION: &[(&str, Target)] = &[
     ("device.recorded_database", Wire("database")),
     // The record's own type, host, port and TLS mode, which go up in place of the opened ones.
     ("device.recorded_server", Wire("host")),
+    ("device.recorded_type", Wire("type")),
     ("unknown", Kept),
 ];
 

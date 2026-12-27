@@ -198,6 +198,7 @@ fn every_device_field() -> DeviceOnly {
         ssh_profile_unlinked: true,
         recorded_database: None,
         recorded_server: None,
+        recorded_type: Some("MariaDB".to_owned()),
     }
 }
 
