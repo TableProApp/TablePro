@@ -3915,6 +3915,11 @@ msgstr "Cần nhập tên khóa ngoại."
 
 #: crates/app/src/ui/error_text/ddl.rs
 #, rust-format
+msgid "The name {name} is longer than this database allows."
+msgstr "Tên {name} dài hơn mức cơ sở dữ liệu này cho phép."
+
+#: crates/app/src/ui/error_text/ddl.rs
+#, rust-format
 msgid "Foreign key {name} needs as many referenced columns as source columns."
 msgstr "Khóa ngoại {name} cần có số cột được tham chiếu bằng số cột nguồn."
 

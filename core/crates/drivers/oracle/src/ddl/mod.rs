@@ -10,8 +10,8 @@ use tablepro_core::ForeignKeyInfo;
 use tablepro_core::ddl::ddl_sql::column_list;
 use tablepro_core::ddl::{
     BuildDdlError, CatalogCapabilities, ColumnCapabilities, ColumnDefinition, ColumnReorder, DdlCapabilities,
-    DdlDialect, DdlOperation, DdlPlan, DraftColumn, DropTableOptions, DroppableObject, IdentityStyle, Permission,
-    ReferentialAction, RefusalReason, TableChanges, TableDefinition, TableDraft,
+    DdlDialect, DdlOperation, DdlPlan, DraftColumn, DraftProblem, DropTableOptions, DroppableObject, IdentityStyle,
+    Permission, ReferentialAction, RefusalReason, TableChanges, TableDefinition, TableDraft,
 };
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{IndexInfo, ObjectKind, TableRef};
@@ -50,6 +50,36 @@ static CAPABILITIES: DdlCapabilities = DdlCapabilities {
     column_collations: false,
     table_options: false,
 };
+
+// Oracle commits each statement, so a name it refuses would leave the ones before it done.
+fn check_names<'a>(dialect: &OracleDialect, names: impl IntoIterator<Item = &'a str>) -> Result<(), BuildDdlError> {
+    let too_long = names.into_iter().find(|name| !dialect.takes_name(name));
+    too_long.map_or(Ok(()), |name| Err(DraftProblem::NameTooLong(name.to_owned()).into()))
+}
+
+fn draft_names(draft: &TableDraft) -> impl Iterator<Item = &str> {
+    let indexes = draft.indexes.iter().filter(|index| !index.primary);
+    std::iter::once(draft.table.name.trim())
+        .chain(draft.columns.iter().map(|column| column.name.as_str()))
+        .chain(new_keys(indexes, &draft.foreign_keys))
+}
+
+fn new_names(changes: &TableChanges) -> impl Iterator<Item = &str> {
+    let renamed = changes.renamed_table.iter().map(String::as_str);
+    renamed
+        .chain(changes.renamed_columns.iter().map(|rename| rename.to.as_str()))
+        .chain(changes.added_columns.iter().map(|column| column.name.as_str()))
+        .chain(new_keys(&changes.added_indexes, &changes.added_foreign_keys))
+}
+
+fn new_keys<'a>(
+    indexes: impl IntoIterator<Item = &'a IndexInfo>,
+    foreign_keys: &'a [ForeignKeyInfo],
+) -> impl Iterator<Item = &'a str> {
+    let foreign_keys = foreign_keys.iter().filter(|key| !key.details.unnamed);
+    let indexes = indexes.into_iter().map(|index| index.name.as_str());
+    indexes.chain(foreign_keys.map(|key| key.name.as_str()))
+}
 
 const FIRST_WITH_TRUNCATE_CASCADE: u32 = 12;
 const REFERENTIAL_ACTIONS: &[ReferentialAction] = &[
@@ -148,6 +178,7 @@ impl DdlDialect for OracleDialect {
 
     fn plan_create_table(&self, draft: &TableDraft) -> Result<DdlPlan, BuildDdlError> {
         draft.check_create(self)?;
+        check_names(self, draft_names(draft))?;
         let table = TableRef::new(draft.table.schema.clone(), draft.table.name.trim());
         let mut definitions = draft
             .columns
@@ -177,7 +208,9 @@ impl DdlDialect for OracleDialect {
     }
 
     fn plan_alter_table(&self, original: &TableDefinition, changes: &TableChanges) -> Result<DdlPlan, BuildDdlError> {
-        DdlPlan::for_changes(changes, alter::statements(self, original, changes)?)
+        let statements = alter::statements(self, original, changes)?;
+        check_names(self, new_names(changes))?;
+        DdlPlan::for_changes(changes, statements)
     }
 
     fn plan_drop_table(&self, table: &TableRef, options: DropTableOptions) -> Result<DdlPlan, BuildDdlError> {

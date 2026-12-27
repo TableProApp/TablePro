@@ -26,6 +26,7 @@ use crate::bfile;
 use crate::catalog::column_type;
 use crate::dump::OracleDump;
 use crate::encode::oracle_year;
+use crate::server::Server;
 use crate::statement_role::StatementRole;
 
 const MAX_LITERAL_BYTES: usize = 4_000;
@@ -59,11 +60,45 @@ const LARGE_TEXT: &[FilterOp] = &[
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OracleDialect {
     major_version: u32,
+    longest_name: usize,
+    // The limit is in bytes of the database's own characters, which take at least one each.
+    names_are_utf8: bool,
 }
+
+// From 12.2 on, and before it.
+const LONGEST_NAME: usize = 128;
+const LONGEST_NAME_BEFORE: usize = 30;
 
 impl OracleDialect {
     pub const fn new(major_version: u32) -> Self {
-        Self { major_version }
+        Self {
+            major_version,
+            longest_name: if major_version >= 12 {
+                LONGEST_NAME
+            } else {
+                LONGEST_NAME_BEFORE
+            },
+            names_are_utf8: false,
+        }
+    }
+
+    pub(crate) fn of(server: &Server) -> Self {
+        Self {
+            longest_name: match server.info.at_least(12, 2, 0) {
+                true => LONGEST_NAME,
+                false => LONGEST_NAME_BEFORE,
+            },
+            names_are_utf8: server.is_utf8,
+            ..Self::new(server.info.major)
+        }
+    }
+
+    pub(crate) fn takes_name(&self, name: &str) -> bool {
+        let bytes = match self.names_are_utf8 {
+            true => name.len(),
+            false => name.chars().count(),
+        };
+        bytes <= self.longest_name
     }
 
     pub(crate) fn major_version(&self) -> u32 {
@@ -900,6 +935,23 @@ mod tests {
             sent.param.unwrap().value(),
             &Value::Text("2024-01-02 12:00:00.500000000+05:30".to_owned())
         );
+    }
+
+    #[test]
+    fn a_name_is_measured_in_the_databases_own_characters() {
+        let server = |major, is_utf8| Server {
+            info: tablepro_core::ServerInfo::new("Oracle Database", "", major, 1, 0),
+            schema: "HR".to_owned(),
+            user: "HR".to_owned(),
+            names_identity_sequences: false,
+            is_utf8,
+        };
+        let accented = "é".repeat(30);
+
+        assert!(OracleDialect::of(&server(11, false)).takes_name(&accented));
+        assert!(!OracleDialect::of(&server(11, true)).takes_name(&accented));
+        assert!(!OracleDialect::of(&server(12, true)).takes_name(&accented));
+        assert!(OracleDialect::of(&server(19, true)).takes_name(&accented));
     }
 
     #[test]

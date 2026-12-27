@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
-use tablepro_core::ddl::{TableChanges, TableDefinition};
-use tablepro_core::meta::{ObjectInfo, ObjectKind};
+use tablepro_core::ddl::{
+    BuildDdlError, DraftColumn, DraftProblem, DraftType, TableChanges, TableDefinition, TableDraft,
+};
+use tablepro_core::meta::{IndexInfo, IndexKey, ObjectInfo, ObjectKind};
 use tablepro_core::{Connection, TableRef, WorkspaceSettings, WriteKind};
 use tablepro_test_fixtures::OracleFixture;
 
@@ -210,4 +212,53 @@ async fn a_view_made_again_is_of_the_same_kind() {
     }
     let editioning = "SELECT editioning_view FROM all_views WHERE owner = 'LANE_AUDIT' AND view_name = 'EV'";
     assert_eq!(count(admin, editioning).await, "Y");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_name_the_server_refuses_stops_the_plan() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let dialect = connection.dialect();
+    let ddl = dialect.ddl().expect("a DDL dialect");
+    let longest = match fixture.version().major() {
+        11 => 30,
+        _ => 128,
+    };
+    // Two bytes a letter, as the images keep them.
+    let fits = "é".repeat(longest / 2);
+    let too_long = format!("{fits}x");
+    let plan = |name: &str| {
+        let mut draft = TableDraft::new(owned("LANE_NAMES"));
+        draft.columns = vec![DraftColumn::new("X", DraftType::Typed("NUMBER".to_owned()))];
+        draft.indexes = vec![IndexInfo {
+            schema: None,
+            name: name.to_owned(),
+            keys: vec![IndexKey::Column {
+                name: "X".to_owned(),
+                descending: false,
+            }],
+            unique: true,
+            primary: false,
+            predicate: None,
+            definition: None,
+            constraint: None,
+        }];
+        ddl.plan_create_table(&draft)
+    };
+
+    assert_eq!(
+        plan(&too_long),
+        Err(BuildDdlError::Draft(DraftProblem::NameTooLong(too_long.clone())))
+    );
+    let made = plan(&fits).expect("a plan");
+    apply(connection.as_ref(), WriteKind::SchemaChanges, &made.sql())
+        .await
+        .expect("the table and its index");
+    let refused = format!("CREATE INDEX \"{too_long}\" ON lane_names (x, 1)");
+    assert!(
+        apply(connection.as_ref(), WriteKind::SchemaChanges, &[&refused])
+            .await
+            .is_err()
+    );
 }

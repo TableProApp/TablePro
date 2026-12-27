@@ -275,6 +275,7 @@ mod tests {
             schema: "HR".to_owned(),
             user: "HR".to_owned(),
             names_identity_sequences: true,
+            is_utf8: true,
         }
     }
 

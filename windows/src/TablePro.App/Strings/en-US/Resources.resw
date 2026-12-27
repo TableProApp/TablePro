@@ -10908,6 +10908,9 @@ New fingerprint: {2}</value>
   <data name="DesignDraftEmptyForeignKeyName" xml:space="preserve">
     <value>Every foreign key needs a name.</value>
   </data>
+  <data name="DesignDraftNameTooLong" xml:space="preserve">
+    <value>The name {0} is longer than this database allows.</value>
+  </data>
   <data name="DesignDraftForeignKeyMismatch" xml:space="preserve">
     <value>Foreign key {0} pairs a different number of columns on each side.</value>
   </data>

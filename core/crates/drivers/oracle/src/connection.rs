@@ -67,7 +67,7 @@ impl OracleConnection {
             pool,
             sharing: Arc::default(),
             settings,
-            dialect: Arc::new(OracleDialect::new(server.info.major)),
+            dialect: Arc::new(OracleDialect::of(&server)),
             server: Arc::new(server),
             link: LinkWatch::new(),
             closed: AtomicBool::new(false),

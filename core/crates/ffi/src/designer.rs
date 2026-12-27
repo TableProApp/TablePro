@@ -1115,7 +1115,8 @@ fn draft_tag(problem: &DraftProblem) -> SaveBlockerTag {
         | DraftProblem::EmptyColumnType(name)
         | DraftProblem::NullablePrimaryKey(name)
         | DraftProblem::IndexWithoutKeys(name)
-        | DraftProblem::ForeignKeyColumnMismatch(name) => (Some(name.clone()), Vec::new()),
+        | DraftProblem::ForeignKeyColumnMismatch(name)
+        | DraftProblem::NameTooLong(name) => (Some(name.clone()), Vec::new()),
         DraftProblem::ColumnInUse { column, used_by } => (Some(column.clone()), used_by.clone()),
         DraftProblem::EmptyTableName
         | DraftProblem::NoColumns

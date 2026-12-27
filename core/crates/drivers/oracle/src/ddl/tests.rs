@@ -611,6 +611,46 @@ fn an_index_is_made_again_where_it_was() {
 }
 
 #[test]
+fn a_name_the_server_would_refuse_halfway_stops_the_plan() {
+    let old = OracleDialect::new(11);
+    let (fits, too_long) = ("I".repeat(30), "I".repeat(31));
+    let created = |dialect: &OracleDialect, name: &str| {
+        let mut draft = TableDraft::new(table("NOTES"));
+        draft.columns = vec![typed("X", "NUMBER")];
+        draft.indexes = vec![index(name, vec![key("X")], true)];
+        dialect.plan_create_table(&draft).map(|plan| plan.sql().len())
+    };
+    let refused = Err(BuildDdlError::Draft(DraftProblem::NameTooLong(too_long.clone())));
+
+    assert_eq!(created(&old, &fits), Ok(2));
+    assert_eq!(created(&old, &too_long), refused);
+    assert_eq!(created(&dialect(), &too_long), Ok(2));
+    assert!(created(&dialect(), &"I".repeat(129)).is_err());
+
+    let changed = |change: &dyn Fn(&mut TableChanges)| {
+        let mut changes = TableChanges::default();
+        change(&mut changes);
+        old.plan_alter_table(&orders(), &changes).map(|plan| plan.sql().len())
+    };
+    assert_eq!(
+        changed(&|changes| changes.renamed_table = Some(too_long.clone())),
+        refused
+    );
+    assert_eq!(
+        changed(&|changes| changes.added_columns.push(typed(&too_long, "NUMBER"))),
+        refused
+    );
+    let long_key = ForeignKeyInfo {
+        name: too_long.clone(),
+        ..customer_key(ForeignKeyDetails::NONE)
+    };
+    assert_eq!(
+        changed(&|changes| changes.added_foreign_keys.push(long_key.clone())),
+        refused
+    );
+}
+
+#[test]
 fn a_constraint_a_foreign_key_points_at_stays() {
     let mut original = orders();
     original.indexes = vec![unique_status(), index("PLAIN", vec![key("STATUS")], false)];

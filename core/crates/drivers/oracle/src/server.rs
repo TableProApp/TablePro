@@ -15,6 +15,7 @@ pub(crate) struct Server {
     pub(crate) user: String,
     // Whether ALL_TAB_IDENTITY_COLS says which sequence an identity has.
     pub(crate) names_identity_sequences: bool,
+    pub(crate) is_utf8: bool,
 }
 
 const FIRST_WITH_IDENTITY_SEQUENCES: Version = Version {
@@ -26,7 +27,8 @@ const FIRST_WITH_IDENTITY_SEQUENCES: Version = Version {
 };
 
 const IDENTITY_SQL: &str = "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA'), SYS_CONTEXT('USERENV', 'SESSION_USER'), \
-    (SELECT MIN(banner) FROM sys.v_$version WHERE banner LIKE 'Oracle%') FROM sys.dual";
+    (SELECT MIN(banner) FROM sys.v_$version WHERE banner LIKE 'Oracle%'), \
+    (SELECT value FROM sys.nls_database_parameters WHERE parameter = 'NLS_CHARACTERSET') FROM sys.dual";
 
 impl Server {
     pub(crate) fn read(session: &Session<'_>) -> Result<Self, DriverError> {
@@ -42,6 +44,7 @@ impl Server {
             schema: cells.required_text(0)?,
             user: cells.required_text(1)?,
             names_identity_sequences: version >= FIRST_WITH_IDENTITY_SEQUENCES,
+            is_utf8: cells.is(3, "AL32UTF8") || cells.is(3, "UTF8"),
         })
     }
 
