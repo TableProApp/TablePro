@@ -5,9 +5,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -34,6 +36,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
 
 @RunWith(AndroidJUnit4::class)
 class TableScreenTest {
@@ -68,6 +71,22 @@ class TableScreenTest {
     }
 
     @Test
+    @Config(qualifiers = "w1280dp-h800dp")
+    fun `in a wide window the options are a menu that sorts`() {
+        show("customers")
+        waitFor("1–100")
+
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Sort").performClick()
+        compose.onNode(hasText("name") and hasAnyAncestor(isPopup())).performClick()
+
+        compose.waitUntil("the rows are sorted", WAIT) {
+            table.uiState.value.view.sort
+                ?.ascending == true
+        }
+    }
+
+    @Test
     fun `picked rows are deleted by name, after a question`() {
         show("orders")
         waitFor("1–3 of 3")
@@ -87,6 +106,7 @@ class TableScreenTest {
         runBlocking { shop.run("DELETE FROM orders") }
         show("orders")
         waitFor("No rows in orders")
+        compose.onNodeWithContentDescription("Next page").assertDoesNotExist()
 
         compose.onNode(hasText("Add row")).performClick()
 
@@ -147,6 +167,7 @@ class TableScreenTest {
                 TableActions(
                     onAddRow = { asked += "add" },
                     onRetry = table::retry,
+                    onSort = table::sort,
                     onDescribe = table::describe,
                     onDelete = table::askToDelete,
                     pages =

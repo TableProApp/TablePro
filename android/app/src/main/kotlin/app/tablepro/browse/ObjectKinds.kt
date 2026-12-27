@@ -3,6 +3,7 @@ package app.tablepro.browse
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import app.tablepro.R
+import app.tablepro.ffi.KeyKindTag
 import app.tablepro.ffi.ObjectKindTag
 
 /** Whether [this] has rows to show. */
@@ -68,4 +69,16 @@ internal val ObjectKindTag.icon: Int
             ObjectKindTag.DICTIONARY,
             ObjectKindTag.OTHER,
             -> R.drawable.ic_data_object
+        }
+
+internal val KeyKindTag.label: Int
+    @StringRes get() =
+        when (this) {
+            KeyKindTag.STRING -> R.string.key_string
+            KeyKindTag.HASH -> R.string.key_hash
+            KeyKindTag.LIST -> R.string.key_list
+            KeyKindTag.SET -> R.string.key_set
+            KeyKindTag.SORTED_SET -> R.string.key_sorted_set
+            KeyKindTag.STREAM -> R.string.key_stream
+            KeyKindTag.OTHER -> R.string.key_other
         }

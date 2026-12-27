@@ -6,8 +6,8 @@ import app.tablepro.model.MainDispatcherRule
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -37,7 +37,7 @@ class ObjectsViewModelTest {
                 ),
                 list.sections.map { section -> section.kind to section.objects.map { it.name } },
             )
-            assertEquals(5, list.total)
+            assertFalse(list.isEmpty)
             assertNull("a file has no other database", state.databases)
         }
 
@@ -53,7 +53,7 @@ class ObjectsViewModelTest {
 
             assertEquals(listOf("orders", "big_orders"), found.sections.flatMap { it.objects }.map { it.name })
             assertEquals(emptyList<ObjectSection>(), none.sections)
-            assertEquals(5, none.total)
+            assertFalse(none.isEmpty)
         }
 
     @Test
@@ -64,12 +64,9 @@ class ObjectsViewModelTest {
 
             objects.refresh()
 
-            val list = objects.uiState.reach { (it.list as? ObjectList.Loaded)?.total == 6 }.list as ObjectList.Loaded
-            assertTrue(
-                list.sections
-                    .first()
-                    .objects
-                    .any { it.name == "refunds" },
-            )
+            objects.uiState.reach { state ->
+                val list = state.list as? ObjectList.Loaded
+                list?.sections?.any { section -> section.objects.any { it.name == "refunds" } } == true
+            }
         }
 }

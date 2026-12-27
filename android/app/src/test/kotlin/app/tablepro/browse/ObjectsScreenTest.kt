@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.rightClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.tablepro.ffi.KeyKindTag
 import app.tablepro.ffi.ObjectEntry
 import app.tablepro.ffi.ObjectKindTag
 import app.tablepro.interop.TableProException
@@ -62,7 +63,7 @@ class ObjectsScreenTest {
 
     @Test
     fun `a search with no match is told from a place with nothing in it`() {
-        show(ObjectsUiState(search = "xyz", list = ObjectList.Loaded(emptyList(), total = 3)))
+        show(ObjectsUiState(search = "xyz", list = ObjectList.Loaded(emptyList(), isEmpty = false)))
 
         compose.onNodeWithText("Nothing matches “xyz”").assertIsDisplayed()
         compose.onNodeWithContentDescription("Clear search").performClick()
@@ -73,9 +74,23 @@ class ObjectsScreenTest {
 
     @Test
     fun `an empty place says so`() {
-        show(ObjectsUiState(list = ObjectList.Loaded(emptyList(), total = 0)))
+        show(ObjectsUiState(list = ObjectList.Loaded(emptyList(), isEmpty = true)))
 
         compose.onNodeWithText("Nothing here yet").assertIsDisplayed()
+    }
+
+    @Test
+    fun `keys say what they hold, and that a search finds more`() {
+        val key = ObjectEntry(schema = null, "cart:1", ObjectKindTag.KEY, parentTable = null)
+        val section = ObjectSection(ObjectKindTag.KEY, listOf(key), listOf(KeyKindTag.SORTED_SET))
+        val list = ObjectList.Loaded(listOf(section), isEmpty = false, isCut = true)
+        show(ObjectsUiState(hasKeys = true, list = list))
+
+        compose.onNodeWithText("Search keys").assertIsDisplayed()
+        compose.onNodeWithText("There are more keys", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Sorted set", substring = true).performClick()
+
+        assertEquals(listOf("open cart:1"), asked)
     }
 
     @Test
@@ -113,7 +128,7 @@ class ObjectsScreenTest {
                 ObjectSection(ObjectKindTag.TABLE, listOf(entry("customers"), entry("orders"))),
                 ObjectSection(ObjectKindTag.TRIGGER, listOf(entry("stamp", ObjectKindTag.TRIGGER, "orders"))),
             ),
-            total = 3,
+            isEmpty = false,
         )
 
     private fun entry(

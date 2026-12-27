@@ -3,17 +3,21 @@
 package app.tablepro.workspace
 
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
 import androidx.compose.material3.adaptive.layout.PaneAdaptedValue
+import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
 import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigation3.LocalListDetailSceneScope
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.runtime.Composable
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.scene.SceneStrategy
+import androidx.window.core.layout.WindowSizeClass
+import kotlin.math.min
 
-// Which pages share a wide window. Material's scaffold decides how many fit: one below 840 dp, two from there, and
-// three from 1600.
+// Which pages share a wide window: one below 840 dp, two from there, and three from 1600. Material's scaffold lays them
+// out. Left alone it takes three from 1200, where a table between a list and a row is a few columns wide.
 
 internal object Panes {
     /** [nothingOpen] is beside the list until something is opened from it. */
@@ -28,7 +32,13 @@ internal object Panes {
 }
 
 @Composable
-internal fun rememberPanes(): SceneStrategy<NavKey> = rememberListDetailSceneStrategy()
+internal fun rememberPanes(): SceneStrategy<NavKey> {
+    val window = currentWindowAdaptiveInfoV2()
+    val material = calculatePaneScaffoldDirective(window)
+    val isRoomy = window.windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXTRA_LARGE_LOWER_BOUND)
+    val panes = if (isRoomy) material.maxHorizontalPartitions else min(material.maxHorizontalPartitions, 2)
+    return rememberListDetailSceneStrategy(directive = material.copy(maxHorizontalPartitions = panes))
+}
 
 /** Whether the page this is called from shares the window with others. */
 @Composable

@@ -84,9 +84,14 @@ internal fun WorkspaceScreen(
     var current by rememberSaveable { mutableStateOf(WorkspaceSection.Objects) }
     val shown = sections.getValue(current)
     val window = currentWindowAdaptiveInfoV2().windowSizeClass
-    val isWide = window.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND)
+    // Material puts the sections in a bar when the window is low, such as a phone on its side.
+    val isRail =
+        window.isAtLeastBreakpoint(
+            WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND,
+            WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND,
+        )
     // A page needs the room the bar takes. The rail takes none it needs.
-    val hasBar = isWide || shown.entries.size == 1 || uiState.status !is WorkspaceStatus.Connected
+    val hasBar = isRail || shown.entries.size == 1 || uiState.status !is WorkspaceStatus.Connected
     val bar = rememberNavigationSuiteScaffoldState(if (hasBar) Visible else Hidden)
     LaunchedEffect(bar, hasBar) { if (hasBar) bar.show() else bar.hide() }
 

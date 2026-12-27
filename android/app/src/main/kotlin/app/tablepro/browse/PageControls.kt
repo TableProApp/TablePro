@@ -2,6 +2,7 @@ package app.tablepro.browse
 
 import android.icu.text.NumberFormat
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,9 +18,12 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.then
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomAppBar
+import androidx.compose.material3.BottomAppBarDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -57,7 +61,7 @@ class PageActions(
     val onCount: () -> Unit = {},
 )
 
-/** Which rows are on the screen, the pages around them, and the button that adds a row. */
+/** Which rows are on the screen, the pages around them, and the button that adds a row. [options] opens at the text. */
 @Composable
 internal fun PagesBar(
     view: PageView,
@@ -68,6 +72,7 @@ internal fun PagesBar(
     onOptions: () -> Unit,
     onAdd: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    options: @Composable () -> Unit = {},
 ) {
     val range = rangeText(view, rowsShown, rowCount)
     val label = stringResource(R.string.table_page_options, range)
@@ -80,13 +85,16 @@ internal fun PagesBar(
                 actions.onPrevious,
                 enabled = view.offset > 0,
             )
-            TextButton(onClick = onOptions, Modifier.weight(1f, fill = false)) {
-                Text(
-                    range,
-                    Modifier.semantics { contentDescription = label },
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            Box(Modifier.weight(1f, fill = false)) {
+                TextButton(onClick = onOptions) {
+                    Text(
+                        range,
+                        Modifier.semantics { contentDescription = label },
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                options()
             }
             BarButton(
                 R.drawable.ic_chevron_right,
@@ -98,7 +106,11 @@ internal fun PagesBar(
         floatingActionButton =
             onAdd?.let {
                 {
-                    FloatingActionButton(onClick = it) {
+                    FloatingActionButton(
+                        onClick = it,
+                        containerColor = BottomAppBarDefaults.bottomAppBarFabColor,
+                        elevation = FloatingActionButtonDefaults.bottomAppBarFabElevation(),
+                    ) {
                         Icon(painterResource(R.drawable.ic_add), stringResource(R.string.table_add_row))
                     }
                 }
@@ -135,7 +147,6 @@ private fun rangeText(
 }
 
 /** How many rows a page has, which page it is, and how many rows there are. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PagesSheet(
     view: PageView,
@@ -145,13 +156,9 @@ internal fun PagesSheet(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onClose,
-        modifier = modifier,
-        sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)),
-    ) {
+    OptionsSheet(onClose, modifier) { close ->
         Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             SheetHeading(stringResource(R.string.table_page_size))
@@ -167,11 +174,9 @@ internal fun PagesSheet(
             }
             if (canSeek) {
                 SheetHeading(stringResource(R.string.table_go_to_page))
-                GoToPage(view, rowCount) {
-                    onClose()
-                    actions.onGoTo(it)
-                }
+                GoToPage(view, rowCount) { page -> close { actions.onGoTo(page) } }
             }
+            SheetHeading(stringResource(R.string.table_all_rows))
             RowCountLine(rowCount, actions.onCount)
         }
     }
@@ -230,7 +235,7 @@ private fun RowCountLine(
     onCount: () -> Unit,
 ) = FlowRow(
     Modifier.fillMaxWidth(),
-    horizontalArrangement = Arrangement.SpaceBetween,
+    horizontalArrangement = Arrangement.spacedBy(16.dp),
     itemVerticalAlignment = Alignment.CenterVertically,
 ) {
     when (rowCount) {
@@ -249,7 +254,7 @@ private fun RowCountLine(
         RowCount.Unknown -> {}
     }
     if (rowCount !is RowCount.Exactly) {
-        TextButton(onClick = onCount, enabled = rowCount != RowCount.Counting) {
+        FilledTonalButton(onClick = onCount, enabled = rowCount != RowCount.Counting) {
             Text(stringResource(R.string.table_count))
         }
     }

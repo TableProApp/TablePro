@@ -26,7 +26,6 @@ import app.tablepro.model.grid.GridModel
 import app.tablepro.model.grid.GridSort
 
 /** Sorting where there is no column header to do it from. The sorted column turns around when it is picked again. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SortSheet(
     grid: GridModel,
@@ -36,12 +35,8 @@ internal fun SortSheet(
     modifier: Modifier = Modifier,
 ) {
     val uiState by grid.uiState.collectAsStateWithLifecycle()
-    ModalBottomSheet(onDismissRequest = onClose, modifier = modifier) {
-        Text(
-            stringResource(R.string.table_sort),
-            Modifier.padding(horizontal = 24.dp).semantics { heading() },
-            style = MaterialTheme.typography.titleLarge,
-        )
+    OptionsSheet(onClose, modifier) {
+        SheetTitle(stringResource(R.string.table_sort))
         LazyColumn(Modifier.padding(top = 8.dp)) {
             item(contentType = "none") {
                 SortItem(

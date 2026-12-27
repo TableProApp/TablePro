@@ -1,5 +1,6 @@
 package app.tablepro.workspace
 
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
@@ -109,6 +110,7 @@ internal class ObjectPages(
             place = row.table?.let { place(it.database, it.schema) }.orEmpty(),
             connectionName = connectionName.value,
             unsaved = unsaved,
+            isBeside = hasPaneBeside(),
             onClose = { backStack.leaveAll(row) },
             viewModel =
                 hiltViewModel<RowViewModel, RowViewModel.Factory> { it.create(row.address(connectionId)) },
@@ -119,7 +121,7 @@ internal class ObjectPages(
         Placeholder(
             icon = R.drawable.ic_objects,
             title = stringResource(R.string.objects_none_open),
-            modifier = Modifier,
+            modifier = Modifier.imePadding(),
         )
 
     private fun open(

@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +63,7 @@ fun RowScreen(
     place: String,
     connectionName: String,
     unsaved: UnsavedChanges,
+    isBeside: Boolean,
     onClose: () -> Unit,
     viewModel: RowViewModel,
 ) {
@@ -76,6 +78,7 @@ fun RowScreen(
         tableName = tableName,
         place = place,
         connectionName = connectionName,
+        isBeside = isBeside,
         uiState = uiState,
         actions =
             RowActions(
@@ -141,8 +144,10 @@ fun RowScreen(
     uiState: RowUiState,
     actions: RowActions,
     modifier: Modifier = Modifier,
+    isBeside: Boolean = false,
 ) {
-    val scrolling = TopAppBarDefaults.pinnedScrollBehavior()
+    // The form and the fields scroll apart, so the bar starts over with each.
+    val scrolling = key(uiState is RowUiState.Editing) { TopAppBarDefaults.pinnedScrollBehavior() }
     Scaffold(
         modifier = modifier.nestedScroll(scrolling.nestedScrollConnection),
         topBar = {
@@ -151,7 +156,7 @@ fun RowScreen(
                 title = rowTitle(uiState, tableName),
                 subtitle = listOf(tableName, place).filter(String::isNotEmpty).joinToString(" · "),
                 onBack = actions.onClose,
-                backIcon = if (editing == null) R.drawable.ic_arrow_back else R.drawable.ic_close,
+                closes = isBeside || editing != null,
                 scrolling = scrolling,
             ) {
                 when (uiState) {

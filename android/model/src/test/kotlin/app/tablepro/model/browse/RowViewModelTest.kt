@@ -184,6 +184,19 @@ class RowViewModelTest {
         }
 
     @Test
+    fun `a boolean is true or false, however the engine writes it`() =
+        runBlocking<Unit> {
+            val row = open("customers", place = 1)
+            assertEquals(FieldDraft.Toggle(true), row.startEditing().field("is_active").start)
+
+            row.change(row.column("is_active"), FieldDraft.Toggle(false))
+            row.save()
+
+            row.view()
+            assertEquals(listOf("0"), shop.read("SELECT is_active FROM customers WHERE id = 2"))
+        }
+
+    @Test
     fun `a new row asks for what the server does not fill in`() =
         runBlocking<Unit> {
             val row = open("customers", place = null)
