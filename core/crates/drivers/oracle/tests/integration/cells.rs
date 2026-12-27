@@ -389,6 +389,8 @@ async fn a_cell_of_every_type_shows_its_value_and_takes_an_edit() {
     run_ok(session, "ALTER SESSION SET TIME_ZONE = '+07:00'").await;
     let mut wrong = Vec::new();
 
+    // 21c indents a stored document even when it is asked not to.
+    let indents_xml = fixture.version().major() == 21;
     let cells = CELLS.iter().filter(|cell| cell.since <= fixture.version().major());
     for (index, cell) in cells.enumerate() {
         let name = format!("CELL_{index}");
@@ -402,6 +404,11 @@ async fn a_cell_of_every_type_shows_its_value_and_takes_an_edit() {
         }
         setup(connection, &statements.iter().map(String::as_str).collect::<Vec<_>>()).await;
         let select = format!("SELECT * FROM {name} ORDER BY id");
+        let ends = if indents_xml && cell.declared == "XMLTYPE" {
+            "\n"
+        } else {
+            ""
+        };
         let mut check = |what: &str, found: &str, expected: &str| {
             if found != expected {
                 wrong.push(format!("{} {what}: {found}, not {expected}", cell.declared));
@@ -414,7 +421,7 @@ async fn a_cell_of_every_type_shows_its_value_and_takes_an_edit() {
             check("by name", named, cell.declared);
         }
         for (row, (sql, expected)) in cell.stored.iter().enumerate() {
-            check(sql, &shown(&first.rows[row][1]), expected);
+            check(sql, &shown(&first.rows[row][1]), &format!("{expected}{ends}"));
             if let Err(error) = type_over(
                 connection,
                 session,
@@ -429,8 +436,9 @@ async fn a_cell_of_every_type_shows_its_value_and_takes_an_edit() {
                 check(sql, &error, "an edit");
             }
         }
+        let becomes = format!("{}{ends}", cell.becomes);
         for row in &read(session, &select).await.rows {
-            check("after the edit", &shown(&row[1]), cell.becomes);
+            check("after the edit", &shown(&row[1]), &becomes);
         }
 
         setup(connection, &[&format!("UPDATE {name} SET v = NULL")]).await;
@@ -438,7 +446,7 @@ async fn a_cell_of_every_type_shows_its_value_and_takes_an_edit() {
             Ok(()) => shown(&read(session, &select).await.rows[0][1]),
             Err(refusal) => refusal,
         };
-        check("in the grid", &saved, cell.grid.unwrap_or(cell.becomes));
+        check("in the grid", &saved, cell.grid.unwrap_or(&becomes));
     }
 
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
