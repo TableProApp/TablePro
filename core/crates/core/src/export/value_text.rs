@@ -1,7 +1,7 @@
 use chrono::{Datelike, Timelike};
 
 use crate::column::{ColumnKind, ColumnType};
-use crate::value::{BitString, SqlDecimal, Value};
+use crate::value::{BitString, IntervalText, SqlDecimal, Value};
 
 /// Full text of a value for export, at the precision the column
 /// declares.
@@ -43,6 +43,10 @@ pub(super) fn kind_text(value: &Value, kind: &ColumnKind) -> Option<String> {
         }),
         Value::Decimal(decimal) => Some(decimal_text(decimal, kind.decimal_scale())),
         Value::Bits(bits) => Some(bits_text(bits, kind)),
+        Value::Interval(interval) => Some(interval.text(match kind {
+            ColumnKind::Interval(text) => *text,
+            _ => IntervalText::Iso,
+        })),
         Value::Array(values) => Some(array_text(values, Some(element_kind(kind)))),
         other => value_to_text(other),
     }

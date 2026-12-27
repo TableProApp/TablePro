@@ -171,6 +171,7 @@ fn collector_maps_events() {
                 severity: "NOTICE".to_owned(),
                 message: "vacuumed".to_owned(),
                 code: None,
+                unit: None,
             }),
             ResultEvent::CommandCompleted { rows_affected: Some(4) },
         ],
@@ -203,6 +204,7 @@ fn notices_past_the_runs_limit_end_in_their_own_entry() {
             severity: "NOTICE".to_owned(),
             message: message.to_owned(),
             code: None,
+            unit: None,
         })
     };
 

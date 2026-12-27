@@ -1,5 +1,6 @@
 mod ca_bundle;
 mod certificate_request;
+mod chain_only;
 mod classify;
 mod client_config;
 mod fixed_name;
@@ -11,6 +12,7 @@ mod unverified;
 
 pub use ca_bundle::{ClientIdentityPem, ca_bundle_pem, client_identity_pem};
 pub use certificate_request::CertificateRequests;
+pub use chain_only::ChainOnlyVerifier;
 pub use classify::classify;
 pub use client_config::{build_client_config, build_client_config_checking};
 pub use fixed_name::FixedNameVerifier;

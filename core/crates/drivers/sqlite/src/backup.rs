@@ -26,8 +26,8 @@ use crate::errors::{extended_of, map_error};
 use crate::interrupt::{InterruptFlag, SqliteStop};
 use crate::sqlite_standalone::SqliteStandalone;
 
-/// How long past the grace a stop waits for the copy to go, which on
-/// Windows takes until SQLite has closed it.
+/// How long past the grace a stop waits for the copy to go. On Windows
+/// that takes until SQLite has closed it, and a flush can slow it down.
 const HELD_UP_LIMIT: Duration = Duration::from_secs(30);
 
 /// The database a backup copies, and how to open it.
@@ -55,8 +55,7 @@ pub(crate) async fn back_up(
 }
 
 /// Apart from the copy, since nothing interrupts a flush: a stop waits for
-/// a slow disk no longer than the grace, and the flush then ends on its
-/// own.
+/// the copy to go, not for the flush, which then ends on its own.
 async fn put_in_place(calls: &OwnedCalls, target: BackupTarget, options: &CallOptions) -> Result<(), DriverError> {
     let giving_up = GiveUp {
         settled: Settled::default(),
@@ -74,8 +73,8 @@ async fn put_in_place(calls: &OwnedCalls, target: BackupTarget, options: &CallOp
         // The new file is being put in place, which takes no time.
         return joined(finishing.await);
     }
-    // Before the call answers, since the app may quit then and end the flush with it.
-    let _ = tokio::time::timeout(calls.cancel_grace(), remove(giving_up.partial.clone())).await;
+    // Before the call answers, grace or not: the app may quit then, and nothing removes the copy after that.
+    let _ = tokio::time::timeout(HELD_UP_LIMIT, remove(giving_up.partial.clone())).await;
     Err(stopped_before_running(Some(stopped)))
 }
 
@@ -459,6 +458,41 @@ mod tests {
         assert_eq!(std::fs::read(&destination).unwrap(), b"last week");
     }
 
+    // A flush can slow the removal down. Here it waits for the only blocking thread, which is busy.
+    #[test]
+    fn a_copy_given_up_during_the_last_step_with_no_grace_left_is_gone_when_the_stop_answers() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .max_blocking_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let calls = OwnedCalls::new(Duration::from_millis(1));
+            let (directory, destination, target) = replacing();
+            let options = CallOptions::new(None, CancellationToken::new());
+            options.cancel().cancel();
+            let (let_go, held_up) = std::sync::mpsc::channel::<()>();
+            let busy = tokio::task::spawn_blocking(move || held_up.recv());
+            let letting_go = async {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                drop(let_go);
+            };
+
+            let stopping = async {
+                let answer = put_in_place(&calls, target, &options).await;
+                (answer, names_in(&directory))
+            };
+            let ((answer, names), ()) = tokio::join!(stopping, letting_go);
+
+            assert_eq!(answer, Err(DriverError::Cancelled));
+            assert_eq!(names, ["backup.db", "shop.db"]);
+            assert_eq!(std::fs::read(&destination).unwrap(), b"last week");
+            assert!(busy.await.unwrap().is_err());
+            calls.shutdown().await;
+        });
+    }
+
     // A write a disk holds up holds up the close too. Here it is the open, of a FIFO nothing writes to.
     #[cfg(unix)]
     #[tokio::test]
@@ -493,6 +527,8 @@ mod tests {
     // The grace is over before SQLite has let go of the copy, as when the disk holds up a write.
     #[tokio::test]
     async fn a_copy_stopped_with_no_grace_left_is_gone_when_the_stop_answers() {
+        // A copy that stays is logged with the system's own error number.
+        let _ = tracing_subscriber::fmt().with_test_writer().try_init();
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("shop.db");
         let filled = SqliteConnectOptions::new().filename(&path).create_if_missing(true);
@@ -519,7 +555,8 @@ mod tests {
                 .unwrap()
                 .flatten()
                 .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
-                .filter_map(|entry| entry.metadata().ok())
+                // Windows updates the size the folder lists late, once the copy is closed.
+                .filter_map(|entry| std::fs::metadata(entry.path()).ok())
                 .any(|copy| copy.len() > 0)
         };
         let stopping = async {

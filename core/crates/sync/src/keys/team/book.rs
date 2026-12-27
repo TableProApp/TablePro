@@ -397,6 +397,27 @@ impl TeamBook {
         Ok(())
     }
 
+    // How the next version starts, when `step` holds it because its signer's key change is open. The row stays as it is,
+    // so this is only what the person is told.
+    pub(crate) async fn held_behind_key_change(&self, facts: &mut dyn TeamFacts) -> Result<Option<Start>, SyncError> {
+        let Some(row) = self.row.as_ref().filter(|row| row.state == KeyVersionState::Ok) else {
+            return Ok(None);
+        };
+        let Some(item) = row.version.next().ok().and_then(|next| self.versions.get(&next)) else {
+            return Ok(None);
+        };
+        let record = &item.value;
+        if !facts.pin(record.signer).await?.is_some_and(|pin| pin.alert) {
+            return Ok(None);
+        }
+        let Some(Certificate::Alerted(signer) | Certificate::Usable(signer)) =
+            facts.certificate(record.signer, record.signer_av).await?
+        else {
+            return Ok(None);
+        };
+        Ok(record.verify(&self.origin, &signer.ask).is_ok().then_some(record.start))
+    }
+
     // A flow that uses the version the device holds checks first that the record it holds there is the anchored one.
     pub(crate) fn check_anchor(&self) -> Result<(), SyncError> {
         if let Some(row) = &self.row

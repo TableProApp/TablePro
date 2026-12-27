@@ -141,30 +141,12 @@ def oracle_ready(container, password):
 # Sandboxes
 
 
-# Oracle is a registry plugin: a published build would time code that is not in this tree.
-def oracle_plugin_problem(plugin):
-    if plugin is None:
-        return "no --oracle-plugin: the release build has no Oracle driver"
-    executable = plugin / "Contents" / "MacOS" / "OracleDriver"
-    if not executable.exists():
-        return "%s has no Contents/MacOS/OracleDriver" % plugin
-    sources = [str(HERE.parents[2] / "Plugins" / "OracleDriverPlugin"), str(HERE.parents[2] / "Packages" / "TableProOracle")]
-    changed = app_paths.run(["git", "-C", str(HERE), "log", "-1", "--format=%ct", "--"] + sources).stdout.strip()
-    if changed and executable.stat().st_mtime < int(changed):
-        return "%s was built before this tree's last Oracle change: build OracleDriver from this tree" % plugin
-    version = app_paths.run(["plutil", "-extract", "CFBundleShortVersionString", "raw", "-o", "-",
-                             str(plugin / "Contents" / "Info.plist")]).stdout.strip()
-    log("Oracle plugin %s, built %s" % (version, datetime.datetime.fromtimestamp(executable.stat().st_mtime)
-                                        .strftime("%Y-%m-%d %H:%M")))
-    return None
-
-
 def query_tab():
     return {"id": "00000000-0000-4000-8000-000000003661", "title": "Query 1", "query": "",
             "tabType": {"query": {}}, "databaseName": ""}
 
 
-def catalog_sandbox(work, name, fixture, layout, plugin=None, database=None, welcome=False):
+def catalog_sandbox(work, name, fixture, layout, database=None, welcome=False):
     sandbox = app_paths.Sandbox(work, name)
     record = dict(fixture.record)
     if database is not None:
@@ -177,10 +159,6 @@ def catalog_sandbox(work, name, fixture, layout, plugin=None, database=None, wel
     if fixture.password:
         app_paths.write_json(sandbox.support / "keychain.json",
                              {"com.TablePro.password.%s" % connection: fixture.password})
-    if plugin:
-        target = sandbox.support / "Plugins" / plugin.name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(plugin, target, symlinks=True)
     return sandbox
 
 
@@ -379,10 +357,10 @@ def tree_expand_runs(app, sandbox, work, fixture, runs):
 
 # A database is read once per launch, so each run of MySQL's expansion is its own launch, in a sandbox
 # of its own: the tree keeps what was open in the sandbox's defaults.
-def database_expand_runs(app, work, fixture, runs, plugin, sandboxes):
+def database_expand_runs(app, work, fixture, runs, sandboxes):
     samples = []
     for index in range(runs):
-        sandbox = catalog_sandbox(work, "%s-tree-%d" % (fixture.name, index), fixture, "tree", plugin, database="")
+        sandbox = catalog_sandbox(work, "%s-tree-%d" % (fixture.name, index), fixture, "tree", database="")
         sandboxes.append(sandbox)
         with launch(app, sandbox, work, "%s-tree-%d" % (fixture.name, index)) as session:
             session.await_trace("sidebarListing", 0, "the sidebar listing")
@@ -401,11 +379,11 @@ def database_expand_runs(app, work, fixture, runs, plugin, sandboxes):
     return samples
 
 
-def run_fixture(app, work, fixture, runs, plugin, parts):
+def run_fixture(app, work, fixture, runs, parts):
     results = {}
     memory = None
-    welcome = catalog_sandbox(work, "%s-welcome" % fixture.name, fixture, "flat", plugin, welcome=True)
-    flat = catalog_sandbox(work, "%s-flat" % fixture.name, fixture, "flat", plugin)
+    welcome = catalog_sandbox(work, "%s-welcome" % fixture.name, fixture, "flat", welcome=True)
+    flat = catalog_sandbox(work, "%s-flat" % fixture.name, fixture, "flat")
     sandboxes = [welcome, flat]
     try:
         if "listing" in parts:
@@ -421,13 +399,13 @@ def run_fixture(app, work, fixture, runs, plugin, parts):
             log("%s: sidebar-expand" % fixture.name)
             results["sidebar-expand"] = tree_expand_runs(app, flat, work, fixture, runs)
         elif fixture.name == "postgres":
-            tree = catalog_sandbox(work, "%s-tree" % fixture.name, fixture, "tree", plugin)
+            tree = catalog_sandbox(work, "%s-tree" % fixture.name, fixture, "tree")
             sandboxes.append(tree)
             log("%s: sidebar-expand" % fixture.name)
             results["sidebar-expand"] = tree_expand_runs(app, tree, work, fixture, runs)
         elif fixture.expand_database:
             log("%s: sidebar-expand" % fixture.name)
-            results["sidebar-expand"] = database_expand_runs(app, work, fixture, runs, plugin, sandboxes)
+            results["sidebar-expand"] = database_expand_runs(app, work, fixture, runs, sandboxes)
     finally:
         for sandbox in sandboxes:
             sandbox.delete_defaults()
@@ -542,7 +520,6 @@ def main():
     parser.add_argument("--oracle", default="127.0.0.1:1521", help="host:port of the fixture container's listener")
     parser.add_argument("--oracle-container", default="oracle-large-catalog")
     parser.add_argument("--oracle-password", default="probe_pw", help="SYSTEM's, for the fixture check")
-    parser.add_argument("--oracle-plugin", type=Path, help="OracleDriver.tableplugin signed with the TablePro team")
     parser.add_argument("--record", action="store_true", help="write this run as the baseline")
     parser.add_argument("--keep", action="store_true", help="keep the sandboxes and logs")
     options = parser.parse_args()
@@ -573,8 +550,7 @@ def main():
         elif name == "mysql":
             problem, fixture = mysql_ready(mysql), mysql_fixture(mysql)
         else:
-            problem = oracle_ready(options.oracle_container, options.oracle_password) \
-                or oracle_plugin_problem(options.oracle_plugin)
+            problem = oracle_ready(options.oracle_container, options.oracle_password)
             fixture = oracle_fixture({"host": oracle["host"], "port": oracle["port"], "user": "LC_S001",
                                       "password": ORACLE_TENANT_PASSWORD})
         if problem:
@@ -588,8 +564,7 @@ def main():
     measured = {}
     try:
         for fixture in fixtures:
-            plugin = options.oracle_plugin if fixture.name == "oracle" else None
-            results, memory = run_fixture(options.app, work, fixture, options.runs, plugin, parts)
+            results, memory = run_fixture(options.app, work, fixture, options.runs, parts)
             measured[fixture.name] = {
                 "footprintMB": memory,
                 "steps": {step: summarize(traces) for step, traces in results.items()},

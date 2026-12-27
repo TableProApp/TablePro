@@ -368,6 +368,7 @@ extension QueryResult {
         // The fold drops the trailing columns, so the origins of the columns it keeps still line up.
         folded.columnOrigins = UnloadedValueFold.origins(columnOrigins, columns: fold.columns, layout: layout)
         folded.valueTypes = valueTypes.filter { $0.key < fold.columns.count }
+        folded.unreadableColumn = unreadableColumn
         self = folded
     }
 }
@@ -401,6 +402,7 @@ extension QueryFetchResult {
         // The fold drops the trailing columns, so the origins of the columns it keeps still line up.
         folded.columnOrigins = UnloadedValueFold.origins(columnOrigins, columns: fold.columns, layout: layout)
         folded.valueTypes = valueTypes.filter { $0.key < fold.columns.count }
+        folded.unreadableColumn = unreadableColumn
         self = folded
     }
 }

@@ -310,6 +310,7 @@ fn column(name: &str, column_type: ColumnType, nullable: bool, primary_key: bool
 
 fn index(name: &str, columns: &[&str], unique: bool, definition: Option<&str>) -> IndexInfo {
     IndexInfo {
+        schema: None,
         name: name.to_owned(),
         keys: columns
             .iter()

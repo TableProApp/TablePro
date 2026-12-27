@@ -589,6 +589,7 @@ mod tests {
             severity: "WARNING".to_owned(),
             message: "permission denied to vacuum \"orders\", skipping it".to_owned(),
             code: None,
+            unit: None,
         })])
         .await;
 

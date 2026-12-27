@@ -12,6 +12,7 @@ use tablepro_keys::encoding::{AccountId, HistoryId, KeyDeviceId, RequestId, Rese
 use tablepro_keys::envelope::EnvelopeId;
 use tablepro_keys::keys::Ed25519Public;
 use tablepro_keys::record::RecordIdKey;
+use tablepro_keys::scope_key::Start;
 use uuid::Uuid;
 
 use super::error::SyncError;
@@ -445,6 +446,12 @@ pub trait TeamFlows: Send + Sync {
     async fn held_restart(&self, team: TeamId) -> Result<Option<HeldRestart>, SyncError> {
         let _ = team;
         unimplemented("keys.held_restart")
+    }
+
+    // How the version after the one held starts, while it waits for the person to accept its signer's changed key.
+    async fn version_behind_key_change(&self, team: TeamId) -> Result<Option<Start>, SyncError> {
+        let _ = team;
+        Ok(None)
     }
 
     // The person compared the restarting owner's six words and accepts: the restart applies, its signer is the holder

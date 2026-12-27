@@ -28,6 +28,9 @@ public struct PluginQueryResult: Codable, Sendable {
     // entry per row, nil for a row whose type the driver cannot say. The text is the driver's own. The host hands it back
     // with the value, to `literal(for:valueType:)` or in `PluginRowChange.valueTypes`.
     public var valueTypes: [Int: [String?]]?
+    // The name of a column holding a value the driver could not read. Its cell is empty, and the host refuses to write
+    // the rows to a file, where empty would pass for the value.
+    public var unreadableColumn: String?
 
     public init(
         columns: [String],
@@ -117,6 +120,7 @@ public struct PluginQueryResult: Codable, Sendable {
         exportDocuments = try container.decodeIfPresent([PluginExportDocument].self, forKey: .exportDocuments)
         columnOrigins = try container.decodeIfPresent([PluginColumnOrigin?].self, forKey: .columnOrigins)
         valueTypes = try container.decodeIfPresent([Int: [String?]].self, forKey: .valueTypes)
+        unreadableColumn = try container.decodeIfPresent(String.self, forKey: .unreadableColumn)
     }
 
     public static let empty = PluginQueryResult(

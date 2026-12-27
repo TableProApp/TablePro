@@ -5,7 +5,6 @@ import TableProDatabase
 import TableProModels
 import TableProMSSQLCore
 import TableProMySQLCore
-import TableProOracleCore
 import TableProPluginKit
 import Testing
 
@@ -140,54 +139,6 @@ struct ExportTwinNameTests {
         }
         await #expect(throws: PluginCatalogNameCollision.self) {
             try await catalog.fetchAllForeignKeys(databaseName: "sales")
-        }
-    }
-
-    @Test("Oracle: the export reads throw on two tables named alike in different Unicode forms")
-    func oracleThrowsOnTwins() async throws {
-        let release = OracleServerRelease(major: 23)
-        let reads = RecordedCatalogReads([
-            OracleSchemaQueries.allColumns(schema: "APP", release: release): [
-                [.text(composed), "ID"],
-                [.text(decomposed), "ID"],
-            ],
-            OracleSchemaQueries.allForeignKeys(schema: "APP"): [
-                [.text(composed), "FK_A", "A", "P", "ID", "NO ACTION", "APP"],
-                [.text(decomposed), "FK_B", "B", "P", "ID", "NO ACTION", "APP"],
-            ],
-        ])
-        let catalog = OracleMobileExportCatalog(
-            catalog: OracleExportCatalog(
-                run: { statement in
-                    OracleRawResult(
-                        columns: [],
-                        rows: try reads.rows(statement).map { row in
-                            row.map { cell -> OracleRawCell in
-                                switch cell {
-                                case .null: .null
-                                case .text(let text): .string(text)
-                                case .bytes(let data): .bytes(data)
-                                }
-                            }
-                        },
-                        affectedRows: 0,
-                        isTruncated: false
-                    )
-                },
-                currentSchema: "APP",
-                fallbackSchema: "APP",
-                release: release,
-                principalState: OSAllocatedUnfairLock(initialState: OraclePrincipalState()),
-                coreError: { $0 as? OracleCoreError }
-            ),
-            script: ExportCatalogScript(databaseTypeId: DatabaseType.oracle.rawValue, session: nil)
-        )
-
-        await #expect(throws: PluginCatalogNameCollision.self) {
-            try await catalog.fetchAllColumns(databaseName: "APP")
-        }
-        await #expect(throws: PluginCatalogNameCollision.self) {
-            try await catalog.fetchAllForeignKeys(databaseName: "APP")
         }
     }
 

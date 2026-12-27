@@ -464,6 +464,7 @@ fn index_info(entry: &Document) -> Option<IndexInfo> {
         .ok()
         .map(|filter| crate::extended_json::extended_json(&Bson::Document(filter.clone())));
     Some(IndexInfo {
+        schema: None,
         unique: primary || entry.get_bool("unique").unwrap_or(false),
         primary,
         name,

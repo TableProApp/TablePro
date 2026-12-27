@@ -55,7 +55,7 @@ internal static class Strings
         for (var index = error.Codes.Count - 1; index >= 0; index--)
         {
             var key = "Error_" + error.Codes[index].Replace('.', '_');
-            var text = error.Path is { } path && Get(key + "_path").Length > 0 ? Format(key + "_path", path) : Get(key);
+            var text = Named(key + "_path", error.Path) ?? Named(key + "_address", error.Redirect) ?? Get(key);
             if (!string.IsNullOrEmpty(text))
             {
                 return error.Server is { } server ? Format("ErrorWithServerMessage", text, server.Message) : text;
@@ -64,6 +64,10 @@ internal static class Strings
 
         return error.Server?.Message ?? Format("Error_Unknown", error.Code);
     }
+
+    // The wording that names what the error is about, where there is one.
+    private static string? Named(string key, string? subject) =>
+        subject is not null && Get(key).Length > 0 ? Format(key, subject) : null;
 
     public static string Error(Exception exception) => exception switch
     {

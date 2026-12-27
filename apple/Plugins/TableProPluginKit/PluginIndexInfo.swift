@@ -34,6 +34,12 @@ public struct PluginIndexInfo: Codable, Sendable {
     /// `whereClause`.
     public let ddlWhereClause: String?
     public let isValid: Bool?
+    // The entries of `columns` the index keeps in descending order. Nil where the driver reports no order.
+    public let descendingColumns: [String]?
+    // A constraint owns the index, `name` is the constraint's, and the index goes only with it.
+    public let isConstraint: Bool?
+    // The schema that owns the index, where it isn't the table's.
+    public let schema: String?
 
     /// The signature published before key expressions, `INCLUDE` columns and the DDL spellings
     /// existed. Kept byte-identical and disfavoured so plugins built against an older PluginKit keep
@@ -60,6 +66,9 @@ public struct PluginIndexInfo: Codable, Sendable {
         self.ddlMethodAndKeys = nil
         self.ddlWhereClause = nil
         self.isValid = nil
+        self.descendingColumns = nil
+        self.isConstraint = nil
+        self.schema = nil
     }
 
     @_disfavoredOverload
@@ -88,8 +97,12 @@ public struct PluginIndexInfo: Codable, Sendable {
         self.ddlMethodAndKeys = ddlMethodAndKeys
         self.ddlWhereClause = ddlWhereClause
         self.isValid = nil
+        self.descendingColumns = nil
+        self.isConstraint = nil
+        self.schema = nil
     }
 
+    @_disfavoredOverload
     public init(
         name: String,
         columns: [String],
@@ -116,5 +129,42 @@ public struct PluginIndexInfo: Codable, Sendable {
         self.ddlMethodAndKeys = ddlMethodAndKeys
         self.ddlWhereClause = ddlWhereClause
         self.isValid = isValid
+        self.descendingColumns = nil
+        self.isConstraint = nil
+        self.schema = nil
+    }
+
+    public init(
+        name: String,
+        columns: [String],
+        isUnique: Bool = false,
+        isPrimary: Bool = false,
+        type: String = "BTREE",
+        columnPrefixes: [String: Int]? = nil,
+        whereClause: String? = nil,
+        expressions: [String]?,
+        includedColumns: [String]?,
+        ddlMethodAndKeys: String?,
+        ddlWhereClause: String?,
+        isValid: Bool?,
+        descendingColumns: [String]?,
+        isConstraint: Bool?,
+        schema: String? = nil
+    ) {
+        self.name = name
+        self.columns = columns
+        self.isUnique = isUnique
+        self.isPrimary = isPrimary
+        self.type = type
+        self.columnPrefixes = columnPrefixes
+        self.whereClause = whereClause
+        self.expressions = expressions
+        self.includedColumns = includedColumns
+        self.ddlMethodAndKeys = ddlMethodAndKeys
+        self.ddlWhereClause = ddlWhereClause
+        self.isValid = isValid
+        self.descendingColumns = descendingColumns
+        self.isConstraint = isConstraint
+        self.schema = schema
     }
 }

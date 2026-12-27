@@ -34,9 +34,10 @@ struct SQLLexicalFeatureMappingTests {
             .pointedExponentSignsNeedNoDigits, .emptyExponentsEndInOneCharacterTokens, .uppercaseFoldedKeywords,
             .lowercaseFoldedKeywords, .symbolsAndControlsInNames, .heredocDollarQuotes, .curlyQuotes,
             .unicodeLineBreaksEndLineComments, .slashRegexLiterals, .heredocTagsTakeAnyText,
+            .wideCommentOpeners,
         ]
         #expect(grammarBits.isDisjoint(with: curatedOnly))
-        #expect(grammarBits.union(curatedOnly).rawValue == (1 << 57) - 1)
+        #expect(grammarBits.union(curatedOnly).rawValue == (1 << 58) - 1)
     }
 
     @Test("SAP HANA's SQLScript blocks stay in the app's curated grammar and never reach the kit")

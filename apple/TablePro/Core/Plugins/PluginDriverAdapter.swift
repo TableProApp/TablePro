@@ -1260,6 +1260,7 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
         result.rowLocators = pluginResult.rowLocators
         result.columnOrigins = pluginResult.columnOrigins
         result.valueTypes = pluginResult.valueTypes ?? [:]
+        result.unreadableColumn = pluginResult.unreadableColumn
         result.exportDocuments = pluginResult.exportDocuments
         result.absentCells = pluginResult.absentCells ?? [:]
         return result

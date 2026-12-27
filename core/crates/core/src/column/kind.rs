@@ -1,4 +1,5 @@
 use super::{BoolStorage, FloatWidth, IntegerKind, NetworkFamily, TemporalZone, TextLength, TimeRange};
+use crate::value::IntervalText;
 
 /// What a column holds, independent of the engine's spelling for it.
 ///
@@ -42,7 +43,8 @@ pub enum ColumnKind {
         fractional_digits: Option<u8>,
         zone: TemporalZone,
     },
-    Interval,
+    /// With the way the engine writes one.
+    Interval(IntervalText),
     BitString {
         length: Option<u32>,
         varying: bool,
@@ -107,7 +109,7 @@ impl ColumnKind {
             | Self::Date
             | Self::Time { .. }
             | Self::Timestamp { .. }
-            | Self::Interval
+            | Self::Interval(_)
             | Self::BitString { .. }
             | Self::Network(_) => true,
             Self::Enum { labels, .. } => !labels
@@ -228,7 +230,7 @@ mod tests {
             (ColumnKind::Date, false, false, false, false),
             (time, false, false, false, false),
             (stamp, false, false, false, false),
-            (ColumnKind::Interval, false, false, false, false),
+            (ColumnKind::Interval(IntervalText::Iso), false, false, false, false),
             (
                 ColumnKind::BitString {
                     length: Some(8),

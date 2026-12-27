@@ -507,6 +507,7 @@ mod tests {
     #[test]
     fn a_unique_constraint_stays_a_constraint() {
         let index = IndexInfo {
+            schema: None,
             name: "uq".to_owned(),
             keys: vec![
                 IndexKey::Column {

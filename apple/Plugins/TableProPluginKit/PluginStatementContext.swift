@@ -57,6 +57,10 @@ public struct PluginStatementContext: Sendable, Equatable {
     // host runs after a Stop never sets it, so it reaches the server whatever the task's cancellation.
     public var isUserStatement = false
 
+    // The person typed the text, so its names mean what their session makes of them. The app writes its own from what the
+    // catalog listed.
+    public var isTyped = false
+
     // The host's own cleanup, such as the statements that put a session back after a write or a rollback to a
     // savepoint. A driver never aborts or holds it back for a Stop, even one that reaches it late.
     public var isHostCleanup = false

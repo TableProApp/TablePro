@@ -7,4 +7,11 @@ pub enum ConnectionWarning {
     /// The file is not encrypted, so the key given for it protects
     /// nothing.
     EncryptionKeyNotUsed,
+    /// The connection was to use TLS where the server has it, and the
+    /// engine cannot ask, so nothing encrypts it.
+    TlsNotUsed,
+    /// The password is in its last days, and the server said how many
+    /// are left. `None` when it has expired and the server still lets the
+    /// account in, with no last day.
+    PasswordExpires { days: Option<u32> },
 }

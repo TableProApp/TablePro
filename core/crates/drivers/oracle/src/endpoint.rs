@@ -11,6 +11,7 @@ use tablepro_core::{
 use tablepro_net::tls::build_client_config;
 use tokio_util::sync::CancellationToken;
 
+use crate::decode::RegionNames;
 use crate::errors::{ends_connection, map_error, map_login_error};
 use crate::link::OracleLink;
 use crate::relay::Relay;
@@ -28,6 +29,7 @@ pub(crate) struct OracleEndpoint {
     driver_name: String,
     liveness: LivenessPolicy,
     lock_timeout: Duration,
+    regions: Arc<RegionNames>,
 }
 
 impl OracleEndpoint {
@@ -65,7 +67,19 @@ impl OracleEndpoint {
             driver_name: format!("{APPLICATION_NAME} : {}", environment.client_version),
             liveness,
             lock_timeout: settings.lock_timeout,
+            regions: Arc::default(),
         })
+    }
+
+    #[cfg(feature = "debugger")]
+    pub(crate) fn transport(&self) -> &dyn Transport {
+        self.transport.as_ref()
+    }
+
+    // What this side insists on. A server may still ask for encryption by itself.
+    #[cfg(feature = "debugger")]
+    pub(crate) fn always_encrypts(&self) -> bool {
+        self.tls.is_some() || self.login.encryption == tablepro_core::OracleEncryption::Required
     }
 
     pub(crate) fn liveness(&self) -> &LivenessPolicy {
@@ -118,7 +132,7 @@ impl OracleEndpoint {
             }
         };
         match outcome {
-            Ok(client) => Ok(OracleLink::new(client, relay)),
+            Ok(client) => Ok(OracleLink::new(client, relay, self.regions.clone())),
             Err(error) => {
                 let failure = relay.take_failure().filter(|_| ends_connection(&error));
                 // The crate waits on its socket for as long as the relay holds it.
@@ -202,5 +216,51 @@ fn tls_plan(target: &NetworkTarget) -> Result<Option<TlsPlan>, DriverError> {
     };
     let server_name = ServerName::try_from(target.tls_server_name().to_owned())
         .map_err(|_| DriverError::Config(ConfigError::InvalidServerName))?;
-    Ok(Some(TlsPlan { config, server_name }))
+    Ok(Some(TlsPlan {
+        config,
+        server_name,
+        name_is_given: target.tls.server_name.is_some(),
+    }))
+}
+
+#[cfg(test)]
+#[cfg(feature = "debugger")]
+mod tests {
+    use tablepro_core::{NetworkEndpoint, NetworkOptions, OracleEncryption, TlsConfig};
+    use tablepro_net::DirectTcpTransport;
+    use tablepro_test_support::conformance::test_liveness;
+
+    use super::*;
+
+    fn endpoint(tls: TlsConfig, encryption: OracleEncryption) -> OracleEndpoint {
+        let liveness = test_liveness();
+        let address = NetworkEndpoint::new("db.example.com", 1521).unwrap();
+        let mut options = NetworkOptions::default();
+        options.oracle.encryption = encryption;
+        let target = NetworkTarget {
+            transport: Arc::new(DirectTcpTransport::new(address, &liveness)),
+            credentials: Credentials::Password {
+                username: "probe".to_owned(),
+                password: SecretString::from("secret"),
+            },
+            database: Some("XE".to_owned()),
+            tls,
+            options,
+        };
+        let settings = WorkspaceSettings::workspace(false);
+        OracleEndpoint::new(&target, liveness, &settings, &ConnectEnvironment::new("test")).unwrap()
+    }
+
+    #[test]
+    fn tls_or_a_required_encryption_is_known_before_the_server_says_anything() {
+        use OracleEncryption::{Accepted, Requested, Required};
+        for (tls, encryption, expected) in [
+            (TlsConfig::disabled(), Accepted, false),
+            (TlsConfig::disabled(), Requested, false),
+            (TlsConfig::disabled(), Required, true),
+            (TlsConfig::verify_full(), Accepted, true),
+        ] {
+            assert_eq!(endpoint(tls, encryption).always_encrypts(), expected, "{encryption:?}");
+        }
+    }
 }

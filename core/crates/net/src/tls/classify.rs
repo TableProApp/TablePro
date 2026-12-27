@@ -27,10 +27,26 @@ fn failure_for(error: &RustlsError) -> TlsFailure {
             CertificateError::Expired | CertificateError::ExpiredContext { .. } => TlsFailure::Expired,
             CertificateError::NotValidYet | CertificateError::NotValidYetContext { .. } => TlsFailure::NotYetValid,
             CertificateError::Revoked => TlsFailure::Revoked,
+            #[cfg(target_vendor = "apple")]
+            CertificateError::Other(other) => apple_failure(&other.to_string()),
             _ => TlsFailure::Other,
         },
         RustlsError::AlertReceived(_) => TlsFailure::HandshakeRejected,
         RustlsError::InvalidMessage(_) => TlsFailure::ServerRefusedTls,
+        _ => TlsFailure::Other,
+    }
+}
+
+// The platform verifier hands these over only as text, with Security's own code at the end.
+#[cfg(target_vendor = "apple")]
+fn apple_failure(text: &str) -> TlsFailure {
+    const NOT_TRUSTED: &str = "-67843";
+    const EXPIRED: &str = "-67818";
+    const NOT_VALID_YET: &str = "-67819";
+    match text.trim_end_matches(['"', ')']).rsplit(": ").next() {
+        Some(NOT_TRUSTED) => TlsFailure::UnknownIssuer,
+        Some(EXPIRED) => TlsFailure::Expired,
+        Some(NOT_VALID_YET) => TlsFailure::NotYetValid,
         _ => TlsFailure::Other,
     }
 }
@@ -60,6 +76,21 @@ mod tests {
         );
         assert_eq!(failure(&io_error), Some(TlsFailure::UnknownIssuer));
         assert_eq!(failure(&io::Error::other("plain")), None);
+    }
+
+    #[cfg(target_vendor = "apple")]
+    #[test]
+    fn a_code_of_the_mac_s_own_verifier_is_read_from_its_text() {
+        for (code, expected) in [
+            (-67843, TlsFailure::UnknownIssuer),
+            (-67818, TlsFailure::Expired),
+            (-67819, TlsFailure::NotYetValid),
+            (-1, TlsFailure::Other),
+        ] {
+            let text = io::Error::other(format!("“localhost” certificate: no: {code}"));
+            let other = CertificateError::Other(rustls::OtherError(std::sync::Arc::new(text)));
+            assert_eq!(failure(&RustlsError::InvalidCertificate(other)), Some(expected));
+        }
     }
 
     #[test]

@@ -6,6 +6,7 @@ use thiserror::Error;
 const MICROS_PER_SECOND: i64 = 1_000_000;
 const MICROS_PER_MINUTE: i64 = 60 * MICROS_PER_SECOND;
 const MICROS_PER_HOUR: i64 = 60 * MICROS_PER_MINUTE;
+const HOURS_PER_DAY: i64 = 24;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SqlInterval {
@@ -14,12 +15,62 @@ pub struct SqlInterval {
     pub microseconds: i64,
 }
 
+// How an engine writes an interval. Each reads back as the same value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum IntervalText {
+    // P1DT2H3M4S
+    Iso,
+    // 2-03
+    YearToMonth,
+    // 1 02:03:04
+    DayToSecond,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum IntervalParseError {
-    #[error("the interval is not an ISO 8601 duration")]
+    #[error("the interval is neither an ISO 8601 duration nor in the form of an SQL literal")]
     InvalidSyntax,
     #[error("the interval is out of range")]
     OutOfRange,
+}
+
+impl SqlInterval {
+    pub const ZERO: Self = Self {
+        months: 0,
+        days: 0,
+        microseconds: 0,
+    };
+
+    // An interval the form has no place for, as months beside days, comes in ISO 8601.
+    pub fn text(&self, form: IntervalText) -> String {
+        match form {
+            IntervalText::YearToMonth if self.days == 0 && self.microseconds == 0 => {
+                let sign = if self.months < 0 { "-" } else { "" };
+                let months = self.months.unsigned_abs();
+                format!("{sign}{}-{:02}", months / 12, months % 12)
+            }
+            IntervalText::DayToSecond if self.months == 0 => self.day_to_second(),
+            _ => self.to_string(),
+        }
+    }
+
+    fn day_to_second(&self) -> String {
+        let total = i128::from(self.days) * i128::from(HOURS_PER_DAY * MICROS_PER_HOUR) + i128::from(self.microseconds);
+        let sign = if total < 0 { "-" } else { "" };
+        let micros = total.unsigned_abs();
+        let seconds = micros / 1_000_000;
+        let clock = format!(
+            "{sign}{} {:02}:{:02}:{:02}",
+            seconds / 86_400,
+            seconds / 3_600 % 24,
+            seconds / 60 % 60,
+            seconds % 60
+        );
+        match micros % 1_000_000 {
+            0 => clock,
+            fraction => format!("{clock}.{}", format!("{fraction:06}").trim_end_matches('0')),
+        }
+    }
 }
 
 impl fmt::Display for SqlInterval {
@@ -65,7 +116,9 @@ impl FromStr for SqlInterval {
     type Err = IntervalParseError;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let body = text.strip_prefix('P').ok_or(IntervalParseError::InvalidSyntax)?;
+        let Some(body) = text.strip_prefix('P') else {
+            return literal(text);
+        };
         if body.is_empty() {
             return Err(IntervalParseError::InvalidSyntax);
         }
@@ -102,6 +155,41 @@ impl FromStr for SqlInterval {
         }
         Ok(interval)
     }
+}
+
+// `2-03` or `1 02:03:04.5`, each with one sign for the whole of it.
+fn literal(text: &str) -> Result<SqlInterval, IntervalParseError> {
+    let (negative, unsigned) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text.strip_prefix('+').unwrap_or(text)),
+    };
+    let part = |text: &str, end: i64| match i64::from(whole_number(text)?) {
+        number if text.starts_with('-') || number >= end => Err(IntervalParseError::InvalidSyntax),
+        number => Ok(number),
+    };
+    let signed = |amount: i64| if negative { -amount } else { amount };
+    let narrow = |amount: i64| i32::try_from(signed(amount)).map_err(|_| IntervalParseError::OutOfRange);
+    if let Some((days, clock)) = unsigned.split_once(' ') {
+        let mut parts = clock.trim_start().splitn(3, ':');
+        let mut next = || parts.next().ok_or(IntervalParseError::InvalidSyntax);
+        let (hours, minutes, seconds) = (part(next()?, HOURS_PER_DAY)?, part(next()?, 60)?, next()?);
+        let seconds = match seconds_as_micros(seconds)? {
+            micros if seconds.starts_with('-') || micros >= MICROS_PER_MINUTE => {
+                return Err(IntervalParseError::InvalidSyntax);
+            }
+            micros => micros,
+        };
+        return Ok(SqlInterval {
+            days: narrow(part(days, i64::MAX)?)?,
+            microseconds: signed(hours * MICROS_PER_HOUR + minutes * MICROS_PER_MINUTE + seconds),
+            ..SqlInterval::ZERO
+        });
+    }
+    let (years, months) = unsigned.split_once('-').ok_or(IntervalParseError::InvalidSyntax)?;
+    Ok(SqlInterval {
+        months: narrow(part(years, i64::MAX)? * 12 + part(months, 12)?)?,
+        ..SqlInterval::ZERO
+    })
 }
 
 fn components(text: &str) -> Result<Vec<(&str, char)>, IntervalParseError> {
@@ -164,6 +252,46 @@ fn add_i32(current: i32, amount: Option<i32>) -> Result<i32, IntervalParseError>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_form_of_an_interval_reads_back_as_the_same_one() {
+        let interval = |months, days, microseconds| SqlInterval {
+            months,
+            days,
+            microseconds,
+        };
+        for (value, form, text) in [
+            (interval(0, 1, 7_384_000_000), IntervalText::DayToSecond, "1 02:03:04"),
+            (
+                interval(0, -1, -7_384_500_000),
+                IntervalText::DayToSecond,
+                "-1 02:03:04.5",
+            ),
+            (interval(0, 0, -1), IntervalText::DayToSecond, "-0 00:00:00.000001"),
+            (SqlInterval::ZERO, IntervalText::DayToSecond, "0 00:00:00"),
+            (interval(27, 0, 0), IntervalText::YearToMonth, "2-03"),
+            (interval(-3, 0, 0), IntervalText::YearToMonth, "-0-03"),
+            (interval(0, 1, 7_384_000_000), IntervalText::Iso, "P1DT2H3M4S"),
+            (interval(1, 1, 0), IntervalText::DayToSecond, "P1M1D"),
+        ] {
+            assert_eq!(value.text(form), text);
+            assert_eq!(text.parse(), Ok(value), "{text}");
+        }
+        assert_eq!("+1 2:3:4".parse(), Ok(interval(0, 1, 7_384_000_000)));
+        for refused in [
+            "1 24:00:00",
+            "1 02:60:00",
+            "1 02:03",
+            "1 -2:03:04",
+            "1 02:03:60",
+            "2-12",
+            "2--3",
+            "1",
+            "1 ",
+        ] {
+            assert!(refused.parse::<SqlInterval>().is_err(), "{refused}");
+        }
+    }
 
     #[test]
     fn sql_interval_iso_negative_parts() {

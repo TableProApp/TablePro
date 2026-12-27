@@ -105,7 +105,7 @@ impl TableDraft {
             }
         }
         for key in &self.foreign_keys {
-            if key.name.trim().is_empty() {
+            if key.name.trim().is_empty() && !key.details.unnamed {
                 return Err(DraftProblem::EmptyForeignKeyName);
             }
             if key.columns.is_empty() || key.columns.len() != key.ref_columns.len() {

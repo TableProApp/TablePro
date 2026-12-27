@@ -49,6 +49,10 @@ impl<'a> Cells<'a> {
         }
     }
 
+    pub(crate) fn is_null(&self, index: usize) -> bool {
+        matches!(self.values.get(index), None | Some(Value::Null))
+    }
+
     // The views answer YES or NO, Y or N, and some a word of their own.
     pub(crate) fn is(&self, index: usize, word: &str) -> bool {
         matches!(self.values.get(index), Some(Value::Text(text)) if text.trim_end() == word)

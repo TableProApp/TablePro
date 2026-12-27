@@ -78,6 +78,10 @@ fn draft_problem_text(problem: &DraftProblem) -> String {
             crate::i18n::gettext_f("Index {name} has no columns.", &[("name", name)])
         }
         DraftProblem::EmptyForeignKeyName => crate::i18n::gettext("Foreign key name is required."),
+        DraftProblem::NameTooLong(name) => crate::i18n::gettext_f(
+            "The name {name} is longer than this database allows.",
+            &[("name", name)],
+        ),
         DraftProblem::ForeignKeyColumnMismatch(name) => crate::i18n::gettext_f(
             "Foreign key {name} needs as many referenced columns as source columns.",
             &[("name", name)],

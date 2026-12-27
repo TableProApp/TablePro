@@ -1358,8 +1358,26 @@
   <data name="TestSucceeded" xml:space="preserve">
     <value>Connected. These settings work.</value>
   </data>
-  <data name="TestKeyNotUsed" xml:space="preserve">
-    <value>Connected. This file isn't encrypted, so the encryption key wasn't used.</value>
+  <data name="TestWarned" xml:space="preserve">
+    <value>Connected.</value>
+  </data>
+  <data name="WarningKeyNotUsed" xml:space="preserve">
+    <value>This file isn't encrypted, so the encryption key wasn't used.</value>
+  </data>
+  <data name="WarningTlsNotUsed" xml:space="preserve">
+    <value>This connection isn't encrypted. To encrypt it, set Encryption to one of the Required choices.</value>
+  </data>
+  <data name="WarningPasswordExpires_one" xml:space="preserve">
+    <value>This account's password expires in {0:N0} day.</value>
+  </data>
+  <data name="WarningPasswordExpires_other" xml:space="preserve">
+    <value>This account's password expires in {0:N0} days.</value>
+  </data>
+  <data name="WarningPasswordExpiresToday" xml:space="preserve">
+    <value>This account's password expires today.</value>
+  </data>
+  <data name="WarningPasswordExpired" xml:space="preserve">
+    <value>This account's password has expired. Change it now.</value>
   </data>
   <data name="FileCreated" xml:space="preserve">
     <value>Created {0}</value>
@@ -1458,6 +1476,24 @@
   </data>
   <data name="Error_config_named_instance_over_ssh" xml:space="preserve">
     <value>An SSH tunnel can't carry the lookup of a SQL Server instance's port. Enter the instance's port, or remove the backslash and the name if it's 1433.</value>
+  </data>
+  <data name="Error_redirect_not_forwarded" xml:space="preserve">
+    <value>The server's listener sent this connection to another address, which its tunnel doesn't reach.</value>
+  </data>
+  <data name="Error_redirect_not_forwarded_address" xml:space="preserve">
+    <value>The server's listener sent this connection to {0}, which its tunnel doesn't reach. Use that host and port in the connection, then connect again.</value>
+  </data>
+  <data name="Error_redirect_needs_tls" xml:space="preserve">
+    <value>The server's listener sent this connection to an address that takes only TLS. Turn on encryption for the connection, then connect again.</value>
+  </data>
+  <data name="Error_redirect_needs_tls_address" xml:space="preserve">
+    <value>The server's listener sent this connection to {0}, which takes only TLS. Turn on encryption for the connection, then connect again.</value>
+  </data>
+  <data name="Error_redirect_too_many" xml:space="preserve">
+    <value>The server's listener kept sending this connection to another address. Ask the server's administrator to check its configuration.</value>
+  </data>
+  <data name="Error_redirect_unreadable" xml:space="preserve">
+    <value>The server's listener sent this connection to an address TablePro couldn't read. Ask the server's administrator to check its configuration.</value>
   </data>
   <data name="Error_instance_no_answer" xml:space="preserve">
     <value>The server didn't say which port the instance uses. Check the instance name, that the SQL Server Browser service is running, and that the firewall allows UDP port 1434. You can also enter the instance's real port, or remove the backslash and the name if it listens on 1433.</value>
@@ -3112,6 +3148,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="Error_driver_unsupported" xml:space="preserve">
     <value>This database doesn't support that.</value>
+  </data>
+  <data name="Error_unsupported_password_verifier" xml:space="preserve">
+    <value>The server keeps this account's password in a form TablePro can't use. Ask the server's administrator to set the password again.</value>
   </data>
   <data name="Error_unsupported_minimum_version" xml:space="preserve">
     <value>This server's version is older than TablePro supports.</value>
@@ -10907,6 +10946,9 @@ New fingerprint: {2}</value>
   <data name="DesignDraftEmptyForeignKeyName" xml:space="preserve">
     <value>Every foreign key needs a name.</value>
   </data>
+  <data name="DesignDraftNameTooLong" xml:space="preserve">
+    <value>The name {0} is longer than this database allows.</value>
+  </data>
   <data name="DesignDraftForeignKeyMismatch" xml:space="preserve">
     <value>Foreign key {0} pairs a different number of columns on each side.</value>
   </data>
@@ -11095,6 +11137,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="DesignOperation_column_default" xml:space="preserve">
     <value>give a column a default</value>
+  </data>
+  <data name="DesignOperation_generated_column" xml:space="preserve">
+    <value>compute a column from an expression</value>
   </data>
   <data name="DesignOperation_required_column" xml:space="preserve">
     <value>make a column outside the primary key refuse NULL</value>
@@ -12070,6 +12115,10 @@ New fingerprint: {2}</value>
     <value>{0} loads as an ordinary table with its rows' period times: the file has no system versioning.</value>
     <comment>{0} is the table.</comment>
   </data>
+  <data name="DumpSkipPartitioningNotCarried" xml:space="preserve">
+    <value>{0} loads as an ordinary table with all its rows: the file has no partitions.</value>
+    <comment>{0} is the table.</comment>
+  </data>
   <data name="DumpSkipSequencePosition" xml:space="preserve">
     <value>The position of sequence {0} couldn't be read, so it starts over when the file loads.</value>
     <comment>{0} is the sequence.</comment>
@@ -12280,6 +12329,15 @@ New fingerprint: {2}</value>
   </data>
   <data name="Error_unsupported_sql_dump" xml:space="preserve">
     <value>This database can't be exported as a SQL file.</value>
+  </data>
+  <data name="Error_unsupported_incomplete_table_script" xml:space="preserve">
+    <value>This table's SQL file would leave out a foreign key, an index or a comment, because this account can't see the other table or the text can't go in a file.</value>
+  </data>
+  <data name="Error_unsupported_partitioned_table_script" xml:space="preserve">
+    <value>This table is partitioned, and its SQL file would make it without its partitions.</value>
+  </data>
+  <data name="Error_unsupported_script_runs_commands" xml:space="preserve">
+    <value>A line of this object's SQL file would run as a command of its own, so TablePro doesn't write it.</value>
   </data>
   <data name="Error_unsupported_query_plan" xml:space="preserve">
     <value>There's no query plan for this statement on this connection.</value>

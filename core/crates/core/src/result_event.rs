@@ -14,6 +14,17 @@ pub struct ServerNotice {
     pub severity: String,
     pub message: String,
     pub code: Option<ServerCode>,
+    // Set on an error or a warning of the unit the statement compiled.
+    pub unit: Option<CompiledUnitName>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompiledUnitName {
+    // `None` where the statement named none.
+    pub schema: Option<String>,
+    pub name: String,
+    // The engine's own word: PACKAGE BODY.
+    pub kind: String,
 }
 
 /// Why a result set stopped where it did.

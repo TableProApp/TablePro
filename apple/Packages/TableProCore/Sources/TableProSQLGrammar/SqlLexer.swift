@@ -12,6 +12,9 @@ public enum SqlLexer {
     public static let newline = UInt16(UnicodeScalar("\n").value)
     public static let carriageReturn = UInt16(UnicodeScalar("\r").value)
     public static let formFeed: UInt16 = 0x0C
+    public static let verticalTab: UInt16 = 0x0B
+    public static let wideDash: UInt16 = 0xFF0D
+    public static let wideSlash: UInt16 = 0xFF0F
     public static let singleQuote = UInt16(UnicodeScalar("'").value)
     public static let doubleQuote = UInt16(UnicodeScalar("\"").value)
     public static let backtick = UInt16(UnicodeScalar("`").value)
@@ -61,6 +64,12 @@ public enum SqlLexer {
         character == space || character == tab || character == newline || character == carriageReturn
     }
 
+    // What may stand around the `/` of a line that holds nothing else.
+    public static func isLineBlank(_ character: UInt16) -> Bool {
+        character == space || character == tab || character == carriageReturn || character == verticalTab
+            || character == formFeed
+    }
+
     public static func isQuote(_ character: UInt16) -> Bool {
         character == singleQuote || character == doubleQuote || character == backtick
     }
@@ -71,6 +80,14 @@ public enum SqlLexer {
 
     public static func startsBlockComment(_ text: NSString, at offset: Int, length: Int) -> Bool {
         text.character(at: offset) == slash && offset + 1 < length && text.character(at: offset + 1) == star
+    }
+
+    public static func startsWideLineComment(_ text: NSString, at offset: Int, length: Int) -> Bool {
+        text.character(at: offset) == wideDash && offset + 1 < length && text.character(at: offset + 1) == dash
+    }
+
+    public static func startsWideBlockComment(_ text: NSString, at offset: Int, length: Int) -> Bool {
+        text.character(at: offset) == wideSlash && offset + 1 < length && text.character(at: offset + 1) == star
     }
 
     /// A MySQL conditional comment, whose body is executed rather than ignored.

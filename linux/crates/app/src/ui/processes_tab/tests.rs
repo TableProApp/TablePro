@@ -8,12 +8,14 @@ use libadwaita as adw;
 use tablepro_core::admin::ProcessActivity;
 use tablepro_core::column::{ColumnType, ResultColumn};
 use tablepro_core::{DriverError, EditorSession, QueryResult, ResultBatch, ResultEvent, ServerInfo, Value};
+use tablepro_driver_mysql::{MySqlDialect, MySqlFlavour};
 use tablepro_driver_postgres::PgDialect;
 use tablepro_test_support::{CallCounters, ConnectionScript, FakeEditorSession, FakeReply, FakeRun, Replies};
 use tokio_util::sync::CancellationToken;
 
+use super::lock_row::{LockColumn, LockRow};
 use super::process_row::ProcessRow;
-use super::view::{EMPTY, ERROR, TABLE};
+use super::view::{EMPTY, ERROR, LOCKS, TABLE};
 use super::*;
 use crate::test_support::{
     FakeSession, OwnedWindow, access_keys, assert_button_access_keys, descendants, drain_main_context, respond,
@@ -24,6 +26,8 @@ use crate::workspace::visible_alert;
 
 const WAIT: Duration = Duration::from_secs(10);
 const LIST: &str = "pg_stat_activity";
+const LOCK_WAITS: &str = "pg_locks";
+const UPTIME: &str = "pg_postmaster_start_time";
 const TERMINATE: &str = "pg_terminate_backend";
 
 fn process(id: i64, session_key: Option<&str>, seconds: i64) -> ServerProcess {
@@ -249,12 +253,46 @@ fn listing(rows: &[Vec<Value>]) -> QueryResult {
 }
 
 fn script() -> ConnectionScript {
+    let up = 3 * 86_400 + 4 * 3_600;
+    let uptime = QueryResult::new(
+        vec![ResultColumn::new("uptime", ColumnType::untyped_text("int8"))],
+        vec![vec![Value::Int(up)]],
+    );
+    script_with_uptime(FakeReply::ok(uptime))
+}
+
+fn script_with_uptime(uptime: FakeReply<QueryResult>) -> ConnectionScript {
     let server = ServerInfo::new("PostgreSQL", "16.2", 16, 2, 0);
-    ConnectionScript {
+    let mut script = ConnectionScript {
         dialect: Arc::new(PgDialect::new(&server)),
         server_info: server,
         ..ConnectionScript::default()
-    }
+    };
+    script.query_bound.when_sql_contains(UPTIME, uptime);
+    script
+}
+
+/// A session that waits `seconds` for `blocked_by`, as the server says it.
+fn waiting(id: i64, blocked_by: &str, relation: &str, seconds: i64) -> Vec<Value> {
+    let text = |value: &str| Value::Text(value.to_owned());
+    vec![
+        Value::Int(id),
+        text(blocked_by),
+        text(relation),
+        text("relation"),
+        text("AccessExclusiveLock"),
+        Value::Int(seconds),
+        text("app"),
+        text("shop"),
+        text(&format!("ALTER TABLE\n  {relation} ADD note text")),
+    ]
+}
+
+fn waits(rows: &[Vec<Value>]) -> FakeReply<QueryResult> {
+    let columns: Vec<ResultColumn> = (0..9)
+        .map(|at| ResultColumn::new(at.to_string(), ColumnType::untyped_text("text")))
+        .collect();
+    FakeReply::ok(QueryResult::new(columns, rows.to_vec()))
 }
 
 fn script_listing(rows: &[Vec<Value>]) -> ConnectionScript {
@@ -355,7 +393,58 @@ impl Shown {
     }
 
     fn reads(&self) -> usize {
-        CallCounters::get(&self.fake.connection.counters().query_bound)
+        let sent = self.fake.connection.observed_sql("query_bound");
+        let lists = sent.iter().flatten().filter(|sql| sql.contains(LIST));
+        lists.filter(|sql| !sql.contains(LOCK_WAITS)).count()
+    }
+
+    fn asked(&self, fragment: &str) -> usize {
+        let sent = self.fake.connection.observed_sql("query_bound");
+        sent.iter().flatten().filter(|sql| sql.contains(fragment)).count()
+    }
+
+    /// The token the last read of `fragment` was handed.
+    fn last_cancel(&self, fragment: &str) -> CancellationToken {
+        let connection = &self.fake.connection;
+        let sent = connection.observed_sql("query_bound").into_iter();
+        let mut handed = sent.zip(connection.observed_cancels("query_bound"));
+        let (_, cancel) = handed
+            .rfind(|(sql, _)| sql.as_ref().is_some_and(|sql| sql.contains(fragment)))
+            .expect("a read");
+        cancel
+    }
+
+    fn show_view(&self, name: &str) {
+        self.inner().views.set_visible_child_name(name);
+    }
+
+    /// Opened on Locks, with `page` on screen.
+    fn on_locks(script: ConnectionScript, page: &str) -> Self {
+        let shown = Self::listed(script);
+        shown.show_view(LOCKS);
+        shown.wait_for_locks(page);
+        shown
+    }
+
+    fn wait_for_locks(&self, page: &str) {
+        let stack = &self.inner().locks.stack;
+        wait_until(WAIT, || stack.visible_child_name().as_deref() == Some(page)).expect(page);
+        drain_main_context();
+    }
+
+    /// Run the timer's read of the locks to its end.
+    fn read_locks_on_the_timer(&self) {
+        let before = self.asked(LOCK_WAITS);
+        self.tab.inner.read(ReadKind::Automatic);
+        wait_until(WAIT, || {
+            self.asked(LOCK_WAITS) > before && !self.inner().locks.is_reading()
+        })
+        .expect("the read");
+        drain_main_context();
+    }
+
+    fn lock_at(&self, at: u32) -> LockRow {
+        self.inner().locks.store.item(at).and_downcast().expect("a lock wait")
     }
 
     /// Run the timer's read to its end.
@@ -567,12 +656,16 @@ fn the_tab_fits_the_narrowest_window() {
     shown.read_on_the_timer();
     assert!(inner.hidden_details.is_revealed() && shown.stale_banner().is_revealed());
     assert!(inner.query.pane.is_visible());
+    wait_until(WAIT, || inner.toolbar.uptime.is_visible()).expect("the uptime");
 
-    let (width, ..) = inner.root.measure(gtk::Orientation::Horizontal, -1);
-    let (height, ..) = inner.root.measure(gtk::Orientation::Vertical, FLOOR_WIDTH);
+    for view in ["processes", LOCKS] {
+        shown.show_view(view);
+        let (width, ..) = inner.root.measure(gtk::Orientation::Horizontal, -1);
+        let (height, ..) = inner.root.measure(gtk::Orientation::Vertical, FLOOR_WIDTH);
 
-    assert!(width <= FLOOR_WIDTH, "the tab needs {width} px wide");
-    assert!(height <= FLOOR_TAB_HEIGHT, "the tab needs {height} px high");
+        assert!(width <= FLOOR_WIDTH, "{view} needs {width} px wide");
+        assert!(height <= FLOOR_TAB_HEIGHT, "{view} needs {height} px high");
+    }
 }
 
 #[gtk4::test]
@@ -765,8 +858,7 @@ fn an_action_drops_the_read_under_way() {
 
     let question = shown.ask_to_terminate();
 
-    let handed = shown.fake.connection.observed_cancels("query_bound");
-    assert!(handed.last().expect("the read").is_cancelled());
+    assert!(shown.last_cancel(LIST).is_cancelled());
     respond(&question, "cancel");
     shown.wait_for_the_action();
     assert_eq!(shown.page().as_deref(), Some(TABLE));
@@ -807,4 +899,238 @@ fn the_question_s_buttons_have_their_own_access_keys() {
         let question = wording::question("Prod", action, &running, "SELECT 1");
         assert_eq!(access_keys(&question.proceed), [key]);
     }
+}
+
+#[test]
+fn the_uptime_is_said_in_its_largest_unit() {
+    for (seconds, said) in [
+        (42, "Up less than a minute"),
+        (60, "Up 1 minute"),
+        (3_599, "Up 59 minutes"),
+        (2 * 3_600, "Up 2 hours"),
+        (86_400, "Up 1 day"),
+        (40 * 86_400, "Up 40 days"),
+    ] {
+        assert_eq!(wording::uptime(seconds), said);
+    }
+}
+
+#[gtk4::test]
+fn the_uptime_is_read_when_asked_and_not_on_the_timer() {
+    let shown = Shown::listed(script_listing(&[row(101, "a", "SELECT 1")]));
+    let uptime = &shown.inner().toolbar.uptime;
+    wait_until(WAIT, || uptime.is_visible()).expect("the uptime");
+    assert_eq!(uptime.label(), "Up 3 days");
+
+    shown.read_on_the_timer();
+    assert_eq!(shown.asked(UPTIME), 1);
+
+    shown.tab.refresh();
+    shown.wait_for_the_read();
+    wait_until(WAIT, || shown.asked(UPTIME) == 2).expect("the uptime read again");
+}
+
+#[gtk4::test]
+fn an_uptime_that_fails_is_left_out_without_a_word() {
+    let mut script = script_with_uptime(FakeReply::err(DriverError::server("no uptime")));
+    script
+        .query_bound
+        .always(FakeReply::ok(listing(&[row(101, "a", "SELECT 1")])));
+    let shown = Shown::listed(script);
+    wait_until(WAIT, || shown.asked(UPTIME) == 1).expect("the uptime read");
+    shown.read_on_the_timer();
+    drain_main_context();
+
+    assert!(!shown.inner().toolbar.uptime.is_visible());
+    assert!(!shown.stale_banner().is_revealed());
+    assert!(shown.events.borrow().is_empty());
+}
+
+#[gtk4::test]
+fn an_engine_that_says_neither_shows_no_uptime_and_no_locks() {
+    let server = ServerInfo::new("MySQL", "8.4.0", 8, 4, 0);
+    let mut script = ConnectionScript {
+        dialect: Arc::new(MySqlDialect::new(MySqlFlavour::MySql, &server)),
+        server_info: server,
+        ..ConnectionScript::default()
+    };
+    script
+        .query_bound
+        .always(FakeReply::ok(listing(&[row(101, "a", "SELECT 1")])));
+    let shown = Shown::listed(script);
+    drain_main_context();
+
+    let toolbar = &shown.inner().toolbar;
+    assert!(!toolbar.uptime.is_visible() && !toolbar.switcher.is_visible());
+    assert_eq!(CallCounters::get(&shown.fake.connection.counters().query_bound), 1);
+}
+
+#[gtk4::test]
+fn the_locks_are_read_only_while_they_show() {
+    let mut script = script_listing(&[row(101, "a", "SELECT 1")]);
+    script
+        .query_bound
+        .when_sql_contains(LOCK_WAITS, waits(&[waiting(10, "42", "orders", 125)]));
+    let shown = Shown::listed(script);
+    let toolbar = &shown.inner().toolbar;
+    shown.read_on_the_timer();
+    assert_eq!(shown.asked(LOCK_WAITS), 0);
+    shown.select(0);
+    assert!(toolbar.terminate.is_visible());
+
+    shown.show_view(LOCKS);
+    shown.wait_for_locks(TABLE);
+
+    assert_eq!(shown.asked(LOCK_WAITS), 1);
+    assert_eq!(toolbar.status.label(), "1 lock wait");
+    assert!(!toolbar.cancel.is_visible() && !toolbar.terminate.is_visible());
+    assert_button_access_keys(&shown.inner().root);
+    let reads = shown.reads();
+    shown.read_locks_on_the_timer();
+    assert_eq!(shown.reads(), reads, "the sessions were read behind the locks");
+
+    shown.show_view("processes");
+    shown.wait_for_the_read();
+    assert_eq!(shown.asked(LOCK_WAITS), 2);
+    assert_eq!(toolbar.status.label(), "1 session");
+    assert_eq!(shown.inner().list.selection.selected(), 0);
+    assert!(toolbar.terminate.is_visible() && toolbar.terminate.is_sensitive());
+}
+
+#[gtk4::test]
+fn leaving_the_locks_or_the_tab_stops_their_read() {
+    let mut script = script_listing(&[row(101, "a", "SELECT 1")]);
+    script
+        .query_bound
+        .when_sql_contains(LOCK_WAITS, FakeReply::UntilStopped);
+    let shown = Shown::listed(script);
+    let asked_again = |times| wait_until(WAIT, || shown.asked(LOCK_WAITS) == times).expect("the read");
+    let stopped = || wait_until(WAIT, || shown.last_cancel(LOCK_WAITS).is_cancelled()).expect("the read to stop");
+    shown.show_view(LOCKS);
+    asked_again(1);
+
+    shown.show_view("processes");
+    stopped();
+
+    shown.show_view(LOCKS);
+    asked_again(2);
+    shown.inner().root.set_visible(false);
+    stopped();
+
+    shown.inner().root.set_visible(true);
+    asked_again(3);
+    shown.tab.shutdown();
+    stopped();
+    drain_main_context();
+    assert!(
+        !shown.inner().locks.read_failed(),
+        "a read that was stopped showed as a failed one"
+    );
+}
+
+#[gtk4::test]
+fn a_lock_wait_names_its_blockers_and_shows_its_query() {
+    let mut script = script_listing(&[row(101, "a", "SELECT 1")]);
+    script
+        .query_bound
+        .when_sql_contains(LOCK_WAITS, waits(&[waiting(10, "0,42", "orders", 125)]));
+    let shown = Shown::on_locks(script, TABLE);
+    let locks = &shown.inner().locks;
+
+    let row = shown.lock_at(0);
+    assert_eq!(row.label(), "Session 10, blocked by prepared transaction, 42, orders");
+    let texts = LockColumn::ALL.map(|column| super::list_cells::LiveRow::cell(&row, column).text);
+    assert_eq!(
+        texts,
+        [
+            "10",
+            "prepared transaction, 42",
+            "2:05",
+            "orders",
+            "relation",
+            "AccessExclusiveLock",
+            "app",
+            "shop",
+            "ALTER TABLE orders ADD note text",
+        ]
+    );
+    let cell = |text: &str| {
+        descendants(&locks.view)
+            .into_iter()
+            .filter_map(|widget| widget.downcast::<gtk::Label>().ok())
+            .find(|label| label.label() == text)
+            .expect("the cell")
+    };
+    let note = cell("prepared transaction, 42").tooltip_text().expect("a note");
+    assert!(note.contains("has no session to terminate"), "{note}");
+    let (narrowest, whole, ..) = cell("10").measure(gtk::Orientation::Horizontal, -1);
+    assert_eq!(narrowest, whole, "a narrow tab cuts the session's id");
+
+    locks.selection.set_selected(0);
+    let buffer = locks.query.view.buffer();
+    assert!(locks.query.pane.is_visible());
+    assert_eq!(
+        buffer.text(&buffer.start_iter(), &buffer.end_iter(), false),
+        "ALTER TABLE\n  orders ADD note text"
+    );
+}
+
+#[gtk4::test]
+fn a_lock_wait_that_moves_keeps_its_row_its_selection_and_the_focus() {
+    let mut script = script();
+    script
+        .query_bound
+        .once(FakeReply::ok(listing(&[row(101, "a", "SELECT 1")])))
+        .once(waits(&[waiting(10, "42", "orders", 12), waiting(11, "42", "items", 5)]))
+        .once(waits(&[
+            waiting(11, "42", "items", 35),
+            waiting(10, "42", "orders", 30),
+        ]))
+        .always(waits(&[waiting(11, "42", "items", 40)]));
+    let shown = Shown::on_locks(script, TABLE);
+    let locks = &shown.inner().locks;
+    let picked = shown.lock_at(0);
+    let select = gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT;
+    locks.view.scroll_to(0, None, select, None);
+    locks.view.grab_focus();
+    drain_main_context();
+    let focused = GtkWindowExt::focus(&*shown.window);
+    assert!(holds_focus(&locks.view));
+
+    shown.read_locks_on_the_timer();
+
+    assert_eq!(shown.lock_at(1), picked, "the session got another row");
+    assert_eq!(picked.wait().and_then(|wait| wait.seconds), Some(30));
+    assert_eq!(locks.selection.selected(), 1);
+    assert_eq!(GtkWindowExt::focus(&*shown.window), focused, "the focus left the row");
+    assert!(locks.query.pane.is_visible());
+
+    locks.query.view.grab_focus();
+    shown.read_locks_on_the_timer();
+
+    assert!(!locks.query.pane.is_visible(), "the query of a wait that is over");
+    assert!(holds_focus(&locks.view));
+}
+
+#[gtk4::test]
+fn locks_say_when_there_are_none_and_when_they_cannot_be_read() {
+    let mut script = script();
+    script
+        .query_bound
+        .once(FakeReply::ok(listing(&[row(101, "a", "SELECT 1")])))
+        .once(FakeReply::err(DriverError::server("no <locks> & no list")))
+        .once(waits(&[]))
+        .always(FakeReply::err(DriverError::server("no <locks> & no list")));
+    let shown = Shown::on_locks(script, ERROR);
+    let locks = &shown.inner().locks;
+    let said = locks.error.description().expect("a reason");
+    assert!(said.contains("no &lt;locks&gt; &amp; no list"), "{said}");
+
+    shown.tab.refresh();
+    shown.wait_for_locks(EMPTY);
+    assert_eq!(shown.inner().toolbar.status.label(), "0 lock waits");
+
+    shown.read_locks_on_the_timer();
+    assert!(locks.read_failed());
+    assert_eq!(locks.stack.visible_child_name().as_deref(), Some(EMPTY));
 }

@@ -10,8 +10,8 @@ use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use tablepro_core::admin::{ProcessColumn, ServerProcess};
 
+use super::list_cells::{CellText, LiveRow, Look, build_column};
 use super::{cell_text, column_title, is_numeric_column, wording};
-use crate::ui::handler_guard::HandlerGuard;
 
 mod imp {
     use super::*;
@@ -68,98 +68,32 @@ impl ProcessRow {
             self.notify_label();
         }
     }
+}
 
-    fn cell_text(&self, column: ProcessColumn) -> String {
-        self.imp()
-            .process
-            .borrow()
+impl LiveRow for ProcessRow {
+    type Column = ProcessColumn;
+
+    fn cell(&self, column: ProcessColumn) -> CellText {
+        let process = self.imp().process.borrow();
+        process
             .as_ref()
             .map_or_else(String::new, |process| cell_text(process, column))
+            .into()
+    }
+
+    fn connect_changed(&self, changed: impl Fn(&Self) + 'static) -> glib::SignalHandlerId {
+        self.connect_revision_notify(changed)
     }
 }
 
-/// The view's row for each session, named for screen readers: its cells
-/// say only a value each.
-pub(super) fn row_names() -> gtk::SignalListItemFactory {
-    let factory = gtk::SignalListItemFactory::new();
-    factory.connect_setup(|_, object| {
-        let Some(row) = object.downcast_ref::<gtk::ColumnViewRow>() else {
-            return;
-        };
-        let named: RefCell<Option<glib::Binding>> = RefCell::default();
-        row.connect_item_notify(move |row| {
-            let binding = row.item().and_downcast::<ProcessRow>().map(|process| {
-                process
-                    .bind_property("label", row, "accessible-label")
-                    .sync_create()
-                    .build()
-            });
-            if let Some(before) = named.replace(binding) {
-                before.unbind();
-            }
-        });
-    });
-    factory
-}
-
-pub(super) fn build_column(column: ProcessColumn) -> gtk::ColumnViewColumn {
-    let factory = gtk::SignalListItemFactory::new();
-    factory.connect_setup(move |_, object| {
-        if let Some(cell) = object.downcast_ref::<gtk::ColumnViewCell>() {
-            set_up_cell(cell, column);
-        }
-    });
-    // The header asks for an order, and `ProcessesState::set_order` sorts, with the id breaking ties.
-    let sorter = gtk::CustomSorter::new(|_, _| gtk::Ordering::Equal);
-    gtk::ColumnViewColumn::builder()
-        .title(column_title(column))
-        .factory(&factory)
-        .resizable(true)
-        .expand(column == ProcessColumn::Query)
-        .sorter(&sorter)
-        .build()
-}
-
-fn set_up_cell(cell: &gtk::ColumnViewCell, column: ProcessColumn) {
-    let numeric = is_numeric_column(column);
-    let label = gtk::Label::builder()
-        .xalign(if numeric { 1.0 } else { 0.0 })
-        .ellipsize(gtk::pango::EllipsizeMode::End)
-        .single_line_mode(true)
-        .build();
-    if numeric {
-        label.add_css_class("numeric");
-    }
-    if column == ProcessColumn::Query {
-        label.add_css_class("monospace");
-    }
-    cell.set_child(Some(&label));
-    let label = label.downgrade();
-    // The handler on the session the cell shows, dropped with it.
-    let following: RefCell<Option<HandlerGuard>> = RefCell::default();
-    cell.connect_item_notify(move |cell| {
-        let row = cell.item().and_downcast::<ProcessRow>();
-        following.replace(row.as_ref().map(|row| {
-            let label = label.clone();
-            let handler = row.connect_revision_notify(move |row| show_cell(&label, row, column));
-            HandlerGuard::new(row, handler)
-        }));
-        if let Some(row) = &row {
-            show_cell(&label, row, column);
-        }
-    });
-}
-
-fn show_cell(label: &glib::WeakRef<gtk::Label>, row: &ProcessRow, column: ProcessColumn) {
-    let Some(label) = label.upgrade() else {
-        return;
+pub(super) fn process_column(column: ProcessColumn) -> gtk::ColumnViewColumn {
+    let look = match column {
+        ProcessColumn::Query => Look::Statement,
+        _ if is_numeric_column(column) => Look::Number,
+        _ => Look::Text,
     };
-    let text = row.cell_text(column);
-    if label.label() == text {
-        return;
-    }
-    // The pane under the list has the statement whole.
-    let whole = (column != ProcessColumn::Query && !text.is_empty()).then_some(text.as_str());
-    label.set_tooltip_text(whole);
-    label.set_label(&text);
+    let built = build_column::<ProcessRow>(column, &column_title(column), look);
+    // The header asks for an order, and `ProcessesState::set_order` sorts, with the id breaking ties.
+    built.set_sorter(Some(&gtk::CustomSorter::new(|_, _| gtk::Ordering::Equal)));
+    built
 }

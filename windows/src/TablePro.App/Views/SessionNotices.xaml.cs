@@ -7,7 +7,7 @@ using TablePro.Interop;
 namespace TablePro.App.Views;
 
 // What the user should know of the connection while they work: its health, a change that waits for a reconnect, a
-// transaction held by a tab that is not shown, and a key its file did not need.
+// transaction held by a tab that is not shown, and what the core warned of as it opened.
 public sealed partial class SessionNotices : UserControl
 {
     private Workbench? _workbench;
@@ -18,7 +18,13 @@ public sealed partial class SessionNotices : UserControl
     private CancellationTokenSource? _recoveringHostKey;
     private HostKeyFailure? _hostKeyFailure;
 
-    public SessionNotices() => InitializeComponent();
+    public SessionNotices()
+    {
+        InitializeComponent();
+        KeyNotUsedBar.Closed += OnWarningClosed;
+        TlsNotUsedBar.Closed += OnWarningClosed;
+        PasswordExpiresBar.Closed += OnWarningClosed;
+    }
 
     // The position of the tab that holds the transaction.
     internal event EventHandler<int>? TabRequested;
@@ -133,14 +139,26 @@ public sealed partial class SessionNotices : UserControl
 
     internal void ShowWarnings(IReadOnlyList<ConnectionWarning> warnings)
     {
-        var shown = warnings.Contains(ConnectionWarning.EncryptionKeyNotUsed);
-        KeyNotUsedBar.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
-        KeyNotUsedBar.IsOpen = shown;
+        Show(KeyNotUsedBar, warnings.OfType<ConnectionWarning.EncryptionKeyNotUsed>().Any());
+        ShowText(TlsNotUsedBar, warnings.OfType<ConnectionWarning.TlsNotUsed>().FirstOrDefault());
+        ShowText(PasswordExpiresBar, warnings.OfType<ConnectionWarning.PasswordExpires>().FirstOrDefault());
+    }
+
+    private static void ShowText(InfoBar bar, ConnectionWarning? warning)
+    {
+        bar.Message = warning is null ? string.Empty : ConnectionWarningText.For(warning);
+        Show(bar, warning is not null);
+    }
+
+    private static void Show(InfoBar bar, bool shown)
+    {
+        bar.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        bar.IsOpen = shown;
     }
 
     // A closed InfoBar keeps its margin, as ChangesBar's does.
-    private void OnKeyNotUsedClosed(InfoBar sender, InfoBarClosedEventArgs args) =>
-        KeyNotUsedBar.Visibility = KeyNotUsedBar.IsOpen ? Visibility.Visible : Visibility.Collapsed;
+    private static void OnWarningClosed(InfoBar sender, InfoBarClosedEventArgs args) =>
+        sender.Visibility = sender.IsOpen ? Visibility.Visible : Visibility.Collapsed;
 
     private void ShowHealth(SessionHealth health)
     {

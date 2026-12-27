@@ -149,7 +149,7 @@ public struct SQLLexicalProfile: Sendable, Hashable {
     /// Oracle 23.26, measured: a backslash is literal, block comments do not nest, `q'[...]'` is a literal, `$` and
     /// `#` continue an identifier, and only a line feed ends `--`.
     static let oracle: SQLLexicalGrammar = [
-        .alternativeQuoting, .slashLineTerminators, .dollarAndHashInIdentifiers, .plsqlBlocks,
+        .alternativeQuoting, .slashLineTerminators, .dollarAndHashInIdentifiers, .plsqlBlocks, .wideCommentOpeners,
     ]
 
     /// DM8 V8, measured in compatibility modes 0, 2, 4 and 7: `q'[...]'` is a literal, `//` is a comment, block

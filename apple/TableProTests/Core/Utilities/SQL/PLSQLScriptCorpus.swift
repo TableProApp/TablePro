@@ -4,8 +4,8 @@
 //
 //  Oracle scripts and the exact text each statement reaches the driver as. Every unit here was sent to Oracle 23ai
 //  in that form and compiled VALID or ran, which is what makes the expected text the right answer rather than a
-//  transcription of what the scanner happens to do. scripts/probes/check-oracle-plsql-terminators.sh re-measures the rules
-//  the corpus rests on.
+//  transcription of what the scanner happens to do. The core's plsql_terminators.rs measures the rules the corpus rests
+//  on.
 //
 
 import Foundation
@@ -314,6 +314,42 @@ enum PLSQLScriptCorpus {
             statements: [
                 "WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 42; END;\nSELECT f AS v FROM dual",
                 "SELECT 8 FROM dual",
+            ]
+        ),
+        PLSQLScriptCase(
+            name: "query named function",
+            script: """
+            WITH function AS (SELECT 1 a FROM dual) SELECT a FROM function;
+            WITH procedure (a) AS (SELECT 1 FROM dual) SELECT a FROM procedure;
+            SELECT 2 FROM dual;
+            """,
+            statements: [
+                "WITH function AS (SELECT 1 a FROM dual) SELECT a FROM function",
+                "WITH procedure (a) AS (SELECT 1 FROM dual) SELECT a FROM procedure",
+                "SELECT 2 FROM dual",
+            ]
+        ),
+        PLSQLScriptCase(
+            name: "insert whose query declares a function",
+            script: """
+            INSERT INTO t
+            WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual;
+            COMMIT;
+            """,
+            statements: [
+                "INSERT INTO t\nWITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual",
+                "COMMIT",
+            ]
+        ),
+        PLSQLScriptCase(
+            name: "inline function with a quoted name",
+            script: """
+            WITH FUNCTION "f" RETURN NUMBER IS BEGIN RETURN 1; END; SELECT "f" FROM dual;
+            SELECT 3 FROM dual;
+            """,
+            statements: [
+                "WITH FUNCTION \"f\" RETURN NUMBER IS BEGIN RETURN 1; END; SELECT \"f\" FROM dual",
+                "SELECT 3 FROM dual",
             ]
         ),
         PLSQLScriptCase(

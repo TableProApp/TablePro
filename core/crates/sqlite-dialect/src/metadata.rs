@@ -922,6 +922,7 @@ async fn indexes(
     let key_columns = shape.primary_key();
     if !indexes.iter().any(|index| index.primary) && !key_columns.is_empty() {
         indexes.push(IndexInfo {
+            schema: None,
             name: "PRIMARY".to_owned(),
             keys: key_columns
                 .into_iter()
@@ -1002,6 +1003,7 @@ async fn index(
         None => None,
     };
     Ok(IndexInfo {
+        schema: None,
         name,
         keys,
         unique,

@@ -2,7 +2,6 @@ import Foundation
 import TableProConnectionLibrary
 @testable import TableProMobile
 import TableProModels
-import TableProOracleCore
 import Testing
 
 struct QueryTemplateTests {

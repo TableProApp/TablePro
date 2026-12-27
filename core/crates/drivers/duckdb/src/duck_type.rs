@@ -8,6 +8,7 @@ use tablepro_core::column::{
 };
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan, ScriptTokenKind};
+use tablepro_core::value::IntervalText;
 
 /// The unit a timestamp counts in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -225,7 +226,7 @@ impl DuckType {
                 fractional_digits: None,
                 zone: TemporalZone::Offset,
             },
-            Self::Interval => ColumnKind::Interval,
+            Self::Interval => ColumnKind::Interval(IntervalText::Iso),
             Self::List(element) | Self::Array(element, _) => ColumnKind::Array {
                 element: Box::new(element.kind(Vec::new())),
             },

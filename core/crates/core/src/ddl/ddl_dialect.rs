@@ -1,14 +1,15 @@
 use super::catalog_plans::{catalog_name, check_database_draft, named, refuse_drop_options, refuse_options};
-use super::ddl_sql::stated_index_sql;
+use super::ddl_sql::{foreign_key_sql, stated_index_sql};
 use super::maintenance::{MaintenanceInfo, MaintenanceOptions, MaintenanceTarget};
 use super::{
-    BuildDdlError, CatalogCapabilities, CatalogOption, ColumnCapabilities, ColumnDefinition, DatabaseDraft,
-    DdlCapabilities, DdlOperation, DdlPlan, DropDatabaseOptions, DropSchemaOptions, DropTableOptions, DroppableObject,
-    IndexStatement, Permission, ReferentialAction, SchemaDraft, TableChanges, TableDefinition, TableDraft,
-    TruncateTableOptions,
+    BuildDdlError, CatalogCapabilities, CatalogOption, ColumnCapabilities, ColumnDefinition, ColumnReorder,
+    DatabaseDraft, DdlCapabilities, DdlOperation, DdlPlan, DraftColumn, DropDatabaseOptions, DropSchemaOptions,
+    DropTableOptions, DroppableObject, IndexStatement, Permission, ReferentialAction, SchemaDraft, TableChanges,
+    TableDefinition, TableDraft, TruncateTableOptions,
 };
 use crate::dialect::SqlDialect;
-use crate::meta::{IndexInfo, TableRef};
+use crate::foreign_key_info::ForeignKeyInfo;
+use crate::meta::{IndexInfo, ObjectKind, TableRef};
 use crate::write_ledger::WriteAtomicity;
 
 /// How one engine plans structure changes.
@@ -77,6 +78,15 @@ pub trait DdlDialect: Send + Sync + std::fmt::Debug {
         true
     }
 
+    // One column as CREATE TABLE writes it.
+    fn column_definition(&self, _column: &DraftColumn) -> Result<String, BuildDdlError> {
+        Err(BuildDdlError::Unsupported(DdlOperation::AddColumn))
+    }
+
+    fn foreign_key_definition(&self, table: &TableRef, key: &ForeignKeyInfo) -> String {
+        foreign_key_sql(self.sql_dialect(), table, key)
+    }
+
     fn plan_create_table(&self, draft: &TableDraft) -> Result<DdlPlan, BuildDdlError>;
 
     fn plan_alter_table(&self, original: &TableDefinition, changes: &TableChanges) -> Result<DdlPlan, BuildDdlError>;
@@ -116,6 +126,39 @@ pub trait DdlDialect: Send + Sync + std::fmt::Debug {
             object.keyword(),
             self.sql_dialect().qualify(name)
         )]))
+    }
+
+    // A function, a procedure or a trigger whose name alone says which.
+    fn plan_drop_program(
+        &self,
+        _kind: ObjectKind,
+        _name: &TableRef,
+        _if_exists: bool,
+    ) -> Result<DdlPlan, BuildDdlError> {
+        Err(BuildDdlError::Unsupported(DdlOperation::DropProgram))
+    }
+
+    // A view, and a materialized view where the engine renames one. A table is renamed by `plan_alter_table`.
+    fn plan_rename_object(&self, _kind: ObjectKind, _name: &TableRef, _to: &str) -> Result<DdlPlan, BuildDdlError> {
+        Err(BuildDdlError::Unsupported(DdlOperation::RenameObject))
+    }
+
+    // An empty comment takes the one there away.
+    fn plan_comment_on(&self, _kind: ObjectKind, _name: &TableRef, _comment: &str) -> Result<DdlPlan, BuildDdlError> {
+        Err(BuildDdlError::Unsupported(DdlOperation::SetObjectComment))
+    }
+
+    fn plan_reorder_columns(
+        &self,
+        _table: &TableDefinition,
+        _wanted: &[String],
+    ) -> Result<ColumnReorder, BuildDdlError> {
+        Err(BuildDdlError::Unsupported(DdlOperation::ReorderColumns))
+    }
+
+    // For a table whose rows came with their own numbers: the next one is after the highest.
+    fn plan_restart_identity(&self, _table: &TableDefinition) -> Result<DdlPlan, BuildDdlError> {
+        Err(BuildDdlError::Unsupported(DdlOperation::RestartIdentity))
     }
 
     /// What the engine does to whole tables, schemas and databases. The
