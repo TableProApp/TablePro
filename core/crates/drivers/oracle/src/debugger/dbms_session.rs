@@ -17,7 +17,7 @@ use super::engine::Engine;
 use super::notices::Notices;
 use super::routine_call::RoutineCall;
 use super::run::{Phase, Run};
-use super::support::{self, SILENT_STOPS, STOP_BUDGET, STOP_CLEANUP};
+use super::support::{self, LineMap, SILENT_STOPS, STOP_BUDGET, STOP_CLEANUP};
 use super::unit::Unit;
 
 // Without a header line to stop at, how many calls to step into before giving the entry point up.
@@ -25,6 +25,9 @@ const ENTRY_STEPS: usize = 10_000;
 
 // How long the target gets to answer an abort before it is killed.
 const ABORT_WAIT: Duration = Duration::from_secs(1);
+
+// How long the supervisor gets to let go of a target whose work is already settled.
+const DETACH_WAIT: Duration = Duration::from_secs(1);
 
 // What the supervisor last heard from the target. A wait whose answer never came, or did not read, leaves it unknown:
 // the target may then wait for the supervisor while no step shows it.
@@ -43,7 +46,7 @@ struct State {
     placed: HashMap<Key, i64>,
     pending: Vec<Key>,
     holds: BreakpointHolds,
-    line_maps: HashMap<Unit, Arc<Vec<u32>>>,
+    line_maps: HashMap<Unit, Arc<LineMap>>,
     scans: HashMap<Unit, Arc<DeclarationScan>>,
     is_driving: bool,
 }
@@ -53,7 +56,6 @@ struct State {
 // since 12.2, and 23.26 still has it.
 pub(super) struct DbmsDebugSession {
     run: Run,
-    supervisor: Arc<dyn DebugChannel>,
     state: Mutex<State>,
 }
 
@@ -75,14 +77,9 @@ impl Drop for Driving<'_> {
 
 impl DbmsDebugSession {
     // DEBUG_ON takes effect after its own call, so the next PL/SQL the target runs is the routine.
-    pub(super) async fn start(
-        run: Run,
-        supervisor: Arc<dyn DebugChannel>,
-        breakpoints: &[(Unit, u32)],
-    ) -> Result<Arc<Self>, DebugError> {
+    pub(super) async fn start(run: Run, breakpoints: &[(Unit, u32)]) -> Result<Arc<Self>, DebugError> {
         let session = Arc::new(Self {
             run,
-            supervisor,
             state: Mutex::new(State {
                 position: Position::Running,
                 last_event: None,
@@ -101,9 +98,9 @@ impl DbmsDebugSession {
             .execute(&statements::target_setup(), &debug_id)
             .await
             .map_err(refused)?;
-        session.supervisor.execute(statements::OWN_SCHEMA, &[]).await?;
+        session.supervisor().execute(statements::OWN_SCHEMA, &[]).await?;
         session
-            .supervisor
+            .supervisor()
             .execute(&statements::attach(), &debug_id)
             .await
             .map_err(refused)?;
@@ -136,10 +133,14 @@ impl DbmsDebugSession {
         };
         if is_waiting
             && !self.run.stop_requested()
-            && let Err(error) = self.supervisor.execute(statements::PING, &[]).await
+            && let Err(error) = self.supervisor().execute(statements::PING, &[]).await
         {
             tracing::warn!(number = error.number, "the debugger's ping failed");
         }
+    }
+
+    fn supervisor(&self) -> &dyn DebugChannel {
+        self.run.helper.as_ref()
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -154,7 +155,7 @@ impl DbmsDebugSession {
     async fn drive_to_entry(&self) -> Result<DebugStop, DebugError> {
         let mut event = self.wait(Resume::Synchronize).await?;
         if !event.is_pause() {
-            return Ok(self.conclude().await);
+            return self.conclude().await;
         }
         let entry = self.place_entry_breakpoints().await?;
         let pending = std::mem::take(&mut self.state().pending);
@@ -176,14 +177,16 @@ impl DbmsDebugSession {
             }
         }
         if entry.numbers.is_empty() {
-            event = self.step_to_entry(event).await?;
-            return self.settle(event).await;
+            return self.step_to_entry(event).await;
         }
         for _ in 0..SILENT_STOPS {
             event = self.wait(Resume::ToBreakpoint).await?;
-            if !event.is_pause() || self.run.stop_requested() || self.is_entry(&event, &entry) {
+            if self.is_over(&event) || self.is_entry(&event, &entry) {
                 break;
             }
+        }
+        if !self.is_over(&event) && !self.is_entry(&event, &entry) {
+            return Err(self.entry_missed());
         }
         let temporary: Vec<i64> = {
             let state = self.state();
@@ -196,19 +199,38 @@ impl DbmsDebugSession {
                 .collect()
         };
         if event.is_pause() && !temporary.is_empty() {
-            self.supervisor
+            self.supervisor()
                 .execute(&statements::delete_breakpoints(&temporary), &[])
                 .await?;
+        }
+        self.show_entry(event).await
+    }
+
+    fn is_over(&self, event: &Event) -> bool {
+        !event.is_pause() || self.run.stop_requested()
+    }
+
+    fn entry_missed(&self) -> DebugError {
+        DebugError::EntryMissed {
+            name: self.run.entry_point.entry.subprogram.clone(),
+        }
+    }
+
+    // The routine runs on from here only when a person says so.
+    async fn show_entry(&self, event: Event) -> Result<DebugStop, DebugError> {
+        if !self.is_over(&event) && event.location().is_none() {
+            return Err(self.entry_missed());
         }
         self.settle(event).await
     }
 
     // A person's breakpoint on the same header line can be the number that answers.
     fn is_entry(&self, event: &Event, entry: &EntryBreakpoints) -> bool {
-        event.breakpoint.is_some_and(|number| entry.numbers.contains(&number))
-            || event
-                .location()
-                .is_some_and(|(unit, line)| *unit == self.run.entry_point.entry.unit && entry.lines.contains(&line))
+        event.is_direct_call()
+            && (event.breakpoint.is_some_and(|number| entry.numbers.contains(&number))
+                || event.location().is_some_and(|(unit, line)| {
+                    *unit == self.run.entry_point.entry.unit && entry.lines.contains(&line)
+                }))
     }
 
     // The header line of every overload with the entry point's name: a breakpoint there stops before the declarations
@@ -219,10 +241,10 @@ impl DbmsDebugSession {
             true => self.scan(&entry.unit).await?.header_lines(&entry.subprogram),
             false => vec![1],
         };
-        let executable = self.executable_lines(&entry.unit).await?;
+        let map = self.line_map(&entry.unit).await?;
         let mut placed = EntryBreakpoints::default();
         for header in headers {
-            let Some(line) = executable.iter().copied().find(|line| *line >= header) else {
+            let Some(line) = map.lines.iter().copied().find(|line| *line >= header) else {
                 continue;
             };
             placed.lines.insert(line);
@@ -233,11 +255,11 @@ impl DbmsDebugSession {
         Ok(placed)
     }
 
-    async fn step_to_entry(&self, mut event: Event) -> Result<Event, DebugError> {
+    async fn step_to_entry(&self, mut event: Event) -> Result<DebugStop, DebugError> {
         let entry = &self.run.entry_point.entry;
         for _ in 0..ENTRY_STEPS {
-            if !event.is_pause() || self.run.stop_requested() {
-                break;
+            if self.is_over(&event) {
+                return self.conclude().await;
             }
             event = self.wait(Resume::IntoCall).await?;
             let reached = event.backtrace.last().is_some_and(|top| {
@@ -245,25 +267,25 @@ impl DbmsDebugSession {
                 top.unit.as_ref() == Some(&entry.unit)
                     && (!entry.is_packaged() || subprogram.as_deref() == Some(entry.subprogram.as_str()))
             });
-            if reached {
-                break;
+            if reached && event.is_direct_call() {
+                return self.show_entry(event).await;
             }
         }
-        Ok(event)
+        Err(self.entry_missed())
     }
 
     // A stop in the anonymous block that called the entry point has nothing to show, so it runs on.
     async fn settle(&self, mut event: Event) -> Result<DebugStop, DebugError> {
         for _ in 0..SILENT_STOPS {
-            if !event.is_pause() || self.run.stop_requested() {
-                return Ok(self.conclude().await);
+            if self.is_over(&event) {
+                return self.conclude().await;
             }
             if let Some(location) = event.location().map(|(unit, line)| unit.at(line)) {
                 self.state().last_event = Some(event);
-                return Ok(match self.run.pause() {
-                    true => DebugStop::Paused(location),
+                return match self.run.pause() {
+                    true => Ok(DebugStop::Paused(location)),
                     false => self.conclude().await,
-                });
+                };
             }
             event = self.wait(Resume::ToBreakpoint).await?;
         }
@@ -292,19 +314,30 @@ impl DbmsDebugSession {
 
     async fn resume(&self, how: Resume) -> Result<Event, DebugError> {
         self.state().position = Position::Unknown;
-        let event = Event::read(read_payload(self.supervisor.as_ref(), &statements::resume(how), &[]).await?)?;
+        let mut event = Event::read(read_payload(self.supervisor(), &statements::resume(how), &[]).await?)?;
         self.state().position = match event.is_pause() {
             true => Position::Paused,
             false => Position::Running,
         };
+        let mut skipped = Vec::with_capacity(event.backtrace.len());
+        for frame in &event.backtrace {
+            skipped.push(match &frame.unit {
+                Some(unit) if unit.kind == DebugUnitKind::Trigger => self.line_map(unit).await?.skipped,
+                _ => 0,
+            });
+        }
+        event.number_as_source(&skipped);
         Ok(event)
     }
 
-    async fn conclude(&self) -> DebugStop {
-        let detach = async {
-            let _ = self.supervisor.execute(statements::DETACH, &[]).await;
-        };
-        self.run.conclude(detach).await
+    async fn conclude(&self) -> Result<DebugStop, DebugError> {
+        let leave = async { self.detach(Instant::now() + DETACH_WAIT).await };
+        self.run.conclude(leave).await
+    }
+
+    async fn detach(&self, deadline: Instant) {
+        let supervisor = self.supervisor();
+        support::within(deadline, supervisor, supervisor.execute(statements::DETACH, &[])).await;
     }
 
     // `asked` is the line a breakpoint was asked for at the start, when nobody has heard yet where it landed.
@@ -320,8 +353,8 @@ impl DbmsDebugSession {
     }
 
     async fn place_breakpoint(&self, unit: &Unit, line: u32) -> Result<Option<u32>, DebugError> {
-        let lines = self.executable_lines(unit).await?;
-        let Some(landed) = lines.iter().copied().find(|code| *code >= line) else {
+        let map = self.line_map(unit).await?;
+        let Some(landed) = map.lines.iter().copied().find(|code| *code >= line) else {
             return Ok(None);
         };
         let key = (unit.clone(), landed);
@@ -345,18 +378,18 @@ impl DbmsDebugSession {
     }
 
     async fn place_now(&self, (unit, line): &Key) -> Result<Option<i64>, DebugError> {
-        let block = statements::set_breakpoint(unit, *line);
-        statements::read_breakpoint(read_payload(self.supervisor.as_ref(), &block, &[]).await?)
+        let line = line.saturating_sub(self.line_map(unit).await?.skipped);
+        let block = statements::set_breakpoint(unit, line);
+        statements::read_breakpoint(read_payload(self.supervisor(), &block, &[]).await?)
     }
 
-    async fn executable_lines(&self, unit: &Unit) -> Result<Arc<Vec<u32>>, DebugError> {
-        if let Some(lines) = self.state().line_maps.get(unit) {
-            return Ok(lines.clone());
+    async fn line_map(&self, unit: &Unit) -> Result<Arc<LineMap>, DebugError> {
+        if let Some(map) = self.state().line_maps.get(unit) {
+            return Ok(map.clone());
         }
-        let lines = support::executable_lines(self.supervisor.as_ref(), unit).await?;
-        let lines = Arc::new(lines.unwrap_or_default());
-        self.state().line_maps.insert(unit.clone(), lines.clone());
-        Ok(lines)
+        let map = Arc::new(support::line_map(self.supervisor(), unit).await?);
+        self.state().line_maps.insert(unit.clone(), map.clone());
+        Ok(map)
     }
 
     async fn scan(&self, unit: &Unit) -> Result<Arc<DeclarationScan>, DebugError> {
@@ -430,7 +463,7 @@ impl DbmsDebugSession {
             return Ok(Vec::new());
         }
         let (block, binds) = statements::values(&requests);
-        let answer = read_payload(self.supervisor.as_ref(), &block, &binds).await?;
+        let answer = read_payload(self.supervisor(), &block, &binds).await?;
         let values = statements::read_values(answer, requests.len())?;
         Ok(wanted
             .into_iter()
@@ -466,14 +499,14 @@ impl DbmsDebugSession {
         };
         if may_be_paused {
             // A read that Stop overlaps has the supervisor first. The abort waits for it half the budget at most.
-            let supervisor = self.supervisor.as_ref();
+            let supervisor = self.supervisor();
             support::within(Instant::now() + STOP_BUDGET / 2, supervisor, self.resume(Resume::Abort)).await;
             let limit = ABORT_WAIT.min(end_by.saturating_duration_since(Instant::now()));
             if call.ends_on_server_within(limit).await {
                 return true;
             }
         }
-        support::end_running(call, self.run.identity.as_ref(), self.supervisor.as_ref(), end_by).await
+        support::end_running(call, self.run.identity.as_ref(), self.supervisor(), end_by).await
     }
 }
 
@@ -549,7 +582,7 @@ impl Engine for DbmsDebugSession {
     }
 
     async fn source(&self, unit: &Unit) -> Result<String, DebugError> {
-        self.run.readable(support::source(self.supervisor.as_ref(), unit)).await
+        self.run.readable(support::source(self.supervisor(), unit)).await
     }
 
     async fn stack(&self) -> Result<Vec<DebugFrame>, DebugError> {
@@ -591,7 +624,7 @@ impl Engine for DbmsDebugSession {
             }
         };
         let block = statements::delete_breakpoints(&[number]);
-        let deleting = async { Ok(self.supervisor.execute(&block, &[]).await?) };
+        let deleting = async { Ok(self.supervisor().execute(&block, &[]).await?) };
         let deleted = self.run.readable(deleting).await;
         if deleted.is_err() {
             // Still set on the server, so removing it again has to find it.
@@ -607,6 +640,9 @@ impl Engine for DbmsDebugSession {
             return self.run.stopped().await;
         }
         let deadline = Instant::now() + STOP_BUDGET;
+        if let Some(outcome) = self.run.own_end(deadline - STOP_CLEANUP).await {
+            return outcome;
+        }
         // Before the routine ran, the target only switched its debug mode on, and holds no work.
         let has_ended = match self.run.call() {
             Some(call) => {
@@ -621,8 +657,7 @@ impl Engine for DbmsDebugSession {
         };
         let is_driving = self.state().is_driving;
         if !is_driving {
-            let supervisor = self.supervisor.as_ref();
-            support::within(deadline, supervisor, supervisor.execute(statements::DETACH, &[])).await;
+            self.detach(deadline).await;
         }
         self.run.finish_stop(has_ended)
     }

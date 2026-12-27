@@ -82,6 +82,20 @@ impl DeclarationScan {
             .collect()
     }
 
+    // 11.2 numbers a trigger's lines from the block it runs, and ALL_SOURCE from its header. `last` is the server's number
+    // of the last line, which tells the two apart.
+    pub(super) fn lines_before_block(&self, last: u32) -> u32 {
+        let block = self.blocks.first();
+        let Some((start, end)) = block.and_then(|block| Some((block.start_line, block.end_line?))) else {
+            return 0;
+        };
+        let before = start.saturating_sub(1);
+        match end.saturating_sub(before) == last {
+            true => before,
+            false => 0,
+        }
+    }
+
     fn innermost_subprogram(&self, line: u32) -> Option<usize> {
         self.subprograms
             .iter()

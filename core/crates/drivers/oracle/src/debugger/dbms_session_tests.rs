@@ -102,6 +102,7 @@ async fn start(
     }));
     let run = Run::new(RunParts {
         target: target.clone(),
+        helper: supervisor.clone(),
         entry_point: entry_point(),
         invocation: Invocation {
             block: INVOCATION.to_owned(),
@@ -111,9 +112,7 @@ async fn start(
         notices: Vec::new(),
         call_end_wait: Duration::from_millis(200),
     });
-    let session = DbmsDebugSession::start(run, supervisor.clone(), breakpoints)
-        .await
-        .unwrap();
+    let session = DbmsDebugSession::start(run, breakpoints).await.unwrap();
     Peer {
         session,
         target,
@@ -123,6 +122,12 @@ async fn start(
 
 fn aborted() -> ChannelError {
     server_error(6_543, "ORA-06543: PL/SQL: execution aborted")
+}
+
+fn entry_missed() -> DebugError {
+    DebugError::EntryMissed {
+        name: "RUN_CALC".to_owned(),
+    }
 }
 
 fn at_entry() -> Result<DebugStop, DebugError> {
@@ -260,10 +265,46 @@ async fn stops_that_never_show_a_place_end_in_an_error_and_can_be_stopped() {
     })
     .await;
 
-    assert_eq!(peer.session.first_stop().await, Err(DebugError::UnreadableAnswer));
+    assert_eq!(peer.session.first_stop().await, Err(entry_missed()));
 
     assert_eq!(peer.session.stop().await, DebugStopOutcome::Ended);
     assert!(peer.supervisor.was_sent(ABORT));
+    assert!(peer.supervisor.is_closed() && peer.target.is_closed());
+}
+
+// The package's initialization calls the entry point on its way, one level below our own block.
+#[tokio::test(start_paused = true)]
+async fn a_call_from_elsewhere_is_not_the_entry() {
+    let continued = AtomicU32::new(0);
+    let peer = start(aborted(), &[], move |sql| {
+        if sql.contains(TO_BREAKPOINT) && continued.fetch_add(1, Ordering::SeqCst) == 0 {
+            return Ok(event(false, Some(3), Some(1), &[CALLER, ROUTINE, ROUTINE]));
+        }
+        debugged(sql)
+    })
+    .await;
+
+    assert_eq!(peer.session.first_stop().await, at_entry());
+
+    assert_eq!(peer.session.stack().await.unwrap().len(), 1);
+}
+
+// GET_LINE_MAP knows no line of a wrapped unit, and stepping never reaches it.
+#[tokio::test(start_paused = true)]
+async fn an_entry_that_is_never_reached_leaves_the_target_where_it_is() {
+    let peer = start(aborted(), &[], |sql| {
+        Ok(match sql {
+            sql if sql.contains("GET_LINE_MAP") => encode(&[Some("1"), None]),
+            sql if sql.contains("CONTINUE(") => event(false, Some(1), None, &[CALLER]),
+            sql => return debugged(sql),
+        })
+    })
+    .await;
+
+    assert_eq!(peer.session.first_stop().await, Err(entry_missed()));
+
+    assert!(!peer.supervisor.was_sent(TO_BREAKPOINT));
+    assert_eq!(peer.session.stop().await, DebugStopOutcome::Ended);
 }
 
 #[tokio::test(start_paused = true)]

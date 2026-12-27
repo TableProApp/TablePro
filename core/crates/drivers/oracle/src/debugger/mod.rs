@@ -23,7 +23,7 @@ mod session;
 mod support;
 mod unit;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use tablepro_core::debug::{
@@ -49,10 +49,22 @@ enum Prepared {
 }
 
 impl OracleConnection {
-    async fn default_debugger_host(&self) -> String {
+    // The server calls back over plain TCP, whatever protects the connection itself, so only a person may choose that.
+    async fn is_encrypted(&self, options: CallOptions) -> bool {
+        self.endpoint().always_encrypts()
+            || self
+                .read(options, |session, _| catalog::is_encrypted(session))
+                .await
+                .unwrap_or(true)
+    }
+
+    async fn default_debugger_host(&self, options: CallOptions) -> String {
         let transport = self.endpoint().transport();
         // Through a tunnel the server sees another computer, so only a person knows an address it can reach.
         if transport.kind() != TransportKind::DirectTcp {
+            return String::new();
+        }
+        if self.is_encrypted(options).await {
             return String::new();
         }
         let server = transport.service_endpoint();
@@ -62,7 +74,7 @@ impl OracleConnection {
             .unwrap_or_default()
     }
 
-    async fn debug_options(&self) -> Vec<DebugOption> {
+    async fn debug_options(&self, options: CallOptions) -> Vec<DebugOption> {
         let needs_host = || DebugOptionRule {
             option: Preference::OPTION,
             values: vec![Preference::Automatic.value(), Preference::Jdwp.value()],
@@ -77,7 +89,7 @@ impl OracleConnection {
             DebugOption {
                 id: Preference::HOST_OPTION,
                 kind: DebugOptionKind::Text,
-                default_value: self.default_debugger_host().await,
+                default_value: self.default_debugger_host(options).await,
                 shown_when: Some(needs_host()),
             },
             DebugOption {
@@ -104,7 +116,7 @@ impl OracleConnection {
         let ports = connect_back::ports(ports).ok_or_else(|| DebugError::InvalidPorts { text: ports.to_owned() })?;
         let debugger_host = match value(Preference::HOST_OPTION) {
             Some(host) => host.to_owned(),
-            None => self.default_debugger_host().await,
+            None => self.default_debugger_host(options.clone()).await,
         };
         let breakpoints = request
             .breakpoints
@@ -112,9 +124,10 @@ impl OracleConnection {
             .filter_map(|breakpoint| Some((Unit::from_identity(&breakpoint.unit_identity)?, breakpoint.line)))
             .collect();
         let unit = entry.unit.clone();
-        let (readiness, entry_points) = self
+        let (server_major, readiness, entry_points) = self
             .read(options, move |session, _| {
                 Ok((
+                    session.version()?.major,
                     catalog::readiness(session, &unit)?,
                     catalog::entry_points(session, &unit)?,
                 ))
@@ -144,11 +157,12 @@ impl OracleConnection {
                 .into_iter()
                 .map(|argument| (argument.parameter, argument.value))
                 .collect(),
+            server_major,
             breakpoints,
             preference,
             debugger_host,
             ports,
-            schema: request.schema,
+            schema: self.server().owner(request.schema.as_deref()),
             startup: request.startup,
         })
     }
@@ -179,7 +193,7 @@ impl RoutineDebugger for OracleConnection {
         let unit = Unit::from_identity(&target.identity).ok_or_else(unreadable)?;
         let asked = unit.clone();
         let prepared = self
-            .read(options, move |session, _| {
+            .read(options.clone(), move |session, _| {
                 if let Some(missing) = catalog::missing_privilege(session, &asked)? {
                     return Ok(Prepared::Refused(missing));
                 }
@@ -216,7 +230,7 @@ impl RoutineDebugger for OracleConnection {
                 },
                 statements: vec![unit.compile_for_debug()],
             }),
-            options: self.debug_options().await,
+            options: self.debug_options(options).await,
         })
     }
 
@@ -236,6 +250,7 @@ impl RoutineDebugger for OracleConnection {
             endpoint: self.endpoint().clone(),
             launch,
             cancel,
+            opened: Mutex::default(),
         };
         // On a task of its own, so that a caller that went away does not leave a target half started.
         let starting = tokio::spawn(async move { launcher.start().await.map(RoutineSession::new) });

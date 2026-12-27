@@ -1,6 +1,5 @@
-use tablepro_core::debug::{DebugEntryPoint, DebugParameter, DebugParameterMode};
+use tablepro_core::debug::{DebugEntryPoint, DebugParameter, DebugParameterMode, DebugResultValue};
 
-use super::payload::FIELD_LIMIT;
 use super::unit::{Entry, escape, quoted};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,6 +40,25 @@ impl EntryPoint {
     // The entry an identity names, whatever its signature is now.
     pub(super) fn named_by(identity: &str) -> Option<Entry> {
         Entry::from_identity(identity.rsplit_once('/')?.0)
+    }
+
+    // What the routine handed back, by name, with the types it was declared with.
+    pub(super) fn results(&self, outputs: Vec<(String, Option<String>)>) -> Vec<DebugResultValue> {
+        let result = self.result.iter().map(|result| (&self.entry.subprogram, result));
+        let parameters = self.parameters.iter().map(|parameter| (&parameter.name, parameter));
+        let described: Vec<_> = result.chain(parameters).collect();
+        outputs
+            .into_iter()
+            .map(|(name, value)| DebugResultValue {
+                type_name: described
+                    .iter()
+                    .find(|(described, _)| **described == name)
+                    .map(|(_, parameter)| parameter.shown_type())
+                    .unwrap_or_default(),
+                name,
+                value,
+            })
+            .collect()
     }
 
     pub(super) fn described(&self) -> DebugEntryPoint {
@@ -205,8 +223,9 @@ impl Parameter {
         self.scalar()?.value_of(bind)
     }
 
-    pub(super) fn as_text(&self, variable: &str) -> Option<String> {
-        self.scalar()?.as_text(variable)
+    // The call that writes the value into the payload. None for one without a text.
+    pub(super) fn put(&self, variable: &str) -> Option<String> {
+        self.scalar()?.put(variable)
     }
 }
 
@@ -259,14 +278,16 @@ impl Scalar {
         Some(format!("{function}({bind})"))
     }
 
-    fn as_text(self, variable: &str) -> Option<String> {
+    fn put(self, variable: &str) -> Option<String> {
         Some(match self {
             Self::Blob | Self::BFile => return None,
-            Self::Raw => format!("RAWTOHEX({variable})"),
-            Self::Clob | Self::NationalClob => format!("TO_CHAR(SUBSTR({variable}, 1, {FIELD_LIMIT}))"),
-            Self::RowId => format!("ROWIDTOCHAR({variable})"),
-            Self::Boolean => format!("CASE WHEN {variable} THEN 'TRUE' WHEN NOT {variable} THEN 'FALSE' END"),
-            _ => format!("TO_CHAR({variable})"),
+            Self::NationalText => format!("put_national({variable})"),
+            Self::Raw => format!("put_raw({variable})"),
+            Self::Clob => format!("put_lob({variable})"),
+            Self::NationalClob => format!("put_national_lob({variable})"),
+            Self::RowId => format!("put(ROWIDTOCHAR({variable}))"),
+            Self::Boolean => format!("put(CASE WHEN {variable} THEN 'TRUE' WHEN NOT {variable} THEN 'FALSE' END)"),
+            _ => format!("put(TO_CHAR({variable}))"),
         })
     }
 }

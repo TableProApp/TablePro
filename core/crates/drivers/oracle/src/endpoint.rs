@@ -6,7 +6,7 @@ use rustls_pki_types::ServerName;
 use secrecy::{ExposeSecret, SecretString};
 use tablepro_core::{
     APPLICATION_NAME, ConfigError, ConnectEnvironment, Credentials, DriverError, LivenessPolicy, NetworkTarget,
-    OracleLogin, OracleRole, TimeoutPhase, TlsFailure, Transport, WorkspaceSettings,
+    OracleEncryption, OracleLogin, OracleRole, TimeoutPhase, TlsFailure, Transport, WorkspaceSettings,
 };
 use tablepro_net::tls::build_client_config;
 use tokio_util::sync::CancellationToken;
@@ -74,6 +74,12 @@ impl OracleEndpoint {
     #[cfg(feature = "debugger")]
     pub(crate) fn transport(&self) -> &dyn Transport {
         self.transport.as_ref()
+    }
+
+    // What this side insists on. A server may still ask for encryption by itself.
+    #[cfg(feature = "debugger")]
+    pub(crate) fn always_encrypts(&self) -> bool {
+        self.tls.is_some() || self.login.encryption == OracleEncryption::Required
     }
 
     pub(crate) fn liveness(&self) -> &LivenessPolicy {

@@ -148,13 +148,20 @@ Behind the cargo feature `debugger`, off by default. `OracleConnection` is the `
 | A stop while the routine runs | Closes the socket, which ends it with ORA-30687. A call that never returns to PL/SQL is killed | Kills the session, which takes `ALTER SYSTEM` |
 
 - Automatic tries JDWP and falls back to `DBMS_DEBUG`, except on a missing privilege, which both need, and on an error nobody recognizes.
-- The listener takes only the addresses the database host resolves to, and this computer's own behind SSH. The first peer that sends the JDWP greeting is kept.
-- A routine that ends is committed. One that raises, or is stopped, is rolled back.
+- The listener takes only the addresses the database host resolves to, and this computer's own behind SSH. A database on `127.0.0.1` or `::1` may connect back from either. The first peer that sends the JDWP greeting is kept.
+- JDWP is plain TCP, whatever protects the connection. With TLS or network encryption in use the plan offers no address of this computer, so Automatic takes `DBMS_DEBUG`. An address a person types is used.
+- An entry point's identity holds its signature. A start refuses one that no longer matches, or a unit that is no longer compiled for debugging: `debug.plan_outdated`.
+- The first stop is the call our own block makes, two frames deep. A package's initialization may call the same subprogram before it, and runs on.
+- A routine that ends is committed. One that raises, is stopped, or was never held at its first line (`debug.entry_missed`) is rolled back. JDWP never lets a target go on without a breakpoint on the entry point.
+- A stop does not undo a COMMIT on its way. One the server refuses, for a deferred constraint, is the routine's own failure. One without an answer is a lost connection, and the stop says `Unconfirmed`.
 - A stop answers within 3 seconds: `Ended` only when the server answered for the routine's own call, else `Unconfirmed` with the session's number and the statement that ends it.
-- After ORA-30687 the server keeps the session's transaction and locks until its client goes, so a JDWP stop closes the target's connection. The server then took 1 to 4 seconds to free them.
+- Both connections close when the routine ends, when it is stopped, and when a start fails or is cancelled. After ORA-30687 the server keeps the session's transaction and locks until its client goes, and it took 1 to 4 seconds more to free them.
+- What a block hands back is written with `ASCIISTR`, so no character set or piece boundary changes a value. A CLOB result is cut after 1,000,000 characters, with an ellipsis.
 - A wait of the `DBMS_DEBUG` supervisor lasts 1 second, so that a stop is seen between two. A question to a paused target gets 10: 11.2 took over 2 now and then, and a late answer leaves the two out of step.
-- JDWP bytes come from whoever connects, so every length and count is checked against what was sent. Every loop over the server's answers has a limit.
-- `DBMS_DEBUG` tells no variable's name, so `declaration_scan` reads the declarations a line sees from the source.
+- JDWP bytes come from whoever connects, so every length and count is checked against what was sent, and an event is at most 64 KB. Every loop over the server's answers has a limit.
+- `DBMS_DEBUG` tells no variable's name, so `declaration_scan` reads the declarations a line sees from the source: a subprogram's, a trigger's, and those of a block that initializes a package.
+- 11.2 numbers a trigger's lines from its `DECLARE` or `BEGIN`, and the source from its header. `DBMS_DEBUG`'s line numbers are moved to the source's.
+- 11.2 reads no string of 1,000 characters through `DBMS_DEBUG`, and such a variable shows as unreadable.
 - A plan compiles a package's body alone, so the specification's own variables show only once it is compiled for debugging too.
 - The driver writes no variable, as in the Mac app.
 

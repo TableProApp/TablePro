@@ -16,7 +16,7 @@ use super::packet::{JdwpError, Location};
 use super::requests::StepDepth;
 use super::virtual_machine::VirtualMachine;
 use crate::debugger::breakpoint_holds::BreakpointHolds;
-use crate::debugger::channel::{DebugChannel, Pieces};
+use crate::debugger::channel::Pieces;
 use crate::debugger::connect_back;
 use crate::debugger::engine::Engine;
 use crate::debugger::notices::Notices;
@@ -59,7 +59,6 @@ pub(in crate::debugger) struct JdwpSession {
     run: Run,
     vm: VirtualMachine,
     events: tokio::sync::Mutex<RawEvents>,
-    helper: Arc<dyn DebugChannel>,
     connect_call: RoutineCall<()>,
     state: Mutex<State>,
 }
@@ -67,7 +66,6 @@ pub(in crate::debugger) struct JdwpSession {
 pub(in crate::debugger) struct JdwpParts {
     pub(in crate::debugger) run: Run,
     pub(in crate::debugger) accepted: Accepted,
-    pub(in crate::debugger) helper: Arc<dyn DebugChannel>,
     pub(in crate::debugger) connect_call: RoutineCall<()>,
 }
 
@@ -83,7 +81,6 @@ impl JdwpSession {
             run: parts.run,
             vm,
             events: tokio::sync::Mutex::new(events),
-            helper: parts.helper,
             connect_call: parts.connect_call,
             state: Mutex::default(),
         }))
@@ -95,7 +92,7 @@ impl JdwpSession {
         started.map_err(|_| JdwpError::HandshakeFailed)??;
         let entry = &self.run.entry_point.entry.unit;
         self.announce(entry).await?;
-        self.adopt_if_loaded(entry).await;
+        self.adopt_if_loaded(entry).await?;
         for (unit, line) in breakpoints {
             self.place(unit, *line, Some(*line)).await?;
         }
@@ -104,6 +101,13 @@ impl JdwpSession {
             .ended()
             .await
             .map_err(|error| DebugError::ConnectBack(connect_back::failure(&error.message)))
+    }
+
+    // Ends a target that has not run the routine. The helper stays for another way to debug it.
+    pub(in crate::debugger) async fn give_up(&self) {
+        self.vm.close();
+        let _ = self.connect_call.ends_within(CLOSE_WAIT).await;
+        self.run.target.close();
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -149,19 +153,23 @@ impl JdwpSession {
     }
 
     // What the target ran before it connected, in a logon trigger for one, is loaded already and no event announces it.
-    async fn adopt_if_loaded(&self, unit: &Unit) -> Option<u64> {
-        let class = self.vm.loaded_class(unit).await?;
-        self.prepared(class, unit).await;
-        Some(class)
+    async fn adopt_if_loaded(&self, unit: &Unit) -> Result<Option<u64>, DebugError> {
+        let Some(class) = self.vm.loaded_class(unit).await else {
+            return Ok(None);
+        };
+        self.prepared(class, unit).await?;
+        Ok(Some(class))
     }
 
-    async fn prepared(&self, class: u64, unit: &Unit) {
-        if !self.state().prepared.insert(class) {
-            return;
+    // An error is the entry point's: nothing would hold the routine, so the target must not go on.
+    async fn prepared(&self, class: u64, unit: &Unit) -> Result<(), DebugError> {
+        if self.state().prepared.contains(&class) {
+            return Ok(());
         }
         if *unit == self.run.entry_point.entry.unit {
-            self.place_entry_breakpoints(class).await;
+            self.place_entry_breakpoints(class).await?;
         }
+        self.state().prepared.insert(class);
         let waiting: Vec<Key> = {
             let mut state = self.state();
             let (waiting, left) = std::mem::take(&mut state.pending)
@@ -192,23 +200,33 @@ impl JdwpSession {
             };
             self.run.notices.send(notice);
         }
+        Ok(())
     }
 
-    // On every overload with the entry point's name: the block calls only the one that was asked for, so the first hit
-    // is it. The first code index is the header line, where DBMS_DEBUG stops as well.
-    async fn place_entry_breakpoints(&self, class: u64) {
-        let Ok(methods) = self.vm.methods(class).await else {
-            return;
-        };
+    // On every overload with the entry point's name: the block calls only the one that was asked for. The first code
+    // index is the header line, where DBMS_DEBUG stops as well.
+    async fn place_entry_breakpoints(&self, class: u64) -> Result<(), DebugError> {
+        let methods = self.asked(self.vm.methods(class)).await?;
         let name = &self.run.entry_point.entry.subprogram;
         for method in methods.iter().filter(|method| method.name == *name) {
-            let table = self.vm.line_table(class, method.id).await;
-            let Some(index) = table.ok().and_then(|table| table.first_index()) else {
+            let table = self.asked(self.vm.line_table(class, method.id)).await?;
+            // An overload with no PL/SQL of its own, a Java one for example.
+            let Some(index) = table.first_index() else {
                 continue;
             };
-            if let Ok(request) = self.vm.set_breakpoint(Location::new(class, method.id, index)).await {
-                self.state().entry_requests.insert(request);
-            }
+            let at = Location::new(class, method.id, index);
+            let request = self.asked(self.vm.set_breakpoint(at)).await?;
+            self.state().entry_requests.insert(request);
+        }
+        match self.state().entry_requests.is_empty() {
+            true => Err(self.entry_missed()),
+            false => Ok(()),
+        }
+    }
+
+    fn entry_missed(&self) -> DebugError {
+        DebugError::EntryMissed {
+            name: self.run.entry_point.entry.subprogram.clone(),
         }
     }
 
@@ -244,26 +262,32 @@ impl JdwpSession {
                 _ = call.ended() => None,
             };
             let Some(body) = body.filter(|_| !self.run.stop_requested()) else {
-                return Ok(self.conclude().await);
+                return self.conclude().await;
             };
             let Ok(heard) = read_events(&body, self.vm.sizes()) else {
                 self.vm.close();
-                return Ok(self.conclude().await);
+                return self.conclude().await;
             };
             if heard.contains(&Event::VmDeath) {
-                return Ok(self.conclude().await);
+                return self.conclude().await;
             }
-            if let Some(location) = self.stop_among(heard, to_entry).await {
+            if let Some(location) = self.stop_among(heard, to_entry).await?
+                && (!to_entry || self.is_direct_call().await?)
+            {
                 self.clear_step().await;
                 if to_entry {
                     self.clear_entry_breakpoints().await;
                 }
-                // Our own block, or code with no source to show, runs on.
-                if let Some((unit, line)) = self.vm.resolve(location).await {
-                    return Ok(match self.run.pause() {
-                        true => DebugStop::Paused(unit.at(line)),
-                        false => self.run.outcome_of_stop().await,
-                    });
+                match self.vm.resolve(location).await {
+                    Some((unit, line)) => {
+                        return Ok(match self.run.pause() {
+                            true => DebugStop::Paused(unit.at(line)),
+                            false => self.run.outcome_of_stop().await,
+                        });
+                    }
+                    None if to_entry => return Err(self.entry_missed()),
+                    // Our own block, or code with no source to show, runs on.
+                    None => {}
                 }
             }
             self.resume().await?;
@@ -271,8 +295,14 @@ impl JdwpSession {
         self.heard(Err(JdwpError::Malformed))
     }
 
+    // Called by our own block. A package's initialization can call the entry point first, one level deeper.
+    async fn is_direct_call(&self) -> Result<bool, DebugError> {
+        let thread = self.state().thread;
+        Ok(self.asked(self.vm.frames(thread)).await?.len() == 2)
+    }
+
     // On the way to the entry point only its own breakpoints count.
-    async fn stop_among(&self, events: Vec<Event>, to_entry: bool) -> Option<Location> {
+    async fn stop_among(&self, events: Vec<Event>, to_entry: bool) -> Result<Option<Location>, DebugError> {
         let mut requests = HashSet::new();
         let mut place = None;
         for event in events {
@@ -284,7 +314,7 @@ impl JdwpSession {
                 } => {
                     self.state().thread = thread;
                     if let Some(unit) = self.vm.learn(class, &signature) {
-                        self.prepared(class, &unit).await;
+                        self.prepared(class, &unit).await?;
                     }
                 }
                 Event::Stopped {
@@ -299,10 +329,10 @@ impl JdwpSession {
                 Event::VmStart { .. } | Event::VmDeath => {}
             }
         }
-        place.filter(|_| !to_entry || !requests.is_disjoint(&self.state().entry_requests))
+        Ok(place.filter(|_| !to_entry || !requests.is_disjoint(&self.state().entry_requests)))
     }
 
-    async fn conclude(&self) -> DebugStop {
+    async fn conclude(&self) -> Result<DebugStop, DebugError> {
         // Closing ends the target, so it waits for the commit or the rollback.
         self.run.conclude(async { self.vm.close() }).await
     }
@@ -320,12 +350,12 @@ impl JdwpSession {
     }
 
     async fn place_breakpoint(&self, unit: &Unit, line: u32) -> Result<Option<u32>, DebugError> {
-        if let Some(class) = self.adopt_if_loaded(unit).await {
+        if let Some(class) = self.adopt_if_loaded(unit).await? {
             return self.asked(self.place_in_class(unit, line, class)).await;
         }
         // Until the class loads and its line table places it, DBMS_DEBUG's line map answers.
-        let lines = support::executable_lines(self.helper.as_ref(), unit).await?;
-        let Some(landed) = lines.into_iter().flatten().find(|code| *code >= line) else {
+        let map = support::line_map(self.run.helper.as_ref(), unit).await?;
+        let Some(landed) = map.lines.into_iter().find(|code| *code >= line) else {
             return Ok(None);
         };
         {
@@ -506,7 +536,7 @@ impl Engine for JdwpSession {
     }
 
     async fn source(&self, unit: &Unit) -> Result<String, DebugError> {
-        self.run.readable(support::source(self.helper.as_ref(), unit)).await
+        self.run.readable(support::source(self.run.helper.as_ref(), unit)).await
     }
 
     async fn stack(&self) -> Result<Vec<DebugFrame>, DebugError> {
@@ -563,20 +593,22 @@ impl Engine for JdwpSession {
             return self.run.stopped().await;
         }
         let deadline = Instant::now() + STOP_BUDGET - STOP_CLEANUP;
+        if let Some(outcome) = self.run.own_end(deadline).await {
+            return outcome;
+        }
         self.vm.close();
         let has_ended = match self.run.call() {
             Some(call) => {
                 call.ends_on_server_within(CLOSE_WAIT).await
-                    || support::end_running(&call, self.run.identity.as_ref(), self.helper.as_ref(), deadline).await
+                    || support::end_running(&call, self.run.identity.as_ref(), self.run.helper.as_ref(), deadline).await
             }
             // Before the routine ran, the target holds no work, and the closed socket ends it.
             None => {
-                let _ = self.connect_call.ends_within(CLOSE_WAIT).await;
+                self.give_up().await;
                 true
             }
         };
         // A session that ORA-30687 ended keeps its transaction and its locks until its client goes too.
-        self.run.target.close();
         self.run.finish_stop(has_ended)
     }
 }

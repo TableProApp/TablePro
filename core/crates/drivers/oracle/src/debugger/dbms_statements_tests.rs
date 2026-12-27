@@ -92,7 +92,7 @@ fn a_target_aborts_when_its_supervisor_goes_quiet_and_is_pinged_before() {
 
 #[test]
 fn a_line_map_names_the_lines_with_code() {
-    let lines = |fields: &[Option<&str>]| read_line_map(payload(fields)).unwrap();
+    let lines = |fields: &[Option<&str>]| read_line_map(payload(fields)).unwrap().map(|(lines, _)| lines);
 
     let measured: Vec<u32> = (1..=21).filter(|line| *line != 4).collect();
     assert_eq!(lines(&[Some("0"), Some("22"), Some("EEFF3F")]), Some(measured));
@@ -108,15 +108,17 @@ fn a_line_map_names_the_lines_with_code() {
 
 #[test]
 fn a_status_says_what_a_value_is() {
-    let fields = ["0", "1", "32", "", "18", "", "3", "", "40", ""].map(|field| Some(field).filter(|f| !f.is_empty()));
+    let fields =
+        ["0", "1", "32", "", "18", "", "3", "", "40", "", "33", ""].map(|field| Some(field).filter(|f| !f.is_empty()));
     assert_eq!(
-        read_values(payload(&fields), 5).unwrap(),
+        read_values(payload(&fields), 6).unwrap(),
         [
             Some(DebugValue::Text(Some("1".to_owned()))),
             Some(DebugValue::Text(None)),
             Some(DebugValue::Collection(None)),
             None,
             Some(DebugValue::Text(None)),
+            Some(DebugValue::Unreadable),
         ]
     );
 }

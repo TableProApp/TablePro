@@ -170,10 +170,25 @@ fn grouped(unit: &Unit, rows: impl Iterator<Item = ArgumentRow>) -> Vec<EntryPoi
     entries.into_values().collect()
 }
 
+// A service in use has an adapter. Everyone may read the view, which shows a session to itself.
+const ENCRYPTION_SQL: &str = "SELECT COUNT(*) FROM sys.v_$session_connect_info \
+    WHERE sid = SYS_CONTEXT('USERENV', 'SID') \
+    AND LOWER(network_service_banner) LIKE '% encryption service adapter%'";
+
+pub(super) fn is_encrypted(session: &Session<'_>) -> Result<bool, DriverError> {
+    let rows = session.rows(ENCRYPTION_SQL, &[])?;
+    let adapters = rows.first().map(|row| Cells::new(row, "V$SESSION_CONNECT_INFO").int(0));
+    Ok(adapters.flatten() != Some(0))
+}
+
 pub(super) const SOURCE_SQL: &str = "SELECT TO_CHAR(line), text FROM sys.all_source \
     WHERE owner = :1 AND name = :2 AND type = :3 ORDER BY line";
 
-// Each line stays where ALL_SOURCE numbers it, because both debuggers report those numbers.
+// More than any unit compiles with. A larger number is a server that wants the memory for the lines before it.
+const MOST_LINES: usize = 1_000_000;
+
+// Each line stays where ALL_SOURCE numbers it, because both debuggers report those numbers. None without source, or with
+// numbers no unit has.
 pub(super) fn assembled_source(rows: &[Vec<Option<String>>]) -> Option<String> {
     let mut lines: Vec<String> = Vec::new();
     for row in rows {
@@ -183,6 +198,9 @@ pub(super) fn assembled_source(rows: &[Vec<Option<String>>]) -> Option<String> {
         let Some(index) = line.checked_sub(1) else {
             continue;
         };
+        if index >= MOST_LINES {
+            return None;
+        }
         if lines.len() <= index {
             lines.resize(index + 1, String::new());
         }
@@ -312,6 +330,14 @@ mod tests {
             Some("package body p as\n  a number;\n\nend p;")
         );
         assert_eq!(source(&[]), None);
+    }
+
+    #[test]
+    fn a_line_no_unit_reaches_takes_no_memory() {
+        for line in ["10000000000", "1000001"] {
+            assert_eq!(source(&[("1", "begin\n"), (line, "end;")]), None, "{line}");
+        }
+        assert!(source(&[("1000000", "end;")]).is_some());
     }
 
     #[test]

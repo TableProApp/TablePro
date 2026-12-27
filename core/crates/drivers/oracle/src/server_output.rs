@@ -10,10 +10,20 @@ use crate::statement_role::CompiledUnit;
 // takes it for the schema.
 pub(crate) const ENABLE_SQL: &str = "CALL sys.DBMS_OUTPUT.ENABLE(NULL)";
 
-const CALL_LINE: &str = "EXECUTE IMMEDIATE 'CALL sys.DBMS_OUTPUT.GET_LINE(:1, :2)' USING OUT l, OUT s";
-// A call of 11.2 brings no line over 4,000 bytes.
-const BLOCK_LINE: &str = "sys.DBMS_OUTPUT.GET_LINE(l, s)";
 const FIRST_WITH_LONG_CALLS: u32 = 12;
+
+// What a block reads the next printed line with, into a VARCHAR2(32767) and an INTEGER that is 0 when there was one. A
+// call of 11.2 brings no line over 4,000 bytes, so there the block asks the package itself.
+pub(crate) fn get_line(major: u32, line: &str, status: &str) -> String {
+    match major < FIRST_WITH_LONG_CALLS {
+        true => format!("sys.DBMS_OUTPUT.GET_LINE({line}, {status})"),
+        false => call_line(line, status),
+    }
+}
+
+fn call_line(line: &str, status: &str) -> String {
+    format!("EXECUTE IMMEDIATE 'CALL sys.DBMS_OUTPUT.GET_LINE(:1, :2)' USING OUT {line}, OUT {status}")
+}
 
 const TRANSACTION_SQL: &str = "SELECT sys.DBMS_TRANSACTION.LOCAL_TRANSACTION_ID FROM sys.dual";
 
@@ -110,14 +120,15 @@ impl Notices {
     // What DBMS_OUTPUT holds, and how the session stands. A login may have lost either package, and the one it still has
     // counts.
     pub(crate) fn collect(&mut self, session: &Session<'_>, events: &Events) -> Result<Settled, DriverError> {
-        let get_line = match session.version()?.major < FIRST_WITH_LONG_CALLS {
-            true => BLOCK_LINE,
-            false => CALL_LINE,
-        };
-        if let Some(settled) = self.read(session, events, &read_sql(TRANSACTION_SQL, get_line))? {
+        let get_line = get_line(session.version()?.major, "l", "s");
+        if let Some(settled) = self.read(session, events, &read_sql(TRANSACTION_SQL, &get_line))? {
             return Ok(settled);
         }
-        self.read(session, events, &read_sql("SELECT NULL FROM sys.dual", CALL_LINE))?;
+        self.read(
+            session,
+            events,
+            &read_sql("SELECT NULL FROM sys.dual", &call_line("l", "s")),
+        )?;
         Ok(Settled {
             in_transaction: holds_transaction(session)?,
             schema: current_schema(session)?,

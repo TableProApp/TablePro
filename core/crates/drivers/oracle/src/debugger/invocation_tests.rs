@@ -94,7 +94,7 @@ fn arguments_are_named_and_defaults_are_left_out() {
         ("P_FLAG", text("false")),
     ]);
 
-    let invocation = Invocation::of(&entry, &arguments).unwrap();
+    let invocation = Invocation::of(&entry, &arguments, 23).unwrap();
 
     assert_eq!(invocation.binds, ["21", "FALSE"]);
     holds(
@@ -129,7 +129,7 @@ fn output_parameters_are_declared_passed_and_reported() {
         ("P_ROW", DebugArgumentValue::Null),
     ]);
 
-    let invocation = Invocation::of(&entry, &arguments).unwrap();
+    let invocation = Invocation::of(&entry, &arguments, 23).unwrap();
 
     assert!(invocation.binds.is_empty());
     holds(
@@ -151,7 +151,7 @@ fn each_overload_is_called_with_its_own_types() {
     let show = |id, data_type| overload("SHOW", id, vec![input("P_X", data_type, REQUIRED)], None);
     let five = given(&[("P_X", text("5"))]);
 
-    let number = Invocation::of(&show(1, "NUMBER"), &five).unwrap();
+    let number = Invocation::of(&show(1, "NUMBER"), &five, 23).unwrap();
     holds(
         &number,
         &[
@@ -160,9 +160,9 @@ fn each_overload_is_called_with_its_own_types() {
             "\"PROBE\".\"PKG_OVER\".\"SHOW\"(\"P_X\" => l_arg1);",
         ],
     );
-    let word = Invocation::of(&show(2, "VARCHAR2"), &five).unwrap();
+    let word = Invocation::of(&show(2, "VARCHAR2"), &five, 23).unwrap();
     holds(&word, &["  l_arg1 VARCHAR2(32767);", "  l_arg1 := :1;"]);
-    let null = Invocation::of(&show(2, "VARCHAR2"), &given(&[("P_X", DebugArgumentValue::Null)])).unwrap();
+    let null = Invocation::of(&show(2, "VARCHAR2"), &given(&[("P_X", DebugArgumentValue::Null)]), 23).unwrap();
     holds(&null, &["  l_arg1 VARCHAR2(32767);", "(\"P_X\" => l_arg1);"]);
     assert!(!null.block.contains("l_arg1 :="));
 }
@@ -185,7 +185,7 @@ fn text_becomes_a_date_an_interval_or_an_integer_by_name() {
     ]);
 
     holds(
-        &Invocation::of(&entry, &arguments).unwrap(),
+        &Invocation::of(&entry, &arguments, 23).unwrap(),
         &[
             "l_arg1 := TO_DATE(:1);",
             "l_arg2 := TO_TIMESTAMP_TZ(:2);",
@@ -203,21 +203,21 @@ fn text_is_refused_for_a_collection_and_a_file() {
     let file = procedure(vec![input("F", "BFILE", REQUIRED)]);
 
     assert_eq!(
-        Invocation::of(&procedure(vec![list]), &given(&[("P_LIST", text("1,2"))])),
+        Invocation::of(&procedure(vec![list]), &given(&[("P_LIST", text("1,2"))]), 23),
         Err(DebugError::ArgumentTakesNoText {
             name: "P_LIST".to_owned(),
             type_name: "PROBE.NUM_LIST".to_owned()
         })
     );
     assert_eq!(
-        Invocation::of(&file, &given(&[("F", text("x"))])),
+        Invocation::of(&file, &given(&[("F", text("x"))]), 23),
         Err(DebugError::ArgumentTakesNoText {
             name: "F".to_owned(),
             type_name: "BFILE".to_owned()
         })
     );
     holds(
-        &Invocation::of(&file, &given(&[("F", DebugArgumentValue::Null)])).unwrap(),
+        &Invocation::of(&file, &given(&[("F", DebugArgumentValue::Null)]), 23).unwrap(),
         &["  l_arg1 BFILE;", "(\"F\" => l_arg1);"],
     );
 }
@@ -227,7 +227,7 @@ fn an_argument_the_routine_does_not_take_is_refused() {
     let entry = procedure(vec![input("Y", "NUMBER", REQUIRED)]);
 
     assert_eq!(
-        Invocation::of(&entry, &given(&[("X", text("42"))])),
+        Invocation::of(&entry, &given(&[("X", text("42"))]), 23),
         Err(DebugError::PlanOutdated { name: "P".to_owned() })
     );
 }
@@ -256,7 +256,7 @@ fn an_identity_changes_with_the_signature_and_still_names_the_entry() {
 #[test]
 fn a_boolean_takes_only_what_reads_as_one() {
     let entry = procedure(vec![input("P_FLAG", "PL/SQL BOOLEAN", REQUIRED)]);
-    let bound = |value: &str| Invocation::of(&entry, &given(&[("P_FLAG", text(value))])).map(|call| call.binds);
+    let bound = |value: &str| Invocation::of(&entry, &given(&[("P_FLAG", text(value))]), 23).map(|call| call.binds);
 
     for (value, expected) in [
         ("true", "TRUE"),
@@ -284,11 +284,38 @@ fn a_type_without_a_name_cannot_be_passed_at_all() {
     let entry = procedure(vec![input("T", "PL/SQL TABLE", REQUIRED)]);
 
     assert_eq!(
-        Invocation::of(&entry, &given(&[("T", DebugArgumentValue::Null)])),
+        Invocation::of(&entry, &given(&[("T", DebugArgumentValue::Null)]), 23),
         Err(DebugError::ArgumentUndeclarable {
             name: "T".to_owned(),
             type_name: "PL/SQL TABLE".to_owned()
         })
+    );
+}
+
+#[test]
+fn a_value_is_written_whole_whatever_its_type() {
+    for (data_type, put) in [
+        ("CLOB", "put_lob(l_arg1);"),
+        ("NCLOB", "put_national_lob(l_arg1);"),
+        ("NVARCHAR2", "put_national(l_arg1);"),
+        ("RAW", "put_raw(l_arg1);"),
+        ("VARCHAR2", "put(TO_CHAR(l_arg1));"),
+    ] {
+        let entry = procedure(vec![output("P", data_type)]);
+        holds(&Invocation::of(&entry, &given(&[]), 23).unwrap(), &[put]);
+    }
+}
+
+// A CALL of 11.2 brings no line over 4,000 bytes and fails instead, after the routine did its work.
+#[test]
+fn an_old_server_is_asked_for_a_printed_line_by_the_block_itself() {
+    let entry = procedure(Vec::new());
+    let old = Invocation::of(&entry, &given(&[]), 11).unwrap();
+    holds(&old, &["    sys.DBMS_OUTPUT.GET_LINE(l_line, l_status);"]);
+    let new = Invocation::of(&entry, &given(&[]), 12).unwrap();
+    holds(
+        &new,
+        &["'CALL sys.DBMS_OUTPUT.GET_LINE(:1, :2)' USING OUT l_line, OUT l_status;"],
     );
 }
 

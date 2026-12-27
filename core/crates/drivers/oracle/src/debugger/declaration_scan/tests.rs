@@ -344,3 +344,23 @@ end p;",
     assert_eq!(names(&scan, 7), ["V_SEED"]);
     assert_eq!(package_names(&scan), ["G_COUNT"]);
 }
+
+// Measured on 11.2 for this trigger: the last line of its line map is 3.
+#[test]
+fn a_trigger_whose_lines_count_from_its_block_is_told_by_its_last_line() {
+    let scan = DeclarationScan::new(
+        "trigger t_note
+  after insert on note
+  for each row
+  -- a note
+
+begin
+  dbms_output.put_line('x');
+end;
+",
+    );
+
+    assert_eq!(scan.lines_before_block(3), 5);
+    assert_eq!(scan.lines_before_block(8), 0);
+    assert_eq!(DeclarationScan::new("trigger t").lines_before_block(1), 0);
+}

@@ -2,14 +2,15 @@ use std::pin::Pin;
 use std::sync::{Mutex, PoisonError};
 
 use async_trait::async_trait;
-use tablepro_core::{DriverError, LossPhase};
+use tablepro_core::{DriverError, LossPhase, ServerDiagnostics};
+use tokio_util::sync::CancellationToken;
 
 use super::channel::{ChannelError, DebugChannel, Pieces, Row};
 
 type Answer = Pin<Box<dyn Future<Output = Result<Pieces, ChannelError>> + Send>>;
 
-// Past it, what is tested loops. A session that stops nowhere to show gives up after two times `SILENT_STOPS`.
-const MOST_STATEMENTS: usize = 4_000;
+// Past it, what is tested loops. A session that steps to an entry it never reaches gives up after 10,000.
+const MOST_STATEMENTS: usize = 12_000;
 
 // A session that answers each statement through `respond` and keeps what it was asked. Statements take turns, as on a
 // real one, so a call that never returns holds up every later one.
@@ -17,6 +18,7 @@ pub(super) struct ScriptedChannel {
     turn: tokio::sync::Mutex<()>,
     asked: Mutex<Vec<String>>,
     respond: Box<dyn Fn(&str) -> Answer + Send + Sync>,
+    closed: CancellationToken,
 }
 
 impl ScriptedChannel {
@@ -25,6 +27,7 @@ impl ScriptedChannel {
             turn: tokio::sync::Mutex::new(()),
             asked: Mutex::default(),
             respond: Box::new(respond),
+            closed: CancellationToken::new(),
         }
     }
 
@@ -38,6 +41,10 @@ impl ScriptedChannel {
 
     pub(super) fn was_sent(&self, part: &str) -> bool {
         self.sent().iter().any(|sql| sql.contains(part))
+    }
+
+    pub(super) fn is_closed(&self) -> bool {
+        self.closed.is_cancelled()
     }
 
     fn ask(&self, sql: &str) {
@@ -55,7 +62,7 @@ pub(super) fn server_error(number: u32, message: &str) -> ChannelError {
     ChannelError {
         number: Some(number),
         message: message.to_owned(),
-        error: Box::new(DriverError::Protocol(message.to_owned())),
+        error: Box::new(DriverError::reported(ServerDiagnostics::new(None, message))),
     }
 }
 
@@ -72,9 +79,18 @@ impl DebugChannel for ScriptedChannel {
     }
 
     async fn read_pieces(&self, block: &str, _binds: &[String]) -> Result<Pieces, ChannelError> {
+        if self.is_closed() {
+            return Err(lost_connection());
+        }
         self.ask(block);
-        let _turn = self.turn.lock().await;
-        (self.respond)(block).await
+        let answer = async {
+            let _turn = self.turn.lock().await;
+            (self.respond)(block).await
+        };
+        tokio::select! {
+            answer = answer => answer,
+            () = self.closed.cancelled() => Err(lost_connection()),
+        }
     }
 
     async fn query(&self, sql: &str, _binds: &[String]) -> Result<Vec<Row>, ChannelError> {
@@ -82,5 +98,7 @@ impl DebugChannel for ScriptedChannel {
         Ok(Vec::new())
     }
 
-    fn close(&self) {}
+    fn close(&self) {
+        self.closed.cancel();
+    }
 }
