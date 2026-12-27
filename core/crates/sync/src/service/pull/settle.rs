@@ -253,9 +253,14 @@ impl ServiceSync {
                 (Some(refill), Judgement::Merge | Judgement::Contest) => refill.as_ref(),
                 _ => base,
             };
+            let landed = landed.cloned();
             self.settle_one(
                 pull, &inputs, key, kind, index, judgement, base, stored, record, marker, writes,
             );
+            // Served again as it landed, the copy settles nothing, and the page's cursor still goes past it.
+            if let Some(landed) = landed.filter(|landed| !writes.bases.iter().any(|base| base.key == landed.key)) {
+                writes.bases.push(landed);
+            }
         }
         // A sealed copy's floor moves with the base its settle wrote, and not for a copy the device kept off.
         for base in &writes.bases {

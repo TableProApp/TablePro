@@ -2041,6 +2041,52 @@ async fn a_pull_killed_before_its_commit_makes_no_conflict_of_the_next_edit() {
     }
 }
 
+// As above, with nothing new on the server: the page comes again as it landed.
+#[tokio::test]
+async fn a_pull_killed_before_its_commit_leaves_nothing_to_send() {
+    for sealed in [false, true] {
+        for removed in [false, true] {
+            let at = format!("sealed {sealed} removed {removed}");
+            let world = plain_world().await;
+            if sealed {
+                turn_on(&world).await;
+                assert_converted(&world).await;
+            }
+            world.owner.pass().await;
+            if removed {
+                let item = TeamItemRef {
+                    kind: TeamLibraryKind::Query,
+                    id: id(FIRST),
+                };
+                world
+                    .editor
+                    .sync
+                    .remove_team_items(world.team, vec![item])
+                    .await
+                    .unwrap();
+            } else {
+                edit_users(&world, "select 8").await;
+            }
+            let expected = (!removed).then_some("select 8");
+            for device in [&world.viewer, &world.owner] {
+                device.kill.store(true, std::sync::atomic::Ordering::SeqCst);
+                assert!(device.try_pass().await.is_err(), "{at}");
+                assert_eq!(sql(device, world.team, FIRST).as_deref(), expected, "{at}");
+            }
+
+            let before = pushes(&world.owner, &world);
+            for device in [&world.viewer, &world.owner] {
+                for _ in 0..2 {
+                    device.pass().await;
+                }
+                assert_eq!(unsent(device).await, 0, "{at}");
+                assert_eq!(sql(device, world.team, FIRST).as_deref(), expected, "{at}");
+            }
+            assert_eq!(pushes(&world.owner, &world), before, "{at}");
+        }
+    }
+}
+
 // The owner's clean-up after a restart cannot know what their other computer still holds.
 #[tokio::test]
 async fn a_clean_up_after_a_restart_does_not_delete_what_only_the_other_computer_holds() {
