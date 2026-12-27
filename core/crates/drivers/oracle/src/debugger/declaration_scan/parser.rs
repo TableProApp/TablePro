@@ -174,7 +174,34 @@ impl Parser {
             self.stack.push(Frame::Unit(Phase::Declare));
         } else if self.current_is_word(&["TRIGGER"]) {
             self.skip_to_word(&["DECLARE", "BEGIN", "COMPOUND"]);
+            if self.current_is_word(&["COMPOUND"]) {
+                let line = self.current().map_or(1, |token| token.line);
+                self.position += 2;
+                self.open(line, Phase::Declare);
+            }
         }
+    }
+
+    // How many tokens open a section of a compound trigger, `BEFORE EACH ROW IS` for one.
+    fn section_header(&self) -> Option<usize> {
+        const HEADERS: [&[&str]; 5] = [
+            &["BEFORE", "STATEMENT"],
+            &["BEFORE", "EACH", "ROW"],
+            &["AFTER", "EACH", "ROW"],
+            &["AFTER", "STATEMENT"],
+            &["INSTEAD", "OF", "EACH", "ROW"],
+        ];
+        let tokens = self.tokens.get(self.position..)?;
+        HEADERS
+            .iter()
+            .find(|header| {
+                let mut words = tokens.iter();
+                header
+                    .iter()
+                    .all(|word| words.next().is_some_and(|token| token.is_word(&[word])))
+                    && words.next().is_some_and(|token| token.is_word(&["IS", "AS"]))
+            })
+            .map(|header| header.len() + 1)
     }
 
     fn outside(&mut self, token: &Token) {
@@ -295,6 +322,11 @@ impl Parser {
         }
         if token.is_word(&["PROCEDURE", "FUNCTION"]) {
             self.subprogram_header(token.line);
+            return;
+        }
+        if let Some(length) = self.section_header() {
+            self.position += length;
+            self.open(token.line, Phase::Declare);
             return;
         }
         // What may stand before a method of a type body.

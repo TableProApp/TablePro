@@ -25,7 +25,7 @@ pub(super) struct Declaration {
     is_quoted: bool,
     pub(super) type_text: Option<String>,
     pub(super) kind: DeclarationKind,
-    // None for a variable of the package.
+    // Neither for a variable of the package. A trigger and a package's initialization have blocks and no subprogram.
     subprogram: Option<usize>,
     block: Option<usize>,
 }
@@ -91,16 +91,19 @@ impl DeclarationScan {
             .map(|(index, _)| index)
     }
 
-    // The parameters and locals of the subprogram that runs at `line`, then those of each one around it.
+    // The parameters and locals of the subprogram that runs at `line`, then those of each one around it, then those of
+    // the blocks that no subprogram holds.
     pub(super) fn candidates(&self, line: u32) -> Vec<&Declaration> {
         let around = std::iter::successors(self.innermost_subprogram(line), |index| {
             self.subprograms.get(*index).and_then(|subprogram| subprogram.parent)
         });
         let visible: Vec<&Declaration> = around
-            .flat_map(|index| {
+            .map(Some)
+            .chain([None])
+            .flat_map(|subprogram| {
                 self.declarations
                     .iter()
-                    .filter(move |declaration| declaration.subprogram == Some(index))
+                    .filter(move |declaration| declaration.subprogram == subprogram)
             })
             .filter(|declaration| self.encloses(declaration.block, line))
             .collect();
@@ -128,7 +131,7 @@ impl DeclarationScan {
     pub(super) fn package_variables(&self) -> impl Iterator<Item = &Declaration> {
         self.declarations
             .iter()
-            .filter(|declaration| declaration.subprogram.is_none())
+            .filter(|declaration| declaration.subprogram.is_none() && declaration.block.is_none())
     }
 }
 
