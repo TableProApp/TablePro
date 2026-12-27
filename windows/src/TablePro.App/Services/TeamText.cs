@@ -29,7 +29,9 @@ internal static class TeamText
             TeamPublishOutcome.Queued queued => Strings.Sentences(
                 queued.Code is { } code ? SyncText.Code(code) : null,
                 Strings.Get("TeamPublishQueued")),
-            TeamPublishOutcome.Waiting waiting => Strings.Sentences(Problem(waiting.Code), Strings.Get("TeamPublishKept")),
+            TeamPublishOutcome.Waiting waiting => Strings.Sentences(
+                Problem(waiting.Code),
+                TeamProblems.SaysWhereEditsStay(waiting.Code) ? null : Strings.Get("TeamPublishKept")),
             TeamPublishOutcome.NeedsEncryption needs => Strings.Get(
                 needs.CanTurnOn ? "Error_sync_team_library_encryption_off" : "TeamPublishAskOwnerToEncrypt"),
             TeamPublishOutcome.Failed failed => Problem(failed.Code),

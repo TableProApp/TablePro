@@ -28,6 +28,9 @@ public static class TeamProblems
         code is EncryptionOff or NoTeamKey or NotConfirmed or RotationDue or SealingUndone or ServerTooOld or KeyStopped
             or KeyEnded;
 
+    // These say themselves where the edits stay, and after an ended key nothing ends the wait.
+    public static bool SaysWhereEditsStay(string? code) => code is KeyStopped or KeyEnded;
+
     // The rest of a conversion's failures the core tries again by itself.
     public static bool WaitsForTheOwner(string? code) => code is ConversionStalled or LeftInTheClear;
 

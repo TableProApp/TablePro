@@ -9073,7 +9073,7 @@ New fingerprint: {2}</value>
     <value>This team's key is on hold on this computer, so your edits wait here. Settings &gt; Sync &gt; Team keys says why.</value>
   </data>
   <data name="Error_sync_team_library_key_ended" xml:space="preserve">
-    <value>This computer can no longer use this team's key, so your edits stay on this computer. Ask the team's owner to create a new team and share the items there.</value>
+    <value>This computer can no longer use this team's key, so your edits stay on this computer. The team's owner needs to create a new team and share the items there.</value>
   </data>
   <data name="Error_sync_team_library_conversion_stalled" xml:space="preserve">
     <value>The server keeps asking for items that are already encrypted. Ask your server's administrator, then try again.</value>

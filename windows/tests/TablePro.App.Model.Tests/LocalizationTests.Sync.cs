@@ -119,12 +119,16 @@ public sealed partial class LocalizationTests
     [InlineData(TeamProblems.SeatRequired)]
     [InlineData("sync.team_library.not_owner")]
     [InlineData(TeamProblems.ServerTooOld)]
+    [InlineData(TeamProblems.KeyStopped)]
+    [InlineData(TeamProblems.KeyEnded)]
+    [InlineData(TeamProblems.LeftInTheClear)]
     public void EveryTeamProblemIsWordedAsAProblem(string code)
     {
         var text = s_strings.Value.GetValueOrDefault(TeamProblems.TextKey(code) ?? "Error_" + code.Replace('.', '_'));
 
         Assert.False(string.IsNullOrEmpty(text));
         Assert.DoesNotContain("without their passwords", text, StringComparison.Ordinal);
+        Assert.Equal(TeamProblems.SaysWhereEditsStay(code), text.Contains("your edits", StringComparison.Ordinal));
     }
 
     [Fact]
