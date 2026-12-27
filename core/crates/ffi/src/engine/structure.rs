@@ -366,6 +366,7 @@ impl From<EngineIndex> for IndexInfo {
             keys: index.keys.into_iter().map(Into::into).collect(),
             unique: index.unique,
             primary: index.primary,
+            schema: None,
             predicate: index.predicate,
             definition: None,
             constraint: index.is_constraint.then(String::new),

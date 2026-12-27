@@ -15,7 +15,9 @@ pub(crate) use columns::{column_definitions, columns, schema_columns};
 pub(crate) use declared_type::column_type;
 pub(crate) use details::{partitions, routines, schema_summaries, table_summaries, triggers};
 pub(crate) use dictionary::dictionary_sql;
-pub(crate) use indexes::indexes;
+#[cfg(test)]
+pub(crate) use indexes::tests as index_rows;
+pub(crate) use indexes::{TableIndex, indexes, table_indexes};
 pub(crate) use keys::{foreign_keys, inbound_foreign_keys, schema_foreign_keys};
 pub(crate) use objects::{SEQUENCE_COLUMNS, object_definition, objects, schemas, sequence_statement, without_padding};
 pub(crate) use tables::{row_identity, table_definition, table_estimate, table_info};

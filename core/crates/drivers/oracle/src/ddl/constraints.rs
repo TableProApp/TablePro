@@ -53,8 +53,10 @@ pub(super) fn drop_index(dialect: &OracleDialect, table: &TableRef, index: &Inde
     }
 }
 
+// In its table's schema, unless it was read from another.
 fn beside(dialect: &OracleDialect, table: &TableRef, index: &IndexInfo) -> String {
-    dialect.qualify(&TableRef::new(table.schema.clone(), index.name.clone()))
+    let schema = index.schema.as_ref().or(table.schema.as_ref());
+    dialect.qualify(&TableRef::new(schema.cloned(), index.name.clone()))
 }
 
 // The foreign keys that point at the constraint the index serves, which Oracle then refuses to drop (ORA-02273).

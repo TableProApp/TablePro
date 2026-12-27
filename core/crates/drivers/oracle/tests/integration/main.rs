@@ -23,6 +23,7 @@ mod round_trip;
 mod session_state;
 mod sessions;
 mod support;
+mod table_scripts;
 mod tls;
 mod value_corpus;
 mod values;

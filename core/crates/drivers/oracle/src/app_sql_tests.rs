@@ -573,6 +573,7 @@ fn an_identity_goes_on_from_the_highest_number_and_a_plain_column_has_nothing_to
 
 fn index() -> IndexInfo {
     IndexInfo {
+        schema: None,
         name: "BY_C".to_owned(),
         keys: vec![IndexKey::Column {
             name: "C".to_owned(),

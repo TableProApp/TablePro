@@ -371,6 +371,7 @@ fn known_table(table: &TableRef) -> TableDefinition {
 
 fn named_index(name: &str, is_constraint: bool) -> IndexInfo {
     IndexInfo {
+        schema: None,
         name: name.to_owned(),
         keys: Vec::new(),
         unique: false,

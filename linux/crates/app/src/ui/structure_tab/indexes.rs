@@ -152,6 +152,7 @@ mod tests {
 
     fn index(keys: Vec<IndexKey>, predicate: Option<&str>) -> IndexInfo {
         IndexInfo {
+            schema: None,
             name: "by_email".to_owned(),
             keys,
             unique: false,

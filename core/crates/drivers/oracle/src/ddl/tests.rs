@@ -80,6 +80,7 @@ pub(super) fn orders() -> TableDefinition {
 
 fn index(name: &str, keys: Vec<IndexKey>, unique: bool) -> IndexInfo {
     IndexInfo {
+        schema: None,
         name: name.to_owned(),
         keys,
         unique,
@@ -576,14 +577,36 @@ fn a_default_on_null_stays_one_when_its_value_or_type_changes() {
 #[test]
 fn an_index_goes_by_its_schema_and_a_constraint_by_its_table() {
     let mut original = orders();
-    original.indexes = vec![index("BY_NOTE", vec![key("NOTE")], false), unique_status()];
+    let of_another_schema = IndexInfo {
+        schema: Some("AUDIT".to_owned()),
+        ..index("BY_NOTE", vec![key("NOTE")], false)
+    };
+    original.indexes = vec![
+        index("BY_NOTE", vec![key("NOTE")], false),
+        of_another_schema.clone(),
+        unique_status(),
+    ];
 
     assert_eq!(
         sql(alter(&original, |draft| draft.indexes.clear())),
         [
             "DROP INDEX \"SHOP\".\"BY_NOTE\"",
+            "DROP INDEX \"AUDIT\".\"BY_NOTE\"",
             "ALTER TABLE \"SHOP\".\"ORDERS\" DROP CONSTRAINT \"ORDERS_UQ\"",
         ]
+    );
+}
+
+#[test]
+fn an_index_is_made_again_where_it_was() {
+    let of_another_schema = IndexInfo {
+        schema: Some("AUDIT".to_owned()),
+        ..index("BY_NOTE", vec![key("NOTE")], false)
+    };
+
+    assert_eq!(
+        sql(alter(&orders(), |draft| draft.indexes.push(of_another_schema))),
+        ["CREATE INDEX \"AUDIT\".\"BY_NOTE\" ON \"SHOP\".\"ORDERS\" (\"NOTE\")"]
     );
 }
 

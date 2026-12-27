@@ -886,6 +886,7 @@ fn draft_column(
 
 pub(crate) fn index_info(input: IndexInput) -> IndexInfo {
     IndexInfo {
+        schema: None,
         name: input.name,
         keys: input.keys.into_iter().map(Into::into).collect(),
         unique: input.unique,

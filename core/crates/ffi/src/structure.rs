@@ -179,6 +179,7 @@ mod tests {
     #[test]
     fn a_descending_key_says_so_after_its_column_or_expression() {
         let index = IndexInfo {
+            schema: None,
             name: "recent".to_owned(),
             keys: vec![
                 IndexKey::Column {

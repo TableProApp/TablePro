@@ -771,6 +771,7 @@ fn stop_ends_the_first_read_of_the_structure() {
 fn index_fetch_failure_keeps_loaded_indexes() {
     let indexed = TableDefinition {
         indexes: vec![tablepro_core::IndexInfo {
+            schema: None,
             name: "users_id_idx".to_owned(),
             keys: vec![tablepro_core::meta::IndexKey::Column {
                 name: "id".to_owned(),
@@ -2301,6 +2302,7 @@ fn icon_buttons_are_labelled_without_accelerator_hints() {
             columns: vec!["id".to_owned()],
         }),
         indexes: vec![tablepro_core::IndexInfo {
+            schema: None,
             name: "users_team_idx".to_owned(),
             keys: vec![tablepro_core::meta::IndexKey::Column {
                 name: "team_id".to_owned(),
@@ -2705,6 +2707,7 @@ fn a_failed_character_set_read_leaves_the_tab_editable() {
 
 fn email_index(name: &str, definition: Option<&str>) -> tablepro_core::IndexInfo {
     tablepro_core::IndexInfo {
+        schema: None,
         name: name.to_owned(),
         keys: vec![tablepro_core::meta::IndexKey::Column {
             name: "email".to_owned(),

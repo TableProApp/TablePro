@@ -341,6 +341,7 @@ mod tests {
     #[test]
     fn an_index_the_draft_added_goes_whatever_the_engine_drops() {
         let known = IndexInfo {
+            schema: None,
             name: "by_name".to_owned(),
             keys: Vec::new(),
             unique: false,
