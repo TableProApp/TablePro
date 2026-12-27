@@ -5,6 +5,7 @@
 
 mod activity;
 mod catalog;
+mod cells;
 mod conformance_engine;
 mod debugger;
 mod dump;
