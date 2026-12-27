@@ -35,7 +35,7 @@ nonisolated protocol DriverRowWriting: DatabaseDriver {
         schema: String?,
         columns: [String],
         columnTypes: [String: String],
-        rows: [(originalRow: [String?], documentLocator: String?)]
+        rows: [RowLocator]
     ) throws -> [PluginRowWrite]
 
     // A column missing from `values` takes the server's default.
@@ -48,56 +48,4 @@ nonisolated protocol DriverRowWriting: DatabaseDriver {
 
     // Throws RowChangeRefusal when a write's lookup does not find exactly its rows, or its check finds it unapplied.
     func run(_ writes: [PluginRowWrite]) async throws -> Int
-
-    // How many rows hold exactly these values, up to `limit`, which every-column identity compares against expected count.
-    func matchingRowCount(
-        table: String,
-        schema: String?,
-        columns: [String],
-        columnTypes: [String: String],
-        row: [String?],
-        limit: Int
-    ) async throws -> Int
-}
-
-nonisolated extension DriverRowWriting {
-    func updateWrites(
-        table: String,
-        schema: String?,
-        columns: [String],
-        originalRow: [String?],
-        documentLocator: String?,
-        changes: [(column: String, value: String?)]
-    ) throws -> [PluginRowWrite] {
-        try updateWrites(
-            table: table, schema: schema, columns: columns, columnTypes: [:],
-            originalRow: originalRow, documentLocator: documentLocator, changes: changes
-        )
-    }
-
-    func deleteWrites(
-        table: String,
-        schema: String?,
-        columns: [String],
-        columnTypes: [String: String] = [:],
-        originalRow: [String?],
-        documentLocator: String?
-    ) throws -> [PluginRowWrite] {
-        try deleteWrites(
-            table: table, schema: schema, columns: columns, columnTypes: columnTypes,
-            rows: [(originalRow: originalRow, documentLocator: documentLocator)]
-        )
-    }
-
-    func matchingRowCount(
-        table: String,
-        schema: String?,
-        columns: [String],
-        columnTypes: [String: String] = [:],
-        row: [String?]
-    ) async throws -> Int {
-        try await matchingRowCount(
-            table: table, schema: schema, columns: columns, columnTypes: columnTypes, row: row, limit: 2
-        )
-    }
 }

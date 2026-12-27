@@ -73,7 +73,7 @@ nonisolated enum RowWriteBatch: Sendable {
         if let writer = driver as? any DriverRowWriting {
             let writes = try writer.deleteWrites(
                 table: table, schema: schema, columns: columns, columnTypes: columnTypes(from: columnDetails),
-                originalRow: locator.row, documentLocator: locator.documentLocator
+                rows: [locator]
             )
             return .driver(writes, writer)
         }
@@ -83,64 +83,6 @@ nonisolated enum RowWriteBatch: Sendable {
             columns: columnDetails
         )
         return .sql([sql], driver)
-    }
-
-    static func deleteGroup(
-        table: String,
-        schema: String?,
-        columns: [String],
-        columnDetails: [ColumnInfo],
-        locators: [RowLocator],
-        writer: any DriverRowWriting
-    ) throws -> RowWriteBatch? {
-        guard !locators.isEmpty else { return nil }
-        let writes = try writer.deleteWrites(
-            table: table,
-            schema: schema,
-            columns: columns,
-            columnTypes: columnTypes(from: columnDetails),
-            rows: locators.map { (originalRow: $0.row, documentLocator: $0.documentLocator) }
-        )
-        return .driver(writes, writer)
-    }
-
-    // Groups identical every-column locators (by exact UTF-8 bytes) so ClickHouse's row-count guard allows deleting
-    // all copies selected together.
-    static func groupedForDelete(
-        _ locators: [RowLocator],
-        columns: [ColumnInfo],
-        usesDriverWrites: Bool
-    ) -> [[RowLocator]] {
-        guard locators.count > 1, usesDriverWrites else {
-            return locators.map { [$0] }
-        }
-        var groups: [(key: DeleteGroupKey?, locators: [RowLocator])] = []
-        for locator in locators {
-            guard locator.keyValues == nil else {
-                groups.append((nil, [locator]))
-                continue
-            }
-            let key = DeleteGroupKey(locator, columns: locator.columnNames(of: columns))
-            if let existing = groups.firstIndex(where: { $0.key == key }) {
-                groups[existing].locators.append(locator)
-            } else {
-                groups.append((key, [locator]))
-            }
-        }
-        return groups.map(\.locators)
-    }
-
-    private struct DeleteGroupKey: Equatable {
-        let columns: [String]
-        let documentLocator: String?
-        let cells: [[UInt8]?]
-
-        init(_ locator: RowLocator, columns: [String]) {
-            self.columns = columns
-            documentLocator = locator.documentLocator
-            // Raw UTF-8 bytes keep canonically equivalent Unicode strings apart, matching ClickHouse's equality.
-            cells = locator.row.map { $0.map { Array($0.utf8) } }
-        }
     }
 }
 

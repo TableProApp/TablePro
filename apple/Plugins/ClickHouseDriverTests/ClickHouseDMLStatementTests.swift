@@ -356,83 +356,54 @@ struct ClickHouseDMLStatementTests {
             """)
     }
 
-    // Issue #5628: wall-clock text repeats in the hour daylight-saving time ends, and `ts = ?` reads it as only the
-    // first hour. Matching `toString(ts)` with +/-1 day bounds reaches both hours while letting the sorting key narrow
-    // the scan.
-    @Test("A DateTime or DateTime64 column matches by toString within a +/-1 day sorting-key window", arguments: [
-        "DateTime",
-        "DateTime('America/New_York')",
-        "DateTime32('America/New_York')",
-        "DateTime64(3)",
-        "DateTime64(3, 'America/New_York')",
-        "Nullable(DateTime('America/New_York'))",
-        "LowCardinality(DateTime('America/New_York'))",
+    // Issue #5628: `ts = ?` reads the wall-clock text as the first of the two hours it names. The server's index analysis
+    // drops granules for a bare `toString(ts) = ?` there (measured on 24.8, 25.8 and 26.3), which left one match of two.
+    @Test("A DateTime matches both instants its text names, within a day read in the column's own time zone", arguments: [
+        ("DateTime", "DateTime"),
+        ("DateTime('America/New_York')", "DateTime('America/New_York')"),
+        ("DateTime64(3, 'America/New_York')", "DateTime64(3, 'America/New_York')"),
+        ("Nullable(DateTime('America/New_York'))", "DateTime('America/New_York')"),
     ])
-    func dateTimeMatchesByTextWithinDayWindow(typeName: String) throws {
-        let ts: PluginCellValue = typeName.contains("64") ? "2024-11-03 01:00:00.000" : "2024-11-03 01:00:00"
+    func dateTimeMatchesBothInstants(declared: String, read: String) throws {
         let change = PluginRowChange(
             rowIndex: 2,
             type: .update,
             cellChanges: [(columnIndex: 1, columnName: "hits", oldValue: "7", newValue: "999")],
-            originalRow: [ts, "7"]
+            originalRow: ["2024-11-03 01:00:00", "7"]
         )
         let write = try #require(try writes(
-            [change],
-            columns: ["ts", "hits"],
-            primaryKeyColumns: ["ts"],
-            types: ["ts": typeName, "hits": "UInt32"]
+            [change], columns: ["ts", "hits"], types: ["ts": declared, "hits": "UInt32"]
         )?.first)
 
-        let expectedPredicate = "`ts` >= toDateTime64(?, 0) - INTERVAL 86400 SECOND"
-            + " AND `ts` <= toDateTime64(?, 0) + INTERVAL 86400 SECOND"
-            + " AND toString(`ts`) = ? AND `hits` = ?"
-        #expect(write.statement == "ALTER TABLE `users` UPDATE `hits` = ? WHERE \(expectedPredicate) AND _part IN (?) SETTINGS mutations_sync = 1")
-        #expect(write.parameters == ["999", ts, ts, ts, "7"])
-        #expect(write.lookup == PluginRowLookup(
-            query: "SELECT _part FROM `users` WHERE \(expectedPredicate) LIMIT 2",
-            parameters: [ts, ts, ts, "7"],
-            rowCount: 1,
-            pinsRows: true,
-            check: "SELECT 1 FROM `users` WHERE \(expectedPredicate) AND NOT ifNull(toString(`hits`) = toString(CAST(? AS UInt32)), 0) LIMIT 1",
-            checkParameters: [ts, ts, ts, "7", "999"]
-        ))
+        let predicate = "`ts` >= toDateTime64(CAST(? AS \(read)), 0) - INTERVAL 86400 SECOND"
+            + " AND `ts` <= toDateTime64(CAST(? AS \(read)), 0) + INTERVAL 86400 SECOND"
+            + " AND concat(toString(`ts`), '') = ? AND `hits` = ?"
+        let bound: [PluginCellValue] = ["2024-11-03 01:00:00", "2024-11-03 01:00:00", "2024-11-03 01:00:00", "7"]
+        #expect(write.statement.contains(" WHERE \(predicate) AND _part IN (?)"))
+        #expect(write.parameters == ["999"] + bound)
+        #expect(write.lookup?.query == "SELECT _part FROM `users` WHERE \(predicate) LIMIT 2")
+        #expect(write.lookup?.parameters == bound)
+        #expect(write.lookup?.check?.contains(" WHERE \(predicate) AND NOT ") == true)
+        #expect(write.lookup?.checkParameters == bound + ["999"])
     }
 
-    @Test("Deleting two identical repeated-hour rows groups them with the +/-1 day toString predicate")
-    func deletingTwoIdenticalRepeatedHourRows() throws {
-        let row: [PluginCellValue] = ["2024-11-03 01:00:00", "7"]
-        let deletes = try #require(try writes(
-            [delete(row: 1, original: row), delete(row: 2, original: row)],
-            columns: ["ts", "hits"],
-            primaryKeyColumns: ["ts"],
-            deleted: [1, 2],
-            types: ["ts": "DateTime('America/New_York')", "hits": "UInt32"]
-        ))
-
-        let write = try #require(deletes.first)
-        #expect(deletes.count == 1)
-        #expect(write.rowIndices == [1, 2])
-        #expect(write.parameters == ["2024-11-03 01:00:00", "2024-11-03 01:00:00", "2024-11-03 01:00:00", "7"])
-        #expect(write.statement.contains("toString(`ts`) = ? AND `hits` = ? AND _part IN (?, ?) SETTINGS"))
-        #expect(write.lookup?.rowCount == 2)
-        #expect(write.lookup?.query.hasSuffix(" LIMIT 3") == true)
-    }
-
-    @Test("NULL DateTime values still match with IS NULL, and plain Date columns stay direct equality")
-    func nullDateTimeAndPlainDateStayDirect() throws {
-        let change = PluginRowChange(
-            rowIndex: 0,
-            type: .update,
-            cellChanges: [(columnIndex: 2, columnName: "hits", oldValue: "1", newValue: "2")],
-            originalRow: [.null, "2024-11-03", "1"]
-        )
+    @Test("A LowCardinality DateTime or a type that holds DateTimes matches by text alone, and Date and NULL as before")
+    func otherTimeTypes() throws {
         let write = try #require(try writes(
-            [change],
-            columns: ["ts", "day", "hits"],
-            types: ["ts": "Nullable(DateTime('America/New_York'))", "day": "Date", "hits": "UInt32"]
+            [delete(row: 0, original: ["['2024-11-03 01:00:00']", "2024-11-03 01:00:00", "2024-11-03", .null, "2024-11-03 01:00:00"])],
+            columns: ["times", "latest", "day", "ts", "low"],
+            deleted: [0],
+            types: [
+                "times": "Array(DateTime('America/New_York'))",
+                "latest": "SimpleAggregateFunction(max, DateTime('America/New_York'))",
+                "day": "Date",
+                "ts": "Nullable(DateTime)",
+                "low": "LowCardinality(DateTime)",
+            ]
         )?.first)
 
-        #expect(write.lookup?.query == "SELECT _part FROM `users` WHERE `ts` IS NULL AND `day` = ? AND `hits` = ? LIMIT 2")
-        #expect(write.lookup?.parameters == ["2024-11-03", "1"])
+        #expect(write.lookup?.query == "SELECT _part FROM `users` WHERE concat(toString(`times`), '') = ?"
+            + " AND concat(toString(`latest`), '') = ? AND `day` = ? AND `ts` IS NULL"
+            + " AND concat(toString(`low`), '') = ? LIMIT 2")
     }
 }

@@ -231,7 +231,9 @@ nonisolated extension ClickHouseRowWrites {
                 if value.isNull {
                     conditions.append("\(clickHouseQuotedIdentifier(column)) IS NULL")
                 } else {
-                    appendCondition(for: column, value: value, into: &conditions, parameters: &parameters)
+                    let match = condition(for: column, value: value)
+                    conditions.append(match.sql)
+                    parameters.append(contentsOf: match.parameters)
                 }
             }
             guard !conditions.isEmpty else {
@@ -243,34 +245,34 @@ nonisolated extension ClickHouseRowWrites {
             return (conditions.joined(separator: " AND "), parameters)
         }
 
-        private func appendCondition(
-            for column: String,
-            value: PluginCellValue,
-            into conditions: inout [String],
-            parameters: inout [PluginCellValue]
-        ) {
+        // The grid shows wall-clock text, which two instants share in the hour a clock change repeats, and `ts = ?` reads
+        // it as the first. The text matches both. The bounds only let the sorting key narrow the read: no clock change
+        // moves a day.
+        private func condition(for column: String, value: PluginCellValue) -> (sql: String, parameters: [PluginCellValue]) {
             let type = typeName(of: column)
-            if Self.isDateTime(type) {
-                let quoted = clickHouseQuotedIdentifier(column)
-                // Wall-clock text repeats across a daylight-saving fallback, and `col = ?` reads it as only the first
-                // hour. Matching `toString(col)` reaches both hours, while the +/-1 day bounds let the sorting key
-                // narrow the scan.
-                conditions.append(
-                    "\(quoted) >= toDateTime64(?, 0) - INTERVAL 86400 SECOND"
-                        + " AND \(quoted) <= toDateTime64(?, 0) + INTERVAL 86400 SECOND"
-                        + " AND toString(\(quoted)) = ?"
-                )
-                parameters.append(contentsOf: [value, value, value])
-                return
+            let matches = "\(loadedForm(of: column)) = ?"
+            // 25.8 can't compare a LowCardinality sorting key with a DateTime64 (ILLEGAL_COLUMN).
+            guard type.hasPrefix("DateTime"), !declaredType(of: column).contains("LowCardinality(") else {
+                return (matches, [value])
             }
-            conditions.append("\(loadedForm(of: column)) = ?")
-            parameters.append(value)
+            let quoted = clickHouseQuotedIdentifier(column)
+            // Read in the column's own time zone. The server's can be more than a day away from it.
+            let shown = "toDateTime64(CAST(? AS \(type)), 0)"
+            let day = "INTERVAL 86400 SECOND"
+            return (
+                "\(quoted) >= \(shown) - \(day) AND \(quoted) <= \(shown) + \(day) AND \(matches)",
+                [value, value, value]
+            )
         }
 
-        // The grid read every value as the server's text, and a JSON value or a NaN compares equal only as text.
+        // The grid read every value as the server's text, and a JSON value or a NaN compares equal only as text. The
+        // server takes `toString` of a DateTime for ascending even where the clock goes back, and then skips granules
+        // that hold a match (measured on 24.8, 25.8 and 26.3). `concat` keeps it away from the sorting key.
         func loadedForm(of column: String) -> String {
             let quoted = clickHouseQuotedIdentifier(column)
-            return Self.matchesAsText(typeName(of: column)) ? "toString(\(quoted))" : quoted
+            let type = typeName(of: column)
+            if type.contains("DateTime") { return "concat(toString(\(quoted)), '')" }
+            return Self.matchesAsText(type) ? "toString(\(quoted))" : quoted
         }
 
         // The value typed is compared as the column stores it, read by the server: 1.50 is the 1.5 a float holds, NaN
@@ -297,12 +299,6 @@ nonisolated extension ClickHouseRowWrites {
 
         static func isUncomparable(_ type: String) -> Bool {
             type.hasPrefix("AggregateFunction(")
-        }
-
-        static func isDateTime(_ type: String) -> Bool {
-            type == "DateTime" || type.hasPrefix("DateTime(")
-                || type == "DateTime32" || type.hasPrefix("DateTime32(")
-                || type == "DateTime64" || type.hasPrefix("DateTime64(")
         }
 
         static func matchesAsText(_ type: String) -> Bool {

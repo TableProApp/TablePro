@@ -335,7 +335,7 @@ struct MongoDBBackedDriverLocatorTests {
         locator: String?
     ) throws -> [PluginRowWrite] {
         try driver.updateWrites(
-            table: "users", schema: nil, columns: ["_id", "name"], originalRow: [row.shown, "old"],
+            table: "users", schema: nil, columns: ["_id", "name"], columnTypes: [:], originalRow: [row.shown, "old"],
             documentLocator: locator, changes: [(column: "name", value: "new")]
         )
     }
@@ -346,8 +346,8 @@ struct MongoDBBackedDriverLocatorTests {
         locator: String?
     ) throws -> [PluginRowWrite] {
         try driver.deleteWrites(
-            table: "users", schema: nil, columns: ["_id", "name"], originalRow: [row.shown, "old"],
-            documentLocator: locator
+            table: "users", schema: nil, columns: ["_id", "name"], columnTypes: [:],
+            rows: [RowLocator(row: [row.shown, "old"], keyValues: nil, documentLocator: locator)]
         )
     }
 
