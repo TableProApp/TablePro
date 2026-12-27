@@ -2014,6 +2014,48 @@ async fn a_team_whose_key_stopped_or_ended_here_shows_its_items_and_says_why_edi
     }
 }
 
+// 0064: when the owner resets account keys and restarts the team key, a member holding the previous version holds the
+// restart while the owner's key change alert stays open. Its edit waits behind the new key, and the team must report
+// `RestartHeld` instead of `Ready`.
+#[tokio::test]
+async fn a_team_reports_restart_held_while_the_owner_s_key_change_waits_for_acceptance() {
+    let world = shared_world().await;
+    let world = start_over(world).await;
+    world.owner.keys.restart_team(world.team, Vec::new()).await.unwrap();
+    world.server.set_rotation_due(world.team, false);
+    for _ in 0..2 {
+        world.owner.pass().await;
+    }
+    world
+        .server
+        .set_role(world.team, world.editor.account, Some(Role::Editor));
+    world.editor.pass().await;
+
+    let keys = world.editor.keys.team_keys(world.team).await.unwrap();
+    assert_eq!(
+        (keys.version, keys.state, keys.stopped_cause),
+        (Some(v(1)), KeyVersionState::Ok, None)
+    );
+    let pin = world
+        .editor
+        .state
+        .begin()
+        .await
+        .unwrap()
+        .get(&RowKey::KeyPin(world.owner.account))
+        .await
+        .unwrap();
+    assert!(matches!(pin, Some(Row::KeyPin(pin)) if pin.alert));
+
+    let team = world.editor.sync.team_library().await.unwrap().remove(0);
+    assert_eq!(team.access, Some(TeamAccess::RestartHeld));
+    let edited = publish(&world.editor, world.team, vec![query(FIRST, "Users", "select 9")]).await;
+    assert_eq!(edited.unsent, 1);
+    let unsent = world.editor.sync.unsent_team_edits().await.unwrap();
+    assert_eq!(unsent.len(), 1);
+    assert_eq!(unsent[0].state, UnsentState::Waiting);
+}
+
 // The process dies once the stores took a page and before its commit lands, and the server moves on before the next one.
 #[tokio::test]
 async fn a_pull_killed_before_its_commit_makes_no_conflict_of_the_next_edit() {
