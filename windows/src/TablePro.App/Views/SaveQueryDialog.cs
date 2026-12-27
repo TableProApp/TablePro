@@ -267,8 +267,9 @@ internal static class SaveQueryDialog
             sql = new TextBox
             {
                 Header = Strings.Get("SavedQuerySqlHeader"),
-                Text = draft.Sql,
+                // Before Text, which a box that takes no line break cuts at the first one.
                 AcceptsReturn = true,
+                Text = draft.Sql,
                 TextWrapping = TextWrapping.NoWrap,
                 IsSpellCheckEnabled = false,
                 FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New"),

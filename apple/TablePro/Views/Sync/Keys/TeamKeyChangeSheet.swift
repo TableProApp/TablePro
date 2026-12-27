@@ -11,6 +11,8 @@ import TableProFFI
 internal struct TeamKeyChangeSheet: View {
     @ObservedObject var model: TeamKeysModel
     let member: TeamMemberKeys
+    // The team key opens the team's library, not only its passwords.
+    let opensLibrary: Bool
 
     // Comparing words is a check by eye, so Return never confirms it (HIG Alerts: no default where people should read).
     internal static let wordsMatchKeys = DialogFooterKeys(primaryTakesReturn: false)
@@ -22,8 +24,13 @@ internal struct TeamKeyChangeSheet: View {
         case failed(String)
     }
 
+    private struct Uncompared {
+        let info: KeyChangeInfo
+    }
+
     @Environment(\.dismiss) private var dismiss
     @State private var change: Load = .loading
+    @State private var uncompared: Uncompared?
 
     var body: some View {
         AccountKeysSheetLayout(
@@ -36,8 +43,9 @@ internal struct TeamKeyChangeSheet: View {
             }
         } auxiliary: {
             if case .loaded(let info) = change {
-                Button(String(localized: "Accept Without Comparing")) { accept(info, compared: false) }
+                Button(String(localized: "Accept Without Comparing…")) { uncompared = Uncompared(info: info) }
                     .disabled(model.work != nil)
+                    .accessibilityIdentifier("team-key-change-accept-uncompared")
             }
         } actions: {
             if case .loaded(let info) = change {
@@ -52,6 +60,20 @@ internal struct TeamKeyChangeSheet: View {
             }
         }
         .task { await load() }
+        .messageAlert($uncompared) { pending in
+            .loss(
+                String(format: String(localized: "Accept %@'s New Keys Without Comparing?"), member.displayName),
+                message: TeamKeysPresentation.uncomparedWarning(
+                    member,
+                    team: model.team.name,
+                    sharesKey: model.canWrapCurrentVersion,
+                    opensLibrary: opensLibrary
+                ),
+                verb: String(localized: "Accept Without Comparing")
+            ) {
+                accept(pending.info, compared: false)
+            }
+        }
     }
 
     @ViewBuilder
@@ -90,7 +112,9 @@ internal struct TeamKeyChangeSheet: View {
             }
 
             if model.canWrapCurrentVersion {
-                Text("Accepting also shares the team key with their new keys.")
+                Text(verbatim: opensLibrary
+                    ? String(localized: "Accepting also shares the team key with their new keys, and that key opens the whole library.")
+                    : String(localized: "Accepting also shares the team key with their new keys."))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
