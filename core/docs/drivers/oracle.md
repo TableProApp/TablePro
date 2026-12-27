@@ -116,7 +116,7 @@ External tables, tables of objects and tables with a nested table are skipped to
 
 - An empty CLOB or BLOB reads as NULL in the grid and the editor. A SQL dump tells them apart, and it writes JSON in Oracle's extended form, so a binary value or a timestamp inside keeps its type.
 - `TIMESTAMP WITH TIME ZONE` keeps its offset in the grid, where the server writes it as text. In the editor it reads as UTC, because the crate drops the offset.
-- `XMLTYPE` is read as text with `NO INDENT`, so it is the text that was stored. An edited value holds up to 32,767 bytes, or 4,000 where `MAX_STRING_SIZE` is `STANDARD`.
+- `XMLTYPE` is read as text with `NO INDENT`, so it is the text that was stored. 21c ignores that and adds line breaks and indents. An edited value holds up to 32,767 bytes, or 4,000 where `MAX_STRING_SIZE` is `STANDARD`.
 - Oracle compares no LOB, `LONG`, JSON or XML value with `=`, so a filter offers only what works on each: text searches on a CLOB, JSON or XML column, and the NULL tests on a BLOB, BFILE or `LONG`.
 - The driver asks `DBMS_SQL` for a query's columns before it runs it: `XMLTYPE` has to be read as text, and the crate aborts the process on an object type it hasn't met beside a LOB. A login that may not use `DBMS_SQL` reads no `XMLTYPE`, and has every object type it can see loaded first.
 - A query that ends in `FOR UPDATE` reads no `XMLTYPE` either, because no query around it may hold the lock.
