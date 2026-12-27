@@ -8,24 +8,16 @@ public class KeyReader internal constructor(
     reader: CoreKeyReader,
 ) : AutoCloseable {
     private val handle = Handle(reader)
-    private var latest: ResultSet? = null
 
     /** Reads the next part, and says what the key is. Null when there is no such key. */
     public suspend fun readMore(): KeyWindowInfo? =
         handle.borrow { reader -> coreCall { cancel -> reader.readMore(cancel) } }
 
     /**
-     * What was read so far. The same object until `KeyWindowInfo.restarted` says the key became one of another type:
-     * then it is a new one, and the caller closes the old one.
+     * The rows read so far, which later parts are added to. Null for a type the core does not read. After
+     * `KeyWindowInfo.restarted` they are other rows, since the key became one of another type. The caller closes them.
      */
-    @Synchronized
-    public fun rows(restarted: Boolean = false): ResultSet? {
-        if (restarted) latest = null
-        return latest ?: handle.borrow { it.rows() }?.let(::ResultSet).also { latest = it }
-    }
+    public fun openRows(): ResultSet? = handle.borrow { it.rows() }?.let(::ResultSet)
 
-    override fun close() {
-        latest?.close()
-        handle.close()
-    }
+    override fun close(): Unit = handle.close()
 }
