@@ -1,6 +1,6 @@
 use tablepro_core::debug::{ConnectBackFailure, DebugError, DebugPrivilege};
 
-use crate::error::{BoxedErrorInfo, CoreError};
+use crate::error::{CoreError, ErrorInfo};
 
 // Why the server did not connect back to the debugger that waits for it.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -27,7 +27,7 @@ pub enum EngineDebugError {
     Cancelled,
     // The connection's own failures, as every other call of the session has them.
     #[error("{}", info.message)]
-    Failed { info: BoxedErrorInfo },
+    Failed { info: Box<ErrorInfo> },
     #[error("the unit {name} cannot be read")]
     UnitUnreadable { name: String },
     #[error("{name} has nothing to start from")]

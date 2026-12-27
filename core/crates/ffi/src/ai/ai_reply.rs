@@ -6,7 +6,7 @@ use tablepro_ai::{ReplyEnd, ReplyEvent};
 use tokio_util::sync::CancellationToken;
 
 use super::AiStopTag;
-use crate::error::{BoxedErrorInfo, CoreError};
+use crate::error::{CoreError, ErrorInfo};
 
 // In order: text and, in agent mode, tool rounds as they arrive, then one
 // of Finished, Failed or Stopped.
@@ -38,7 +38,7 @@ pub enum AiReplyEvent {
         output_tokens: Option<u64>,
     },
     Failed {
-        error: BoxedErrorInfo,
+        error: Box<ErrorInfo>,
     },
     // Cancelled before it ended.
     Stopped,

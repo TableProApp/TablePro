@@ -155,8 +155,8 @@ pub use engine::{
     EngineTriggerTarget, EngineTriggerTiming, EngineValue, EngineValueKind, connect_engine,
 };
 pub use error::{
-    BoxedErrorInfo, CertificateFileInfo, CoreError, ErrorCategoryTag, ErrorInfo, FileIoErrorTag, HostKeyFailure,
-    NetworkAddress, RecoveryTag, ServerMessage, TimeoutPhaseTag, TlsFailureTag,
+    CertificateFileInfo, CoreError, ErrorCategoryTag, ErrorInfo, FileIoErrorTag, HostKeyFailure, NetworkAddress,
+    RecoveryTag, ServerMessage, TimeoutPhaseTag, TlsFailureTag,
 };
 pub use export::{
     CsvExportDecimal, CsvExportDelimiter, CsvExportLineBreak, CsvExportOptions, CsvExportQuote, ExportFormatTag,

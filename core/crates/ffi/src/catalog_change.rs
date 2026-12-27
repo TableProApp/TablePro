@@ -20,7 +20,7 @@ use tablepro_session::{OperationError, OperationKind, Session};
 
 use crate::cancel_token::{CancelToken, token};
 use crate::catalog::TableName;
-use crate::error::{BoxedErrorInfo, CoreError};
+use crate::error::{CoreError, ErrorInfo};
 use crate::row_edits::{SaveGate, resolve_commit};
 use crate::runtime::on_runtime;
 use crate::session::DatabaseSession;
@@ -174,10 +174,10 @@ pub enum CatalogOperation {
 pub enum CatalogChangeOutcome {
     Done,
     // Nothing changed.
-    Failed { error: BoxedErrorInfo },
+    Failed { error: Box<ErrorInfo> },
     // The change may have landed in part or in full. The first `landed` operations, in the order they run, did land:
     // an engine without transactional DDL reports how far it got.
-    Unknown { error: BoxedErrorInfo, landed: u32 },
+    Unknown { error: Box<ErrorInfo>, landed: u32 },
 }
 
 #[uniffi::export]

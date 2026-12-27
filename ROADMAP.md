@@ -49,7 +49,7 @@ Linux paths are under `linux/crates/app/src/`.
 
 - **C-02** Export through the FFI: TSV, and the move of the sinks and the ledger in `ui/export/` into the core
 - **C-11** Hex dump: Windows shows the offset and character columns the core's `grid::hex_dump` now gives. The core and Linux are done
-- **C-23** uniffi 0.32.2 with uniffi-bindgen-cs v0.12.1+v0.32.2 (core ADR 0002), then 0.33 once uniffi-bindgen-cs supports it. Android needs both: 0.31's Kotlin can crash at launch ([uniffi#2939](https://github.com/mozilla/uniffi-rs/issues/2939)), and 0.33 fixes a use-after-free ([uniffi#3103](https://github.com/mozilla/uniffi-rs/issues/3103))
+- **C-23** uniffi 0.33 once uniffi-bindgen-cs supports it (core ADR 0002). Android needs it: before 0.33 an object passed as a temporary argument can be freed while Kotlin still uses it ([uniffi#3103](https://github.com/mozilla/uniffi-rs/issues/3103))
 
 ## Phase 2: Windows daily use
 

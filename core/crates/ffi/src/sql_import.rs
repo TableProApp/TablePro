@@ -11,7 +11,7 @@ use tablepro_core::import::{
 use tablepro_core::sql_syntax::script::{RefusedUnit, ScriptReadError};
 
 use crate::cancel_token::{CancelToken, token};
-use crate::error::{BoxedErrorInfo, CoreError};
+use crate::error::{CoreError, ErrorInfo};
 use crate::export::blocking;
 use crate::row_edits::SaveGate;
 use crate::runtime::on_runtime;
@@ -95,7 +95,7 @@ pub enum SqlImportEndTag {
     },
     // The editor session itself failed, as on a lost connection.
     SessionError {
-        error: BoxedErrorInfo,
+        error: Box<ErrorInfo>,
     },
 }
 
@@ -108,13 +108,13 @@ pub enum TransactionOutcomeTag {
     // The file left a transaction of its own open, and it was rolled back.
     OpenRolledBack,
     // The commit or rollback failed, so what the server kept is unknown.
-    Unknown { error: BoxedErrorInfo },
+    Unknown { error: Box<ErrorInfo> },
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum SqlImportFaultTag {
     // The server refused the statement.
-    Statement { error: BoxedErrorInfo },
+    Statement { error: Box<ErrorInfo> },
     // A psql meta-command nothing here runs.
     ClientCommand { command: String },
     // A COPY FROM stdin in the binary format, whose rows a script cannot hold.

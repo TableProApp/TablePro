@@ -86,7 +86,7 @@
     <!-- csbindgen runs on this machine, so it reuses the core's build only when that build is for this machine. -->
     <CsbindgenCargoArguments Condition="'$(CoreRuntimeIdentifier)' == '$(NETCoreSdkRuntimeIdentifier)'">--target $(CargoTriple) --profile $(CargoProfile)</CsbindgenCargoArguments>
     <CsbindgenEnvironment Condition="'$(CoreRuntimeIdentifier)' == '$(NETCoreSdkRuntimeIdentifier)'">$(CoreBuildEnvironment)</CsbindgenEnvironment>
-    <UniffiBindgenCsVersion>0.11.1+v0.31.0</UniffiBindgenCsVersion>
+    <UniffiBindgenCsVersion>0.12.1+v0.32.2</UniffiBindgenCsVersion>
     <GeneratedDirectory>$(MSBuildProjectDirectory)/Generated</GeneratedDirectory>
   </PropertyGroup>
 
