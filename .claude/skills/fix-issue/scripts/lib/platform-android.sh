@@ -107,8 +107,12 @@ diagnose_environment() {
         note "cause: the Android SDK lacks a package the build asks for. android/CONTRIBUTING.md lists them."
         found=0
     fi
-    if grep -qE 'JVM garbage collector thrash|Gradle build daemon disappeared|OutOfMemoryError' "$log" 2> /dev/null; then
+    if grep -qE 'JVM garbage collector thrash|OutOfMemoryError' "$log" 2> /dev/null; then
         note "cause: Gradle ran out of memory. Stop other builds and rerun with --jobs 2."
+        found=0
+    elif grep -q 'Gradle build daemon disappeared' "$log" 2> /dev/null; then
+        # Every checkout on the computer shares the daemon, so a gradlew --stop elsewhere ends this build too.
+        note "cause: the Gradle daemon went away. Another session stopped it, or the system did for its memory. Run the step again."
         found=0
     fi
     if grep -qE 'device .* not found|device offline|INSTALL_FAILED_INSUFFICIENT_STORAGE|No connected devices' "$log" 2> /dev/null; then
