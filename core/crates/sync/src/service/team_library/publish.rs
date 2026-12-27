@@ -162,13 +162,13 @@ impl ServiceSync {
         Ok(info)
     }
 
-    // One store write holds the items, their envelopes, the claims and the questions, so an app that dies leaves the whole
-    // save or none of it, and no password stays sealed for a destination its connection no longer has. The questions then
-    // land in the state file: here, or first thing in the next pass, choice or save.
+    // One store write holds the items, their envelopes, the claims and the questions, so an app that dies leaves the
+    // whole save or none of it, and no password stays sealed for a destination its connection no longer has. The
+    // questions then land in the state file: here, or first thing in the next pass, choice or save.
     // An open conflict takes the new copy as its side, so Keep Mine never puts back an older one and a sheet showing
-    // that older one is turned away by its digest. The old base no longer says which members this device changed, so the
-    // new copy stands against the team's whole, and the store holds the agreed members with the team's value in each
-    // contested one, as a pull leaves a conflict. Each write checks the sign-in just before it lands.
+    // that older one is turned away by its digest. The old base no longer says which members this device changed, so
+    // the new copy stands against the team's whole, and the store holds the agreed members with the team's value in
+    // each contested one, as a pull leaves a conflict. Each write checks the sign-in just before it lands.
     async fn write_planned(
         &self,
         scope: ScopeName,
@@ -288,7 +288,8 @@ impl ServiceSync {
         Ok(())
     }
 
-    // Before anything reads the team scopes. A sign-in that ended finishes nothing: the save waits for the same account.
+    // Before anything reads the team scopes. A sign-in that ended finishes nothing: the save waits for the same
+    // account.
     pub(in crate::service) async fn finish_saves(&self) -> Result<(), SyncError> {
         if self.signed_in().is_err() {
             return Ok(());
