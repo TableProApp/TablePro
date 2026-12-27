@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The database's NULL, shown in place of a value. -->
+    <string name="grid_null" translatable="false">NULL</string>
+    <string name="grid_unreadable">Can’t be read</string>
+    <!-- Read out for a row. %1$d is its number, %2$s its first fields. -->
+    <string name="grid_row">Row %1$d, %2$s</string>
+    <!-- %1$s is a column, %2$s its value. -->
+    <string name="grid_field">%1$s: %2$s</string>
+    <!-- Read out for a cell. %1$d is the row's number, %2$s the column, %3$s the value. -->
+    <string name="grid_cell_in_row">Row %1$d, %2$s: %3$s</string>
+    <plurals name="grid_more_columns">
+        <item quantity="one">%d more column</item>
+        <item quantity="other">%d more columns</item>
+    </plurals>
+
+    <string name="grid_open_row">Open row</string>
+    <string name="grid_select_row">Select row</string>
+    <string name="grid_deselect_row">Deselect row</string>
+    <string name="grid_select_all">Select all</string>
+    <string name="grid_clear_selection">Clear selection</string>
+    <plurals name="grid_selected">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
+    </plurals>
+
+    <string name="grid_column_options">Column options</string>
+    <string name="grid_sort_ascending">Sort ascending</string>
+    <string name="grid_sort_descending">Sort descending</string>
+    <string name="grid_sort_none">Remove sort</string>
+    <string name="grid_sorted_ascending">Sorted ascending</string>
+    <string name="grid_sorted_descending">Sorted descending</string>
+    <string name="grid_copy_name">Copy name</string>
+
+    <string name="grid_copy">Copy</string>
+    <string name="grid_copy_value">Copy value</string>
+    <plurals name="grid_copy_rows">
+        <item quantity="one">Copy row as…</item>
+        <item quantity="other">Copy %d rows as…</item>
+    </plurals>
+    <string name="grid_copy_as_text">Text</string>
+    <string name="grid_copy_as_text_with_names">Text with column names</string>
+    <string name="grid_copy_as_csv">CSV</string>
+    <string name="grid_copy_as_json">JSON</string>
+    <string name="grid_copy_as_markdown">Markdown</string>
+    <string name="grid_copied">Copied</string>
+    <string name="grid_copy_failed">Couldn’t copy</string>
+    <string name="grid_copy_too_large">This is too much for the clipboard. Select fewer rows.</string>
+    <string name="grid_more">More options</string>
+
+    <string name="grid_show_cards">Show as cards</string>
+    <string name="grid_show_grid">Show as grid</string>
+</resources>
