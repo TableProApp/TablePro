@@ -46,6 +46,8 @@ Always pass `--platform android`. The steps run on a Mac or Linux. `android/CONT
 
 `gh run download <run> -n android-reports`, or `-n android-device-reports-<api>`, has the reports. A pull request tests on one emulator, and the nightly adds the older versions.
 
+"Dependency verification failed" means a library's checksum is missing: `android/CONTRIBUTING.md`, Change a library.
+
 ## Research
 
 - Whether an API exists, and since when, is in the [Android reference](https://developer.android.com/reference). For a Jetpack library, read the source at the version in `android/gradle/libs.versions.toml`.

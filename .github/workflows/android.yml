@@ -75,6 +75,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
+      # Leaving out a task whose output another one reads works only with Gradle's configuration cache, which
+      # android/gradle.properties turns on.
       BUILT: -Ptablepro.abis=arm64-v8a -x :ffi:generateBindings -x :ffi:buildHostCore -x :ffi:buildDebugCoreARM64 -x :ffi:buildReleaseCoreARM64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

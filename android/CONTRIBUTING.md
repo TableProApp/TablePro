@@ -44,6 +44,18 @@ The build compiles the core first, for the phone and for your computer. The firs
 
 The bindings are written on every build and not committed. After you change what `core/crates/ffi` exports, build again.
 
+## Change a library
+
+Versions are in `gradle/libs.versions.toml`. Gradle refuses a file whose checksum isn't in `gradle/verification-metadata.xml`, so add the new ones and commit them with the change:
+
+```bash
+./gradlew --write-verification-metadata sha256 ktlintCheck lintDebug testDebugUnitTest assembleDebugAndroidTest
+```
+
+This writes what your computer downloads. A new Android Gradle plugin also brings a new `aapt2`, which has a file for each system. Add the other two by hand, from the `.sha256` beside each file on [Google Maven](https://maven.google.com/web/index.html#com.android.tools.build:aapt2).
+
+Dependabot [doesn't write checksums](https://github.com/dependabot/dependabot-core/issues/1996), so its Gradle pull requests stay red until someone adds them to its branch.
+
 ## Run the app
 
 Start an emulator or connect a phone, then:
