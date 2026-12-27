@@ -18,7 +18,13 @@ public sealed partial class SessionNotices : UserControl
     private CancellationTokenSource? _recoveringHostKey;
     private HostKeyFailure? _hostKeyFailure;
 
-    public SessionNotices() => InitializeComponent();
+    public SessionNotices()
+    {
+        InitializeComponent();
+        KeyNotUsedBar.Closed += OnWarningClosed;
+        TlsNotUsedBar.Closed += OnWarningClosed;
+        PasswordExpiresBar.Closed += OnWarningClosed;
+    }
 
     // The position of the tab that holds the transaction.
     internal event EventHandler<int>? TabRequested;
@@ -151,7 +157,7 @@ public sealed partial class SessionNotices : UserControl
     }
 
     // A closed InfoBar keeps its margin, as ChangesBar's does.
-    private void OnWarningClosed(InfoBar sender, InfoBarClosedEventArgs args) =>
+    private static void OnWarningClosed(InfoBar sender, InfoBarClosedEventArgs args) =>
         sender.Visibility = sender.IsOpen ? Visibility.Visible : Visibility.Collapsed;
 
     private void ShowHealth(SessionHealth health)

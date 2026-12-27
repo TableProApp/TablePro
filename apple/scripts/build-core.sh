@@ -82,7 +82,7 @@ for triple in "${TRIPLES[@]}"; do
         *-apple-darwin)
             prefix="$("$REPO_ROOT/scripts/ghostty-vt/build-prefix.sh" "$triple")"
             triple_env=(MACOSX_DEPLOYMENT_TARGET="$DEPLOY_TARGET" GHOSTTY_VT_LIB_DIR="$prefix")
-            features=(--features terminal,debugger)
+            features=(--features "terminal,debugger")
             ;;
         *)
             triple_env=(IPHONEOS_DEPLOYMENT_TARGET="$IOS_TARGET" CARGO_PROFILE_RELEASE_OPT_LEVEL=s)

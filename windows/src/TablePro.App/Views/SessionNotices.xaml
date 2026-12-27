@@ -43,7 +43,6 @@
             x:Uid="KeyNotUsedBar"
             Margin="8,8,8,0"
             AutomationProperties.AutomationId="KeyNotUsedBar"
-            Closed="OnWarningClosed"
             IsOpen="False"
             Visibility="Collapsed"
             Severity="Warning" />
@@ -52,7 +51,6 @@
             x:Name="TlsNotUsedBar"
             Margin="8,8,8,0"
             AutomationProperties.AutomationId="TlsNotUsedBar"
-            Closed="OnWarningClosed"
             IsOpen="False"
             Visibility="Collapsed"
             Severity="Warning" />
@@ -61,7 +59,6 @@
             x:Name="PasswordExpiresBar"
             Margin="8,8,8,0"
             AutomationProperties.AutomationId="PasswordExpiresBar"
-            Closed="OnWarningClosed"
             IsOpen="False"
             Visibility="Collapsed"
             Severity="Warning" />
