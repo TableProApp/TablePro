@@ -17,7 +17,11 @@ internal static partial class Mapping
             item.UpdatedBy,
             item.UpdatedAtMs is { } at ? DateTimeOffset.FromUnixTimeMilliseconds(at) : null,
             item.Connection is { } connection ? new TeamConnectionCopy(connection, item.FieldsJson) : null))],
-        team.SyncsPasswords);
+        team.SyncsPasswords,
+        team.Encryption is { } encryption ? Encryption(encryption) : null,
+        team.Access is { } access ? Access(access) : null,
+        checked((int)team.UnreadableItems),
+        checked((int)team.WaitingItems));
 
     public static TeamScopeStatus TeamStatus(Native.TeamScopeStatusInfo status) => new(
         status.TeamId,
