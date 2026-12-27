@@ -119,10 +119,22 @@ impl ServiceSync {
                 .collect()
         };
         let held = shown(txn.scan(&RowRange::Table(Table::Held)).await?);
-        let conflicts = shown(txn.scan(&RowRange::Table(Table::Conflicts)).await?);
-        let approvals = shown(txn.scan(&RowRange::Table(Table::Approvals)).await?);
+        let mut conflicts = shown(txn.scan(&RowRange::Table(Table::Conflicts)).await?);
+        let mut approvals = shown(txn.scan(&RowRange::Table(Table::Approvals)).await?);
         let refused = shown(txn.scan(&RowRange::Table(Table::Refused)).await?);
         drop(txn);
+        // What a list leaves out is not counted beside it.
+        let scope = |row: &Row| match row {
+            Row::Conflict(row) => Some(row.key.scope),
+            Row::Approval(row) => Some(row.key.scope),
+            _ => None,
+        };
+        let hidden = self
+            .hidden_teams(conflicts.iter().chain(&approvals).filter_map(scope))
+            .await?;
+        for rows in [&mut conflicts, &mut approvals] {
+            rows.retain(|row| scope(row).is_none_or(|scope| !hidden.contains(&scope)));
+        }
         let counted = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
         Ok(Counts {
             held: counted(held.len()),

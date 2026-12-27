@@ -9,18 +9,19 @@ use tablepro_keys::encoding::Version;
 use tablepro_records::move_marker;
 use tablepro_records::schema::readable;
 
+use super::super::library_seal::{is_sealed_body, is_team_data};
 use super::super::sealed::{self, Place, Verdict, kept_base, plain_record, store_fields};
 use super::super::{ServiceSync, begin};
 use super::{PageWrites, Pull, held};
 use crate::api::adapter::{LocalChange, RecordAdapter};
 use crate::api::error::SyncError;
-use crate::api::ids::{ChangeTag, KindName, RecordKey};
+use crate::api::ids::{ChangeTag, KindName, RecordKey, ScopeName};
 use crate::api::key_flows::{OpenedRecord, RecordBody, RecordToOpen};
 use crate::api::state::{BaseRow, FloorCopy, HeldReason, Row, RowKey, SealedFloorRow, StateTxn};
 use crate::api::transport::{DeletedReason, PulledRecord};
 
 // What the keys made of one copy of the batch.
-enum Opening {
+pub(super) enum Opening {
     Opened(OpenedRecord),
     Unreadable,
     Waits,
@@ -35,12 +36,15 @@ impl ServiceSync {
         writes: &mut PageWrites,
         to_settle: &mut Vec<PulledRecord>,
     ) -> Result<(), SyncError> {
-        let Some(sealing) = pull.sealing.clone() else {
-            return Ok(());
-        };
         if batch.is_empty() {
             return Ok(());
         }
+        if let ScopeName::Team(team) = pull.scope {
+            return self.take_team(pull, adapters, team, batch, writes, to_settle).await;
+        }
+        let Some(sealing) = pull.sealing.clone() else {
+            return Ok(());
+        };
         self.check_stop()?;
         let (openings, mut newest) = self.open_batch(pull, &batch).await?;
         // A `user` tombstone is judged by the newest key version too, read before the state is.
@@ -124,7 +128,7 @@ impl ServiceSync {
     }
 
     // One call for the batch's live copies; a device that cannot open yet holds them all until it can.
-    async fn open_batch(
+    pub(super) async fn open_batch(
         &self,
         pull: &Pull,
         batch: &[(PulledRecord, Place)],
@@ -134,6 +138,7 @@ impl ServiceSync {
         for (index, (record, _)) in batch.iter().enumerate() {
             if record.deleted.is_none()
                 && let Some(fields) = &record.fields
+                && (!is_team_data(pull.scope, &record.kind) || is_sealed_body(fields))
             {
                 asked.push(RecordToOpen {
                     kind: record.kind.clone(),
@@ -150,9 +155,16 @@ impl ServiceSync {
             }
             return Ok((openings, None));
         }
-        let opened = match self.keys.open_personal_records(asked).await {
+        let opened = match pull.scope {
+            ScopeName::Team(_) if asked.is_empty() => return Ok((openings, None)),
+            ScopeName::Team(team) => self.keys.open_team_records(team, asked).await,
+            ScopeName::Personal | ScopeName::History => self.keys.open_personal_records(asked).await,
+        };
+        let opened = match opened {
             Ok(opened) => opened,
-            Err(error @ (SyncError::NotAllowed { .. } | SyncError::Locked { .. })) => {
+            Err(
+                error @ (SyncError::NotAllowed { .. } | SyncError::Locked { .. } | SyncError::Unimplemented { .. }),
+            ) => {
                 tracing::debug!(code = error.code(), "sealed records wait until the keys can open them");
                 for index in at {
                     openings[index] = Opening::Waits;
@@ -376,14 +388,14 @@ impl ServiceSync {
         adapters: &[Arc<dyn RecordAdapter>],
         writes: &mut PageWrites,
     ) -> Result<(), SyncError> {
-        if pull.sealing.is_none() {
+        if !reads_floors(pull) {
             return Ok(());
         }
         let kinds: HashSet<KindName> = pull
             .pull_wins
             .iter()
             .map(|kind| KindName::of(*kind))
-            .filter(|kind| sealed::is_sealed(pull.scope, kind))
+            .filter(|kind| sealed::is_sealed(pull.scope, kind) || is_team_data(pull.scope, kind))
             .collect();
         if kinds.is_empty() {
             return Ok(());
@@ -435,6 +447,11 @@ impl ServiceSync {
     }
 }
 
+// Whether the pull judges copies against floors: a team's always, the personal scope's while the device can open them.
+pub(super) fn reads_floors(pull: &Pull) -> bool {
+    pull.sealing.is_some() || matches!(pull.scope, ScopeName::Team(_))
+}
+
 // The record a floor's copy goes to the store as when no copy was served for it.
 pub(super) fn unserved(key: &RecordKey) -> PulledRecord {
     PulledRecord {
@@ -448,13 +465,13 @@ pub(super) fn unserved(key: &RecordKey) -> PulledRecord {
     }
 }
 
-fn refills(pull: &Pull, local: &RecordKey) -> bool {
+pub(super) fn refills(pull: &Pull, local: &RecordKey) -> bool {
     pull.held_refills.contains(local) || local.kind.known().is_some_and(|kind| pull.pull_wins.contains(&kind))
 }
 
 // Under the record's local id, so a store that refuses it holds the record where the push looks, with the copy served
 // standing in for it, which the next pull offers again in refill.
-fn floor_to_store(
+pub(super) fn floor_to_store(
     pull: &mut Pull,
     adapters: &[Arc<dyn RecordAdapter>],
     local: &RecordKey,
@@ -482,7 +499,7 @@ fn floor_to_store(
         },
         (None, false) => return,
     };
-    if served.record_id != local.record_id {
+    if served.record_id != local.record_id || (is_team_data(local.scope, &local.kind) && served.fields.is_some()) {
         pull.sealed.insert(local.clone(), served.clone());
     }
     let record = PulledRecord {

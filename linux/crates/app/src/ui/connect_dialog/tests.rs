@@ -3,7 +3,9 @@ use std::time::Duration;
 
 use gtk4::{AccessibleProperty, AccessibleState};
 use tablepro_core::credentials::{CredentialInteraction, SecretKind, SecretVault};
-use tablepro_core::{AiPolicy, DriverError, FileOpenMode, OracleLogin, OracleRole, TlsFailure, TlsMode};
+use tablepro_core::{
+    AiPolicy, DriverError, FileOpenMode, OracleEncryption, OracleLogin, OracleRole, TlsFailure, TlsMode,
+};
 use tablepro_session::RequestTarget;
 use tablepro_session::fakes::{FakeConnector, FakeEstablish};
 use tablepro_test_support::ConnectionScript;
@@ -736,29 +738,33 @@ fn mongodb_offers_a_seed_list_that_hides_the_port_and_a_login_database() {
 }
 
 #[gtk4::test]
-fn oracle_takes_a_service_or_a_sid_and_a_role() {
+fn oracle_takes_a_service_or_a_sid_a_role_and_an_encryption() {
     let harness = dialog();
     let imp = harness.dialog.imp();
 
     select(&harness.dialog, "postgres");
     assert!(!imp.oracle_type_row.is_visible());
     assert!(!imp.oracle_role_row.is_visible());
+    assert!(!imp.oracle_encryption_row.is_visible());
 
     select(&harness.dialog, "oracle");
     fill_network(&harness.dialog);
     assert!(imp.oracle_type_row.is_visible());
     assert!(imp.oracle_role_row.is_visible());
+    assert!(imp.oracle_encryption_row.is_visible());
     assert_eq!(imp.port_row.value() as u16, 1521);
     assert_eq!(imp.database_row.title(), "Service name");
     assert_eq!(harness.dialog.form().options.oracle, OracleLogin::default());
 
     imp.oracle_type_toggle.set_active_name(Some("sid"));
     imp.oracle_role_row.set_selected(1);
+    imp.oracle_encryption_row.set_selected(2);
     assert_eq!(imp.database_row.title(), "SID");
     assert_eq!(imp.database_row.text(), "sales");
     let login = OracleLogin {
         names_sid: true,
         role: OracleRole::SysDba,
+        encryption: OracleEncryption::Required,
     };
     assert_eq!(harness.dialog.form().options.oracle, login);
     assert!(imp.connect_button.is_sensitive());
@@ -778,6 +784,7 @@ fn an_edit_of_an_oracle_connection_saves_the_login_it_changed() {
     saved.set_oracle_login(OracleLogin {
         names_sid: true,
         role: OracleRole::SysOper,
+        encryption: OracleEncryption::Rejected,
     });
     let harness = editing(&saved, FakeConnector::new([]));
     let _window = present(&harness.dialog);
@@ -785,12 +792,14 @@ fn an_edit_of_an_oracle_connection_saves_the_login_it_changed() {
     crate::test_support::assert_button_access_keys(&harness.dialog);
     assert_eq!(imp.oracle_type_toggle.active_name().as_deref(), Some("sid"));
     assert_eq!(imp.oracle_role_row.selected(), 2);
+    assert_eq!(imp.oracle_encryption_row.selected(), 3);
     assert_eq!(imp.database_row.text(), "ORCL");
     let log = SignalLog::connect(&harness.dialog, "saved", |_| ());
 
     imp.oracle_type_toggle.set_active_name(Some("service"));
     imp.database_row.set_text("orders.example.com");
     imp.oracle_role_row.set_selected(0);
+    imp.oracle_encryption_row.set_selected(0);
     imp.connect_button.emit_clicked();
     wait_until(WAIT, || log.count() == 1).expect("the save");
 
@@ -2208,6 +2217,7 @@ fn every_row_has_an_accessible_name() {
         imp.username_row.get().upcast(),
         imp.password_row.get().upcast(),
         imp.oracle_role_row.get().upcast(),
+        imp.oracle_encryption_row.get().upcast(),
         imp.remember_row.get().upcast(),
         imp.safe_mode_row.get().upcast(),
         imp.external_access_row.get().upcast(),

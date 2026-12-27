@@ -9,10 +9,10 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tablepro_keys::KeysError;
 use tablepro_keys::body::{parse_sealed, sealed_json};
-use tablepro_keys::encoding::{KeyPurpose, Version};
+use tablepro_keys::encoding::{KeyPurpose, Origin, Version};
 use tablepro_keys::json::{self, JsonValue};
 use tablepro_keys::keys::ScopeKey;
-use tablepro_keys::record::{self as sealing, RecordIdKey, RecordReader, RecordScope};
+use tablepro_keys::record::{self as sealing, RecordIdKey, RecordPlaintext, RecordReader, RecordScope};
 use tablepro_keys::scope_key::Start;
 
 use super::KeyService;
@@ -71,33 +71,10 @@ impl KeyService {
             });
         }
         let key = self.personal_key(txn.as_mut(), KeyPurpose::Personal, kv).await?;
+        let scope = RecordScope::Personal(self.account);
         records
             .iter()
-            .map(|record| {
-                let fields = match &record.body {
-                    RecordBody::Fields(fields) => Some(to_json_value(fields)?),
-                    RecordBody::Deleted => None,
-                };
-                let body = match &fields {
-                    Some(fields) => sealing::RecordBody::Fields(fields),
-                    None => sealing::RecordBody::Deleted,
-                };
-                let plaintext = sealing::record_plaintext(&record.local_id, record.rv, body)?;
-                let sealed = sealing::seal_record(
-                    &key,
-                    &self.origin,
-                    RecordScope::Personal(self.account),
-                    record.kind.as_str(),
-                    &record.wire_id,
-                    kv,
-                    &plaintext,
-                )?;
-                Ok(SealedOut {
-                    fields: serde_json::from_str(&sealed_json(&sealed))
-                        .map_err(|_| SyncError::Malformed { what: "sealed fields" })?,
-                    digest: Sha256::digest(plaintext.as_bytes()).into(),
-                })
-            })
+            .map(|record| sealed_out(&key, &self.origin, scope, kv, record))
             .collect()
     }
 
@@ -164,23 +141,59 @@ impl KeyService {
             &record.wire_id,
             &sealed,
         )?;
-        let body = match plaintext.fields() {
-            Some(fields) => sealing::RecordBody::Fields(fields),
-            None => sealing::RecordBody::Deleted,
-        };
-        // The plaintext as this build writes it, which a write this device sent is remembered by.
-        let digest = Sha256::digest(sealing::record_plaintext(plaintext.id(), plaintext.rv(), body)?.as_bytes()).into();
-        Ok(OpenedRecord {
-            kv: sealed.kv,
-            rv: plaintext.rv(),
-            local_id: plaintext.id().to_owned(),
-            body: match plaintext.fields() {
-                Some(fields) => RecordBody::Fields(from_json_value(fields)?),
-                None => RecordBody::Deleted,
-            },
-            digest,
-        })
+        opened_record(sealed.kv, &plaintext)
     }
+}
+
+pub(crate) fn sealed_out(
+    key: &ScopeKey,
+    origin: &Origin,
+    scope: RecordScope,
+    kv: Version,
+    record: &RecordToSeal,
+) -> Result<SealedOut, SyncError> {
+    let fields = match &record.body {
+        RecordBody::Fields(fields) => Some(to_json_value(fields)?),
+        RecordBody::Deleted => None,
+    };
+    let body = match &fields {
+        Some(fields) => sealing::RecordBody::Fields(fields),
+        None => sealing::RecordBody::Deleted,
+    };
+    let plaintext = sealing::record_plaintext(&record.local_id, record.rv, body)?;
+    let sealed = sealing::seal_record(
+        key,
+        origin,
+        scope,
+        record.kind.as_str(),
+        &record.wire_id,
+        kv,
+        &plaintext,
+    )?;
+    Ok(SealedOut {
+        fields: serde_json::from_str(&sealed_json(&sealed))
+            .map_err(|_| SyncError::Malformed { what: "sealed fields" })?,
+        digest: Sha256::digest(plaintext.as_bytes()).into(),
+    })
+}
+
+pub(crate) fn opened_record(kv: Version, plaintext: &RecordPlaintext) -> Result<OpenedRecord, SyncError> {
+    let body = match plaintext.fields() {
+        Some(fields) => sealing::RecordBody::Fields(fields),
+        None => sealing::RecordBody::Deleted,
+    };
+    // The plaintext as this build writes it, which a write this device sent is remembered by.
+    let digest = Sha256::digest(sealing::record_plaintext(plaintext.id(), plaintext.rv(), body)?.as_bytes()).into();
+    Ok(OpenedRecord {
+        kv,
+        rv: plaintext.rv(),
+        local_id: plaintext.id().to_owned(),
+        body: match plaintext.fields() {
+            Some(fields) => RecordBody::Fields(from_json_value(fields)?),
+            None => RecordBody::Deleted,
+        },
+        digest,
+    })
 }
 
 fn to_json_value(value: &Value) -> Result<JsonValue, SyncError> {
