@@ -1,5 +1,5 @@
 use tablepro_ffi::{
-    CancelToken, CoreError, EngineIndex, EngineSession, EngineTableChange, IndexKeyInput, ObjectEntry, ObjectKindTag,
+    CancelToken, CoreError, EditorRefusalTag, EngineIndex, EngineSession, EngineTableChange, IndexKeyInput, ObjectEntry, ObjectKindTag,
     ObjectScopeArg, RowEstimate, TableName,
 };
 
@@ -81,6 +81,7 @@ async fn the_catalog_is_read() {
     an_index_is_changed_as_it_was_read(&session).await;
     figures_are_read(&session).await;
     definitions_are_read(&session, &listed).await;
+    a_materialized_view_is_no_table(&session).await;
     a_call_that_waits_can_be_cancelled(&session).await;
 
     session.close().await.unwrap();
@@ -237,6 +238,36 @@ async fn definitions_are_read(session: &EngineSession, listed: &[ObjectEntry]) {
             .expect("its text");
         assert!(source.sql.contains(said), "{}", source.sql);
     }
+}
+
+const DERIVED: &str = "\
+CREATE MATERIALIZED VIEW totals AS SELECT code, COUNT(*) AS many FROM parent GROUP BY code;
+CREATE INDEX totals_many ON totals (many DESC);
+CREATE TRIGGER child_view_insert INSTEAD OF INSERT ON child_view FOR EACH ROW
+BEGIN
+  NULL;
+END;
+/";
+
+async fn a_materialized_view_is_no_table(session: &EngineSession) {
+    run(session, DERIVED).await.completed();
+    let listed = objects(session).await;
+    let entry = |name: &str| listed.iter().find(|object| object.name == name).unwrap().clone();
+
+    assert_eq!(entry("TOTALS").kind, ObjectKindTag::MaterializedView);
+    assert_eq!(session.table_script(table("TOTALS"), None).await.unwrap(), None);
+    let totals = session.object_definition(entry("TOTALS"), None).await.unwrap().unwrap();
+    assert!(totals.sql.contains("CREATE MATERIALIZED VIEW"), "{}", totals.sql);
+    assert_eq!(totals.refusal, None);
+    let index = index_of(session, "TOTALS", "TOTALS_MANY").await.unwrap();
+    assert_eq!(index.keys, [key("MANY", true)]);
+
+    let watched = session
+        .object_definition(entry("CHILD_VIEW"), None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(watched.refusal, Some(EditorRefusalTag::LosesTriggers));
 }
 
 async fn a_call_that_waits_can_be_cancelled(session: &EngineSession) {

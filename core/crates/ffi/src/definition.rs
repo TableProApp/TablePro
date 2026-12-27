@@ -1,14 +1,35 @@
-use tablepro_core::meta::{ObjectDefinition, ObjectInfo, ObjectKind};
+use tablepro_core::meta::{EditorRefusal, ObjectDefinition, ObjectInfo, ObjectKind};
 
 use crate::catalog::{ObjectEntry, ObjectKindTag};
 use crate::error::CoreError;
 
-// `database`: where `sql` runs when it names none. `opens_in_editor`: false when an editor run would not make it.
+// Why an editor run of the text would not make the object, as `EditorRefusal` says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum EditorRefusalTag {
+    SplitsApart,
+    OtherSettings,
+    MadeWithOther,
+    LosesTriggers,
+}
+
+impl From<EditorRefusal> for EditorRefusalTag {
+    fn from(refusal: EditorRefusal) -> Self {
+        match refusal {
+            EditorRefusal::SplitsApart => Self::SplitsApart,
+            EditorRefusal::OtherSettings => Self::OtherSettings,
+            EditorRefusal::MadeWithOther => Self::MadeWithOther,
+            EditorRefusal::LosesTriggers => Self::LosesTriggers,
+        }
+    }
+}
+
+// `database`: where `sql` runs when it names none. `opens_in_editor`: false when `refusal` says why not.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ObjectSource {
     pub sql: String,
     pub database: Option<String>,
     pub opens_in_editor: bool,
+    pub refusal: Option<EditorRefusalTag>,
 }
 
 impl From<ObjectDefinition> for ObjectSource {
@@ -17,6 +38,7 @@ impl From<ObjectDefinition> for ObjectSource {
             sql: definition.sql,
             database: definition.database,
             opens_in_editor: definition.refusal.is_none(),
+            refusal: definition.refusal.map(Into::into),
         }
     }
 }
@@ -55,8 +77,6 @@ impl TryFrom<ObjectEntry> for ObjectInfo {
 
 #[cfg(test)]
 mod tests {
-    use tablepro_core::meta::EditorRefusal;
-
     use super::*;
 
     fn entry(kind: ObjectKindTag) -> ObjectEntry {
@@ -93,6 +113,7 @@ mod tests {
         });
 
         assert!(!source.opens_in_editor);
+        assert_eq!(source.refusal, Some(EditorRefusalTag::SplitsApart));
         assert_eq!(source.database.as_deref(), Some("shop"));
     }
 }
