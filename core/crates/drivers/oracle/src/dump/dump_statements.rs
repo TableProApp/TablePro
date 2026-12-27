@@ -230,14 +230,29 @@ pub(super) struct ViewColumn {
     pub(super) comment: Option<String>,
 }
 
-// `forced` makes the view whether or not its text compiles, as the one it was read from.
-pub(super) fn create_view(name: &str, columns: &[ViewColumn], invoker: bool, forced: bool, text: &str) -> String {
-    let force = if forced { " FORCE" } else { "" };
-    let bequeath = if invoker { " BEQUEATH CURRENT_USER" } else { "" };
-    format!(
-        "CREATE OR REPLACE{force} VIEW {name}{}{bequeath} AS\n{text}",
-        column_names(columns)
-    )
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct View {
+    pub(super) name: String,
+    pub(super) columns: Vec<ViewColumn>,
+    pub(super) invoker: bool,
+    // A plain view can't take the place of one (ORA-42305), nor have its triggers.
+    pub(super) editioning: bool,
+    pub(super) text: String,
+}
+
+impl View {
+    // `forced` makes the view whether or not its text compiles, as the one it was read from.
+    pub(super) fn create(&self, forced: bool) -> String {
+        let force = if forced { " FORCE" } else { "" };
+        let editioning = if self.editioning { " EDITIONING" } else { "" };
+        let bequeath = if self.invoker { " BEQUEATH CURRENT_USER" } else { "" };
+        format!(
+            "CREATE OR REPLACE{force}{editioning} VIEW {}{}{bequeath} AS\n{}",
+            self.name,
+            column_names(&self.columns),
+            self.text
+        )
+    }
 }
 
 fn column_names(columns: &[ViewColumn]) -> String {
@@ -556,22 +571,47 @@ mod tests {
 
     #[test]
     fn a_view_keeps_its_hidden_columns_and_whose_rights_it_uses() {
-        let columns = [
-            ViewColumn {
-                name: "A".to_owned(),
-                ..ViewColumn::default()
-            },
-            ViewColumn {
-                name: "B".to_owned(),
-                invisible: true,
-                comment: None,
-            },
-        ];
+        let view = View {
+            name: "v".to_owned(),
+            columns: vec![
+                ViewColumn {
+                    name: "A".to_owned(),
+                    ..ViewColumn::default()
+                },
+                ViewColumn {
+                    name: "B".to_owned(),
+                    invisible: true,
+                    comment: None,
+                },
+            ],
+            invoker: true,
+            editioning: false,
+            text: "select 1, 2 from dual".to_owned(),
+        };
 
         assert_eq!(
-            create_view("v", &columns, true, true, "select 1, 2 from dual"),
+            view.create(true),
             "CREATE OR REPLACE FORCE VIEW v (\n    \"A\",\n    \"B\" INVISIBLE\n) BEQUEATH CURRENT_USER AS\nselect 1, 2 \
              from dual"
+        );
+    }
+
+    #[test]
+    fn an_editioning_view_stays_one() {
+        let view = View {
+            name: "v".to_owned(),
+            editioning: true,
+            text: "select a from t".to_owned(),
+            ..View::default()
+        };
+
+        assert_eq!(
+            view.create(false),
+            "CREATE OR REPLACE EDITIONING VIEW v AS\nselect a from t"
+        );
+        assert!(
+            view.create(true)
+                .starts_with("CREATE OR REPLACE FORCE EDITIONING VIEW v")
         );
     }
 

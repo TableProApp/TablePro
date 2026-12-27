@@ -26,8 +26,8 @@ use crate::session::Session;
 
 use client_text::safe_for_client;
 use dump_statements::{
-    ColumnFacts, Constraint, MaterializedView, References, Rule, Temporary, ViewColumn, comment_on, create_table,
-    create_view, generated_always, qualified, split_alterations,
+    ColumnFacts, Constraint, MaterializedView, References, Rule, Temporary, View, ViewColumn, comment_on, create_table,
+    generated_always, qualified, split_alterations,
 };
 pub(crate) use oracle_dump::OracleDump;
 
@@ -87,7 +87,7 @@ const REFERENCED_KEYS_SQL: &str = "SELECT r.owner, r.constraint_name, r.table_na
         WHERE f.constraint_type = 'R' AND f.owner {owner} AND f.table_name {table}) \
     ORDER BY r.owner, r.constraint_name, c.position";
 
-const VIEWS_SQL: &str = "SELECT v.owner, v.view_name, {bequeath}, {unsupported}, m.comments, v.text \
+const VIEWS_SQL: &str = "SELECT v.owner, v.view_name, {bequeath}, {unsupported}, m.comments, v.editioning_view, v.text \
     FROM sys.all_views v \
     LEFT JOIN sys.all_tab_comments m ON m.owner = v.owner AND m.table_name = v.view_name \
     WHERE v.owner {owner} ORDER BY v.owner, v.view_name";
@@ -593,7 +593,7 @@ impl CatalogRead<'_> {
         for row in self.rows(&views_sql(self.server))? {
             let cells = Cells::new(&row, "ALL_VIEWS");
             let (owner, name) = (cells.required_text(0)?, cells.required_text(1)?);
-            let Some(text) = cells.text(5) else {
+            let Some(text) = cells.text(6) else {
                 self.skip(DumpObjectKind::View, &owner, &name, DumpSkipReason::NoDefinition);
                 continue;
             };
@@ -604,11 +604,11 @@ impl CatalogRead<'_> {
             }
             let target = qualified(&owner, &name);
             let columns = columns.remove(&(owner.clone(), name.clone())).unwrap_or_default();
-            let create = create_view(&target, &columns, cells.is(2, "CURRENT_USER"), true, &text);
-            let mut statements = vec![DumpStatement::new(create)];
+            let view = view(&cells, target.clone(), columns, text);
+            let mut statements = vec![DumpStatement::new(view.create(true))];
             let comment = cells.text(4);
             statements.extend(comment.map(|comment| comment_on(&format!("TABLE {target}"), &comment)));
-            statements.extend(column_comments(&target, &columns));
+            statements.extend(column_comments(&target, &view.columns));
             self.program(DumpObjectKind::View, owner, name, statements);
         }
         Ok(())
@@ -789,17 +789,21 @@ pub(crate) fn view_definition(
             feature: UnsupportedFeature::ObjectDefinitions,
         });
     }
-    let Some(text) = cells.text(5) else {
+    let Some(text) = cells.text(6) else {
         return Ok(None);
     };
-    let invoker = cells.is(2, "CURRENT_USER");
-    Ok(Some(create_view(
-        &target,
-        &columns(&relation.name)?,
-        invoker,
-        false,
-        &text,
-    )))
+    let columns = columns(&relation.name)?;
+    Ok(Some(view(&cells, target, columns, text).create(false)))
+}
+
+fn view(cells: &Cells<'_>, name: String, columns: Vec<ViewColumn>, text: String) -> View {
+    View {
+        name,
+        columns,
+        invoker: cells.is(2, "CURRENT_USER"),
+        editioning: cells.yes(5),
+        text,
+    }
 }
 
 fn view_column(cells: &Cells<'_>) -> Result<ViewColumn, DriverError> {
