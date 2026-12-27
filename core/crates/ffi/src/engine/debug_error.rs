@@ -32,6 +32,11 @@ pub enum EngineDebugError {
     UnitUnreadable { name: String },
     #[error("{name} has nothing to start from")]
     NoEntryPoints { name: String },
+    // Only a new plan says what a start would run.
+    #[error("{name} changed after its plan was read")]
+    PlanOutdated { name: String },
+    #[error("{name} did not stop at its first line, so nothing it did was kept")]
+    EntryMissed { name: String },
     #[error("not a range of ports: {text}")]
     InvalidPorts { text: String },
     // `server_message` is set when it was the server that refused.
@@ -58,6 +63,12 @@ pub enum EngineDebugError {
     // NULL or the default still can be passed.
     #[error("{name} takes no text as {type_name}")]
     ArgumentTakesNoText { name: String, type_name: String },
+    #[error("{text} is no {type_name} for {name}")]
+    ArgumentInvalid {
+        name: String,
+        type_name: String,
+        text: String,
+    },
     #[error("no value of {type_name} can be passed for {name}")]
     ArgumentUndeclarable { name: String, type_name: String },
     // Left at their defaults, these parameters make the call match another overload too.
@@ -93,6 +104,8 @@ impl From<DebugError> for EngineDebugError {
             DebugError::Driver(error) => CoreError::from(error).into(),
             DebugError::UnitUnreadable { name } => Self::UnitUnreadable { name },
             DebugError::NoEntryPoints { name } => Self::NoEntryPoints { name },
+            DebugError::PlanOutdated { name } => Self::PlanOutdated { name },
+            DebugError::EntryMissed { name } => Self::EntryMissed { name },
             DebugError::InvalidPorts { text } => Self::InvalidPorts { text },
             DebugError::PrivilegeMissing {
                 privilege: DebugPrivilege::ConnectSession { user },
@@ -120,6 +133,7 @@ impl From<DebugError> for EngineDebugError {
             DebugError::NotPaused => Self::NotPaused,
             DebugError::Ended => Self::Ended,
             DebugError::ArgumentTakesNoText { name, type_name } => Self::ArgumentTakesNoText { name, type_name },
+            DebugError::ArgumentInvalid { name, type_name, text } => Self::ArgumentInvalid { name, type_name, text },
             DebugError::ArgumentUndeclarable { name, type_name } => Self::ArgumentUndeclarable { name, type_name },
             DebugError::AmbiguousDefaults { subprogram, parameters } => {
                 Self::AmbiguousDefaults { subprogram, parameters }
