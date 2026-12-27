@@ -136,15 +136,15 @@ pub(crate) fn names(sql: &str) -> impl Iterator<Item = String> {
         .map(|word| word.text)
 }
 
-// The one structure change that commits nothing is a private temporary table that goes with its transaction, made or
-// dropped. A drop doesn't say which kind it is, and a transaction taken for open is still there to be rolled back.
+// The one structure change that commits nothing is of a private temporary table: made to go with its transaction, emptied
+// or dropped. A drop doesn't say which kind it is, and a transaction taken for open is still there to be rolled back.
 pub(crate) fn may_keep_transaction(sql: &str) -> bool {
     let words = words(sql, usize::MAX);
     let holds = |at: usize, keywords: &[&str]| {
         let found = words.iter().skip(at).map(HeaderWord::keyword);
         found.take(keywords.len()).eq(keywords.iter().copied())
     };
-    if holds(0, &["DROP", "TABLE"]) {
+    if holds(0, &["DROP", "TABLE"]) || holds(0, &["TRUNCATE", "TABLE"]) {
         return words.iter().any(|word| word.text.starts_with(PRIVATE_TABLE));
     }
     holds(0, &["CREATE", "PRIVATE", "TEMPORARY", "TABLE"])
@@ -263,6 +263,8 @@ mod tests {
             ("DROP TABLE ora$ptt_t", true),
             ("drop table shop.\"ORA$PTT_T\"", true),
             ("DROP TABLE t", false),
+            ("TRUNCATE TABLE ora$ptt_t", true),
+            ("TRUNCATE TABLE t", false),
             ("ALTER TABLE t ADD ora$ptt_a NUMBER", false),
         ] {
             assert_eq!(may_keep_transaction(sql), keeps, "{sql}");
