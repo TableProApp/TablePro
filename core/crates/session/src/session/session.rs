@@ -364,7 +364,7 @@ impl Session {
     /// Whether the device has a network that could reach the server. A
     /// session that needs none is never told it is offline.
     pub fn report_reachability(&self, reachability: Reachability) {
-        if !self.reachability().is_local() {
+        if !self.reachability().is_local() || ReachabilityTarget::is_remote_list(&self.origin.request.target) {
             self.signal(MonitorSignal::Reachability(reachability));
         }
     }
@@ -637,8 +637,8 @@ mod tests {
     use tablepro_core::credentials::{PromptReply, SecretError, SecretKind, SecretVault};
     use tablepro_core::value::Value;
     use tablepro_core::{
-        AiPolicy, AuthMode, ByteLimit, Credentials, DriverError, ExternalAccess, LivenessPolicy, ResultBatch,
-        ResultEvent, ResultSink, RunEnd, RunOptions, SinkFlow, TlsConfig, Truncation, UserSql,
+        AiPolicy, AuthMode, ByteLimit, Credentials, DriverError, ExternalAccess, LivenessPolicy, NetworkOptions,
+        ResultBatch, ResultEvent, ResultSink, RunEnd, RunOptions, SinkFlow, TlsConfig, Truncation, UserSql,
     };
     use tablepro_storage::{KeyringCredentials, SavedConnection};
     use tablepro_test_support::{
@@ -681,6 +681,14 @@ mod tests {
         replies: impl IntoIterator<Item = FakeEstablish>,
     ) -> (Arc<Session>, Arc<FakeConnection>, Arc<FakeConnector>) {
         let request = FakeConnector::network_request(host, 5432).unwrap();
+        start_request(request, probe, replies)
+    }
+
+    fn start_request(
+        request: ConnectRequest,
+        probe: Result<(), DriverError>,
+        replies: impl IntoIterator<Item = FakeEstablish>,
+    ) -> (Arc<Session>, Arc<FakeConnection>, Arc<FakeConnector>) {
         let mut script = ConnectionScript::default();
         script.probe.always(match probe {
             Ok(()) => FakeReply::ok(()),
@@ -779,6 +787,47 @@ mod tests {
         let dialled: Vec<_> = connector.calls().iter().map(|call| call.at).collect();
         assert_eq!(dialled, [back_at], "waited for its own recheck");
         assert_eq!(*session.health().borrow(), SessionHealth::Online);
+    }
+
+    // No check of one host answers for these, but a device without a network reaches none of their servers.
+    #[tokio::test(start_paused = true)]
+    async fn a_seed_list_and_a_replica_set_wait_for_the_network_too() {
+        let seed_list = NetworkOptions {
+            dns_seed_list: true,
+            ..NetworkOptions::default()
+        };
+        let replica_set = NetworkOptions {
+            replica_set: Some("rs0".to_owned()),
+            ..NetworkOptions::default()
+        };
+        let further_member = NetworkOptions {
+            more_hosts: vec!["mongo2.example.com:27018".to_owned()],
+            ..NetworkOptions::default()
+        };
+        let cases = [
+            ("cluster0.example.mongodb.net", seed_list, SessionHealth::Offline),
+            ("mongo1.example.com", replica_set.clone(), SessionHealth::Offline),
+            ("localhost", further_member, SessionHealth::Offline),
+            ("localhost", replica_set, SessionHealth::Online),
+        ];
+
+        for (host, given, waited) in cases {
+            let mut request = FakeConnector::network_request(host, 27017).unwrap();
+            let RequestTarget::Network { options, .. } = &mut request.target else {
+                panic!("a network target");
+            };
+            *options = given;
+            let case = format!("{host} {options:?}");
+            let (session, _, _) = start_request(request, Ok(()), [FakeEstablish::Connect(ConnectionScript::default())]);
+
+            session.report_reachability(Reachability::Unreachable);
+            session.signal(MonitorSignal::ConnectionLost {
+                generation: session.link_generation(),
+            });
+            settle().await;
+
+            assert_eq!(*session.health().borrow(), waited, "{case}");
+        }
     }
 
     #[tokio::test(start_paused = true)]
