@@ -48,7 +48,7 @@ pub fn password(fixture: &OracleFixture) -> SecretString {
 }
 
 pub async fn connect(fixture: &OracleFixture) -> Arc<EngineSession> {
-    connect_engine(fixture_options(fixture), password(fixture), None)
+    connect_engine(fixture_options(fixture), password(fixture), None, None)
         .await
         .expect("a session")
 }
@@ -165,7 +165,7 @@ pub async fn as_admin(fixture: &OracleFixture) -> Arc<EngineSession> {
     let credentials = fixture.admin_credentials();
     let mut options = fixture_options(fixture);
     options.username = credentials.username;
-    connect_engine(options, SecretString::from(credentials.password), None)
+    connect_engine(options, SecretString::from(credentials.password), None, None)
         .await
         .unwrap()
 }

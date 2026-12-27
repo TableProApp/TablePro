@@ -11,7 +11,7 @@ use tablepro_session::ConnectError;
 use tokio_util::sync::CancellationToken;
 
 use super::session::EngineSession;
-use super::tunnel::AppTunnel;
+use super::tunnel::{AppTunnel, EngineForwarder};
 use crate::cancel_token::{CancelToken, token};
 use crate::error::CoreError;
 use crate::library::{OracleLoginRecord, TlsSettings, tls_config};
@@ -37,10 +37,12 @@ pub struct EngineOptions {
     pub client_version: String,
 }
 
+// Without a `forwarder`, a server behind `tunnel_port` that names another address is not followed.
 #[uniffi::export]
 pub async fn connect_engine(
     options: EngineOptions,
     password: SecretString,
+    forwarder: Option<Box<dyn EngineForwarder>>,
     cancel: Option<Arc<CancelToken>>,
 ) -> Result<Arc<EngineSession>, CoreError> {
     let tasks = tasks()?;
@@ -51,7 +53,7 @@ pub async fn connect_engine(
             .get(&options.driver_id)
             .ok_or_else(|| ConnectError::UnknownDriver(options.driver_id.clone()))?;
         let budget = options.connect_timeout_ms.map(Duration::from_millis);
-        let connect = connect_options(&options, password, budget)?;
+        let connect = connect_options(&options, password, forwarder.map(Arc::from), budget)?;
         let connection = within(budget, &cancel, &*driver, connect).await?;
         let statement_timeout = options.statement_timeout_ms.map(Duration::from_millis);
         Ok(Arc::new(EngineSession::new(
@@ -67,6 +69,7 @@ pub async fn connect_engine(
 fn connect_options(
     options: &EngineOptions,
     password: SecretString,
+    forwarder: Option<Arc<dyn EngineForwarder>>,
     budget: Option<Duration>,
 ) -> Result<ConnectOptions, CoreError> {
     let liveness = match budget {
@@ -75,10 +78,7 @@ fn connect_options(
     };
     let service = NetworkEndpoint::new(&options.host, options.port).map_err(DriverError::from)?;
     let transport: Arc<dyn Transport> = match options.tunnel_port {
-        Some(port) => {
-            let local = NetworkEndpoint::new("127.0.0.1", port).map_err(DriverError::from)?;
-            Arc::new(AppTunnel::new(service, local, &liveness))
-        }
+        Some(port) => Arc::new(AppTunnel::new(service, port, &liveness, forwarder).map_err(DriverError::from)?),
         None => Arc::new(DirectTcpTransport::new(service, &liveness)),
     };
     let database = options.database.trim();

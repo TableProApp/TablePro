@@ -62,6 +62,9 @@ pub(super) fn unsupported_message(feature: UnsupportedFeature) -> String {
         UnsupportedFeature::AuthPlugin => gettext(
             "This account logs in with an authentication plugin TablePro does not support, such as ed25519. Log in with an account that uses a password or the socket.",
         ),
+        UnsupportedFeature::PasswordVerifier => gettext(
+            "The server keeps this account’s password in a form TablePro cannot use. Ask the server’s administrator to set the password again.",
+        ),
         UnsupportedFeature::SqlDump => gettext("This database cannot be exported as a SQL file."),
         UnsupportedFeature::FileBackup => gettext("This database cannot be backed up to a file."),
         UnsupportedFeature::QueryPlan => gettext("There is no query plan for this statement on this connection."),
@@ -94,6 +97,7 @@ mod tests {
             UnsupportedFeature::DecimalOutOfRange { digits: 38 },
             UnsupportedFeature::DateOutsideYears { first: 1, last: 9999 },
             UnsupportedFeature::HiddenAttach,
+            UnsupportedFeature::PasswordVerifier,
             UnsupportedFeature::ServerPaging,
             UnsupportedFeature::Tables,
             UnsupportedFeature::Keys,

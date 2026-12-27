@@ -277,6 +277,7 @@ impl Run {
                         severity: "WARNING".to_owned(),
                         message: warning.to_owned(),
                         code: None,
+                        unit: None,
                     }))
                     .await;
             }

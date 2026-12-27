@@ -1,6 +1,6 @@
 use oracledb::{DbObject, Error, FromDbValue, Metadata, NestedTable, Varray};
 use tablepro_core::Value;
-use tablepro_core::value::{Temporal, UndecodableReason};
+use tablepro_core::value::{IntervalText, Temporal, UndecodableReason};
 
 use super::{Source, Zones, decode, undecodable};
 
@@ -97,7 +97,10 @@ fn literal(value: &Value) -> String {
         Value::TimestampTz(Temporal::Finite(stamp)) => {
             format!("TIMESTAMP '{}'", stamp.to_datetime().format("%Y-%m-%d %H:%M:%S%.f %:z"))
         }
-        Value::Interval(interval) => quoted(&interval.to_string()),
+        Value::Interval(interval) => quoted(&interval.text(match interval.months {
+            0 => IntervalText::DayToSecond,
+            _ => IntervalText::YearToMonth,
+        })),
         Value::Array(values) => format!("({})", values.iter().map(literal).collect::<Vec<_>>().join(", ")),
         Value::Other(other) => other.text.clone(),
         other => format!("<{}>", other.variant_name()),

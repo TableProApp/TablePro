@@ -5,8 +5,8 @@ use tablepro_account::AccountError;
 use tablepro_ai::AiError;
 use tablepro_core::app_sql::AppSqlError;
 use tablepro_core::{
-    CertificateFileProblem, ConfigError, DriverError, ErrorCategory, Recovery, ServerDiagnostics, SshFailure,
-    TlsFailure, TransportError,
+    CertificateFileProblem, ConfigError, DriverError, ErrorCategory, ReadOnlyRefusal, Recovery, ServerDiagnostics,
+    SshFailure, TimeoutPhase, TlsFailure, TransportError,
 };
 use tablepro_net::tls::TlsSetupError;
 use tablepro_session::{ConnectError, OperationError};
@@ -61,6 +61,44 @@ pub struct ErrorInfo {
     // What a `certificate_file.*` problem carries beyond its code; the file is in `path`.
     #[uniffi(default = None)]
     pub certificate_file: Option<CertificateFileInfo>,
+    // Where a `redirect.*` problem was sent. None where the server's answer could not be read.
+    #[uniffi(default = None)]
+    pub redirect: Option<NetworkAddress>,
+    // What a `driver.timeout` or a `transport.timeout` waited for.
+    #[uniffi(default = None)]
+    pub timeout: Option<TimeoutPhaseTag>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum TimeoutPhaseTag {
+    Connect,
+    Login,
+    SshHandshake,
+    SshChannelOpen,
+    // Another session holds the lock.
+    LockWait,
+    Statement,
+    Probe,
+}
+
+impl From<TimeoutPhase> for TimeoutPhaseTag {
+    fn from(phase: TimeoutPhase) -> Self {
+        match phase {
+            TimeoutPhase::Connect => Self::Connect,
+            TimeoutPhase::Login => Self::Login,
+            TimeoutPhase::SshHandshake => Self::SshHandshake,
+            TimeoutPhase::SshChannelOpen => Self::SshChannelOpen,
+            TimeoutPhase::LockWait => Self::LockWait,
+            TimeoutPhase::Statement => Self::Statement,
+            TimeoutPhase::Probe => Self::Probe,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct NetworkAddress {
+    pub host: String,
+    pub port: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, uniffi::Record)]
@@ -248,6 +286,8 @@ impl CoreError {
                 recovery: Vec::new(),
                 terminal: None,
                 certificate_file: None,
+                redirect: None,
+                timeout: None,
             }),
         }
     }
@@ -305,6 +345,8 @@ impl ErrorInfo {
             recovery: category.recovery().iter().copied().map(RecoveryTag::from).collect(),
             terminal: None,
             certificate_file: None,
+            redirect: redirect_target(cause),
+            timeout: timeout_phase(cause),
         }
     }
 
@@ -325,6 +367,8 @@ impl ErrorInfo {
             recovery: Vec::new(),
             terminal: None,
             certificate_file: None,
+            redirect: None,
+            timeout: None,
         }
     }
 }
@@ -351,6 +395,27 @@ fn host_key_failure(error: &DriverError) -> Option<HostKeyFailure> {
     })
 }
 
+fn redirect_target(error: &DriverError) -> Option<NetworkAddress> {
+    match error {
+        DriverError::Transport(TransportError::Redirect { target, .. }) => {
+            target.as_ref().map(|target| NetworkAddress {
+                host: target.host().to_owned(),
+                port: target.port(),
+            })
+        }
+        _ => None,
+    }
+}
+
+fn timeout_phase(error: &DriverError) -> Option<TimeoutPhaseTag> {
+    match error {
+        DriverError::Timeout { phase, .. } | DriverError::Transport(TransportError::Timeout { phase }) => {
+            Some((*phase).into())
+        }
+        _ => None,
+    }
+}
+
 fn driver_codes(error: &DriverError, codes: &mut Vec<String>) {
     codes.push(error.code().to_owned());
     match error {
@@ -360,6 +425,7 @@ fn driver_codes(error: &DriverError, codes: &mut Vec<String>) {
                 TransportError::Ssh(failure) => codes.push(failure.code().to_owned()),
                 TransportError::LocalSocket { problem, .. } => codes.push(problem.code().to_owned()),
                 TransportError::NamedInstance { problem, .. } => codes.push(problem.code().to_owned()),
+                TransportError::Redirect { problem, .. } => codes.push(problem.code().to_owned()),
                 _ => {}
             }
         }
@@ -378,6 +444,7 @@ fn server_message(error: &DriverError) -> Option<ServerMessage> {
         DriverError::Auth {
             diagnostics: Some(diagnostics),
         } => diagnostics,
+        DriverError::ReadOnly(ReadOnlyRefusal::ServerRejected(diagnostics)) => diagnostics,
         // The variant keeps only the name, which an app shows after its
         // own sentence for the code, as it does the server's words.
         DriverError::DatabaseNotFound { database } => return Some(named_only(database)),
@@ -589,7 +656,7 @@ impl From<AiError> for CoreError {
 mod tests {
     use std::path::PathBuf;
 
-    use tablepro_core::{ConfigError, ServerCode};
+    use tablepro_core::{ConfigError, NetworkEndpoint, RedirectProblem, ServerCode};
 
     use super::*;
 
@@ -610,6 +677,60 @@ mod tests {
         assert_eq!(named.code, "driver.file_access_off");
         assert_eq!(named.path.as_deref(), Some("/data/rates.csv"));
         assert_eq!((unnamed.code.as_str(), unnamed.path), ("driver.file_access_off", None));
+    }
+
+    #[test]
+    fn a_refused_write_keeps_the_server_s_words() {
+        let words = "attempt to write to a read-only database";
+        let refused = info(CoreError::from(DriverError::ReadOnly(ReadOnlyRefusal::server(
+            ServerDiagnostics::new(Some(ServerCode::Oracle { number: 16000 }), words),
+        ))));
+
+        assert_eq!(refused.code, "driver.read_only");
+        let server = refused.server.unwrap();
+        assert_eq!(server.message, words);
+        assert_eq!(server.code.as_deref(), Some("ORA-16000"));
+    }
+
+    #[test]
+    fn a_wait_that_ran_out_says_what_for() {
+        let waited = |error: DriverError| info(CoreError::from(error)).timeout;
+
+        assert_eq!(
+            waited(DriverError::Timeout {
+                phase: TimeoutPhase::LockWait,
+                server_cancelled: true,
+            }),
+            Some(TimeoutPhaseTag::LockWait)
+        );
+        assert_eq!(
+            waited(DriverError::Transport(TransportError::Timeout {
+                phase: TimeoutPhase::Connect,
+            })),
+            Some(TimeoutPhaseTag::Connect)
+        );
+        assert_eq!(waited(DriverError::FileAccessOff { path: None }), None);
+    }
+
+    #[test]
+    fn a_redirect_that_was_not_followed_says_why_and_where_to() {
+        let refused = info(CoreError::from(DriverError::Transport(TransportError::Redirect {
+            target: Some(NetworkEndpoint::new("node2.example.com", 1522).unwrap()),
+            problem: RedirectProblem::NotForwarded,
+        })));
+
+        assert_eq!(
+            refused.codes,
+            ["driver.transport", "transport.redirect", "redirect.not_forwarded"]
+        );
+        assert_eq!(refused.code, "redirect.not_forwarded");
+        assert_eq!(
+            refused.redirect,
+            Some(NetworkAddress {
+                host: "node2.example.com".to_owned(),
+                port: 1522
+            })
+        );
     }
 
     #[test]

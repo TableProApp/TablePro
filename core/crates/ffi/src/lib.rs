@@ -136,22 +136,26 @@ pub use dump::{
 pub use editor::{QueryEditor, RunSettings};
 pub use engine::{
     EngineBrowse, EngineCell, EngineCellEdit, EngineColumn, EngineColumnDefinition, EngineColumnKind,
-    EngineConnectBackFailure, EngineDebugArgument, EngineDebugArgumentValue, EngineDebugBreakpoint, EngineDebugCommand,
-    EngineDebugEntryPoint, EngineDebugError, EngineDebugFailure, EngineDebugFrame, EngineDebugLocation,
-    EngineDebugMechanism, EngineDebugMechanismReason, EngineDebugMember, EngineDebugNotice, EngineDebugOption,
-    EngineDebugOptionRule, EngineDebugParameter, EngineDebugParameterMode, EngineDebugPlan, EngineDebugPreparation,
-    EngineDebugPreparationReason, EngineDebugRequest, EngineDebugResultValue, EngineDebugServerSession,
-    EngineDebugSession, EngineDebugStop, EngineDebugStopOutcome, EngineDebugUnit, EngineDebugUnitKind,
-    EngineDebugValue, EngineDebugVariable, EngineDebugVariableKind, EngineFilterOp, EngineFilterRule, EngineGrant,
-    EngineGrantsOf, EngineIdentity, EngineOptions, EngineParameter, EnginePlan, EnginePrincipal, EnginePrincipalChange,
-    EnginePrincipalPlan, EnginePrincipalRef, EnginePrincipalRefusal, EnginePrincipalStatement, EnginePrivilege,
-    EnginePrivilegeCatalog, EnginePrivilegeCategory, EnginePrivilegeScope, EngineRoleMembership, EngineRowChange,
-    EngineRowRefusal, EngineRowWrite, EngineScript, EngineScriptStatement, EngineSession, EngineSort,
-    EngineTableChange, EngineTableScript, EngineValue, EngineValueKind, connect_engine,
+    EngineColumnReorder, EngineConnectBackFailure, EngineDebugArgument, EngineDebugArgumentValue,
+    EngineDebugBreakpoint, EngineDebugCommand, EngineDebugEntryPoint, EngineDebugError, EngineDebugFailure,
+    EngineDebugFrame, EngineDebugLocation, EngineDebugMechanism, EngineDebugMechanismReason, EngineDebugMember,
+    EngineDebugNotice, EngineDebugOption, EngineDebugOptionRule, EngineDebugParameter, EngineDebugParameterMode,
+    EngineDebugPlan, EngineDebugPreparation, EngineDebugPreparationReason, EngineDebugRequest, EngineDebugResultValue,
+    EngineDebugServerSession, EngineDebugSession, EngineDebugStop, EngineDebugStopOutcome, EngineDebugUnit,
+    EngineDebugUnitKind, EngineDebugValue, EngineDebugVariable, EngineDebugVariableKind, EngineDefaultOnNull,
+    EngineFilterOp, EngineFilterRule, EngineForwardReply, EngineForwarder, EngineGrant, EngineGrantsOf,
+    EngineHeldState, EngineIdentity, EngineOptions, EngineParameter, EnginePartition, EnginePlan, EnginePrincipal,
+    EnginePrincipalChange, EnginePrincipalPlan, EnginePrincipalRef, EnginePrincipalRefusal, EnginePrincipalStatement,
+    EnginePrivilege, EnginePrivilegeCatalog, EnginePrivilegeCategory, EnginePrivilegeScope, EngineProgramKind,
+    EngineRelationKind, EngineRoleMembership, EngineRoutineSummary, EngineRowChange, EngineRowRefusal, EngineRowStream,
+    EngineRowWrite, EngineSchemaSummary, EngineScript, EngineScriptStatement, EngineSession, EngineSort,
+    EngineStreamPart, EngineTableChange, EngineTableColumns, EngineTableForeignKeys, EngineTableScript,
+    EngineTableSummary, EngineTriggerScope, EngineTriggerSummary, EngineTriggerTarget, EngineTriggerTiming,
+    EngineValue, EngineValueKind, connect_engine,
 };
 pub use error::{
     BoxedErrorInfo, CertificateFileInfo, CoreError, ErrorCategoryTag, ErrorInfo, FileIoErrorTag, HostKeyFailure,
-    RecoveryTag, ServerMessage, TlsFailureTag,
+    NetworkAddress, RecoveryTag, ServerMessage, TimeoutPhaseTag, TlsFailureTag,
 };
 pub use export::{
     CsvExportDecimal, CsvExportDelimiter, CsvExportLineBreak, CsvExportOptions, CsvExportQuote, ExportFormatTag,
@@ -251,7 +255,7 @@ pub use row_edits::{
     PastedRows, PendingCell, PendingKind, PendingSummary, PlannedStatement, RowSaveOutcome, SaveGate, SavePreview,
     TableEditor, paste_byte_limit,
 };
-pub use run::{QueryRun, RunEvent, RunListener, RunOutcome, TransactionStateTag, TruncationTag};
+pub use run::{CompiledUnit, QueryRun, RunEvent, RunListener, RunOutcome, TransactionStateTag, TruncationTag};
 pub use safe_mode_gate::RunGate;
 pub use saved_queries::{
     KeywordCheckTag, SavedQueriesInfo, SavedQueryDraft, SavedQueryFolderInfo, SavedQueryInfo, SavedQueryStore,

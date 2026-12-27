@@ -195,6 +195,18 @@ async fn the_server_speaks_in_notices(session: &EngineSession) {
     )
     .await;
     broken.completed();
+    let units: Vec<_> = broken
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            RunEvent::Notice { unit: Some(unit), .. } => Some(unit.name.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        !units.is_empty() && units.iter().all(|unit| *unit == "BROKEN"),
+        "{units:?}"
+    );
     let errors = broken.notices();
     assert!(
         errors.iter().any(|(severity, message)| *severity == "ERROR"

@@ -1,14 +1,16 @@
 use std::time::{Duration, Instant};
 
 use secrecy::SecretString;
-use tablepro_ffi::{CancelToken, CoreError, EngineOptions, connect_engine};
+use tablepro_ffi::{
+    CancelToken, ConnectionWarningTag, CoreError, EngineOptions, TlsModeTag, TlsSettings, connect_engine,
+};
 use tablepro_test_fixtures::OracleFixture;
 use tokio::net::TcpListener;
 
 use crate::support::{as_admin, cell, connect, fixture_options, info, options, password, run, start};
 
 async fn refused(options: EngineOptions) -> CoreError {
-    connect_engine(options, SecretString::from("secret"), None)
+    connect_engine(options, SecretString::from("secret"), None, None)
         .await
         .expect_err("no session")
 }
@@ -73,6 +75,7 @@ async fn a_cancel_ends_a_connect_the_server_does_not_answer() {
     let connecting = connect_engine(
         options("127.0.0.1", port, "XE"),
         SecretString::from("secret"),
+        None,
         Some(cancel.clone()),
     );
     let firing = async {
@@ -95,12 +98,13 @@ async fn a_session_names_its_server_answers_and_closes() {
     let server = session.server();
     let major = fixture.version().major().to_string();
     let version = server.version.unwrap_or_default();
-    assert!(version.contains(&major), "{version}");
+    assert!(version.starts_with(&major), "{version}");
+    assert_eq!(version.split('.').count(), 5, "{version}");
     assert!(session.warnings().is_empty(), "{:?}", session.warnings());
     session.ping(None).await.unwrap();
     assert!(!session.is_lost());
 
-    let mut wrong = connect_engine(fixture_options(&fixture), SecretString::from("not it"), None)
+    let mut wrong = connect_engine(fixture_options(&fixture), SecretString::from("not it"), None, None)
         .await
         .map(|_| ())
         .map_err(info);
@@ -118,9 +122,22 @@ async fn a_session_names_its_server_answers_and_closes() {
         tunnel_port: Some(fixture.port()),
         ..fixture_options(&fixture)
     };
-    let through = connect_engine(tunnelled, password(&fixture), None).await.unwrap();
+    let through = connect_engine(tunnelled, password(&fixture), None, None).await.unwrap();
     through.ping(None).await.unwrap();
     through.close().await.unwrap();
+
+    let unencrypted = EngineOptions {
+        tls: TlsSettings {
+            mode: TlsModeTag::Prefer,
+            ..fixture_options(&fixture).tls
+        },
+        ..fixture_options(&fixture)
+    };
+    let preferring = connect_engine(unencrypted, password(&fixture), None, None)
+        .await
+        .unwrap();
+    assert_eq!(preferring.warnings(), [ConnectionWarningTag::TlsNotUsed]);
+    preferring.close().await.unwrap();
 
     session.close().await.unwrap();
     assert!(session.ping(None).await.is_err());
@@ -148,4 +165,7 @@ async fn a_killed_session_is_lost(fixture: &OracleFixture) {
     ended.failure();
     assert!(session.is_lost());
     assert!(session.ping(None).await.is_err());
+    assert!(session.reopen(None).await.unwrap(), "it held nothing");
+    assert!(!session.is_lost());
+    run(&session, "SELECT 1 FROM dual").await.completed();
 }

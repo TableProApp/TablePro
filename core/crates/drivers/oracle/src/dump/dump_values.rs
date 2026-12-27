@@ -36,7 +36,7 @@ pub(super) fn written_value(
         }
         Value::Bytes(bytes) if bytes.len() > MAX_RAW_LITERAL_BYTES => bytes_variable(bytes, column_type, variable),
         // Finer than a microsecond, so it is no interval of ours.
-        Value::Other(other) if column_type.kind == ColumnKind::Interval => {
+        Value::Other(other) if matches!(column_type.kind, ColumnKind::Interval(_)) => {
             Ok(plain(format!("TO_DSINTERVAL({})", string_literal(&other.text))))
         }
         _ => dialect.literal(value, &column.column_type).map(plain),
@@ -296,12 +296,12 @@ mod tests {
     fn an_interval_finer_than_a_microsecond_keeps_its_digits() {
         let interval = Value::Other(Box::new(OtherValue {
             type_name: "INTERVAL DAY TO SECOND".to_owned(),
-            text: "-03 04:05:06.789000001".to_owned(),
+            text: "-3 04:05:06.789000001".to_owned(),
         }));
 
         assert_eq!(
             written("INTERVAL DAY(2) TO SECOND(9)", &interval),
-            Ok(plain("TO_DSINTERVAL('-03 04:05:06.789000001')".to_owned()))
+            Ok(plain("TO_DSINTERVAL('-3 04:05:06.789000001')".to_owned()))
         );
     }
 

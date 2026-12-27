@@ -32,6 +32,7 @@ const LARGE_TYPES: &[u32] = &[8, 24, 109, 112, 113, 114, 119, 127];
 
 const OBJECT: u32 = 109;
 const REFERENCE: u32 = 111;
+const LOBS: &[u32] = &[112, 113];
 const LOCATED_TYPES: &[u32] = &[112, 113, 114, 119, 127];
 
 const XML: &str = "XMLTYPE";
@@ -146,6 +147,14 @@ impl Described {
         (!columns.is_empty()).then_some(Self { columns, names })
     }
 
+    pub(crate) fn lobs(&self) -> Vec<usize> {
+        let numbered = self.columns.iter().enumerate();
+        numbered
+            .filter(|(_, column)| LOBS.contains(&column.code))
+            .map(|(index, _)| index)
+            .collect()
+    }
+
     pub(crate) fn holds_large_values(&self) -> bool {
         self.columns.iter().any(|column| LARGE_TYPES.contains(&column.code))
     }
@@ -240,6 +249,15 @@ mod tests {
             "WITH q (c1, c2) AS (\nSELECT id, d AS \"My Doc\" FROM t\n) SELECT c1 AS \"ID\", \
              XMLSERIALIZE(CONTENT c2 AS CLOB NO INDENT) AS \"My Doc\" FROM q"
         );
+    }
+
+    #[test]
+    fn a_lob_is_told_from_a_long() {
+        let long = "8\u{1f}\u{1f}\u{1e}";
+        let blob = "113\u{1f}\u{1f}\u{1e}";
+        let described = described(&[NUMBER, LARGE, long, blob], "ID\u{1e}C\u{1e}L\u{1e}B\u{1e}");
+
+        assert_eq!(described.lobs(), [1, 3]);
     }
 
     #[test]

@@ -1,6 +1,7 @@
 use super::{
     BoolStorage, ColumnKind, FloatWidth, IntegerKind, IntegerWidth, NetworkFamily, TemporalZone, TextLength, TimeRange,
 };
+use crate::value::IntervalText;
 
 /// Deeper than any type a catalogue reports, and shallow enough that a
 /// hostile name cannot exhaust the stack.
@@ -119,7 +120,7 @@ fn classify_base(base: &str, spelling: &TypeSpelling<'_>) -> ColumnKind {
                 .next()
                 .map_or(TemporalZone::Naive, TemporalZone::Named),
         },
-        "interval" => ColumnKind::Interval,
+        "interval" => ColumnKind::Interval(IntervalText::Iso),
         "uuid" | "uniqueidentifier" => ColumnKind::Uuid,
         "json" => ColumnKind::Json { binary: false },
         "jsonb" => ColumnKind::Json { binary: true },
@@ -460,7 +461,7 @@ mod tests {
     #[test]
     fn classifies_intervals_uuids_documents_and_labels() {
         assert_classified(vec![
-            ("interval", ColumnKind::Interval),
+            ("interval", ColumnKind::Interval(IntervalText::Iso)),
             ("uniqueidentifier", ColumnKind::Uuid),
             ("json", ColumnKind::Json { binary: false }),
             ("jsonb", ColumnKind::Json { binary: true }),

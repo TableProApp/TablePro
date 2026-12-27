@@ -151,6 +151,34 @@ const CELLS: &[Cell] = &[
         )
     },
     cell(
+        "INTERVAL DAY(3) TO SECOND(6)",
+        &[
+            ("NULL", NULL),
+            ("INTERVAL '1 02:03:04.5' DAY TO SECOND", "1 02:03:04.5"),
+            ("INTERVAL '-0 02:03:04' DAY TO SECOND", "-0 02:03:04"),
+            ("INTERVAL '0' DAY", "0 00:00:00"),
+        ],
+        "-120 03:04:05.25",
+        "-120 03:04:05.25",
+    ),
+    // Digits past the microseconds an interval of ours keeps.
+    cell(
+        "INTERVAL DAY(3) TO SECOND(9)",
+        &[("TO_DSINTERVAL('-3 04:05:06.789000001')", "-3 04:05:06.789000001")],
+        "1 00:00:00.000000001",
+        "1 00:00:00.000000001",
+    ),
+    cell(
+        "INTERVAL YEAR(4) TO MONTH",
+        &[
+            ("INTERVAL '2-3' YEAR TO MONTH", "2-03"),
+            ("INTERVAL '-0-11' YEAR TO MONTH", "-0-11"),
+            ("INTERVAL '0' YEAR", "0-00"),
+        ],
+        "-1200-01",
+        "-1200-01",
+    ),
+    cell(
         "RAW(16)",
         &[("NULL", NULL), ("HEXTORAW('00FF7F80')", "0x00ff7f80")],
         "0xdeadbeef",
@@ -381,6 +409,10 @@ async fn a_cell_of_every_type_shows_its_value_and_takes_an_edit() {
         };
 
         let first = read(session, &select).await;
+        if ["CLOB", "NCLOB", "BLOB", "LONG", "LONG RAW"].contains(&cell.declared) {
+            let named = first.columns[1].type_name.as_deref().unwrap_or_default();
+            check("by name", named, cell.declared);
+        }
         for (row, (sql, expected)) in cell.stored.iter().enumerate() {
             check(sql, &shown(&first.rows[row][1]), expected);
             if let Err(error) = type_over(

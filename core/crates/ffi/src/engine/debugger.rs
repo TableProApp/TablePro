@@ -108,6 +108,9 @@ pub struct EngineDebugRequest {
     pub option_values: HashMap<String, String>,
     // Where an unqualified name resolves while the routine runs. None is the login's own schema.
     pub schema: Option<String>,
+    // Run on both sessions the debugger opens, before anything else.
+    #[uniffi(default = [])]
+    pub startup: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -351,6 +354,7 @@ impl From<EngineDebugRequest> for DebugRequest {
             breakpoints: request.breakpoints.into_iter().map(Into::into).collect(),
             option_values: request.option_values.into_iter().collect(),
             schema: request.schema,
+            startup: request.startup,
         }
     }
 }

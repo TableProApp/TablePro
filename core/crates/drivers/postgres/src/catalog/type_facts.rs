@@ -4,6 +4,8 @@ use tablepro_core::column::{
     TimeRange,
 };
 
+use tablepro_core::value::IntervalText;
+
 use super::pg_typmod::{bit_length, character_length, fractional_digits, numeric_precision_scale};
 use crate::codec::{decodes_natively, oid};
 
@@ -167,7 +169,7 @@ fn builtin_kind(type_oid: u32, typmod: i32) -> Option<ColumnKind> {
             fractional_digits: fractional_digits(typmod),
             zone: TemporalZone::Offset,
         },
-        oid::INTERVAL => ColumnKind::Interval,
+        oid::INTERVAL => ColumnKind::Interval(IntervalText::Iso),
         oid::BIT | oid::VARBIT => ColumnKind::BitString {
             length: bit_length(typmod),
             varying: type_oid == oid::VARBIT,

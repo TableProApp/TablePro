@@ -1,8 +1,8 @@
 use tablepro_core::app_sql::{
-    AppBrowse, AppCellInput, AppChangeRefusal, AppColumn, AppColumnDefinition, AppColumnKind, AppFilter, AppFilterOp,
-    AppFilterRule, AppIdentity, AppRowChange, AppRowEdit, AppRowRefusal, AppRowWrite, AppScript, AppSort,
-    AppTableChange, AppValue, browse_sql, column_definition_sql, foreign_key_definition_sql, plan_table_change,
-    row_writes, window_statement,
+    AppBrowse, AppCellInput, AppChangeRefusal, AppColumn, AppColumnDefinition, AppColumnKind, AppDefaultOnNull,
+    AppFilter, AppFilterOp, AppFilterRule, AppIdentity, AppRowChange, AppRowEdit, AppRowRefusal, AppRowWrite,
+    AppScript, AppSort, AppTableChange, AppValue, browse_sql, column_definition_sql, foreign_key_definition_sql,
+    plan_identity_restart, plan_table_change, row_writes, window_statement,
 };
 use tablepro_core::ddl::{BuildDdlError, ForeignKeyDetails, ReferentialAction, SaveBlocker};
 use tablepro_core::dialect::SqlDialect;
@@ -427,6 +427,7 @@ fn defined(type_name: &str) -> AppColumnDefinition {
         nullable: true,
         identity: None,
         default_sql: None,
+        default_on_null: None,
         generated_sql: None,
         comment: None,
     }
@@ -520,6 +521,56 @@ fn what_an_existing_column_cannot_become_is_refused() {
     );
 }
 
+#[test]
+fn a_default_takes_the_place_of_null_only_where_the_app_says_so() {
+    let plain = AppColumnDefinition {
+        default_sql: Some("1".to_owned()),
+        ..defined("NUMBER")
+    };
+    let on_null = |on_null| AppColumnDefinition {
+        nullable: false,
+        default_on_null: Some(on_null),
+        ..plain.clone()
+    };
+    let modify = |action: &str| format!("ALTER TABLE \"SHOP\".\"ORDERS\" MODIFY (\"C\" {action})");
+
+    assert_eq!(
+        planned(&NEW, &AppTableChange::AddColumn(on_null(AppDefaultOnNull::Insert))).unwrap(),
+        ["ALTER TABLE \"SHOP\".\"ORDERS\" ADD (\"C\" NUMBER DEFAULT ON NULL 1 NOT NULL)"]
+    );
+    assert_eq!(
+        changed(plain.clone(), on_null(AppDefaultOnNull::InsertAndUpdate)).unwrap(),
+        [modify("DEFAULT ON NULL FOR INSERT AND UPDATE 1 NOT NULL")]
+    );
+    let taken = changed(on_null(AppDefaultOnNull::Insert), plain.clone()).unwrap();
+    assert_eq!(taken[0], modify("DEFAULT 1"));
+    assert!(taken[1].contains("(\"C\" NULL)"), "{taken:?}");
+    let declared = AppColumnDefinition {
+        nullable: false,
+        ..plain.clone()
+    };
+    let kept = changed(on_null(AppDefaultOnNull::Insert), declared).unwrap();
+    assert!(kept[1].contains("(\"C\" NOT NULL)"), "{kept:?}");
+}
+
+#[test]
+fn an_identity_goes_on_from_the_highest_number_and_a_plain_column_has_nothing_to_restart() {
+    let numbered = AppColumnDefinition {
+        identity: Some(AppIdentity::Always),
+        ..defined("NUMBER")
+    };
+    let restarted = |columns: &[AppColumnDefinition]| {
+        let plan = plan_identity_restart(&NEW, &orders(), columns).unwrap();
+        plan.sql().into_iter().map(str::to_owned).collect::<Vec<_>>()
+    };
+
+    assert_eq!(
+        restarted(&[defined("NUMBER"), numbered]),
+        ["ALTER TABLE \"SHOP\".\"ORDERS\" MODIFY (\"C\" GENERATED ALWAYS AS IDENTITY (START WITH LIMIT VALUE))"]
+    );
+    assert_eq!(restarted(&[defined("NUMBER")]), Vec::<String>::new());
+}
+
 fn index() -> IndexInfo {
     IndexInfo {
         name: "BY_C".to_owned(),
@@ -610,7 +661,10 @@ fn each_edit_of_a_table_is_one_statement() {
             format!("{alter} RENAME TO \"OLD\""),
         ),
         (
-            AppTableChange::Drop { cascade: false },
+            AppTableChange::Drop {
+                cascade: false,
+                if_exists: false,
+            },
             "DROP TABLE \"SHOP\".\"ORDERS\"".to_owned(),
         ),
         (

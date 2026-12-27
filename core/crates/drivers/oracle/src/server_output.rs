@@ -1,5 +1,5 @@
 use oracledb::DB_TYPE_VARCHAR;
-use tablepro_core::{DriverError, ResultEvent, ServerNotice};
+use tablepro_core::{CompiledUnitName, DriverError, ResultEvent, ServerNotice};
 
 use crate::errors::{ends_connection, map_error};
 use crate::session::{Events, Session};
@@ -73,13 +73,14 @@ pub(crate) struct Notices {
 }
 
 impl Notices {
-    fn send(&mut self, severity: &str, message: String, events: &Events) {
+    fn send(&mut self, severity: &str, message: String, unit: Option<&CompiledUnitName>, events: &Events) {
         if self.sent < MAX_NOTICES {
             self.sent += 1;
             events.send(ResultEvent::Notice(ServerNotice {
                 severity: severity.to_owned(),
                 message,
                 code: None,
+                unit: unit.cloned(),
             }));
         } else {
             self.report_limit(events);
@@ -91,7 +92,7 @@ impl Notices {
         let room = usize::try_from(MAX_NOTICES.saturating_sub(self.sent)).unwrap_or(usize::MAX);
         let kept: Vec<&str> = lines.split_terminator('\n').take(room).collect();
         if !kept.is_empty() {
-            self.send("NOTICE", kept.join("\n"), events);
+            self.send("NOTICE", kept.join("\n"), None, events);
             self.sent += kept.len() as u64 - 1;
         }
         if lines.split_terminator('\n').nth(room).is_some() {
@@ -151,7 +152,7 @@ impl Notices {
             self.print(&lines, events);
             // An empty line is NULL too, so the line alone does not say whether there was one.
             match more {
-                Some(_) => self.send("NOTICE", line, events),
+                Some(_) => self.send("NOTICE", line, None, events),
                 None => {
                     return Ok(Some(Settled {
                         in_transaction: Some(transaction.is_some()),
@@ -175,11 +176,16 @@ impl Notices {
         let rows = session.rows(
             COMPILE_ERRORS_SQL,
             &[
-                Box::new(unit.schema.unwrap_or_default()),
-                Box::new(unit.name),
-                Box::new(unit.kind),
+                Box::new(unit.schema.clone().unwrap_or_default()),
+                Box::new(unit.name.clone()),
+                Box::new(unit.kind.clone()),
             ],
         )?;
+        let unit = CompiledUnitName {
+            schema: unit.schema,
+            name: unit.name,
+            kind: unit.kind,
+        };
         let reasons: Vec<(&str, String)> = rows
             .iter()
             .map(|row| {
@@ -197,10 +203,10 @@ impl Notices {
         if reasons.iter().any(|(severity, _)| *severity == "ERROR")
             && let Some(warning) = session.client().last_warning().map_err(|error| map_error(&error))?
         {
-            self.send("WARNING", warning, events);
+            self.send("WARNING", warning, Some(&unit), events);
         }
         for (severity, message) in reasons {
-            self.send(severity, message, events);
+            self.send(severity, message, Some(&unit), events);
         }
         Ok(())
     }

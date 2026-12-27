@@ -11,9 +11,15 @@ use tokio::sync::{OnceCell, Semaphore};
 use tokio_util::sync::CancellationToken;
 
 use crate::cancel_token::{CancelToken, token};
+use crate::catalog::TableName;
 use crate::error::CoreError;
 use crate::runtime::on_runtime;
 use crate::session::{ConnectionWarningTag, ServerIdentity};
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct EngineHeldState {
+    pub temporary_tables: Vec<TableName>,
+}
 
 // One signed-in session, as an app that shows one session per connection sees it. What the person runs goes to one
 // session on the server, which keeps their transaction and settings; the catalog is read on a connection beside it.
@@ -30,6 +36,26 @@ pub(super) struct Shared {
     // The pool would open more for calls that overlap, and a server counts its sessions.
     catalog: Semaphore,
     statement_timeout: Mutex<Option<Duration>>,
+    streams: Mutex<Vec<Streaming>>,
+}
+
+// A stream of rows. One that was stopped or let go of holds the session until its statement has ended.
+#[derive(Clone)]
+pub(super) struct Streaming {
+    pub(super) cancel: CancellationToken,
+    pub(super) ended: CancellationToken,
+}
+
+impl Streaming {
+    pub(super) async fn let_go(&self, cancel: &CancellationToken) -> Result<(), DriverError> {
+        if !self.cancel.is_cancelled() {
+            return Ok(());
+        }
+        cancel
+            .run_until_cancelled(self.ended.cancelled())
+            .await
+            .ok_or(DriverError::Cancelled)
+    }
 }
 
 impl EngineSession {
@@ -46,6 +72,7 @@ impl EngineSession {
                 editor: OnceCell::new(),
                 catalog: Semaphore::new(1),
                 statement_timeout: Mutex::new(statement_timeout),
+                streams: Mutex::new(Vec::new()),
             }),
             tasks,
         }
@@ -76,8 +103,26 @@ impl EngineSession {
     }
 }
 
+impl EngineSession {
+    async fn on_editor<T, Work, Running>(&self, cancel: Option<Arc<CancelToken>>, work: Work) -> Result<T, CoreError>
+    where
+        T: Send + 'static,
+        Work: FnOnce(Arc<dyn EditorSession>, CallOptions) -> Running + Send + 'static,
+        Running: Future<Output = Result<T, CoreError>> + Send + 'static,
+    {
+        let shared = self.shared.clone();
+        let cancel = token(cancel);
+        on_runtime(&self.tasks, async move {
+            let editor = shared.editor(&cancel).await?;
+            work(editor, CallOptions::new(None, cancel)).await
+        })
+        .await
+    }
+}
+
 impl Shared {
     pub(super) async fn editor(&self, cancel: &CancellationToken) -> Result<Arc<dyn EditorSession>, DriverError> {
+        self.streams_let_go(cancel).await?;
         let opened = self
             .editor
             .get_or_try_init(|| {
@@ -86,6 +131,20 @@ impl Shared {
             })
             .await?;
         Ok(opened.clone())
+    }
+
+    pub(super) async fn streams_let_go(&self, cancel: &CancellationToken) -> Result<(), DriverError> {
+        let streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        for stream in streams {
+            stream.let_go(cancel).await?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn starts_streaming(&self, stream: Streaming) {
+        let mut streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
+        streams.retain(|stream| !stream.ended.is_cancelled());
+        streams.push(stream);
     }
 
     pub(super) fn opened_editor(&self) -> Option<&Arc<dyn EditorSession>> {
@@ -127,7 +186,7 @@ impl EngineSession {
         self.shared.connection.warnings().into_iter().map(Into::into).collect()
     }
 
-    // It is never opened again by itself: the person's transaction and settings would not come back with it.
+    // It is never opened again by itself: `reopen` says whether that lost anything.
     pub fn is_lost(&self) -> bool {
         match self.shared.editor.get() {
             Some(editor) => editor.state() == EditorSessionState::Lost,
@@ -141,6 +200,39 @@ impl EngineSession {
         on_runtime(&self.tasks, async move {
             Ok(shared.ping(CallOptions::new(None, cancel)).await?)
         })
+        .await
+    }
+
+    // Where an unqualified name resolves for the person's statements. None before the first of them opened their session.
+    pub fn current_schema(&self) -> Option<String> {
+        self.shared.opened_editor()?.schema()
+    }
+
+    pub async fn use_schema(&self, schema: String, cancel: Option<Arc<CancelToken>>) -> Result<(), CoreError> {
+        self.on_editor(cancel, |editor, options| async move {
+            Ok(editor.use_schema(&schema, options).await?)
+        })
+        .await
+    }
+
+    // What ends with the session and no transaction holds: temporary tables with rows in them.
+    pub async fn held_state(&self, cancel: Option<Arc<CancelToken>>) -> Result<EngineHeldState, CoreError> {
+        self.on_editor(cancel, |editor, options| async move {
+            let held = editor.held_state(options).await?;
+            Ok(EngineHeldState {
+                temporary_tables: held.temporary_tables.into_iter().map(Into::into).collect(),
+            })
+        })
+        .await
+    }
+
+    // Opens the lost session again when it held nothing, and says whether it did. False means a new connect, which
+    // the person has to know of: their transaction, settings or package state is gone.
+    pub async fn reopen(&self, cancel: Option<Arc<CancelToken>>) -> Result<bool, CoreError> {
+        self.on_editor(
+            cancel,
+            |editor, options| async move { Ok(editor.reopen(options).await?) },
+        )
         .await
     }
 

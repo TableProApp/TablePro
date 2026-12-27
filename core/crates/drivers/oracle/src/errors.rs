@@ -8,6 +8,8 @@ use tablepro_core::{
 const CANCELLED_BY_USER: usize = 1013;
 const RECURSIVE_SQL: usize = 604;
 
+const OLDEST_SERVER: &str = "Oracle Database 11.2";
+
 const LOST: DriverError = DriverError::ConnectionLost {
     during: LossPhase::Statement,
 };
@@ -67,16 +69,29 @@ pub(crate) fn map_login_error(error: &Error, database: &str) -> DriverError {
             database: database.to_owned(),
         },
         ErrorKind::ListenerRefusedConnection(.., number) => listener_refused(*number, error.to_string()),
-        ErrorKind::ServerVersionNotSupported => {
-            DriverError::LoginRefused(Box::new(ServerDiagnostics::new(None, error.to_string())))
-        }
-        _ => map_error(error),
+        kind => match beyond_the_client(kind) {
+            Some(feature) => DriverError::Unsupported { feature },
+            None => map_error(error),
+        },
     };
     match mapped {
         DriverError::ConnectionLost { .. } => DriverError::ConnectionLost {
             during: LossPhase::Connect,
         },
         other => other,
+    }
+}
+
+fn beyond_the_client(kind: &ErrorKind) -> Option<UnsupportedFeature> {
+    match kind {
+        ErrorKind::ServerVersionNotSupported => Some(UnsupportedFeature::MinimumVersion {
+            required: OLDEST_SERVER,
+        }),
+        // The crate has one kind for all it leaves out, and only its text says which.
+        ErrorKind::NotImplemented(what) if what.starts_with("password verifier") => {
+            Some(UnsupportedFeature::PasswordVerifier)
+        }
+        _ => None,
     }
 }
 
@@ -218,6 +233,24 @@ mod tests {
         assert!(is_cancel(RECURSIVE_SQL, stopped));
         assert!(!is_cancel(RECURSIVE_SQL, failed));
         assert!(!is_cancel(20001, stopped));
+    }
+
+    #[test]
+    fn a_server_or_an_account_beyond_the_client_is_named() {
+        let named = |kind: ErrorKind| beyond_the_client(&kind).map(|feature| feature.code());
+
+        assert_eq!(
+            named(ErrorKind::ServerVersionNotSupported),
+            Some("unsupported.minimum_version")
+        );
+        assert_eq!(
+            named(ErrorKind::NotImplemented("password verifier type 0x0".to_owned())),
+            Some("unsupported.password_verifier")
+        );
+        assert_eq!(
+            named(ErrorKind::NotImplemented("named database time zone".to_owned())),
+            None
+        );
     }
 
     #[test]

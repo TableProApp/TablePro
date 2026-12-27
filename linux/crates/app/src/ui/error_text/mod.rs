@@ -7,6 +7,7 @@
 
 mod account;
 mod connection_url;
+mod connection_warning;
 mod ddl;
 mod driver;
 mod edit;
@@ -31,6 +32,7 @@ pub use account::{
     account_error_message, account_unavailable_message, offline_file_message, share_error_message, shared_link_message,
 };
 pub use connection_url::connection_url_message;
+pub use connection_warning::connection_warning_message;
 pub use ddl::{build_error_text, refusal_text, save_blocker_text};
 pub use driver::{config_message, driver_message};
 pub use edit::{edit_parse_message, row_error_message};

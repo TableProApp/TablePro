@@ -296,7 +296,7 @@ fn needs_cast(column: &ColumnType) -> bool {
                 | ColumnKind::Float(_)
                 | ColumnKind::Text { .. }
                 | ColumnKind::Bytes { .. }
-                | ColumnKind::Interval
+                | ColumnKind::Interval(_)
         )
 }
 

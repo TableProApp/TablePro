@@ -202,3 +202,21 @@ async fn a_lost_session_comes_back_only_after_plain_reads() {
     reader.close().await;
     assert!(!reader.reopen(within(CALL)).await.expect("an answer"));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_server_is_named_by_its_own_banner_and_whole_release() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let server = connection.server_info();
+
+    assert!(server.version.starts_with("Oracle "), "{}", server.version);
+    assert!(
+        server.version.contains(&format!("Release {}", server.release)),
+        "{} in {}",
+        server.release,
+        server.version
+    );
+    assert_eq!(server.release.split('.').count(), 5, "{}", server.release);
+    assert_eq!(server.major, fixture.version().major());
+}

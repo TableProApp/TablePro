@@ -205,7 +205,7 @@ pub use read_statement::ReadStatement;
 pub use redirect_problem::RedirectProblem;
 pub use registry::DriverRegistry;
 pub use result_batch::ResultBatch;
-pub use result_event::{ResultEvent, RunEnd, RunSummary, ServerNotice, Truncation};
+pub use result_event::{CompiledUnitName, ResultEvent, RunEnd, RunSummary, ServerNotice, Truncation};
 pub use result_sink::{ResultSink, SinkFlow};
 pub use row_limit::RowLimit;
 pub use run_options::{RunOptions, ScriptPart};

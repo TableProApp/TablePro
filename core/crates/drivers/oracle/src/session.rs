@@ -9,7 +9,7 @@ use tablepro_core::{DriverError, ResultBatch, ResultEvent, RowLimit, Truncation,
 use tokio::sync::mpsc;
 
 use crate::catalog::column_type;
-use crate::column_type::result_column;
+use crate::column_type::{lob_name, result_column};
 use crate::decode::{RegionNames, Zones, decode_row};
 use crate::describe::{Described, Description, load_object_types};
 use crate::encode::{Bind, as_binds, encode_params};
@@ -69,6 +69,8 @@ impl<'a> Session<'a> {
             major: part(version.0),
             minor: part(version.1),
             patch: part(version.2),
+            component: part(version.3),
+            platform: part(version.4),
         })
     }
 
@@ -131,6 +133,7 @@ impl<'a> Session<'a> {
         if let Some(described) = &described {
             described.load_object_types(self)?;
         }
+        let lobs = described.as_ref().map(Described::lobs).unwrap_or_default();
         let readable = described.and_then(|described| described.readable(sql));
         let (sql, texts) = match &readable {
             Some(readable) => (readable.sql.as_str(), readable.texts.clone()),
@@ -140,6 +143,7 @@ impl<'a> Session<'a> {
             cursor: self.query_by(sql, binds, first.unwrap_or(u64::from(fetch)), fetch)?,
             fetch,
             texts,
+            lobs,
         })
     }
 
@@ -345,6 +349,8 @@ pub(crate) struct OpenRead {
     fetch: u32,
     // Columns read as the text of a type the crate has none for.
     texts: Vec<(usize, String)>,
+    // Columns whose LOB comes inside the row, which the client calls a LONG.
+    lobs: Vec<usize>,
 }
 
 impl OpenRead {
@@ -354,7 +360,10 @@ impl OpenRead {
             .iter()
             .enumerate()
             .map(|(index, column)| {
-                let column = result_column(column);
+                let mut column = result_column(column);
+                if self.lobs.contains(&index) {
+                    column.column_type.name = lob_name(column.column_type.name);
+                }
                 match self.texts.iter().find(|(text, _)| *text == index) {
                     Some((_, name)) => ResultColumn::new(column.name, column_type(name)),
                     None => column,

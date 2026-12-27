@@ -211,6 +211,22 @@ public sealed partial class LocalizationTests
     public void EveryCodeForAConnectionThisPcCannotOpenIsWorded(string code) =>
         Assert.Contains("Error_" + code.Replace('.', '_'), s_strings.Value);
 
+    [Theory]
+    [InlineData("redirect.unreadable")]
+    [InlineData("redirect.not_forwarded")]
+    [InlineData("redirect.needs_tls")]
+    [InlineData("redirect.too_many")]
+    [InlineData("unsupported.minimum_version")]
+    [InlineData("unsupported.password_verifier")]
+    public void EveryCodeAnOracleLoginEndsWithIsWorded(string code) =>
+        Assert.Contains("Error_" + code.Replace('.', '_'), s_strings.Value);
+
+    [Theory]
+    [InlineData("Error_redirect_not_forwarded_address")]
+    [InlineData("Error_redirect_needs_tls_address")]
+    public void ARedirectNamesTheAddressItWentTo(string name) =>
+        Assert.Contains("{0}", s_strings.Value[name], StringComparison.Ordinal);
+
     [Fact]
     public void AnUnreachableSupabaseHostNamesTheSessionPooler() =>
         Assert.Contains("Session pooler", s_strings.Value["Error_connect_supabase_direct_host"], StringComparison.Ordinal);
@@ -239,7 +255,8 @@ public sealed partial class LocalizationTests
     {
         var strings = s_strings.Value;
         var missing = strings.Keys
-            .Where(name => PluralForm().IsMatch(name))
+            // An error is named by its code, such as redirect.too_many.
+            .Where(name => PluralForm().IsMatch(name) && !name.StartsWith("Error_", StringComparison.Ordinal))
             .Select(name => name[..name.LastIndexOf('_')] + "_other")
             .Where(other => !strings.ContainsKey(other))
             .Distinct(StringComparer.OrdinalIgnoreCase)

@@ -12,7 +12,8 @@ use crate::definition::ObjectSource;
 use crate::error::CoreError;
 use crate::session::{RowEstimate, TableInfoRecord};
 use crate::structure::{
-    StructureColumn, StructureForeignKey, StructureIndex, TableStructure, listed_column, table_structure,
+    StructureColumn, StructureForeignKey, StructureIndex, TableStructure, listed_column, structure_column,
+    table_structure,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -49,8 +50,6 @@ impl From<TableScript> for EngineTableScript {
     }
 }
 
-// What an open connection reads beyond these waits for the core's catalog details: partitions, schema sizes, triggers
-// with their timing and state, and the columns and keys of a whole schema in one read.
 #[uniffi::export]
 impl EngineSession {
     // The login's own schema is marked default, whatever schema the session has moved to since.
@@ -81,8 +80,15 @@ impl EngineSession {
         cancel: Option<Arc<CancelToken>>,
     ) -> Result<Vec<StructureColumn>, CoreError> {
         self.on_table(table, cancel, |connection, table, options| async move {
-            let columns = connection.fetch_columns(&table, options).await?;
             let dialect = connection.dialect();
+            if let Some(details) = connection.catalog_details() {
+                let columns = details.table_columns(&table, options).await?;
+                return Ok(columns
+                    .iter()
+                    .map(|column| structure_column(column, &*dialect))
+                    .collect());
+            }
+            let columns = connection.fetch_columns(&table, options).await?;
             Ok(columns.iter().map(|column| listed_column(column, &*dialect)).collect())
         })
         .await
