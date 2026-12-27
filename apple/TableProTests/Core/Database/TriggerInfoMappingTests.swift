@@ -24,6 +24,7 @@ private final class StubTriggerDriver: PluginDriverStub, @unchecked Sendable {
     var transactionalDDL = false
     var executedQueries: [String] = []
     var throwOnQueryContaining: String?
+    var storesWithErrors = false
 
     func createTriggerTemplate(table: String, schema: String?) -> String? { templateToReturn }
     func fetchTriggerDefinition(name: String, table: String, schema: String?) async throws -> String? { definitionToReturn }
@@ -36,6 +37,9 @@ private final class StubTriggerDriver: PluginDriverStub, @unchecked Sendable {
         executedQueries.append(query)
         if let marker = throwOnQueryContaining, query.contains(marker) {
             throw NSError(domain: "StubTriggerDriver", code: 1)
+        }
+        if storesWithErrors, query.hasPrefix("CREATE") {
+            throw OracleEngineError(.queryFailed("PLS-00103"), statementRanOnServer: true)
         }
         return PluginQueryResult(columns: [], columnTypeNames: [], rows: [], rowsAffected: 0, executionTime: 0)
     }
@@ -269,6 +273,73 @@ struct TriggerApplyExecutionTests {
     }
 }
 
+// An Oracle call takes one statement, and a disabled trigger's definition is two.
+@MainActor
+struct DisabledTriggerSaveTests {
+    private static let create = "CREATE OR REPLACE TRIGGER t BEFORE INSERT ON x FOR EACH ROW\nBEGIN\n  NULL; NULL;\nEND;"
+    private static let disable = "ALTER TRIGGER \"APP\".\"T\" DISABLE"
+    private static let definition = "\(create)\n/\n\(disable)"
+
+    private func makeStubAndAdapter() -> (StubTriggerDriver, PluginDriverAdapter) {
+        let stub = StubTriggerDriver()
+        return (stub, PluginDriverAdapter(connection: DatabaseConnection(name: "Test", type: .oracle), pluginDriver: stub))
+    }
+
+    private func failure(on adapter: PluginDriverAdapter) async -> (any Error)? {
+        do {
+            try await TriggerEditing.runInOrder([Self.create, Self.disable], on: adapter)
+            return nil
+        } catch {
+            return error
+        }
+    }
+
+    @Test("The definition is split for Oracle, shown to the gate statement by statement, and whole elsewhere")
+    func split() {
+        #expect(TriggerEditing.statements(in: Self.definition, databaseType: .oracle) == [Self.create, Self.disable])
+        #expect(TriggerEditing.statements(in: Self.create, databaseType: .oracle) == [Self.create])
+        #expect(TriggerEditing.statements(in: "a; b", databaseType: .postgresql) == ["a; b"])
+        let plan = TriggerApplyPlan(strategy: .direct, dropSQL: nil)
+        #expect(plan.gatedStatements(for: [Self.create, Self.disable]) == [Self.create, Self.disable])
+    }
+
+    @Test("Each statement runs on its own, in order")
+    func inOrder() async {
+        let (stub, adapter) = makeStubAndAdapter()
+        #expect(await failure(on: adapter) == nil)
+        #expect(stub.executedQueries == [Self.create, Self.disable])
+    }
+
+    @Test("A refused CREATE runs nothing after it")
+    func refusedCreate() async {
+        let (stub, adapter) = makeStubAndAdapter()
+        stub.throwOnQueryContaining = "CREATE"
+        let error = await failure(on: adapter)
+        #expect(error != nil)
+        #expect((error as? TriggerEditingError)?.savedTheTrigger != true)
+        #expect(stub.executedQueries == [Self.create])
+    }
+
+    @Test("A refused DISABLE says that the trigger was saved and runs")
+    func refusedDisable() async {
+        let (stub, adapter) = makeStubAndAdapter()
+        stub.throwOnQueryContaining = "DISABLE"
+        let error = await failure(on: adapter) as? TriggerEditingError
+        #expect(error?.savedTheTrigger == true)
+        #expect(error?.errorDescription?.contains("not disabled") == true)
+        #expect(stub.executedQueries == [Self.create, Self.disable])
+    }
+
+    @Test("A trigger stored with compile errors is disabled all the same, and its errors are shown")
+    func compileErrors() async {
+        let (stub, adapter) = makeStubAndAdapter()
+        stub.storesWithErrors = true
+        let error = await failure(on: adapter) as? OracleEngineError
+        #expect(error?.failure == .queryFailed("PLS-00103"))
+        #expect(stub.executedQueries == [Self.create, Self.disable])
+    }
+}
+
 struct TriggerStatementShapeTests {
     @Test("A trigger's action body is not a CREATE TRIGGER statement")
     func actionBodyIsRefused() {
@@ -377,13 +448,13 @@ struct TriggerEditSafetyTests {
             for: plan, sql: Self.body, originalDefinition: nil, databaseType: .oracle
         )
         #expect(restore == nil)
-        #expect(plan.gatedStatements(for: Self.fullDefinition).isEmpty)
+        #expect(plan.gatedStatements(for: [Self.fullDefinition]).isEmpty)
     }
 
     @Test("The gate is shown the DROP ahead of the CREATE")
     func gateSeesTheDrop() {
         let plan = TriggerApplyPlan(strategy: .dropThenCreate, dropSQL: "DROP TRIGGER bump")
-        #expect(plan.gatedStatements(for: Self.fullDefinition) == ["DROP TRIGGER bump", Self.fullDefinition])
+        #expect(plan.gatedStatements(for: [Self.fullDefinition]) == ["DROP TRIGGER bump", Self.fullDefinition])
     }
 
     @Test("A failed restore reports that the trigger is gone and carries its definition")

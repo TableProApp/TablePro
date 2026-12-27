@@ -191,6 +191,8 @@ internal extension StructureEditingSession {
                     failure.droppedDefinition = dropped
                     remaining[0] = StagedTriggerChange(id: trigger.id, name: trigger.name, kind: .create, sql: trigger.sql)
                 }
+                // The trigger is on the server, so it is read again and not sent once more.
+                if (error as? TriggerEditingError)?.savedTheTrigger == true { remaining.removeFirst() }
                 return (remaining, failure)
             }
             remaining.removeFirst()
