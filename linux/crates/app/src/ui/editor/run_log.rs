@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -5,6 +6,7 @@ use tablepro_core::column::ResultColumn;
 use tablepro_core::export::value_to_text;
 use tablepro_core::plan::{ExplainVariant, QueryPlan, parse, plan_text};
 use tablepro_core::script_run::{ScriptEntry, ScriptResultStore};
+use tablepro_core::sql_syntax::SessionStateKind;
 use tablepro_core::{DriverError, QueryTimeout, TransactionState, UserSql, Value};
 
 use super::script_runner::sql_preview;
@@ -214,9 +216,10 @@ pub(super) fn entry_kind(entry: ScriptEntry, views: &ResultViews, statement: &Us
             error_char,
             lost,
             in_transaction,
+            session_state,
         } => EntryKind::Failed {
             file_access_off: matches!(error.cause(), DriverError::FileAccessOff { .. }),
-            message: failed_message(&error, lost, in_transaction),
+            message: failed_message(&error, lost, in_transaction, &session_state),
             error_char,
         },
         ScriptEntry::Cancelled => EntryKind::Cancelled,
@@ -227,23 +230,34 @@ pub(super) fn entry_kind(entry: ScriptEntry, views: &ResultViews, statement: &Us
     }
 }
 
-fn failed_message(error: &DriverError, lost: bool, in_transaction: bool) -> String {
-    let mut message = crate::ui::error_text::driver_message(error);
-    // An editor session is never reopened behind the user's back: its
-    // open transaction and temporary tables went with it. With a
-    // transaction open, the next run is refused rather than reopening.
-    if lost && in_transaction {
-        message = crate::i18n::gettext_f(
+// The next run opens a new session, which has none of what this one held, so the loss is told here.
+fn failed_message(
+    error: &DriverError,
+    lost: bool,
+    in_transaction: bool,
+    session_state: &BTreeSet<SessionStateKind>,
+) -> String {
+    let message = crate::ui::error_text::driver_message(error);
+    let kinds = crate::ui::error_text::session_state_names(session_state);
+    match (lost, in_transaction, session_state.is_empty()) {
+        (false, _, _) => message,
+        (true, true, true) => crate::i18n::gettext_f(
             "{error} This tab’s connection was lost, so the server rolled back its open transaction.",
             &[("error", &message)],
-        );
-    } else if lost {
-        message = crate::i18n::gettext_f(
+        ),
+        (true, false, true) => crate::i18n::gettext_f(
             "{error} This tab’s connection was lost; the next run opens a new one.",
             &[("error", &message)],
-        );
+        ),
+        (true, true, false) => crate::i18n::gettext_f(
+            "{error} This tab’s connection was lost, so the server rolled back its open transaction and what the tab had set up is gone: {kinds}.",
+            &[("error", &message), ("kinds", &kinds)],
+        ),
+        (true, false, false) => crate::i18n::gettext_f(
+            "{error} This tab’s connection was lost, so what the tab had set up is gone: {kinds}. The next run opens a new one.",
+            &[("error", &message), ("kinds", &kinds)],
+        ),
     }
-    message
 }
 
 /// The results list of one run, built as the batches report.

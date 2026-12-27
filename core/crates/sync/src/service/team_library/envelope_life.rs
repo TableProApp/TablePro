@@ -44,7 +44,7 @@ impl TeamConnections {
         parent(envelope).is_some_and(|id| self.removed(&id))
     }
 
-    pub(super) fn brings_envelope_back(&self, envelope: &str) -> bool {
+    pub(in crate::service) fn brings_envelope_back(&self, envelope: &str) -> bool {
         parent(envelope).is_some_and(|id| self.comes_back(&id))
     }
 

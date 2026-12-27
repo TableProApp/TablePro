@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProNumberFormatting
 import TableProPluginKit
 
 /// Every field any row of the file names, each with the first value it holds and a type that fits
@@ -40,6 +41,7 @@ nonisolated struct JSONFieldProfile {
     private(set) var kinds = JSONValueKinds()
 
     mutating func add(_ value: Any) {
+        guard !kinds.settledOnText else { return }
         let kind = JSONValueKind(of: value)
         guard kind != .null else { return }
         if sampleValue == nil {
@@ -60,9 +62,11 @@ nonisolated struct JSONValueKinds {
         sawValue = true
         if kind != .nested { allNested = false }
         if kind != .boolean { allBoolean = false }
-        if kind != .integer { allInteger = false }
+        if kind != .integer, kind != .longInteger { allInteger = false }
         if kind != .integer, kind != .real { allNumber = false }
     }
+
+    var settledOnText: Bool { sawValue && inferredType == .text }
 
     var inferredType: PluginImportFieldType {
         guard sawValue else { return .text }
@@ -81,6 +85,8 @@ nonisolated enum JSONValueKind: Equatable {
     case nested
     case boolean
     case integer
+    // Fits an `Int64`, but a real column would round it.
+    case longInteger
     case real
     case other
 
@@ -98,9 +104,39 @@ nonisolated enum JSONValueKind: Equatable {
                 self = .other
                 return
             }
-            self = CFNumberIsFloatType(number) ? .real : .integer
-        default:
+            self.init(number)
+        case CFStringGetTypeID():
             self = .other
+        default:
+            guard let raw = value as? NumberText.RawNumber else {
+                self = .other
+                return
+            }
+            self.init(numberText: raw.text)
         }
+    }
+
+    private init(_ number: NSNumber) {
+        let isFloat = CFNumberIsFloatType(number)
+        if !isFloat, let integer = Int64(exactly: number) {
+            self = Self.isExactDouble(integer) ? .integer : .longInteger
+        } else if !isFloat || number is NSDecimalNumber {
+            self.init(numberText: number.stringValue)
+        } else {
+            self = .real
+        }
+    }
+
+    // The rule for CSV and Excel files, except that a decimal such as `5.00000000000000000` has the text of a whole number.
+    private init(numberText text: String) {
+        if let integer = Int64(text) {
+            self = Self.isExactDouble(integer) ? .real : .other
+        } else {
+            self = CSVTypeInferrer.infer(column: [text]) == .real ? .real : .other
+        }
+    }
+
+    private static func isExactDouble(_ integer: Int64) -> Bool {
+        Int64(exactly: Double(integer)) == integer
     }
 }

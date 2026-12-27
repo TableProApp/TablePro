@@ -444,6 +444,7 @@ crates/app/src/ui/error_text/reference.rs
 crates/app/src/ui/error_text/saved_connection.rs
 crates/app/src/ui/error_text/script.rs
 crates/app/src/ui/error_text/secret.rs
+crates/app/src/ui/error_text/session_state.rs
 crates/app/src/ui/error_text/ssh.rs
 crates/app/src/ui/error_text/statement.rs
 crates/app/src/ui/error_text/syntax.rs

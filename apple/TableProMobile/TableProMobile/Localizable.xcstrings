@@ -58461,32 +58461,32 @@
         }
       }
     },
-    "SSL mode “%@” is not recognized, so the connection imports with SSL required." : {
+    "SSL mode “%@” is not recognized, so the connection imports with its server certificate checked." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "SSL 모드 “%@”을(를) 인식할 수 없으므로 SSL 필수로 연결을 가져옵니다."
+            "value" : "SSL 모드 “%@”을(를) 인식할 수 없으므로 서버 인증서를 확인하도록 연결을 가져옵니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không nhận ra chế độ SSL “%@”, nên kết nối được nhập với SSL bắt buộc."
+            "value" : "Không nhận ra chế độ SSL “%@”, nên kết nối được nhập với tùy chọn kiểm tra chứng chỉ máy chủ."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法识别 SSL 模式“%@”，因此导入的连接将要求使用 SSL。"
+            "value" : "无法识别 SSL 模式“%@”，因此导入的连接将验证服务器证书。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "無法辨識 SSL 模式「%@」，因此連線會以要求 SSL 的方式匯入。"
+            "value" : "無法辨識 SSL 模式「%@」，因此匯入的連線會驗證伺服器憑證。"
           }
         }
       }

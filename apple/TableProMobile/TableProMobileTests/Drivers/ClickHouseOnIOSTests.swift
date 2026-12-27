@@ -24,6 +24,7 @@ struct ClickHouseOnIOSTests {
             table: "events",
             schema: nil,
             columns: ["id", "name", "note"],
+            columnTypes: [:],
             originalRow: ["1", "signup", nil],
             documentLocator: nil,
             changes: [(column: "name", value: "purchase")]
@@ -39,10 +40,41 @@ struct ClickHouseOnIOSTests {
     @Test("A row delete matches every column the row was read with, pinned to the part its lookup finds")
     func deleteMatchesTheWholeRow() throws {
         let writes = try driver().deleteWrites(
-            table: "events", schema: nil, columns: ["id", "name"], originalRow: ["1", "signup"], documentLocator: nil
+            table: "events", schema: nil, columns: ["id", "name"], columnTypes: [:],
+            rows: [RowLocator(row: ["1", "signup"], keyValues: nil)]
         )
 
         #expect(writes.map(\.statement) == ["DELETE FROM `events` WHERE `id` = ? AND `name` = ? AND _part IN (?)"])
+    }
+
+    @Test("Identical rows picked together are deleted as one write that has to find as many")
+    func identicalRowsAreOneDelete() throws {
+        let twin = RowLocator(row: ["2024-11-03 01:00:00", "7"], keyValues: nil)
+        let other = RowLocator(row: ["2024-11-03 01:00:00", "8"], keyValues: nil)
+
+        let writes = try driver().deleteWrites(
+            table: "hourly", schema: nil, columns: ["ts", "hits"],
+            columnTypes: ["ts": "DateTime('America/New_York')", "hits": "UInt32"], rows: [twin, other, twin]
+        )
+
+        #expect(writes.map(\.rowIndices) == [[0, 2], [1]])
+        #expect(writes.map { $0.lookup?.rowCount } == [2, 1])
+    }
+
+    @Test("A row edit reaches the plugin with the column types, so a DateTime matches both instants its text names")
+    func editCarriesTheColumnTypes() throws {
+        let details = [
+            ColumnInfo(name: "ts", typeName: "DateTime('America/New_York')", ordinalPosition: 0),
+            ColumnInfo(name: "hits", typeName: "UInt32", ordinalPosition: 1)
+        ]
+
+        let batch = try RowWriteBatch.update(
+            table: "hourly", schema: nil, type: .clickhouse, driver: driver(), columns: ["ts", "hits"],
+            columnDetails: details, locator: RowLocator(row: ["2024-11-03 01:00:00", "7"], keyValues: nil),
+            changes: [(column: "hits", value: "999")]
+        )
+
+        #expect(batch?.statements.first?.contains("concat(toString(`ts`), '') = ? AND `hits` = ?") == true)
     }
 
     @Test("A new row names only the columns it sets")

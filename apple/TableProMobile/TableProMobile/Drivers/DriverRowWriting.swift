@@ -24,6 +24,7 @@ nonisolated protocol DriverRowWriting: DatabaseDriver {
         table: String,
         schema: String?,
         columns: [String],
+        columnTypes: [String: String],
         originalRow: [String?],
         documentLocator: String?,
         changes: [(column: String, value: String?)]
@@ -33,8 +34,8 @@ nonisolated protocol DriverRowWriting: DatabaseDriver {
         table: String,
         schema: String?,
         columns: [String],
-        originalRow: [String?],
-        documentLocator: String?
+        columnTypes: [String: String],
+        rows: [RowLocator]
     ) throws -> [PluginRowWrite]
 
     // A column missing from `values` takes the server's default.
@@ -47,7 +48,4 @@ nonisolated protocol DriverRowWriting: DatabaseDriver {
 
     // Throws RowChangeRefusal when a write's lookup does not find exactly its rows, or its check finds it unapplied.
     func run(_ writes: [PluginRowWrite]) async throws -> Int
-
-    // How many rows hold exactly these values, up to two, which every-column identity needs to be one.
-    func matchingRowCount(table: String, schema: String?, columns: [String], row: [String?]) async throws -> Int
 }

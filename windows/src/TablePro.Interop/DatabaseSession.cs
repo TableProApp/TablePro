@@ -247,6 +247,9 @@ public sealed partial class DatabaseSession : IAsyncDisposable
         return new RunGate(gate.Refused, [.. gate.Confirm], gate.Destructive);
     }
 
+    // The plans the connected server gives, in menu order. Empty for an engine without query-plan support.
+    public IReadOnlyList<ExplainVariant> ExplainVariants() => [.. _session.ExplainVariants().Select(QueryPlans.Variant)];
+
     // A plan that runs the statement asks as the statement would; one that only plans it reads (core ADR 0095).
     public RunGate GateExplain(string statement, ExplainVariant variant)
     {

@@ -131,6 +131,12 @@ impl MySqlWorkbench {
             if mode(&copy.settings) > mode(&original.settings) {
                 original.settings.ssl.clone_from(&copy.settings.ssl);
             }
+            if copy.settings.additional_fields.contains_key(crate::TLS_SETTINGS_UNREAD) {
+                original
+                    .settings
+                    .additional_fields
+                    .insert(crate::TLS_SETTINGS_UNREAD.to_owned(), "true".to_owned());
+            }
         }
         Ok(Saved {
             classic,

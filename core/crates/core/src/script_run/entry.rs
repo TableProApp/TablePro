@@ -1,9 +1,13 @@
+use std::collections::BTreeSet;
+
 use crate::error::DriverError;
 use crate::result_event::Truncation;
 use crate::server_diagnostics::ServerCode;
+use crate::sql_syntax::SessionStateKind;
 use crate::transaction_state::TransactionState;
 
 use super::BatchErrorPolicy;
+use super::session_hold::SessionHold;
 
 /// How much of a result set a run kept, as the driver reported it when
 /// the set ended. Carries no worded sentence; an app writes the banner.
@@ -68,6 +72,8 @@ pub enum ScriptEntry {
         lost: bool,
         /// A transaction was open on the session when the batch was sent.
         in_transaction: bool,
+        /// What else the session held when the batch was sent.
+        session_state: BTreeSet<SessionStateKind>,
     },
     Cancelled,
     TimedOut {
@@ -115,12 +121,12 @@ pub struct ScriptBatchReport {
 }
 
 /// Where a run left the session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AfterRun {
-    /// Where the transaction stands, as far as a connection still there
-    /// said.
-    pub transaction: Option<TransactionState>,
-    /// The run lost the connection with a transaction open, and its
-    /// results already say the transaction was rolled back.
-    pub rollback_told: bool,
+    /// What the session holds, as far as a connection still there said.
+    /// A lost one keeps what it held when its last batch was sent.
+    pub held: SessionHold,
+    /// The run lost the connection, and an error in its results already
+    /// says what went with it.
+    pub loss_told: bool,
 }

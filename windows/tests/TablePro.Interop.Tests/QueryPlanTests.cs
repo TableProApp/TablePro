@@ -8,7 +8,7 @@ public sealed class QueryPlanTests
     {
         await using var database = await SqliteDatabase.CreateAsync();
 
-        var variant = Assert.Single(QueryPlans.VariantsFor(database.Session.EngineId));
+        var variant = Assert.Single(database.Session.ExplainVariants());
 
         Assert.True(variant.IsSqlPrefix);
         Assert.Equal("sqliteQueryPlan", variant.Format);
@@ -19,7 +19,7 @@ public sealed class QueryPlanTests
     public async Task ExplainQueryPlanParsesIntoATree()
     {
         await using var database = await SqliteDatabase.CreateAsync();
-        var variant = Assert.Single(QueryPlans.VariantsFor(database.Session.EngineId));
+        var variant = Assert.Single(database.Session.ExplainVariants());
 
         var outcome = await QueryPlans.ExplainAsync(
             database.Editor, variant, "SELECT * FROM people WHERE id > 0",
@@ -34,7 +34,7 @@ public sealed class QueryPlanTests
     public async Task ARefusedExplainComesBackFailed()
     {
         await using var database = await SqliteDatabase.CreateAsync();
-        var variant = Assert.Single(QueryPlans.VariantsFor(database.Session.EngineId));
+        var variant = Assert.Single(database.Session.ExplainVariants());
 
         var outcome = await QueryPlans.ExplainAsync(
             database.Editor, variant, "SELECT * FROM missing",
@@ -55,17 +55,6 @@ public sealed class QueryPlanTests
 
     [Fact]
     public void AnUnparsedFormatReturnsNull() => Assert.Null(QueryPlans.Parse("plainText", "whatever"));
-
-    [Fact]
-    public void SqlServerOffersTwoPlansItsDriverFetches()
-    {
-        var variants = QueryPlans.VariantsFor("mssql");
-
-        Assert.Equal(["estimated", "actual"], variants.Select(variant => variant.Id));
-        Assert.All(variants, variant => Assert.False(variant.IsSqlPrefix));
-        Assert.All(variants, variant => Assert.Equal("sqlServerShowplanXML", variant.Format));
-        Assert.Equal([false, true], variants.Select(variant => variant.RunsStatement));
-    }
 
     [Fact]
     public void AShowplanDocumentParsesIntoATree()
@@ -90,19 +79,16 @@ public sealed class QueryPlanTests
     public async Task AVariantTheEngineDoesNotOfferEndsFailed()
     {
         await using var database = await SqliteDatabase.CreateAsync();
-        var sqlServer = QueryPlans.VariantsFor("mssql")[0];
+        var other = Assert.Single(database.Session.ExplainVariants()) with { Id = "estimated" };
 
         var outcome = await QueryPlans.ExplainAsync(
-            database.Editor, sqlServer, "SELECT 1", cancellationToken: TestContext.Current.CancellationToken);
+            database.Editor, other, "SELECT 1", cancellationToken: TestContext.Current.CancellationToken);
         using var run = database.Editor.Explain("nosuch", "SELECT 1", cancellationToken: TestContext.Current.CancellationToken);
         var unknown = await run.Completion;
 
         Assert.Equal("unsupported.query_plan", Assert.IsType<ExplainOutcome.Failed>(outcome).Error.Code);
         Assert.Equal("unsupported.query_plan", Assert.IsType<QueryOutcome.Failed>(unknown).Error.Code);
     }
-
-    [Fact]
-    public void AnUnknownEngineOffersNoVariants() => Assert.Empty(QueryPlans.VariantsFor("nosuch"));
 
     private static string Operations(QueryPlanNode node) =>
         node.Children.Aggregate(node.Operation, (text, child) => $"{text} {Operations(child)}");

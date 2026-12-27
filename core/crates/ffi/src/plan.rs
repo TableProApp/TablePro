@@ -116,16 +116,6 @@ impl From<&ExplainVariant> for ExplainVariantInfo {
     }
 }
 
-/// The EXPLAIN options the engine offers, in menu order. Empty for an unknown
-/// engine or one without query-plan support.
-#[uniffi::export]
-pub fn explain_variants(engine: String) -> Vec<ExplainVariantInfo> {
-    crate::drivers::registry()
-        .get(&engine)
-        .map(|driver| driver.explain_variants().iter().map(ExplainVariantInfo::from).collect())
-        .unwrap_or_default()
-}
-
 /// Parse an engine's EXPLAIN output into a plan tree, keyed by the variant's
 /// format. None when the format has no parser or the text does not parse (the app
 /// shows the raw text instead).
@@ -139,30 +129,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn postgres_lists_its_two_variants() {
-        let variants = explain_variants("postgres".to_string());
-        let ids: Vec<&str> = variants.iter().map(|variant| variant.id.as_str()).collect();
-        assert_eq!(ids, ["explain", "analyze"]);
-        assert_eq!(variants[0].format, "postgresJson");
-        assert!(variants[0].is_sql_prefix);
-        assert!(!variants[0].runs_statement);
-        assert!(variants[1].runs_statement);
-    }
+    fn a_variant_crosses_with_what_it_runs() {
+        let driver_plans = crate::drivers::registry()
+            .get("mssql")
+            .expect("SQL Server")
+            .explain_variants();
+        let variants: Vec<ExplainVariantInfo> = driver_plans.iter().map(ExplainVariantInfo::from).collect();
 
-    #[test]
-    fn sql_server_offers_its_two_driver_plans() {
-        let variants = explain_variants("mssql".to_string());
         let ids: Vec<&str> = variants.iter().map(|variant| variant.id.as_str()).collect();
         assert_eq!(ids, ["estimated", "actual"]);
         assert!(variants.iter().all(|variant| !variant.is_sql_prefix));
         assert!(variants.iter().all(|variant| variant.format == "sqlServerShowplanXML"));
         assert!(!variants[0].runs_statement);
         assert!(variants[1].runs_statement);
-    }
-
-    #[test]
-    fn an_unknown_engine_has_no_variants() {
-        assert!(explain_variants("nosuch".to_string()).is_empty());
     }
 
     #[test]

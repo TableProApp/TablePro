@@ -59,6 +59,7 @@ public enum ConnectionImportAnalyzer {
                 ),
                 isSelectedByDefault: duplicate == nil
                     && canonicalTypeId != nil
+                    && !hasUnknownSSLMode(settings)
                     && !collected.unsuggestedConnections.contains(connection.ref)
             )
         }
@@ -182,9 +183,9 @@ private extension ConnectionImportAnalyzer {
                     warnings.append(String(format: format, path))
                 }
             }
-            if ssl.portableMode == nil {
+            if hasUnknownSSLMode(settings) {
                 warnings.append(String(
-                    format: String(localized: "SSL mode “%@” is not recognized, so the connection imports with SSL required."),
+                    format: String(localized: "SSL mode “%@” is not recognized, so the connection imports with its server certificate checked."),
                     ssl.mode
                 ))
             }
@@ -197,6 +198,11 @@ private extension ConnectionImportAnalyzer {
             ))
         }
         return warnings
+    }
+
+    // The stricter mode it imports with may refuse a server the other app accepted, so the person chooses.
+    static func hasUnknownSSLMode(_ settings: ExportableConnection) -> Bool {
+        settings.sslConfig.map { $0.portableMode == nil } ?? false
     }
 
     static func isMissing(_ path: String, fileExists: (String) -> Bool) -> Bool {

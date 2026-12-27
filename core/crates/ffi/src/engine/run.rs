@@ -16,7 +16,7 @@ use super::session::{EngineSession, Shared};
 use super::turns::Turn;
 use super::value::EngineParameter;
 use crate::cancel_token::{CancelToken, token};
-use crate::editor::{RunSettings, explain_variant, explained_text, start_run};
+use crate::editor::{RunSettings, explained_text, start_run, variant_of};
 use crate::error::CoreError;
 use crate::run::{QueryRun, RunListener, RunOutcome, TransactionStateTag};
 use crate::runtime::on_runtime;
@@ -92,7 +92,7 @@ impl EngineSession {
         listener: Box<dyn RunListener>,
     ) -> Arc<QueryRun> {
         let shared = self.shared.clone();
-        let variant = explain_variant(shared.driver.id(), &variant_id);
+        let variant = variant_of(shared.driver.explain_variants(), &variant_id);
         let grammar = shared.connection.dialect().grammar();
         let turn = shared.turns.call();
         let statement = explained_text(&statement, variant, grammar).to_owned();

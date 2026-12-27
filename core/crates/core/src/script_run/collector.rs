@@ -10,6 +10,7 @@ use crate::transaction_state::TransactionState;
 
 use super::budget::RowRoom;
 use super::entry::{ResultSetSummary, ScriptEntry, Verdict};
+use super::session_hold::SessionHold;
 use super::store::ScriptResultStore;
 
 /// What one batch produced: its log, its verdict, where it left the
@@ -185,15 +186,15 @@ impl BatchCollector {
         }
     }
 
-    /// Close the batch with how it ended. `in_transaction` says a
-    /// transaction was open when the batch was sent. `error_base` is where
+    /// Close the batch with how it ended. `held` is what the session held
+    /// when the batch was sent. `error_base` is where
     /// the batch starts in the buffer, so a server's error position
     /// becomes a buffer position.
     pub fn finish(
         mut self,
         outcome: Result<RunSummary, DriverError>,
         state: EditorSessionState,
-        in_transaction: bool,
+        held: &SessionHold,
         error_base: usize,
     ) -> BatchOutcome {
         self.end_open_sets();
@@ -210,7 +211,7 @@ impl BatchCollector {
                         Verdict::Completed
                     }
                     RunEnd::Failed(error) => {
-                        self.entries.push(failed(error, lost, in_transaction, error_base));
+                        self.entries.push(failed(error, lost, held, error_base));
                         Verdict::Failed
                     }
                     RunEnd::Cancelled => {
@@ -229,7 +230,7 @@ impl BatchCollector {
                 (Verdict::Stopped, None)
             }
             Err(error) => {
-                self.entries.push(failed(error, lost, in_transaction, error_base));
+                self.entries.push(failed(error, lost, held, error_base));
                 (Verdict::Stopped, None)
             }
         };
@@ -272,7 +273,7 @@ impl BatchCollector {
     }
 }
 
-fn failed(error: DriverError, lost: bool, in_transaction: bool, error_base: usize) -> ScriptEntry {
+fn failed(error: DriverError, lost: bool, held: &SessionHold, error_base: usize) -> ScriptEntry {
     let error_char = match &error {
         DriverError::Server(diagnostics) => diagnostics
             .position
@@ -285,6 +286,7 @@ fn failed(error: DriverError, lost: bool, in_transaction: bool, error_base: usiz
         error,
         error_char,
         lost,
-        in_transaction,
+        in_transaction: held.in_transaction(),
+        session_state: held.state.clone(),
     }
 }

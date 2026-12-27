@@ -111,6 +111,7 @@ async fn run_as_script(editor: &Arc<dyn EditorSession>, sql: &str, refused: &[us
     let run = ScriptRun {
         batches: planned.batches.into_iter().map(|planned| planned.batch).collect(),
         policy: BatchErrorPolicy::StopScript,
+        grammar: SqlGrammar::MySql,
         statement_timeout: None,
         row_limit: RowLimit::EDITOR_DEFAULT,
         run_row_limit: RUN_ROW_LIMIT,
@@ -126,7 +127,7 @@ async fn run_as_script(editor: &Arc<dyn EditorSession>, sql: &str, refused: &[us
         &CancellationToken::new(),
         &store,
         &mut reports,
-        Some(TransactionState::Idle),
+        TransactionState::Idle.into(),
     )
     .await;
     Ran {
@@ -195,12 +196,12 @@ async fn a_script_keeps_row_count_and_warnings_between_its_statements() {
         assert_eq!(saved.kept.first_cells(saved.last_set()), ["2"], "{flavour:?}");
         assert_eq!(found.kept.first_cells(found.last_set()), ["4"], "{flavour:?}");
         assert_eq!(
-            counted.after.transaction,
+            counted.after.held.transaction,
             Some(said(flavour, TransactionState::Idle)),
             "{flavour:?}"
         );
         assert_eq!(
-            held.after.transaction,
+            held.after.held.transaction,
             Some(said(flavour, TransactionState::InTransaction)),
             "{flavour:?}"
         );
@@ -227,13 +228,13 @@ async fn a_read_only_script_keeps_its_warnings_and_closes_its_transaction() {
             "{flavour:?}"
         );
         assert_eq!(
-            warned.after.transaction,
+            warned.after.held.transaction,
             Some(said(flavour, TransactionState::Idle)),
             "{flavour:?}"
         );
         assert_eq!(stopped.reports.len(), 2, "{flavour:?}");
         assert_eq!(
-            stopped.after.transaction,
+            stopped.after.held.transaction,
             Some(said(flavour, TransactionState::Idle)),
             "{flavour:?}"
         );

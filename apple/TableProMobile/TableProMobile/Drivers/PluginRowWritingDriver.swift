@@ -32,6 +32,7 @@ nonisolated class PluginRowWritingDriver: PluginBackedDriver, DriverRowWriting, 
         table: String,
         schema: String?,
         columns: [String],
+        columnTypes: [String: String],
         originalRow: [String?],
         documentLocator: String?,
         changes: [(column: String, value: String?)]
@@ -45,7 +46,7 @@ nonisolated class PluginRowWritingDriver: PluginBackedDriver, DriverRowWriting, 
         let rowChange = PluginRowChange(rowIndex: 0, type: .update, cellChanges: cellChanges, originalRow: original)
         return try generate(
             table: table, schema: schema, columns: columns, changes: [rowChange],
-            context: Self.context(locating: documentLocator)
+            context: Self.context(columnTypes: columnTypes, locators: [documentLocator])
         )
     }
 
@@ -53,22 +54,26 @@ nonisolated class PluginRowWritingDriver: PluginBackedDriver, DriverRowWriting, 
         table: String,
         schema: String?,
         columns: [String],
-        originalRow: [String?],
-        documentLocator: String?
+        columnTypes: [String: String],
+        rows: [RowLocator]
     ) throws -> [PluginRowWrite] {
-        let original = originalRow.map(PluginCellValue.init(optionalText:))
-        let rowChange = PluginRowChange(rowIndex: 0, type: .delete, cellChanges: [], originalRow: original)
+        let changes = rows.enumerated().map { index, locator in
+            PluginRowChange(
+                rowIndex: index, type: .delete, cellChanges: [],
+                originalRow: locator.row.map(PluginCellValue.init(optionalText:))
+            )
+        }
         return try generate(
-            table: table, schema: schema, columns: columns, changes: [rowChange], deleted: [0],
-            context: Self.context(locating: documentLocator)
+            table: table, schema: schema, columns: columns, changes: changes, deleted: Set(rows.indices),
+            context: Self.context(columnTypes: columnTypes, locators: rows.map(\.documentLocator))
         )
     }
 
-    // The one change these build is row 0.
-    private static func context(locating documentLocator: String?) -> PluginRowWriteContext {
+    private static func context(columnTypes: [String: String], locators: [String?]) -> PluginRowWriteContext {
         var context = PluginRowWriteContext()
-        if let documentLocator {
-            context.rowLocators = [0: documentLocator]
+        context.columnTypeNames = columnTypes
+        for (index, locator) in locators.enumerated() {
+            context.rowLocators[index] = locator
         }
         return context
     }
@@ -136,24 +141,6 @@ nonisolated class PluginRowWritingDriver: PluginBackedDriver, DriverRowWriting, 
         parameters.isEmpty
             ? try await plugin.execute(query: query).rows
             : try await plugin.executeParameterized(query: query, parameters: parameters).rows
-    }
-
-    // Unqualified and with the same predicates as the plugin's own row writes, so it finds the rows they would touch:
-    // at most two.
-    func matchingRowCount(table: String, schema: String?, columns: [String], row: [String?]) async throws -> Int {
-        guard !columns.isEmpty, columns.count == row.count else { throw Self.cannotWrite }
-        var parameters: [PluginCellValue] = []
-        let conditions = zip(columns, row).map { column, value -> String in
-            let quoted = plugin.quoteIdentifier(column)
-            guard let value else { return "\(quoted) IS NULL" }
-            parameters.append(.text(value))
-            return "\(quoted) = ?"
-        }
-        let query = "SELECT 1 FROM \(plugin.quoteIdentifier(table)) WHERE \(conditions.joined(separator: " AND ")) LIMIT 2"
-        let plugin = plugin
-        return try await inSessionDatabase {
-            try await plugin.executeParameterized(query: query, parameters: parameters).rows.count
-        }
     }
 
     private static var cannotWrite: DatabaseError {

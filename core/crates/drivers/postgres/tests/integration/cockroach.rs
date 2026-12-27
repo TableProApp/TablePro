@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use tablepro_core::ddl::{TableDraft, diff_table};
 use tablepro_core::meta::{IndexInfo, IndexKey, ObjectScope, RowCountEstimate, TableInfo};
+use tablepro_core::plan::parse;
 use tablepro_core::statement::GuardedStatement;
 use tablepro_core::{
     Connection, Credentials, DriverError, EditorSession, ErrorCategory, NetworkEndpoint, ReadStatement, RunEnd,
@@ -21,8 +22,8 @@ use tablepro_test_support::conformance::test_liveness;
 use tokio_util::sync::CancellationToken;
 
 use crate::support::{
-    CALL, EventSink, Events, apply, batch, connect_with, direct, options_over, password, run, run_ok, run_with, scalar,
-    session, setup, statement, text, within,
+    CALL, EventSink, Events, apply, batch, connect_with, direct, options_over, origin, origins, password, run, run_ok,
+    run_with, scalar, session, setup, statement, text, within,
 };
 
 async fn start() -> CockroachFixture {
@@ -424,6 +425,48 @@ async fn indexes_and_the_row_estimate_come_from_the_servers_own_answers() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires docker"]
+async fn both_plans_read_as_a_tree() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    setup(
+        connection.as_ref(),
+        &[
+            "CREATE TABLE orders (id int PRIMARY KEY, person int)",
+            "INSERT INTO orders VALUES (1, 7), (2, 7)",
+        ],
+    )
+    .await;
+    let editor = session(connection.as_ref()).await;
+    let variants = connection
+        .dialect()
+        .explain_variants()
+        .expect("CockroachDB's own plans");
+
+    for variant in variants {
+        let sent = variant.sent_text("SELECT person, count(*) FROM orders GROUP BY person");
+        let lines: Vec<String> = run_ok(editor.as_ref(), &sent)
+            .await
+            .rows()
+            .iter()
+            .flatten()
+            .map(text)
+            .collect();
+        let raw = lines.join("\n");
+        let plan = parse(variant.format.as_str(), &raw).unwrap_or_else(|| panic!("no plan: {raw}"));
+
+        let mut step = &plan.root;
+        while let Some(child) = step.children.first() {
+            step = child;
+        }
+        assert_eq!(step.operation, "scan", "{raw}");
+        assert_eq!(step.relation.as_deref(), Some("orders"), "{raw}");
+        assert_eq!(plan.execution_time.is_some(), variant.runs_statement(), "{raw}");
+        assert_eq!(step.actual_rows, variant.runs_statement().then_some(2), "{raw}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
 async fn a_schema_change_that_ends_the_users_transaction_leaves_the_session_idle() {
     let fixture = start().await;
     let connection = connect(&fixture, false).await;
@@ -662,4 +705,70 @@ async fn a_sequence_a_function_and_a_trigger_open_as_the_statement_that_makes_th
             || starts("CREATE TRIGGER marks BEFORE INSERT ON defaultdb.public.marked"),
         "{made:?}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_result_traces_to_the_table_it_reads() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    setup(
+        connection.as_ref(),
+        &[
+            "CREATE TABLE t (id int PRIMARY KEY, a text)",
+            "INSERT INTO t VALUES (1, 'x')",
+            "CREATE VIEW v AS SELECT id, a FROM t",
+            "CREATE SCHEMA app",
+            "CREATE TABLE app.t (id int PRIMARY KEY)",
+            "CREATE DATABASE elsewhere",
+            "CREATE TABLE elsewhere.public.t (id int PRIMARY KEY)",
+        ],
+    )
+    .await;
+    let editor = session(connection.as_ref()).await;
+
+    let (summary, renamed) = run(editor.as_ref(), "SELECT a AS x, id, id + 1 AS next FROM t").await;
+    assert_eq!(summary.end, RunEnd::Completed);
+    assert_eq!(summary.transaction_state, TransactionState::Idle);
+    assert_eq!(
+        origins(&renamed),
+        [origin("public", "t", "a"), origin("public", "t", "id"), None]
+    );
+    assert_eq!(renamed.rows().len(), 1);
+
+    for untraced in ["SELECT id FROM v", "SELECT id FROM elsewhere.t"] {
+        assert_eq!(origins(&run_ok(editor.as_ref(), untraced).await), [None], "{untraced}");
+    }
+
+    run_ok(editor.as_ref(), "SET search_path = app, public").await;
+    let found = run_ok(editor.as_ref(), "SELECT id FROM t").await;
+    assert_eq!(origins(&found), [origin("app", "t", "id")]);
+}
+
+// What lets the origin lookup go without PostgreSQL's pg_locks check.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_transaction_resolves_a_name_to_the_table_it_first_read() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    setup(
+        connection.as_ref(),
+        &["CREATE TABLE t (id int PRIMARY KEY)", "CREATE SCHEMA app"],
+    )
+    .await;
+    let editor = session(connection.as_ref()).await;
+    let resolved = "SELECT pg_catalog.to_regclass('t')::oid = 'public.t'::regclass::oid";
+
+    run_ok(
+        editor.as_ref(),
+        "SET search_path = app, public; BEGIN ISOLATION LEVEL READ COMMITTED; SELECT id FROM t",
+    )
+    .await;
+    setup(connection.as_ref(), &["CREATE TABLE app.t (id int PRIMARY KEY)"]).await;
+    let inside = run_ok(editor.as_ref(), resolved).await;
+    run_ok(editor.as_ref(), "COMMIT").await;
+    let after = run_ok(editor.as_ref(), resolved).await;
+
+    assert_eq!(inside.rows(), [[Value::Text("t".to_owned())]]);
+    assert_eq!(after.rows(), [[Value::Text("f".to_owned())]]);
 }

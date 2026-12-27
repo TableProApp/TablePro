@@ -3365,6 +3365,24 @@ msgstr ""
 
 #: crates/app/src/ui/editor/run_log.rs
 #, rust-format
+msgid ""
+"{error} This tab’s connection was lost, so the server rolled back its open "
+"transaction and what the tab had set up is gone: {kinds}."
+msgstr ""
+"{error} Kết nối của tab này đã bị mất, nên máy chủ đã rollback giao dịch "
+"đang mở của nó và những gì tab đã thiết lập không còn nữa: {kinds}."
+
+#: crates/app/src/ui/editor/run_log.rs
+#, rust-format
+msgid ""
+"{error} This tab’s connection was lost, so what the tab had set up is gone: "
+"{kinds}. The next run opens a new one."
+msgstr ""
+"{error} Kết nối của tab này đã bị mất, nên những gì tab đã thiết lập không "
+"còn nữa: {kinds}. Lần chạy tiếp theo sẽ mở kết nối mới."
+
+#: crates/app/src/ui/editor/run_log.rs
+#, rust-format
 msgid "{n} result in {ms} ms"
 msgid_plural "{n} results in {ms} ms"
 msgstr[0] "{n} kết quả trong {ms} ms"
@@ -3382,6 +3400,26 @@ msgid ""
 msgstr ""
 "Kết nối của tab này đã bị mất, nên máy chủ đã rollback giao dịch đang mở của "
 "nó. Chưa có gì được chạy; hãy chạy lại để mở kết nối mới."
+
+#: crates/app/src/ui/editor/script_runner.rs
+#, rust-format
+msgid ""
+"This tab’s connection was lost, so the server rolled back its open "
+"transaction and what the tab had set up is gone: {kinds}. Nothing was run; "
+"run again to open a new connection."
+msgstr ""
+"Kết nối của tab này đã bị mất, nên máy chủ đã rollback giao dịch đang mở của "
+"nó và những gì tab đã thiết lập không còn nữa: {kinds}. Chưa có gì được "
+"chạy; hãy chạy lại để mở kết nối mới."
+
+#: crates/app/src/ui/editor/script_runner.rs
+#, rust-format
+msgid ""
+"This tab’s connection was lost, so what the tab had set up is gone: {kinds}. "
+"Nothing was run; run again to open a new connection."
+msgstr ""
+"Kết nối của tab này đã bị mất, nên những gì tab đã thiết lập không còn nữa: "
+"{kinds}. Chưa có gì được chạy; hãy chạy lại để mở kết nối mới."
 
 #: crates/app/src/ui/editor/script_runner.rs
 #, rust-format
@@ -4775,6 +4813,34 @@ msgid "Connecting was stopped."
 msgstr "Đã dừng kết nối."
 
 #: crates/app/src/ui/error_text/operation.rs
+#: crates/app/src/ui/error_text/session_state.rs
+msgid "temporary tables"
+msgstr "bảng tạm"
+
+#: crates/app/src/ui/error_text/session_state.rs
+msgid "session settings"
+msgstr "thiết lập phiên"
+
+#: crates/app/src/ui/error_text/session_state.rs
+msgid "user variables"
+msgstr "biến người dùng"
+
+#: crates/app/src/ui/error_text/session_state.rs
+msgid "prepared statements"
+msgstr "câu lệnh đã chuẩn bị"
+
+#: crates/app/src/ui/error_text/session_state.rs
+msgid "cursors"
+msgstr "con trỏ"
+
+#: crates/app/src/ui/error_text/session_state.rs
+msgid "session locks"
+msgstr "khóa phiên"
+
+#: crates/app/src/ui/error_text/session_state.rs
+msgid "LISTEN registrations"
+msgstr "đăng ký LISTEN"
+
 #: crates/app/src/ui/error_text/ssh.rs
 msgid "TablePro hit an internal error."
 msgstr "TablePro gặp lỗi nội bộ."
@@ -7089,8 +7155,12 @@ msgid "SSL {from} becomes {to}"
 msgstr "SSL {from} chuyển thành {to}"
 
 #: crates/app/src/ui/import_from_app/wording.rs
-msgid "Its TLS settings could not be read, so it would connect without TLS"
-msgstr "Không đọc được cài đặt TLS nên sẽ kết nối không có TLS"
+msgid "Its TLS settings could not be read, and this engine connects without TLS"
+msgstr "Không đọc được cài đặt TLS, và hệ quản trị này kết nối không có TLS"
+
+#: crates/app/src/ui/import_from_app/wording.rs
+msgid "Its TLS settings could not be read, so it imports with SSL set to “{mode}”"
+msgstr "Không đọc được cài đặt TLS nên sẽ nhập với SSL đặt là “{mode}”"
 
 #: crates/app/src/ui/import_from_app/wording.rs
 #, rust-format

@@ -443,6 +443,24 @@ struct DataGripImporterTests {
         #expect(connections["kept"]?.sslConfig?.portableMode == .required)
     }
 
+    @Test("An unknown SSL mode reaches the review as written")
+    func keepsUnknownSSLMode() throws {
+        try writeDataSources([
+            source(
+                uuid: "pinned",
+                name: "pinned",
+                driverRef: "postgresql",
+                jdbcURL: "jdbc:postgresql://h:5432/db",
+                extra: "<ssl-config><enabled>true</enabled><mode>VERIFY_PINNED</mode></ssl-config>"
+            )
+        ])
+
+        let ssl = try #require(try importer.collect(.connectionsOnly).connections.first?.sslConfig)
+
+        #expect(ssl.mode == "VERIFY_PINNED")
+        #expect(ssl.portableMode == nil)
+    }
+
     // MARK: - URL Forms
 
     @Test("A native MongoDB seed list keeps its server, seed list and auth database")

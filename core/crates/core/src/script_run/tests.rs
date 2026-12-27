@@ -5,6 +5,7 @@ use crate::editor_session::EditorSessionState;
 use crate::error::DriverError;
 use crate::result_event::{ResultEvent, RunEnd, RunSummary, ServerNotice, Truncation};
 use crate::server_diagnostics::{ServerCode, ServerDiagnostics};
+use crate::sql_syntax::SqlGrammar;
 use crate::transaction_state::TransactionState;
 use crate::value::Value;
 use crate::{ByteLimit, RowLimit};
@@ -54,6 +55,7 @@ fn run_spec(run_row_limit: u64, row_limit: RowLimit, byte_limit: ByteLimit) -> S
     ScriptRun {
         batches: Vec::new(),
         policy: BatchErrorPolicy::StopScript,
+        grammar: SqlGrammar::PostgreSql,
         statement_timeout: None,
         row_limit,
         run_row_limit,
@@ -89,7 +91,7 @@ fn collect_in(room: RowRoom, events: Vec<ResultEvent>, end: RunEnd) -> (Vec<Scri
     for event in events {
         collector.record(event);
     }
-    let outcome = collector.finish(summary(end), EditorSessionState::Ready, false, 0);
+    let outcome = collector.finish(summary(end), EditorSessionState::Ready, &SessionHold::default(), 0);
     (outcome.entries, outcome.verdict, store)
 }
 
@@ -368,7 +370,7 @@ fn a_server_error_position_becomes_a_buffer_position() {
     let outcome = collector.finish(
         summary(RunEnd::Failed(DriverError::reported(diagnostics))),
         EditorSessionState::Ready,
-        false,
+        &SessionHold::default(),
         100,
     );
 

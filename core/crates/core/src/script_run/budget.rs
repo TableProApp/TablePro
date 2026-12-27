@@ -3,6 +3,7 @@ use std::time::Duration;
 use crate::byte_limit::ByteLimit;
 use crate::plan::ExplainVariant;
 use crate::row_limit::RowLimit;
+use crate::sql_syntax::SqlGrammar;
 use crate::sql_syntax::script::BatchErrorPolicy;
 
 /// One unit the server is sent: a statement on most engines, a whole
@@ -23,6 +24,7 @@ pub struct RunBatch {
 pub struct ScriptRun {
     pub batches: Vec<RunBatch>,
     pub policy: BatchErrorPolicy,
+    pub grammar: SqlGrammar,
     pub statement_timeout: Option<Duration>,
     pub row_limit: RowLimit,
     pub run_row_limit: u64,

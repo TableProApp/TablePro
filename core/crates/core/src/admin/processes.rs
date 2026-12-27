@@ -181,6 +181,17 @@ pub trait ActivityDialect: Send + Sync + fmt::Debug {
     fn process_action_missed(&self, _error: &DriverError) -> bool {
         false
     }
+
+    /// One read of the sessions waiting for a lock, the longest wait first, with a column for each field of `LockWait`
+    /// in its order: the blockers' ids joined by commas, and NULL for what the engine does not keep.
+    fn lock_waits_sql(&self) -> Option<String> {
+        None
+    }
+
+    /// One read of a single value, the whole seconds since the server started.
+    fn uptime_sql(&self) -> Option<&'static str> {
+        None
+    }
 }
 
 /// A server's sessions as one read found them.
@@ -264,7 +275,7 @@ fn process_at(dialect: &dyn ActivityDialect, places: &Places, row: &[Value]) -> 
     })
 }
 
-fn text_of(value: &Value) -> Option<String> {
+pub(super) fn text_of(value: &Value) -> Option<String> {
     let text = match value {
         Value::Text(text) => text.clone(),
         Value::Bytes(bytes) => String::from_utf8_lossy(bytes).into_owned(),
@@ -274,7 +285,7 @@ fn text_of(value: &Value) -> Option<String> {
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
-fn integer_of(value: &Value) -> Option<i64> {
+pub(super) fn integer_of(value: &Value) -> Option<i64> {
     match value {
         Value::Int32(integer) => Some(i64::from(*integer)),
         Value::Int(integer) => Some(*integer),

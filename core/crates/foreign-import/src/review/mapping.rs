@@ -74,12 +74,13 @@ pub(super) fn map(
     {
         notes.push(RowNote::TlsFromDriverDefault { mode: ssl.mode });
     }
+    let tls_unread = settings.additional_fields.contains_key(crate::TLS_SETTINGS_UNREAD);
     let file_based = caps.is_file_based();
     let (host, port, database, username, tls, auth_mode, ssh) = if file_based {
         if settings.ssh.is_some() {
             notes.push(RowNote::SshNotKept);
         }
-        let tls = map_tls(settings.ssl.as_ref(), None, dirs, &mut notes);
+        let tls = map_tls(settings.ssl.as_ref(), None, tls_unread, dirs, &mut notes);
         let path = dirs.expand_home(file_path(settings)).display().to_string();
         (String::new(), 0, path, String::new(), tls, AuthMode::Password, None)
     } else {
@@ -87,7 +88,7 @@ pub(super) fn map(
             0 => caps.default_port().unwrap_or(0),
             port => port,
         };
-        let tls = map_tls(settings.ssl.as_ref(), caps.tls.as_ref(), dirs, &mut notes);
+        let tls = map_tls(settings.ssl.as_ref(), caps.tls.as_ref(), tls_unread, dirs, &mut notes);
         let ssh = settings
             .ssh
             .as_ref()
@@ -103,8 +104,8 @@ pub(super) fn map(
             ssh,
         )
     };
-    if settings.additional_fields.contains_key(crate::TLS_SETTINGS_UNREAD) {
-        notes.push(RowNote::TlsSettingsNotRead);
+    if tls_unread {
+        notes.push(RowNote::TlsSettingsNotRead { mode: tls.mode });
     }
     let EngineFields { options, oracle, kept } = engine_fields(settings, caps);
     let dropped = dropped_fields(settings, &kept);
@@ -303,18 +304,24 @@ fn absolute_path(raw: Option<&str>, dirs: &ForeignAppDirs) -> Result<Option<Path
 fn map_tls(
     ssl: Option<&ForeignSsl>,
     caps: Option<&TlsCapabilities>,
+    tls_unread: bool,
     dirs: &ForeignAppDirs,
     notes: &mut Vec<RowNote>,
 ) -> TlsConfig {
     let from = ssl.map_or(ForeignSslMode::Disabled, |ssl| ssl.mode);
-    let wanted = natural_mode(from);
+    // Settings that could not be read may have checked the certificate.
+    let wanted = if tls_unread {
+        TlsMode::VerifyFull
+    } else {
+        natural_mode(from)
+    };
     let Some((caps, mode)) = caps.and_then(|caps| nearest_mode(wanted, caps.modes).map(|mode| (caps, mode))) else {
-        if from != ForeignSslMode::Disabled {
+        if !tls_unread && from != ForeignSslMode::Disabled {
             notes.push(RowNote::TlsNotKept { from });
         }
         return TlsConfig::disabled();
     };
-    if mode != wanted || from == ForeignSslMode::VerifyCa {
+    if !tls_unread && (mode != wanted || from == ForeignSslMode::VerifyCa) {
         notes.push(RowNote::TlsModeChanged { from, to: mode });
     }
     let mut config = TlsConfig {

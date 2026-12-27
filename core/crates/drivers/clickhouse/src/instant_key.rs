@@ -57,12 +57,15 @@ impl InstantKey {
 
 /// The rows whose cell reads as the wall-clock time `marker_sql` names,
 /// both hours of a repeated one included. The bounds only let the
-/// sorting key narrow the read: no clock change moves a day.
+/// sorting key narrow the read: no clock change moves a day. The server
+/// takes a bare `toString(ts)` for ascending even where the clock goes
+/// back, and then skips granules that hold a match (measured on 24.8, 25.8
+/// and 26.3), so `concat` keeps it away from the sorting key.
 pub(crate) fn reads_as(column_sql: &str, marker_sql: &str) -> String {
     let day = "INTERVAL 86400 SECOND";
     format!(
         "{column_sql} >= toDateTime64({marker_sql}, 0) - {day} \
          AND {column_sql} <= toDateTime64({marker_sql}, 0) + {day} \
-         AND toString({column_sql}) = toString({marker_sql})"
+         AND concat(toString({column_sql}), '') = toString({marker_sql})"
     )
 }

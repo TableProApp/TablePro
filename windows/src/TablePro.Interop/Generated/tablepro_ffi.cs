@@ -8591,6 +8591,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_databasesession_explain_variants(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      RustBuffer uniffi_tablepro_ffi_fn_method_databasesession_file_path(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -11946,17 +11957,6 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     RustBuffer uniffi_tablepro_ffi_fn_func_explain_variants(RustBuffer @engine,ref UniffiRustCallStatus _uniffi_out_err
-    );
-
-    #if NET8_0_OR_GREATER
-    [LibraryImport("tablepro_ffi")]
-    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-    public static partial
-#else
-    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
-    public static extern
-#endif
      RustBuffer uniffi_tablepro_ffi_fn_func_parse_query_plan(RustBuffer @format,RustBuffer @rawText,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -13454,17 +13454,6 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_func_mcp_default_port(
-    );
-
-    #if NET8_0_OR_GREATER
-    [LibraryImport("tablepro_ffi")]
-    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-    public static partial
-#else
-    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
-    public static extern
-#endif
-     ushort uniffi_tablepro_ffi_checksum_func_explain_variants(
     );
 
     #if NET8_0_OR_GREATER
@@ -18436,6 +18425,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_databasesession_explain_variants(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_databasesession_file_path(
     );
 
@@ -21666,12 +21666,6 @@ static class _UniFFILib {
             }
         }
         {
-            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_explain_variants();
-            if (checksum != 48842) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_explain_variants` checksum `48842`, library returned `{checksum}`");
-            }
-        }
-        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_parse_query_plan();
             if (checksum != 26033) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_parse_query_plan` checksum `26033`, library returned `{checksum}`");
@@ -24375,6 +24369,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_driver_id();
             if (checksum != 42377) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_driver_id` checksum `42377`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_explain_variants();
+            if (checksum != 42771) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_explain_variants` checksum `42771`, library returned `{checksum}`");
             }
         }
         {
@@ -30334,6 +30334,11 @@ internal interface IDatabaseSession {
     /// <exception cref="CoreException"></exception>
     Task<SchemaEntry[]> Databases(CancelToken? @cancel);
     string DriverId();
+    /// <summary>
+    /// The plans the connected server gives, in menu order. Empty for an
+    /// engine without query-plan support.
+    /// </summary>
+    ExplainVariantInfo[] ExplainVariants();
     string? FilePath();
     /// <exception cref="CoreException"></exception>
     Task<FilterChoices> FilterChoices(TableName @table, CancelToken? @cancel);
@@ -30968,6 +30973,18 @@ internal class DatabaseSession : IDatabaseSession, IDisposable {
         return CallWithPointer(thisPtr => FfiConverterString.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_driver_id(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    /// <summary>
+    /// The plans the connected server gives, in menu order. Empty for an
+    /// engine without query-plan support.
+    /// </summary>
+    public ExplainVariantInfo[] ExplainVariants() {
+        return CallWithPointer(thisPtr => FfiConverterSequenceTypeExplainVariantInfo.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_explain_variants(thisPtr,  ref _status)
 )));
     }
     
@@ -73576,8 +73593,9 @@ internal record RowNoteInfo {
         TlsModeTag To
     ) : RowNoteInfo {}
     
-    public record TlsSettingsNotRead: RowNoteInfo {}
-    
+    public record TlsSettingsNotRead (
+        TlsModeTag Mode
+    ) : RowNoteInfo {}
     
     public record TlsFromDriverDefault (
         ForeignSslModeTag Mode
@@ -73665,6 +73683,7 @@ class FfiConverterTypeRowNoteInfo : FfiConverterRustBuffer<RowNoteInfo>{
                 );
             case 8:
                 return new RowNoteInfo.TlsSettingsNotRead(
+                    FfiConverterTypeTlsModeTag.INSTANCE.Read(stream)
                 );
             case 9:
                 return new RowNoteInfo.TlsFromDriverDefault(
@@ -73741,7 +73760,8 @@ class FfiConverterTypeRowNoteInfo : FfiConverterRustBuffer<RowNoteInfo>{
                     + FfiConverterTypeForeignSslModeTag.INSTANCE.AllocationSize(variant_value.From)
                     + FfiConverterTypeTlsModeTag.INSTANCE.AllocationSize(variant_value.To);
             case RowNoteInfo.TlsSettingsNotRead variant_value:
-                return 4;
+                return 4
+                    + FfiConverterTypeTlsModeTag.INSTANCE.AllocationSize(variant_value.Mode);
             case RowNoteInfo.TlsFromDriverDefault variant_value:
                 return 4
                     + FfiConverterTypeForeignSslModeTag.INSTANCE.AllocationSize(variant_value.Mode);
@@ -73814,6 +73834,7 @@ class FfiConverterTypeRowNoteInfo : FfiConverterRustBuffer<RowNoteInfo>{
                 break;
             case RowNoteInfo.TlsSettingsNotRead variant_value:
                 stream.WriteInt(8);
+                FfiConverterTypeTlsModeTag.INSTANCE.Write(variant_value.Mode, stream);
                 break;
             case RowNoteInfo.TlsFromDriverDefault variant_value:
                 stream.WriteInt(9);
@@ -99980,18 +100001,6 @@ internal static class CoreMethods {
         return FfiConverterUInt16.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_func_mcp_default_port( ref _status)
-));
-    }
-
-
-    /// <summary>
-    /// The EXPLAIN options the engine offers, in menu order. Empty for an unknown
-    /// engine or one without query-plan support.
-    /// </summary>
-    public static ExplainVariantInfo[] ExplainVariants(string @engine) {
-        return FfiConverterSequenceTypeExplainVariantInfo.INSTANCE.Lift(
-    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
-    _UniFFILib.uniffi_tablepro_ffi_fn_func_explain_variants(FfiConverterString.INSTANCE.Lower(@engine), ref _status)
 ));
     }
 

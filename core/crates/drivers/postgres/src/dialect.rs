@@ -14,6 +14,7 @@ use tablepro_core::dump::DumpDialect;
 use tablepro_core::edit::{CellExpression, MomentKind};
 use tablepro_core::export::value_to_text;
 use tablepro_core::meta::{EngineRowId, EngineRowIdPart};
+use tablepro_core::plan::ExplainVariant;
 use tablepro_core::server_settings::ServerSettingsDialect;
 use tablepro_core::sql_syntax::{
     ExpressionSyntaxError, HistoryRecording, MAX_EXPRESSION_LEN, MAX_TYPE_LEN, SqlGrammar, TypeSyntaxError,
@@ -23,6 +24,7 @@ use tablepro_core::statement::{BoundParam, ParamType};
 use tablepro_core::value::{Temporal, Value};
 
 use crate::codec::{array_text, high_char};
+use crate::driver::COCKROACH_EXPLAIN_VARIANTS;
 use crate::dump::{CockroachImport, PgDump};
 use crate::server_product::ServerProduct;
 
@@ -228,6 +230,10 @@ impl SqlDialect for PgDialect {
 
     fn settings(&self) -> Option<&dyn ServerSettingsDialect> {
         Some(self)
+    }
+
+    fn explain_variants(&self) -> Option<&'static [ExplainVariant]> {
+        self.is_cockroach().then_some(COCKROACH_EXPLAIN_VARIANTS)
     }
 
     /// A column without a binary decoder is read as the server's text,
@@ -908,5 +914,31 @@ mod tests {
         assert_eq!(ten.insert_overriding_clause(), Some("OVERRIDING SYSTEM VALUE"));
         assert_eq!(dialect().insert_overriding_clause(), Some("OVERRIDING SYSTEM VALUE"));
         assert_eq!(dialect().identity_insert("\"t\"", true), None);
+    }
+
+    #[test]
+    fn cockroachdb_gives_its_plans_as_text_under_the_drivers_ids() {
+        use tablepro_core::DatabaseDriver;
+        use tablepro_core::plan::ExplainPlanFormat;
+
+        let cockroach = PgDialect::new(&crate::server_product::cockroach_info(
+            "CockroachDB CCL v26.4.3 (aarch64-unknown-linux-gnu)",
+        ));
+        let variants = cockroach.explain_variants().expect("its own plans");
+        let own = crate::PgDriver.explain_variants();
+
+        assert!(
+            variants
+                .iter()
+                .all(|variant| variant.format == ExplainPlanFormat::COCKROACH_TEXT)
+        );
+        let ids = |variants: &[ExplainVariant]| -> Vec<(&str, bool)> {
+            variants
+                .iter()
+                .map(|variant| (variant.id, variant.runs_statement()))
+                .collect()
+        };
+        assert_eq!(ids(variants), ids(own));
+        assert!(dialect().explain_variants().is_none());
     }
 }

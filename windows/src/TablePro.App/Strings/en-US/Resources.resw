@@ -6007,7 +6007,10 @@ New fingerprint: {2}</value>
     <value>SSL {0} becomes {1}</value>
   </data>
   <data name="ImportAppNote_TlsSettingsNotRead" xml:space="preserve">
-    <value>Its TLS settings couldn't be read, so it would connect without TLS</value>
+    <value>Its TLS settings couldn't be read, so it imports with SSL set to “{0}”</value>
+  </data>
+  <data name="ImportAppNote_TlsSettingsNotReadWithoutTls" xml:space="preserve">
+    <value>Its TLS settings couldn't be read, and this engine connects without TLS</value>
   </data>
   <data name="ImportAppNote_TlsFromDriverDefault" xml:space="preserve">
     <value>SSL {0} is on because the other app encrypts this connection by default</value>

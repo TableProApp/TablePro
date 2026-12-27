@@ -247,8 +247,23 @@ fn sign_ins_no_driver_has_and_an_unknown_tls_mode_are_named() {
     assert_eq!(kerberos.engine, "MySQL Kerberos");
     assert!(kerberos.additional_fields.is_empty());
     let newer = settings(&collected, "Newer TLS mode");
-    assert_eq!(newer.ssl, None);
+    assert_eq!(ssl_mode(newer), Some(ForeignSslMode::VerifyIdentity));
     assert!(newer.additional_fields.contains_key(TLS_SETTINGS_UNREAD));
+}
+
+#[test]
+fn a_tls_mode_only_one_of_the_two_copies_cannot_name_stays_marked() {
+    let newer_shell = SHELL_STORE.replace("REQUIRED", "REQUIRE_PQ");
+    assert_ne!(newer_shell, SHELL_STORE);
+    let collected = Home::linux()
+        .with_classic(CONNECTIONS)
+        .with_shell(&newer_shell)
+        .collect(&CONNECTIONS_ONLY);
+
+    let warehouse = settings(&collected, "Warehouse");
+    assert_eq!(warehouse.engine, "MariaDB");
+    assert_eq!(ssl_mode(warehouse), Some(ForeignSslMode::VerifyIdentity));
+    assert!(warehouse.additional_fields.contains_key(TLS_SETTINGS_UNREAD));
 }
 
 #[test]
