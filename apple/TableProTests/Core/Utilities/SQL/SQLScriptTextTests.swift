@@ -62,6 +62,17 @@ struct SQLScriptTextTests {
         #expect(Self.oracle.sendableStatements(ddl) == ["CREATE TABLE t (\n  a NUMBER\n)", "CREATE INDEX i ON t (a)"])
     }
 
+    @Test("An Oracle view goes out with the comments that running it again would drop")
+    func oracleSplitsAViewFromItsComments() {
+        let view = "CREATE OR REPLACE VIEW v AS\nSELECT 1 a FROM dual"
+        let comment = "COMMENT ON TABLE v IS 'one; two'"
+        let block = "BEGIN\n  EXECUTE IMMEDIATE 'COMMENT ON COLUMN v.a IS ''x''';\nEND;"
+        let text = "\(view)\n/\n\(comment);\n\(block)\n/\n\(comment);"
+
+        #expect(Self.oracle.sendableStatements(text) == [view, comment, block, comment])
+        #expect(Self.oracle.sendableStatements(ofForeignText: text)?.count == 4)
+    }
+
     /// The generic grammar has no rule for a T-SQL body without BEGIN, so dividing it would send
     /// `CREATE PROCEDURE dbo.p AS SET NOCOUNT ON` on its own.
     @Test("An engine whose grammar is not tracked sends its text whole", arguments: [

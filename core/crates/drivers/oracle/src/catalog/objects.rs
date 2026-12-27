@@ -108,13 +108,11 @@ pub(crate) fn object_definition(
                 ObjectKind::MaterializedView => ViewText::Materialized,
                 _ => ViewText::View,
             };
-            match view_definition(session, server, &relation, what)?.map(|view| view.sql) {
-                Some(sql) if holds_client_directive(&sql, SqlGrammar::Oracle) => {
-                    Some((sql, Some(EditorRefusal::SplitsApart)))
-                }
-                Some(sql) => {
+            match view_definition(session, server, &relation, what)? {
+                Some(view) if view.splits_apart() => Some((view.editor_text(), Some(EditorRefusal::SplitsApart))),
+                Some(view) => {
                     let loses = has_triggers(session, &relation)?.then_some(EditorRefusal::LosesTriggers);
-                    Some((sql, loses))
+                    Some((view.editor_text(), loses))
                 }
                 None => None,
             }

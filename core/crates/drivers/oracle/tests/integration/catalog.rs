@@ -42,6 +42,7 @@ async fn a_schema_is_read_whole() {
             "CREATE MATERIALIZED VIEW place_copy AS SELECT id FROM places",
             "COMMENT ON TABLE places IS 'where'",
             "COMMENT ON TABLE low_sales IS 'the low ones'",
+            "COMMENT ON COLUMN low_sales.id IS 'line one\nline two'",
             "COMMENT ON MATERIALIZED VIEW place_copy IS 'a copy'",
             "CREATE FUNCTION twice(n NUMBER) RETURN NUMBER IS BEGIN RETURN n * 2; END;",
             "CREATE TRIGGER sales_check BEFORE INSERT OR UPDATE ON sales FOR EACH ROW WHEN (new.id > 5) \
@@ -91,7 +92,14 @@ async fn what_a_text_would_lose_is_said(connection: &dyn Connection, modern: boo
     assert_eq!(with_trigger.refusal, Some(EditorRefusal::LosesTriggers));
     let running = session(connection).await;
     run_ok(running.as_ref(), &with_trigger.sql).await;
-    assert_eq!(read().await.refusal, None);
+    let again = read().await;
+    assert_eq!(again.refusal, None);
+    assert!(
+        again.sql.contains("'the low ones'") && again.sql.contains("line two"),
+        "{}",
+        again.sql
+    );
+    assert_eq!(again.sql, with_trigger.sql, "a view run again keeps its comments");
 
     if modern {
         assert_eq!(

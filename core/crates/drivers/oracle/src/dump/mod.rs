@@ -11,7 +11,7 @@ use tablepro_core::dump::{
     DumpTable, TableScript,
 };
 use tablepro_core::meta::TableRef;
-use tablepro_core::sql_syntax::{SqlGrammar, qualify_created_name};
+use tablepro_core::sql_syntax::{SqlGrammar, holds_client_directive, qualify_created_name};
 use tablepro_core::{DriverError, UnsupportedFeature, Value};
 
 use crate::catalog::{
@@ -778,6 +778,30 @@ pub(crate) struct ViewDefinition {
     pub(crate) comments: Vec<DumpStatement>,
 }
 
+impl ViewDefinition {
+    // Making a view again drops its comments, so its text for the editor puts them back.
+    pub(crate) fn editor_text(&self) -> String {
+        let mut text = self.sql.clone();
+        let mut end = "\n/\n";
+        for comment in &self.comments {
+            text.push_str(end);
+            text.push_str(&comment.sql);
+            end = if comment.body { "\n/\n" } else { ";\n" };
+        }
+        if !self.comments.is_empty() {
+            text.push_str(end.trim_end());
+        }
+        text
+    }
+
+    pub(crate) fn splits_apart(&self) -> bool {
+        let comments = self.comments.iter().map(|comment| &comment.sql);
+        std::iter::once(&self.sql)
+            .chain(comments)
+            .any(|sql| holds_client_directive(sql, SqlGrammar::Oracle))
+    }
+}
+
 // The statement that makes one view again, or a materialized view with its rows.
 pub(crate) fn view_definition(
     session: &Session<'_>,
@@ -976,6 +1000,8 @@ fn source_statements(source: &Source) -> Result<Vec<DumpStatement>, DumpSkipReas
 
 #[cfg(test)]
 mod tests {
+    use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan};
+
     use super::*;
     use crate::catalog::index_rows::{orders, read, row};
 
@@ -995,6 +1021,37 @@ mod tests {
             .into_iter()
             .map(|statement| statement.sql)
             .collect()
+    }
+
+    #[test]
+    fn a_views_text_puts_its_comments_back() {
+        let view = |sql: &str, comments: &[&str]| ViewDefinition {
+            sql: sql.to_owned(),
+            comments: comments.iter().map(|comment| comment_on("TABLE v", comment)).collect(),
+        };
+        let statements = |view: &ViewDefinition| {
+            let text = view.editor_text();
+            let settings = LexicalSettings::default_for(SqlGrammar::Oracle);
+            let plan = ScriptPlan::build(&text, SqlGrammar::Oracle, settings);
+            let statements = plan
+                .statements()
+                .iter()
+                .map(|statement| statement.text(&text).to_owned());
+            statements.collect::<Vec<_>>()
+        };
+
+        let commented = view("CREATE VIEW v AS\nSELECT 1 a FROM dual -- one", &["it's", "a\nb", "c"]);
+        let sent = statements(&commented);
+        assert_eq!(sent[0], "CREATE VIEW v AS\nSELECT 1 a FROM dual");
+        let comments = commented.comments.iter().map(|comment| comment.sql.clone());
+        assert_eq!(sent[1..], comments.collect::<Vec<_>>());
+        assert!(!commented.splits_apart());
+
+        assert_eq!(
+            view("CREATE VIEW v AS SELECT 1 a FROM dual", &[]).editor_text(),
+            "CREATE VIEW v AS SELECT 1 a FROM dual"
+        );
+        assert!(view("CREATE VIEW v AS\nSELECT 1 a\n/\nFROM dual", &[]).splits_apart());
     }
 
     fn unique(name: &str, columns: &[&str]) -> Constraint {
