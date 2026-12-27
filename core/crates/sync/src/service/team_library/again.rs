@@ -11,7 +11,7 @@ use super::super::push::next_rv;
 use super::super::sealed;
 use super::super::{ServiceSync, Session, begin};
 use super::plan::kind_of;
-use super::send::{Opened, Outgoing, Rows, SEND_ITEMS, Sent, envelopes_of, row_key, sealed_version};
+use super::send::{Opened, Outgoing, Rows, SEND_ITEMS, Sent, row_key, sealed_version};
 use super::unsent::name_of;
 use super::{LIBRARY_KINDS, library_kind};
 use crate::api::control::PassReason;
@@ -130,7 +130,6 @@ impl ServiceSync {
                     rv,
                     body: RecordBody::Fields(fields.clone()),
                     convert: false,
-                    envelopes: Vec::new(),
                 },
             });
         }
@@ -328,7 +327,6 @@ impl ServiceSync {
                 rv: Version::FIRST,
                 body: RecordBody::Deleted,
                 convert: false,
-                envelopes: envelopes_of(&rows, &key),
                 key,
             })
             .collect();

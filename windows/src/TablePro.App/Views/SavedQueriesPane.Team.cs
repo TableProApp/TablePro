@@ -207,7 +207,7 @@ public sealed partial class SavedQueriesPane
             content.Children.Add(list);
         }
 
-        var encryption = TeamEncryptionText.Short(team.Encryption);
+        var encryption = TeamEncryptionText.Short(team);
         var expander = new Expander
         {
             Header = encryption.Length == 0 ? name : TeamHeader(name, encryption),

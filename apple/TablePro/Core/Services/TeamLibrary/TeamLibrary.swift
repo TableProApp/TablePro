@@ -196,15 +196,20 @@ internal final class TeamLibrary: ObservableObject {
             // The teams show whatever else fails to read; the status and the edits keep their last reading.
             let statuses = (try? await engine.teamScopeStatus(expectedOwner: owner)) ?? lastStatuses
             let unsent = (try? await engine.unsentTeamEdits(expectedOwner: owner)) ?? self.unsent
+            var encryption: [String: TeamEncryptionStatus] = [:]
+            for team in teams {
+                var state = Self.encryption(engine.encryptionStatus(of: team), problem: Self.problem(of: team.teamId, in: statuses))
+                if state.access == .keyStopped(.unknown), let stop = try? await engine.keyStop(team: team.teamId) {
+                    state.access = .keyStopped(stop)
+                }
+                encryption[team.teamId] = state == .unknown ? nil : state
+            }
             guard started == generation, session == shownSession else { return }
-            let encryption = teams
-                .map { ($0.teamId, Self.encryption(engine.encryptionStatus(of: $0), problem: Self.problem(of: $0.teamId, in: statuses))) }
-                .filter { $0.1 != .unknown }
             commit(
                 teams: teams,
                 statuses: statuses,
                 unsent: unsent,
-                encryption: Dictionary(encryption, uniquingKeysWith: { first, _ in first })
+                encryption: encryption
             )
             // From the same service: one read while another provider's service opens would wait for the state file
             // this one still holds (E2E F17).

@@ -37,6 +37,20 @@ internal enum TeamLibraryAccess: Equatable, Sendable {
     case approvalNeeded
     case rotationDue
     case restartHeld
+    // The items show and edits wait, until this Mac can use the team's current key.
+    case keyStopped(TeamKeyStop)
+    // The items show, and this Mac takes no new key of the team.
+    case keyEnded
+}
+
+// Who can start a stopped team key again (core ADR 0056, Teams).
+internal enum TeamKeyStop: Equatable, Sendable {
+    // A restored server lost the key. The computer that made it sends it again by itself.
+    case restored
+    // An owner or admin who held the version this Mac stopped at has to confirm this Mac again.
+    case needsConfirmation
+    // Not read yet, so nothing says whom to ask.
+    case unknown
 }
 
 internal struct TeamEncryptionStatus: Equatable, Sendable {
@@ -49,11 +63,17 @@ internal struct TeamEncryptionStatus: Equatable, Sendable {
     var access: TeamLibraryAccess?
     // Items under a key no one holds, left after a restart until the owner removes them.
     var unreadableItems = 0
-    // Items this Mac holds back, or shows an older copy of, until the owner's computer has encrypted them.
+    // While sealing, items this Mac holds back or shows an older copy of until the owner's computer has encrypted them.
+    // Once sealed, items the server still has in the clear.
     var waitingItems = 0
 
     var isOn: Bool {
         state?.isOn ?? false
+    }
+
+    // The server's word alone doesn't make a team end-to-end encrypted.
+    var hasItemsInTheClear: Bool {
+        state == .sealed && waitingItems > 0
     }
 }
 
@@ -209,7 +229,11 @@ internal struct TeamEncryptionProgress: Equatable, Sendable {
 
         // The core tries any other failure again by itself.
         var isStalled: Bool {
-            self == .failed(code: "sync.team_library.conversion_stalled")
+            self == .failed(code: "sync.team_library.conversion_stalled") || leftItemsInTheClear
+        }
+
+        var leftItemsInTheClear: Bool {
+            self == .failed(code: "sync.team_library.left_in_the_clear")
         }
     }
 

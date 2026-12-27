@@ -235,7 +235,7 @@ struct TeamEncryptionSheetTests {
     }
 
     @Test("Every state of the section and the sheet draws in light and dark", arguments: [
-        F.status(.unavailable), F.status(.off(requiredAfter: nil)), F.status(.sealing), F.status(.sealed, unreadable: 2),
+        F.status(.unavailable), F.status(.off(requiredAfter: nil)), F.status(.sealing), F.status(.sealed, unreadable: 2), F.status(.sealed, waiting: 2),
         F.status(.undone), F.status(.serverTooOld),
     ])
     func draws(status: TeamEncryptionStatus) async throws {

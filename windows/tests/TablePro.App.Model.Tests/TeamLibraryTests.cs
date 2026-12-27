@@ -489,6 +489,7 @@ public sealed class TeamLibraryTests
     }
 
     [Theory]
+    [InlineData(TeamProblems.EncryptionOff)]
     [InlineData(TeamProblems.NoTeamKey)]
     [InlineData(TeamProblems.NotConfirmed)]
     [InlineData(TeamProblems.RotationDue)]

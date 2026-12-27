@@ -127,7 +127,8 @@ private struct TeamItemContents: View {
         if !item.others.isEmpty {
             DisclosureGroup(isExpanded: $showsOthers) {
                 VStack(alignment: .leading, spacing: 2) {
-                    ForEach(item.others, id: \.path) { member in
+                    // By place: a name with a dot in it can spell another member's path, and each has to show.
+                    ForEach(Array(item.others.enumerated()), id: \.offset) { _, member in
                         line(member.path, TeamEncryptionText.value(of: member), isCode: member.value != nil)
                     }
                 }

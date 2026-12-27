@@ -11,7 +11,10 @@ import TableProFFI
 nonisolated protocol TeamEncryptionEngine: Sendable {
     // Read with the team itself, so the list and the notices need no extra call.
     func encryptionStatus(of team: TeamLibraryTeamInfo) -> TeamEncryptionStatus
+    // Why the team's key stopped on this Mac, which `encryptionStatus` can't tell.
+    func keyStop(team: String) async throws -> TeamKeyStop
     func checkEncryption(owner: TeamLibraryOwnerArg, team: String) async throws -> TeamEncryptionCheck
+    // On an encrypted team it checks again for items left in the clear.
     // Answers `sync.step_up_required` before a fresh step-up, and `sync.team_library.not_ready` once the check is out
     // of date.
     func turnOnEncryption(owner: TeamLibraryOwnerArg, team: String, acknowledging accounts: [String]) async throws -> TeamEncryptionProgress
