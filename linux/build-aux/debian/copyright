@@ -1671,8 +1671,7 @@ License: Apache-2.0 and Expat
   * Copyright Jörn Horstmann
   * https://github.com/jhorstmann/compact-thrift
 
-Files: vendor/ashpd-0.13.13/*
- vendor/ashpd-0.14.3/*
+Files: vendor/ashpd-0.14.3/*
 Copyright: 2020 Bilal Elmoussaoui
 License: Expat
  MIT License
@@ -12994,7 +12993,7 @@ License: Expat
  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  SOFTWARE.
 
-Files: vendor/libc-0.2.189/*
+Files: vendor/libc-0.2.192/*
 Copyright: The Rust Project Developers
 License: Apache-2.0 or Expat
  On Debian systems, the complete text of the Apache License, Version 2.0
@@ -23516,11 +23515,13 @@ Files: vendor/windows-0.62.2/*
  vendor/windows-future-0.3.2/*
  vendor/windows-implement-0.60.2/*
  vendor/windows-interface-0.59.3/*
+ vendor/windows-link-0.101.0/*
  vendor/windows-link-0.2.1/*
  vendor/windows-numerics-0.3.1/*
  vendor/windows-registry-0.6.1/*
  vendor/windows-result-0.4.1/*
  vendor/windows-strings-0.5.1/*
+ vendor/windows-sys-0.101.0/*
  vendor/windows-sys-0.52.0/*
  vendor/windows-sys-0.61.2/*
  vendor/windows-targets-0.52.6/*
@@ -23980,9 +23981,9 @@ License: Expat
  SOFTWARE.
 
 Files: vendor/zbus-5.19.0/*
- vendor/zbus-6.3.0/*
+ vendor/zbus-6.9.0/*
  vendor/zbus_macros-5.19.0/*
- vendor/zbus_macros-6.6.0/*
+ vendor/zbus_macros-6.9.0/*
  vendor/zbus_names-4.3.4/*
  vendor/zbus_utils-6.2.0/*
  vendor/zvariant-5.15.0/*
@@ -24015,7 +24016,7 @@ License: Expat
  IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
  DEALINGS IN THE SOFTWARE.
 
-Files: vendor/zcheapstr-1.1.0/*
+Files: vendor/zcheapstr-1.4.0/*
 Copyright: 2026 Zeeshan Ali Khan & zcheapstr contributors
 License: Expat
  Copyright (c) 2026 Zeeshan Ali Khan & zcheapstr contributors
@@ -24347,6 +24348,35 @@ License: Expat
  IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
  DEALINGS IN THE SOFTWARE.
 
+Files: vendor/zocket-0.2.2/*
+Copyright: 2026 Zeeshan Ali Khan & zocket contributors
+License: Expat
+ Copyright (c) 2026 Zeeshan Ali Khan & zocket contributors
+ .
+ Permission is hereby granted, free of charge, to any
+ person obtaining a copy of this software and associated
+ documentation files (the "Software"), to deal in the
+ Software without restriction, including without
+ limitation the rights to use, copy, modify, merge,
+ publish, distribute, sublicense, and/or sell copies of
+ the Software, and to permit persons to whom the Software
+ is furnished to do so, subject to the following
+ conditions:
+ .
+ The above copyright notice and this permission notice
+ shall be included in all copies or substantial portions
+ of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+ TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+ PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+ SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+ DEALINGS IN THE SOFTWARE.
+
 Files: vendor/zopfli-0.8.3/*
 Copyright: 2011 Google Inc.
 License: Apache-2.0
@@ -24377,6 +24407,35 @@ License: Apache-2.0
     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
     See the License for the specific language governing permissions and
     limitations under the License.
+
+Files: vendor/zoter-0.3.0/*
+Copyright: 2026 Zeeshan Ali Khan & zoter contributors
+License: Expat
+ Copyright (c) 2026 Zeeshan Ali Khan & zoter contributors
+ .
+ Permission is hereby granted, free of charge, to any
+ person obtaining a copy of this software and associated
+ documentation files (the "Software"), to deal in the
+ Software without restriction, including without
+ limitation the rights to use, copy, modify, merge,
+ publish, distribute, sublicense, and/or sell copies of
+ the Software, and to permit persons to whom the Software
+ is furnished to do so, subject to the following
+ conditions:
+ .
+ The above copyright notice and this permission notice
+ shall be included in all copies or substantial portions
+ of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+ TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+ PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+ SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+ DEALINGS IN THE SOFTWARE.
 
 Files: vendor/zruntime-0.2.5/*
 Copyright: 2026 Zeeshan Ali Khan & zruntime contributors

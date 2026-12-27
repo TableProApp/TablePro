@@ -6940,7 +6940,7 @@ SOFTWARE.
 MIT License
 
 Used by:
-  libc 0.2.189
+  libc 0.2.192
 
 Copyright (c) The Rust Project Developers
 
