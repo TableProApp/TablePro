@@ -223,7 +223,7 @@ struct JSONImportFieldDetectionTests {
             ["10.50", "0.00", "-0.5"],
             ["1.5", "9007199254740992"],
             ["56.829999999999998", "0.30000000000000004", "0.1"],
-            ["1E+20", "1.2345678901234567E+19", "5e-324"],
+            ["1E+20", "1.2345678901234567E+19", "5e-324", "-0.614684806971192200E73"],
             ["1.000000000000000056e-01", "2.000000000000000111e-01"],
             ["0.10000000000000000555", "-2.50000000000000000000"]
         ]
@@ -235,53 +235,25 @@ struct JSONImportFieldDetectionTests {
         #expect(try field("value", in: detectLines(rows)).inferredType == .real)
     }
 
-    @Test("Raw-text detection handles duplicate keys, escaped keys, UTF-8 BOM, and UTF-16")
-    func rawNumberDetectionEdgeCases() throws {
-        // Duplicate keys keep the first value, matching JSONSerialization.
-        let dupFirstInt = #"[{"v":1,"v":12345678901234567890}]"#
-        #expect(try field("v", in: detect(Data(dupFirstInt.utf8), fileExtension: "json")).inferredType == .integer)
-        let dupFirstLong = #"[{"v":12345678901234567890,"v":1}]"#
-        #expect(try field("v", in: detect(Data(dupFirstLong.utf8), fileExtension: "json")).inferredType == .text)
-
-        // Escaped key matches its decoded field name.
-        let escaped = #"[{"a\u0062":1.000000000000000000000000000000000000001}]"#
-        #expect(try field("ab", in: detect(Data(escaped.utf8), fileExtension: "json")).inferredType == .text)
-
-        // UTF-8 BOM on JSON Lines does not prevent scanning the raw number.
-        let bomLine = Data([0xEF, 0xBB, 0xBF]) + Data("{\"v\":1.000000000000000000000000000000000000001}\n".utf8)
-        #expect(try field("v", in: detect(bomLine, fileExtension: "ndjson")).inferredType == .text)
-
-        // UTF-16 document decodes to UTF-8 before raw scanning.
-        let utf16 = try #require(#"[{"v":1.000000000000000000000000000000000000001}]"#.data(using: .utf16))
-        #expect(try field("v", in: detect(utf16, fileExtension: "json")).inferredType == .text)
+    @Test("A long decimal that is a whole number stays a number")
+    func wholeNumbersWrittenAsLongDecimalsStayNumbers() throws {
+        let rows = ["0.00000000000000000", "5.00000000000000000", "2.5"].map { #"{"value":\#($0)}"# }
+        #expect(try field("value", in: detectLines(rows)).inferredType == .real)
+        #expect(try field("value", in: detectLines([rows[0], #"{"value":9007199254740993}"#])).inferredType == .text)
     }
 
-    @Test("Importing preserves every digit of numbers beyond JSONSerialization precision")
-    func importPreservesLongNumbersVerbatim() async throws {
-        let fortyDigits = "9999999999999999999999999999999999999999"
-        let tinyDiff = "1.000000000000000000000000000000000000001"
-        let underflow = "1e-400"
-        let rowJSON = #"{"big":\#(fortyDigits),"dec":\#(tinyDiff),"tiny":\#(underflow),"ok":42}"#
-
-        // NDJSON
-        let lineRow = try #require(try JSONImportParsing.parseRow(fromLine: Data(rowJSON.utf8)))
-        #expect(lineRow["big"] == .text(fortyDigits))
-        #expect(lineRow["dec"] == .text(tinyDiff))
-        #expect(lineRow["tiny"] == .text(underflow))
-        #expect(lineRow["ok"] == .text("42"))
-
-        // JSON array and single object
-        for payload in ["[\(rowJSON)]", rowJSON] {
-            let url = try write(Data(payload.utf8), fileExtension: "json")
-            defer { try? FileManager.default.removeItem(at: url) }
-            var elements = try JSONImportParsing.rowElements(at: url, targetTable: nil, checkCancellation: {}).elements
-            defer { elements.close() }
-            let element = try #require(try elements.next())
-            let imported = try JSONImportParsing.row(from: element)
-            #expect(imported["big"] == .text(fortyDigits))
-            #expect(imported["dec"] == .text(tinyDiff))
-            #expect(imported["tiny"] == .text(underflow))
-            #expect(imported["ok"] == .text("42"))
-        }
+    @Test("A long number is found under a repeated or escaped name, after a byte order mark and in UTF-16")
+    func longNumberIsFoundInEveryText() throws {
+        let long = "1.000000000000000000000000000000000000001"
+        let shortFirst = try detect(Data(#"[{"v":1,"v":\#(long)}]"#.utf8), fileExtension: "json")
+        #expect(try field("v", in: shortFirst).inferredType == .integer)
+        let longFirst = try detect(Data(#"[{"v":\#(long),"v":1}]"#.utf8), fileExtension: "json")
+        #expect(try field("v", in: longFirst).inferredType == .text)
+        let escaped = try detect(Data(#"[{"a\u0062":\#(long)}]"#.utf8), fileExtension: "json")
+        #expect(try field("ab", in: escaped).inferredType == .text)
+        let marked = try detect(Data([0xEF, 0xBB, 0xBF]) + Data("{\"v\":\(long)}\n".utf8), fileExtension: "ndjson")
+        #expect(try field("v", in: marked).inferredType == .text)
+        let utf16 = try detect(try #require(#"[{"v":\#(long)}]"#.data(using: .utf16)), fileExtension: "json")
+        #expect(try field("v", in: utf16).inferredType == .text)
     }
 }

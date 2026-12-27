@@ -30,11 +30,8 @@ nonisolated struct JSONStreamedElements: JSONElementSequence {
         guard hasMore else { return nil }
         let value = try reader.readValue()
         hasMore = try reader.continueArray()
-        return try autoreleasepool {
-            let object = try JSONSerialization.jsonObject(with: value, options: .fragmentsAllowed)
-            guard let row = object as? NSDictionary else { return object }
-            return JSONImportParsing.rowPreservingLongNumbers(row, rawBytes: value)
-        }
+        let object: Any = try autoreleasepool { try JSONValueParser.parse(value) }
+        return object
     }
 
     func close() {

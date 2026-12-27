@@ -13,13 +13,12 @@ nonisolated enum JSONImportParsing {
     }
 
     static func parseRow(fromLine line: Data) throws -> [String: PluginCellValue]? {
-        try object(fromLine: line).map { convertRow($0, rawBytes: line) }
+        try object(fromLine: line).map(convertRow)
     }
 
     static func object(fromLine line: Data) throws -> NSDictionary? {
         guard !isBlank(line) else { return nil }
-        let object = try JSONSerialization.jsonObject(with: line)
-        guard let dict = object as? NSDictionary else {
+        guard let dict = try JSONValueParser.parse(line) as? NSDictionary else {
             throw PluginImportError.importFailed("Each line must be a JSON object")
         }
         return dict
@@ -56,8 +55,8 @@ nonisolated enum JSONImportParsing {
             case .singleObject(let offset):
                 defer { reader.close() }
                 var row: [String: PluginCellValue] = [:]
-                try members(ofObjectAt: offset, in: &reader) { name, value, rawBytes in
-                    row[name] = cellValue(from: value, rawBytes: rawBytes)
+                try members(ofObjectAt: offset, in: &reader) { name, value in
+                    row[name] = cellValue(from: value)
                 }
                 return (JSONSingleRow(row), 1)
             }
@@ -72,7 +71,7 @@ nonisolated enum JSONImportParsing {
     static func members(
         ofObjectAt offset: Int,
         in reader: inout JSONDocumentReader,
-        _ body: (String, Any, Data) throws -> Void
+        _ body: (String, Any) throws -> Void
     ) throws {
         try reader.seek(to: offset)
         guard try reader.enterObject() else { return }
@@ -82,7 +81,7 @@ nonisolated enum JSONImportParsing {
             let value = try reader.readValue()
             guard names.insert(name).inserted else { continue }
             try autoreleasepool {
-                try body(name, try JSONSerialization.jsonObject(with: value, options: .fragmentsAllowed), value)
+                try body(name, try JSONValueParser.parse(value))
             }
         } while try reader.continueObject()
     }
@@ -157,33 +156,6 @@ nonisolated enum JSONImportParsing {
         return converted
     }
 
-    static func convertRow(_ row: NSDictionary, rawBytes: Data) -> [String: PluginCellValue] {
-        var converted = convertRow(row)
-        JSONRawObjectScanner.forEachRawNumber(in: rawBytes) { name, rawText in
-            if JSONValueKind(numberText: rawText) == .other {
-                converted[name] = .text(rawText)
-            }
-        }
-        return converted
-    }
-
-    // Keeps normal elements as `NSDictionary`, and converts only rows holding a number that
-    // `JSONSerialization` rounds or underflows so long numeric values import verbatim.
-    static func rowPreservingLongNumbers(_ row: NSDictionary, rawBytes: Data) -> Any {
-        var overrides: [String: String] = [:]
-        JSONRawObjectScanner.forEachRawNumber(in: rawBytes) { name, rawText in
-            if JSONValueKind(numberText: rawText) == .other {
-                overrides[name] = rawText
-            }
-        }
-        guard !overrides.isEmpty else { return row }
-        var converted = convertRow(row)
-        for (name, rawText) in overrides {
-            converted[name] = .text(rawText)
-        }
-        return converted
-    }
-
     static func cellValue(from json: Any) -> PluginCellValue {
         switch json {
         case is NSNull:
@@ -193,19 +165,13 @@ nonisolated enum JSONImportParsing {
                 return .text(number.boolValue ? "true" : "false")
             }
             return .text(NumberText.text(for: number))
+        case let raw as NumberText.RawNumber:
+            return .text(raw.text)
         case let string as String:
             return .text(string)
         default:
             return .text(serialize(json))
         }
-    }
-
-    static func cellValue(from json: Any, rawBytes: Data) -> PluginCellValue {
-        if let rawText = JSONRawObjectScanner.rawNumberText(in: rawBytes),
-           JSONValueKind(numberText: rawText) == .other {
-            return .text(rawText)
-        }
-        return cellValue(from: json)
     }
 
     private static func serialize(_ object: Any) -> String {
@@ -232,9 +198,9 @@ nonisolated enum JSONImportParsing {
         let rows = try JSONDocumentOutline.rows(in: &reader, targetTable: targetTable) { reader, slot in
             let value = try reader.readValue()
             try autoreleasepool {
-                let object = try JSONSerialization.jsonObject(with: value, options: .fragmentsAllowed)
+                let object = try JSONValueParser.parse(value)
                 guard let slot, let row = object as? NSDictionary else { return }
-                surveys[slot, default: JSONFieldSurvey()].add(row, rawBytes: value)
+                surveys[slot, default: JSONFieldSurvey()].add(row)
             }
         }
         switch rows {
@@ -242,8 +208,8 @@ nonisolated enum JSONImportParsing {
             return surveys[slot]?.fields ?? []
         case .singleObject(let offset):
             var survey = JSONFieldSurvey()
-            try members(ofObjectAt: offset, in: &reader) { name, value, rawBytes in
-                survey.add(value, rawBytes: rawBytes, named: name)
+            try members(ofObjectAt: offset, in: &reader) { name, value in
+                survey.add(value, named: name)
             }
             return survey.fields
         }
@@ -256,7 +222,7 @@ nonisolated enum JSONImportParsing {
         while let line = try lines.next() {
             autoreleasepool {
                 guard let row = try? object(fromLine: line) else { return }
-                survey.add(row, rawBytes: line)
+                survey.add(row)
             }
         }
         return survey.fields
