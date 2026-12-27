@@ -9,15 +9,16 @@ use serde_json::json;
 use tablepro_records::Kind;
 use tablepro_records::envelope::SecretKind;
 use tablepro_storage::{TeamLibraryEnvelope, TeamLibraryKind};
-use tablepro_sync::api::control::{ConflictChoice, SyncControl};
+use tablepro_sync::api::control::{ConflictChoice, PassReason, SyncControl};
 use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::state::{Row, RowRange, Table};
 use tablepro_sync::api::team_library::{TeamItemRef, TeamLibraryControl, TeamPublish, TeamSecret, TeamSecrets};
 use tablepro_sync::api::transport::RejectedCode;
-use tablepro_sync_testing::service::Policies;
+use tablepro_sync_testing::service::{FakeServer, Policies};
 
 use super::device::Device;
+use super::harness::new_account;
 use super::team_encryption::{answer_all, connection_world, plant_connection, pushes, settle, state, turn_on};
 use super::team_library_sealed::{
     CONNECTION, LIBRARY_CONNECTION, SECOND, World, approve_all, connection, id, password, problem, publish,
@@ -1093,5 +1094,29 @@ async fn a_password_left_behind_by_a_cut_push_goes_over_none_set_for_a_later_mov
         if approves {
             assert_eq!(passwords(&world.editor, &world).await, ["newer"], "{case}");
         }
+    }
+}
+
+// Damaged, or written by a newer app.
+#[tokio::test]
+async fn a_team_library_file_that_does_not_read_stops_no_personal_sync() {
+    for bytes in ["{", r#"{"kind":"team_library","version":99}"#] {
+        let server = FakeServer::new();
+        let dir = tempfile::tempdir().unwrap();
+        let device = Device::with_team_library(&server, new_account(), "alone", dir.path()).await;
+        device.genesis().await;
+        let whole = device.try_pass().await.unwrap();
+        let poll = device.sync.run_pass(PassReason::ApprovalPoll).await.unwrap();
+        let file = device.store.as_ref().unwrap().path().to_owned();
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, bytes).unwrap();
+
+        let passed = device.try_pass().await.unwrap();
+        let polled = device.sync.run_pass(PassReason::ApprovalPoll).await.unwrap();
+
+        assert!(passed.reached.contains(&ScopeName::Personal), "{bytes}");
+        assert_eq!(passed.reached, whole.reached, "{bytes}");
+        assert_eq!(polled.reached, poll.reached, "{bytes}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), bytes);
     }
 }
