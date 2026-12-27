@@ -178,7 +178,8 @@ impl Constraint {
             (true, true) => " DEFERRABLE INITIALLY DEFERRED",
         };
         let state = match (self.disabled, self.validated) {
-            (true, _) => " DISABLE",
+            (true, true) => " DISABLE VALIDATE",
+            (true, false) => " DISABLE",
             (false, false) => " ENABLE NOVALIDATE",
             (false, true) => "",
         };
@@ -433,6 +434,7 @@ mod tests {
         let check = Constraint {
             generated_name: true,
             disabled: true,
+            validated: false,
             ..constraint(Rule::Check("qty > 0 -- some".to_owned()))
         };
         assert_eq!(
@@ -474,10 +476,25 @@ mod tests {
     }
 
     #[test]
+    fn a_constraint_that_is_off_and_still_holds_goes_on_refusing_changes() {
+        for rule in [Rule::Unique(vec!["A".to_owned()]), Rule::Check("a > 0".to_owned())] {
+            let off = Constraint {
+                disabled: true,
+                ..constraint(rule)
+            };
+
+            let sql = off.add_to(&dialect(), "t").unwrap();
+
+            assert!(sql.ends_with(") DISABLE VALIDATE"), "{sql}");
+        }
+    }
+
+    #[test]
     fn a_foreign_key_that_is_off_stays_off() {
         let key = Constraint {
             generated_name: true,
             disabled: true,
+            validated: false,
             ..constraint(Rule::ForeignKey(
                 vec!["P".to_owned()],
                 References {
