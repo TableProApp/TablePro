@@ -578,6 +578,8 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
     func generateDropColumnSQL(table: String, schema: String?, columnName: String) -> String?
     func generateAddIndexSQL(table: String, schema: String?, index: PluginIndexDefinition) -> String?
     func generateDropIndexSQL(table: String, schema: String?, indexName: String) -> String?
+    // The index as `fetchIndexes` read it, for a driver whose statement depends on what owns it.
+    func generateDropIndexSQL(table: String, schema: String?, index: PluginIndexDefinition) -> String?
     func generateModifyIndexSQL(table: String, schema: String?, oldIndexName: String, newIndex: PluginIndexDefinition) -> String?
     func generateAddForeignKeySQL(table: String, schema: String?, fk: PluginForeignKeyDefinition) -> String?
     func generateDropForeignKeySQL(table: String, schema: String?, constraintName: String) -> String?
@@ -1522,6 +1524,10 @@ public extension PluginDatabaseDriver {
 
     func generateDropIndexSQL(table: String, schema: String?, indexName: String) -> String? {
         generateDropIndexSQL(table: table, indexName: indexName)
+    }
+
+    func generateDropIndexSQL(table: String, schema: String?, index: PluginIndexDefinition) -> String? {
+        generateDropIndexSQL(table: table, schema: schema, indexName: index.name)
     }
 
     func generateModifyIndexSQL(

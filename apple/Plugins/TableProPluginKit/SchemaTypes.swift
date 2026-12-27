@@ -330,6 +330,10 @@ public struct PluginIndexDefinition: Sendable {
     /// `whereClause` as a `CREATE INDEX` on another schema has to write it, or nil to write
     /// `whereClause`.
     public let ddlWhereClause: String?
+    // See `PluginIndexInfo.descendingColumns`.
+    public let descendingColumns: [String]?
+    // See `PluginIndexInfo.isConstraint`.
+    public let isConstraint: Bool
 
     /// The signature published before key expressions, `INCLUDE` columns and the DDL spellings
     /// existed, kept byte-identical and disfavoured for the same reason as `PluginIndexInfo`'s.
@@ -352,8 +356,11 @@ public struct PluginIndexDefinition: Sendable {
         self.includedColumns = nil
         self.ddlMethodAndKeys = nil
         self.ddlWhereClause = nil
+        self.descendingColumns = nil
+        self.isConstraint = false
     }
 
+    @_disfavoredOverload
     public init(
         name: String,
         columns: [String],
@@ -376,6 +383,36 @@ public struct PluginIndexDefinition: Sendable {
         self.includedColumns = includedColumns
         self.ddlMethodAndKeys = ddlMethodAndKeys
         self.ddlWhereClause = ddlWhereClause
+        self.descendingColumns = nil
+        self.isConstraint = false
+    }
+
+    public init(
+        name: String,
+        columns: [String],
+        isUnique: Bool = false,
+        indexType: String? = nil,
+        columnPrefixes: [String: Int]? = nil,
+        whereClause: String? = nil,
+        expressions: [String]?,
+        includedColumns: [String]?,
+        ddlMethodAndKeys: String?,
+        ddlWhereClause: String?,
+        descendingColumns: [String]?,
+        isConstraint: Bool
+    ) {
+        self.name = name
+        self.columns = columns
+        self.isUnique = isUnique
+        self.indexType = indexType
+        self.columnPrefixes = columnPrefixes
+        self.whereClause = whereClause
+        self.expressions = expressions
+        self.includedColumns = includedColumns
+        self.ddlMethodAndKeys = ddlMethodAndKeys
+        self.ddlWhereClause = ddlWhereClause
+        self.descendingColumns = descendingColumns
+        self.isConstraint = isConstraint
     }
 }
 

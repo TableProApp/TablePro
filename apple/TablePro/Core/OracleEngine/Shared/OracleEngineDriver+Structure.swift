@@ -88,7 +88,11 @@ nonisolated extension OracleEngineDriver {
     }
 
     func generateDropIndexSQL(table: String, schema: String?, indexName: String) -> String? {
-        statement(.dropIndex(name: indexName), table: table, schema: schema)
+        statement(.dropIndex(name: indexName, isConstraint: false), table: table, schema: schema)
+    }
+
+    func generateDropIndexSQL(table: String, schema: String?, index: PluginIndexDefinition) -> String? {
+        statement(.dropIndex(name: index.name, isConstraint: index.isConstraint), table: table, schema: schema)
     }
 
     func generateAddForeignKeySQL(table: String, schema: String?, fk: PluginForeignKeyDefinition) -> String? {
@@ -131,6 +135,28 @@ nonisolated extension OracleEngineDriver {
     }
 }
 
+nonisolated extension IndexKeyInput {
+    var text: String {
+        switch self {
+        case .column(let name, _): name
+        case .expression(let sql, _): sql
+        }
+    }
+
+    var isDescending: Bool {
+        switch self {
+        case .column(_, let descending), .expression(_, let descending): descending
+        }
+    }
+
+    var isExpression: Bool {
+        switch self {
+        case .column: false
+        case .expression: true
+        }
+    }
+}
+
 nonisolated enum OracleEngineStructure {
     static func column(_ column: PluginColumnDefinition, supportsIdentity: Bool) -> EngineColumnDefinition {
         let isIdentity = column.autoIncrement && supportsIdentity
@@ -147,13 +173,18 @@ nonisolated enum OracleEngineStructure {
         )
     }
 
-    static func index(_ index: PluginIndexDefinition) -> IndexInput {
-        IndexInput(
+    static func index(_ index: PluginIndexDefinition) -> EngineIndex {
+        EngineIndex(
             name: index.name,
-            keys: index.columns.map { .column(name: $0, descending: false) },
+            keys: index.columns.map { key in
+                let isDescending = index.descendingColumns?.contains(key) ?? false
+                return index.expressions?.contains(key) == true
+                    ? .expression(sql: key, descending: isDescending)
+                    : .column(name: key, descending: isDescending)
+            },
             unique: index.isUnique,
             primary: false,
-            predicate: nil
+            isConstraint: index.isConstraint
         )
     }
 

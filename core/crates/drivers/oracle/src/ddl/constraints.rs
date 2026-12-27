@@ -2,7 +2,7 @@ use tablepro_core::ForeignKeyInfo;
 use tablepro_core::ddl::ddl_sql::{column_list, foreign_key_sql, index_keys_sql};
 use tablepro_core::ddl::{ForeignKeyEnforcement, TableDefinition};
 use tablepro_core::dialect::SqlDialect;
-use tablepro_core::meta::{IndexInfo, TableRef};
+use tablepro_core::meta::{IndexInfo, IndexKey, TableRef};
 
 use crate::dialect::{OracleDialect, quote};
 
@@ -23,7 +23,8 @@ pub(super) fn foreign_key(dialect: &OracleDialect, table: &TableRef, key: &Forei
 
 // An index named alone would go to the session's schema, not the table's.
 pub(super) fn create_index(dialect: &OracleDialect, table: &TableRef, index: &IndexInfo) -> String {
-    if index.constraint.is_some() {
+    let plain = |key: &IndexKey| matches!(key, IndexKey::Column { descending: false, .. });
+    if index.constraint.is_some() && index.keys.iter().all(plain) {
         let kind = if index.primary { "PRIMARY KEY" } else { "UNIQUE" };
         return format!(
             "ALTER TABLE {} ADD CONSTRAINT {} {kind} ({})",

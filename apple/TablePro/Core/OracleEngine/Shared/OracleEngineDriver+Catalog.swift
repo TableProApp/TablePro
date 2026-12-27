@@ -98,13 +98,21 @@ nonisolated extension OracleEngineDriver {
             .sorted { $0.name < $1.name }
     }
 
-    static func indexInfo(_ index: StructureIndex) -> PluginIndexInfo {
-        PluginIndexInfo(
+    static func indexInfo(_ index: EngineIndex) -> PluginIndexInfo {
+        let expressions = index.keys.filter(\.isExpression).map(\.text)
+        return PluginIndexInfo(
             name: index.name,
-            columns: index.keys.map { $0.hasSuffix(" DESC") ? String($0.dropLast(5)) : $0 },
+            columns: index.keys.map(\.text),
             isUnique: index.unique,
             isPrimary: index.primary,
-            type: "BTREE"
+            type: "BTREE",
+            expressions: expressions.isEmpty ? nil : expressions,
+            includedColumns: nil,
+            ddlMethodAndKeys: nil,
+            ddlWhereClause: nil,
+            isValid: nil,
+            descendingColumns: index.keys.filter(\.isDescending).map(\.text),
+            isConstraint: index.isConstraint
         )
     }
 
