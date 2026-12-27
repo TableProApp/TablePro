@@ -47622,7 +47622,8 @@ internal record RecordedServerRecord (
     string DriverId, 
     string Host, 
     ushort Port, 
-    TlsModeTag TlsMode
+    TlsModeTag TlsMode, 
+    bool Tunnelled
 ) {
 }
 
@@ -47634,7 +47635,8 @@ class FfiConverterTypeRecordedServerRecord: FfiConverterRustBuffer<RecordedServe
             DriverId: FfiConverterString.INSTANCE.Read(stream),
             Host: FfiConverterString.INSTANCE.Read(stream),
             Port: FfiConverterUInt16.INSTANCE.Read(stream),
-            TlsMode: FfiConverterTypeTlsModeTag.INSTANCE.Read(stream)
+            TlsMode: FfiConverterTypeTlsModeTag.INSTANCE.Read(stream),
+            Tunnelled: FfiConverterBoolean.INSTANCE.Read(stream)
         );
     }
 
@@ -47643,7 +47645,8 @@ class FfiConverterTypeRecordedServerRecord: FfiConverterRustBuffer<RecordedServe
             + FfiConverterString.INSTANCE.AllocationSize(value.DriverId)
             + FfiConverterString.INSTANCE.AllocationSize(value.Host)
             + FfiConverterUInt16.INSTANCE.AllocationSize(value.Port)
-            + FfiConverterTypeTlsModeTag.INSTANCE.AllocationSize(value.TlsMode);
+            + FfiConverterTypeTlsModeTag.INSTANCE.AllocationSize(value.TlsMode)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Tunnelled);
     }
 
     public override void Write(RecordedServerRecord value, BigEndianStream stream) {
@@ -47651,6 +47654,7 @@ class FfiConverterTypeRecordedServerRecord: FfiConverterRustBuffer<RecordedServe
             FfiConverterString.INSTANCE.Write(value.Host, stream);
             FfiConverterUInt16.INSTANCE.Write(value.Port, stream);
             FfiConverterTypeTlsModeTag.INSTANCE.Write(value.TlsMode, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.Tunnelled, stream);
     }
 }
 

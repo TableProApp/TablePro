@@ -381,6 +381,8 @@ pub fn team_connection(id: Uuid, bundle: &Value, names: DriverNames) -> SavedCon
         recorded_server: saved.device.recorded_server.take(),
         ..DeviceOnly::default()
     };
+    // Again, now that the copy's own tunnel is known.
+    saved.open_libsql_server();
     saved
 }
 

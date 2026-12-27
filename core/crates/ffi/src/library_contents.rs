@@ -380,12 +380,13 @@ fn connection_from(
         unknown: before.map(|before| before.unknown.clone()).unwrap_or_default(),
     };
     if let Some(server) = recorded_server {
-        saved.restore_recorded_server(NamedServer {
+        let recorded = NamedServer {
             driver_id: server.driver_id,
             host: server.host,
             port: server.port,
             tls_mode: server.tls_mode.into(),
-        });
+        };
+        saved.restore_recorded_server(recorded, server.tunnelled);
     }
     Ok((saved, connection.database))
 }

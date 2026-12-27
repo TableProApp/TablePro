@@ -123,6 +123,8 @@ pub struct RecordedServerRecord {
     pub host: String,
     pub port: u16,
     pub tls_mode: TlsModeTag,
+    // Whether the connection had a tunnel or a proxy as it was read, so a save knows one was turned on or off.
+    pub tunnelled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -592,6 +594,7 @@ impl From<&DeviceOnly> for DeviceSettingsRecord {
                     host: server.host.clone(),
                     port: server.port,
                     tls_mode: server.tls_mode.into(),
+                    tunnelled: held.is_tunnelled(),
                 }
             }),
         }

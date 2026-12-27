@@ -12,11 +12,11 @@ The Mac reads `libsql://` as `https://` and drops nothing else, so `libsql://hos
 ## Decision
 
 1. **One reader.** `tablepro_core::connection_url::LibsqlServer` reads the field for sync, the store and the imports, and writes it. It takes `libsql`, `https` and `http` with a host and a port. A URL with a path, a parameter, a login or another scheme is not read.
-2. **The URL decides where the connection goes and whether it is TLS.** The record's `ssl_config` only says how strictly the certificate is checked: Disabled or Preferred under a TLS URL opens as Verify Full, as the Mac checks it.
+2. **The URL decides where the connection goes and whether it is TLS.** Under a TLS URL the certificate is checked in full, as the Mac checks it. A looser check from the record's `ssl_config`, Required or Verify CA, counts only while the record's `host` and `port` are the URL's: it was picked for that server, and the Mac, which doesn't show it, can move the URL to another.
 3. **What can't be read isn't dialed.** A local file, a missing URL and a URL the reader refuses keep the Mac's engine name, which no driver here has.
 4. **The record keeps its own values.** As with a DuckDB file ([0146](0146-a-duckdb-connection-opens-one-file-on-every-device.md)), `SavedConnection` holds the opened server and `DeviceOnly::recorded_server` the record's type, host, port and TLS mode. The list on disk, an export, a team copy and every push write the second. Turso has a core id of its own, `turso`, so its records keep their type.
-5. **An edit is a difference from the opened server.** Every store write compares the two and writes `databaseUrl` when the server changed or the connection is new, so no caller has to know a setter.
-6. **A plain connection through a tunnel or a proxy gets no URL.** The Mac has neither for the engine and would send the token in the clear.
+5. **An edit is a difference from the opened server.** Every store write compares the two and writes `databaseUrl` when the server changed or the connection is new, so no caller has to know a setter. The opened server includes whether it was tunnelled, and that crosses to a Windows form with the record, since the form sends back a connection already edited.
+6. **A plain connection through a tunnel or a proxy gets no URL.** The Mac has neither for the engine and would send the token in the clear. Turning on SSH, Cloudflare, SOCKS or a tunnel command takes a plain URL out of the record, and turning it off writes it back. This holds for a tunnel that stays on one device too: a device without it opens the server with TLS or not at all.
 
 ## Consequences
 

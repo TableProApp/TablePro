@@ -412,6 +412,28 @@ fn a_team_copy_opens_the_mac_s_libsql_url_and_goes_back_out_unchanged() {
     assert_eq!(team_bundle(&saved, None, DriverNames::Core), bundle);
 }
 
+// The tunnel comes with the copy, and the server behind it speaks no TLS.
+#[test]
+fn a_team_copy_of_a_plain_libsql_server_behind_a_tunnel_opens_plain_and_goes_back_out_unchanged() {
+    let mut bundle = json!({"name": "Shop", "host": "db.example.com", "port": 8080, "database": "", "username": "",
+        "type": "libSQL"});
+    bundle["tunnelCommand"] = publishing(tunnel(TunnelCommandMethod::Kubectl))["tunnelCommand"].take();
+
+    let mut saved = team_connection(id(), &bundle, DriverNames::Core);
+    assert_eq!(
+        (
+            saved.driver_id.as_str(),
+            saved.host.as_str(),
+            saved.port,
+            saved.tls.mode
+        ),
+        ("libsql", "db.example.com", 8080, tablepro_core::TlsMode::Disable)
+    );
+    saved.settle_libsql_server();
+
+    assert_eq!(team_bundle(&saved, None, DriverNames::Core), bundle);
+}
+
 // A tunnel switched off and TLS disabled are left out, as `ExportableSSHConfig(portable:)` and
 // `ExportableSSLConfig(portable:)` leave them.
 #[test]
