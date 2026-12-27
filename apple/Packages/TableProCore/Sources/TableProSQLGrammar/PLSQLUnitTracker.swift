@@ -22,7 +22,7 @@ import Foundation
 /// number name no member, so the word after `1..` or `2.` is a keyword. A `;` ends the unit only once every construct
 /// has closed.
 ///
-/// The final `;` of a unit belongs to it, except after a trigger whose body is a `CALL`: measured on Oracle 11.2 and 23ai,
+/// The final `;` of a unit belongs to it, except after a trigger whose body is a `CALL`: on Oracle 11.2 and 23ai,
 /// `CREATE TRIGGER ... CALL p(:NEW.a);` is stored INVALID and the same text without the `;` compiles.
 /// `a_script_sends_the_last_semicolon_where_the_server_needs_it` in the core's Oracle tests measures both rules.
 public struct PLSQLUnitTracker: SQLStatementBoundaryTracking {
