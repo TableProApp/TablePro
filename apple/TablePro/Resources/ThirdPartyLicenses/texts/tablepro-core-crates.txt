@@ -6853,8 +6853,7 @@ Used by:
   clap_derive 4.6.7
   clap_lex 1.1.1
   serde_spanned 1.1.1
-  toml 0.9.12+spec-1.1.0
-  toml_datetime 0.7.5+spec-1.1.0
+  toml 1.1.6+spec-1.1.0
   toml_datetime 1.1.1+spec-1.1.0
   toml_edit 0.25.15+spec-1.1.0
   toml_parser 1.1.3+spec-1.1.0
@@ -7811,6 +7810,7 @@ Used by:
   dyn-clone 1.0.20
   event-listener 5.4.2
   fastrand 2.5.0
+  fs-err 3.3.3
   group 0.14.0
   itoa 1.0.18
   once_cell 1.21.4
@@ -7869,7 +7869,6 @@ MIT License
 
 Used by:
   allocator-api2 0.2.21
-  fs-err 2.11.0
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -8578,12 +8577,12 @@ Mozilla Public License 2.0
 
 Used by:
   progenitor-client 0.15.1
-  uniffi 0.31.2
-  uniffi_core 0.31.2
-  uniffi_internal_macros 0.31.2
-  uniffi_macros 0.31.2
-  uniffi_meta 0.31.2
-  uniffi_pipeline 0.31.2
+  uniffi 0.32.2
+  uniffi_core 0.32.2
+  uniffi_internal_macros 0.32.2
+  uniffi_macros 0.32.2
+  uniffi_meta 0.32.2
+  uniffi_pipeline 0.32.2
 
 Mozilla Public License Version 2.0
 ==================================

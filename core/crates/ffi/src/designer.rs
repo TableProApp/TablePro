@@ -22,7 +22,7 @@ use tablepro_session::{OperationError, OperationKind, Session};
 
 use crate::cancel_token::{CancelToken, token};
 use crate::catalog::TableName;
-use crate::error::{BoxedErrorInfo, CoreError};
+use crate::error::{CoreError, ErrorInfo};
 use crate::row_edits::{SaveGate, resolve_commit};
 use crate::runtime::on_runtime;
 use crate::session::DatabaseSession;
@@ -329,9 +329,9 @@ pub struct TableDesignerPlan {
 pub enum TableSaveOutcome {
     Done,
     // Nothing changed.
-    Failed { error: BoxedErrorInfo },
+    Failed { error: Box<ErrorInfo> },
     // The change may have landed in part or in full.
-    Unknown { error: BoxedErrorInfo },
+    Unknown { error: Box<ErrorInfo> },
 }
 
 #[uniffi::export]

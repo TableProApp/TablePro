@@ -9,7 +9,7 @@ use tablepro_session::runtime::Tasks;
 use tokio::sync::watch;
 use tokio_util::task::AbortOnDropHandle;
 
-use crate::error::{BoxedErrorInfo, CoreError};
+use crate::error::{CoreError, ErrorInfo};
 use crate::library::optional_id;
 use crate::mcp::app_bridge::ActiveProject;
 use crate::runtime::on_runtime;
@@ -26,7 +26,7 @@ pub enum McpStatusTag {
     Starting { port: u16 },
     Running { port: u16 },
     // `mcp.port_in_use`, `mcp.listen_failed`, `mcp.no_randomness`, `mcp.interrupted`, or the token's `secret.*`.
-    Failed { port: u16, error: BoxedErrorInfo },
+    Failed { port: u16, error: Box<ErrorInfo> },
 }
 
 // A client as it named itself the last time it started a session with the running server.

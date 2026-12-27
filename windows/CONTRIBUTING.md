@@ -78,7 +78,7 @@ It runs without .NET installed and is kept for 3 days. It can point at a test se
 The C# files in `src/TablePro.Interop/Generated/` are committed, so reviewers can see what changed. After you change what `core/crates/ffi` exports, or `window_abi.rs` or `terminal_abi.rs` in it, write them again:
 
 ```bash
-cargo install uniffi-bindgen-cs --locked --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag v0.11.1+v0.31.0
+cargo install uniffi-bindgen-cs --locked --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag v0.12.1+v0.32.2
 dotnet msbuild src/TablePro.Interop -t:GenerateBindings
 ```
 

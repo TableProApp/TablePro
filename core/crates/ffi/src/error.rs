@@ -21,7 +21,8 @@ pub enum CoreError {
     #[error("cancelled")]
     Cancelled,
     #[error("{}", info.message)]
-    Failed { info: BoxedErrorInfo },
+    // Boxed, so error details stay off the stack.
+    Failed { info: Box<ErrorInfo> },
 }
 
 /// An error as the app words it: by `code`, the innermost of `codes`,
@@ -201,14 +202,6 @@ impl From<Recovery> for RecoveryTag {
     }
 }
 
-// Error details stay off the stack while bindings keep the same record values.
-pub type BoxedErrorInfo = Box<ErrorInfo>;
-
-uniffi::custom_type!(BoxedErrorInfo, ErrorInfo, {
-    lower: |value| *value,
-    try_lift: |value| Ok(Box::new(value)),
-});
-
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct HostKeyFailure {
     pub host: String,
@@ -308,7 +301,7 @@ impl CoreError {
     }
 
     // As a record, a cancel included, for an outcome that reports the error instead of failing the call.
-    pub(crate) fn into_info(self) -> BoxedErrorInfo {
+    pub(crate) fn into_info(self) -> Box<ErrorInfo> {
         match self {
             Self::Failed { info } => info,
             Self::Cancelled => Box::new(ErrorInfo::plain(&["cancelled"], "cancelled".to_owned())),

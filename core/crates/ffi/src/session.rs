@@ -26,7 +26,7 @@ use crate::catalog::{ColumnEntry, ObjectEntry, ObjectKindTag, ObjectScopeArg, Sc
 use crate::completion::{CompletionList, CompletionRequest, catalog_home};
 use crate::definition::ObjectSource;
 use crate::editor::QueryEditor;
-use crate::error::{BoxedErrorInfo, CoreError};
+use crate::error::{CoreError, ErrorInfo};
 use crate::filter::{self, FilterChoices, TableFilterArg};
 use crate::key_read::KeyReader;
 use crate::library::SafeModeTag;
@@ -232,7 +232,7 @@ pub enum SessionHealthTag {
     Offline,
     Failed {
         cause: FailureCauseTag,
-        reason: Option<BoxedErrorInfo>,
+        reason: Option<Box<ErrorInfo>>,
     },
 }
 
