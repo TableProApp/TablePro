@@ -1,0 +1,217 @@
+package app.tablepro.model.session
+
+import app.tablepro.ffi.SessionHealthTag
+import app.tablepro.interop.LiveSession
+import app.tablepro.interop.TableProException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+
+public sealed interface SessionState<out S> {
+    public data object Closed : SessionState<Nothing>
+
+    public data object Connecting : SessionState<Nothing>
+
+    /** [health] is how the connection is now. The session stays the same while the core reconnects. */
+    public data class Open<S>(
+        public val session: S,
+        public val health: SessionHealthTag,
+    ) : SessionState<S>
+
+    public data class Failed(
+        public val error: TableProException,
+    ) : SessionState<Nothing>
+}
+
+/**
+ * The process's open connections, one session each. No screen owns one: windows [hold] a connection, and it closes
+ * [grace] after the last window lets go. An app that is only hidden still holds its connections.
+ */
+public class SessionStore<S : LiveSession>(
+    scope: CoroutineScope,
+    private val grace: Duration = 5.seconds,
+    private val dial: suspend (connectionId: String) -> S,
+) {
+    // A dial that fails must not end the others.
+    private val scope = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext.job))
+    private val entries = mutableMapOf<String, Entry<S>>()
+
+    public fun state(connectionId: String): StateFlow<SessionState<S>> =
+        locked { entry(connectionId).state.asStateFlow() }
+
+    /** Tells every open session what the platform said. [signal] must not wait: no session can close until it returns. */
+    public fun forEachOpen(signal: (S) -> Unit): Unit =
+        locked { entries.values.mapNotNull { it.session }.forEach(signal) }
+
+    /** Connects again now. An open transaction is lost. */
+    public fun reconnect(connectionId: String): Unit = locked { entries[connectionId]?.session?.reconnect() }
+
+    /** Keeps a connection open for one window until the result is closed. It does not connect. */
+    public fun hold(connectionId: String): AutoCloseable =
+        locked {
+            val entry = entry(connectionId)
+            entry.holders += 1
+            entry.closing?.cancel()
+            Hold(connectionId, entry)
+        }
+
+    /**
+     * The open session, or a new one. Callers that come while it connects wait for the same dial, and one that is
+     * cancelled leaves it to the others. It throws `TableProException` as [SessionState.Failed] carries it, with the
+     * code `cancelled` when [disconnect] came first.
+     */
+    public suspend fun connect(connectionId: String): S {
+        val dial =
+            locked {
+                val entry = entry(connectionId)
+                entry.session?.let { return it }
+                entry.dial?.takeIf { it.isActive } ?: startDial(connectionId, entry)
+            }
+        try {
+            return dial.await()
+        } catch (_: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            throw TableProException.cancelled()
+        }
+    }
+
+    /** Closes the connection for every window, and gives up a dial under way. */
+    public suspend fun disconnect(connectionId: String) {
+        val (watcher, session) =
+            locked {
+                val entry = entry(connectionId)
+                entry.dial?.cancel()
+                entry.state.value = SessionState.Closed
+                entry.health to entry.release()
+            }
+        // It asks the session for its health, which a closed one cannot answer.
+        watcher?.join()
+        session?.closeQuietly()
+    }
+
+    private fun startDial(
+        connectionId: String,
+        entry: Entry<S>,
+    ): Deferred<S> {
+        val previous = entry.dial
+        entry.state.value = SessionState.Connecting
+        // Lazy, so it cannot finish before the entry knows it.
+        return scope
+            .async(start = CoroutineStart.LAZY) {
+                previous?.join()
+                val session =
+                    try {
+                        dial(connectionId)
+                    } catch (error: TableProException) {
+                        locked {
+                            if (entry.dial === coroutineContext.job) entry.state.value = SessionState.Failed(error)
+                        }
+                        throw error
+                    }
+                if (!adopt(entry, session, coroutineContext.job)) {
+                    session.closeQuietly()
+                    throw CancellationException("disconnected while it connected")
+                }
+                session
+            }.also {
+                entry.dial = it
+                it.start()
+            }
+    }
+
+    private fun adopt(
+        entry: Entry<S>,
+        session: S,
+        dial: Job,
+    ): Boolean =
+        locked {
+            if (!dial.isActive) return false
+            entry.session = session
+            entry.state.value = SessionState.Open(session, SessionHealthTag.Online)
+            entry.health = scope.launch { watch(entry, session) }
+            true
+        }
+
+    private suspend fun watch(
+        entry: Entry<S>,
+        session: S,
+    ) {
+        try {
+            session.health.collect { health ->
+                locked { if (entry.session === session) entry.state.value = SessionState.Open(session, health) }
+            }
+        } catch (error: TableProException) {
+            val lost =
+                locked {
+                    if (entry.session !== session) return
+                    entry.state.value = SessionState.Failed(error)
+                    entry.release()
+                }
+            lost?.closeQuietly()
+        }
+    }
+
+    private suspend fun S.closeQuietly() =
+        withContext(NonCancellable) {
+            try {
+                close()
+            } catch (_: TableProException) {
+                // The core has let go of the connection either way, and there is nothing to do about it.
+            }
+        }
+
+    private fun entry(connectionId: String) = entries.getOrPut(connectionId, ::Entry)
+
+    private inline fun <T> locked(work: () -> T): T = synchronized(entries, work)
+
+    private class Entry<S> {
+        val state = MutableStateFlow<SessionState<S>>(SessionState.Closed)
+        var holders = 0
+        var dial: Deferred<S>? = null
+        var session: S? = null
+        var health: Job? = null
+        var closing: Job? = null
+
+        fun release(): S? {
+            health?.cancel()
+            health = null
+            return session.also { session = null }
+        }
+    }
+
+    private inner class Hold(
+        private val connectionId: String,
+        private val entry: Entry<S>,
+    ) : AutoCloseable {
+        private var isClosed = false
+
+        override fun close(): Unit =
+            locked {
+                if (isClosed) return
+                isClosed = true
+                entry.holders -= 1
+                if (entry.holders > 0) return
+                entry.closing =
+                    scope.launch {
+                        delay(grace)
+                        disconnect(connectionId)
+                    }
+            }
+    }
+}
