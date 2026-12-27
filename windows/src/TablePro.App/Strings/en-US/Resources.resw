@@ -11300,7 +11300,7 @@ New fingerprint: {2}</value>
     <value>Not encrypted. Ask the team's owner to turn it on.</value>
   </data>
   <data name="TeamEncryption_Encrypting" xml:space="preserve">
-    <value>The owner is encrypting this library. You can keep working.</value>
+    <value>The owner is encrypting this library.</value>
   </data>
   <data name="TeamEncryption_ReadingProgress" xml:space="preserve">
     <value>This library is being encrypted. Reading how far it got.</value>
@@ -11322,6 +11322,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamEncryption_Stopped" xml:space="preserve">
     <value>Encryption stopped before it was done.</value>
+  </data>
+  <data name="TeamEncryptionStoppedForKeyChange" xml:space="preserve">
+    <value>The team key has to change first. A computer that holds the key does that the next time it syncs, then encryption goes on.</value>
   </data>
   <data name="TeamEncryptionTriesAgain" xml:space="preserve">
     <value>TablePro tries again the next time it syncs.</value>
