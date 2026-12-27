@@ -25,8 +25,8 @@ pub trait Transport: Send + Sync + Debug {
     async fn explain_closed_stream(&self) -> Option<TransportError>;
 
     /// For a client library that dials `endpoints` itself, to race
-    /// against its dial: ends once the system is known to hold back every
-    /// one of them, and never ends otherwise.
+    /// against its dial: ends once the system is known to hold back one of
+    /// them and no other can answer, and never ends otherwise.
     async fn held_back(&self, endpoints: &[NetworkEndpoint]) -> TransportError {
         let _ = endpoints;
         std::future::pending().await

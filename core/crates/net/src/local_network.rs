@@ -73,36 +73,37 @@ async fn unless_blocked<T>(
 }
 
 /// For a client library that dials `endpoints` itself, to race against
-/// its dial: ends once the system blocks every address of every one.
+/// its dial: ends once the system blocks one of them and no other can
+/// still answer.
 pub(crate) async fn held_back(endpoints: &[NetworkEndpoint], check: Option<BlockCheck>) -> TransportError {
-    if let (Some(blocked), Some(first)) = (check, endpoints.first()) {
+    if let Some(blocked) = check {
         tokio::time::sleep(LIBRARY_HEAD_START).await;
-        if every_address_is_blocked(endpoints, blocked).await {
+        if let Some(endpoint) = first_blocked(endpoints, blocked).await {
             return TransportError::LocalNetworkBlocked {
-                endpoint: first.clone(),
+                endpoint: endpoint.clone(),
             };
         }
     }
     std::future::pending().await
 }
 
-async fn every_address_is_blocked(endpoints: &[NetworkEndpoint], blocked: BlockCheck) -> bool {
+// None while one address connects or may still: the library is left to its own dial. One that fails outright can't
+// answer the library either, so it hides no block, as in `aggregate_failures`.
+async fn first_blocked(endpoints: &[NetworkEndpoint], blocked: BlockCheck) -> Option<&NetworkEndpoint> {
+    let mut first = None;
     for endpoint in endpoints {
         let Ok(addresses) = tokio::net::lookup_host((endpoint.host(), endpoint.port())).await else {
-            return false;
+            continue;
         };
-        let addresses: Vec<SocketAddr> = addresses.collect();
-        if addresses.is_empty() {
-            return false;
-        }
         for address in addresses {
-            let probed = tokio::time::timeout(PROBE_LIMIT, connect_checked(address, blocked)).await;
-            if !matches!(probed, Ok(Err(AttemptFailure::LocalNetworkBlocked))) {
-                return false;
+            match tokio::time::timeout(PROBE_LIMIT, connect_checked(address, blocked)).await {
+                Ok(Err(AttemptFailure::LocalNetworkBlocked)) => first = first.or(Some(endpoint)),
+                Ok(Err(_)) => {}
+                Ok(Ok(_)) | Err(_) => return None,
             }
         }
     }
-    true
+    first
 }
 
 #[cfg(target_os = "android")]
@@ -218,6 +219,21 @@ mod tests {
         let error = held_back(&endpoints, Some(|_| true)).await;
 
         assert_eq!(error, TransportError::LocalNetworkBlocked { endpoint: endpoint(1) });
+    }
+
+    #[tokio::test]
+    async fn a_server_that_refuses_beside_a_blocked_one_does_not_hide_the_block() {
+        let is_v6: BlockCheck = |socket| {
+            socket
+                .local_addr()
+                .is_ok_and(|address| address.as_socket().is_some_and(|address| address.is_ipv6()))
+        };
+        let blocked = NetworkEndpoint::new("::1", 1).unwrap();
+
+        for endpoints in [[endpoint(1), blocked.clone()], [blocked.clone(), endpoint(1)]] {
+            assert_eq!(first_blocked(&endpoints, is_v6).await, Some(&blocked));
+        }
+        assert_eq!(first_blocked(&[endpoint(1)], is_v6).await, None);
     }
 
     #[tokio::test]
