@@ -45,6 +45,8 @@ Oracle's own encryption, which a server can require in `sqlnet.ora` with no cert
 | One connection per call | A read that runs long, such as an export, and the liveness check when every pool slot is busy |
 | One connection per editor tab | `EditorSession`, whose transaction and session settings stay on it |
 
+An account or a server can have room for one session only (ORA-02391, 00018, 00020, or a listener with no handler free). The Mac and iOS apps then use one for both: with `may_share_connection`, the editor session takes the driver's connection, and browsing runs on it between the person's statements. The debugger, `stream_read`, `stream_bound` and `write_batch` still need another.
+
 Each connection sets `DDL_LOCK_TIMEOUT` to the lock timeout, so a blocked structure change reports the lock. Oracle has no such setting for row changes: the statement's own limit ends one that waits.
 
 A pool member is rolled back before it is used again, which also finds a dead connection.
@@ -95,6 +97,7 @@ When the server's end fails, the relay keeps the reason. The client library sees
 - A column's privilege can't be revoked alone (ORA-01750), so the driver refuses it. Revoking the table's privilege takes the same privilege on its columns too.
 - A drop has no `CASCADE`. A user who owns objects stays, with ORA-01922.
 - Privileges on a whole schema (23ai) aren't read or granted.
+- `ALTER SESSION SET CONTAINER` moves the editor's session and not the pool. `principal_database` names both containers, and the Mac app changes nothing while they differ.
 
 ## Read-only
 
