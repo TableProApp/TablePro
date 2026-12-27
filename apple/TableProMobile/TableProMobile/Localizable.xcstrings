@@ -15519,6 +15519,34 @@
         }
       }
     },
+    "Column “%@” holds a value TablePro can't read, so a copy of these rows would lose it. Leave the column out, or read it with TO_CHAR in a query." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 열에 TablePro가 읽을 수 없는 값이 있어 이 행을 복사하면 값이 사라집니다. 열을 제외하거나 쿼리에서 TO_CHAR로 읽으십시오."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cột “%@” có giá trị TablePro không đọc được, nên bản sao của các dòng này sẽ mất giá trị đó. Hãy bỏ cột này ra, hoặc đọc nó bằng TO_CHAR trong một truy vấn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "列“%@”中有 TablePro 无法读取的值，复制这些行会丢失该值。请排除该列，或在查询中用 TO_CHAR 读取。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "欄位「%@」中有 TablePro 無法讀取的值，複製這些列會遺失該值。請排除該欄位，或在查詢中用 TO_CHAR 讀取。"
+          }
+        }
+      }
+    },
     "Column %@ has a type, default, generation expression or check that is not one SQL expression." : {
       "localizations" : {
         "ko" : {
@@ -31402,6 +31430,34 @@
         }
       }
     },
+    "How column %@ is calculated cannot be written as SQL." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "열 %@의 계산 방식을 SQL로 작성할 수 없습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể viết cách tính cột %@ dưới dạng SQL."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "列 %@ 的计算方式无法写成 SQL。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "欄位 %@ 的計算方式無法寫成 SQL。"
+          }
+        }
+      }
+    },
     "IAM Identity Center" : {
       "localizations" : {
         "ko" : {
@@ -44797,8 +44853,89 @@
         }
       }
     },
+    "Oracle doesn't grant %@ to a role. Grant it to each user instead." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle은 역할에 %@ 권한을 부여하지 않습니다. 대신 각 사용자에게 부여하십시오."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle không cấp %@ cho vai trò. Hãy cấp cho từng người dùng."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 不能将 %@ 授予角色。请改为授予每个用户。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 不能將 %@ 授予角色。請改為授予每個使用者。"
+          }
+        }
+      }
+    },
+    "Oracle doesn't let a role pass %@ on to others. Grant it to the role without the grant option, or to a user with it." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle은 역할이 %@ 권한을 다른 사용자에게 부여하도록 허용하지 않습니다. 부여 옵션 없이 역할에 부여하거나, 부여 옵션과 함께 사용자에게 부여하십시오."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle không cho vai trò cấp lại %@ cho người khác. Hãy cấp cho vai trò mà không kèm quyền cấp lại, hoặc cấp cho người dùng kèm quyền đó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 不允许角色将 %@ 转授他人。请不带授予选项授予角色，或带授予选项授予用户。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 不允許角色將 %@ 轉授他人。請不帶授予選項授予角色，或帶授予選項授予使用者。"
+          }
+        }
+      }
+    },
     "Oracle has no TLS fallback. Preferred connects in plain TCP. Use Required for TCPS to Oracle Autonomous Database." : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle에는 TLS 폴백이 없습니다. 선호는 평문 TCP로 연결합니다. Oracle Autonomous Database에 TCPS로 연결하려면 필수를 사용하십시오."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle không có cơ chế dự phòng TLS. Preferred kết nối bằng TCP thường. Dùng Required cho TCPS tới Oracle Autonomous Database."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 没有 TLS 回退。“首选”将使用纯 TCP 连接。通过 TCPS 连接 Oracle Autonomous Database 时请使用“必需”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 沒有 TLS 回退。「首選」將使用純 TCP 連線。透過 TCPS 連線 Oracle Autonomous Database 時請使用「必要」。"
+          }
+        }
+      }
     },
     "Oracle renames a view only in the schema of the user signed in, so this view in %@ cannot be renamed." : {
       "localizations" : {
@@ -44910,6 +45047,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Oracle 只會傳回此檢視表定義的前 4000 個位元組，因此無法讀取完整文字。"
+          }
+        }
+      }
+    },
+    "Oracle takes one statement at a time, and this text holds several. Nothing was run." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle은 한 번에 하나의 문만 받는데 이 텍스트에는 여러 문이 있습니다. 아무것도 실행되지 않았습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle chỉ nhận mỗi lần một câu lệnh, còn đoạn này có nhiều câu lệnh. Chưa chạy gì cả."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 一次只接受一条语句，而此文本包含多条。未运行任何内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 一次只接受一條陳述式，而此文字包含多條。未執行任何內容。"
           }
         }
       }
@@ -52430,6 +52595,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在執行第 %1$d/%2$d 條陳述式"
+          }
+        }
+      }
+    },
+    "Running this view's definition drops the triggers on the view, so TablePro doesn't open it in the editor." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 뷰의 정의를 실행하면 뷰의 트리거가 삭제되므로 TablePro는 편집기에서 열지 않습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chạy định nghĩa của view này sẽ xóa các trigger trên view, nên TablePro không mở nó trong trình soạn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行此视图的定义会删除视图上的触发器，因此 TablePro 不会在编辑器中打开它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "執行此檢視表的定義會刪除檢視表上的觸發程序，因此 TablePro 不會在編輯器中開啟它。"
           }
         }
       }
@@ -65461,6 +65654,34 @@
         }
       }
     },
+    "The editor would run a line of this definition as a statement of its own, so TablePro doesn't open it there." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "편집기가 이 정의의 한 줄을 별도의 문으로 실행하게 되므로 TablePro는 편집기에서 열지 않습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trình soạn sẽ chạy một dòng của định nghĩa này như một câu lệnh riêng, nên TablePro không mở nó ở đó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑器会将此定义中的某一行作为单独的语句运行，因此 TablePro 不会在编辑器中打开它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編輯器會將此定義中的某一行當作單獨的陳述式執行，因此 TablePro 不會在編輯器中開啟它。"
+          }
+        }
+      }
+    },
     "The encrypted file is corrupt or incomplete" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -65869,6 +66090,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "該檔案中陣列與物件的巢狀超過 %d 層。"
+          }
+        }
+      }
+    },
+    "The filter ends the statement, with a “;” or a line holding only “/”. Take it out and apply the filter again." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "필터에 문을 끝내는 “;” 또는 “/”만 있는 줄이 있습니다. 제거한 후 필터를 다시 적용하십시오."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bộ lọc kết thúc câu lệnh bằng dấu “;” hoặc một dòng chỉ có “/”. Hãy bỏ nó đi rồi áp dụng lại bộ lọc."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "筛选条件用“;”或仅含“/”的行结束了语句。请将其删除，然后重新应用筛选条件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "篩選條件用「;」或僅含「/」的一行結束了陳述式。請將其移除，然後重新套用篩選條件。"
           }
         }
       }
@@ -70593,6 +70842,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Socket 路徑必須以 / 開頭。"
+          }
+        }
+      }
+    },
+    "The SQL editor works in container %1$@, and the users and roles listed here are those of %2$@. Nothing was changed. Run ALTER SESSION SET CONTAINER = %2$@, or connect to %1$@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL 편집기는 컨테이너 %1$@에서 작업하지만 여기에 표시된 사용자와 역할은 %2$@의 것입니다. 변경된 내용은 없습니다. ALTER SESSION SET CONTAINER = %2$@를 실행하거나 %1$@에 연결하십시오."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trình soạn SQL đang làm việc trong container %1$@, còn người dùng và vai trò liệt kê ở đây là của %2$@. Chưa có gì thay đổi. Hãy chạy ALTER SESSION SET CONTAINER = %2$@, hoặc kết nối tới %1$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL 编辑器在容器 %1$@ 中工作，而此处列出的用户和角色属于 %2$@。未做任何更改。请运行 ALTER SESSION SET CONTAINER = %2$@，或连接到 %1$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL 編輯器在容器 %1$@ 中運作，而此處列出的使用者和角色屬於 %2$@。未做任何變更。請執行 ALTER SESSION SET CONTAINER = %2$@，或連線到 %1$@。"
           }
         }
       }
@@ -77111,6 +77388,34 @@
         }
       }
     },
+    "This table has a key, an index or a comment this account can't read, so TablePro doesn't write its definition without it." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 테이블에는 이 계정이 읽을 수 없는 키, 인덱스 또는 주석이 있어, TablePro는 이를 뺀 정의를 작성하지 않습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bảng này có khóa, chỉ mục hoặc ghi chú mà tài khoản này không đọc được, nên TablePro không viết định nghĩa thiếu phần đó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此表有此账户无法读取的键、索引或注释，因此 TablePro 不会写出缺少它的定义。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此資料表有此帳戶無法讀取的鍵、索引或註解，因此 TablePro 不會寫出缺少它的定義。"
+          }
+        }
+      }
+    },
     "This table has no columns to show." : {
       "localizations" : {
         "ko" : {
@@ -77275,6 +77580,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此資料表是空的。"
+          }
+        }
+      }
+    },
+    "This table is partitioned, and TablePro can't write its partitions into a definition yet." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 테이블은 파티션되어 있으며, TablePro는 아직 파티션을 정의에 작성할 수 없습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bảng này được phân vùng, và TablePro chưa viết được các phân vùng vào định nghĩa."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此表已分区，TablePro 尚无法将其分区写入定义。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此資料表已分割，TablePro 尚無法將其分割區寫入定義。"
           }
         }
       }
