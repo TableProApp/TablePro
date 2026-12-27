@@ -1,11 +1,11 @@
 //! What the Server Processes tab says about sessions and the actions on
 //! them.
 
-use tablepro_core::admin::{ProcessAction, ProcessActivity, ProcessColumn, ServerProcess};
+use tablepro_core::admin::{LockWait, ProcessAction, ProcessActivity, ProcessColumn, ServerProcess};
 use tablepro_session::Session;
 use tablepro_session::processes::ProcessError;
 
-use super::{Awaited, Refusal, cell_text, column_title, query_snippet};
+use super::{Awaited, Refusal, blocked_by_text, cell_text, column_title, query_snippet};
 use crate::i18n::{gettext, gettext_f, ngettext_f};
 use crate::ui::error_text::process_error_message;
 use crate::ui::write_confirmation::{WriteConfirmation, with_hidden_characters_shown};
@@ -28,6 +28,12 @@ pub(super) fn count(sessions: usize, read_only: bool) -> String {
     }
 }
 
+pub(super) fn lock_count(waits: usize) -> String {
+    let n = waits.to_string();
+    let args = [("n", n.as_str())];
+    ngettext_f("{n} lock wait", "{n} lock waits", waits, &args)
+}
+
 /// The product and its release, as the server names them.
 pub(super) fn server(session: &Session) -> String {
     let Some(info) = session.server_info() else {
@@ -42,6 +48,26 @@ pub(super) fn row_name(process: &ServerProcess) -> String {
     parts.extend(process.user.clone());
     parts.extend(process.state.clone());
     parts.join(", ")
+}
+
+/// A lock wait row for a screen reader, such as “Session 101, blocked by 42, orders”.
+pub(super) fn lock_row_name(wait: &LockWait) -> String {
+    let mut parts = vec![gettext_f("Session {id}", &[("id", &wait.id.to_string())])];
+    let blockers = blocked_by_text(&wait.blocked_by);
+    if !blockers.is_empty() {
+        parts.push(gettext_f("blocked by {ids}", &[("ids", &blockers)]));
+    }
+    if let Some(relation) = &wait.relation {
+        parts.push(relation.clone());
+    }
+    parts.join(", ")
+}
+
+pub(super) fn prepared_blocker_tooltip(blockers: &str) -> String {
+    gettext_f(
+        "{blockers}\n0 is a prepared transaction with no session.",
+        &[("blockers", blockers)],
+    )
 }
 
 pub(super) fn refusal(refusal: Refusal) -> String {

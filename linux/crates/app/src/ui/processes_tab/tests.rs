@@ -8,12 +8,13 @@ use libadwaita as adw;
 use tablepro_core::admin::ProcessActivity;
 use tablepro_core::column::{ColumnType, ResultColumn};
 use tablepro_core::{DriverError, EditorSession, QueryResult, ResultBatch, ResultEvent, ServerInfo, Value};
+use tablepro_driver_mysql::{MySqlDialect, MySqlFlavour};
 use tablepro_driver_postgres::PgDialect;
 use tablepro_test_support::{CallCounters, ConnectionScript, FakeEditorSession, FakeReply, FakeRun, Replies};
 use tokio_util::sync::CancellationToken;
 
-use super::process_row::ProcessRow;
-use super::view::{EMPTY, ERROR, TABLE};
+use super::process_row::{LockRow, ProcessRow};
+use super::view::{EMPTY, ERROR, LOCKS_EMPTY, LOCKS_ERROR, LOCKS_TABLE, TABLE};
 use super::*;
 use crate::test_support::{
     FakeSession, OwnedWindow, access_keys, assert_button_access_keys, descendants, drain_main_context, respond,
@@ -24,6 +25,8 @@ use crate::workspace::visible_alert;
 
 const WAIT: Duration = Duration::from_secs(10);
 const LIST: &str = "pg_stat_activity";
+const LOCKS: &str = "pg_locks";
+const UPTIME: &str = "pg_postmaster_start_time";
 const TERMINATE: &str = "pg_terminate_backend";
 
 fn process(id: i64, session_key: Option<&str>, seconds: i64) -> ServerProcess {
@@ -250,10 +253,93 @@ fn listing(rows: &[Vec<Value>]) -> QueryResult {
 
 fn script() -> ConnectionScript {
     let server = ServerInfo::new("PostgreSQL", "16.2", 16, 2, 0);
-    ConnectionScript {
+    let mut script = ConnectionScript {
         dialect: Arc::new(PgDialect::new(&server)),
         server_info: server,
         ..ConnectionScript::default()
+    };
+    script
+        .query_bound
+        .when_sql_contains(UPTIME, FakeReply::err(DriverError::server("no uptime")));
+    script
+}
+
+fn script_with_uptime(seconds: i64) -> ConnectionScript {
+    let server = ServerInfo::new("PostgreSQL", "16.2", 16, 2, 0);
+    let mut script = ConnectionScript {
+        dialect: Arc::new(PgDialect::new(&server)),
+        server_info: server,
+        ..ConnectionScript::default()
+    };
+    script
+        .query_bound
+        .when_sql_contains(UPTIME, FakeReply::ok(uptime_listing(seconds)));
+    script
+}
+
+fn mysql_script() -> ConnectionScript {
+    let server = ServerInfo::new("MySQL", "8.4.0", 8, 4, 0);
+    ConnectionScript {
+        dialect: Arc::new(MySqlDialect::new(MySqlFlavour::MySql, &server)),
+        server_info: server,
+        ..ConnectionScript::default()
+    }
+}
+
+fn uptime_listing(seconds: i64) -> QueryResult {
+    QueryResult::new(
+        vec![ResultColumn::new("uptime", ColumnType::untyped_text("int8"))],
+        vec![vec![Value::Int(seconds)]],
+    )
+}
+
+fn lock_columns() -> Vec<ResultColumn> {
+    [
+        "pid",
+        "blocked_by",
+        "relation",
+        "locktype",
+        "mode",
+        "seconds",
+        "usename",
+        "datname",
+        "query",
+    ]
+    .into_iter()
+    .map(|name| ResultColumn::new(name, ColumnType::untyped_text("text")))
+    .collect()
+}
+
+fn lock_row(id: i64, blocked_by: &str, relation: Option<&str>, seconds: Option<i64>, query: &str) -> Vec<Value> {
+    let opt = |value: Option<&str>| value.map_or(Value::Null, |text| Value::Text(text.to_owned()));
+    vec![
+        Value::Int(id),
+        Value::Text(blocked_by.to_owned()),
+        opt(relation),
+        Value::Text("relation".to_owned()),
+        Value::Text("AccessExclusiveLock".to_owned()),
+        seconds.map_or(Value::Null, Value::Int),
+        Value::Text("app".to_owned()),
+        Value::Text("shop".to_owned()),
+        Value::Text(query.to_owned()),
+    ]
+}
+
+fn lock_listing(rows: &[Vec<Value>]) -> QueryResult {
+    QueryResult::new(lock_columns(), rows.to_vec())
+}
+
+fn lock_wait(id: i64, blocked_by: Vec<i64>, relation: Option<&str>, seconds: Option<i64>, query: &str) -> LockWait {
+    LockWait {
+        id,
+        blocked_by,
+        relation: relation.map(str::to_owned),
+        lock_type: Some("relation".to_owned()),
+        mode: Some("AccessExclusiveLock".to_owned()),
+        seconds,
+        user: Some("app".to_owned()),
+        database: Some("shop".to_owned()),
+        query: Some(query.to_owned()),
     }
 }
 
@@ -355,7 +441,33 @@ impl Shown {
     }
 
     fn reads(&self) -> usize {
-        CallCounters::get(&self.fake.connection.counters().query_bound)
+        self.fake
+            .connection
+            .observed_sql("query_bound")
+            .into_iter()
+            .flatten()
+            .filter(|sql| sql.contains(LIST) && !sql.contains(LOCKS))
+            .count()
+    }
+
+    fn lock_reads(&self) -> usize {
+        self.fake
+            .connection
+            .observed_sql("query_bound")
+            .into_iter()
+            .flatten()
+            .filter(|sql| sql.contains(LOCKS))
+            .count()
+    }
+
+    fn uptime_reads(&self) -> usize {
+        self.fake
+            .connection
+            .observed_sql("query_bound")
+            .into_iter()
+            .flatten()
+            .filter(|sql| sql.contains(UPTIME))
+            .count()
     }
 
     /// Run the timer's read to its end.
@@ -368,6 +480,15 @@ impl Shown {
         wait_until(WAIT, || self.inner().state.borrow().reading.is_none()).expect("the read");
     }
 
+    fn read_locks_on_the_timer(&self) {
+        self.tab.inner.read(ReadKind::Automatic);
+        self.wait_for_locks_read();
+    }
+
+    fn wait_for_locks_read(&self) {
+        wait_until(WAIT, || self.inner().state.borrow().locks_reading.is_none()).expect("the locks read");
+    }
+
     /// The banner over a list that could not be read again.
     fn stale_banner(&self) -> adw::Banner {
         descendants(&self.inner().root)
@@ -375,6 +496,14 @@ impl Shown {
             .filter_map(|widget| widget.downcast::<adw::Banner>().ok())
             .find(|banner| banner.title() == "The sessions could not be read again.")
             .expect("the banner")
+    }
+
+    fn locks_stale_banner(&self) -> adw::Banner {
+        descendants(&self.inner().root)
+            .into_iter()
+            .filter_map(|widget| widget.downcast::<adw::Banner>().ok())
+            .find(|banner| banner.title() == "The lock waits could not be read again.")
+            .expect("the locks banner")
     }
 
     fn row_at(&self, at: u32) -> ProcessRow {
@@ -386,8 +515,28 @@ impl Shown {
             .expect("a row")
     }
 
+    fn lock_row_at(&self, at: u32) -> LockRow {
+        self.inner()
+            .locks_list
+            .store
+            .item(at)
+            .and_downcast::<LockRow>()
+            .expect("a lock row")
+    }
+
     fn select(&self, at: u32) {
         self.inner().list.selection.set_selected(at);
+    }
+
+    fn select_lock(&self, at: u32) {
+        self.inner().locks_list.selection.set_selected(at);
+    }
+
+    fn show_locks(&self) {
+        self.inner()
+            .toolbar
+            .view_toggle
+            .set_active_name(Some(ActiveView::Locks.name()));
     }
 
     /// Press Terminate Session and wait for its question.
@@ -554,7 +703,7 @@ const FLOOR_TAB_HEIGHT: i32 = 240;
 
 #[gtk4::test]
 fn the_tab_fits_the_narrowest_window() {
-    let mut script = script();
+    let mut script = script_with_uptime(3 * 86_400 + 4 * 3_600);
     script
         .query_bound
         .once(FakeReply::ok(listing(&[row(101, "a", "SELECT 1"), hidden_row(102)])));
@@ -563,6 +712,8 @@ fn the_tab_fits_the_narrowest_window() {
         .always(FakeReply::err(DriverError::server("no list")));
     let shown = Shown::listed(script);
     let inner = shown.inner();
+    wait_until(WAIT, || inner.toolbar.uptime.is_visible()).expect("uptime shown");
+    assert!(inner.toolbar.view_toggle.is_visible());
     shown.select(0);
     shown.read_on_the_timer();
     assert!(inner.hidden_details.is_revealed() && shown.stale_banner().is_revealed());
@@ -687,6 +838,8 @@ fn a_session_terminated_is_said_to_have_ended_once_the_list_loses_it() {
     script.query_bound.always(FakeReply::ok(listing(&[])));
     let editor = editor(&mut script, &[listed], signalled());
     let shown = Shown::listed(script);
+    wait_until(WAIT, || shown.uptime_reads() == 1).expect("initial uptime read");
+    let uptime_before = shown.uptime_reads();
 
     let question = shown.ask_to_terminate();
     respond(&question, "proceed");
@@ -700,6 +853,11 @@ fn a_session_terminated_is_said_to_have_ended_once_the_list_loses_it() {
     assert_eq!(sent.iter().filter(|text| text.as_str().contains(TERMINATE)).count(), 1);
     assert_eq!(editor.close_count(), 1);
     assert_eq!(shown.reads(), 3, "the list was not read until it lost the session");
+    assert_eq!(
+        shown.uptime_reads(),
+        uptime_before,
+        "uptime ran during read_after_action"
+    );
     assert_eq!(shown.page().as_deref(), Some(EMPTY));
 }
 
@@ -765,8 +923,19 @@ fn an_action_drops_the_read_under_way() {
 
     let question = shown.ask_to_terminate();
 
-    let handed = shown.fake.connection.observed_cancels("query_bound");
-    assert!(handed.last().expect("the read").is_cancelled());
+    let tokens = shown.fake.connection.observed_cancels("query_bound");
+    let sqls = shown.fake.connection.observed_sql("query_bound");
+    let process_read = sqls
+        .iter()
+        .zip(&tokens)
+        .rev()
+        .find_map(|(sql, token)| {
+            sql.as_deref()
+                .filter(|sql| sql.contains(LIST) && !sql.contains(LOCKS))
+                .map(|_| token)
+        })
+        .expect("the read");
+    assert!(process_read.is_cancelled());
     respond(&question, "cancel");
     shown.wait_for_the_action();
     assert_eq!(shown.page().as_deref(), Some(TABLE));
@@ -807,4 +976,241 @@ fn the_question_s_buttons_have_their_own_access_keys() {
         let question = wording::question("Prod", action, &running, "SELECT 1");
         assert_eq!(access_keys(&question.proceed), [key]);
     }
+}
+
+#[test]
+fn uptime_formats_days_hours_minutes_and_seconds() {
+    assert_eq!(uptime_text(-5), "Up 0s");
+    assert_eq!(uptime_text(42), "Up 42s");
+    assert_eq!(uptime_text(5 * 60 + 9), "Up 5m");
+    assert_eq!(uptime_text(2 * 3_600), "Up 2h");
+    assert_eq!(uptime_text(2 * 3_600 + 15 * 60), "Up 2h 15m");
+    assert_eq!(uptime_text(3 * 86_400), "Up 3d");
+    assert_eq!(uptime_text(3 * 86_400 + 4 * 3_600), "Up 3d 4h");
+}
+
+#[test]
+fn lock_cells_format_values_and_prepared_blockers() {
+    let wait = lock_wait(10, vec![0, 42], Some("orders"), Some(125), "ALTER TABLE\n  orders");
+    assert_eq!(lock_cell_text(&wait, LockColumn::Id), "10");
+    assert_eq!(lock_cell_text(&wait, LockColumn::BlockedBy), "0 (prepared), 42");
+    assert_eq!(lock_cell_text(&wait, LockColumn::Seconds), "2:05");
+    assert_eq!(lock_cell_text(&wait, LockColumn::Relation), "orders");
+    assert_eq!(lock_cell_text(&wait, LockColumn::LockType), "relation");
+    assert_eq!(lock_cell_text(&wait, LockColumn::Mode), "AccessExclusiveLock");
+    assert_eq!(lock_cell_text(&wait, LockColumn::User), "app");
+    assert_eq!(lock_cell_text(&wait, LockColumn::Database), "shop");
+    assert_eq!(lock_cell_text(&wait, LockColumn::Query), "ALTER TABLE orders");
+    assert_eq!(wording::lock_count(1), "1 lock wait");
+    assert_eq!(wording::lock_count(3), "3 lock waits");
+    assert_eq!(
+        wording::lock_row_name(&wait),
+        "Session 10, blocked by 0 (prepared), 42, orders"
+    );
+}
+
+#[test]
+fn active_view_switching_tracks_state_and_selection() {
+    let mut state = ProcessesState::new(RefreshInterval::Off);
+    assert_eq!(state.active_view, ActiveView::Processes);
+    assert!(!state.set_active_view(ActiveView::Processes));
+    assert!(state.set_active_view(ActiveView::Locks));
+    assert_eq!(state.active_view, ActiveView::Locks);
+
+    let first = lock_wait(10, vec![42], Some("orders"), Some(12), "UPDATE orders");
+    let second = lock_wait(11, vec![10], Some("items"), Some(5), "UPDATE items");
+    state.apply_locks(vec![first.clone(), second.clone()]);
+    state.selected_lock = Some(first.clone());
+    assert_eq!(state.selected_lock_index(), Some(0));
+
+    let mut updated = first;
+    updated.seconds = Some(30);
+    state.apply_locks(vec![second, updated]);
+    assert_eq!(state.selected_lock_index(), Some(1));
+    assert_eq!(state.selected_lock.as_ref().and_then(|wait| wait.seconds), Some(30));
+
+    assert!(state.set_active_view(ActiveView::Processes));
+    assert_eq!(state.active_view, ActiveView::Processes);
+    assert_eq!(state.locks.len(), 2);
+}
+
+#[test]
+fn view_toggle_and_buttons_have_distinct_access_keys() {
+    let labels = [
+        "_Processes",
+        "_Locks",
+        "Stop _Query",
+        "Terminate _Session",
+        "_Try Again",
+        "_Copy",
+    ];
+    let keys: Vec<char> = labels.iter().flat_map(|label| access_keys(label)).collect();
+    assert_eq!(keys, ['P', 'L', 'Q', 'S', 'T', 'C']);
+}
+
+#[gtk4::test]
+fn uptime_shows_when_available_and_unsupported_engines_hide_uptime_and_locks() {
+    let mut pg = script_with_uptime(3 * 86_400 + 4 * 3_600);
+    pg.query_bound
+        .always(FakeReply::ok(listing(&[row(101, "a", "SELECT 1")])));
+    let shown = Shown::listed(pg);
+    wait_until(WAIT, || shown.inner().toolbar.uptime.is_visible()).expect("uptime shown");
+    assert_eq!(shown.inner().toolbar.uptime.label(), "Up 3d 4h");
+    assert_eq!(shown.inner().toolbar.uptime.tooltip_text().as_deref(), Some("Uptime"));
+    assert!(shown.inner().toolbar.view_toggle.is_visible());
+
+    let mut mysql = mysql_script();
+    mysql
+        .query_bound
+        .always(FakeReply::ok(listing(&[row(101, "a", "SELECT 1")])));
+    let shown_mysql = Shown::listed(mysql);
+    assert!(!shown_mysql.inner().toolbar.uptime.is_visible());
+    assert!(!shown_mysql.inner().toolbar.view_toggle.is_visible());
+    assert_eq!(shown_mysql.uptime_reads(), 0);
+    assert_eq!(shown_mysql.lock_reads(), 0);
+}
+
+#[gtk4::test]
+fn locks_view_is_queried_only_when_active_and_hides_process_actions() {
+    let mut script = script();
+    script
+        .query_bound
+        .when_sql_contains(
+            LOCKS,
+            FakeReply::ok(lock_listing(&[lock_row(
+                10,
+                "0,42",
+                Some("orders"),
+                Some(125),
+                "ALTER TABLE orders ADD note text",
+            )])),
+        )
+        .when_sql_contains(LIST, FakeReply::ok(listing(&[row(101, "a", "SELECT 1")])));
+    let shown = Shown::listed(script);
+    let inner = shown.inner();
+    assert_eq!(shown.lock_reads(), 0, "locks must not be queried on Processes view");
+
+    shown.select(0);
+    inner.toolbar.terminate.grab_focus();
+    assert!(holds_focus(&inner.toolbar.terminate));
+
+    shown.show_locks();
+    shown.wait_for_page(LOCKS_TABLE);
+    assert_eq!(shown.lock_reads(), 1);
+    assert!(!inner.toolbar.cancel.is_visible());
+    assert!(!inner.toolbar.cancel.is_sensitive());
+    assert!(!inner.toolbar.terminate.is_visible());
+    assert!(!inner.toolbar.terminate.is_sensitive());
+    assert!(!holds_focus(&inner.toolbar.terminate));
+    assert_eq!(inner.toolbar.status.label(), "1 lock wait");
+    assert_eq!(
+        shown.lock_row_at(0).label(),
+        "Session 10, blocked by 0 (prepared), 42, orders"
+    );
+
+    shown.select_lock(0);
+    assert!(inner.query.pane.is_visible());
+    let buffer = inner.query.view.buffer();
+    assert_eq!(
+        buffer.text(&buffer.start_iter(), &buffer.end_iter(), false),
+        "ALTER TABLE orders ADD note text"
+    );
+    assert_button_access_keys(&inner.root);
+    let mut keys = Vec::new();
+    for name in [ActiveView::Processes.name(), ActiveView::Locks.name()] {
+        let toggle = inner.toolbar.view_toggle.toggle_by_name(name).expect("toggle");
+        assert!(toggle.uses_underline());
+        let label = toggle.label().expect("toggle label");
+        keys.extend(access_keys(&label));
+    }
+    assert_eq!(keys, ['P', 'L']);
+}
+
+#[gtk4::test]
+fn locks_view_handles_empty_error_and_stale_banner() {
+    let mut empty_script = script();
+    empty_script
+        .query_bound
+        .when_sql_contains(LOCKS, FakeReply::ok(lock_listing(&[])));
+    empty_script
+        .query_bound
+        .always(FakeReply::ok(listing(&[row(101, "a", "SELECT 1")])));
+    let shown = Shown::listed(empty_script);
+
+    shown.show_locks();
+    shown.wait_for_page(LOCKS_EMPTY);
+    assert_eq!(shown.inner().toolbar.status.label(), "0 lock waits");
+
+    let mut error_script = script();
+    error_script
+        .query_bound
+        .when_sql_contains(LOCKS, FakeReply::err(DriverError::server("no <locks> & wait")));
+    error_script
+        .query_bound
+        .always(FakeReply::ok(listing(&[row(101, "a", "SELECT 1")])));
+    let errored = Shown::listed(error_script);
+    errored.show_locks();
+    errored.wait_for_page(LOCKS_ERROR);
+    let said = errored.inner().locks_error.description().expect("a reason");
+    assert!(said.contains("no &lt;locks&gt; &amp; wait"), "{said}");
+    assert!(!errored.locks_stale_banner().is_revealed());
+
+    let mut stale_script = script();
+    stale_script
+        .query_bound
+        .once(FakeReply::ok(listing(&[row(101, "a", "SELECT 1")])))
+        .once(FakeReply::ok(lock_listing(&[lock_row(
+            10,
+            "42",
+            Some("orders"),
+            Some(9),
+            "SELECT 1",
+        )])))
+        .once(FakeReply::err(DriverError::server("no <locks> & wait")))
+        .always(FakeReply::ok(lock_listing(&[lock_row(
+            10,
+            "42",
+            Some("orders"),
+            Some(12),
+            "SELECT 1",
+        )])));
+    let stale = Shown::listed(stale_script);
+    stale.show_locks();
+    stale.wait_for_page(LOCKS_TABLE);
+    let banner = stale.locks_stale_banner();
+
+    stale.read_locks_on_the_timer();
+    assert_eq!(stale.page().as_deref(), Some(LOCKS_TABLE));
+    assert!(banner.is_revealed() && !banner.uses_markup());
+    assert!(banner.tooltip_text().expect("a reason").contains("no <locks> & wait"));
+
+    stale.read_locks_on_the_timer();
+    assert!(!banner.is_revealed());
+}
+
+#[gtk4::test]
+fn a_lock_that_moves_keeps_its_row_and_selection() {
+    let first = lock_row(10, "42", Some("orders"), Some(12), "UPDATE orders");
+    let second = lock_row(11, "42", Some("items"), Some(5), "UPDATE items");
+    let mut updated = first.clone();
+    updated[5] = Value::Int(30);
+    let mut script = script();
+    script
+        .query_bound
+        .once(FakeReply::ok(listing(&[row(101, "a", "SELECT 1")])))
+        .once(FakeReply::ok(lock_listing(&[first, second.clone()])))
+        .always(FakeReply::ok(lock_listing(&[second, updated])));
+    let shown = Shown::listed(script);
+    shown.show_locks();
+    shown.wait_for_page(LOCKS_TABLE);
+    let picked = shown.lock_row_at(0);
+    shown.select_lock(0);
+
+    shown.read_locks_on_the_timer();
+    drain_main_context();
+
+    assert_eq!(shown.inner().locks_list.store.n_items(), 2);
+    assert_eq!(shown.lock_row_at(1), picked);
+    assert_eq!(shown.inner().locks_list.selection.selected(), 1);
+    assert_eq!(picked.wait().and_then(|wait| wait.seconds), Some(30));
 }
