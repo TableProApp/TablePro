@@ -21,8 +21,8 @@ use tablepro_keys::encoding::{AccountId, KeyDeviceId, Origin, TeamId, Version};
 use crate::api::ids::{Cursor, DeviceRowId, ScopeName};
 use crate::api::scopes::{ScopesAnswer, SignInMethod};
 use crate::api::transport::{
-    ClearedKeyDevice, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RowKeyDevice, ServiceTransport,
-    Transport, TransportError,
+    ClearedKeyDevice, DpopKey, LibraryReadiness, LibrarySeal, Proof, PullRequest, PulledPage, PushAnswer, PushBatch,
+    RowKeyDevice, ServiceTransport, Transport, TransportError,
 };
 use crate::engine::Backoff;
 
@@ -452,6 +452,10 @@ fn sensitive(value: &str) -> Result<HeaderValue, TransportError> {
     Ok(header)
 }
 
+fn library_path(team: TeamId) -> String {
+    format!("/sync/scopes/{}/library", ScopeName::Team(team).wire())
+}
+
 fn stopped_path(team: TeamId) -> String {
     format!("/sync/scopes/{}/stopped", ScopeName::Team(team).wire())
 }
@@ -642,6 +646,41 @@ impl ServiceTransport for HttpTransport {
         }
         // A list cut short could leave out a row that holds a key device, which the review would take for removed.
         Err(errors::malformed(StatusCode::OK))
+    }
+
+    async fn library(&self, team: TeamId, proof: DpopKey) -> Result<LibraryReadiness, TransportError> {
+        let call = Call {
+            method: Method::GET,
+            path: library_path(team),
+            query: Vec::new(),
+            headers: Vec::new(),
+            body: None,
+            proof: Some(&proof),
+            transfer: None,
+        };
+        let body = self.answered(&call, ANSWER_BYTES).await?;
+        wire::readiness(&body).map_err(|_| errors::malformed(StatusCode::OK))
+    }
+
+    async fn seal_library(
+        &self,
+        team: TeamId,
+        marker: serde_json::Value,
+        acknowledged: Vec<AccountId>,
+        proof: DpopKey,
+    ) -> Result<LibrarySeal, TransportError> {
+        let body = wire::seal_body(&marker, &acknowledged).map_err(|_| TransportError::ValidationFailed)?;
+        let call = Call {
+            method: Method::POST,
+            path: format!("{}/seal", library_path(team)),
+            query: Vec::new(),
+            headers: Vec::new(),
+            body: Some(body),
+            proof: Some(&proof),
+            transfer: None,
+        };
+        let answer = self.answered(&call, ANSWER_BYTES).await?;
+        wire::sealing(&answer).map_err(|_| errors::malformed(StatusCode::OK))
     }
 }
 

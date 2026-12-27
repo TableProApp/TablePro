@@ -19,7 +19,7 @@ use serde_json::Value;
 use tablepro_keys::encoding::{AccountId, TeamId};
 use tablepro_sync::api::ids::{ChangeTag, DeviceRowId, EpochId, KindName, ScopeName};
 use tablepro_sync::api::scopes::{LibraryState, Role, StopReport};
-use tablepro_sync::api::transport::{DeletedReason, Proof, TransportError};
+use tablepro_sync::api::transport::{DeletedReason, LibraryPerson, Proof, TransportError};
 use uuid::Uuid;
 
 pub use pull::PAGE_BYTES;
@@ -106,6 +106,12 @@ pub(crate) struct Team {
     pub(crate) password_sync: bool,
     // 0152, States. None gives the team no `library` member, as while a server setting keeps turning it on closed.
     pub(crate) library: Option<LibraryState>,
+    // Live rows up to this revision are still to convert while the team is `sealing`.
+    pub(crate) sealed_from: Option<u64>,
+    // A dishonest server that says every row is still to convert, whenever it is asked.
+    pub(crate) raises_sealed_from: bool,
+    // Who the readiness lists, as a test sets it.
+    pub(crate) at_risk: Vec<LibraryPerson>,
     // The install's date passed: an `off` team takes no unsealed item.
     pub(crate) sealed_required: bool,
     // A server that leaves the team out of the scopes body and answers its paths `not_found`.
@@ -236,6 +242,39 @@ pub struct FakeServer {
     cursors: Mutex<HashMap<String, CursorState>>,
 }
 
+pub(crate) fn planted(state: &mut State, kind: tablepro_records::Kind, record_id: &str, fields: Value) -> StoredRecord {
+    let revision = state.take_revision();
+    let (now, epoch) = (state.clock_us, state.epoch());
+    StoredRecord {
+        kind: KindName::of(kind),
+        record_id: record_id.to_owned(),
+        version: 1,
+        revision,
+        written_epoch: epoch,
+        write_tag: *Uuid::new_v4().as_bytes(),
+        fields: Some(fields),
+        deleted: None,
+        taken_at_us: now,
+        updated_at_us: now,
+        updated_device: None,
+        updated_by: None,
+    }
+}
+
+pub(crate) fn keep(state: &mut State, owner: ScopeOwner, record: StoredRecord) {
+    let slot = (record.kind.as_str().to_owned(), record.record_id.clone());
+    state.scopes.entry(owner).or_default().records.insert(slot, record);
+}
+
+pub(crate) fn begin_sealing(state: &mut State, team: TeamId) {
+    let from = state.scopes.get(&ScopeOwner::Team(team)).map_or(0, ScopeData::horizon);
+    if let Some(data) = state.teams.get_mut(&team) {
+        data.library = Some(LibraryState::Sealing);
+        data.sealed_from = Some(from);
+    }
+    sealed::complete(state, team);
+}
+
 impl FakeServer {
     pub fn new() -> Arc<Self> {
         let mut state = State {
@@ -317,10 +356,46 @@ impl FakeServer {
             marker,
         );
         let mut state = self.lock();
-        if let Some(data) = state.teams.get_mut(&team) {
-            data.library = Some(LibraryState::Sealing);
+        begin_sealing(&mut state, team);
+    }
+
+    pub fn sealed_from(&self, team: TeamId) -> Option<u64> {
+        self.lock().teams.get(&team).and_then(|data| data.sealed_from)
+    }
+
+    // From now on the server says that every row is still to convert, the ones just converted included.
+    pub fn raise_sealed_from(&self, team: TeamId) {
+        if let Some(data) = self.lock().teams.get_mut(&team) {
+            data.raises_sealed_from = true;
         }
-        sealed::complete(&mut state, team);
+    }
+
+    // A dishonest server that names every row it holds now as still to convert, once.
+    pub fn seal_from_now(&self, team: TeamId) {
+        let mut state = self.lock();
+        let from = state.scopes.get(&ScopeOwner::Team(team)).map_or(0, ScopeData::horizon);
+        if let Some(data) = state.teams.get_mut(&team) {
+            data.sealed_from = Some(from);
+        }
+    }
+
+    // Other content under the tag and revision the row had, which an honest server never serves.
+    pub fn rewrite(&self, owner: ScopeOwner, kind: &str, record_id: &str, fields: Value) {
+        let mut state = self.lock();
+        let slot = (kind.to_owned(), record_id.to_owned());
+        if let Some(record) = state
+            .scopes
+            .get_mut(&owner)
+            .and_then(|data| data.records.get_mut(&slot))
+        {
+            record.fields = Some(fields);
+        }
+    }
+
+    pub fn set_at_risk(&self, team: TeamId, people: Vec<LibraryPerson>) {
+        if let Some(data) = self.lock().teams.get_mut(&team) {
+            data.at_risk = people;
+        }
     }
 
     pub fn require_sealed(&self, team: TeamId) {
@@ -403,6 +478,9 @@ impl FakeServer {
                 rotation_due: false,
                 password_sync: true,
                 library: Some(LibraryState::Off),
+                sealed_from: None,
+                raises_sealed_from: false,
+                at_risk: Vec::new(),
                 sealed_required: false,
                 unlisted: false,
             },
@@ -544,28 +622,16 @@ impl FakeServer {
     // A record no check of this server's would take, as another build or a hostile server wrote it.
     pub fn plant(&self, owner: ScopeOwner, kind: tablepro_records::Kind, record_id: &str, fields: Value) {
         let mut state = self.lock();
-        let revision = state.take_revision();
-        let (now, epoch) = (state.clock_us, state.epoch());
-        let record = StoredRecord {
-            kind: KindName::of(kind),
-            record_id: record_id.to_owned(),
-            version: 1,
-            revision,
-            written_epoch: epoch,
-            write_tag: *Uuid::new_v4().as_bytes(),
-            fields: Some(fields),
-            deleted: None,
-            taken_at_us: now,
-            updated_at_us: now,
-            updated_device: None,
-            updated_by: None,
-        };
-        state
-            .scopes
-            .entry(owner)
-            .or_default()
-            .records
-            .insert((kind.as_str().to_owned(), record_id.to_owned()), record);
+        let record = planted(&mut state, kind, record_id, fields);
+        keep(&mut state, owner, record);
+    }
+
+    // A record of a kind this build does not know.
+    pub fn plant_kind(&self, owner: ScopeOwner, kind: KindName, record_id: &str, fields: Value) {
+        let mut state = self.lock();
+        let mut record = planted(&mut state, tablepro_records::Kind::LibraryQuery, record_id, fields);
+        record.kind = kind;
+        keep(&mut state, owner, record);
     }
 
     // A server that deletes a record itself, with `user` as the person's own deletion would carry.
