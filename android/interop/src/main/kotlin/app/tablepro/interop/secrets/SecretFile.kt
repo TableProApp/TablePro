@@ -15,6 +15,9 @@ import java.security.GeneralSecurityException
  * not go, since the key stays on the device.
  *
  * A secret that does not open is reported and left alone: the Keystore can fail and work again a moment later.
+ *
+ * Not DataStore with Tink: the core asks from a thread that may block, which DataStore's coroutines give nothing, and
+ * Tink's keyset would be a second key to keep and lose, for speed that a few passwords do not need.
  */
 internal class SecretFile(
     private val file: File,
