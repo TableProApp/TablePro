@@ -363,7 +363,7 @@ struct ConnectionImportAnalyzerTests {
         #expect(warnings.contains { $0.contains("~/.ssh/missing_key") })
     }
 
-    @Test("An unrecognized SSL mode warns that the connection imports with SSL required")
+    @Test("An unrecognized SSL mode warns that the certificate is checked and leaves the row unselected")
     func unrecognizedSSLModeWarns() throws {
         var settings = Fixtures.settings()
         settings.sslConfig = ExportableSSLConfig(mode: "sometimes")
@@ -374,14 +374,14 @@ struct ConnectionImportAnalyzerTests {
         let row = try #require(preview.connections.first)
         #expect(row.warnings.count == 1)
         #expect(row.warnings.first?.contains("“sometimes”") == true)
-        #expect(row.warnings.first?.contains("SSL required") == true)
-        #expect(row.isSelectedByDefault)
+        #expect(row.warnings.first?.contains("certificate checked") == true)
+        #expect(!row.isSelectedByDefault)
     }
 
     @Test("A connection's notes follow its own warnings, on that row only")
     func connectionNotesFollowWarnings() throws {
         var settings = Fixtures.settings()
-        settings.sslConfig = ExportableSSLConfig(mode: "sometimes")
+        settings.sslConfig = ExportableSSLConfig(mode: "Verify CA", caCertificatePath: "~/missing-ca.pem")
         let collected = CollectedImport(
             bundle: try Fixtures.makeBundle(connections: [
                 BundleConnection(ref: "c1", settings: settings),
@@ -394,7 +394,7 @@ struct ConnectionImportAnalyzerTests {
         let preview = ConnectionImportAnalyzer.analyze(
             collected,
             library: ImportLibrarySnapshot(),
-            environment: Fixtures.makeEnvironment()
+            environment: Fixtures.makeEnvironment(fileExists: { _ in false })
         )
 
         #expect(preview.connections[0].warnings.count == 2)

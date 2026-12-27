@@ -240,6 +240,17 @@ struct MySQLWorkbenchImporterTests {
         #expect(warehouse.sslConfig?.portableMode == .required)
     }
 
+    @Test("A TLS mode only one of the two copies cannot name is the one that imports")
+    func mergeKeepsUnknownTLSMode() throws {
+        try writeClassic()
+        try writeShell(try Self.fixture("shell.sql").replacingOccurrences(of: "REQUIRED", with: "REQUIRE_PQ"))
+
+        let ssl = try #require(try connection("Warehouse", in: importer.collect(.connectionsOnly)).sslConfig)
+
+        #expect(ssl.mode == "REQUIRE_PQ")
+        #expect(ssl.portableMode == nil)
+    }
+
     @Test("A sign-in Workbench 26 saved is named, and a password is not")
     func shellSignIns() throws {
         try writeShell()

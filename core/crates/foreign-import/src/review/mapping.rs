@@ -105,7 +105,7 @@ pub(super) fn map(
         )
     };
     if tls_unread {
-        notes.push(RowNote::TlsSettingsNotRead);
+        notes.push(RowNote::TlsSettingsNotRead { mode: tls.mode });
     }
     let EngineFields { options, oracle, kept } = engine_fields(settings, caps);
     let dropped = dropped_fields(settings, &kept);
@@ -309,18 +309,19 @@ fn map_tls(
     notes: &mut Vec<RowNote>,
 ) -> TlsConfig {
     let from = ssl.map_or(ForeignSslMode::Disabled, |ssl| ssl.mode);
-    let natural = natural_mode(from);
-    // An unknown or newer TLS setting may require stronger verification than was read,
-    // so floor it to VerifyFull instead of weakening to Disable, Prefer, or Require.
-    let floored = tls_unread && strength(natural) < strength(TlsMode::VerifyFull);
-    let wanted = if floored { TlsMode::VerifyFull } else { natural };
+    // Settings that could not be read may have checked the certificate.
+    let wanted = if tls_unread {
+        TlsMode::VerifyFull
+    } else {
+        natural_mode(from)
+    };
     let Some((caps, mode)) = caps.and_then(|caps| nearest_mode(wanted, caps.modes).map(|mode| (caps, mode))) else {
-        if from != ForeignSslMode::Disabled {
+        if !tls_unread && from != ForeignSslMode::Disabled {
             notes.push(RowNote::TlsNotKept { from });
         }
         return TlsConfig::disabled();
     };
-    if !floored && (mode != wanted || from == ForeignSslMode::VerifyCa) {
+    if !tls_unread && (mode != wanted || from == ForeignSslMode::VerifyCa) {
         notes.push(RowNote::TlsModeChanged { from, to: mode });
     }
     let mut config = TlsConfig {

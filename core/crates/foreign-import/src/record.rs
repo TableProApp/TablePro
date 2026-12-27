@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 
 use secrecy::SecretString;
 
-// Set in `additional_fields` when the app saved TLS settings the importer cannot read, so the review
-// says so, floors TLS to verified (or the engine's strongest weaker mode), and leaves the row unchecked.
+// Set in `additional_fields` when the app saved TLS settings the importer cannot read. The review then
+// imports the connection with its certificate checked, says so and leaves it unchecked.
 pub const TLS_SETTINGS_UNREAD: &str = "tlsSettingsUnread";
 
 // Set in `additional_fields` when the app's own SSL setting reads off but it or its driver encrypts

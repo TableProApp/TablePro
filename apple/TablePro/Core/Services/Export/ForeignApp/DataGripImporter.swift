@@ -384,11 +384,13 @@ struct DataGripImporter: ForeignAppImporter {
 
     private func makeSSLConfig(_ ssl: DataGripSSLProperties) -> ExportableSSLConfig {
         let mode: String
-        switch (ssl.mode ?? "").lowercased() {
+        let written = ssl.mode ?? ""
+        switch written.lowercased() {
         case "require", "required": mode = SSLMode.required.rawValue
         case "verify_ca", "verify-ca": mode = SSLMode.verifyCa.rawValue
         case "verify_full", "verify-full": mode = SSLMode.verifyIdentity.rawValue
-        default: mode = SSLMode.preferred.rawValue
+        case "", "allow", "prefer", "preferred": mode = SSLMode.preferred.rawValue
+        default: mode = written
         }
 
         return ExportableSSLConfig(
@@ -400,7 +402,7 @@ struct DataGripImporter: ForeignAppImporter {
     }
 
     // Without SSL settings the URL, then the driver's own default, decides. TLS set in a way this cannot read
-    // keeps the switch names as the mode, which the import flags and connects with SSL required.
+    // keeps the switch names as the mode, which the import flags.
     private func makeSSLConfig(
         _ source: DataGripDataSource,
         type: String,

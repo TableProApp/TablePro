@@ -204,8 +204,12 @@ pub(super) fn note_text(note: &RowNote) -> String {
             "SSL {from} becomes {to}",
             &[("from", &ssl_mode_name(*from)), ("to", &tls_mode_name(*to))],
         ),
-        RowNote::TlsSettingsNotRead => gettext(
-            "Its TLS settings could not be read, so it imports with verified TLS, or the strongest mode the engine supports",
+        RowNote::TlsSettingsNotRead { mode: TlsMode::Disable } => {
+            gettext("Its TLS settings could not be read, and this engine connects without TLS")
+        }
+        RowNote::TlsSettingsNotRead { mode } => gettext_f(
+            "Its TLS settings could not be read, so it imports with SSL set to “{mode}”",
+            &[("mode", &tls_mode_name(*mode))],
         ),
         RowNote::TlsFromDriverDefault { mode } => gettext_f(
             "SSL {mode} is on because the other app encrypts this connection by default",
