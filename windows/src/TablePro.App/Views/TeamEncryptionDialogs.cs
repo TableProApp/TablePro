@@ -166,8 +166,9 @@ internal static class TeamEncryptionDialogs
 
         if (readiness.Unsealed > 0)
         {
-            body.Children.Add(KeyDialogs.Paragraph(
-                Strings.Plural("TeamTurnOnItems", readiness.Unsealed, readiness.Unsealed)));
+            body.Children.Add(KeyDialogs.Paragraph(Strings.Sentences(
+                Strings.Plural("TeamTurnOnItems", readiness.Unsealed, readiness.Unsealed),
+                flow.HasPeopleAtRisk ? null : Strings.Get("TeamTurnOnKeepWorking"))));
         }
 
         if (flow.FoundMore)

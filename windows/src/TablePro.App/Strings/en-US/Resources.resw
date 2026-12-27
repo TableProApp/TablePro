@@ -11521,12 +11521,15 @@ New fingerprint: {2}</value>
   <data name="TeamTurnOnAfterRestore" xml:space="preserve">
     <value>The server says this team is no longer encrypted. This happens after a restore from an older backup. If there was none, ask your server's administrator before you go on.</value>
   </data>
+  <data name="TeamTurnOnKeepWorking" xml:space="preserve">
+    <value>Everyone can keep working meanwhile.</value>
+  </data>
   <data name="TeamTurnOnItems_one" xml:space="preserve">
-    <value>{0:N0} item gets encrypted. Everyone can keep working meanwhile.</value>
+    <value>{0:N0} item gets encrypted.</value>
     <comment>{0} is the count.</comment>
   </data>
   <data name="TeamTurnOnItems_other" xml:space="preserve">
-    <value>{0:N0} items get encrypted. Everyone can keep working meanwhile.</value>
+    <value>{0:N0} items get encrypted.</value>
     <comment>{0} is the count.</comment>
   </data>
   <data name="TeamTurnOnChecking" xml:space="preserve">
