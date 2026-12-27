@@ -115,6 +115,20 @@ struct TeamEncryptionModelTests {
         }
     }
 
+    @Test("Only a member whose Mac opens the library is told to keep working")
+    func keepsWorkingOnlyWithAccess() {
+        func message(_ access: TeamLibraryAccess?, isOwner: Bool = false) -> String {
+            TeamEncryptionText.line(for: F.status(.sealing, access: access), state: .sealing, isOwner: isOwner).message
+        }
+        #expect(message(.ready) == String(localized: "The owner is encrypting this library. You can keep working."))
+        for access in [
+            TeamLibraryAccess.waitingForConfirmation, .noTeamKey, .noAccountKeys, .signInNeeded, .approvalNeeded, .rotationDue,
+            .restartHeld, .keyStopped(.unknown), .keyEnded, nil,
+        ] as [TeamLibraryAccess?] {
+            #expect(message(access) == String(localized: "The owner is encrypting this library."))
+        }
+    }
+
     @Test("Only the owner can try again for items left in the clear, and it names no one")
     func finishesEncryption() async throws {
         let member = try await rig(F.status(.sealed, waiting: 2), role: .admin)

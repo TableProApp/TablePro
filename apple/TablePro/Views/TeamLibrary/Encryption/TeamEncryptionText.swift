@@ -67,6 +67,14 @@ internal enum TeamEncryptionText {
     static func line(for status: TeamEncryptionStatus, state: TeamEncryptionState, isOwner: Bool) -> TeamEncryptionStateLine {
         guard status.hasItemsInTheClear else {
             let line = line(for: state, isOwner: isOwner)
+            if state == .sealing, !isOwner, status.access != .ready {
+                return TeamEncryptionStateLine(
+                    symbol: line.symbol,
+                    isWarning: line.isWarning,
+                    title: line.title,
+                    message: String(localized: "The owner is encrypting this library.")
+                )
+            }
             guard status.waitingItems > 0 else { return line }
             return TeamEncryptionStateLine(
                 symbol: line.symbol,
