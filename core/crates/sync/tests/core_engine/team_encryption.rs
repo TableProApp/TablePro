@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use tablepro_keys::encoding::{AccountId, KeyPurpose};
 use tablepro_records::Kind;
 use tablepro_storage::TeamLibraryKind;
-use tablepro_sync::api::control::{PassReason, SyncControl};
+use tablepro_sync::api::control::{ConflictChoice, PassReason, SyncControl};
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::KindName;
 use tablepro_sync::api::key_flows::{ApprovalFlows, RecordBody, RecordToOpen, ResetFlows, ResetKind, TeamFlows};
@@ -2083,6 +2083,50 @@ async fn a_pull_killed_before_its_commit_leaves_nothing_to_send() {
                 assert_eq!(sql(device, world.team, FIRST).as_deref(), expected, "{at}");
             }
             assert_eq!(pushes(&world.owner, &world), before, "{at}");
+        }
+    }
+}
+
+// The page the kill cut short brings the team's next copy of an item with an open conflict.
+#[tokio::test]
+async fn a_pull_killed_before_its_commit_ends_the_conflicts_it_settled_and_no_other() {
+    for sealed in [false, true] {
+        for (sql_now, open) in [("select 'mine'", 0), ("select 'third'", 1)] {
+            let at = format!("sealed {sealed} {sql_now}");
+            let world = plain_world().await;
+            if sealed {
+                turn_on(&world).await;
+                assert_converted(&world).await;
+            }
+            world.owner.pass().await;
+            world.owner.wire.cut_next_push();
+            publish(&world.owner, world.team, vec![query(FIRST, "Users", "select 'mine'")]).await;
+            edit_users(&world, "select 'theirs'").await;
+            world.owner.pass().await;
+            assert_eq!(world.owner.sync.conflicts().await.unwrap().len(), 1, "{at}");
+
+            publish(&world.editor, world.team, vec![query(FIRST, "New name", sql_now)]).await;
+            world.owner.kill.store(true, std::sync::atomic::Ordering::SeqCst);
+            assert!(world.owner.try_pass().await.is_err(), "{at}");
+            world.owner.pass().await;
+
+            let conflicts = world.owner.sync.conflicts().await.unwrap();
+            assert_eq!(conflicts.len(), open, "{at}");
+            for conflict in conflicts {
+                let theirs = ConflictChoice::KeepTheirs;
+                world
+                    .owner
+                    .sync
+                    .resolve_conflict(conflict.key, conflict.digest, theirs)
+                    .await
+                    .unwrap();
+            }
+            world.owner.pass().await;
+            assert_eq!(unsent(&world.owner).await, 0, "{at}");
+            for device in [&world.owner, &world.editor] {
+                device.pass().await;
+                assert_eq!(sql(device, world.team, FIRST).as_deref(), Some(sql_now), "{at}");
+            }
         }
     }
 }
