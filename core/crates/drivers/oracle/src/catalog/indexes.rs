@@ -8,7 +8,9 @@ use crate::server::Relation;
 use crate::session::Session;
 
 const INDEXES_SQL: &str = "SELECT i.index_name, i.uniqueness, i.index_type, i.visibility, i.ityp_owner, i.ityp_name, \
-        i.parameters, k.constraint_name, k.constraint_type, k.validated, c.column_name, c.descend, e.column_expression \
+        i.parameters, k.constraint_name, k.constraint_type, k.validated, c.column_name, c.descend, e.column_expression, \
+        c.column_position, (SELECT COUNT(*) FROM sys.all_cons_columns n \
+            WHERE n.owner = k.owner AND n.constraint_name = k.constraint_name) AS constrained \
     FROM sys.all_indexes i \
     JOIN sys.all_ind_columns c ON c.index_owner = i.owner AND c.index_name = i.index_name \
     LEFT JOIN sys.all_ind_expressions e \
@@ -17,21 +19,31 @@ const INDEXES_SQL: &str = "SELECT i.index_name, i.uniqueness, i.index_type, i.vi
         ON k.owner = i.table_owner AND k.table_name = i.table_name AND k.index_name = i.index_name \
         AND k.constraint_type IN ('P', 'U') AND k.status = 'ENABLED' \
     WHERE i.table_owner = :1 AND i.table_name = :2 \
-    ORDER BY i.index_name, c.column_position";
+    ORDER BY i.index_name, k.constraint_name, c.column_position";
 
 pub(crate) fn indexes(session: &Session<'_>, relation: &Relation) -> Result<Vec<IndexInfo>, DriverError> {
     let rows = relation_rows(session, INDEXES_SQL, relation)?;
-    let mut indexes: Vec<(String, ReadIndex)> = Vec::new();
+    // One index can serve two constraints, each of which is dropped on its own.
+    let mut indexes: Vec<((String, Option<String>), ReadIndex)> = Vec::new();
     for row in &rows {
         let cells = Cells::new(row, "ALL_INDEXES");
-        let name = cells.required_text(0)?;
+        if is_beyond_constraint(&cells) {
+            continue;
+        }
+        let of = (cells.required_text(0)?, cells.text(7));
         let key = index_key(&cells)?;
         match indexes.last_mut() {
-            Some((last, index)) if *last == name => index.keys.push(key),
-            _ => indexes.push((name, ReadIndex::first(&cells, relation, key)?)),
+            Some((last, index)) if *last == of => index.keys.push(key),
+            _ => indexes.push((of, ReadIndex::first(&cells, relation, key)?)),
         }
     }
     Ok(indexes.into_iter().map(|(_, index)| index.finish(relation)).collect())
+}
+
+// The index of a constraint starts with its columns and may have more, which make nothing unique.
+fn is_beyond_constraint(cells: &Cells<'_>) -> bool {
+    let constrained = cells.int(14).filter(|columns| *columns > 0);
+    constrained.is_some_and(|columns| cells.int(13).is_some_and(|position| position > columns))
 }
 
 struct ReadIndex {
@@ -79,7 +91,11 @@ impl ReadIndex {
                         quote(&relation.name)
                     )
                 }),
-            constraint: (readable && self.constrained).then(|| format!("{kind} ({keys})")),
+            // Read or not, its name is the constraint's, and an index of that name may be another table's.
+            constraint: self.constrained.then(|| {
+                let columns = self.keys.iter().filter(|key| key.column_name().is_some());
+                format!("{kind} ({})", keys_sql(columns))
+            }),
             name: self.name,
             keys: self.keys,
             unique: self.unique,
@@ -142,8 +158,8 @@ fn index_key(cells: &Cells<'_>) -> Result<IndexKey, DriverError> {
     })
 }
 
-pub(crate) fn keys_sql(keys: &[IndexKey]) -> String {
-    keys.iter()
+pub(crate) fn keys_sql<'a>(keys: impl IntoIterator<Item = &'a IndexKey>) -> String {
+    keys.into_iter()
         .map(|key| {
             let direction = if key.descending() { " DESC" } else { "" };
             match key {

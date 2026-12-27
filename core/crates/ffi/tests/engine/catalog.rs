@@ -158,9 +158,10 @@ async fn the_parts_of_a_table_are_read(session: &EngineSession) {
 
 const PRICED: &str = "\
 CREATE TABLE priced (price NUMBER, \"PRICE DESC\" NUMBER, code NUMBER);
-CREATE INDEX by_code ON priced (code);
+CREATE INDEX by_code ON priced (code, price, UPPER(code));
 CREATE INDEX by_price ON priced (\"PRICE DESC\", LOWER(code) DESC);
 ALTER TABLE priced ADD CONSTRAINT uq_priced UNIQUE (code) USING INDEX by_code;
+ALTER TABLE priced ADD CONSTRAINT uq_both UNIQUE (price, code) USING INDEX by_code;
 CREATE TABLE unrelated (id NUMBER);
 CREATE INDEX uq_priced ON unrelated (id)";
 
@@ -205,6 +206,8 @@ async fn an_index_is_changed_as_it_was_read(session: &EngineSession) {
     let unique = index_of(session, "PRICED", "UQ_PRICED").await.unwrap();
     assert_eq!(unique.keys, [key("CODE", false)]);
     assert!(unique.is_constraint && unique.unique);
+    let both = index_of(session, "PRICED", "UQ_BOTH").await.unwrap();
+    assert_eq!(both.keys, [key("CODE", false), key("PRICE", false)]);
     drop_index(session, &unique).await;
     assert!(index_of(session, "UNRELATED", "UQ_PRICED").await.is_some());
     let renamed = EngineIndex {
