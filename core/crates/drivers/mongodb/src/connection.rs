@@ -31,7 +31,7 @@ use crate::call::{ClientCall, KillState, ReadStop, SessionKill, generated, relea
 use crate::catalog::{CollectionType, KnownFields, Reader};
 use crate::dialect::MongoDialect;
 use crate::editor_session::MongoEditorSession;
-use crate::endpoint::MongoEndpoint;
+use crate::endpoint::{ClientEnd, MongoEndpoint};
 use crate::execute::{Source, start};
 use crate::rows::emit_page;
 use crate::stream_read::ExportScope;
@@ -589,8 +589,8 @@ impl Connection for MongoConnection {
         self.calls.shutdown().await;
         let bound = self.endpoint.liveness().close_timeout;
         let closing = async {
-            self.client.clone().shutdown().immediate(true).await;
-            self.probe.clone().shutdown().immediate(true).await;
+            self.endpoint.end(self.client.clone(), ClientEnd::Immediate).await;
+            self.endpoint.end(self.probe.clone(), ClientEnd::Immediate).await;
         };
         let _ = tokio::time::timeout(bound, closing).await;
         Ok(())
