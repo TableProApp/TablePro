@@ -1150,9 +1150,10 @@ public sealed partial class ConnectionFormWindow : Window
                 FileKeyInput.Password = draft.Password;
             }
 
-            if (warnings.Contains(ConnectionWarning.EncryptionKeyNotUsed))
+            if (warnings.Count > 0)
             {
-                ShowBar(InfoBarSeverity.Warning, Strings.Get("TestKeyNotUsed"));
+                var found = warnings.Select(ConnectionWarningText.For);
+                ShowBar(InfoBarSeverity.Warning, Strings.Sentences([Strings.Get("TestWarned"), .. found]));
             }
             else
             {

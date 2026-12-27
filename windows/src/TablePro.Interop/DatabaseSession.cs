@@ -3,10 +3,20 @@ using Native = TablePro.Interop.Native;
 namespace TablePro.Interop;
 
 // What to tell the user about how a connection opened.
-public enum ConnectionWarning
+public abstract record ConnectionWarning
 {
+    private ConnectionWarning()
+    {
+    }
+
     // A key was given for a file that isn't encrypted.
-    EncryptionKeyNotUsed,
+    public sealed record EncryptionKeyNotUsed : ConnectionWarning;
+
+    // TLS was preferred, and the engine can't ask whether the server has it.
+    public sealed record TlsNotUsed : ConnectionWarning;
+
+    // Days is null where the server only says it's soon.
+    public sealed record PasswordExpires(int? Days) : ConnectionWarning;
 }
 
 // Each catalog level is read when first asked for and shared by every caller.

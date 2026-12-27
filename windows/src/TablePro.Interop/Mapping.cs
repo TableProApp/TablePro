@@ -24,6 +24,9 @@ internal static partial class Mapping
             ? new HostKeyFailure(key.Host, key.Algorithm, key.Fingerprint, key.KnownHosts, key.Line, key.TrustAllowed)
             : null)
     {
+        Redirect = info.Redirect is { } target
+            ? target.Host.Contains(':') ? $"[{target.Host}]:{target.Port}" : $"{target.Host}:{target.Port}"
+            : null,
         TlsFailure = info.TlsFailure is { } failure ? TlsFailureKind(failure) : null,
         Ai = info.Ai is { } ai ? Failure(ai) : null,
         Sync = Failure(info.Sync),
@@ -90,9 +93,12 @@ internal static partial class Mapping
     };
 
     public static IReadOnlyList<ConnectionWarning> Warnings(Native.ConnectionWarningTag[] warnings) =>
-        [.. warnings.Select(warning => warning switch
+        [.. warnings.Select<Native.ConnectionWarningTag, ConnectionWarning>(warning => warning switch
         {
-            Native.ConnectionWarningTag.EncryptionKeyNotUsed => ConnectionWarning.EncryptionKeyNotUsed,
+            Native.ConnectionWarningTag.EncryptionKeyNotUsed => new ConnectionWarning.EncryptionKeyNotUsed(),
+            Native.ConnectionWarningTag.TlsNotUsed => new ConnectionWarning.TlsNotUsed(),
+            Native.ConnectionWarningTag.PasswordExpires expires =>
+                new ConnectionWarning.PasswordExpires(expires.Days is { } days ? checked((int)days) : null),
             _ => throw new ArgumentOutOfRangeException(nameof(warnings), warning, "A warning the core does not know."),
         })];
 

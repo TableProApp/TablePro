@@ -75,8 +75,8 @@ public sealed class EncryptedFileTests : IDisposable
         var tested = await _core.TestConnectionAsync(Saved(), new ConnectionSecrets(Key), null, Cancellation);
         var testedWithout = await _core.TestConnectionAsync(Saved(), ConnectionSecrets.None, null, Cancellation);
 
-        Assert.Equal([ConnectionWarning.EncryptionKeyNotUsed], session.Warnings);
-        Assert.Equal([ConnectionWarning.EncryptionKeyNotUsed], tested);
+        Assert.Equal([new ConnectionWarning.EncryptionKeyNotUsed()], session.Warnings);
+        Assert.Equal([new ConnectionWarning.EncryptionKeyNotUsed()], tested);
         Assert.Empty(testedWithout);
     }
 
