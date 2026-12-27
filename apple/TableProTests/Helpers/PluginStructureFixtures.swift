@@ -17,9 +17,9 @@ enum PluginStructureFixtures {
     ]
 
     static let indexes: [PluginIndexInfo] = [
-        index("a", unique: true, primary: false, valid: true, prefix: 1),
-        index("b", unique: false, primary: true, valid: true, prefix: 2),
-        index("c", unique: false, primary: false, valid: false, prefix: 3)
+        index("a", unique: true, primary: false, valid: true, constraint: false, prefix: 1),
+        index("b", unique: false, primary: true, valid: true, constraint: false, prefix: 2),
+        index("c", unique: false, primary: false, valid: false, constraint: true, prefix: 3)
     ]
 
     static let foreignKeys: [PluginForeignKeyInfo] = ["a", "b", "c"].map(foreignKey)
@@ -74,6 +74,7 @@ enum PluginStructureFixtures {
         unique: Bool,
         primary: Bool,
         valid: Bool,
+        constraint: Bool,
         prefix: Int
     ) -> PluginIndexInfo {
         PluginIndexInfo(
@@ -88,7 +89,9 @@ enum PluginStructureFixtures {
             includedColumns: ["includedColumns-\(suffix)"],
             ddlMethodAndKeys: "ddlMethodAndKeys-\(suffix)",
             ddlWhereClause: "ddlWhereClause-\(suffix)",
-            isValid: valid
+            isValid: valid,
+            descendingColumns: ["descendingColumns-\(suffix)"],
+            isConstraint: constraint
         )
     }
 
