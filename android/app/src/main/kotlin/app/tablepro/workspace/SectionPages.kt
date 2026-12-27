@@ -1,11 +1,17 @@
 package app.tablepro.workspace
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.recalculateWindowInsets
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.runtime.NavEntryDecorator
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
@@ -59,11 +65,22 @@ private fun rememberPages(
     val entries =
         rememberDecoratedNavEntries(
             backStack,
-            listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
+            listOf(
+                rememberSaveableStateHolderNavEntryDecorator(),
+                rememberViewModelStoreNavEntryDecorator(),
+                remember { paneInsets() },
+            ),
             entryProvider,
         )
     return SectionPages(entries) { backStack.leave(backStack.last()) }
 }
+
+/** A page beside another one keeps clear only of the window's edges it is at. */
+private fun paneInsets() =
+    NavEntryDecorator<NavKey> { entry ->
+        // Without a fixed size, recalculateWindowInsets does nothing.
+        Box(Modifier.fillMaxSize().recalculateWindowInsets()) { entry.Content() }
+    }
 
 /** Where the query editor and the history go. */
 @Composable

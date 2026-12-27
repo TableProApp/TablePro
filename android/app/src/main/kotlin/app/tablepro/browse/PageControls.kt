@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -86,7 +87,7 @@ internal fun PagesBar(
                 enabled = view.offset > 0,
             )
             Box(Modifier.weight(1f, fill = false)) {
-                TextButton(onClick = onOptions) {
+                TextButton(onClick = onOptions, contentPadding = PaddingValues(horizontal = 12.dp)) {
                     Text(
                         range,
                         Modifier.semantics { contentDescription = label },

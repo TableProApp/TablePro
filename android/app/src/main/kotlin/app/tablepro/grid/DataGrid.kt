@@ -10,8 +10,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.overscroll
 import androidx.compose.foundation.rememberOverscrollEffect
@@ -85,7 +88,16 @@ fun DataGrid(
         Box(modifier.fillMaxSize())
         return
     }
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    val direction = LocalLayoutDirection.current
+    // The header and the rows move aside together, and only the rows scroll under what is above and below.
+    val sides =
+        PaddingValues(
+            start = contentPadding.calculateStartPadding(direction),
+            end = contentPadding.calculateEndPadding(direction),
+        )
+    val ends =
+        PaddingValues(top = contentPadding.calculateTopPadding(), bottom = contentPadding.calculateBottomPadding())
+    BoxWithConstraints(modifier.fillMaxSize().padding(sides)) {
         val width = constraints.maxWidth
         val measurer = rememberTextMeasurer(CACHED_TEXTS)
         val style = rememberGridStyle(state.textScale, measurer)
@@ -96,12 +108,11 @@ fun DataGrid(
         val selection = grid.selection.collectAsStateWithLifecycle()
         val hasFocus = interactions.collectIsFocusedAsState()
         val resources = LocalResources.current
-        val direction = LocalLayoutDirection.current
         val scene =
             remember(grid, state, layout, style, resources, direction) {
                 GridScene(grid, state, layout, style, measurer, resources, direction, uiState, selection, hasFocus)
             }
-        GridBody(scene, interactions, onOpenRow, sort, onSort, contentPadding, rowMenu)
+        GridBody(scene, interactions, onOpenRow, sort, onSort, ends, rowMenu)
     }
 }
 

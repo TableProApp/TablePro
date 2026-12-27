@@ -3,6 +3,7 @@ package app.tablepro.grid
 import android.content.ClipboardManager
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -36,6 +38,7 @@ import app.tablepro.model.grid.GridCell
 import app.tablepro.model.grid.GridSort
 import app.tablepro.theme.TableProTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -210,8 +213,21 @@ class DataGridTest {
         compose.onNode(hasContentDescription("Row 2, item: Item 2")).assertIsSelected()
     }
 
+    @Test
+    fun `beside a camera cutout the header and the cells move aside together`() {
+        shadowOf(context.getSystemService(AccessibilityManager::class.java)).setEnabled(true)
+        show(contentPadding = PaddingValues(start = 40.dp))
+
+        val cell = compose.onNodeWithContentDescription("Row 1, id: 1").getUnclippedBoundsInRoot()
+        val name = compose.onNodeWithText("id").getUnclippedBoundsInRoot()
+
+        assertEquals(40.dp, cell.left)
+        assertTrue(name.left in cell.left..cell.right)
+    }
+
     private fun show(
         sort: GridSort? = null,
+        contentPadding: PaddingValues = PaddingValues(),
         onState: (DataGridState) -> Unit = {},
     ) {
         compose.setContent {
@@ -225,6 +241,7 @@ class DataGridTest {
                     state = state,
                     sort = sort,
                     onSort = { sorts += it },
+                    contentPadding = contentPadding,
                 )
             }
         }
