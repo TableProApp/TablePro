@@ -340,6 +340,37 @@ fn an_expression_of_another_server_stays_inside_its_brackets() {
 }
 
 #[test]
+fn every_type_the_catalogue_declares_is_written_back() {
+    for declared in [
+        "NUMBER(*,0)",
+        "NUMBER(10,-2)",
+        "FLOAT(126)",
+        "VARCHAR2(10 CHAR)",
+        "NVARCHAR2(10)",
+        "RAW(16)",
+        "LONG RAW",
+        "UROWID(4000)",
+        "TIMESTAMP(6) WITH LOCAL TIME ZONE",
+        "INTERVAL YEAR(2) TO MONTH",
+        "INTERVAL DAY(2) TO SECOND(6)",
+        "VECTOR(*, *, SPARSE)",
+        "VECTOR(3, FLOAT32, DENSE)",
+        "BINARY_DOUBLE",
+        "BOOLEAN",
+        "BFILE",
+        "XMLTYPE",
+        "\"SYS\".\"ANYDATA\"",
+        "\"MDSYS\".\"SDO_GEOMETRY\"",
+        "REF \"SHOP\".\"Odd ) Type\"",
+    ] {
+        assert!(
+            column_definition::type_sql(&dialect(), "C", declared).is_ok(),
+            "{declared}"
+        );
+    }
+}
+
+#[test]
 fn an_identity_keeps_its_kind_and_a_start_outside_the_usual_limits() {
     let newest = OracleDialect::new(23);
     let stated = |identity, unmodeled: Option<&str>, seed: (&str, &str)| {
