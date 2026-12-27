@@ -1,11 +1,16 @@
 // How long a team keeps a connection's password (0152, Writing): as long as it has the connection, whatever a cut push,
 // a lost answer, a kill or a teammate does between the two deletions.
 
+use std::time::Duration;
+
 use serde_json::json;
-use tablepro_storage::TeamLibraryKind;
+use tablepro_records::Kind;
+use tablepro_storage::{TeamLibraryEnvelope, TeamLibraryKind};
 use tablepro_sync::api::control::{ConflictChoice, SyncControl};
+use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::scopes::LibraryState;
 use tablepro_sync::api::team_library::{TeamItemRef, TeamLibraryControl, TeamPublish, TeamSecrets};
+use tablepro_sync::api::transport::RejectedCode;
 
 use super::device::Device;
 use super::team_encryption::{answer_all, connection_world, plant_connection, pushes, settle, state, turn_on};
@@ -153,7 +158,10 @@ async fn a_password_deletion_on_its_way_takes_nothing_from_a_connection_that_cam
             back.prepare(&world).await;
             let before = revision(&world);
             let (reached, release) = world.owner.wire.hold_next_push();
-            tokio::join!(remove(&world.owner, &world), async {
+            let removing = async {
+                remove(&world.owner, &world).await;
+            };
+            let keeping = async {
                 reached.notified().await;
                 release.notify_one();
                 while revision(&world) == before {
@@ -164,12 +172,63 @@ async fn a_password_deletion_on_its_way_takes_nothing_from_a_connection_that_cam
                 assert!(password_lives(&world));
                 back.bring(&world).await;
                 release.notify_one();
-            });
+            };
+            let both = async { tokio::join!(removing, keeping) };
+            tokio::time::timeout(Duration::from_secs(60), both).await.unwrap();
             everyone_catches_up(&world).await;
 
             assert_everyone_reads_it(&world, &format!("encrypted {encrypted}, {back:?}")).await;
         }
     }
+}
+
+// What a kill between the team's answer and the store leaves, once a teammate gave the connection another password.
+#[tokio::test]
+async fn a_password_left_behind_goes_over_no_newer_one() {
+    for encrypted in [false, true] {
+        let world = shop_world(encrypted).await;
+        let old = TeamLibraryEnvelope {
+            id: envelope(),
+            fields: world.row("secret_envelope", &envelope()).fields.unwrap(),
+        };
+        remove(&world.owner, &world).await;
+        assert!(!password_lives(&world));
+        let store = world.owner.store.as_ref().unwrap();
+        store
+            .put_envelopes_blocking(&ScopeName::Team(world.team).wire(), vec![old])
+            .unwrap();
+
+        Back::AddedAgain.bring(&world).await;
+        let newer = world.row("secret_envelope", &envelope()).fields;
+        everyone_catches_up(&world).await;
+
+        assert_eq!(world.row("secret_envelope", &envelope()).fields, newer);
+        assert_everyone_reads_it(&world, &format!("encrypted {encrypted}")).await;
+    }
+}
+
+#[tokio::test]
+async fn a_connection_the_team_does_not_take_back_sends_no_password() {
+    let world = shop_world(true).await;
+    Back::Kept.prepare(&world).await;
+    let before = revision(&world);
+    let (reached, release) = world.owner.wire.hold_next_push();
+    tokio::join!(remove(&world.owner, &world), async {
+        reached.notified().await;
+        release.notify_one();
+        while revision(&world) == before {
+            tokio::task::yield_now().await;
+        }
+        world.owner.wire.cut_next_push();
+    });
+    world.editor.wire.refuse_items(Some(RejectedCode::QuotaExceeded));
+    let held = world.row("secret_envelope", &envelope()).fields;
+    Back::Kept.bring(&world).await;
+    let pushed = pushes(&world.editor, &world);
+    world.editor.pass().await;
+    world.editor.pass().await;
+    assert_eq!(pushes(&world.editor, &world), pushed);
+    assert_eq!(world.row("secret_envelope", &envelope()).fields, held);
 }
 
 // Before its deletion of the password went, the person adds the connection again and leaves the password as it is.
@@ -222,17 +281,15 @@ async fn a_removed_connection_s_password_goes_though_the_remover_never_returns()
     }
 }
 
-// One no key here opens is held by id, and goes under the tag the server serves.
+// One under a key this device was not given is held by id, and goes under the tag the server serves.
 #[tokio::test]
-async fn a_password_that_does_not_open_goes_with_its_connection_too() {
+async fn a_password_this_device_cannot_open_goes_with_its_connection_too() {
     let world = shop_world(true).await;
     let mut fields = world.row("secret_envelope", &envelope()).fields.unwrap();
-    let sealed = fields["ct"].as_str().unwrap();
-    let first = if sealed.starts_with('A') { "B" } else { "A" };
-    fields["ct"] = json!(format!("{first}{}", &sealed[1..]));
+    fields["kv"] = json!(9);
     world
         .server
-        .rewrite(world.scope(), "secret_envelope", &envelope(), fields);
+        .plant(world.scope(), Kind::SecretEnvelope, &envelope(), fields);
     everyone_catches_up(&world).await;
 
     let removed = remove(&world.owner, &world).await;
