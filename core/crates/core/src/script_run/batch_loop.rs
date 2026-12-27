@@ -14,7 +14,6 @@ use crate::read_only_refusal::ReadOnlyRefusal;
 use crate::result_event::ResultEvent;
 use crate::result_sink::{ResultSink, SinkFlow};
 use crate::run_options::{RunOptions, ScriptPart};
-use crate::sql_syntax::session_state_after;
 use crate::transaction_state::TransactionState;
 use crate::user_sql::UserSql;
 
@@ -124,8 +123,9 @@ pub async fn run_batches(
                 after.held.transaction = outcome.transaction;
             }
             if !lost && reached_server && run.explain.is_none_or(ExplainVariant::runs_statement) {
-                let completed = outcome.verdict == Verdict::Completed;
-                after.held.state = session_state_after(&batch.text, run.grammar, &after.held.state, completed);
+                after
+                    .held
+                    .sent(&batch.text, run.grammar, outcome.verdict == Verdict::Completed);
             }
             after.loss_told |= lost
                 && outcome

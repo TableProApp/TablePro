@@ -583,7 +583,7 @@ async fn a_run_reports_the_transaction_it_leaves_open() {
     };
 
     let (_, began, _) = run(&editor, "BEGIN", RunSettings::default()).await;
-    let lost = editor.is_lost();
+    let lost = editor.loss().is_some();
     let (_, rolled_back, _) = run(&editor, "ROLLBACK", RunSettings::default()).await;
 
     assert_eq!(finished(&began), TransactionStateTag::InTransaction);

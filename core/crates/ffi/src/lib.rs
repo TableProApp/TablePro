@@ -65,6 +65,7 @@ mod saved_query_database;
 mod script;
 mod server_settings;
 mod session;
+mod session_loss;
 mod snippet;
 mod sql_import;
 mod statement_at;
@@ -250,6 +251,7 @@ pub use session::{
     ColumnSort, ConnectionWarningTag, DatabaseLayoutTag, DatabaseSession, FailureCauseTag, PageResume, RowEstimate,
     ServerIdentity, ServerKind, SessionHealthTag, TableInfoRecord, TablePageRead,
 };
+pub use session_loss::{SessionLoss, SessionStateTag};
 pub use snippet::{SnippetFieldInfo, SnippetRange, SnippetText, read_snippet};
 pub use sql_import::{
     SqlImportEndTag, SqlImportErrorPolicyTag, SqlImportFailureRecord, SqlImportFaultTag, SqlImportOptionsArg,

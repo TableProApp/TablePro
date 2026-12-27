@@ -15,6 +15,7 @@ use crate::error::CoreError;
 use crate::run::{QueryRun, RunListener, RunOutcome, RunSink, RunState, TransactionStateTag};
 use crate::runtime::on_runtime;
 use crate::script::{BatchErrorPolicyTag, ScriptBatch, ScriptRun, run_script};
+use crate::session_loss::{EditorHold, SessionLoss};
 
 /// An editor tab's own connection, which keeps its transaction and
 /// session settings from one run to the next.
@@ -24,6 +25,7 @@ pub struct QueryEditor {
     tasks: Tasks,
     variants: &'static [ExplainVariant],
     grammar: SqlGrammar,
+    hold: Arc<EditorHold>,
 }
 
 /// What one run may do. `None` takes the editor's defaults: 10,000 rows,
@@ -48,6 +50,7 @@ impl QueryEditor {
             tasks,
             variants,
             grammar,
+            hold: Arc::default(),
         }
     }
 
@@ -102,8 +105,14 @@ impl QueryEditor {
     /// Starts `sql` and returns at once. `listener` hears when events
     /// are waiting; the run ends with a `Finished` event.
     pub fn run(&self, sql: String, settings: RunSettings, listener: Box<dyn RunListener>) -> Arc<QueryRun> {
+        let hold = self.hold.clone();
+        let grammar = self.grammar;
         self.start(settings, listener, move |editor, options, sink| async move {
-            editor.run(UserSql::new(sql), options, sink).await
+            let ran = editor.run(UserSql::new(sql.as_str()), options, sink).await;
+            if editor.state() != EditorSessionState::Lost {
+                hold.after_run(&sql, grammar, &ran);
+            }
+            ran
         })
     }
 
@@ -150,17 +159,17 @@ impl QueryEditor {
             self.tasks.clone(),
             batches,
             policy,
-            self.grammar,
+            (self.grammar, self.hold.clone()),
             settings,
             listener,
         )
     }
 
-    /// The editor's connection is gone. It is never opened again by
-    /// itself, since its transaction would not come back with it, so the
-    /// tab opens a new editor.
-    pub fn is_lost(&self) -> bool {
-        self.editor.state() == EditorSessionState::Lost
+    /// What went with the editor's connection, as the runs before the loss left it. `None` while the connection is
+    /// there. It is never opened again by itself, since none of this would come back with it, so the tab opens a new
+    /// editor.
+    pub fn loss(&self) -> Option<SessionLoss> {
+        (self.editor.state() == EditorSessionState::Lost).then(|| self.hold.loss())
     }
 
     // The database an unqualified name resolves to now, as the server last said, a typed USE included. None where

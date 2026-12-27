@@ -987,17 +987,8 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         _ => Strings.Get("ScriptLineNotRun"),
     };
 
-    // An editor connection is never opened again behind the user's back, so a lost one says what went with it.
-    private static string FailedText(ScriptEntry.Failed failed)
-    {
-        var error = Strings.Error(failed.Error);
-        return failed switch
-        {
-            { Lost: true, InTransaction: true } => Strings.Format("ScriptLineLostInTransaction", error),
-            { Lost: true } => Strings.Format("ScriptLineLost", error),
-            _ => error,
-        };
-    }
+    private static string FailedText(ScriptEntry.Failed failed) =>
+        failed.Loss is { } loss ? SessionLossText.After(failed.Error, loss) : Strings.Error(failed.Error);
 
     // The run's sets replace the last run's, and the grid shows its first.
     private void ShowRun(List<HeldSet> incoming, GridSort sort)

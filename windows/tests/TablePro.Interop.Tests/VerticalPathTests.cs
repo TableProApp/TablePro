@@ -97,12 +97,12 @@ public sealed class VerticalPathTests
         await using var database = await SqliteDatabase.CreateAsync();
 
         var began = await Finished(database, "BEGIN");
-        var lost = database.Editor.IsLost;
+        var loss = database.Editor.Loss;
         var rolledBack = await Finished(database, "ROLLBACK");
 
         Assert.Equal(TransactionState.InTransaction, began.Transaction);
         Assert.Equal(TransactionState.Idle, rolledBack.Transaction);
-        Assert.False(lost);
+        Assert.Null(loss);
     }
 
     [Fact]
