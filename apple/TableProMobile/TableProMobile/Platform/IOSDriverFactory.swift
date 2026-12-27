@@ -255,7 +255,7 @@ nonisolated final class IOSDriverFactory: DriverFactory {
             // The stored mode as it is: this device keeps no certificate file for Oracle, and the form shows none.
             let ssl = DriverSSLConfiguration(sslEnabled: connection.sslEnabled, configuration: connection.sslConfiguration)
             return OracleBackedDriver(
-                oracle: OraclePluginDriver(config: pluginConfig(
+                oracle: OracleEngineDriver(config: pluginConfig(
                     for: connection, password: password, ssl: ssl, preTunnelHost: preTunnelHost
                 )),
                 dialedHosts: [connection.host],

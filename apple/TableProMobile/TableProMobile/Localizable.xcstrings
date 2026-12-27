@@ -4821,6 +4821,9 @@
         }
       }
     },
+    "A client certificate needs both the certificate file and its key file. Choose both in the connection's SSL settings." : {
+
+    },
     "A client certificate needs its client key. In the connection's SSL/TLS settings, choose the client key, or clear the client certificate." : {
       "localizations" : {
         "ko" : {
@@ -8897,6 +8900,9 @@
           }
         }
       }
+    },
+    "Another session holds a lock this statement needs. Run it again once that session has finished." : {
+
     },
     "Another task needs this connection alone. Try again when it ends." : {
       "extractionState" : "manual",
@@ -44713,6 +44719,12 @@
         }
       }
     },
+    "Oracle cannot make this change to %@." : {
+
+    },
+    "Oracle has no TLS fallback. Preferred connects in plain TCP. Use Required for TCPS to Oracle Autonomous Database." : {
+
+    },
     "Oracle renames a view only in the schema of the user signed in, so this view in %@ cannot be renamed." : {
       "localizations" : {
         "ko" : {
@@ -67658,6 +67670,9 @@
         }
       }
     },
+    "The Oracle server has no room for another session. Close other connections to it, or ask the DBA to raise its limit." : {
+
+    },
     "The Oracle server stopped answering during the %@ step of the login." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -68009,6 +68024,9 @@
           }
         }
       }
+    },
+    "The query did not finish within the configured timeout, so it was stopped." : {
+
     },
     "The query did not finish within the configured timeout, so the connection was reset. Run the query again." : {
       "extractionState" : "manual",
@@ -68517,6 +68535,9 @@
           }
         }
       }
+    },
+    "The result holds a value the driver could not read (%@)." : {
+
     },
     "The row filter on %@ was not a single expression, so every row was exported." : {
       "localizations" : {
@@ -71110,6 +71131,9 @@
         }
       }
     },
+    "The statement has a parameter with no value. Give every parameter a value and run it again." : {
+
+    },
     "The statement was stopped, and the server rolled back the transaction it ran in. Every change since that transaction began is undone." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -72974,6 +72998,9 @@
         }
       }
     },
+    "This build of TablePro cannot do that on Oracle." : {
+
+    },
     "This can't be undone." : {
       "localizations" : {
         "ko" : {
@@ -73877,6 +73904,9 @@
           }
         }
       }
+    },
+    "This connection requires Native Network Encryption, and the server does not offer it. Ask the DBA to enable it, or use TLS instead by setting an SSL mode." : {
+
     },
     "This connection signs in with a Google Cloud service account, and this device does not have its key." : {
       "localizations" : {

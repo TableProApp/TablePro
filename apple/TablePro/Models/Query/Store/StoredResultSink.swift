@@ -59,3 +59,9 @@ final class StoredResultSink: PluginColumnBatchSink, @unchecked Sendable {
         }
     }
 }
+
+extension StoredResultSink: EngineResultAdopting {
+    func adopt(_ set: TableProFFI.ResultSet) {
+        stored = StoredResult(set: set)
+    }
+}
