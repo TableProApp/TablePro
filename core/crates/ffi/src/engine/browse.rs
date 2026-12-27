@@ -39,7 +39,7 @@ pub enum EngineFilterRule {
         second_value: Option<String>,
         ignores_case: bool,
     },
-    // A condition the person wrote. The app has refused one with a comment or a second statement.
+    // A condition the person wrote. One that ends the statement is `app_sql.condition_ends_statement`.
     Raw {
         sql: String,
     },

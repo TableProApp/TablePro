@@ -2,7 +2,7 @@ use tablepro_ffi::{
     CancelToken, CoreError, EngineSession, ObjectEntry, ObjectKindTag, ObjectScopeArg, RowEstimate, TableName,
 };
 
-use crate::support::{OWNER, connect, run, start};
+use crate::support::{OWNER, connect, run, run_each, start};
 
 const SETUP: &str = "\
 CREATE TABLE parent (id NUMBER(9) PRIMARY KEY, code VARCHAR2(10) DEFAULT 'x' NOT NULL);
@@ -45,7 +45,7 @@ async fn objects(session: &EngineSession) -> Vec<ObjectEntry> {
 async fn the_catalog_is_read() {
     let fixture = start().await;
     let session = connect(&fixture).await;
-    run(&session, SETUP).await.completed();
+    run_each(&session, SETUP).await;
 
     let schemas = session.schemas(None).await.unwrap();
     let own: Vec<&str> = schemas
@@ -122,19 +122,17 @@ async fn the_parts_of_a_table_are_read(session: &EngineSession) {
     }
     assert!(script.foreign_keys[0].sql.ends_with("ON DELETE CASCADE"), "{script:?}");
     assert_eq!(session.table_script(table("CHILD_VIEW"), None).await.unwrap(), None);
-    run(
+    run_each(
         session,
         "ALTER TABLE child RENAME TO child_kept; ALTER TRIGGER child_guard DISABLE",
     )
-    .await
-    .completed();
+    .await;
     run(session, &script.create[0].sql).await.completed();
-    run(
+    run_each(
         session,
         "DROP TABLE child PURGE; ALTER TABLE child_kept RENAME TO child; ALTER TRIGGER child_guard ENABLE",
     )
-    .await
-    .completed();
+    .await;
 
     let structure = session
         .table_structure(table("CHILD"), ObjectKindTag::Table, None)

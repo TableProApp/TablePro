@@ -7,7 +7,7 @@ use tablepro_core::{
 };
 use tokio_util::sync::CancellationToken;
 
-use super::{EngineRowStream, EngineSession, EngineStreamPart};
+use super::{EngineParameter, EngineRowStream, EngineSession, EngineStreamPart, EngineValue};
 use crate::editor::RunSettings;
 use crate::error::CoreError;
 use crate::run::{QueryRun, RunEvent, RunListener, RunOutcome};
@@ -49,6 +49,10 @@ fn stream(session: &EngineSession, sql: &str) -> Arc<EngineRowStream> {
 
 fn is_busy(outcome: &RunOutcome) -> bool {
     matches!(outcome, RunOutcome::Failed { info } if info.codes.iter().any(|code| code == "driver.editor_session_busy"))
+}
+
+fn is_several(outcome: &RunOutcome) -> bool {
+    matches!(outcome, RunOutcome::Failed { info } if info.codes == ["app_sql.several_statements"])
 }
 
 fn refused_as_busy<T>(answer: Result<T, CoreError>) -> bool {
@@ -152,4 +156,34 @@ async fn a_cancel_that_lost_rows_is_no_completed_run() {
         rows == 1 && matches!(outcome, RunOutcome::Completed { .. }),
         "{outcome:?}"
     );
+}
+
+#[tokio::test]
+async fn text_of_several_statements_runs_none_of_them() {
+    let directory = tempfile::tempdir().unwrap();
+    let session = open(&database(directory.path())).await;
+    let script = "CREATE TABLE t (a); CREATE TABLE u (a)";
+    let bound = || {
+        vec![EngineParameter {
+            value: EngineValue::Text { text: "1".to_owned() },
+            kind: None,
+            type_name: None,
+        }]
+    };
+
+    assert!(is_several(&run(&session, script).outcome().await.unwrap()));
+    assert!(is_several(&end(&stream(&session, script)).await.1));
+    let settings = RunSettings::default;
+    let with_values = "CREATE TABLE t (a DEFAULT ?); CREATE TABLE u (a)".to_owned();
+    let ran = session.run(with_values.clone(), bound(), settings(), Box::new(Quiet));
+    assert!(is_several(&ran.outcome().await.unwrap()));
+    assert!(is_several(
+        &end(&session.stream(with_values, bound(), settings())).await.1
+    ));
+
+    let one = "-- one\nCREATE TABLE t (a); -- and no more";
+    let ran = run(&session, one).outcome().await.unwrap();
+    assert!(matches!(ran, RunOutcome::Completed { .. }), "{ran:?}");
+    let read = stream(&session, "SELECT * FROM sqlite_master; -- all");
+    assert_eq!(end(&read).await.0, 1);
 }

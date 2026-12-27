@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use tablepro_core::app_sql::{AppParameter, fill_placeholders};
+use tablepro_core::app_sql::{AppParameter, fill_placeholders, one_statement};
 use tablepro_core::{
     ByteLimit, ByteLimitSink, CallOptions, DriverError, EditorSession, EditorSessionState, ResultSink, RowLimit,
     RunOptions, RunSummary, SessionControl, TransactionState, UnsupportedFeature, UserSql,
@@ -35,7 +35,8 @@ enum End {
 #[uniffi::export]
 impl EngineSession {
     // What the server prints and the errors of an object it compiled come as notices, a compile error with the severity
-    // ERROR or WARNING. With parameters `sql` is one statement that has a `?` for each.
+    // ERROR or WARNING. `sql` is one statement, with a `?` for each parameter. More than one, as the engine splits text,
+    // is `app_sql.several_statements`, and none of them runs.
     pub fn run(
         &self,
         sql: String,
@@ -47,6 +48,7 @@ impl EngineSession {
         let turn = shared.turns.call();
         start_run(&self.tasks, settings, listener, move |options, sink| async move {
             let turn = turn?;
+            one_statement(&sql, shared.connection.dialect().grammar())?;
             let (editor, options, sink) = shared.ready(&turn, options, sink).await?;
             shared.run(&*editor, sql, parameters, options, sink).await
         })
@@ -197,6 +199,7 @@ impl Shared {
         parts: &mpsc::Sender<EngineStreamPart>,
         limit: Option<Duration>,
     ) -> Result<(RunOutcome, TransactionStateTag), CoreError> {
+        one_statement(&sql, self.connection.dialect().grammar())?;
         let editor = self.editor(turn, &options.cancel).await?;
         let cancel = options.cancel.clone();
         let handover = Arc::new(Handover::new());

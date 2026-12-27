@@ -19,7 +19,7 @@ async fn a_session_runs_what_the_person_wrote() {
     let fixture = start().await;
     let session = connect(&fixture).await;
 
-    several_statements_answer_in_order(&session).await;
+    only_one_statement_runs(&session).await;
     rows_and_bytes_stop_at_their_limits(&session).await;
     parameters_reach_the_server_as_what_they_are(&session).await;
     the_server_speaks_in_notices(&session).await;
@@ -48,20 +48,35 @@ async fn a_session_runs_what_the_person_wrote() {
     assert_eq!(cell(&other, COUNT).await, counted);
 }
 
-async fn several_statements_answer_in_order(session: &EngineSession) {
-    let script = "CREATE TABLE kept (id NUMBER(9) PRIMARY KEY, name VARCHAR2(40), body CLOB, raw_data BLOB);\n\
-                  INSERT INTO kept (id, name) VALUES (1, 'a;b');\n\
-                  INSERT INTO kept (id, name) SELECT LEVEL + 1, 'n' FROM dual CONNECT BY LEVEL <= 3;\n\
-                  SELECT id, name FROM kept ORDER BY id;\n\
-                  SELECT COUNT(*) FROM kept";
+async fn only_one_statement_runs(session: &EngineSession) {
+    let table = "CREATE TABLE kept (id NUMBER(9) PRIMARY KEY, name VARCHAR2(40), body CLOB, raw_data BLOB);";
+    assert_eq!(run(session, table).await.completed(), TransactionStateTag::Idle);
+    let one = run(
+        session,
+        "INSERT INTO kept (id, name) VALUES (1, 'a;b'); -- one; no more\n",
+    )
+    .await;
+    one.completed();
+    assert_eq!(one.affected(), [Some(1)]);
+    let more = "/* three; more */ INSERT INTO kept (id, name) SELECT LEVEL + 1, 'n' FROM dual CONNECT BY LEVEL <= 3\n/";
+    let more = run(session, more).await;
+    more.completed();
+    assert_eq!(more.affected(), [Some(3)]);
 
-    let ended = run(session, script).await;
+    for sql in [
+        "SELECT 1 FROM dual; DROP TABLE kept",
+        "SELECT 1 FROM dual \u{ff0f}*'*/; DROP TABLE kept --'",
+        "SELECT 1 FROM dual\n\u{c}/\nDROP TABLE kept",
+        "BEGIN NULL; END;\n/\nDROP TABLE kept",
+    ] {
+        let refused = run(session, sql).await;
+        assert_eq!(refused.failure().codes, ["app_sql.several_statements"], "{sql:?}");
+    }
 
-    assert_eq!(ended.completed(), TransactionStateTag::Idle);
-    assert_eq!(ended.affected(), [None, Some(1), Some(3)]);
-    assert_eq!(ended.rows(0).len(), 4);
-    assert_eq!(ended.rows(0)[0], [Some("1".to_owned()), Some("a;b".to_owned())]);
-    assert_eq!(ended.rows(1), [[Some("4".to_owned())]]);
+    let read = run(session, "SELECT id, name FROM kept ORDER BY id;").await;
+    read.completed();
+    assert_eq!(read.rows(0).len(), 4);
+    assert_eq!(read.rows(0)[0], [Some("1".to_owned()), Some("a;b".to_owned())]);
 }
 
 async fn rows_and_bytes_stop_at_their_limits(session: &EngineSession) {
@@ -232,12 +247,11 @@ async fn the_server_speaks_in_notices(session: &EngineSession) {
 }
 
 async fn a_failure_says_where(session: &EngineSession) {
-    let ended = run(session, "SELECT 1 FROM dual;\nSELECT nothing_here FROM dual").await;
+    let ended = run(session, "-- where is it\nSELECT nothing_here FROM dual").await;
 
     let server = ended.failure().server.as_ref().expect("the server's own words");
     assert_eq!(server.code.as_deref(), Some("ORA-00904"));
-    assert_eq!(server.position, Some(28));
-    assert_eq!(ended.rows(0).len(), 1);
+    assert_eq!(server.position, Some(23));
 }
 
 async fn a_transaction_is_the_persons_own(session: &EngineSession) {

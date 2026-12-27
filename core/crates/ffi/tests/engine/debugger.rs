@@ -10,7 +10,7 @@ use tablepro_ffi::{
 };
 use tablepro_test_fixtures::OracleFixture;
 
-use crate::support::{OWNER, as_admin, cell, fixture_options, password, run, start};
+use crate::support::{OWNER, as_admin, cell, fixture_options, password, run, run_each, start};
 
 const UNITS: &str = "\
 CREATE TABLE debug_log (note VARCHAR2(40));
@@ -100,7 +100,7 @@ async fn a_routine_is_debugged_through_the_apps_tunnel() {
         ..fixture_options(&fixture)
     };
     let session = connect_engine(tunnelled, password(&fixture), None, None).await.unwrap();
-    run(&session, UNITS).await.completed();
+    run_each(&session, UNITS).await;
     assert!(session.debugs_routines());
     let named = session
         .debug_target(None, "WRITES".to_owned(), ObjectKindTag::Procedure)

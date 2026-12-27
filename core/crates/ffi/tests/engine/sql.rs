@@ -5,7 +5,7 @@ use tablepro_ffi::{
     IndexInput, IndexKeyInput, ObjectScopeArg, ReferentialActionTag, TableName,
 };
 
-use crate::support::{OWNER, cell, connect, run, run_with, start, text, untyped};
+use crate::support::{OWNER, cell, connect, info, run, run_each, run_with, start, text, untyped};
 
 const SETUP: &str = "\
 CREATE TABLE things (id NUMBER(9) PRIMARY KEY, name VARCHAR2(40), national NVARCHAR2(400), made DATE,
@@ -62,7 +62,7 @@ async fn ids(session: &EngineSession, browse: EngineBrowse) -> Vec<String> {
 async fn the_sql_an_app_asks_for_runs() {
     let fixture = start().await;
     let session = connect(&fixture).await;
-    run(&session, SETUP).await.completed();
+    run_each(&session, SETUP).await;
     let major = fixture.version().major();
 
     pages_follow_each_other(&session, major).await;
@@ -132,6 +132,15 @@ async fn filters_find_their_rows(session: &EngineSession) {
         ignores_case: true,
     };
     assert_eq!(ids(session, browse(vec![folded])).await.len(), 10);
+
+    for sql in ["id = 1\n\u{c}/\nDROP TABLE things", "id = 1); DROP TABLE things --"] {
+        let ending = browse(vec![EngineFilterRule::Raw { sql: sql.to_owned() }]);
+        assert_eq!(
+            info(session.browse_sql(ending).unwrap_err()).codes,
+            ["app_sql.condition_ends_statement"],
+            "{sql:?}"
+        );
+    }
 }
 
 fn columns() -> Vec<EngineColumn> {
@@ -301,7 +310,7 @@ async fn rows_alike_change_one_at_a_time(session: &EngineSession) {
 async fn a_key_of_no_known_type_finds_its_own_row(session: &EngineSession) {
     let setup = "CREATE TABLE coded (code VARCHAR2(9) PRIMARY KEY, note VARCHAR2(9));\n\
                  INSERT INTO coded VALUES ('1', NULL);\nINSERT INTO coded VALUES ('01', NULL)";
-    run(session, setup).await.completed();
+    run_each(session, setup).await;
     let table = TableName {
         schema: None,
         name: "CODED".to_owned(),

@@ -2,6 +2,7 @@ use chrono::{DateTime, NaiveDate, NaiveDateTime};
 
 use super::AppSqlError;
 use super::browse::closed;
+use super::one_statement::goes_on_after;
 use super::parameter::{AppValueKind, said_text};
 use crate::column::{ColumnKind, ColumnType, TemporalZone};
 use crate::dialect::{LikeCase, LikeForm, SqlDialect};
@@ -26,7 +27,7 @@ pub enum AppFilterRule {
         second_value: Option<String>,
         ignores_case: bool,
     },
-    // What the person wrote as SQL, which the app has checked for a comment or a second statement.
+    // What the person wrote as SQL. One that ends the statement is refused.
     Raw(String),
 }
 
@@ -71,7 +72,15 @@ impl AppFilter {
             Combinator::And => " AND ",
             Combinator::Or => " OR ",
         };
-        Ok((!conditions.is_empty()).then(|| conditions.join(joiner)))
+        if conditions.is_empty() {
+            return Ok(None);
+        }
+        let condition = conditions.join(joiner);
+        // Together, since a quote one leaves open can close in the next.
+        if self.rules.iter().any(|rule| matches!(rule, AppFilterRule::Raw(_))) {
+            goes_on_after(&condition, dialect.grammar())?;
+        }
+        Ok(Some(condition))
     }
 }
 
@@ -80,7 +89,7 @@ impl AppFilterRule {
         let (column, kind, op, value, second_value, ignores_case) = match self {
             Self::Raw(raw) => {
                 let raw = raw.trim();
-                return Ok((!raw.is_empty()).then(|| dialect.raw_predicate_sql(&closed(raw))));
+                return Ok((!raw.is_empty()).then(|| dialect.raw_predicate_sql(&closed(raw, dialect))));
             }
             Self::Column {
                 column,
@@ -240,4 +249,56 @@ fn moment(text: &str) -> Option<(Value, ColumnType)> {
         .find_map(|format| DateTime::parse_from_str(&spaced, format).ok())?;
     let value = Value::TimestampTz(Temporal::Finite(OffsetTimestamp::from_datetime(moment)));
     Some((value, timestamp(TemporalZone::Offset)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dialect::TestDialect;
+    use crate::sql_syntax::SqlGrammar;
+
+    fn condition(grammar: SqlGrammar, conditions: &[&str]) -> Result<Option<String>, AppSqlError> {
+        let filter = AppFilter {
+            combinator: Combinator::And,
+            rules: conditions
+                .iter()
+                .map(|sql| AppFilterRule::Raw((*sql).to_owned()))
+                .collect(),
+        };
+        filter.condition(&TestDialect::default().parsing_as(grammar))
+    }
+
+    #[test]
+    fn a_condition_that_ends_the_statement_is_refused() {
+        for (grammar, conditions) in [
+            (SqlGrammar::Oracle, &["1 = 1 \u{ff0f}*'*/; DROP TABLE t --'"][..]),
+            (SqlGrammar::Oracle, &["1 = 1\n\u{c}/\nDROP TABLE t"]),
+            (SqlGrammar::Oracle, &["a = 1;"]),
+            (SqlGrammar::Oracle, &["a = '", "' OR 1 = 1); DROP TABLE t --"]),
+            (SqlGrammar::PostgreSql, &["a = 1); DROP TABLE t --"]),
+            (SqlGrammar::PostgreSql, &["a = 1; DROP TABLE t"]),
+            (SqlGrammar::MySql, &["a = 1 # one\n; DROP TABLE t"]),
+            (SqlGrammar::MsSql, &["a = 1; DROP TABLE t"]),
+            (SqlGrammar::MsSql, &["a = 1\nGO\nDROP TABLE t"]),
+            (SqlGrammar::Sqlite, &["a = 1;"]),
+        ] {
+            assert_eq!(
+                condition(grammar, conditions),
+                Err(AppSqlError::ConditionEndsStatement),
+                "{grammar:?} {conditions:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_condition_keeps_its_comments_and_text() {
+        for (grammar, sql, written) in [
+            (SqlGrammar::Oracle, "a = ';' -- b; c", "(a = ';' -- b; c\n)"),
+            (SqlGrammar::Oracle, "a = 1 \u{ff0d}- one", "(a = 1 \u{ff0d}- one\n)"),
+            (SqlGrammar::Oracle, "a\n/ 2 = 1 /* ; */", "(a\n/ 2 = 1 /* ; */)"),
+            (SqlGrammar::MySql, "a = 1 # one", "(a = 1 # one\n)"),
+        ] {
+            assert_eq!(condition(grammar, &[sql]), Ok(Some(written.to_owned())), "{sql:?}");
+        }
+    }
 }

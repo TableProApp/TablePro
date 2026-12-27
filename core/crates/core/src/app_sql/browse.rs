@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use super::one_statement::ends_in_line_comment;
 use super::{AppFilter, AppSqlError};
 use crate::dialect::SqlDialect;
 use crate::meta::TableRef;
@@ -71,12 +72,12 @@ pub fn window_statement(
         return None;
     }
     let names: Vec<String> = columns.iter().map(|name| dialect.quote_identifier(name)).collect();
-    Some(dialect.page_read(&closed(statement), &names, None, limit, offset))
+    Some(dialect.page_read(&closed(statement, dialect), &names, None, limit, offset))
 }
 
-// A `--` comment would take in whatever follows it on the line.
-pub(super) fn closed(sql: &str) -> String {
-    match sql.contains("--") {
+// A comment at the end would take in whatever follows it on the line.
+pub(super) fn closed(sql: &str, dialect: &dyn SqlDialect) -> String {
+    match sql.contains("--") || ends_in_line_comment(sql, dialect.grammar()) {
         true => format!("{sql}\n"),
         false => sql.to_owned(),
     }
