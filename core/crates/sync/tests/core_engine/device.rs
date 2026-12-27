@@ -15,7 +15,7 @@ use tablepro_records::envelope::SecretKind;
 use tablepro_storage::{StoragePaths, TeamLibraryOwner, TeamLibraryStore};
 use tablepro_sync::adapters::envelopes::EnvelopeAdapter;
 use tablepro_sync::adapters::team_library::{TeamEnvelopeAdapter, TeamLibraryAdapter};
-use tablepro_sync::api::adapter::RecordAdapter;
+use tablepro_sync::api::adapter::{LocalChange, LocalRecords, PulledWriter, RecordAdapter, StoreStamp};
 use tablepro_sync::api::control::PassReason;
 use tablepro_sync::api::error::AdapterError;
 use tablepro_sync::api::ids::{DeviceRowId, ScopeName};
@@ -115,6 +115,81 @@ impl Wire {
     // The next push's answer names no change tag for the writes it applied.
     pub fn untag_next_answer(&self) {
         self.untagged.store(true, Ordering::SeqCst);
+    }
+}
+
+// Where the device's store stops answering: the write of one record lands, and the pass never hears of it, as when the
+// app dies there.
+#[derive(Default)]
+pub struct Cut(Mutex<Option<(String, Arc<Notify>)>>);
+
+impl Cut {
+    // The notify says the store holds the next write of the record.
+    pub fn after_write_of(&self, record_id: String) -> Arc<Notify> {
+        let written = Arc::new(Notify::new());
+        *self.0.lock().unwrap() = Some((record_id, Arc::clone(&written)));
+        written
+    }
+
+    fn take(&self, changes: &[LocalChange]) -> Option<Arc<Notify>> {
+        let mut armed = self.0.lock().unwrap();
+        let (record, _) = armed.as_ref()?;
+        changes
+            .iter()
+            .any(|change| matches!(change, LocalChange::Put { record_id, .. } if record_id == record))
+            .then(|| armed.take())?
+            .map(|(_, written)| written)
+    }
+}
+
+struct CutAdapter {
+    inner: Arc<dyn RecordAdapter>,
+    cut: Arc<Cut>,
+}
+
+#[async_trait]
+impl RecordAdapter for CutAdapter {
+    fn kind(&self) -> Kind {
+        self.inner.kind()
+    }
+
+    fn store(&self) -> &str {
+        self.inner.store()
+    }
+
+    async fn identity(&self) -> Result<StoreStamp, AdapterError> {
+        self.inner.identity().await
+    }
+
+    async fn records(&self, scope: ScopeName) -> Result<LocalRecords, AdapterError> {
+        self.inner.records(scope).await
+    }
+
+    async fn apply(&self, scope: ScopeName, changes: Vec<LocalChange>) -> Result<StoreStamp, AdapterError> {
+        self.apply_holding(scope, changes, Box::new(())).await
+    }
+
+    async fn apply_holding(
+        &self,
+        scope: ScopeName,
+        changes: Vec<LocalChange>,
+        held: Box<dyn Send>,
+    ) -> Result<StoreStamp, AdapterError> {
+        let cut = self.cut.take(&changes);
+        let applied = self.inner.apply_holding(scope, changes, held).await;
+        if let Some(written) = cut {
+            written.notify_one();
+            std::future::pending::<()>().await;
+        }
+        applied
+    }
+
+    async fn tombstones_pushed(&self, scope: ScopeName, record_ids: Vec<String>) -> Result<(), AdapterError> {
+        self.inner.tombstones_pushed(scope, record_ids).await
+    }
+
+    async fn pulled_writers(&self, scope: ScopeName, writers: Vec<PulledWriter>) -> Result<(), AdapterError> {
+        self.inner.pulled_writers(scope, writers).await
     }
 }
 
@@ -304,6 +379,7 @@ pub struct Device {
     pub row: DeviceRowId,
     // The Team Library store, when the device runs Team Library.
     pub store: Option<TeamLibraryStore>,
+    pub cut: Arc<Cut>,
     // Whether the managed policy allows this device's server, as Team Library reads it, and the gate a change of it
     // waits at.
     pub policy_allows: Arc<AtomicBool>,
@@ -429,9 +505,13 @@ impl Device {
             hooks: Arc::clone(&hooks) as Arc<dyn KeyHooks>,
             clock: Arc::new(ServerClock(Arc::clone(server))),
         }));
+        let cut = Arc::<Cut>::default();
         let mut adapters = Vec::new();
         if let Some(store) = &store {
-            adapters.extend(TeamLibraryAdapter::all(store));
+            adapters.extend(TeamLibraryAdapter::all(store).into_iter().map(|inner| {
+                let cut = Arc::clone(&cut);
+                Arc::new(CutAdapter { inner, cut }) as Arc<dyn RecordAdapter>
+            }));
             adapters.push(Arc::new(TeamEnvelopeAdapter::new(store)) as Arc<dyn RecordAdapter>);
         }
         if let Some(library) = &library {
@@ -462,6 +542,7 @@ impl Device {
             wire: transport,
             row,
             store,
+            cut,
             policy_allows: Arc::new(AtomicBool::new(true)),
             policy_gate: Arc::default(),
             account,
@@ -481,6 +562,7 @@ impl Device {
             wire,
             row,
             store,
+            cut: _,
             policy_allows,
             policy_gate,
             account,
