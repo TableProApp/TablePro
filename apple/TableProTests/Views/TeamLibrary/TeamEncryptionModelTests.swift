@@ -101,6 +101,56 @@ struct TeamEncryptionModelTests {
         }
     }
 
+    @Test("A sealed team is called end-to-end encrypted only once nothing on the server is in the clear")
+    func sealedWithItemsInTheClear() {
+        #expect(TeamEncryptionText.name(of: F.status(.sealed)) == String(localized: "End-to-end encrypted"))
+        #expect(TeamEncryptionText.name(of: F.status(.sealed, waiting: 1)) == String(localized: "Not fully encrypted"))
+        #expect(TeamEncryptionText.name(of: F.status(.sealing, waiting: 1)) == String(localized: "Encrypting"))
+        #expect(TeamEncryptionText.name(of: F.status(nil)) == nil)
+        for isOwner in [true, false] {
+            let line = TeamEncryptionText.line(for: F.status(.sealed, waiting: 2), state: .sealed, isOwner: isOwner)
+            #expect(line.isWarning)
+            #expect(line.title == String(localized: "Not fully encrypted"))
+            #expect(line.message.contains("2"))
+        }
+    }
+
+    @Test("Only a member whose Mac opens the library is told to keep working")
+    func keepsWorkingOnlyWithAccess() {
+        func message(_ access: TeamLibraryAccess?, isOwner: Bool = false) -> String {
+            TeamEncryptionText.line(for: F.status(.sealing, access: access), state: .sealing, isOwner: isOwner).message
+        }
+        #expect(message(.ready) == String(localized: "The owner is encrypting this library. You can keep working."))
+        for access in [
+            TeamLibraryAccess.waitingForConfirmation, .noTeamKey, .noAccountKeys, .signInNeeded, .approvalNeeded, .rotationDue,
+            .restartHeld, .keyStopped(.unknown), .keyEnded, nil,
+        ] as [TeamLibraryAccess?] {
+            #expect(message(access) == String(localized: "The owner is encrypting this library."))
+        }
+    }
+
+    @Test("Only the owner can try again for items left in the clear, and it names no one")
+    func finishesEncryption() async throws {
+        let member = try await rig(F.status(.sealed, waiting: 2), role: .admin)
+        #expect(!member.model.canFinish)
+
+        let left = F.progress(.failed(code: "sync.team_library.left_in_the_clear"))
+        let rig = try await rig(F.status(.sealed, waiting: 2)) { $0.progress = left }
+        #expect(rig.model.canFinish)
+        #expect(!rig.model.canResume)
+
+        await rig.model.finish()
+        #expect(rig.encryption.calls.contains(.turnOn(acknowledged: [])))
+        #expect(rig.model.failure?.message == TeamEncryptionText.failure(code: "sync.team_library.left_in_the_clear"))
+        #expect(rig.model.canFinish)
+
+        rig.model.failure = nil
+        rig.encryption.update { $0.progress = F.progress(.done) }
+        await rig.model.finish()
+        #expect(rig.model.failure == nil)
+        #expect(!rig.model.canFinish)
+    }
+
     // MARK: - The check
 
     @Test("The sheet checks the team, then lists its blockers and the people who lose it")

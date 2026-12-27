@@ -31,6 +31,9 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
     case notConfirmed
     case approvalNeeded
     case rotationDue
+    case keyStopped
+    // This Mac takes no new key of the team, so its edits never go up.
+    case keyEnded
     // The server says an encrypted team no longer is, so this Mac sends it nothing.
     case sealingUndone
     case serverTooOld
@@ -72,6 +75,10 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
             self = .approvalNeeded
         case "sync.team_library.rotation_due":
             self = .rotationDue
+        case "sync.team_library.key_stopped":
+            self = .keyStopped
+        case "sync.team_library.key_ended":
+            self = .keyEnded
         case "sync.team_library.sealing_undone":
             self = .sealingUndone
         case "sync.server_too_old":
@@ -110,6 +117,8 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
         case .notConfirmed: "notConfirmed"
         case .approvalNeeded: "approvalNeeded"
         case .rotationDue: "rotationDue"
+        case .keyStopped: "keyStopped"
+        case .keyEnded: "keyEnded"
         case .sealingUndone: "sealingUndone"
         case .serverTooOld: "serverTooOld"
         case .unavailable: "unavailable"
@@ -123,18 +132,19 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
             true
         case .signedOut, .licenseKeySignIn, .unreadable, .writeForbidden, .licenseExpired, .refused, .deletePending,
              .stateUnreadable, .encryptionOff, .noTeamKey, .keysNotCreated, .notConfirmed, .approvalNeeded, .rotationDue,
-             .sealingUndone, .serverTooOld, .unavailable:
+             .keyStopped, .keyEnded, .sealingUndone, .serverTooOld, .unavailable:
             false
         }
     }
 
-    // The edits stay on this Mac and go up by themselves once someone settles the team's keys or its server.
+    // The edits stay on this Mac and go up by themselves once someone settles the team's encryption, its keys or its server.
     var waitsOnTeam: Bool {
         switch self {
-        case .noTeamKey, .keysNotCreated, .notConfirmed, .approvalNeeded, .rotationDue, .sealingUndone, .serverTooOld:
+        case .encryptionOff, .noTeamKey, .keysNotCreated, .notConfirmed, .approvalNeeded, .rotationDue, .keyStopped,
+             .sealingUndone, .serverTooOld:
             true
         case .offline, .rateLimited, .server, .signedOut, .licenseKeySignIn, .unreadable, .writeForbidden, .licenseExpired,
-             .refused, .deletePending, .stateUnreadable, .encryptionOff, .unavailable:
+             .refused, .deletePending, .stateUnreadable, .keyEnded, .unavailable:
             false
         }
     }

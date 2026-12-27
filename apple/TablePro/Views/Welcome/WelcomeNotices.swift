@@ -72,6 +72,8 @@ internal struct WelcomeNoticeArea: View {
                     message: notice.message,
                     detail: notice.detail,
                     actions: actions(for: notice),
+                    messageLineLimit: 2,
+                    detailLineLimit: 4,
                     onDismiss: dismissal(for: notice)
                 )
                 .accessibilityIdentifier("welcome-notice")
