@@ -187,7 +187,7 @@ async fn drop_index(session: &EngineSession, index: &EngineIndex) {
 }
 
 async fn an_index_is_changed_as_it_was_read(session: &EngineSession) {
-    run(session, PRICED).await.completed();
+    run_each(session, PRICED).await;
 
     let by_price = index_of(session, "PRICED", "BY_PRICE").await.unwrap();
     assert_eq!(by_price.keys[0], key("PRICE DESC", false));
@@ -248,7 +248,7 @@ END;
 /";
 
 async fn a_materialized_view_is_no_table(session: &EngineSession) {
-    run(session, DERIVED).await.completed();
+    run_each(session, DERIVED).await;
     let listed = objects(session).await;
     let entry = |name: &str| listed.iter().find(|object| object.name == name).unwrap().clone();
 
