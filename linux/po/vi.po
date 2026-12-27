@@ -4220,8 +4220,8 @@ msgid_plural "This account’s password expires in {n} days"
 msgstr[0] "Mật khẩu của tài khoản này hết hạn sau {n} ngày"
 
 #: crates/app/src/ui/error_text/connection_warning.rs
-msgid "This account’s password expires soon"
-msgstr "Mật khẩu của tài khoản này sắp hết hạn"
+msgid "This account’s password has expired. Change it now."
+msgstr "Mật khẩu của tài khoản này đã hết hạn. Hãy đổi ngay."
 
 #: crates/app/src/ui/error_text/driver.rs
 #, rust-format

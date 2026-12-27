@@ -1368,8 +1368,8 @@
   <data name="WarningPasswordExpiresToday" xml:space="preserve">
     <value>This account's password expires today.</value>
   </data>
-  <data name="WarningPasswordExpiresSoon" xml:space="preserve">
-    <value>This account's password expires soon.</value>
+  <data name="WarningPasswordExpired" xml:space="preserve">
+    <value>This account's password has expired. Change it now.</value>
   </data>
   <data name="FileCreated" xml:space="preserve">
     <value>Created {0}</value>
