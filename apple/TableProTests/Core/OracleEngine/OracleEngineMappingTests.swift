@@ -372,4 +372,15 @@ struct OracleEngineMappingTests {
             PluginGrantInfo(privilege: "SELECT", scope: table, isGrantable: true),
         ])?.count == 1)
     }
+
+    @Test("A table's definition shown on its own ends with its foreign keys")
+    func standaloneDDLHasForeignKeys() {
+        let key = #"ALTER TABLE "HR"."EMP" ADD CONSTRAINT "EMP_DEPT_FK" FOREIGN KEY ("DEPT_ID") REFERENCES "HR"."DEPT" ("ID")"#
+        let script = EngineTableScript(
+            create: [EngineScriptStatement(sql: #"CREATE TABLE "HR"."EMP" ("DEPT_ID" NUMBER)"#, isBlock: false)],
+            afterRows: [],
+            foreignKeys: [EngineScriptStatement(sql: key, isBlock: false)]
+        )
+        #expect(OracleEngineDriver.standaloneDDL(script) == PluginStandaloneTableDDL(after: [key]))
+    }
 }

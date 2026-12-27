@@ -160,6 +160,14 @@ nonisolated extension OracleEngineDriver {
         try await tableScript(table, schema: schema)?.foreignKeys.map(\.sql)
     }
 
+    func fetchStandaloneTableDDL(table: String, schema: String?) async throws -> PluginStandaloneTableDDL? {
+        try await tableScript(table, schema: schema).map(Self.standaloneDDL)
+    }
+
+    static func standaloneDDL(_ script: EngineTableScript) -> PluginStandaloneTableDDL {
+        PluginStandaloneTableDDL(after: script.foreignKeys.map(\.sql))
+    }
+
     // The object as a file takes it, which its text for the editor is not: SQL*Plus runs some lines of it as commands.
     private func fileScript(
         of name: String,
