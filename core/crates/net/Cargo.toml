@@ -13,9 +13,7 @@ hyper-rustls.workspace = true
 hyper-util.workspace = true
 pem-rfc7468.workspace = true
 rustls = { workspace = true, features = ["logging"] }
-rustls-native-certs.workspace = true
 rustls-pki-types.workspace = true
-rustls-platform-verifier.workspace = true
 socket2.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
@@ -23,6 +21,10 @@ tokio = { workspace = true, features = ["io-util", "net", "rt"] }
 tokio-rustls.workspace = true
 tower-service.workspace = true
 tracing.workspace = true
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rustls-native-certs.workspace = true
+rustls-platform-verifier.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["fs", "process"] }

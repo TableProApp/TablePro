@@ -247,18 +247,18 @@ impl EnvironmentError {
 pub(crate) use probe::HostProbe;
 
 // Blocking for up to the deadline plus a second's kill grace; run it off any UI thread.
-#[cfg(all(unix, not(target_os = "ios")))]
+#[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
 pub fn resolve(options: &ResolveOptions) -> Result<ResolvedEnvironment, EnvironmentError> {
     probe::resolve(options)
 }
 
 // The shell a login starts, picked from the same candidates as `resolve`'s.
-#[cfg(all(unix, not(target_os = "ios")))]
+#[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
 pub(crate) fn login_shell() -> Result<LoginShell, EnvironmentError> {
     probe::login_shell()
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", target_os = "android"))]
 pub fn resolve(_options: &ResolveOptions) -> Result<ResolvedEnvironment, EnvironmentError> {
     Err(EnvironmentError::Unsupported)
 }
@@ -275,12 +275,12 @@ pub(crate) fn user_home() -> Option<PathBuf> {
         .filter(|home| home.is_absolute())
 }
 
-#[cfg(all(unix, not(target_os = "ios")))]
+#[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
 fn passwd_home() -> Option<PathBuf> {
     probe::passwd_entry().and_then(|entry| entry.home)
 }
 
-#[cfg(not(all(unix, not(target_os = "ios"))))]
+#[cfg(not(all(unix, not(any(target_os = "ios", target_os = "android")))))]
 fn passwd_home() -> Option<PathBuf> {
     None
 }
@@ -364,7 +364,7 @@ pub(crate) fn shares_network(info: &str) -> bool {
     false
 }
 
-#[cfg(all(unix, not(target_os = "ios")))]
+#[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
 mod probe {
     use std::ffi::{CStr, OsStr, OsString};
     use std::io::{self, Read};

@@ -44,6 +44,18 @@ impl InProcessSsh {
         }
     }
 
+    // For an app with no home folder and no agent, as on Android: the connection names its own keys, and the hosts the
+    // user trusts are kept in the app's folder.
+    pub fn of_app(folder: Option<&Path>) -> Self {
+        Self {
+            user_known_hosts: folder.map(|folder| folder.join("ssh").join("known_hosts")),
+            other_known_hosts: Vec::new(),
+            identity_files: Vec::new(),
+            agent: None,
+            pageant: false,
+        }
+    }
+
     pub(crate) fn known_hosts_files(&self) -> impl Iterator<Item = &Path> {
         self.user_known_hosts
             .iter()
@@ -151,6 +163,18 @@ mod tests {
             assert!(user.ends_with(Path::new(".ssh").join("known_hosts")));
         }
         assert!(system.identity_files.iter().all(|file| file.is_absolute()));
+    }
+
+    #[test]
+    fn an_app_keeps_its_trusted_hosts_in_its_own_folder_and_offers_no_key_of_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = InProcessSsh::of_app(Some(dir.path()));
+
+        let files: Vec<&Path> = app.known_hosts_files().collect();
+        assert_eq!(files, [dir.path().join("ssh").join("known_hosts")]);
+        assert!(app.identity_files.is_empty());
+        assert_eq!(app.agent, None);
+        assert_eq!(InProcessSsh::of_app(None).known_hosts_files().next(), None);
     }
 
     #[tokio::test]

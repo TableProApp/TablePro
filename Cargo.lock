@@ -7901,6 +7901,7 @@ dependencies = [
  "secrecy",
  "serde",
  "serde_json",
+ "tablepro-net",
  "thiserror 2.0.20",
  "tokio",
 ]
@@ -8225,7 +8226,9 @@ dependencies = [
  "csbindgen",
  "futures",
  "hex",
+ "jni",
  "memmap2",
+ "ndk-context",
  "russh",
  "secrecy",
  "serde_json",

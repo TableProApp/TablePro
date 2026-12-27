@@ -2,20 +2,14 @@ use pem_rfc7468::LineEnding;
 use rustls::RootCertStore;
 use tablepro_core::TlsConfig;
 
-use crate::tls::TlsSetupError;
 use crate::tls::pem_check::{read_certificates, read_identity};
+use crate::tls::{TlsSetupError, system_trust};
 
 pub fn ca_bundle_pem(tls: &TlsConfig) -> Result<Vec<u8>, TlsSetupError> {
-    let native = rustls_native_certs::load_native_certs();
-    if !native.errors.is_empty() {
-        tracing::warn!(
-            errors = native.errors.len(),
-            "some system CA certificates could not be loaded"
-        );
-    }
+    let system = system_trust::certificates();
     let mut scratch = RootCertStore::empty();
-    let mut accepted = Vec::with_capacity(native.certs.len());
-    for certificate in native.certs {
+    let mut accepted = Vec::with_capacity(system.len());
+    for certificate in system {
         if scratch.add(certificate.clone()).is_ok() {
             accepted.push(certificate);
         }

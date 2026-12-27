@@ -24,6 +24,38 @@ env:
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
+  # The library as the Android app links it. It is checked and not run: no runner step starts an emulator.
+  android:
+    name: Core (Android)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      TARGET: aarch64-linux-android
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "1.98"
+          targets: ${{ env.TARGET }}
+          components: clippy
+      # The image's default NDK is r27, which links 4 KB pages; Play asks for 16 KB, r30's default.
+      - name: Use NDK r30
+        run: |
+          grep -qE '^Pkg\.Revision *= *30\.' "$ANDROID_NDK_LATEST_HOME/source.properties"
+          bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          {
+            echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME"
+            echo "CC_aarch64_linux_android=$bin/aarch64-linux-android28-clang"
+            echo "CXX_aarch64_linux_android=$bin/aarch64-linux-android28-clang++"
+            echo "AR_aarch64_linux_android=$bin/llvm-ar"
+          } >> "$GITHUB_ENV"
+      - name: Check the FFI with Android's engines
+        run: |
+          cargo clippy --locked --target "$TARGET" -p tablepro-ffi --lib --no-default-features \
+            --features postgres,mysql,sqlite,mongodb,redis -- -D warnings
+
   check:
     name: Core (${{ matrix.name }})
     strategy:

@@ -1,4 +1,4 @@
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "android")))]
 use tablepro_core::LocalSocket;
 use tablepro_core::meta::ObjectKind;
 use tablepro_core::{
@@ -46,7 +46,8 @@ pub(crate) static CAPABILITIES: DriverCapabilities = DriverCapabilities {
     network_options: &[
         NetworkOption::ChannelBinding,
         // libpq's naming. Debian, Ubuntu and Fedora build libpq for /var/run/postgresql, Arch for /run/postgresql, upstream for /tmp.
-        #[cfg(unix)]
+        // An Android app can reach no server's socket on the phone.
+        #[cfg(all(unix, not(target_os = "android")))]
         NetworkOption::LocalSocket(LocalSocket::Folder {
             file_prefix: ".s.PGSQL.",
             defaults: &["/run/postgresql", "/var/run/postgresql", "/tmp"],

@@ -40,7 +40,7 @@ unicode-width.workspace = true
 url.workspace = true
 uuid.workspace = true
 
-[target.'cfg(all(unix, not(target_os = "linux")))'.dependencies]
+[target.'cfg(all(unix, not(any(target_os = "linux", target_os = "android"))))'.dependencies]
 rustix = { workspace = true, features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]

@@ -99,7 +99,7 @@ So a new driver leaves `core`, `session`, `storage` and the other drivers alone,
 
 ## Platforms
 
-Every crate builds for Linux, macOS and Windows on x64 and Arm64. `.github/workflows/core.yml` checks that.
+Every crate builds for Linux, macOS and Windows on x64 and Arm64. `.github/workflows/core.yml` checks that, and that `ffi` builds for Android with the engines Android starts with.
 
 An app passes in what only it can do:
 
@@ -141,6 +141,13 @@ The rest is a `cfg` split inside a crate:
 | libghostty-vt (`ghostty-vt-sys`) | static, glibc 2.43 floor, plus `libm` | static, macOS 13.0 floor; not built for iOS | `ghostty-vt-static.lib` plus `ntdll`, built with MSVC |
 | A client's credential files (`tablepro-terminal`) | 0600 files in a per-session folder under a 0700 root the user owns | the same | the same layout, each folder and file made with a protected DACL that allows this account alone |
 | The tool environment (`tablepro-process`) | the login shell's from the user database, read once through a fixed probe; a Flatpak without the `org.freedesktop.Flatpak` talk-name reads none and searches the sandbox's PATH | the same; iOS has none | the process's own |
+
+Android follows the Linux column for `FileIdentity`, `TCP_USER_TIMEOUT` and SQLite, and iOS for processes and pseudo-terminals: it has none. It offers no Unix-domain socket of a server. It differs from every other platform in four places, all in `ffi`'s `android.rs` or beside a `cfg` for it:
+
+- The app calls `CoreLibrary.start` with its `Context` first. The DNS lookup behind `mongodb+srv` needs it, and the core's threads stay attached to the Java VM.
+- The app hands over the phone's certificate authorities ([0156](docs/decisions/0156-android-checks-certificates-against-authorities-the-app-hands-over.md)).
+- The SSH hosts the user trusts are in `ssh/known_hosts` in the storage folder. There is no agent and no default key.
+- The app sets `TMPDIR` to its cache folder before it loads the library on Android 9 to 12, where the default can't be written.
 
 The core has no translations. Every error has a stable `code()`, such as `driver.timeout`, and the app writes the message ([docs/error-handling.md](docs/error-handling.md)).
 

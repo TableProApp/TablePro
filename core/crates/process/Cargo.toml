@@ -21,7 +21,7 @@ getrandom = "0.3"
 libc = "0.2"
 rustix = { workspace = true, features = ["event", "fs", "net", "process", "termios"] }
 
-[target.'cfg(all(unix, not(target_os = "ios")))'.dependencies]
+[target.'cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))'.dependencies]
 # The terminal's pseudo-terminal: opens the pair and starts a std Command on it as a session leader with the
 # terminal as its controlling one.
 pty-process = "0.5.4"

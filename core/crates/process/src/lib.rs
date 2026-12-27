@@ -1,17 +1,17 @@
 // The user's login-shell environment, the tools it finds, and the one place the core starts a process (core ADR 0131).
 
-#[cfg(all(unix, not(target_os = "ios")))]
+#[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
 mod app_channel;
 mod environment;
 pub mod flatpak;
 mod host;
 mod launch;
 mod locate;
-#[cfg(any(all(unix, not(target_os = "ios")), windows))]
+#[cfg(any(all(unix, not(any(target_os = "ios", target_os = "android"))), windows))]
 pub mod pty;
 mod pty_device;
 
-#[cfg(all(unix, not(target_os = "ios")))]
+#[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
 pub use app_channel::{AppShell, AppShellExit, app_channel};
 pub use environment::{
     EnvironmentError, EnvironmentOrigin, LoginShell, ResolveOptions, ResolvedEnvironment, ShellKind, ShellSource,

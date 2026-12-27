@@ -145,7 +145,7 @@ pub(crate) fn control_args(control: &Path, op: ControlOp<'_>) -> Vec<OsString> {
 // A shell as a client of the running master. ssh that finds no master, or one whose server refuses the session, goes on
 // to log in by itself: the proxy command gives that connection nothing to talk to, and nothing here could answer a
 // prompt. No escape character, so a line that starts with ~ reaches the server as typed.
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub(crate) fn shell_args(control: &Path) -> Vec<OsString> {
     let mut args: Vec<OsString> = vec!["-F".into(), "none".into(), "-tt".into()];
     push_option(&mut args, control_path_option(control));

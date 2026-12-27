@@ -7,7 +7,7 @@ use rustls_pki_types::ServerName;
 use tablepro_core::{TlsConfig, TlsMode};
 
 use crate::tls::pem_check::{read_certificates, read_identity};
-use crate::tls::{ChainOnlyVerifier, FixedNameVerifier, TlsSetupError, UnverifiedServerCertVerifier};
+use crate::tls::{ChainOnlyVerifier, FixedNameVerifier, TlsSetupError, UnverifiedServerCertVerifier, system_trust};
 
 pub fn build_client_config(tls: &TlsConfig) -> Result<Option<Arc<ClientConfig>>, TlsSetupError> {
     build(tls, None)
@@ -64,10 +64,7 @@ fn verifier(
                 Some(path) => read_certificates(path)?,
                 None => Vec::new(),
             };
-            Arc::new(rustls_platform_verifier::Verifier::new_with_extra_roots(
-                extra_roots,
-                Arc::clone(provider),
-            )?)
+            system_trust::verifier(extra_roots, Arc::clone(provider))?
         }
     }))
 }

@@ -12,9 +12,9 @@ pub(crate) fn apply_socket_options(stream: &TcpStream, liveness: &LivenessPolicy
         .with_interval(liveness.tcp_keepalive_interval)
         .with_retries(liveness.tcp_keepalive_retries);
     socket.set_tcp_keepalive(&keepalive)?;
-    // socket2 offers TCP_USER_TIMEOUT on Linux alone; elsewhere the
+    // socket2 offers TCP_USER_TIMEOUT on Linux and Android alone; elsewhere the
     // keepalive probes find a dead peer.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     socket.set_tcp_user_timeout(Some(liveness.tcp_user_timeout))?;
     Ok(())
 }
@@ -45,7 +45,7 @@ mod tests {
             liveness.tcp_keepalive_interval
         );
         assert_eq!(socket.tcp_keepalive_retries().unwrap(), liveness.tcp_keepalive_retries);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "android"))]
         assert_eq!(socket.tcp_user_timeout().unwrap(), Some(liveness.tcp_user_timeout));
     }
 }

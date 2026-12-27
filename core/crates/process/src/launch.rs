@@ -150,7 +150,7 @@ pub fn tokio_command(program: &Program, inherit: Inherit) -> tokio::process::Com
 }
 
 // The login-shell probe: a session of its own, so the shell has no terminal to take and its group can be stopped whole.
-#[cfg(all(unix, not(target_os = "ios")))]
+#[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
 pub(crate) fn session_command(program: &Program, arg0: Option<&std::ffi::OsStr>) -> std::process::Command {
     use std::os::unix::process::CommandExt;
 
@@ -166,7 +166,7 @@ pub(crate) fn session_command(program: &Program, arg0: Option<&std::ffi::OsStr>)
     command
 }
 
-#[cfg(all(unix, not(target_os = "ios")))]
+#[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
 fn start_session() -> std::io::Result<()> {
     rustix::process::setsid().map(drop).map_err(std::io::Error::from)
 }

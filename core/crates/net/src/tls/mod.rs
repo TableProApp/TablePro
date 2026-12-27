@@ -8,6 +8,7 @@ mod off_runtime;
 mod pem_check;
 mod probe;
 mod setup_error;
+mod system_trust;
 mod unverified;
 
 pub use ca_bundle::{ClientIdentityPem, ca_bundle_pem, client_identity_pem};
@@ -20,4 +21,6 @@ pub use off_runtime::set_up_off_runtime;
 pub use pem_check::{MAX_PEM_FILE_BYTES, check_pem_files};
 pub use probe::serves_tls;
 pub use setup_error::TlsSetupError;
+#[cfg(target_os = "android")]
+pub use system_trust::{certificates as system_certificates, trust_authorities};
 pub use unverified::UnverifiedServerCertVerifier;
