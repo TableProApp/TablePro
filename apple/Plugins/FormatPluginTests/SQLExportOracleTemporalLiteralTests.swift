@@ -26,6 +26,15 @@ struct SQLExportOracleTemporalLiteralTests {
         #expect(row(value, type: type) == "  (TIMESTAMP '\(value)')")
     }
 
+    @Test("A year before AD 1 is signed, as Oracle reads it", arguments: [
+        ("DATE", "0044-03-15 00:00:00 BC", "TO_DATE('-0044-03-15 00:00:00', 'SYYYY-MM-DD HH24:MI:SS')"),
+        ("TIMESTAMP(6)", "0044-03-15 01:02:03.5 BC", "TIMESTAMP '-0044-03-15 01:02:03.5'"),
+        ("TIMESTAMP(6) WITH TIME ZONE", "0044-03-15 01:02:03 +02:00 BC", "TIMESTAMP '-0044-03-15 01:02:03 +02:00'"),
+    ])
+    func beforeChrist(type: String, value: String, literal: String) {
+        #expect(row(value, type: type) == "  (\(literal))")
+    }
+
     @Test("Text in another shape, another type and another engine stay quoted")
     func others() {
         #expect(row("yesterday", type: "DATE") == "  ('yesterday')")

@@ -20,10 +20,16 @@ nonisolated internal enum SQLExportOracleTemporalLiteral {
 
     internal func render(_ value: String) -> String? {
         guard Self.startsWithDateAndTime(value), !value.contains("'") else { return nil }
+        let value = Self.signedYear(value)
         return switch self {
         case .date: "TO_DATE('\(value)', 'SYYYY-MM-DD HH24:MI:SS')"
         case .timestamp: "TIMESTAMP '\(value)'"
         }
+    }
+
+    // The driver writes a year before AD 1 as `0044-… BC`, and neither literal takes the era.
+    private static func signedYear(_ value: String) -> String {
+        value.hasSuffix(" BC") ? "-" + value.dropLast(3) : value
     }
 
     private static func startsWithDateAndTime(_ value: String) -> Bool {
