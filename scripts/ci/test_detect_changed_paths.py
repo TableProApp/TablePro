@@ -372,6 +372,7 @@ class DetectChangedPathsTests(unittest.TestCase):
             "core/crates/sqlcipher-sys/build.rs",
             "Cargo.lock",
             "rust-toolchain.toml",
+            ".editorconfig",
             ".github/workflows/android.yml",
             ".github/actions/setup-android/action.yml",
         ]:

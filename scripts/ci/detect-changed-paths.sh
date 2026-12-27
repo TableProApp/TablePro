@@ -182,8 +182,9 @@ case "$SUITE" in
             '\.github/actions/setup-ghostty-vt/' 'scripts/ghostty-vt/(fetch\.(sh|ps1)|build-prefix\.sh)$')
         SKIP='(windows|core)/.*\.md$' ;;
     android)
-        # The app links the core's FFI crate for a phone, and its JVM tests link it for the runner.
-        PATTERNS=('android/' 'core/' 'Cargo\.(toml|lock)$' 'rust-toolchain\.toml$'
+        # The app links the core's FFI crate for a phone, and its JVM tests link it for the runner. ktlint takes its
+        # rules from .editorconfig.
+        PATTERNS=('android/' 'core/' 'Cargo\.(toml|lock)$' 'rust-toolchain\.toml$' '\.editorconfig$'
             'scripts/ci/detect-changed-paths\.sh$' '\.github/workflows/(ci|android)\.yml$'
             '\.github/actions/setup-android/')
         # Neither build links the engines Android leaves out, the terminal or the core's tests.
