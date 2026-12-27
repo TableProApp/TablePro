@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
 
+use super::held_rows::HeldRows;
 use super::sort::Cancelled;
 use super::{Cursor, ResultStore, ValueKind};
 use crate::cancel_token::{CancelToken, token};
@@ -147,6 +148,26 @@ impl ResultSet {
             .ok_or_else(|| CoreError::failed("ffi.out_of_range", format!("no cell at row {row}, column {column}")))
     }
 
+    // The first column with a value the driver could not read, whose `cell_text` is empty and is not the value.
+    pub fn undecodable_column(&self) -> Option<u32> {
+        let rows = HeldRows::of(self);
+        let mut scratch = Vec::new();
+        let mut unread = |row, column| {
+            let cell = rows.cell(row, column, &mut scratch);
+            cell.and_then(|cell| cell.kind) == Some(ValueKind::Undecodable)
+        };
+        let column = (0..rows.width()).find(|&column| (0..rows.len()).any(|row| unread(row, column)))?;
+        u32::try_from(column).ok()
+    }
+
+    // Whether the driver could not read this value: see `undecodable_column`.
+    pub fn is_undecodable(&self, row: u64, column: u32) -> bool {
+        let (rows, mut scratch) = (HeldRows::of(self), Vec::new());
+        let column = usize::try_from(column).unwrap_or(usize::MAX);
+        let cell = rows.cell(row, column, &mut scratch);
+        cell.and_then(|cell| cell.kind) == Some(ValueKind::Undecodable)
+    }
+
     // The text a filter on the cell's column reads back as the very value stored, as a followed foreign key builds its
     // filter. `None` for null, and for a value no filter text binds again, such as 'true' in a SQLite BOOLEAN column.
     pub fn filter_text(&self, row: u64, column: u32) -> Result<Option<String>, CoreError> {
@@ -243,6 +264,7 @@ impl From<&tablepro_core::column::ResultColumn> for ResultColumnInfo {
 mod tests {
     use tablepro_core::Value;
     use tablepro_core::column::{ColumnType, ResultColumn};
+    use tablepro_core::value::{UndecodableReason, UndecodedValue};
 
     use super::*;
 
@@ -263,6 +285,28 @@ mod tests {
         assert_eq!(sorted.cell_text(0, 0).unwrap().as_deref(), Some("0"));
         assert_eq!(set.cell_text(0, 0).unwrap().as_deref(), Some("2"));
         assert_eq!(set.sorted(1, true, None).await.unwrap_err().code(), "ffi.out_of_range");
+    }
+
+    #[test]
+    fn a_value_the_driver_could_not_read_names_its_column() {
+        let columns: Arc<[ResultColumn]> = ["a", "b"]
+            .map(|name| ResultColumn::new(name, ColumnType::untyped_text("")))
+            .into();
+        let store = Arc::new(ResultStore::new(columns));
+        store.append_rows(vec![vec![Value::Int(1), Value::Null]]);
+        let set = ResultSet::new(0, store.clone());
+        assert_eq!(set.undecodable_column(), None);
+
+        let unread = Value::Undecodable(Box::new(UndecodedValue {
+            type_name: "INTERVAL".to_owned(),
+            reason: UndecodableReason::OutOfRange,
+        }));
+        store.append_rows(vec![vec![Value::Text(String::new()), unread]]);
+
+        assert_eq!(set.undecodable_column(), Some(1));
+        let unread = [(0, 1), (1, 1)].map(|(row, column)| set.is_undecodable(row, column));
+        assert!(unread.contains(&true) && !set.is_undecodable(0, 0) && !set.is_undecodable(9, 9));
+        assert_eq!(set.cell_text(1, 1).unwrap().as_deref(), Some(""));
     }
 
     #[tokio::test]

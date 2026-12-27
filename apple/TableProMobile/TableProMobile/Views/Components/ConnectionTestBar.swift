@@ -1,5 +1,4 @@
 import SwiftUI
-import TableProOracleCore
 
 struct ConnectionTestBar: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize

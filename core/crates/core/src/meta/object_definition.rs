@@ -24,4 +24,7 @@ pub enum EditorRefusal {
     /// The object is made along with another, as an identity column's
     /// sequence is with its column.
     MadeWithOther,
+    /// The text replaces the object in place, and the server drops the
+    /// triggers on it as it does, as Oracle does with a view's.
+    LosesTriggers,
 }

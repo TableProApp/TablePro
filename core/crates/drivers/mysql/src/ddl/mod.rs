@@ -658,6 +658,7 @@ mod tests {
         line.nullable = false;
         draft.columns = vec![order, line, typed("sku", "VARCHAR(40)")];
         draft.indexes = vec![IndexInfo {
+            schema: None,
             name: "by_sku".to_owned(),
             keys: vec![IndexKey::Column {
                 name: "sku".to_owned(),
@@ -1229,6 +1230,7 @@ mod tests {
     fn a_convert_runs_after_index_and_column_drops_and_before_the_added_columns() {
         let mut table = optioned(None);
         table.indexes = vec![IndexInfo {
+            schema: None,
             name: "by_code".to_owned(),
             keys: vec![IndexKey::Column {
                 name: "code".to_owned(),
@@ -1739,6 +1741,7 @@ mod tests {
     #[test]
     fn a_copied_index_goes_in_with_the_drop_of_the_one_before_it() {
         let index = |name: &str, definition: &str| IndexInfo {
+            schema: None,
             name: name.to_owned(),
             keys: vec![tablepro_core::meta::IndexKey::Column {
                 name: "id".to_owned(),

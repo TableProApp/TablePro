@@ -7,7 +7,7 @@ use tablepro_core::browse::{
 };
 use tablepro_core::dialect::DatabaseLayout;
 use tablepro_core::filter::FilterSet;
-use tablepro_core::meta::{ObjectInfo, ObjectScope, PagePosition, RowCountEstimate, RowIdentity, TableRef};
+use tablepro_core::meta::{ObjectInfo, ObjectScope, PagePosition, RowCountEstimate, RowIdentity, TableInfo, TableRef};
 use tablepro_core::sql_syntax::completion::CatalogAnswer;
 use tablepro_core::sql_syntax::{SortReference, sort_reference, with_order_by};
 use tablepro_core::{
@@ -124,12 +124,18 @@ impl From<DatabaseLayout> for DatabaseLayoutTag {
 pub enum ConnectionWarningTag {
     // The file is not encrypted, so the key given for it protects nothing.
     EncryptionKeyNotUsed,
+    // The server took the connection without TLS, which the mode allows.
+    TlsNotUsed,
+    // None where the server gave no number.
+    PasswordExpires { days: Option<u32> },
 }
 
 impl From<ConnectionWarning> for ConnectionWarningTag {
     fn from(warning: ConnectionWarning) -> Self {
         match warning {
             ConnectionWarning::EncryptionKeyNotUsed => Self::EncryptionKeyNotUsed,
+            ConnectionWarning::TlsNotUsed => Self::TlsNotUsed,
+            ConnectionWarning::PasswordExpires { days } => Self::PasswordExpires { days },
         }
     }
 }
@@ -160,6 +166,18 @@ pub struct TableInfoRecord {
     pub data_bytes: Option<u64>,
     pub index_bytes: Option<u64>,
     pub total_bytes: Option<u64>,
+}
+
+impl TableInfoRecord {
+    pub(crate) fn new(rows: RowCountEstimate, info: TableInfo) -> Self {
+        Self {
+            rows: rows.into(),
+            comment: info.comment,
+            data_bytes: info.data_bytes,
+            index_bytes: info.index_bytes,
+            total_bytes: info.total_bytes,
+        }
+    }
 }
 
 impl From<RowCountEstimate> for RowEstimate {
@@ -467,13 +485,7 @@ impl DatabaseSession {
                     }
                 })
                 .await?;
-            Ok(TableInfoRecord {
-                rows: RowEstimate::from(estimate),
-                comment: info.comment,
-                data_bytes: info.data_bytes,
-                index_bytes: info.index_bytes,
-                total_bytes: info.total_bytes,
-            })
+            Ok(TableInfoRecord::new(estimate, info))
         })
         .await
     }

@@ -26,6 +26,7 @@ final class PluginManager: ObservableObject {
     internal let userPluginsDir: URL
     internal let registryInstaller: any RegistryPluginInstalling
     internal let isUpdatingEnabled: Bool
+    internal let compiledDrivers: [CompiledDriver]
 
     @Published internal(set) var plugins: [PluginEntry] = []
 
@@ -136,7 +137,8 @@ final class PluginManager: ObservableObject {
         registryInstaller: any RegistryPluginInstalling = PluginInstaller.shared,
         installTracker: PluginInstallTracker = .shared,
         initialLoadClock: any Clock<Duration> = ContinuousClock(),
-        isUpdatingEnabled: Bool = SoftwareUpdater.isUpdatingEnabled
+        isUpdatingEnabled: Bool = SoftwareUpdater.isUpdatingEnabled,
+        compiledDrivers: [CompiledDriver] = CompiledDriver.all
     ) {
         self.builtInPluginsURL = builtInPluginsURL
         self.userPluginsDir = userPluginsDir
@@ -144,6 +146,7 @@ final class PluginManager: ObservableObject {
         self.installTracker = installTracker
         self.initialLoadClock = initialLoadClock
         self.isUpdatingEnabled = isUpdatingEnabled
+        self.compiledDrivers = compiledDrivers
     }
 
     nonisolated static func defaultUserPluginsDir() -> URL {
@@ -192,6 +195,7 @@ final class PluginManager: ObservableObject {
         hasStartedInitialLoad = true
         Self.applyStagedUpdates(in: userPluginsDir)
         cleanStaleStagingArtifacts()
+        registerCompiledDrivers()
         discoverAllPlugins()
 
         var lazyPending: [(url: URL, source: PluginSource, manifest: PluginManifest)] = []
@@ -383,6 +387,10 @@ final class PluginManager: ObservableObject {
 
     func activateDriver(databaseTypeId typeId: String) {
         guard driverPlugins[typeId] == nil else { return }
+        if let compiled = compiledDriver(servingTypeId: typeId) {
+            activateCompiledDriver(compiled)
+            return
+        }
         guard let url = lazyDriverURLs[typeId] else { return }
         activateLazyBundle(at: url)
     }
@@ -731,6 +739,7 @@ final class PluginManager: ObservableObject {
             candidates += Self.collectCandidates(in: builtInDir, source: .builtIn)
         }
         candidates += Self.collectCandidates(in: userPluginsDir, source: .userInstalled)
+        candidates = pruneCompiledDriverCopies(from: candidates)
 
         let winners = Self.selectWinners(candidates: candidates)
         pruneOutdatedUserCopies(candidates: candidates, winners: winners)
@@ -812,25 +821,38 @@ final class PluginManager: ObservableObject {
         return winners
     }
 
+    // The app no longer loads these at any build, so a copy it can't delete is skipped all the same.
+    private func pruneCompiledDriverCopies(from candidates: [PluginCandidate]) -> [PluginCandidate] {
+        candidates.filter { candidate in
+            guard isCompiledDriver(candidate.bundleId) else { return true }
+            if candidate.source == .userInstalled {
+                removeUserCopy(candidate, reason: "the driver is built into the app")
+            }
+            return false
+        }
+    }
+
+    private func removeUserCopy(_ candidate: PluginCandidate, reason: String) {
+        do {
+            try FileManager.default.removeItem(at: candidate.url)
+            Self.removeRegistryMetadataFile(for: candidate.url)
+            Self.logger.info("Pruned user-installed '\(candidate.bundleId)' build \(candidate.build) (\(reason))")
+        } catch {
+            Self.logger.warning(
+                "Failed to prune user copy '\(candidate.bundleId)' at \(candidate.url.lastPathComponent): \(error.localizedDescription)"
+            )
+        }
+    }
+
     private func pruneOutdatedUserCopies(
         candidates: [PluginCandidate],
         winners: [String: PluginCandidate]
     ) {
-        let fm = FileManager.default
         for candidate in candidates where candidate.source == .userInstalled {
             guard let winner = winners[candidate.bundleId], winner.url != candidate.url else { continue }
-            do {
-                try fm.removeItem(at: candidate.url)
-                Self.removeRegistryMetadataFile(for: candidate.url)
-                let reason = candidate.build == winner.build ? "equal build" : "older build"
-                Self.logger.info(
-                    "Pruned user-installed '\(candidate.bundleId)' build \(candidate.build) (\(reason); \(winner.source == .builtIn ? "built-in" : "winning") build \(winner.build) takes precedence)"
-                )
-            } catch {
-                Self.logger.warning(
-                    "Failed to prune user copy '\(candidate.bundleId)' at \(candidate.url.lastPathComponent): \(error.localizedDescription)"
-                )
-            }
+            let age = candidate.build == winner.build ? "equal build" : "older build"
+            let owner = winner.source == .builtIn ? "built-in" : "winning"
+            removeUserCopy(candidate, reason: "\(age); \(owner) build \(winner.build) takes precedence")
         }
     }
 

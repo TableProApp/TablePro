@@ -280,3 +280,17 @@ license = "MIT OR Apache-2.0"
 path = "LICENSE-MIT"
 license = "MIT"
 checksum = "be7ee8aa49dc586023669a0c600a0536fce6a9f61264a53a67cdd842564ed899"
+
+# The objc2 crates package no license file. The repository's root says which licenses to choose from, and this takes the
+# one whose text names no copyright holder. Only the macOS and iOS apps link them.
+[objc2-core-foundation.clarify]
+license = "Apache-2.0"
+[[objc2-core-foundation.clarify.git]]
+path = "LICENSE.md"
+checksum = "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
+
+[objc2-system-configuration.clarify]
+license = "Apache-2.0"
+[[objc2-system-configuration.clarify.git]]
+path = "LICENSE.md"
+checksum = "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"

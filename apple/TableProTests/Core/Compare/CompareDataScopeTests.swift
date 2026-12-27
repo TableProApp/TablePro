@@ -849,6 +849,19 @@ struct CompareSQLLiteralTextTests {
     }
 
     @Test
+    func anOracleScriptHoldsNoLineOfAValue() {
+        func literal(_ databaseType: DatabaseType, keptInScript: Bool = true) -> String {
+            CompareSQLLiteral.textLiteral(
+                "a\n@x.sql", columnType: .text(rawType: "VARCHAR2(20)"), databaseType: databaseType, driver: driver,
+                keptInScript: keptInScript
+            )
+        }
+        #expect(literal(.oracle) == "\nTRANSLATE('a|@x.sql', '|', CHR(10))\n")
+        #expect(literal(.oracle, keptInScript: false) == "'a\n@x.sql'")
+        #expect(literal(.postgresql) == "'a\n@x.sql'")
+    }
+
+    @Test
     func sQLServerLeavesABareNumberUnprefixed() {
         let literal = CompareSQLLiteral.textLiteral(
             "42", columnType: .integer(rawType: "INT"), databaseType: .mssql, driver: driver

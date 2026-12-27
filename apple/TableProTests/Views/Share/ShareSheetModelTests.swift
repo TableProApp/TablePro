@@ -931,8 +931,24 @@ struct ShareSheetModelTests {
         await model.load()
 
         #expect(model.phase == .form)
-        #expect(model.resultGoneMessage == String(localized: "This result is no longer open, so there are no rows to share."))
+        #expect(model.noRowsMessage == String(localized: "This result is no longer open, so there are no rows to share."))
         #expect(!model.canCreate)
+    }
+
+    @Test("A value that couldn't be read is not shared as an empty one")
+    func unreadableValue() async {
+        let request = ShareRequest.result(title: "Objects", sql: "SELECT 1", dialect: nil) { _ in
+            ShareResultSource(
+                columns: ["c"], columnTypes: [.text(rawType: "CURSOR")], rows: [[.text("")]], totalRowCount: 1, sql: "",
+                unreadableColumn: "c"
+            )
+        }
+        let model = makeModel(request, service: FakeShareService())
+        await model.load()
+
+        #expect(model.noRowsMessage?.contains("c") == true)
+        #expect(!model.canCreate)
+        #expect(model.makeDraft() == nil)
     }
 
     @Test("Counts read with the user's digit grouping, as PLAN 6 writes them")

@@ -12,12 +12,13 @@ const NO_IDENTITIES: &str = "(SELECT NULL AS owner, NULL AS table_name, NULL AS 
         NULL AS generation_type, NULL AS identity_options FROM sys.dual WHERE 1 = 0)";
 
 // What 12.1 added to the dictionary, as the queries name it, with what says the same on 11.2.
-const ADDED: [(&str, &str, &str); 5] = [
+const ADDED: [(&str, &str, &str); 6] = [
     ("{users}", "sys.all_users", USERS_BEFORE_12),
     ("{identities}", "sys.all_tab_identity_cols", NO_IDENTITIES),
     ("{own_column}", "c.user_generated = 'YES'", "c.hidden_column = 'NO'"),
     ("{default_on_null}", "c.default_on_null", "'NO'"),
     ("{bequeath}", "v.bequeath", "NULL"),
+    ("{container}", "SYS_CONTEXT('USERENV', 'CON_NAME')", "NULL"),
 ];
 
 pub(crate) fn dictionary_sql(sql: &str, major_version: u32) -> String {

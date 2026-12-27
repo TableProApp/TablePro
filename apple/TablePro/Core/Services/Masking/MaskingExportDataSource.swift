@@ -169,6 +169,10 @@ final class MaskingExportDataSource: PluginExportDataSource, @unchecked Sendable
         try await base.fetchIndexDDL(table: table, databaseName: databaseName)
     }
 
+    func fetchForeignKeyDDL(table: String, databaseName: String) async throws -> [String]? {
+        try await base.fetchForeignKeyDDL(table: table, databaseName: databaseName)
+    }
+
     func fetchCommentDDL(table: String, databaseName: String) async throws -> [String] {
         try await base.fetchCommentDDL(table: table, databaseName: databaseName)
     }

@@ -459,6 +459,7 @@ fn indexes(rows: &[Vec<Value>]) -> Result<Vec<IndexInfo>, DriverError> {
         match indexes.last_mut() {
             Some(index) if index.name == name => index.keys.push(key),
             _ => indexes.push(IndexInfo {
+                schema: None,
                 name,
                 keys: vec![key],
                 unique: cells.flag(1),

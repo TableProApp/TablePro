@@ -183,6 +183,7 @@ pub async fn create_table_script_recreates_the_table<E: ConformanceDdlEngine>(
     let mut table = definition(connection.as_ref(), &parent).await?;
     if ddl.capabilities().create_index {
         let index = IndexInfo {
+            schema: None,
             name: format!("{}_label", parent.name),
             keys: vec![IndexKey::Column {
                 name: "label".to_owned(),
@@ -253,6 +254,7 @@ pub async fn structure_changes_keep_rows_and_indexes<E: ConformanceDdlEngine>(
         ddl,
     };
     let index = IndexInfo {
+        schema: None,
         name: format!("{}_label", parent.name),
         keys: vec![IndexKey::Column {
             name: "label".to_owned(),
@@ -346,6 +348,7 @@ pub async fn index_statement_recreates_the_index<E: ConformanceDdlEngine>(engine
         };
         step.apply(&mut table, "create index", Permission::Allowed, |draft| {
             draft.indexes.push(IndexInfo {
+                schema: None,
                 name: name.clone(),
                 keys: vec![IndexKey::Column {
                     name: "label".to_owned(),
@@ -837,6 +840,7 @@ impl Step<'_> {
 
     async fn index_label(&self, table: &mut TableDefinition, parent: &TableRef) -> Result<(), ConformanceFailure> {
         let index = IndexInfo {
+            schema: None,
             name: format!("{}_label", parent.name),
             keys: vec![IndexKey::Column {
                 name: "label".to_owned(),

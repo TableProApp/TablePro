@@ -43,7 +43,22 @@
             x:Uid="KeyNotUsedBar"
             Margin="8,8,8,0"
             AutomationProperties.AutomationId="KeyNotUsedBar"
-            Closed="OnKeyNotUsedClosed"
+            IsOpen="False"
+            Visibility="Collapsed"
+            Severity="Warning" />
+
+        <InfoBar
+            x:Name="TlsNotUsedBar"
+            Margin="8,8,8,0"
+            AutomationProperties.AutomationId="TlsNotUsedBar"
+            IsOpen="False"
+            Visibility="Collapsed"
+            Severity="Warning" />
+
+        <InfoBar
+            x:Name="PasswordExpiresBar"
+            Margin="8,8,8,0"
+            AutomationProperties.AutomationId="PasswordExpiresBar"
             IsOpen="False"
             Visibility="Collapsed"
             Severity="Warning" />

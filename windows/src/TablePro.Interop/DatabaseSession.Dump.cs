@@ -88,6 +88,9 @@ public enum DumpSkipReason
 
     // A system-versioned table loads as an ordinary one with its period times.
     VersioningNotCarried,
+
+    // A partitioned table loads as an ordinary one with all its rows.
+    PartitioningNotCarried,
 }
 
 // What a dump has written so far, reported a few times a second while it runs.
@@ -166,6 +169,7 @@ public sealed partial class DatabaseSession
         Native.DumpSkipReasonTag.NotReadable => DumpSkipReason.NotReadable,
         Native.DumpSkipReasonTag.ExpressionNotCarried => DumpSkipReason.ExpressionNotCarried,
         Native.DumpSkipReasonTag.VersioningNotCarried => DumpSkipReason.VersioningNotCarried,
+        Native.DumpSkipReasonTag.PartitioningNotCarried => DumpSkipReason.PartitioningNotCarried,
         _ => DumpSkipReason.NotSupported,
     };
 

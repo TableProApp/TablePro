@@ -65,6 +65,11 @@ final class StoredResult: @unchecked Sendable {
     // identical with no query. A still-filling, already-spilled, empty, or opaque-valued result stays resident.
     func spill(toCacheDir cacheDir: String) -> Bool { self.set.spill(cacheDir: cacheDir) }
 
+    // The name of a column with a value the driver could not read, which every read here gives as empty.
+    var unreadableColumn: String? {
+        self.set.undecodableColumn().map { self.set.columns()[Int($0)].name }
+    }
+
     // One cell's whole text, nil for SQL NULL. Thread-safe, for a cold reader that wants a single value, not a window.
     func cellText(row: Int, column: Int) -> String? {
         guard row >= 0, column >= 0, column < columnCount else { return nil }

@@ -435,7 +435,7 @@ fn param_type_for(column: &ColumnInfo) -> Result<ParamType, BindError> {
         | ColumnKind::Network(_)
         | ColumnKind::BitString { .. }
         | ColumnKind::Array { .. }
-        | ColumnKind::Interval => match &column_type.catalog {
+        | ColumnKind::Interval(_) => match &column_type.catalog {
             Some(catalog) => ParamType::ServerText(catalog.cast_target.clone()),
             None => {
                 return Err(BindError::MissingCatalogType {

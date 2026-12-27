@@ -1,3 +1,6 @@
+#[cfg(feature = "oracle")]
+use std::sync::Arc;
+
 use tablepro_core::{
     AuthMode, DataModel, DatabaseDriver, DriverRegistry, EndpointKind, EngineCategory, NetworkOption, NetworkOptions,
     ServerNameOverride,
@@ -6,17 +9,22 @@ use tablepro_storage::offers_file_access;
 
 use crate::library::TlsModeTag;
 
-#[cfg(not(feature = "engines"))]
+// Compiled in until the driver ABI lands (core/docs/decisions/0004-driver-plugin-abi.md).
+#[cfg_attr(
+    not(feature = "oracle"),
+    expect(unused_mut, reason = "a build with no engine registers none")
+)]
 pub(crate) fn registry() -> DriverRegistry {
-    DriverRegistry::new()
+    let mut registry = DriverRegistry::new();
+    #[cfg(feature = "engines")]
+    register_engines(&mut registry);
+    #[cfg(feature = "oracle")]
+    registry.register(Arc::new(tablepro_driver_oracle::OracleDriver));
+    registry
 }
 
-// Compiled in until the driver ABI lands (core/docs/decisions/0004-driver-plugin-abi.md).
 #[cfg(feature = "engines")]
-pub(crate) fn registry() -> DriverRegistry {
-    use std::sync::Arc;
-
-    let mut registry = DriverRegistry::new();
+fn register_engines(registry: &mut DriverRegistry) {
     registry.register(Arc::new(tablepro_driver_cassandra::CassandraDriver));
     registry.register(Arc::new(tablepro_driver_clickhouse::ClickhouseDriver));
     registry.register(Arc::new(tablepro_driver_duckdb::DuckDbDriver));
@@ -25,11 +33,9 @@ pub(crate) fn registry() -> DriverRegistry {
     registry.register(Arc::new(tablepro_driver_mongodb::MongoDriver));
     registry.register(Arc::new(tablepro_driver_mssql::MssqlDriver));
     registry.register(Arc::new(tablepro_driver_mysql::MysqlDriver));
-    registry.register(Arc::new(tablepro_driver_oracle::OracleDriver));
     registry.register(Arc::new(tablepro_driver_postgres::PgDriver));
     registry.register(Arc::new(tablepro_driver_redis::RedisDriver));
     registry.register(Arc::new(tablepro_driver_sqlite::SqliteDriver));
-    registry
 }
 
 /// An engine, as the connect dialog lists it.
@@ -147,6 +153,19 @@ impl DriverInfo {
                 },
             },
         }
+    }
+}
+
+#[cfg(all(test, feature = "oracle", not(feature = "engines")))]
+mod oracle_alone {
+    use super::*;
+
+    #[test]
+    fn the_oracle_feature_links_in_that_engine_and_no_other() {
+        let registry = registry();
+        let ids: Vec<&str> = registry.iter().map(|driver| driver.id()).collect();
+
+        assert_eq!(ids, ["oracle"]);
     }
 }
 

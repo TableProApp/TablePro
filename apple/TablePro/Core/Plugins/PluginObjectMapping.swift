@@ -51,7 +51,10 @@ extension IndexInfo {
             includedColumns: index.includedColumns,
             ddlMethodAndKeys: index.ddlMethodAndKeys,
             ddlWhereClause: index.ddlWhereClause,
-            isValid: index.isValid ?? true
+            isValid: index.isValid ?? true,
+            descendingColumns: index.descendingColumns,
+            isConstraint: index.isConstraint ?? false,
+            schema: index.schema
         )
     }
 }

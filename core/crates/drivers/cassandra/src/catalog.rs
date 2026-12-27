@@ -333,6 +333,7 @@ fn primary_index(table: &CatalogTable, columns: &[ColumnRow]) -> Option<IndexInf
         })
         .collect();
     (!keys.is_empty()).then(|| IndexInfo {
+        schema: None,
         name: format!("{}_primary_key", table.name),
         keys,
         unique: true,
@@ -345,6 +346,7 @@ fn primary_index(table: &CatalogTable, columns: &[ColumnRow]) -> Option<IndexInf
 
 fn secondary_index(table: &CatalogTable, index: &IndexRow) -> IndexInfo {
     IndexInfo {
+        schema: None,
         name: index.name.clone(),
         keys: vec![index_key(&index.target)],
         unique: false,

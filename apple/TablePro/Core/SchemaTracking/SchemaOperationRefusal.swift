@@ -20,11 +20,11 @@ internal enum SchemaOperationRefusal {
         case .addIndex(let index):
             return driver.schemaOperationRefusal(.addIndex(index.toPlugin()))
         case .modifyIndex(let old, let new):
-            return driver.schemaOperationRefusal(.dropIndex(old.toPlugin()))
-                ?? driver.schemaOperationRefusal(.modifyIndex(old: old.toPlugin(), new: new.toPlugin()))
+            return driver.schemaOperationRefusal(.dropIndex(old.toPlugin(asRead: true)))
+                ?? driver.schemaOperationRefusal(.modifyIndex(old: old.toPlugin(asRead: true), new: new.toPlugin()))
                 ?? driver.schemaOperationRefusal(.addIndex(new.toPlugin()))
         case .deleteIndex(let index):
-            return driver.schemaOperationRefusal(.dropIndex(index.toPlugin()))
+            return driver.schemaOperationRefusal(.dropIndex(index.toPlugin(asRead: true)))
         case .modifyCheckConstraint(let old, let new):
             if let refusal = driver.checkConstraintRefusal { return refusal }
             guard old.expression == new.expression else { return old.isValidated ? nil : unenforcedCheck(old.name) }
@@ -36,8 +36,9 @@ internal enum SchemaOperationRefusal {
             return driver.schemaOperationRefusal(.modifyColumn(old: old.toPlugin(), new: new.toPlugin()))
         case .deleteColumn(let column):
             return driver.schemaOperationRefusal(.dropColumn(column.toPlugin()))
-        case .addForeignKey, .modifyForeignKey, .deleteForeignKey, .modifyPrimaryKey, .modifyTableComment,
-             .modifyTableCharacterSet, .modifyAutoIncrement:
+        case .addForeignKey(let key), .modifyForeignKey(_, let key):
+            return driver.schemaOperationRefusal(.addForeignKey(key.toPlugin()))
+        case .deleteForeignKey, .modifyPrimaryKey, .modifyTableComment, .modifyTableCharacterSet, .modifyAutoIncrement:
             return nil
         }
     }
@@ -54,8 +55,8 @@ internal enum SchemaOperationRefusal {
         )
     }
 
-    // A check constraint is an operation only when it is renamed, and foreign key, primary key,
-    // comment and table option changes have no case at all.
+    // A check constraint is an operation only when it is renamed. Primary key, comment and table option changes have no
+    // case at all, and a foreign key's is asked only by `reason(for:driver:)`.
     static func operations(for change: SchemaChange) -> [PluginSchemaOperation] {
         switch change {
         case .addColumn(let column):
@@ -67,9 +68,9 @@ internal enum SchemaOperationRefusal {
         case .addIndex(let index):
             return [.addIndex(index.toPlugin())]
         case .modifyIndex(let old, let new):
-            return [.modifyIndex(old: old.toPlugin(), new: new.toPlugin())]
+            return [.modifyIndex(old: old.toPlugin(asRead: true), new: new.toPlugin())]
         case .deleteIndex(let index):
-            return [.dropIndex(index.toPlugin())]
+            return [.dropIndex(index.toPlugin(asRead: true))]
         case .modifyCheckConstraint(let old, let new):
             guard old.expression == new.expression, old.name != new.name else { return [] }
             return [.renameCheckConstraint(from: old.name, to: new.name)]
@@ -81,7 +82,7 @@ internal enum SchemaOperationRefusal {
 
     static func reason(for definition: PluginCreateTableDefinition, driver: any PluginDatabaseDriver) -> String? {
         let operations = definition.columns.map(PluginSchemaOperation.addColumn)
-            + definition.indexes.map(PluginSchemaOperation.addIndex)
+            + definition.indexes.map(PluginSchemaOperation.addIndex) + [.createTable(definition)]
         return operations.lazy.compactMap { driver.schemaOperationRefusal($0) }.first
     }
 }

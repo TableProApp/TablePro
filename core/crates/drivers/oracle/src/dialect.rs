@@ -1,5 +1,6 @@
 use chrono::Datelike;
 use tablepro_core::admin::ActivityDialect;
+use tablepro_core::app_sql::AppScript;
 use tablepro_core::column::{
     BoolStorage, ColumnInfo, ColumnKind, ColumnType, FloatWidth, IntegerWidth, ReadForm, SqlExpression, TemporalZone,
     TextLength,
@@ -19,23 +20,30 @@ use tablepro_core::sql_syntax::{
     parse_expression, parse_type,
 };
 use tablepro_core::statement::{BoundParam, ParamType};
-use tablepro_core::value::{SqlInterval, Temporal, Value};
+use tablepro_core::value::{IntervalText, SqlInterval, Temporal, Value};
 
+use crate::bfile;
 use crate::catalog::column_type;
 use crate::dump::OracleDump;
 use crate::encode::oracle_year;
+use crate::server::{CharacterSet, Server};
+use crate::statement_role::StatementRole;
 
 const MAX_LITERAL_BYTES: usize = 4_000;
 // Two digits a byte.
 const MAX_RAW_LITERAL_BYTES: usize = MAX_LITERAL_BYTES / 2;
 // A comparison pads the shorter of two CHARs, and only when both are one.
 const LONGEST_CHAR: &str = "CHAR(2000)";
+const LONGEST_NCHAR: &str = "NCHAR(1000)";
 const ZONED_FORMAT: &str = "SYYYY-MM-DD HH24:MI:SS.FFTZH:TZM";
+const REGION_FORMAT: &str = "SYYYY-MM-DD HH24:MI:SS.FF TZR TZD";
 // Characters whose longest form fits the 4,000 bytes DBMS_LOB.SUBSTR may return to SQL.
 const SORTED_CHARACTERS: u32 = 1_000;
 
 const FIRST_WITH_ROW_WINDOWS: u32 = 12;
-const ROW_NUMBER: &str = "\"__tablepro_row\"";
+const FIRST_WITH_BOOLEAN: u32 = 23;
+// The last column of a page whose columns nobody named. No result shows it.
+pub(crate) const ROW_NUMBER: &str = "__tablepro_row";
 
 const NULL_TESTS: &[FilterOp] = &[FilterOp::IsNull, FilterOp::IsNotNull];
 // Oracle compares none of the large types with `=`.
@@ -53,11 +61,41 @@ const LARGE_TEXT: &[FilterOp] = &[
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OracleDialect {
     major_version: u32,
+    longest_name: usize,
+    // The limit is in bytes of the database's own characters.
+    characters: CharacterSet,
 }
 
+// From 12.2 on, and before it.
+const LONGEST_NAME: usize = 128;
+const LONGEST_NAME_BEFORE: usize = 30;
+
 impl OracleDialect {
-    pub fn new(major_version: u32) -> Self {
-        Self { major_version }
+    pub const fn new(major_version: u32) -> Self {
+        Self {
+            major_version,
+            longest_name: if major_version >= 12 {
+                LONGEST_NAME
+            } else {
+                LONGEST_NAME_BEFORE
+            },
+            characters: CharacterSet::Single,
+        }
+    }
+
+    pub(crate) fn of(server: &Server) -> Self {
+        Self {
+            longest_name: match server.info.at_least(12, 2, 0) {
+                true => LONGEST_NAME,
+                false => LONGEST_NAME_BEFORE,
+            },
+            characters: server.characters,
+            ..Self::new(server.info.major)
+        }
+    }
+
+    pub(crate) fn takes_name(&self, name: &str) -> bool {
+        self.characters.bytes_in(name) <= self.longest_name
     }
 
     pub(crate) fn major_version(&self) -> u32 {
@@ -111,9 +149,35 @@ impl SqlDialect for OracleDialect {
                     found: "another engine's row address",
                 });
             }
+            BindTarget::Column(column) if is_bfile(&column.column_type) => {
+                let call = bfile_sql(&value).ok_or(BindError::Unrepresentable {
+                    expected: BFILE_SHAPE,
+                    found: value.variant_name(),
+                })?;
+                return Ok(Placeholder::inline(call));
+            }
+            BindTarget::Column(column) if matches!(&value, Value::Text(text) if needs_national_codes(text, &column.column_type)) =>
+            {
+                let literal = self
+                    .literal(&value, &column.column_type)
+                    .map_err(|_| BindError::Unrepresentable {
+                        expected: "text",
+                        found: value.variant_name(),
+                    })?;
+                return Ok(Placeholder::inline(literal));
+            }
             BindTarget::Column(column) => column_marker(marker, value, column)?,
         };
         Ok(Placeholder::bound(sql, BoundParam::new(value, param_type)?))
+    }
+
+    // A bind in a structure change is ORA-01027.
+    fn takes_parameters(&self, sql: &str) -> bool {
+        !matches!(StatementRole::of(sql), StatementRole::Definition | StatementRole::Other)
+    }
+
+    fn has_boolean_type(&self) -> bool {
+        self.major_version >= FIRST_WITH_BOOLEAN
     }
 
     fn literal(&self, value: &Value, column: &ColumnType) -> Result<String, LiteralError> {
@@ -122,6 +186,7 @@ impl SqlDialect for OracleDialect {
         };
         Ok(match value {
             Value::Null => "NULL".to_owned(),
+            value if is_bfile(column) => bfile_sql(value).ok_or_else(unrepresentable)?,
             Value::Bool(flag) => if *flag { "TRUE" } else { "FALSE" }.to_owned(),
             Value::Int32(integer) => integer.to_string(),
             Value::Int(integer) => integer.to_string(),
@@ -130,7 +195,10 @@ impl SqlDialect for OracleDialect {
             Value::Decimal(decimal) if decimal.is_finite() => decimal.to_string(),
             Value::Float32(real) => binary_float(f64::from(*real), &format!("{real:e}"), 'f', "BINARY_FLOAT"),
             Value::Float64(real) => binary_float(*real, &format!("{real:e}"), 'd', "BINARY_DOUBLE"),
-            Value::Text(text) if matches!(column.kind, ColumnKind::Timestamp { .. }) => zoned(&string_literal(text)),
+            Value::Text(text) if matches!(column.kind, ColumnKind::Timestamp { .. }) => {
+                zoned(&string_literal(text), text)
+            }
+            Value::Text(_) if is_reference(column) => return Err(unrepresentable()),
             Value::Text(text) => text_literal(text, column),
             Value::Json(json) => text_literal(json.as_str(), column),
             Value::Bytes(bytes) if bytes.len() <= MAX_RAW_LITERAL_BYTES => {
@@ -153,6 +221,9 @@ impl SqlDialect for OracleDialect {
                 "INTERVAL '0-0' YEAR TO MONTH".to_owned()
             }
             Value::Interval(interval) => interval_literal(interval).ok_or_else(unrepresentable)?,
+            Value::Other(other) if let ColumnKind::Interval(kind) = column.kind => {
+                interval_text(kind, &string_literal(&other.text))
+            }
             Value::Undecodable(undecodable) => {
                 return Err(LiteralError::Undecodable {
                     reason: format!("{:?}", undecodable.reason),
@@ -204,11 +275,63 @@ impl SqlDialect for OracleDialect {
         if offset == 0 {
             return format!("SELECT * FROM ({sorted}) WHERE ROWNUM <= {last}");
         }
-        format!(
-            "SELECT {} FROM (SELECT page.*, ROWNUM AS {ROW_NUMBER} FROM ({sorted}) page WHERE ROWNUM <= {last}) \
-             WHERE {ROW_NUMBER} > {offset}",
+        let names = if names.is_empty() {
+            "*".to_owned()
+        } else {
             names.join(", ")
+        };
+        format!(
+            "SELECT {names} FROM (SELECT page.*, ROWNUM AS \"{ROW_NUMBER}\" FROM ({sorted}) page \
+             WHERE ROWNUM <= {last}) WHERE \"{ROW_NUMBER}\" > {offset} ORDER BY \"{ROW_NUMBER}\""
         )
+    }
+
+    fn later_pages_need_names(&self) -> bool {
+        self.major_version < FIRST_WITH_ROW_WINDOWS
+    }
+
+    fn regex_predicate(&self, column_sql: &str, pattern_sql: &str, ignores_case: bool) -> Option<String> {
+        let flags = if ignores_case { ", 'i'" } else { "" };
+        Some(format!("REGEXP_LIKE({column_sql}, {pattern_sql}{flags})"))
+    }
+
+    fn empty_read_as_null(&self, column_sql: &str, column_type: Option<&ColumnType>) -> Option<String> {
+        column_type
+            .is_none_or(|column_type| matches!(column_type.name.as_str(), "CLOB" | "NCLOB" | "BLOB"))
+            .then(|| format!("LENGTH({column_sql}) = 0"))
+    }
+
+    fn one_row_matching(&self, predicate: String) -> String {
+        format!("({predicate}) AND ROWNUM = 1")
+    }
+
+    fn app_script(&self, script: &AppScript) -> Option<String> {
+        Some(match script {
+            AppScript::NewView => {
+                "CREATE OR REPLACE VIEW view_name AS\nSELECT column1, column2\nFROM table_name\nWHERE condition;"
+                    .to_owned()
+            }
+            AppScript::ReplaceView(view) => {
+                format!(
+                    "CREATE OR REPLACE VIEW {} AS\nSELECT * FROM table_name;",
+                    self.qualify(view)
+                )
+            }
+            AppScript::NewTrigger(table) => format!(
+                "CREATE OR REPLACE TRIGGER \"TRIGGER_NAME\"\nBEFORE INSERT ON {}\nFOR EACH ROW\nBEGIN\n    \
+                 -- :NEW.column := ...;\n    NULL;\nEND;",
+                self.qualify(table)
+            ),
+            AppScript::TablesOf { schema } => format!(
+                "SELECT owner AS schema_name, table_name AS name, 'TABLE' AS kind, num_rows AS estimated_rows\n\
+                 FROM sys.all_tables\nWHERE owner = {}\nORDER BY table_name",
+                string_literal(schema)
+            ),
+        })
+    }
+
+    fn empty_text_is_null(&self) -> bool {
+        true
     }
 
     // Oracle has no `(a, b) > (:1, :2)`, so it is written out: `a > :1 OR (a = :1 AND b > :2)`.
@@ -279,11 +402,6 @@ impl SqlDialect for OracleDialect {
         let name = quote(&column.name);
         match (column.column_type.read_form, &column.column_type.kind) {
             (ReadForm::ServerText, ColumnKind::Xml) => format!("{} AS {name}", serialized_xml(&name)),
-            (ReadForm::ServerText, ColumnKind::Timestamp { .. }) => format!(
-                "LTRIM(TO_CHAR(CAST({name} AS TIMESTAMP({}) WITH TIME ZONE), '{}')) AS {name}",
-                fraction_digits(&column.column_type),
-                zoned_format(&column.column_type)
-            ),
             (ReadForm::ServerText, ColumnKind::Json { .. }) => {
                 format!("JSON_SERIALIZE({name} RETURNING CLOB EXTENDED) AS {name}")
             }
@@ -320,7 +438,14 @@ impl SqlDialect for OracleDialect {
         match column.column_type.kind {
             ColumnKind::Text {
                 length: TextLength::Fixed(_),
-            } => format!("CAST({marker} AS {LONGEST_CHAR})"),
+            } => format!(
+                "CAST({marker} AS {})",
+                if is_national(&column.column_type) {
+                    LONGEST_NCHAR
+                } else {
+                    LONGEST_CHAR
+                }
+            ),
             _ => marker,
         }
     }
@@ -335,6 +460,10 @@ impl SqlDialect for OracleDialect {
 
     fn insert_default_row(&self, _table_sql: &str) -> Option<String> {
         None
+    }
+
+    fn insert_defaults_into(&self, table_sql: &str, column_sql: &str) -> Option<String> {
+        Some(format!("INSERT INTO {table_sql} ({column_sql}) VALUES (DEFAULT)"))
     }
 
     fn key_probe(&self, table_sql: &str, predicate_sql: &str) -> String {
@@ -373,6 +502,27 @@ impl SqlDialect for OracleDialect {
     }
 }
 
+const BFILE_SHAPE: &str = "BFILENAME('DIRECTORY', 'file')";
+
+fn is_bfile(column: &ColumnType) -> bool {
+    column.name.eq_ignore_ascii_case("BFILE")
+}
+
+// Its digits are read, and no SQL turns them back.
+pub(crate) fn is_reference(column: &ColumnType) -> bool {
+    column.name.starts_with("REF ")
+}
+
+// Its two names can't go in one parameter.
+fn bfile_sql(value: &Value) -> Option<String> {
+    match value {
+        Value::Null => Some("NULL".to_owned()),
+        Value::Text(text) => bfile::call(text),
+        Value::Other(other) => bfile::call(&other.text),
+        _ => None,
+    }
+}
+
 fn declared_name(column: &ColumnInfo) -> &str {
     column.column_type.name.as_str()
 }
@@ -386,18 +536,6 @@ fn marked_when_empty(name: &str, mark: &str) -> String {
 
 fn serialized_xml(column: &str) -> String {
     format!("XMLSERIALIZE(CONTENT {column} AS CLOB NO INDENT)")
-}
-
-fn fraction_digits(column: &ColumnType) -> u8 {
-    column.kind.fractional_digits().unwrap_or(6).min(9)
-}
-
-fn zoned_format(column: &ColumnType) -> String {
-    let fraction = match fraction_digits(column) {
-        0 => String::new(),
-        digits => format!(".FF{digits}"),
-    };
-    format!("SYYYY-MM-DD HH24:MI:SS{fraction}TZH:TZM")
 }
 
 // What the statement says for the value, and the value as it is sent.
@@ -415,6 +553,9 @@ fn column_marker(marker: String, value: Value, column: &ColumnInfo) -> Result<(S
                 ParamType::Text,
                 Value::Text("0-0".to_owned()),
             ));
+        }
+        Value::Other(other) if let ColumnKind::Interval(kind) = column_type.kind => {
+            return Ok((interval_text(kind, &marker), ParamType::Text, Value::Text(other.text)));
         }
         value => value,
     };
@@ -435,7 +576,7 @@ fn column_marker(marker: String, value: Value, column: &ColumnInfo) -> Result<(S
         ColumnKind::Xml if value.is_null() => (marker, ParamType::Text),
         ColumnKind::Xml => (format!("XMLTYPE({marker})"), ParamType::Text),
         // A key read as text names its row again.
-        ColumnKind::Timestamp { .. } if matches!(value, Value::Text(_)) => (zoned(&marker), ParamType::Text),
+        ColumnKind::Timestamp { .. } if let Value::Text(text) = &value => (zoned(&marker, text), ParamType::Text),
         ColumnKind::Timestamp {
             zone: TemporalZone::Offset,
             ..
@@ -447,7 +588,7 @@ fn column_marker(marker: String, value: Value, column: &ColumnInfo) -> Result<(S
         } if column_type.name.eq_ignore_ascii_case("DATE") => (format!("CAST({marker} AS DATE)"), ParamType::Timestamp),
         ColumnKind::Timestamp { .. } => (marker, ParamType::Timestamp),
         ColumnKind::Date => (marker, ParamType::Date),
-        ColumnKind::Interval => (marker, ParamType::Interval),
+        ColumnKind::Interval(_) => (marker, ParamType::Interval),
         _ => {
             return Err(BindError::MissingCatalogType {
                 column: column.name.clone(),
@@ -457,19 +598,30 @@ fn column_marker(marker: String, value: Value, column: &ColumnInfo) -> Result<(S
     Ok((sql, param_type, value))
 }
 
-fn zoned(text_sql: &str) -> String {
-    format!("TO_TIMESTAMP_TZ({text_sql}, '{ZONED_FORMAT}')")
+// `text_sql` names or writes `text`, which ends in an offset or in the name of a region.
+fn zoned(text_sql: &str, text: &str) -> String {
+    let format = match text.contains(|c: char| c.is_ascii_alphabetic()) {
+        true => REGION_FORMAT,
+        false => ZONED_FORMAT,
+    };
+    format!("TO_TIMESTAMP_TZ({text_sql}, '{format}')")
+}
+
+// One finer than a microsecond, or of more months than 32 bits count, which no interval of ours is.
+fn interval_text(kind: IntervalText, text_sql: &str) -> String {
+    let read = match kind {
+        IntervalText::YearToMonth => "TO_YMINTERVAL",
+        _ => "TO_DSINTERVAL",
+    };
+    format!("{read}({text_sql})")
 }
 
 // An interval of nothing does not say which of the two kinds it is.
 fn is_zero_in_months(interval: &SqlInterval, column: &ColumnType) -> bool {
-    interval.months == 0
-        && interval.days == 0
-        && interval.microseconds == 0
-        && column.name.to_ascii_uppercase().starts_with("INTERVAL YEAR")
+    *interval == SqlInterval::ZERO && column.kind == ColumnKind::Interval(IntervalText::YearToMonth)
 }
 
-fn day(day: impl Datelike) -> String {
+pub(crate) fn day(day: impl Datelike) -> String {
     let year = oracle_year(&day);
     let sign = if year < 0 { "-" } else { "" };
     format!("{sign}{:04}-{:02}-{:02}", year.abs(), day.month(), day.day())
@@ -522,8 +674,60 @@ pub(crate) fn one_line(prefix: &str, piece: &str) -> String {
     )
 }
 
+fn is_national(column: &ColumnType) -> bool {
+    column.name.starts_with(['N', 'n']) && matches!(column.kind, ColumnKind::Text { .. })
+}
+
+// A literal and a parameter both go through the database's character set, which may lack what the national one has.
+fn needs_national_codes(text: &str, column: &ColumnType) -> bool {
+    is_national(column) && !text.is_ascii()
+}
+
+// The most a string literal may hold, and the most a VARCHAR2 or NVARCHAR2 may, past which a server cut the text short
+// with no error. Each character counts as its widest in either national set.
+fn national_codes(text: &str, column: &ColumnType) -> String {
+    let mut pieces = vec![String::new()];
+    let mut stored = 0;
+    for character in text.chars() {
+        let mut units = [0; 2];
+        let (code, width) = match character {
+            '\'' => ("''".to_owned(), 2),
+            '\\' => ("\\\\".to_owned(), 2),
+            ' '..='~' => (character.to_string(), 2),
+            _ => {
+                let units = character.encode_utf16(&mut units);
+                let code = units.iter().map(|unit| format!("\\{unit:04X}")).collect();
+                (code, 3 * units.len())
+            }
+        };
+        let full = pieces
+            .last()
+            .is_none_or(|piece| piece.len() + code.len() > MAX_LITERAL_BYTES);
+        if full || stored + width > MAX_LITERAL_BYTES {
+            pieces.push(String::new());
+            stored = 0;
+        }
+        stored += width;
+        if let Some(piece) = pieces.last_mut() {
+            piece.push_str(&code);
+        }
+    }
+    let large = column.name.eq_ignore_ascii_case("NCLOB");
+    let pieces: Vec<String> = pieces
+        .iter()
+        .map(|piece| match large {
+            true => format!("TO_NCLOB(UNISTR('{piece}'))"),
+            false => format!("UNISTR('{piece}')"),
+        })
+        .collect();
+    pieces.join("||")
+}
+
 fn text_literal(text: &str, column: &ColumnType) -> String {
-    let national = column.name.starts_with('N') && matches!(column.kind, ColumnKind::Text { .. });
+    if needs_national_codes(text, column) {
+        return national_codes(text, column);
+    }
+    let national = is_national(column);
     let prefix = if national { "N" } else { "" };
     if text.len() <= MAX_LITERAL_BYTES {
         return one_line(prefix, text);
@@ -553,25 +757,14 @@ fn interval_literal(interval: &SqlInterval) -> Option<String> {
         if interval.days != 0 || interval.microseconds != 0 {
             return None;
         }
-        let sign = if interval.months < 0 { "-" } else { "" };
-        let months = interval.months.unsigned_abs();
         return Some(format!(
-            "INTERVAL '{sign}{}-{}' YEAR(9) TO MONTH",
-            months / 12,
-            months % 12
+            "INTERVAL '{}' YEAR(9) TO MONTH",
+            interval.text(IntervalText::YearToMonth)
         ));
     }
-    let total = i128::from(interval.days) * 86_400_000_000 + i128::from(interval.microseconds);
-    let sign = if total < 0 { "-" } else { "" };
-    let micros = total.unsigned_abs();
-    let seconds = micros / 1_000_000;
     Some(format!(
-        "INTERVAL '{sign}{} {:02}:{:02}:{:02}.{:06}' DAY(9) TO SECOND(6)",
-        seconds / 86_400,
-        seconds / 3_600 % 24,
-        seconds / 60 % 60,
-        seconds % 60,
-        micros % 1_000_000
+        "INTERVAL '{}' DAY(9) TO SECOND(6)",
+        interval.text(IntervalText::DayToSecond)
     ))
 }
 
@@ -625,6 +818,53 @@ mod tests {
                 Value::Text("2024-01-02 03:04:05.500000+05:30".to_owned())
             ),
             "TO_TIMESTAMP_TZ(:2, 'SYYYY-MM-DD HH24:MI:SS.FFTZH:TZM')"
+        );
+    }
+
+    #[test]
+    fn a_moment_in_a_region_goes_back_in_it() {
+        let shown = "2024-10-27 02:30:00.5 Europe/Paris CET";
+        let written = dialect().literal(
+            &Value::Text(shown.to_owned()),
+            &column_type("TIMESTAMP(6) WITH TIME ZONE"),
+        );
+
+        assert_eq!(
+            bound("TIMESTAMP(6) WITH TIME ZONE", Value::Text(shown.to_owned())),
+            "TO_TIMESTAMP_TZ(:2, 'SYYYY-MM-DD HH24:MI:SS.FF TZR TZD')"
+        );
+        assert_eq!(
+            written.as_deref(),
+            Ok("TO_TIMESTAMP_TZ('2024-10-27 02:30:00.5 Europe/Paris CET', 'SYYYY-MM-DD HH24:MI:SS.FF TZR TZD')")
+        );
+    }
+
+    #[test]
+    fn a_file_is_written_by_the_call_it_reads_as_and_by_nothing_else() {
+        let place =
+            |text: &str| dialect().placeholder(0, Value::Text(text.to_owned()), BindTarget::Column(&column("BFILE")));
+
+        assert_eq!(
+            place("BFILENAME('DOCS', 'it''s.pdf')"),
+            Ok(Placeholder::inline("BFILENAME('DOCS', 'it''s.pdf')"))
+        );
+        assert!(place("(SELECT f FROM t)").is_err());
+        assert_eq!(bound("BFILE", Value::Null), "NULL");
+    }
+
+    #[test]
+    fn a_row_of_defaults_names_one_column() {
+        let columns = [column("NUMBER")];
+        let insert = tablepro_core::dml::build_insert(
+            &dialect(),
+            &TableRef::new(Some("SHOP".to_owned()), "ORDERS"),
+            &columns,
+            &[tablepro_core::edit::CellInput::Default],
+        );
+
+        assert_eq!(
+            insert.unwrap().sql(),
+            "INSERT INTO \"SHOP\".\"ORDERS\" (\"C\") VALUES (DEFAULT)"
         );
     }
 
@@ -685,6 +925,24 @@ mod tests {
     }
 
     #[test]
+    fn a_name_is_measured_in_the_databases_own_characters() {
+        let server = |major, characters| Server {
+            info: tablepro_core::ServerInfo::new("Oracle Database", "", major, 1, 0),
+            schema: "HR".to_owned(),
+            user: "HR".to_owned(),
+            names_identity_sequences: false,
+            characters,
+        };
+        let accented = "é".repeat(30);
+
+        assert!(OracleDialect::of(&server(11, CharacterSet::Single)).takes_name(&accented));
+        assert!(!OracleDialect::of(&server(11, CharacterSet::Wide)).takes_name(&accented));
+        assert!(!OracleDialect::of(&server(11, CharacterSet::Utf8)).takes_name(&accented));
+        assert!(!OracleDialect::of(&server(12, CharacterSet::Utf8)).takes_name(&accented));
+        assert!(OracleDialect::of(&server(19, CharacterSet::Utf8)).takes_name(&accented));
+    }
+
+    #[test]
     fn an_interval_of_nothing_keeps_its_columns_kind() {
         let nothing = Value::Interval(SqlInterval {
             months: 0,
@@ -700,6 +958,54 @@ mod tests {
                 .as_deref(),
             Ok("INTERVAL '0-0' YEAR TO MONTH")
         );
+    }
+
+    #[test]
+    fn an_interval_finer_than_a_microsecond_is_sent_as_its_text() {
+        let column = column_type("INTERVAL DAY(3) TO SECOND(9)");
+        let typed = tablepro_core::edit::parse_literal_text("-1 02:03:04.000000001", &column).unwrap();
+
+        assert_eq!(
+            bound("INTERVAL DAY(3) TO SECOND(9)", typed.clone()),
+            "TO_DSINTERVAL(:2)"
+        );
+        assert_eq!(
+            dialect().literal(&typed, &column).as_deref(),
+            Ok("TO_DSINTERVAL('-1 02:03:04.000000001')")
+        );
+    }
+
+    #[test]
+    fn an_interval_of_more_months_than_32_bits_count_is_sent_as_its_text() {
+        let column = column_type("INTERVAL YEAR(9) TO MONTH");
+        let ages = Value::Other(Box::new(tablepro_core::value::OtherValue {
+            type_name: "INTERVAL YEAR TO MONTH".to_owned(),
+            text: "-200000000-11".to_owned(),
+        }));
+
+        assert_eq!(bound("INTERVAL YEAR(9) TO MONTH", ages.clone()), "TO_YMINTERVAL(:2)");
+        assert_eq!(
+            dialect().literal(&ages, &column).as_deref(),
+            Ok("TO_YMINTERVAL('-200000000-11')")
+        );
+    }
+
+    #[test]
+    fn an_interval_shown_is_typed_back_as_the_same_one() {
+        for (declaration, shown) in [
+            ("INTERVAL DAY(3) TO SECOND(6)", "-1 02:03:04.5"),
+            ("INTERVAL DAY(3) TO SECOND(6)", "0 00:00:00"),
+            ("INTERVAL YEAR(4) TO MONTH", "2-03"),
+        ] {
+            let column = column_type(declaration);
+            let value = tablepro_core::edit::parse_literal_text(shown, &column).unwrap();
+
+            assert!(matches!(value, Value::Interval(_)), "{value:?}");
+            assert_eq!(
+                tablepro_core::export::value_text(&value, &column).as_deref(),
+                Some(shown)
+            );
+        }
     }
 
     #[test]
@@ -749,7 +1055,7 @@ mod tests {
                 }),
                 "INTERVAL DAY(2) TO SECOND(6)"
             ),
-            "INTERVAL '-1 00:00:00.500000' DAY(9) TO SECOND(6)"
+            "INTERVAL '-1 00:00:00.5' DAY(9) TO SECOND(6)"
         );
     }
 

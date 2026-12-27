@@ -400,7 +400,7 @@ fn param_type_for(column: &ColumnInfo) -> ParamType {
             ..
         } => ParamType::TimestampTz,
         ColumnKind::Timestamp { .. } => ParamType::Timestamp,
-        ColumnKind::Interval => ParamType::Interval,
+        ColumnKind::Interval(_) => ParamType::Interval,
         ColumnKind::Bytes { .. } => ParamType::Bytes,
         ColumnKind::BitString { .. } => ParamType::Bits,
         _ => ParamType::Text,

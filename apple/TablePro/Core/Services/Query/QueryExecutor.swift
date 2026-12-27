@@ -32,6 +32,8 @@ struct QueryFetchResult {
     var columnOrigins: [PluginColumnOrigin?]?
     // See `PluginQueryResult.valueTypes`.
     var valueTypes: [Int: [String?]] = [:]
+    // See `PluginQueryResult.unreadableColumn`.
+    var unreadableColumn: String?
 
     // The column-batch sink (#4523) filled this store directly, so `rows` is empty. nil on the `[[PluginCellValue]]` path.
     var store: StoredResult?
@@ -210,7 +212,8 @@ final class QueryExecutor {
             exportDocuments: result.exportDocuments,
             absentCells: result.absentCells,
             columnOrigins: result.columnOrigins,
-            valueTypes: result.valueTypes
+            valueTypes: result.valueTypes,
+            unreadableColumn: result.unreadableColumn
         )
     }
 
@@ -274,7 +277,8 @@ final class QueryExecutor {
             exportDocuments: result.exportDocuments,
             absentCells: result.absentCells,
             columnOrigins: result.columnOrigins,
-            valueTypes: result.valueTypes
+            valueTypes: result.valueTypes,
+            unreadableColumn: result.unreadableColumn
         )
     }
 
@@ -315,7 +319,8 @@ final class QueryExecutor {
             exportDocuments: result.exportDocuments,
             absentCells: result.absentCells,
             columnOrigins: result.columnOrigins,
-            valueTypes: result.valueTypes
+            valueTypes: result.valueTypes,
+            unreadableColumn: result.unreadableColumn
         )
     }
 

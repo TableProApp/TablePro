@@ -8,16 +8,14 @@
 # quick-open-result (a table in every schema), complete-from and complete-schema (MySQL: the database),
 # plus the memory footprint.
 #
-# Fixtures come from scripts/probes/build-large-catalog-fixtures.sh. The release build has no Oracle
-# driver, so Oracle needs --oracle-plugin with an OracleDriver.tableplugin built from this tree and signed
-# by the TablePro team; one built before the tree's last Oracle change is refused.
+# Fixtures come from scripts/probes/build-large-catalog-fixtures.sh.
 # Builds Release unless --app names a build, and drives a signed copy through System Events in a
 # TABLEPRO_UI_TEST_SANDBOX, so the terminal needs Accessibility and Automation permission.
 #
 # Usage:
 #   scripts/benchmark-large-catalog.sh [--app <TablePro.app>] [--fixtures postgres,oracle,mysql]
 #       [--parts listing,session,expand] [--runs 10] [--mysql user@host:port] [--postgres user@host:port]
-#       [--oracle host:port] [--oracle-container <name>] [--oracle-plugin <OracleDriver.tableplugin>] [--record] [--keep]
+#       [--oracle host:port] [--oracle-container <name>] [--record] [--keep]
 #
 # Exit: 0 within budget, 1 a stall over 100 ms or over budget on the baseline's Mac and configuration,
 # 2 the run stopped or a step has no baseline.

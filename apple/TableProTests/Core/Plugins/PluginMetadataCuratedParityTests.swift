@@ -45,25 +45,42 @@ struct PluginMetadataCuratedParityTests {
                 continue
             }
             compared.append(typeId)
-            let built = PluginMetadataRegistry.metadataSnapshot(
-                from: driver,
-                isDownloadable: driver.isDownloadable,
-                existing: entry
-            )
-            let registered = PluginMetadataRegistry.adoptingCuratedEntry(
-                built.withBranding(from: entry),
-                registryDefault: entry,
-                typeId: typeId
-            )
-            // A curated explain list is only the fallback for a plugin that declares none, and Oracle and SQL Server keep
-            // it empty so a plugin without its own plans offers no Explain.
-            let checked = entry.explainVariants.isEmpty ? registered.withExplainVariants([]) : registered
-            for difference in SnapshotDifferences.between(curated: entry, registered: checked) {
-                Issue.record("\(typeId) \(difference)")
-            }
+            reportDifferences(of: driver, from: entry)
         }
         let bundledDrivers: Set<String> = ["MySQL", "PostgreSQL", "SQLite", "ClickHouse", "Redis"]
         #expect(bundledDrivers.isSubset(of: Set(compared)), "Compared only \(compared)")
+    }
+
+    @Test("Each driver compiled into the app registers exactly the entry the app curates for its type")
+    @MainActor func compiledDriversRegisterTheirCuratedEntries() throws {
+        for driver in CompiledDriver.all {
+            let typeId = driver.plugin.databaseTypeId
+            let entry = try #require(
+                PluginMetadataRegistry.shared.builtInDefaults().first { $0.typeId == typeId }?.snapshot
+            )
+            #expect(!entry.isDownloadable)
+            reportDifferences(of: driver.plugin, from: entry)
+        }
+    }
+
+    private func reportDifferences(of driver: any DriverPlugin.Type, from entry: PluginMetadataSnapshot) {
+        let typeId = driver.databaseTypeId
+        let built = PluginMetadataRegistry.metadataSnapshot(
+            from: driver,
+            isDownloadable: driver.isDownloadable,
+            existing: entry
+        )
+        let registered = PluginMetadataRegistry.adoptingCuratedEntry(
+            built.withBranding(from: entry),
+            registryDefault: entry,
+            typeId: typeId
+        )
+        // A curated explain list is only the fallback for a plugin that declares none, and Oracle and SQL Server keep
+        // it empty so a plugin without its own plans offers no Explain.
+        let checked = entry.explainVariants.isEmpty ? registered.withExplainVariants([]) : registered
+        for difference in SnapshotDifferences.between(curated: entry, registered: checked) {
+            Issue.record("\(typeId) \(difference)")
+        }
     }
 }
 

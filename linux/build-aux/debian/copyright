@@ -14671,7 +14671,7 @@ License: Apache-2.0 or Expat or Zlib
 
 Files: vendor/objc2-core-foundation-0.3.2/*
 Copyright: the objc2-core-foundation authors
-License: Apache-2.0 or Expat or Zlib
+License: Apache-2.0
 
 Files: vendor/objc2-core-graphics-0.3.2/*
 Copyright: the objc2-core-graphics authors
@@ -14703,7 +14703,7 @@ License: Apache-2.0 or Expat or Zlib
 
 Files: vendor/objc2-system-configuration-0.3.2/*
 Copyright: the objc2-system-configuration authors
-License: Apache-2.0 or Expat or Zlib
+License: Apache-2.0
 
 Files: vendor/objc2-ui-kit-0.3.2/*
 Copyright: the objc2-ui-kit authors

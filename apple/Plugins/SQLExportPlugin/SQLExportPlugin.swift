@@ -144,7 +144,7 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             try writeDependencyCycleNote(to: writer, run: run)
             try writeSequenceCycleNote(to: writer, run: run)
             try await prefetchDefinitions(
-                sortedTables: sortedTables, definitionObjects: definitionObjects,
+                sortedTables: sortedTables, definitionObjects: definitionObjects, columnsByTable: columnsByTable,
                 dataSource: dataSource, progress: progress, run: run)
             // A table the dump does not create gets none of its rows, indexes, keys or sequences either.
             let createdRowObjects = rowObjects.filter { !isSkipped($0, run: run) }
@@ -241,6 +241,11 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                 format: String(localized: "Could not fetch comments for: %@"),
                 run.commentFailures.joined(separator: ", ")))
         }
+        if !run.commandLines.isEmpty {
+            warnings.append(String(
+                format: String(localized: "Left out, because SQL*Plus would run a line of their text as a command: %@"),
+                run.commandLines.joined(separator: ", ")))
+        }
         if let oversized = Self.oversizedRowWarning(tally: statementTally) {
             warnings.append(oversized)
         }
@@ -280,6 +285,8 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         // One entry per table. PostgreSQL 17.11 with SELECT revoked on pg_enum still returns the CREATE TABLE,
         // and the restore then stops at `type "order_status" does not exist`.
         var dependentObjectFailures: [String] = []
+        // Readable, but not written: the engine's client would run a line of each as a command.
+        var commandLines: [String] = []
         var metadataWarnings: [String] = []
         // Kept in the export tree's order, the only one left once no parent-first order exists.
         var tablesUnorderedByCycle: [String] = []
@@ -321,6 +328,14 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             case .userType: emittedTypes.insert(key)
             default: break
             }
+        }
+
+        func note(_ error: any Error, on name: String, in failures: ReferenceWritableKeyPath<ExportRun, [String]>) {
+            guard case .notForScript? = error as? PluginObjectSourceError else {
+                self[keyPath: failures].append(name)
+                return
+            }
+            if !commandLines.contains(name) { commandLines.append(name) }
         }
 
         func noteDependentObjectFailure(_ sanitizedTableName: String) {
@@ -500,6 +515,10 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         try writer.write("-- TablePro SQL Export\n")
         try writer.write("-- Generated: \(dateFormatter.string(from: Date()))\n")
         try writer.write("-- Database Type: \(dataSource.databaseTypeId)\n\n")
+        // A comment, since no other client reads the command.
+        if Self.isOracle(dataSource) {
+            try writer.write("-- In SQL*Plus, run SET DEFINE OFF first, with NLS_LANG set to .AL32UTF8.\n\n")
+        }
     }
 
     private func prefetchForeignKeys(
@@ -802,6 +821,7 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
     private func prefetchDefinitions(
         sortedTables: [PluginExportTable],
         definitionObjects: [PluginExportTable],
+        columnsByTable: [String: [PluginColumnInfo]],
         dataSource: any PluginExportDataSource,
         progress: PluginExportProgress,
         run: ExportRun
@@ -828,6 +848,14 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             }
             step()
         }
+        if Self.isOracle(dataSource) {
+            for object in sortedTables + definitionObjects {
+                let columns = columnsByTable[run.node(for: object).identifier] ?? []
+                let names = [object.databaseName, object.name, object.parentTable ?? ""] + columns.map(\.name)
+                guard names.contains(where: Self.breaksLine) else { continue }
+                run.definitions[DefinitionKey(object)] = .failure(PluginObjectSourceError.notForScript(object.name))
+            }
+        }
         // A table's DROP takes its triggers with it, so a table whose chosen trigger cannot be read is left out whole,
         // whatever its options.
         for object in definitionObjects where object.kind == .sequence && (optionValue(object, at: 0) || optionValue(object, at: 1)) {
@@ -848,6 +876,19 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         run.skippedTables = sortedTables.filter { definitionFailed($0, run: run) }
         try progress.checkCancellation()
         if total > 0 { progress.setStatus("") }
+    }
+
+    private static func isOracle(_ dataSource: any PluginExportDataSource) -> Bool {
+        dataSource.databaseTypeId == "Oracle"
+    }
+
+    // SQL*Plus reads a quoted name by the line too.
+    private static func breaksLine(_ text: String) -> Bool {
+        text.utf8.contains { $0 == UInt8(ascii: "\n") || $0 == UInt8(ascii: "\r") }
+    }
+
+    private static func reason(_ error: any Error) -> String {
+        (error as? PluginObjectSourceError)?.errorDescription ?? "\(error)"
     }
 
     private func readDefinition(
@@ -1155,8 +1196,8 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                 try writer.write(dataSource.scriptText(for: ddl) + dataSource.dumpStatementEnd)
                 try writer.write("\n")
             } catch {
-                run.ddlFailures.append(sanitizedName)
-                let ddlWarning = "Warning: failed to fetch DDL for table \(sanitizedName): \(error)"
+                run.note(error, on: sanitizedName, in: \.ddlFailures)
+                let ddlWarning = "Warning: failed to fetch DDL for table \(sanitizedName): \(Self.reason(error))"
                 Self.logger.warning("Failed to fetch DDL for table \(sanitizedName): \(error)")
                 try writer.write("-- \(PluginExportUtilities.sanitizeForSQLComment(ddlWarning))\n\n")
                 continue
@@ -1252,9 +1293,9 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                 run.noteEmitted(key, kind: object.kind)
                 try writer.write("\n")
             } catch {
-                run.ddlFailures.append(sanitizedName)
+                run.note(error, on: sanitizedName, in: \.ddlFailures)
                 Self.logger.warning("Failed to fetch DDL for \(sanitizedName): \(error)")
-                let warning = "Warning: failed to fetch definition for \(label.lowercased()) \(sanitizedName): \(error)"
+                let warning = "Warning: failed to fetch definition for \(label.lowercased()) \(sanitizedName): \(Self.reason(error))"
                 try writer.write("-- \(PluginExportUtilities.sanitizeForSQLComment(warning))\n\n")
                 continue
             }
@@ -1335,14 +1376,17 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                 let statements = try await dataSource.fetchGrantStatements(
                     principal: principal.name, host: principal.identity)
                 guard !statements.isEmpty else { continue }
+                if Self.isOracle(dataSource), statements.contains(where: Self.breaksLine) {
+                    throw PluginObjectSourceError.notForScript(principal.name)
+                }
                 for statement in statements {
                     try writer.write(dataSource.scriptText(for: statement) + dataSource.dumpStatementEnd)
                 }
             } catch {
                 let sanitized = PluginExportUtilities.sanitizeForSQLComment(principal.name)
-                run.ddlFailures.append(sanitized)
+                run.note(error, on: sanitized, in: \.ddlFailures)
                 Self.logger.warning("Failed to fetch grants for \(sanitized): \(error)")
-                let warning = "Warning: failed to fetch privileges for \(sanitized): \(error)"
+                let warning = "Warning: failed to fetch privileges for \(sanitized): \(Self.reason(error))"
                 try writer.write("-- \(PluginExportUtilities.sanitizeForSQLComment(warning))\n")
             }
         }
@@ -1430,6 +1474,15 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         if !dataSource.tableDDLIncludesForeignKeys {
             for table in sortedTables where optionValue(table, at: 0) {
                 let fks = fkMap[run.node(for: table).identifier] ?? []
+                guard !fks.isEmpty else { continue }
+                if let statements = try await foreignKeyStatements(of: table, dataSource: dataSource, progress: progress, run: run) {
+                    for statement in statements {
+                        let scopedStatement = scoped(statement, of: table, dataSource: dataSource, run: run)
+                        try writer.write(dataSource.scriptText(for: scopedStatement) + dataSource.dumpStatementEnd)
+                        emittedAnything = true
+                    }
+                    continue
+                }
                 let grouped = groupForeignKeysByConstraint(fks)
                 for group in grouped {
                     let alter = renderAddConstraintFK(table: table, group: group, dataSource: dataSource, run: run)
@@ -1439,9 +1492,26 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             }
         }
 
-
         if emittedAnything {
             try writer.write("\n")
+        }
+    }
+
+    private func foreignKeyStatements(
+        of table: PluginExportTable,
+        dataSource: any PluginExportDataSource,
+        progress: PluginExportProgress,
+        run: ExportRun
+    ) async throws -> [String]? {
+        do {
+            return try await dataSource.fetchForeignKeyDDL(table: table.name, databaseName: table.databaseName)
+        } catch {
+            try Self.rethrowIfCancelled(error, progress: progress)
+            Self.logger.warning("Failed to fetch foreign keys: \(error.localizedDescription)")
+            let warning = String(localized:
+                "Could not fetch foreign keys, so foreign key constraints may be missing from the export.")
+            if !run.metadataWarnings.contains(warning) { run.metadataWarnings.append(warning) }
+            return []
         }
     }
 
@@ -1470,9 +1540,9 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                     emittedAnything = true
                 }
             } catch {
-                run.indexFailures.append(sanitizedName)
+                run.note(error, on: sanitizedName, in: \.indexFailures)
                 Self.logger.warning("Failed to fetch indexes for \(sanitizedName): \(error)")
-                let warning = "Warning: failed to fetch indexes for \(sanitizedName): \(error)"
+                let warning = "Warning: failed to fetch indexes for \(sanitizedName): \(Self.reason(error))"
                 try writer.write("-- \(PluginExportUtilities.sanitizeForSQLComment(warning))\n")
                 emittedAnything = true
             }
@@ -1900,6 +1970,10 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                 if let accumulator { tally.merge(accumulator.tally) }
                 // The outgoing encoder's count too, or values a first segment could not represent go unreported.
                 if let encoder { tally.unrepresentableValues += encoder.unrepresentableValues.total }
+                // Reached only when the column read before the definitions failed.
+                if Self.isOracle(dataSource), header.columns.contains(where: Self.breaksLine) {
+                    throw PluginObjectSourceError.notForScript(table.name)
+                }
                 let built = SQLExportRowValueEncoder(
                     columns: header.columns,
                     columnTypeNames: header.columnTypeNames ?? [],

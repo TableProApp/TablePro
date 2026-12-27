@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 
 use async_trait::async_trait;
-use tablepro_core::{NetworkEndpoint, TlsFailure, TransportKind, TransportRoute};
+use tablepro_core::{LivenessPolicy, TlsFailure, TransportKind, TransportRoute};
 use tokio::io::DuplexStream;
 
 use super::*;
@@ -147,9 +147,9 @@ async fn a_redirect_brings_the_client_back_and_goes_through_the_transport() {
     let data = reader.next(&mut client).await.unwrap().unwrap();
 
     assert_eq!(redirect.kind(), REDIRECT);
-    let (endpoint, kept) = data.redirect_target().unwrap();
-    assert_eq!(endpoint, NetworkEndpoint::new("127.0.0.1", 4000).unwrap());
-    assert_eq!(kept, connect_data);
+    let redirect = data.redirect_target().unwrap();
+    assert_eq!(redirect.endpoint, NetworkEndpoint::new("127.0.0.1", 4000).unwrap());
+    assert_eq!(redirect.connect_data, connect_data);
     assert_eq!(running.await.unwrap(), NetworkEndpoint::new("10.0.0.7", 1530).unwrap());
 }
 
@@ -163,7 +163,93 @@ async fn a_redirect_that_names_no_address_fails_the_connect() {
 
     let outcome = exchange.run(relayed, &Prepared::new([upstream])).await;
 
-    assert!(matches!(outcome, Err(DriverError::Protocol(_))));
+    assert_eq!(outcome.err(), Some(not_followed(None, RedirectProblem::Unreadable)));
+}
+
+fn redirect_packets(protocol: &str, target: &NetworkEndpoint) -> Vec<u8> {
+    let (host, port) = (target.host(), target.port());
+    let address = format!("(ADDRESS=(PROTOCOL={protocol})(HOST={host})(PORT={port}))\0(CONNECT_DATA=)");
+    let length = u16::try_from(address.len()).unwrap().to_be_bytes();
+    let body = [&[0, 0], address.as_bytes()].concat();
+    [narrow(REDIRECT, 0, &length), narrow(DATA, 0, &body)].concat()
+}
+
+#[tokio::test]
+async fn a_redirect_that_leads_nowhere_names_its_target() {
+    let target = NetworkEndpoint::new("node2.example.com", 2484).unwrap();
+    let near = NetworkEndpoint::new("127.0.0.1", 50_000).unwrap();
+    let tunnel = tablepro_net::DirectTcpTransport::tunnelled(near, &LivenessPolicy::DESKTOP);
+    for (protocol, problem) in [
+        ("TCPS", RedirectProblem::NeedsTls),
+        ("TCP", RedirectProblem::NotForwarded),
+    ] {
+        let (_client, relayed) = tokio::io::duplex(1024);
+        let (mut server, upstream) = tokio::io::duplex(1024);
+        let (mut exchange, _breaks) = exchange();
+        server.write_all(&redirect_packets(protocol, &target)).await.unwrap();
+        let transport = Tunnelled(Prepared::new([upstream]), tunnel.clone());
+
+        let outcome = exchange.run(relayed, &transport).await;
+
+        assert_eq!(outcome.err(), Some(not_followed(Some(target.clone()), problem)));
+    }
+}
+
+// Opens prepared streams, and answers a redirect as the near end of a tunnel.
+#[derive(Debug)]
+struct Tunnelled(Prepared, tablepro_net::DirectTcpTransport);
+
+#[async_trait]
+impl Transport for Tunnelled {
+    fn service_endpoint(&self) -> &NetworkEndpoint {
+        self.0.service_endpoint()
+    }
+
+    fn kind(&self) -> TransportKind {
+        self.0.kind()
+    }
+
+    fn route(&self) -> TransportRoute {
+        self.0.route()
+    }
+
+    async fn open(&self) -> Result<Box<dyn TransportStream>, TransportError> {
+        self.0.open().await
+    }
+
+    async fn reroute(&self, endpoint: NetworkEndpoint) -> Result<Arc<dyn Transport>, TransportError> {
+        self.1.reroute(endpoint).await
+    }
+
+    async fn explain_closed_stream(&self) -> Option<TransportError> {
+        None
+    }
+}
+
+#[tokio::test]
+async fn listeners_that_send_a_login_round_are_left() {
+    let target = NetworkEndpoint::new("node.example.com", 1521).unwrap();
+    let (mut servers, mut streams) = (Vec::new(), Vec::new());
+    for _ in 0..=MAX_REDIRECTS {
+        let (mut server, upstream) = tokio::io::duplex(1024);
+        server.write_all(&redirect_packets("TCP", &target)).await.unwrap();
+        servers.push(server);
+        streams.push(upstream);
+    }
+    let listener = LoopbackListener::bind().unwrap();
+    let address = listener.local_addr();
+    let (exchange, _breaks) = exchange();
+    let carrying = tokio::spawn(carry(listener, Arc::new(Prepared::new(streams)), exchange));
+
+    for _ in 0..=MAX_REDIRECTS {
+        let mut client = tokio::net::TcpStream::connect(address).await.unwrap();
+        let mut reader = PacketReader::new();
+        assert!(reader.next(&mut client).await.unwrap().is_some());
+        assert!(reader.next(&mut client).await.unwrap().is_some());
+    }
+
+    let ended = carrying.await.unwrap();
+    assert_eq!(ended.err(), Some(not_followed(Some(target), RedirectProblem::TooMany)));
 }
 
 #[tokio::test]
@@ -222,8 +308,20 @@ mod tls {
         let plan = TlsPlan {
             config: Arc::new(config),
             server_name: "scan.example.com".try_into().unwrap(),
+            name_is_given: false,
         };
         (TlsAcceptor::from(Arc::new(server)), plan)
+    }
+
+    #[test]
+    fn a_certificate_is_checked_against_the_server_a_redirect_leads_to() {
+        let (_, mut plan) = acceptor_and_plan(true);
+        plan.follow("node2.example.com");
+        assert_eq!(plan.server_name, "node2.example.com".try_into().unwrap());
+
+        plan.name_is_given = true;
+        plan.follow("node3.example.com");
+        assert_eq!(plan.server_name, "node2.example.com".try_into().unwrap());
     }
 
     #[tokio::test]

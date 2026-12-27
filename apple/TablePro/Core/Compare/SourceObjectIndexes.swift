@@ -67,7 +67,7 @@ internal enum SourceObjectIndexCopy: Equatable {
             guard targetCarries else { return .leaveOut(SourceObjectIndexes.notCarriedByTargetNote) }
             return .refuse(String(format: String(localized: "Its indexes could not be read: %@"), reason))
         case .read(let found):
-            let definitions = SourceObjectIndexes.definitions(found)
+            let definitions = SourceObjectIndexes.definitions(found).map { $0.besideItsTable() }
             guard !definitions.isEmpty else { return .none }
             guard targetCarries else { return .leaveOut(SourceObjectIndexes.notCarriedByTargetNote) }
             guard let indexSchema, read.schema == indexSchema else {

@@ -1,6 +1,6 @@
 use tablepro_core::{
-    BusyReason, ConfigError, DriverError, ErrorCategory, InstanceProblem, LocalSocketProblem, ReadOnlyRefusal,
-    ServerCode, ServerDiagnostics, TimeoutPhase, TransportError,
+    BusyReason, ConfigError, DriverError, ErrorCategory, InstanceProblem, LocalSocketProblem, NetworkEndpoint,
+    ReadOnlyRefusal, RedirectProblem, ServerCode, ServerDiagnostics, TimeoutPhase, TransportError,
 };
 
 use super::files::{certificate_problem_text, file_io_message};
@@ -159,7 +159,33 @@ fn network_message(error: &DriverError) -> String {
             instance,
             problem,
         }) => named_instance_message(host, instance, *problem),
+        DriverError::Transport(TransportError::Redirect { target, problem }) => {
+            redirect_message(target.as_ref(), *problem)
+        }
         _ => crate::i18n::gettext("The server could not be reached."),
+    }
+}
+
+fn redirect_message(target: Option<&NetworkEndpoint>, problem: RedirectProblem) -> String {
+    let port = target.map(|target| target.port().to_string()).unwrap_or_default();
+    let address = target.map(|target| [("host", target.host()), ("port", port.as_str())]);
+    match (problem, &address) {
+        (RedirectProblem::NotForwarded, Some(address)) => crate::i18n::gettext_f(
+            "The listener sent this connection to {host}:{port}, which its tunnel does not reach. Edit the connection to use that host and port, then connect again.",
+            address,
+        ),
+        (RedirectProblem::NeedsTls, Some(address)) => crate::i18n::gettext_f(
+            "The listener sent this connection to {host}:{port}, which takes only TLS. Edit the connection to turn TLS on, then connect again.",
+            address,
+        ),
+        (RedirectProblem::TooMany, _) => crate::i18n::gettext(
+            "The listener kept sending this connection to another address. Ask the server’s administrator to check its configuration.",
+        ),
+        (RedirectProblem::Unreadable | RedirectProblem::NotForwarded | RedirectProblem::NeedsTls, _) => {
+            crate::i18n::gettext(
+                "The listener sent this connection to an address TablePro could not read. Ask the server’s administrator to check its configuration.",
+            )
+        }
     }
 }
 

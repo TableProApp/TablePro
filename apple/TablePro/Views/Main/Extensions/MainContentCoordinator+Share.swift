@@ -154,7 +154,8 @@ extension MainContentCoordinator {
                 projection: projection,
                 untracedColumns: projection.positions(of: Set(untraced)),
                 totals: ShareTotals(tab),
-                sql: shareSQL(of: tab)
+                sql: shareSQL(of: tab),
+                unreadableColumn: result.unreadableColumn
             ),
             maxRows: maxRows
         )
@@ -182,7 +183,8 @@ extension MainContentCoordinator {
             totalRowCount: fetched.totals.total(rows: read.rows.count, more: more),
             sql: fetched.sql,
             masks: read.masks,
-            untracedColumns: fetched.untracedColumns
+            untracedColumns: fetched.untracedColumns,
+            unreadableColumn: fetched.unreadableColumn.flatMap { read.columns.contains($0) ? $0 : nil }
         )
     }
 
@@ -238,7 +240,9 @@ extension MainContentCoordinator {
             totalRowCount: total.map { max($0, rows.count) },
             sql: held.sql,
             masks: read.masks.strictest(with: overlay),
-            untracedColumns: held.untracedColumns
+            untracedColumns: held.untracedColumns,
+            unreadableColumn: (held.tableRows.unreadableColumn ?? held.tableRows.store?.unreadableColumn)
+                .flatMap { read.columns.contains($0) ? $0 : nil }
         )
     }
 
@@ -325,6 +329,7 @@ private struct FetchedShareRows: Sendable {
     let untracedColumns: Set<Int>
     let totals: ShareTotals
     let sql: String
+    let unreadableColumn: String?
 }
 
 private struct HeldShareRows: Sendable {

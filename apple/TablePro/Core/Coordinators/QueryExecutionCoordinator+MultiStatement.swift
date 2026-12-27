@@ -83,11 +83,13 @@ extension QueryExecutionCoordinator {
             return try await driver.executeUserQuery(query: originalSQL, rowCap: rowCap, parameters: parameters)
         }
         if let parameters {
-            return try await driver.executeParameterized(query: originalSQL, parameters: parameters)
+            return try await driver.executeParameterized(
+                query: originalSQL, parameters: parameters, context: PluginStatementContext().asTypedStatement
+            )
         }
         // A user's statement through the same entry as the host's cleanup, so it says which it is: a Stop that lands
         // before it starts holds it back.
-        return try await driver.execute(query: originalSQL, context: PluginStatementContext().asUserStatement)
+        return try await driver.execute(query: originalSQL, context: PluginStatementContext().asTypedStatement)
     }
 
     private func executeStatement(
@@ -107,9 +109,11 @@ extension QueryExecutionCoordinator {
             )
         }
         if let parameters {
-            return try await driver.executeParameterized(query: originalSQL, parameters: parameters, context: context)
+            return try await driver.executeParameterized(
+                query: originalSQL, parameters: parameters, context: context.asTypedStatement
+            )
         }
-        return try await driver.execute(query: originalSQL, context: context.asUserStatement)
+        return try await driver.execute(query: originalSQL, context: context.asTypedStatement)
     }
 
     func makeStatementResultSet(
@@ -159,7 +163,11 @@ extension QueryExecutionCoordinator {
             valueTypes: result.valueTypes,
             shape: shape
         )
-        return TableRows.from(prepared: prepared, columnTypes: result.columnTypes, columnOrigins: result.columnOrigins)
+        var rows = TableRows.from(
+            prepared: prepared, columnTypes: result.columnTypes, columnOrigins: result.columnOrigins
+        )
+        rows.unreadableColumn = result.unreadableColumn
+        return rows
     }
 
     // A nil sql is a result no statement names, which reads no table. A nil entry builds nothing.

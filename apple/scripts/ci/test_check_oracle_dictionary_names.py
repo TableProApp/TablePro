@@ -27,10 +27,10 @@ REPORTED = '''public enum OracleExplainPlan {
 
 QUALIFIED = '''enum Queries {
     static let probe = """
-        SELECT p.VALUE FROM \\(OracleDictionary.performanceView("V$PARAMETER")) p
+        SELECT p.VALUE FROM SYS.V_$PARAMETER p
         WHERE EXISTS (SELECT 1 FROM SYS.V_$SESSION s)
         """
-    static let users = "SELECT USERNAME FROM \\(OracleDictionary.view("DBA_USERS"))"
+    static let users = "SELECT USERNAME FROM SYS.DBA_USERS"
     static let ping = "SELECT 1 FROM SYS.DUAL"
     static let column = "SELECT c.USER_GENERATED FROM SYS.ALL_TAB_COLS c"
 }
@@ -89,15 +89,13 @@ class CheckOracleDictionaryNamesTests(unittest.TestCase):
     def test_text_around_and_inside_an_interpolation_is_checked(self):
         self.assertEqual(self.violations(BARE_IN_INTERPOLATION), [(3, "ALL_TABLES"), (5, "DUAL")])
 
-    def test_the_owner_file_is_skipped_and_others_fail_the_run(self):
+    def test_a_bare_name_fails_the_run(self):
         with tempfile.TemporaryDirectory() as directory:
-            Path(directory, "OracleDictionary.swift").write_text('let dual = "SELECT 1 FROM DUAL"', encoding="utf-8")
             Path(directory, "Explain.swift").write_text(REPORTED, encoding="utf-8")
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
                 status = check.main([directory])
         self.assertEqual(status, 1)
-        self.assertNotIn("OracleDictionary.swift", output.getvalue())
         self.assertIn("Explain.swift:4: V$PARAMETER", output.getvalue())
 
     def test_the_tree_passes(self):

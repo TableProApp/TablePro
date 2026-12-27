@@ -64,9 +64,6 @@
     "Neo4jDriverPlugin": {
       "name": "Neo4j Driver"
     },
-    "OracleDriver": {
-      "name": "Oracle Driver"
-    },
     "ParquetExport": {
       "name": "Parquet Export"
     },

@@ -246,6 +246,8 @@ enum SQLLexicalRelevance {
                 facts.insert(.lowercaseFoldedKeywords)
             case let unit where curlyQuotes.contains(unit):
                 facts.insert(.curlyQuotes)
+            case SqlLexer.wideDash where next == SqlLexer.dash, SqlLexer.wideSlash where next == SqlLexer.star:
+                facts.insert(.wideCommentOpeners)
             case let unit where unicodeLineBreaks.contains(unit):
                 facts.insert(.unicodeLineBreaksEndLineComments)
             default:

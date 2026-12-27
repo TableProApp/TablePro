@@ -17,4 +17,7 @@ public enum PluginSchemaOperation: Sendable {
     case dropColumn(PluginColumnDefinition)
     // Any change of a table's column order, asked before the Structure tab offers the drag.
     case reorderColumns
+    case addForeignKey(PluginForeignKeyDefinition)
+    // The whole table: a driver that refuses here has named what its columns and indexes alone don't show.
+    case createTable(PluginCreateTableDefinition)
 }

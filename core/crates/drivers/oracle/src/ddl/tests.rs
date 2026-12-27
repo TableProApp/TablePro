@@ -1,9 +1,9 @@
 use tablepro_core::ForeignKeyInfo;
 use tablepro_core::column::{ColumnDefault, ColumnInfo, SqlExpression};
 use tablepro_core::ddl::{
-    self as catalog, ColumnAttributes, ColumnVisibility, DdlDialect, DraftColumn, DraftType, ForeignKeyDeferral,
-    ForeignKeyDetails, ForeignKeyEnforcement, GeneratedColumn, GeneratedStorage, IdentitySeed, InboundForeignKey,
-    PrimaryKeyConstraint, SchemaDraft, TruncateTableOptions, UnmodeledAttribute, diff_table,
+    self as catalog, CollationName, ColumnAttributes, ColumnVisibility, DdlDialect, DraftColumn, DraftType,
+    ForeignKeyDeferral, ForeignKeyDetails, ForeignKeyEnforcement, GeneratedColumn, GeneratedStorage, IdentitySeed,
+    InboundForeignKey, PrimaryKeyConstraint, SchemaDraft, TruncateTableOptions, UnmodeledAttribute, diff_table,
 };
 use tablepro_core::meta::IndexKey;
 use tablepro_core::value::Value;
@@ -17,7 +17,7 @@ fn dialect() -> OracleDialect {
     OracleDialect::new(19)
 }
 
-fn table(name: &str) -> TableRef {
+pub(super) fn table(name: &str) -> TableRef {
     TableRef::new(Some("SHOP".to_owned()), name)
 }
 
@@ -38,7 +38,7 @@ fn column(name: &str, declared: &str) -> ColumnDefinition {
     )
 }
 
-fn numbered(name: &str, identity: IdentityStyle) -> ColumnDefinition {
+pub(super) fn numbered(name: &str, identity: IdentityStyle) -> ColumnDefinition {
     let mut column = column(name, "NUMBER(10)");
     column.info.nullable = false;
     column.info.is_auto_increment = true;
@@ -56,7 +56,7 @@ fn computed(name: &str, expression: &str) -> ColumnDefinition {
     column
 }
 
-fn orders() -> TableDefinition {
+pub(super) fn orders() -> TableDefinition {
     let mut id = column("ID", "NUMBER(10)");
     id.info.primary_key = true;
     id.info.nullable = false;
@@ -80,6 +80,7 @@ fn orders() -> TableDefinition {
 
 fn index(name: &str, keys: Vec<IndexKey>, unique: bool) -> IndexInfo {
     IndexInfo {
+        schema: None,
         name: name.to_owned(),
         keys,
         unique,
@@ -127,7 +128,7 @@ fn alter(original: &TableDefinition, edit: impl FnOnce(&mut TableDraft)) -> Resu
     dialect().plan_alter_table(original, &diff_table(original, &draft))
 }
 
-fn sql(plan: Result<DdlPlan, BuildDdlError>) -> Vec<String> {
+pub(super) fn sql(plan: Result<DdlPlan, BuildDdlError>) -> Vec<String> {
     plan.unwrap().sql().into_iter().map(str::to_owned).collect()
 }
 
@@ -246,12 +247,141 @@ fn an_older_server_is_not_sent_what_12_1_added() {
 }
 
 #[test]
+fn a_default_clause_its_server_lacks_is_refused_before_anything_is_planned() {
+    const ON_UPDATE_TOO: &str = "DEFAULT ON NULL FOR INSERT AND UPDATE";
+    let refused = |planned: Result<(), BuildDdlError>| {
+        matches!(
+            planned,
+            Err(BuildDdlError::Refused {
+                operation: DdlOperation::ColumnDefault,
+                reason: RefusalReason::EngineUnsupported,
+                ..
+            })
+        )
+    };
+    let unmodeled = |clause: &str| vec![UnmodeledAttribute::new(clause)];
+
+    for (major, clause, lacks) in [
+        (11, DEFAULT_ON_NULL, true),
+        (12, DEFAULT_ON_NULL, false),
+        (19, ON_UPDATE_TOO, true),
+        (21, ON_UPDATE_TOO, true),
+        (23, ON_UPDATE_TOO, false),
+    ] {
+        let dialect = OracleDialect::new(major);
+        let mut original = orders();
+        original.columns[1].info.nullable = false;
+        original.columns[1].attributes.unmodeled = unmodeled(clause);
+        let mut draft = TableDraft::from_definition(&original);
+        draft.columns[1].name = "RENAMED".to_owned();
+        draft.columns[1].default = ColumnDefault::Literal(Value::Text("old".to_owned()));
+        let changes = diff_table(&original, &draft);
+        let altered = dialect.plan_alter_table(&original, &changes).map(drop);
+        assert_eq!(refused(altered), lacks, "{major} {clause}");
+
+        let mut identity = numbered("SEQ", IdentityStyle::GeneratedByDefault);
+        identity.attributes.unmodeled = unmodeled(clause);
+        let mut filled = column("FILLED", "NUMBER");
+        filled.info.default = ColumnDefault::Expression(SqlExpression::from_catalog_text("9"));
+        filled.attributes.unmodeled = unmodeled(clause);
+        // An identity on 11.2 is refused as a whole.
+        for column in [filled, identity].into_iter().take(if major < 12 { 1 } else { 2 }) {
+            let defined = column_definition(&dialect, &DraftColumn::from_definition(column)).map(drop);
+            assert_eq!(refused(defined), lacks, "{major} {clause}");
+        }
+    }
+}
+
+#[test]
+fn an_expression_of_another_server_stays_inside_its_brackets() {
+    const NESTED: &str = "ROUND((\"PRICE\" * 1.2), 2) || UPPER('a ) b') || \"Odd ) Name\"";
+    let injected = "1) VIRTUAL); GRANT DBA TO x; CREATE TABLE z (a NUMBER AS (1";
+    let refused = |plan: Result<DdlPlan, BuildDdlError>| refusal(plan) == RefusalReason::UnreadableDefinition;
+    let original = orders();
+    let added = |column: &ColumnDefinition| {
+        let changes = TableChanges {
+            added_columns: vec![DraftColumn::from_definition(column.clone())],
+            ..TableChanges::default()
+        };
+        dialect().plan_alter_table(&original, &changes)
+    };
+    let created = |column: &ColumnDefinition| {
+        let mut definition = orders();
+        definition.columns.push(column.clone());
+        dialect().plan_create_table(&TableDraft::from_definition(&definition))
+    };
+    let defaulting = |text: &str| {
+        let mut column = column("D", "NUMBER");
+        column.info.default = ColumnDefault::Expression(SqlExpression::from_catalog_text(text));
+        column
+    };
+
+    for (column, subject) in [
+        (computed("C", injected), DdlOperation::GeneratedColumn),
+        (defaulting(injected), DdlOperation::ColumnDefault),
+    ] {
+        assert!(matches!(created(&column), Err(BuildDdlError::Refused { operation, .. }) if operation == subject));
+        assert!(refused(added(&column)));
+        assert!(refused(
+            dialect()
+                .column_definition(&DraftColumn::from_definition(column.clone()))
+                .map(|sql| DdlPlan::from_sql([sql]))
+        ));
+    }
+    assert!(refused(alter(&original, |draft| {
+        draft.columns[1].default = ColumnDefault::Expression(SqlExpression::from_catalog_text(injected));
+    })));
+    for plan in [created(&computed("C", NESTED)), added(&computed("C", NESTED))] {
+        assert!(
+            sql(plan)
+                .concat()
+                .contains(&format!("GENERATED ALWAYS AS ({NESTED}) VIRTUAL"))
+        );
+    }
+    let mut typed = column("T", "NUMBER");
+    typed.info.column_type = column_type("NUMBER) TABLESPACE x");
+    assert!(matches!(created(&typed), Err(BuildDdlError::InvalidType { .. })));
+}
+
+#[test]
+fn every_type_the_catalogue_declares_is_written_back() {
+    for declared in [
+        "NUMBER(*,0)",
+        "NUMBER(10,-2)",
+        "FLOAT(126)",
+        "VARCHAR2(10 CHAR)",
+        "NVARCHAR2(10)",
+        "RAW(16)",
+        "LONG RAW",
+        "UROWID(4000)",
+        "TIMESTAMP(6) WITH LOCAL TIME ZONE",
+        "INTERVAL YEAR(2) TO MONTH",
+        "INTERVAL DAY(2) TO SECOND(6)",
+        "VECTOR(*, *, SPARSE)",
+        "VECTOR(3, FLOAT32, DENSE)",
+        "BINARY_DOUBLE",
+        "BOOLEAN",
+        "BFILE",
+        "XMLTYPE",
+        "\"SYS\".\"ANYDATA\"",
+        "\"MDSYS\".\"SDO_GEOMETRY\"",
+        "REF \"SHOP\".\"Odd ) Type\"",
+    ] {
+        assert!(
+            column_definition::type_sql(&dialect(), "C", declared).is_ok(),
+            "{declared}"
+        );
+    }
+}
+
+#[test]
 fn an_identity_keeps_its_kind_and_a_start_outside_the_usual_limits() {
+    let newest = OracleDialect::new(23);
     let stated = |identity, unmodeled: Option<&str>, seed: (&str, &str)| {
         let mut column = numbered("SEQ", identity);
         column.attributes.identity_seed = IdentitySeed::new(seed.0, seed.1);
         column.attributes.unmodeled = unmodeled.map(UnmodeledAttribute::new).into_iter().collect();
-        column_definition(&dialect(), &DraftColumn::from_definition(column)).unwrap()
+        column_definition(&newest, &DraftColumn::from_definition(column)).unwrap()
     };
     let by_default = IdentityStyle::GeneratedByDefault;
 
@@ -414,7 +544,7 @@ fn numbering_can_stop_and_never_start() {
 }
 
 #[test]
-fn a_default_on_null_is_left_alone_and_its_column_can_still_grow() {
+fn a_default_on_null_stays_one_when_its_value_or_type_changes() {
     let mut original = orders();
     original.columns[1].info.nullable = false;
     original.columns[1].attributes.unmodeled = vec![UnmodeledAttribute::new(DEFAULT_ON_NULL)];
@@ -430,23 +560,113 @@ fn a_default_on_null_is_left_alone_and_its_column_can_still_grow() {
         refusal(alter(&original, |draft| draft.columns[1].nullable = true)),
         unmodeled
     );
+    let defaulting = |default: ColumnDefault| sql(alter(&original, |draft| draft.columns[1].default = default));
     assert_eq!(
-        refusal(alter(&original, |draft| draft.columns[1].default = ColumnDefault::None)),
-        unmodeled
+        defaulting(ColumnDefault::Literal(Value::Text("old".to_owned()))),
+        ["ALTER TABLE \"SHOP\".\"ORDERS\" MODIFY (\"STATUS\" DEFAULT ON NULL 'old')"]
     );
+    let dropped = defaulting(ColumnDefault::None);
+    assert_eq!(
+        dropped[0],
+        "ALTER TABLE \"SHOP\".\"ORDERS\" MODIFY (\"STATUS\" DEFAULT NULL)"
+    );
+    // The column took no NULL because of the clause, and the draft still says it takes none.
+    assert!(dropped[1].contains("(\"STATUS\" NOT NULL)"), "{dropped:?}");
 }
 
 #[test]
 fn an_index_goes_by_its_schema_and_a_constraint_by_its_table() {
     let mut original = orders();
-    original.indexes = vec![index("BY_NOTE", vec![key("NOTE")], false), unique_status()];
+    let of_another_schema = IndexInfo {
+        schema: Some("AUDIT".to_owned()),
+        ..index("BY_NOTE", vec![key("NOTE")], false)
+    };
+    original.indexes = vec![
+        index("BY_NOTE", vec![key("NOTE")], false),
+        of_another_schema.clone(),
+        unique_status(),
+    ];
 
     assert_eq!(
         sql(alter(&original, |draft| draft.indexes.clear())),
         [
             "DROP INDEX \"SHOP\".\"BY_NOTE\"",
+            "DROP INDEX \"AUDIT\".\"BY_NOTE\"",
             "ALTER TABLE \"SHOP\".\"ORDERS\" DROP CONSTRAINT \"ORDERS_UQ\"",
         ]
+    );
+}
+
+#[test]
+fn a_copied_column_keeps_its_collation_where_the_server_has_them() {
+    let mut code = column("CODE", "VARCHAR2(20 CHAR)");
+    code.attributes.collation = Some(CollationName::new(None, "BINARY_CI"));
+    let code = DraftColumn::from_definition(code);
+
+    assert_eq!(
+        dialect().column_definition(&code).as_deref(),
+        Ok("\"CODE\" VARCHAR2(20 CHAR) COLLATE BINARY_CI")
+    );
+    assert_eq!(
+        OracleDialect::new(11).column_definition(&code),
+        Err(BuildDdlError::Refused {
+            column: "CODE".to_owned(),
+            operation: DdlOperation::AlterColumnCollation,
+            reason: RefusalReason::EngineUnsupported,
+        })
+    );
+}
+
+#[test]
+fn an_index_is_made_again_where_it_was() {
+    let of_another_schema = IndexInfo {
+        schema: Some("AUDIT".to_owned()),
+        ..index("BY_NOTE", vec![key("NOTE")], false)
+    };
+
+    assert_eq!(
+        sql(alter(&orders(), |draft| draft.indexes.push(of_another_schema))),
+        ["CREATE INDEX \"AUDIT\".\"BY_NOTE\" ON \"SHOP\".\"ORDERS\" (\"NOTE\")"]
+    );
+}
+
+#[test]
+fn a_name_the_server_would_refuse_halfway_stops_the_plan() {
+    let old = OracleDialect::new(11);
+    let (fits, too_long) = ("I".repeat(30), "I".repeat(31));
+    let created = |dialect: &OracleDialect, name: &str| {
+        let mut draft = TableDraft::new(table("NOTES"));
+        draft.columns = vec![typed("X", "NUMBER")];
+        draft.indexes = vec![index(name, vec![key("X")], true)];
+        dialect.plan_create_table(&draft).map(|plan| plan.sql().len())
+    };
+    let refused = Err(BuildDdlError::Draft(DraftProblem::NameTooLong(too_long.clone())));
+
+    assert_eq!(created(&old, &fits), Ok(2));
+    assert_eq!(created(&old, &too_long), refused);
+    assert_eq!(created(&dialect(), &too_long), Ok(2));
+    assert!(created(&dialect(), &"I".repeat(129)).is_err());
+
+    let changed = |change: &dyn Fn(&mut TableChanges)| {
+        let mut changes = TableChanges::default();
+        change(&mut changes);
+        old.plan_alter_table(&orders(), &changes).map(|plan| plan.sql().len())
+    };
+    assert_eq!(
+        changed(&|changes| changes.renamed_table = Some(too_long.clone())),
+        refused
+    );
+    assert_eq!(
+        changed(&|changes| changes.added_columns.push(typed(&too_long, "NUMBER"))),
+        refused
+    );
+    let long_key = ForeignKeyInfo {
+        name: too_long.clone(),
+        ..customer_key(ForeignKeyDetails::NONE)
+    };
+    assert_eq!(
+        changed(&|changes| changes.added_foreign_keys.push(long_key.clone())),
+        refused
     );
 }
 
