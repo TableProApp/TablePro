@@ -22,7 +22,7 @@ use tablepro_sync::api::ids::{DeviceRowId, KindName, ScopeName};
 use tablepro_sync::api::key_flows::{AccountFlows, KeyFlows, KeyHooks, KeyState};
 use tablepro_sync::api::scopes::ScopesAnswer;
 use tablepro_sync::api::secrets::{DeviceSecrets, SecretRef};
-use tablepro_sync::api::state::{Row, RowKey, ScopeRow, StateFiles, StateIdentity, StateStore};
+use tablepro_sync::api::state::{Row, RowKey, RowRange, ScopeRow, StateFiles, StateIdentity, StateStore, Table};
 use tablepro_sync::api::team_library::{SignInGuard, TeamLibraryPolicy};
 use tablepro_sync::api::transport::{
     ChangeOp, ChangeOutcome, ClearedKeyDevice, DpopKey, LibraryReadiness, LibrarySeal, Proof, PullRequest, PulledPage,
@@ -31,6 +31,7 @@ use tablepro_sync::api::transport::{
 use tablepro_sync::engine::{Adapters, EngineHooks, Journal, StopSignal, SystemClock, Wake};
 use tablepro_sync::keys::{Clock, KeyService, KeyServiceParts};
 use tablepro_sync::service::{PassReport, ServiceMode, ServiceParts, ServiceSync};
+use tablepro_sync::state::SqliteStateFiles;
 use tablepro_sync_testing::{FakeClient, FakeDeviceStore, FakeServer, MemoryStateFiles};
 
 use super::crash::Killable;
@@ -692,6 +693,24 @@ impl Device {
                 .unwrap();
         }
         device
+    }
+
+    // Started again over a state file on disk that holds every row this one had. Also returns the file's path.
+    pub async fn on_disk(mut self, dir: &std::path::Path) -> (Self, std::path::PathBuf) {
+        let files = SqliteStateFiles::at(dir.to_path_buf(), Arc::clone(&self.device_store) as _);
+        let identity = self.state.identity().clone();
+        let state = files.open(identity.clone()).await.unwrap();
+        let mut from = self.state.begin().await.unwrap();
+        let mut into = state.begin().await.unwrap();
+        for table in Table::SYNC.into_iter().chain(Table::KEY) {
+            for row in from.scan(&RowRange::Table(table)).await.unwrap() {
+                into.put(row).await.unwrap();
+            }
+        }
+        drop(from);
+        into.commit().await.unwrap();
+        self.state = state;
+        (self.restarted().await, files.path(&identity))
     }
 
     // The device store lost everything it held, as a wiped keychain, and the app started again over the rest.

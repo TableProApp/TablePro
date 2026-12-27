@@ -272,6 +272,19 @@ async fn every_row_reads_back_as_it_was_written() {
     for row in rows {
         assert_eq!(txn.get(&row.key()).await.unwrap(), Some(row.clone()), "{:?}", row.key());
     }
+    drop(txn);
+    drop(state);
+
+    // None of them keeps the build before out of the file (0152): only a team's floor does.
+    files.release(&identity("dev_mac")).await.unwrap();
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(files.path(&identity("dev_mac")));
+    let pool = sqlx::SqlitePool::connect_with(options).await.unwrap();
+    let reader: i64 = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+    assert_eq!(reader, 4);
 }
 
 #[tokio::test]
