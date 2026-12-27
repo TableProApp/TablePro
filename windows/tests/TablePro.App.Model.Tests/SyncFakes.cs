@@ -663,6 +663,88 @@ internal sealed class FakeTeamCalls : ITeamCalls
 
     public Task DismissKeyNoticeAsync(string notice) => Answer($"dismiss {notice}", true);
 
+    public TeamEncryptionReadiness Readiness { get; set; } = new(TeamEncryptionState.Off, 0, [], [], false);
+
+    // What the next check answers once a start was refused, as the server found another reason.
+    public TeamEncryptionReadiness? ReadinessAfterStart { get; set; }
+
+    public TeamConversion? Conversion { get; set; }
+
+    // What a start, a resume or an answer leaves the conversion at.
+    public TeamConversion NextConversion { get; set; } = new(TeamConversionPhase.Done, 0, 0, []);
+
+    public IReadOnlyList<TeamNamedItem> ToSendAgain { get; set; } = [];
+
+    public TeamRestartPreview Preview { get; set; } = new(0, 0, 0);
+
+    public Task<TeamEncryptionReadiness> GetTeamEncryptionReadinessAsync(TeamLibraryOwner owner, string teamId) =>
+        Answer($"readiness {teamId}", Readiness, owner);
+
+    public Task<TeamConversion> TurnOnTeamEncryptionAsync(
+        TeamLibraryOwner owner,
+        string teamId,
+        IReadOnlyList<string> acknowledged)
+    {
+        var answer = Converts($"turn-on {teamId} {string.Join(',', acknowledged)}", owner);
+        if (!answer.IsCompletedSuccessfully && ReadinessAfterStart is { } found)
+        {
+            Readiness = found;
+        }
+
+        return answer;
+    }
+
+    public Task<TeamConversion> ResumeTeamConversionAsync(TeamLibraryOwner owner, string teamId) =>
+        Converts($"resume {teamId}", owner);
+
+    public Task PauseTeamConversionAsync(TeamLibraryOwner owner, string teamId)
+    {
+        var answer = Answer($"pause {teamId}", true, owner);
+        if (answer.IsCompletedSuccessfully && Conversion is { } running)
+        {
+            Conversion = running with { Phase = TeamConversionPhase.Paused };
+        }
+
+        return answer;
+    }
+
+    public Task<TeamConversion?> GetTeamConversionAsync(TeamLibraryOwner owner, string teamId) =>
+        Answer($"conversion {teamId}", Conversion, owner);
+
+    public Task<TeamConversion> DecideTeamItemsAsync(
+        TeamLibraryOwner owner,
+        string teamId,
+        IReadOnlyList<TeamItemDecision> decisions) =>
+        Converts(
+            $"decide {teamId} {string.Join(',', decisions.Select(each => $"{each.KindName}/{each.Id}/{each.Digest}/{each.Keep}"))}",
+            owner);
+
+    public Task<IReadOnlyList<TeamNamedItem>> GetTeamItemsToSendAgainAsync(TeamLibraryOwner owner, string teamId) =>
+        Answer($"to-send-again {teamId}", ToSendAgain, owner);
+
+    public Task<TeamPublish> SendTeamItemsAgainAsync(
+        TeamLibraryOwner owner,
+        string teamId,
+        IReadOnlyList<TeamItemRef> items) =>
+        Answer($"send-again {teamId} {string.Join(',', items.Select(item => item.Id))}", Publish, owner);
+
+    public Task<TeamRestartPreview> GetTeamRestartPreviewAsync(TeamLibraryOwner owner, string teamId) =>
+        Answer($"restart-preview {teamId}", Preview, owner);
+
+    public Task<int> RemoveUnreadableTeamItemsAsync(TeamLibraryOwner owner, string teamId) =>
+        Answer($"remove-unreadable {teamId}", Teams.Sum(team => team.UnreadableItems), owner);
+
+    private Task<TeamConversion> Converts(string call, TeamLibraryOwner owner)
+    {
+        var answer = Answer(call, NextConversion, owner);
+        if (answer.IsCompletedSuccessfully)
+        {
+            Conversion = NextConversion;
+        }
+
+        return answer;
+    }
+
     private Task<T> Answer<T>(string call, T value, TeamLibraryOwner owner)
     {
         if (owner != Owner)
