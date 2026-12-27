@@ -301,6 +301,27 @@ struct SchemaStatementGeneratorPluginTests {
         ])
     }
 
+    @Test("A constraint on an index that isn't unique is still dropped as a constraint, and never by its index's name")
+    func dropUnvalidatedConstraint() throws {
+        let mock = MockPluginDriver()
+        mock.dropReadIndexHandler = { index in
+            index.isConstraint ? "DROP CONSTRAINT \(index.name)" : "DROP INDEX \(index.name)"
+        }
+        mock.addIndexHandler = { _, index in "ADD \(index.name) \(index.isConstraint)" }
+        let read = EditableIndexDefinition(
+            id: UUID(), name: "UQ_A", columns: ["X"], type: .btree, isUnique: false, isPrimary: false, comment: nil,
+            isConstraint: true
+        )
+        var edited = read
+        edited.columns = ["Y"]
+
+        let generator = SchemaStatementGenerator(tableName: "A", pluginDriver: mock)
+        #expect(try generator.generate(changes: [.deleteIndex(read)]).map(\.sql) == ["DROP CONSTRAINT UQ_A;"])
+        #expect(try generator.generate(changes: [.modifyIndex(old: read, new: edited)]).map(\.sql) == [
+            "DROP CONSTRAINT UQ_A;", "ADD UQ_A false;",
+        ])
+    }
+
     @Test("Add foreign key uses plugin SQL when provided")
     func addForeignKeyPluginOverride() throws {
         let mock = MockPluginDriver()

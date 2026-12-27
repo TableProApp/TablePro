@@ -126,7 +126,9 @@ nonisolated extension OracleEngineDriver {
                 .addColumn(column: OracleEngineStructure.column(column, supportsIdentity: supportsIdentityColumns)),
                 column: column.name
             )
-        case .addIndex, .renameCheckConstraint, .modifyIndex, .dropIndex, .dropColumn:
+        case .modifyIndex(let old, _):
+            return OracleEngineStructure.unvalidatedRefusal(old)
+        case .addIndex, .renameCheckConstraint, .dropIndex, .dropColumn:
             return nil
         @unknown default:
             return nil
@@ -255,6 +257,18 @@ nonisolated enum OracleEngineStructure {
             return generationRefusal(oldColumn.name)
         }
         return nil
+    }
+
+    // Oracle keeps rows that break it. A new one would refuse them, once the old one is already dropped.
+    static func unvalidatedRefusal(_ index: PluginIndexDefinition) -> String? {
+        guard index.isConstraint, !index.isUnique else { return nil }
+        return String(
+            format: String(localized: """
+                Constraint %@ is not enforced on existing rows. Changing it here would drop it and add it back \
+                enforced, so change it in SQL instead.
+                """),
+            index.name
+        )
     }
 
     static func sentence(for refusal: SaveBlockerTag, column: String) -> String {

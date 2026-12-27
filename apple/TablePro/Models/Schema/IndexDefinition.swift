@@ -233,7 +233,10 @@ struct EditableIndexDefinition: Hashable, Codable, Identifiable {
         )
     }
 
-    func toPlugin() -> PluginIndexDefinition {
+    // `asRead` is for an index the server holds: a unique constraint it has not validated can sit on an index that
+    // isn't unique, and is still dropped as a constraint. One to be written from the fields is a constraint only
+    // while they say unique.
+    func toPlugin(asRead: Bool = false) -> PluginIndexDefinition {
         PluginIndexDefinition(
             name: name, columns: columns, isUnique: isUnique, indexType: type.rawValue,
             columnPrefixes: columnPrefixes.isEmpty ? nil : columnPrefixes,
@@ -243,7 +246,7 @@ struct EditableIndexDefinition: Hashable, Codable, Identifiable {
             ddlMethodAndKeys: ddlMethodAndKeys,
             ddlWhereClause: ddlWhereClause,
             descendingColumns: orderedDescending,
-            isConstraint: isConstraint && (isUnique || isPrimary)
+            isConstraint: isConstraint && (asRead || isUnique || isPrimary)
         )
     }
 
