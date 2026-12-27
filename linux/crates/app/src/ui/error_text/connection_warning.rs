@@ -17,7 +17,9 @@ pub fn connection_warning_message(warning: ConnectionWarning) -> String {
             days,
             &[("n", &days.to_string())],
         ),
-        ConnectionWarning::PasswordExpires { days: None } => gettext("This account’s password expires soon"),
+        ConnectionWarning::PasswordExpires { days: None } => {
+            gettext("This account’s password has expired. Change it now.")
+        }
     }
 }
 
@@ -32,6 +34,6 @@ mod tests {
         assert_eq!(expires(Some(7)), "This account’s password expires in 7 days");
         assert_eq!(expires(Some(1)), "This account’s password expires in 1 day");
         assert_eq!(expires(Some(0)), "This account’s password expires today");
-        assert_eq!(expires(None), "This account’s password expires soon");
+        assert_eq!(expires(None), "This account’s password has expired. Change it now.");
     }
 }

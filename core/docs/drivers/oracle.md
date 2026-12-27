@@ -9,7 +9,7 @@ The driver needs Oracle Database 11.2 or later. The fork is what adds 11.2 ([ADR
 A connection names a service or a SID, and signs in as itself, as `SYSDBA` or as `SYSOPER`. The Mac keeps these in fields of its own, and `core/crates/storage/src/connections/oracle.rs` reads and writes the same ones, so the connection syncs whole.
 
 - An account whose password has only a 10G verifier signs in through the fork too. The server compares that password in capitals.
-- A login in the last days of its password opens, with `ConnectionWarning::PasswordExpires`.
+- A login in the last days of its password opens, with `ConnectionWarning::PasswordExpires`. Without a number of days, the password has expired and its profile sets no last day (ORA-28011).
 - A name with a parenthesis, a quote, `=`, `\`, `#` or a space in it is refused before the login, because it goes into a connect descriptor.
 
 ## TLS
@@ -90,6 +90,8 @@ When the server's end fails, the relay keeps the reason. The client library sees
 - A login that can't read every `DBA_` view it needs reads the `ALL_`, `USER_` and `ROLE_` ones, which show what it may see. The driver asks on each read, since a login can be granted one view alone. The refusal is ORA-00942, ORA-01031 or, on 23ai, ORA-41900.
 - Oracle's own accounts aren't listed. Its roles are, since those get granted.
 - One statement can't grant a privilege on a table and on its column (ORA-01711), so the column goes in a second one.
+- A role takes no object privilege `WITH GRANT OPTION` (ORA-01926), and never `UNLIMITED TABLESPACE`, `INDEX` or `REFERENCES` (ORA-01931). `plan_grant` refuses those itself, since 11.2 answers success to the last three. It records `UNLIMITED TABLESPACE` and drops the other two.
+- The grants of a user or a role, as SQL, have every object a `GRANT` can name and the roles it holds. `fetch_grants` lists tables and views only.
 - A column's privilege can't be revoked alone (ORA-01750), so the driver refuses it. Revoking the table's privilege takes the same privilege on its columns too.
 - A drop has no `CASCADE`. A user who owns objects stays, with ORA-01922.
 - Privileges on a whole schema (23ai) aren't read or granted.
@@ -111,7 +113,8 @@ The driver doesn't use `SET TRANSACTION READ ONLY`: a table read right after a s
 - A script runs one statement at a time, up to the first that fails.
 - Each statement is committed as it ends, as in the Mac app. The locks of a `SELECT ... FOR UPDATE` go with it. `SET TRANSACTION`, `SAVEPOINT` and `LOCK TABLE` open a transaction, which then lasts until a `COMMIT`, a `ROLLBACK` or a structure change.
 - What a block prints with `DBMS_OUTPUT`, and the errors and warnings of a unit, arrive as notices. The lines of one read are one notice.
-- `DBMS_TRANSACTION` says whether a transaction is open. For a login that may not use it, one the script opened counts as open until a `COMMIT`, a `ROLLBACK` or a structure change ends it.
+- `DBMS_TRANSACTION` says whether a transaction is open. For a login that may not use it, one the script opened counts as open until a `COMMIT`, a `ROLLBACK` or a structure change ends it. A private temporary table made `ON COMMIT DROP DEFINITION`, or dropped, ends none.
+- A value the driver can't send, such as a number of 41 digits, fails its statement alone. The session and its transaction stay.
 - `EditorSession::schema` is the server's own answer. It comes with the output at the end of each run, so it follows an `ALTER SESSION SET CURRENT_SCHEMA` in the text, in a block or in a function a query calls. `use_schema` moves the session and leaves an open transaction alone.
 - `held_state` asks each temporary table that keeps rows for the session whether it has any. From 18c it adds the private temporary tables. A table the login may not read isn't counted.
 - `reopen` gives a lost session a new connection in the same schema, when all it ran was plain reads. It looks up the names of those queries, and a function, a view over one, a synonym to one or another user among them means no. The driver never does this by itself. A run that finds the connection closed sends nothing and ends in `ConnectionLost { during: Idle }`, so it can be run again after a `reopen`.
@@ -127,7 +130,15 @@ The driver doesn't use `SET TRANSACTION READ ONLY`: a table read right after a s
 
 SQL\*Plus looks for commands on every line, inside a string or a quoted name too. A line that is only `/` in a view's text ends the statement, and a `HOST` on the next line then runs on the machine of whoever loads the file. So `dump/client_text.rs` checks each statement. It rewords a comment that would split, and skips an object whose strings or names would (`DumpSkipReason::SplitsApart`). A value never spans lines, in a dump or in an export of rows.
 
+The type, the default and the generated expression of a column, the condition of a check, the keys of an index and the next refresh of a materialized view are text from a server that go inside a statement for another one. `fragment.rs` checks that each is one expression, and the type has to parse. One that would close our brackets or add to the list is refused, in a structure change as in a dump, which skips the object. It isn't parsed as SQL: the catalogue keeps comments, and has syntax our parser doesn't read.
+
 External tables, tables of objects and tables with a nested table are skipped too. The export names everything it skipped.
+
+A dump writes a partitioned table as an ordinary one with all its rows, and doesn't say so yet.
+
+`fetch_table_script` has nowhere to name what it skipped, so it fails instead: with `IncompleteTableScript` when a key, an index or a comment can't go in, as when the login can't see the table a foreign key points at, and with `PartitionedTableScript` for a partitioned table.
+
+`CREATE OR REPLACE VIEW` drops the triggers on the view. So the definition of a view with triggers comes with `EditorRefusal::LosesTriggers`, and the apps show it without opening it in the editor. A login sees another user's triggers only where it may, so this isn't certain for a view it doesn't own.
 
 ## Oracle 11.2
 
@@ -161,7 +172,7 @@ Behind the cargo feature `debugger`, off by default. `OracleConnection` is the `
 ## Values
 
 - An empty CLOB or BLOB reads as NULL in the grid and the editor. A SQL dump tells them apart, and it writes JSON in Oracle's extended form, so a binary value or a timestamp inside keeps its type.
-- `TIMESTAMP WITH TIME ZONE` reads as it was stored, in the grid and the editor: with its offset, or as text with its region, such as `2024-01-02 03:04:05.5 Europe/Paris`. In the hour a region's clock runs twice the text ends in `CET` or `CEST` too. Oracle sends a region as a number, so the names are read once from `V$TIMEZONE_NAMES`. A login that can't read it, and a region nobody knows here, gets UTC.
+- `TIMESTAMP WITH TIME ZONE` reads as it was stored, in the grid and the editor: with its offset, or as text with its region, such as `2024-01-02 03:04:05.5 Europe/Paris`. In the hour a region's clock runs twice the text ends in `CET` or `CEST` too. Where one name covers both times, as in `Europe/Moscow` in 2014, or the name is a number, as in `Australia/Lord_Howe`, the value has its offset in place of the region. Oracle sends a region as a number, so the names are read once from `V$TIMEZONE_NAMES`. A login that can't read it, and a region nobody knows here, gets UTC.
 - `TIMESTAMP WITH LOCAL TIME ZONE` reads in the session's time zone.
 - A `BFILE` reads as the call that names it, `BFILENAME('DIRECTORY', 'file')`, and is edited as one.
 - `XMLTYPE` is read as text with `NO INDENT`, so it is the text that was stored. 21c ignores that and adds line breaks and indents. An edited value holds up to 32,767 bytes, or 4,000 where `MAX_STRING_SIZE` is `STANDARD`.

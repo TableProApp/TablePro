@@ -104,10 +104,16 @@ pub(crate) fn object_definition(
                 owner,
                 name: object.name.clone(),
             };
-            view_definition(session, server, &relation, object.kind == ObjectKind::MaterializedView)?.map(|sql| {
-                let refusal = holds_client_directive(&sql, SqlGrammar::Oracle).then_some(EditorRefusal::SplitsApart);
-                (sql, refusal)
-            })
+            match view_definition(session, server, &relation, object.kind == ObjectKind::MaterializedView)? {
+                Some(sql) if holds_client_directive(&sql, SqlGrammar::Oracle) => {
+                    Some((sql, Some(EditorRefusal::SplitsApart)))
+                }
+                Some(sql) => {
+                    let loses = has_triggers(session, &relation)?.then_some(EditorRefusal::LosesTriggers);
+                    Some((sql, loses))
+                }
+                None => None,
+            }
         }
         _ => {
             return Err(DriverError::Unsupported {
@@ -120,6 +126,14 @@ pub(crate) fn object_definition(
         database: None,
         refusal,
     }))
+}
+
+// CREATE OR REPLACE VIEW drops the view's triggers.
+fn has_triggers(session: &Session<'_>, view: &Relation) -> Result<bool, DriverError> {
+    const TRIGGERS_SQL: &str = "SELECT 1 FROM sys.all_triggers \
+        WHERE table_owner = :1 AND table_name = :2 AND ROWNUM = 1";
+    let rows = session.rows(TRIGGERS_SQL, &[text(&view.owner), text(&view.name)])?;
+    Ok(!rows.is_empty())
 }
 
 type Definition = Option<(String, Option<EditorRefusal>)>;

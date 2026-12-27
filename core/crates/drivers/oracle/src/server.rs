@@ -13,7 +13,17 @@ pub(crate) struct Server {
     // The schema a name without one resolves in.
     pub(crate) schema: String,
     pub(crate) user: String,
+    // Whether ALL_TAB_IDENTITY_COLS says which sequence an identity has.
+    pub(crate) names_identity_sequences: bool,
 }
+
+const FIRST_WITH_IDENTITY_SEQUENCES: Version = Version {
+    major: 12,
+    minor: 1,
+    patch: 0,
+    component: 2,
+    platform: 0,
+};
 
 const IDENTITY_SQL: &str = "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA'), SYS_CONTEXT('USERENV', 'SESSION_USER'), \
     (SELECT MIN(banner) FROM sys.v_$version WHERE banner LIKE 'Oracle%') FROM sys.dual";
@@ -31,6 +41,7 @@ impl Server {
                 .with_release(release),
             schema: cells.required_text(0)?,
             user: cells.required_text(1)?,
+            names_identity_sequences: version >= FIRST_WITH_IDENTITY_SEQUENCES,
         })
     }
 
@@ -49,7 +60,7 @@ impl Server {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Version {
     pub(crate) major: u32,
     pub(crate) minor: u32,
@@ -75,4 +86,26 @@ impl fmt::Display for Version {
 pub(crate) struct Relation {
     pub(crate) owner: String,
     pub(crate) name: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_release_is_compared_part_by_part() {
+        let names = |[major, minor, patch, component]: [u32; 4]| {
+            let release = Version {
+                major,
+                minor,
+                patch,
+                component,
+                platform: 0,
+            };
+            release >= FIRST_WITH_IDENTITY_SEQUENCES
+        };
+
+        assert!(!names([11, 2, 0, 4]) && !names([12, 1, 0, 1]));
+        assert!(names([12, 1, 0, 2]) && names([12, 2, 0, 1]) && names([19, 0, 0, 0]));
+    }
 }

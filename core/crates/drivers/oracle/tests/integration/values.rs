@@ -24,6 +24,28 @@ fn texts(rows: Vec<Vec<Value>>) -> Vec<Vec<String>> {
     rows.iter().map(|row| row.iter().map(text).collect()).collect()
 }
 
+async fn an_hour_that_comes_twice_keeps_its_offset(connection: &dyn Connection) {
+    // One reading of the clock, and no name that says which: half an hour apart, and an hour.
+    let twice = [
+        (
+            "2024-04-06 14:45:00",
+            "Australia/Lord_Howe",
+            "2024-04-07 01:45:00+11:00",
+        ),
+        (
+            "2024-04-06 15:15:00",
+            "Australia/Lord_Howe",
+            "2024-04-07 01:45:00+10:30",
+        ),
+        ("2014-10-25 21:30:00", "Europe/Moscow", "2014-10-26 01:30:00+04:00"),
+        ("2014-10-25 22:30:00", "Europe/Moscow", "2014-10-26 01:30:00+03:00"),
+    ];
+    for (utc, region, shown) in twice {
+        let moment = format!("SELECT TIMESTAMP '{utc} UTC' AT TIME ZONE '{region}' FROM dual");
+        assert_eq!(text(&scalar(connection, &moment).await), shown, "{region}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires docker"]
 async fn a_value_reads_as_it_was_stored_and_goes_back_the_same() {
@@ -49,6 +71,7 @@ async fn a_value_reads_as_it_was_stored_and_goes_back_the_same() {
         ["6", "-0044-03-15 12:00:00+00:00", "", ""],
         ["7", "", "2024-07-02 03:04:05+00:00", ""],
     ];
+    an_hour_that_comes_twice_keeps_its_offset(connection).await;
     for row in &stored {
         insert(connection, &table, row).await;
     }

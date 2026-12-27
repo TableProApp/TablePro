@@ -139,6 +139,9 @@ async fn a_login_that_opened_still_says_what_is_wrong() {
             "CREATE PROFILE short_lived LIMIT PASSWORD_LIFE_TIME 1/86400 PASSWORD_GRACE_TIME 7",
             "CREATE USER leaving IDENTIFIED BY \"l-3aving\" PROFILE short_lived",
             "GRANT CREATE SESSION TO leaving",
+            "CREATE PROFILE long_gone LIMIT PASSWORD_LIFE_TIME 1/86400 PASSWORD_GRACE_TIME UNLIMITED",
+            "CREATE USER expired IDENTIFIED BY \"l-3aving\" PROFILE long_gone",
+            "GRANT CREATE SESSION TO expired",
         ],
     )
     .await;
@@ -160,6 +163,18 @@ async fn a_login_that_opened_still_says_what_is_wrong() {
             ConnectionWarning::TlsNotUsed,
             ConnectionWarning::PasswordExpires { days: Some(7) }
         ]
+    );
+
+    let expired = FixtureCredentials {
+        username: "expired".to_owned(),
+        ..leaving
+    };
+    let connection = dial(login(&fixture, &expired, service, OracleLogin::default()))
+        .await
+        .expect("a login the server still lets in");
+    assert_eq!(
+        connection.warnings(),
+        [ConnectionWarning::PasswordExpires { days: None }]
     );
 }
 

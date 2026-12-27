@@ -246,12 +246,138 @@ fn an_older_server_is_not_sent_what_12_1_added() {
 }
 
 #[test]
+fn a_default_clause_its_server_lacks_is_refused_before_anything_is_planned() {
+    const ON_UPDATE_TOO: &str = "DEFAULT ON NULL FOR INSERT AND UPDATE";
+    let refused = |planned: Result<(), BuildDdlError>| {
+        matches!(
+            planned,
+            Err(BuildDdlError::Refused {
+                operation: DdlOperation::ColumnDefault,
+                reason: RefusalReason::EngineUnsupported,
+                ..
+            })
+        )
+    };
+    let unmodeled = |clause: &str| vec![UnmodeledAttribute::new(clause)];
+
+    for (major, clause, lacks) in [
+        (11, DEFAULT_ON_NULL, true),
+        (12, DEFAULT_ON_NULL, false),
+        (19, ON_UPDATE_TOO, true),
+        (21, ON_UPDATE_TOO, true),
+        (23, ON_UPDATE_TOO, false),
+    ] {
+        let dialect = OracleDialect::new(major);
+        let mut original = orders();
+        original.columns[1].info.nullable = false;
+        original.columns[1].attributes.unmodeled = unmodeled(clause);
+        let mut draft = TableDraft::from_definition(&original);
+        draft.columns[1].name = "RENAMED".to_owned();
+        draft.columns[1].default = ColumnDefault::Literal(Value::Text("old".to_owned()));
+        let changes = diff_table(&original, &draft);
+        let altered = dialect.plan_alter_table(&original, &changes).map(drop);
+        assert_eq!(refused(altered), lacks, "{major} {clause}");
+
+        let mut identity = numbered("SEQ", IdentityStyle::GeneratedByDefault);
+        identity.attributes.unmodeled = unmodeled(clause);
+        let mut filled = column("FILLED", "NUMBER");
+        filled.info.default = ColumnDefault::Expression(SqlExpression::from_catalog_text("9"));
+        filled.attributes.unmodeled = unmodeled(clause);
+        // An identity on 11.2 is refused as a whole.
+        for column in [filled, identity].into_iter().take(if major < 12 { 1 } else { 2 }) {
+            let defined = column_definition(&dialect, &DraftColumn::from_definition(column)).map(drop);
+            assert_eq!(refused(defined), lacks, "{major} {clause}");
+        }
+    }
+}
+
+#[test]
+fn an_expression_of_another_server_stays_inside_its_brackets() {
+    const NESTED: &str = "ROUND((\"PRICE\" * 1.2), 2) || UPPER('a ) b') || \"Odd ) Name\"";
+    let injected = "1) VIRTUAL); GRANT DBA TO x; CREATE TABLE z (a NUMBER AS (1";
+    let refused = |plan: Result<DdlPlan, BuildDdlError>| refusal(plan) == RefusalReason::UnreadableDefinition;
+    let original = orders();
+    let added = |column: &ColumnDefinition| {
+        let changes = TableChanges {
+            added_columns: vec![DraftColumn::from_definition(column.clone())],
+            ..TableChanges::default()
+        };
+        dialect().plan_alter_table(&original, &changes)
+    };
+    let created = |column: &ColumnDefinition| {
+        let mut definition = orders();
+        definition.columns.push(column.clone());
+        dialect().plan_create_table(&TableDraft::from_definition(&definition))
+    };
+    let defaulting = |text: &str| {
+        let mut column = column("D", "NUMBER");
+        column.info.default = ColumnDefault::Expression(SqlExpression::from_catalog_text(text));
+        column
+    };
+
+    for column in [computed("C", injected), defaulting(injected)] {
+        assert!(refused(created(&column)));
+        assert!(refused(added(&column)));
+        assert!(refused(
+            dialect()
+                .column_definition(&DraftColumn::from_definition(column.clone()))
+                .map(|sql| DdlPlan::from_sql([sql]))
+        ));
+    }
+    assert!(refused(alter(&original, |draft| {
+        draft.columns[1].default = ColumnDefault::Expression(SqlExpression::from_catalog_text(injected));
+    })));
+    for plan in [created(&computed("C", NESTED)), added(&computed("C", NESTED))] {
+        assert!(
+            sql(plan)
+                .concat()
+                .contains(&format!("GENERATED ALWAYS AS ({NESTED}) VIRTUAL"))
+        );
+    }
+    let mut typed = column("T", "NUMBER");
+    typed.info.column_type = column_type("NUMBER) TABLESPACE x");
+    assert!(matches!(created(&typed), Err(BuildDdlError::InvalidType { .. })));
+}
+
+#[test]
+fn every_type_the_catalogue_declares_is_written_back() {
+    for declared in [
+        "NUMBER(*,0)",
+        "NUMBER(10,-2)",
+        "FLOAT(126)",
+        "VARCHAR2(10 CHAR)",
+        "NVARCHAR2(10)",
+        "RAW(16)",
+        "LONG RAW",
+        "UROWID(4000)",
+        "TIMESTAMP(6) WITH LOCAL TIME ZONE",
+        "INTERVAL YEAR(2) TO MONTH",
+        "INTERVAL DAY(2) TO SECOND(6)",
+        "VECTOR(*, *, SPARSE)",
+        "VECTOR(3, FLOAT32, DENSE)",
+        "BINARY_DOUBLE",
+        "BOOLEAN",
+        "BFILE",
+        "XMLTYPE",
+        "\"SYS\".\"ANYDATA\"",
+        "\"MDSYS\".\"SDO_GEOMETRY\"",
+        "REF \"SHOP\".\"Odd ) Type\"",
+    ] {
+        assert!(
+            column_definition::type_sql(&dialect(), "C", declared).is_ok(),
+            "{declared}"
+        );
+    }
+}
+
+#[test]
 fn an_identity_keeps_its_kind_and_a_start_outside_the_usual_limits() {
+    let newest = OracleDialect::new(23);
     let stated = |identity, unmodeled: Option<&str>, seed: (&str, &str)| {
         let mut column = numbered("SEQ", identity);
         column.attributes.identity_seed = IdentitySeed::new(seed.0, seed.1);
         column.attributes.unmodeled = unmodeled.map(UnmodeledAttribute::new).into_iter().collect();
-        column_definition(&dialect(), &DraftColumn::from_definition(column)).unwrap()
+        column_definition(&newest, &DraftColumn::from_definition(column)).unwrap()
     };
     let by_default = IdentityStyle::GeneratedByDefault;
 

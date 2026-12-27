@@ -1368,8 +1368,8 @@
   <data name="WarningPasswordExpiresToday" xml:space="preserve">
     <value>This account's password expires today.</value>
   </data>
-  <data name="WarningPasswordExpiresSoon" xml:space="preserve">
-    <value>This account's password expires soon.</value>
+  <data name="WarningPasswordExpired" xml:space="preserve">
+    <value>This account's password has expired. Change it now.</value>
   </data>
   <data name="FileCreated" xml:space="preserve">
     <value>Created {0}</value>
@@ -12278,6 +12278,12 @@ New fingerprint: {2}</value>
   </data>
   <data name="Error_unsupported_sql_dump" xml:space="preserve">
     <value>This database can't be exported as a SQL file.</value>
+  </data>
+  <data name="Error_unsupported_incomplete_table_script" xml:space="preserve">
+    <value>This table's SQL file would leave out a foreign key, an index or a comment, because this account can't see the other table or the text can't go in a file.</value>
+  </data>
+  <data name="Error_unsupported_partitioned_table_script" xml:space="preserve">
+    <value>This table is partitioned, and its SQL file would make it without its partitions.</value>
   </data>
   <data name="Error_unsupported_query_plan" xml:space="preserve">
     <value>There's no query plan for this statement on this connection.</value>

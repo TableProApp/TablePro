@@ -1,9 +1,9 @@
 use tablepro_core::column::ColumnDefault;
-use tablepro_core::ddl::ddl_sql::{column_list, default_sql};
+use tablepro_core::ddl::ddl_sql::column_list;
 use tablepro_core::ddl::{BuildDdlError, ColumnAlteration, ColumnAttributes, TableChanges, TableDefinition};
 use tablepro_core::dialect::SqlDialect;
 
-use super::column_definition::{column_comment, column_definition, default_keyword};
+use super::column_definition::{column_comment, column_definition, default_keyword, default_sql, type_sql};
 use super::constraints::{create_index, drop_index, foreign_key, is_generated_name};
 use super::drop::ignoring;
 use crate::dialect::{OracleDialect, quote};
@@ -125,13 +125,17 @@ fn modification(dialect: &OracleDialect, alteration: &ColumnAlteration) -> Resul
     let (draft, changed) = (&alteration.draft, alteration.changed);
     let mut parts = Vec::new();
     if changed.column_type {
-        parts.push(draft.column_type.resolve(dialect, &draft.name)?.sql);
+        let resolved = draft.column_type.resolve(dialect, &draft.name)?;
+        parts.push(type_sql(dialect, &draft.name, &resolved.sql)?);
     }
     if changed.default {
         let column_type = draft.column_type.column_type(dialect, &draft.name)?;
         // Oracle has no way to take a default away, and reads DEFAULT NULL as none.
         parts.push(match default_sql(dialect, &draft.name, &draft.default, &column_type)? {
-            Some(default) => format!("{} {default}", default_keyword(Some(stated(alteration)))),
+            Some(default) => {
+                let keyword = default_keyword(dialect, &draft.name, Some(stated(alteration)))?;
+                format!("{keyword} {default}")
+            }
             None => "DEFAULT NULL".to_owned(),
         });
     }

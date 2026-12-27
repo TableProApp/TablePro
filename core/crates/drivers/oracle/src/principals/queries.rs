@@ -71,7 +71,8 @@ impl Access {
         match self {
             Self::Dba => "SELECT grantee, granted_role, admin_option FROM sys.dba_role_privs",
             Self::Session => {
-                "SELECT username, granted_role, admin_option FROM sys.user_role_privs WHERE username <> 'PUBLIC' \
+                "SELECT username AS grantee, granted_role, admin_option FROM sys.user_role_privs \
+                 WHERE username <> 'PUBLIC' \
                  UNION ALL SELECT role, granted_role, admin_option FROM sys.role_role_privs"
             }
         }
@@ -183,8 +184,30 @@ pub(super) fn system_privilege_names(session: &Session<'_>) -> Result<Vec<String
     names(session, SYSTEM_PRIVILEGES_SQL, &[], "SYSTEM_PRIVILEGE_MAP")
 }
 
-pub(super) fn grants(session: &Session<'_>, principal: &PrincipalRef) -> Result<Vec<Grant>, DriverError> {
+// A person edits the privileges on tables and views. An export has those on every object a GRANT can name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Held {
+    OnTablesAndViews,
+    OnNamedObjects,
+}
+
+pub(super) fn memberships(session: &Session<'_>, principal: &PrincipalRef) -> Result<Vec<RoleMembership>, DriverError> {
+    let access = Access::read(session)?;
+    let sql = format!("SELECT * FROM ({}) WHERE grantee = :1", access.memberships_sql());
+    let mut members = Memberships::default();
+    for row in session.rows(&sql, &[text(&principal.name)])? {
+        let cells = Cells::new(&row, "DBA_ROLE_PRIVS");
+        members.add(cells.required_text(0)?, cells.required_text(1)?, cells.yes(2));
+    }
+    Ok(members.take(&principal.name))
+}
+
+pub(super) fn grants(session: &Session<'_>, principal: &PrincipalRef, held: Held) -> Result<Vec<Grant>, DriverError> {
     const GRANTEE: &str = "p.grantee = :1";
+    let kinds = match held {
+        Held::OnTablesAndViews => TABLES_AND_VIEWS,
+        Held::OnNamedObjects => NAMED_OBJECTS,
+    };
     let access = Access::read(session)?;
     let name = [text(&principal.name)];
     let mut grants = session
@@ -199,7 +222,7 @@ pub(super) fn grants(session: &Session<'_>, principal: &PrincipalRef) -> Result<
             })
         })
         .collect::<Result<Vec<_>, DriverError>>()?;
-    let objects = session.rows(&access.object_privileges_sql(GRANTEE, TABLES_AND_VIEWS), &name)?;
+    let objects = session.rows(&access.object_privileges_sql(GRANTEE, kinds), &name)?;
     let columns = session.rows(&access.column_privileges_sql(GRANTEE), &name)?;
     for row in objects.iter().chain(&columns) {
         grants.push(ObjectGrant::read(row)?.grant);

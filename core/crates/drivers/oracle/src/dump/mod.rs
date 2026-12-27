@@ -5,7 +5,7 @@ mod oracle_dump;
 
 use std::collections::HashMap;
 
-use tablepro_core::ddl::{ColumnDefinition, IdentityStyle};
+use tablepro_core::ddl::{BuildDdlError, ColumnDefinition, IdentityStyle};
 use tablepro_core::dump::{
     DumpCatalog, DumpObject, DumpObjectKind, DumpScope, DumpSection, DumpSkip, DumpSkipReason, DumpStatement,
     DumpTable, TableScript,
@@ -19,6 +19,7 @@ use crate::catalog::{
 };
 use crate::dialect::{OracleDialect, quote};
 use crate::encode::{Bind, text};
+use crate::fragment::one_expression;
 use crate::server::{Relation, Server};
 use crate::session::Session;
 
@@ -42,13 +43,19 @@ const IDENTITIES_SQL: &str = "SELECT i.owner, i.table_name, i.column_name, {colu
     JOIN sys.all_sequences s ON s.sequence_owner = i.owner AND s.sequence_name = i.sequence_name \
     WHERE i.owner {owner} AND i.table_name {table}";
 
+// What 12.1.0.1 has instead of the sequence's name, which Oracle makes from the table's number.
+const UNNAMED_IDENTITIES: &str = "(SELECT c.owner, c.table_name, c.column_name, \
+        'ISEQ$$_' || o.object_id AS sequence_name \
+    FROM sys.all_tab_identity_cols c \
+    JOIN sys.all_objects o ON o.owner = c.owner AND o.object_name = c.table_name AND o.object_type = 'TABLE')";
+
 // What another object makes is left out: a materialized view's own table and its logs, a nested table's storage, an
 // index-organized table's overflow and the tables behind an index of another kind.
 const TABLES_SQL: &str = "SELECT t.owner, t.table_name, t.temporary, t.duration, t.table_type, \
         (SELECT MAX('Y') FROM sys.all_external_tables x WHERE x.owner = t.owner AND x.table_name = t.table_name), \
         (SELECT MAX('Y') FROM sys.all_nested_tables n \
             WHERE n.owner = t.owner AND n.parent_table_name = t.table_name), \
-        m.comments \
+        m.comments, t.partitioned \
     FROM sys.all_all_tables t \
     LEFT JOIN sys.all_tab_comments m ON m.owner = t.owner AND m.table_name = t.table_name \
     WHERE t.nested = 'NO' AND t.secondary = 'N' AND (t.iot_type IS NULL OR t.iot_type = 'IOT') \
@@ -161,7 +168,13 @@ pub(crate) fn read_table_script(
     };
     let after = read.tables()?;
     read.catalog.objects.extend(after.in_order());
-    let (created, after): (Vec<_>, Vec<_>) = without_client_commands(read.catalog)
+    let catalog = without_client_commands(read.catalog);
+    if !catalog.tables.is_empty() && !catalog.skipped.is_empty() {
+        return Err(DriverError::Unsupported {
+            feature: UnsupportedFeature::IncompleteTableScript,
+        });
+    }
+    let (created, after): (Vec<_>, Vec<_>) = catalog
         .objects
         .into_iter()
         .partition(|object| object.kind == DumpObjectKind::Table);
@@ -289,7 +302,11 @@ impl CatalogRead<'_> {
     // The options of each identity's sequence, which starts where it is now.
     fn identities(&self) -> Result<HashMap<TableKey, HashMap<String, String>>, DriverError> {
         let mut identities: HashMap<TableKey, HashMap<String, String>> = HashMap::new();
-        for row in self.rows(&IDENTITIES_SQL.replace("{columns}", SEQUENCE_COLUMNS))? {
+        let mut sql = IDENTITIES_SQL.replace("{columns}", SEQUENCE_COLUMNS);
+        if self.server.info.major == 12 && !self.server.names_identity_sequences {
+            sql = sql.replace("{identities}", UNNAMED_IDENTITIES);
+        }
+        for row in self.rows(&sql)? {
             let cells = Cells::new(&row, "ALL_TAB_IDENTITY_COLS");
             let create = sequence_statement("", &cells, 3)?;
             let options = create.trim_start_matches("CREATE SEQUENCE").trim_start().to_owned();
@@ -382,6 +399,12 @@ impl CatalogRead<'_> {
                 self.skip(DumpObjectKind::Table, &key.0, &key.1, DumpSkipReason::NotSupported);
                 continue;
             }
+            // Without its partitions a table takes rows the original refuses.
+            if self.table.is_some() && cells.yes(8) {
+                return Err(DriverError::Unsupported {
+                    feature: UnsupportedFeature::PartitionedTableScript,
+                });
+            }
             let temporary = cells.yes(2).then(|| match cells.is(3, "SYS$SESSION") {
                 true => Temporary::Session,
                 false => Temporary::Transaction,
@@ -422,14 +445,19 @@ impl CatalogRead<'_> {
                 .collect(),
             identity_options,
         };
-        let create = create_table(self.dialect, &table, temporary, &columns, &facts)
-            .map_err(|error| DriverError::Protocol(format!("{target} has no CREATE TABLE: {error}")))?;
-        let create = DumpStatement::new(create);
+        let create = match create_table(self.dialect, &table, temporary, &columns, &facts) {
+            Ok(create) => Some(DumpStatement::new(create)),
+            // A type or an expression that is more than one.
+            Err(BuildDdlError::Refused { .. } | BuildDdlError::InvalidType { .. }) => None,
+            Err(error) => {
+                return Err(DriverError::Protocol(format!("{target} has no CREATE TABLE: {error}")));
+            }
+        };
         // Its rows, keys and indexes go with it.
-        if safe_for_client(&create).is_none() {
+        let Some(create) = create.filter(|create| safe_for_client(create).is_some()) else {
             self.skip(DumpObjectKind::Table, &owner, &name, DumpSkipReason::SplitsApart);
             return Ok(());
-        }
+        };
         self.catalog
             .objects
             .push(DumpObject::table(table.clone(), vec![create]));
@@ -463,7 +491,10 @@ impl CatalogRead<'_> {
                 Rule::ForeignKey(..) => (DumpObjectKind::ForeignKey, &mut after.foreign_keys),
                 _ => (DumpObjectKind::Constraint, &mut after.constraints),
             };
-            let add = constraint.add_to(self.dialect, &target);
+            let Some(add) = constraint.add_to(self.dialect, &target) else {
+                self.skip(kind, &owner, &constraint.name, DumpSkipReason::SplitsApart);
+                continue;
+            };
             group.push(object(kind, &constraint.name, vec![DumpStatement::new(add)]));
         }
         for index in indexes(self.session, &relation)? {
@@ -541,16 +572,28 @@ impl CatalogRead<'_> {
             };
             let target = qualified(&owner, &name);
             let columns = columns.remove(&(owner.clone(), container.clone())).unwrap_or_default();
-            let view = materialized_view(&cells, target.clone(), columns, query);
+            let Some(view) = materialized_view(&cells, target.clone(), columns, query) else {
+                self.skip(
+                    DumpObjectKind::MaterializedView,
+                    &owner,
+                    &name,
+                    DumpSkipReason::SplitsApart,
+                );
+                continue;
+            };
             let relation = Relation {
                 owner: owner.clone(),
                 name: container,
             };
-            let mut beside: Vec<DumpStatement> = indexes(self.session, &relation)?
-                .into_iter()
-                .filter(|index| !index.name.starts_with(MATERIALIZED_VIEW_INDEX))
-                .filter_map(|index| index.definition.map(DumpStatement::new))
-                .collect();
+            let mut beside = Vec::new();
+            for index in indexes(self.session, &relation)? {
+                match index.definition {
+                    _ if index.name.starts_with(MATERIALIZED_VIEW_INDEX) => {}
+                    Some(create) => beside.push(DumpStatement::new(create)),
+                    None if index.constraint.is_some() => {}
+                    None => self.skip(DumpObjectKind::Index, &owner, &index.name, DumpSkipReason::NotSupported),
+                }
+            }
             let comment = cells
                 .text(8)
                 .filter(|comment| !comment.starts_with(MATERIALIZED_VIEW_COMMENT));
@@ -675,7 +718,7 @@ pub(crate) fn view_definition(
             return Ok(None);
         };
         let columns = columns(&cells.required_text(2)?)?;
-        return Ok(Some(materialized_view(&cells, target, columns, query).create(true)));
+        return Ok(materialized_view(&cells, target, columns, query).map(|view| view.create(true)));
     }
     let cells = Cells::new(row, "ALL_VIEWS");
     // Its text says nothing of the objects or documents it gives.
@@ -705,17 +748,27 @@ fn view_column(cells: &Cells<'_>) -> Result<ViewColumn, DriverError> {
     })
 }
 
-fn materialized_view(cells: &Cells<'_>, name: String, columns: Vec<ViewColumn>, query: String) -> MaterializedView {
-    MaterializedView {
+// `None` where the time of its next refresh is more than one expression.
+fn materialized_view(
+    cells: &Cells<'_>,
+    name: String,
+    columns: Vec<ViewColumn>,
+    query: String,
+) -> Option<MaterializedView> {
+    let next = match cells.text(7) {
+        Some(next) => Some(one_expression(next.trim())?.into_owned()),
+        None => None,
+    };
+    Some(MaterializedView {
         name,
         columns,
         mode: cells.text(3).unwrap_or_default(),
         method: cells.text(4).unwrap_or_default(),
         rewrites: cells.yes(5),
         by_rowid: cells.is(6, "ROWID"),
-        next: cells.text(7).map(|next| next.trim().to_owned()),
+        next,
         query,
-    }
+    })
 }
 
 fn scope_condition(scope: &DumpScope) -> (&'static str, Vec<Bind>) {

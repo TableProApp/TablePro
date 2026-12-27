@@ -102,10 +102,13 @@ fn listener_refused(number: usize, detail: String) -> DriverError {
     DriverError::LoginRefused(Box::new(ServerDiagnostics::new(code, detail)))
 }
 
-// ORA-28002 names the days left, which 23ai says as ORA-28098, and ORA-28011 only says it will be soon. The number is
-// in every language's text.
+// ORA-28002 names the days left, which 23ai says as ORA-28098, and the number is in every language's text. ORA-28011 is
+// for a password that has expired and has no last day.
 pub(crate) fn password_expiry(warning: &str) -> Option<ConnectionWarning> {
-    let (_, rest) = ["ORA-28002", "ORA-28098", "ORA-28011"]
+    if warning.contains("ORA-28011") {
+        return Some(ConnectionWarning::PasswordExpires { days: None });
+    }
+    let (_, rest) = ["ORA-28002", "ORA-28098"]
         .into_iter()
         .find_map(|code| warning.split_once(code))?;
     let digits: String = rest
@@ -296,7 +299,7 @@ mod tests {
     }
 
     #[test]
-    fn a_password_in_its_last_days_is_a_warning() {
+    fn a_password_in_its_last_days_or_past_them_is_a_warning() {
         let days = |text| password_expiry(text);
         assert_eq!(
             days("ORA-28002: the password will expire within 7 days"),
@@ -309,10 +312,12 @@ mod tests {
             ),
             Some(ConnectionWarning::PasswordExpires { days: Some(7) })
         );
-        assert_eq!(
-            days("ORA-28011: the account will expire soon; change your password now"),
-            Some(ConnectionWarning::PasswordExpires { days: None })
-        );
+        for expired in [
+            "ORA-28011: the account will expire soon; change your password now",
+            "ORA-28011: The password has expired. Change the password now.\nHelp: https://docs.oracle.com/error-help/db/ora-28011/",
+        ] {
+            assert_eq!(days(expired), Some(ConnectionWarning::PasswordExpires { days: None }));
+        }
         assert_eq!(days("ORA-24344: success with compilation error"), None);
     }
 

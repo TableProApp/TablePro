@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 
 use chrono::{FixedOffset, NaiveDateTime, Offset};
 use jiff::Timestamp;
-use jiff::tz::TimeZone;
+use jiff::tz::{AmbiguousOffset, TimeZone};
 use oracledb::{OracleTimeZone, OracleTimestamp};
 use tablepro_core::value::{OffsetTimestamp, Temporal};
 use tablepro_core::{DriverError, Value};
@@ -81,8 +81,7 @@ impl<'s> Zones<'s> {
             false => zones.database.to_timestamp(civil(moment)?).ok().and_then(utc_of)?,
         };
         let offset = zones.session.to_offset(instant(utc)?);
-        // Oracle has no offset of seconds.
-        offset_value(utc, FixedOffset::east_opt(offset.seconds() / 60 * 60)?)
+        offset_value(utc, whole_minutes(offset)?)
     }
 
     fn region(&self, id: u16) -> Option<&str> {
@@ -147,6 +146,11 @@ fn zone_named(text: &str) -> Option<TimeZone> {
     jiff::tz::Offset::from_seconds(seconds).ok().map(TimeZone::fixed)
 }
 
+// Oracle has no offset of seconds.
+fn whole_minutes(offset: jiff::tz::Offset) -> Option<FixedOffset> {
+    FixedOffset::east_opt(offset.seconds() / 60 * 60)
+}
+
 fn offset_value(utc: NaiveDateTime, offset: FixedOffset) -> Option<Value> {
     // A moment near the last year has no date in every offset.
     utc.checked_add_offset(offset)?;
@@ -157,14 +161,24 @@ fn offset_value(utc: NaiveDateTime, offset: FixedOffset) -> Option<Value> {
 }
 
 // `2024-01-02 03:04:05.5 Europe/Paris`, and the name of the time in use where a clock put back shows the hour twice.
+// Where that name doesn't tell the two apart, as `MSK` in 2014 or `+1030`, only the offset does.
 fn in_region(utc: NaiveDateTime, name: &str) -> Option<Value> {
     let zone = TimeZone::get(name).ok()?;
     let instant = instant(utc)?;
     let info = zone.to_offset_info(instant);
     let local = utc.checked_add_offset(FixedOffset::east_opt(info.offset().seconds())?)?;
-    let twice = zone.to_ambiguous_timestamp(civil(local)?).is_ambiguous();
-    let abbreviation = match info.abbreviation() {
-        abbreviation if twice && abbreviation.chars().all(|c| c.is_ascii_alphabetic()) => format!(" {abbreviation}"),
+    let abbreviation = match zone.to_ambiguous_timestamp(civil(local)?).offset() {
+        AmbiguousOffset::Fold { before, after } => {
+            let name_at = |offset: jiff::tz::Offset| {
+                let instant = offset.to_timestamp(civil(local)?).ok()?;
+                Some(zone.to_offset_info(instant).abbreviation().to_owned())
+            };
+            let name = info.abbreviation();
+            if name_at(before)? == name_at(after)? || !name.chars().all(|c| c.is_ascii_alphabetic()) {
+                return offset_value(utc, whole_minutes(info.offset())?);
+            }
+            format!(" {name}")
+        }
         _ => String::new(),
     };
     Some(Value::Text(format!(
@@ -238,6 +252,35 @@ mod tests {
         assert_eq!(
             shown("2024-10-27T01:30:00", "Europe/Paris").as_deref(),
             Some("2024-10-27 02:30:00 Europe/Paris CET")
+        );
+    }
+
+    #[test]
+    fn an_hour_that_comes_twice_under_one_name_keeps_its_offset() {
+        let read = |utc: &str, region: &str| match in_region(moment(utc), region) {
+            Some(Value::TimestampTz(Temporal::Finite(stamp))) => stamp.to_string(),
+            other => panic!("{other:?}"),
+        };
+
+        for (utc, region, expected) in [
+            (
+                "2024-04-06T14:45:00",
+                "Australia/Lord_Howe",
+                "2024-04-07T01:45:00+11:00",
+            ),
+            (
+                "2024-04-06T15:15:00",
+                "Australia/Lord_Howe",
+                "2024-04-07T01:45:00+10:30",
+            ),
+            ("2014-10-25T21:30:00", "Europe/Moscow", "2014-10-26T01:30:00+04:00"),
+            ("2014-10-25T22:30:00", "Europe/Moscow", "2014-10-26T01:30:00+03:00"),
+        ] {
+            assert_eq!(read(utc, region), expected);
+        }
+        assert_eq!(
+            shown("2024-04-06T16:00:00", "Australia/Lord_Howe").as_deref(),
+            Some("2024-04-07 02:30:00 Australia/Lord_Howe")
         );
     }
 

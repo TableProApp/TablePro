@@ -21,9 +21,9 @@ pub(super) fn create(new: &NewPrincipal) -> Planned {
         (PrincipalKind::Role, Some(_)) => return Err(PrincipalRefusal::RolePassword),
         (PrincipalKind::Role, None) => PrincipalStatement::new(format!("CREATE ROLE {name}")),
     };
-    let roles = by_role(&new.member_of);
+    let roles = grant_roles(&new.member_of, &new.principal.name);
     Ok(std::iter::once(created)
-        .chain(roles.iter().map(|(role, admin)| grant_role(role, *admin, &name)))
+        .chain(roles.into_iter().map(PrincipalStatement::new))
         .collect())
 }
 
@@ -47,7 +47,7 @@ pub(super) fn alter(old: &PrincipalInfo, new: &PrincipalInfo) -> Planned {
         .filter(|&(role, &admin)| after.get(role).is_none_or(|&kept| admin && !kept));
     statements.extend(revoked.map(|(role, _)| PrincipalStatement::new(format!("REVOKE {} FROM {name}", quote(role)))));
     let granted = after.iter().filter(|&(role, admin)| before.get(role) != Some(admin));
-    statements.extend(granted.map(|(role, &admin)| grant_role(role, admin, &name)));
+    statements.extend(granted.map(|(role, &admin)| PrincipalStatement::new(grant_role(role, admin, &name))));
     Ok(statements)
 }
 
@@ -72,6 +72,25 @@ pub(super) fn drop(principal: &PrincipalRef) -> Vec<PrincipalStatement> {
         "DROP {kind} {}",
         quote(&principal.name)
     ))]
+}
+
+// What Oracle grants to a user and never to a role. 11.2 answers success, and records only the first.
+const ONLY_USERS_HOLD: [&str; 3] = ["UNLIMITED TABLESPACE", "INDEX", "REFERENCES"];
+
+pub(super) fn check_grants(grants: &[Grant], to: PrincipalKind) -> Result<(), PrincipalRefusal> {
+    if to == PrincipalKind::User {
+        return Ok(());
+    }
+    for grant in grants {
+        let privilege = privilege_name(&grant.privilege)?;
+        if ONLY_USERS_HOLD.contains(&privilege.as_str()) {
+            return Err(PrincipalRefusal::RolePrivilege { privilege });
+        }
+        if grant.grantable && grant.scope != PrivilegeScope::Server {
+            return Err(PrincipalRefusal::RoleGrantOption { privilege });
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn grant(grants: &[Grant], to: &str, server: &Server) -> Result<Vec<String>, PrincipalRefusal> {
@@ -103,9 +122,17 @@ pub(super) fn revoke(grants: &[Grant], from: &str, server: &Server) -> Result<Ve
         .collect())
 }
 
-fn grant_role(role: &str, admin_option: bool, grantee: &str) -> PrincipalStatement {
+pub(super) fn grant_roles(roles: &[RoleMembership], to: &str) -> Vec<String> {
+    let grantee = quote(to);
+    by_role(roles)
+        .into_iter()
+        .map(|(role, admin)| grant_role(role, admin, &grantee))
+        .collect()
+}
+
+fn grant_role(role: &str, admin_option: bool, grantee: &str) -> String {
     let option = if admin_option { " WITH ADMIN OPTION" } else { "" };
-    PrincipalStatement::new(format!("GRANT {} TO {grantee}{option}", quote(role)))
+    format!("GRANT {} TO {grantee}{option}", quote(role))
 }
 
 fn by_role(members: &[RoleMembership]) -> BTreeMap<&str, bool> {
@@ -232,6 +259,7 @@ mod tests {
             info: ServerInfo::new("Oracle Database", "", 19, 0, 0),
             schema: "HR".to_owned(),
             user: "HR".to_owned(),
+            names_identity_sequences: true,
         }
     }
 
@@ -410,6 +438,41 @@ mod tests {
                 "GRANT SELECT ANY TABLE TO \"SCOTT\" WITH ADMIN OPTION",
             ]
         );
+    }
+
+    #[test]
+    fn a_role_takes_no_grant_option_and_nothing_only_a_user_holds() {
+        let refused = |grants: &[Grant]| check_grants(grants, PrincipalKind::Role).err();
+        let option = |privilege: &str| {
+            Some(PrincipalRefusal::RoleGrantOption {
+                privilege: privilege.to_owned(),
+            })
+        };
+        let only_a_user = |privilege: &str| {
+            Some(PrincipalRefusal::RolePrivilege {
+                privilege: privilege.to_owned(),
+            })
+        };
+
+        let taken = [
+            on_employees("SELECT"),
+            Grant::new("CREATE TABLE", PrivilegeScope::Server).grantable(),
+        ];
+        assert_eq!(refused(&taken), None);
+        assert_eq!(
+            refused(&[on_employees("SELECT"), on_employees("select").grantable()]),
+            option("SELECT")
+        );
+        assert_eq!(refused(&[on_column("UPDATE", "SALARY").grantable()]), option("UPDATE"));
+        for grant in [
+            Grant::new("Unlimited Tablespace", PrivilegeScope::Server),
+            on_employees("INDEX"),
+            on_column("REFERENCES", "ID"),
+        ] {
+            let held = grant.privilege.to_ascii_uppercase();
+            assert_eq!(refused(std::slice::from_ref(&grant)), only_a_user(&held));
+            assert_eq!(check_grants(&[grant.grantable()], PrincipalKind::User), Ok(()));
+        }
     }
 
     #[test]
