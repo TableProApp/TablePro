@@ -157,3 +157,4 @@ The Status line of each page says what later decisions changed.
 | [0151](0151-libsql-shares-sqlite-s-sql-and-clickhouse-s-http.md) | libSQL shares SQLite's SQL and ClickHouse's HTTP client |
 | [0152](0152-team-library-items-go-up-sealed-under-the-team-key.md) | Team Library items go up sealed under the team key, and turning it on is one way |
 | [0153](0153-oracle-11-2-through-a-fork-we-keep.md) | Oracle 11.2 works through a fork of the client that we keep |
+| [0154](0154-a-libsql-connection-opens-the-mac-s-database-url.md) | A libSQL connection opens the Mac's Database URL, and its record keeps what the Mac wrote |

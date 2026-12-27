@@ -99,128 +99,7 @@ impl DriverNames {
 const CONNECT_TIMEOUT: &str = "connectTimeoutSeconds";
 const QUERY_TIMEOUT: &str = "queryTimeoutSeconds";
 const KAFKA_CONNECT_TIMEOUT: &str = "kafkaConnectTimeout";
-const LIBSQL_MODE: &str = "libsqlMode";
-const DATABASE_URL: &str = "databaseUrl";
 const QUERY_TIMEOUT_MAX: u32 = 2_147_483;
-
-#[derive(Debug, PartialEq, Eq)]
-struct LibsqlEndpoint {
-    host: String,
-    port: u16,
-    tls_mode: TlsMode,
-}
-
-fn is_remote_libsql(driver_id: &str, fields: &BTreeMap<String, String>) -> bool {
-    core_driver(driver_id) == "libsql"
-        && matches!(fields.get(LIBSQL_MODE).map(String::as_str), None | Some("" | "remote"))
-}
-
-// Parse a Mac libSQL/Turso `databaseUrl` into Core's `(host, port, tls.mode)` following `connection_url` conventions.
-fn parse_libsql_url(raw: &str) -> Option<LibsqlEndpoint> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let (scheme, rest) = match trimmed.split_once("://") {
-        Some((scheme, rest)) => (Some(scheme.to_ascii_lowercase()), rest),
-        None => (None, trimmed),
-    };
-    let (mut tls_mode, mut default_port, is_libsql_scheme) = match scheme.as_deref() {
-        None => (TlsMode::VerifyFull, 443, false),
-        Some("libsql") => (TlsMode::VerifyFull, 443, true),
-        Some("https" | "wss") => (TlsMode::VerifyFull, 443, false),
-        Some("http" | "ws") => (TlsMode::Disable, 80, false),
-        Some(_) => return None,
-    };
-    let (before_fragment, _) = rest.split_once('#').unwrap_or((rest, ""));
-    let (before_query, query) = before_fragment.split_once('?').unwrap_or((before_fragment, ""));
-    let authority = before_query.split_once('/').map_or(before_query, |(auth, _)| auth);
-    let host_port = authority.rsplit_once('@').map_or(authority, |(_, hp)| hp);
-    let (host, explicit_port) = split_host_port(host_port)?;
-    if host.is_empty() {
-        return None;
-    }
-    if is_libsql_scheme {
-        for pair in query.split('&') {
-            let Some((key, value)) = pair.split_once('=') else {
-                continue;
-            };
-            if !key.trim().eq_ignore_ascii_case("tls") {
-                continue;
-            }
-            match value.trim().to_ascii_lowercase().as_str() {
-                "0" | "false" | "no" => {
-                    tls_mode = TlsMode::Disable;
-                    default_port = 8080;
-                }
-                "1" | "true" | "yes" => {
-                    tls_mode = TlsMode::VerifyFull;
-                    default_port = 443;
-                }
-                _ => {}
-            }
-        }
-    }
-    Some(LibsqlEndpoint {
-        host,
-        port: explicit_port.unwrap_or(default_port),
-        tls_mode,
-    })
-}
-
-fn split_host_port(host_port: &str) -> Option<(String, Option<u16>)> {
-    let trimmed = host_port.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    if let Some(after_open) = trimmed.strip_prefix('[') {
-        let (host, rest) = after_open.split_once(']')?;
-        let port = match rest {
-            "" => None,
-            _ => Some(parse_port(rest.strip_prefix(':')?)?),
-        };
-        return Some((host.trim().to_owned(), port));
-    }
-    // Keep a bare IPv6 literal intact instead of splitting its final group off as a port.
-    if trimmed.bytes().filter(|byte| *byte == b':').count() > 1 {
-        return Some((trimmed.to_owned(), None));
-    }
-    match trimmed.rsplit_once(':') {
-        Some((host, "")) => Some((host.trim().to_owned(), None)),
-        Some((host, raw_port)) => Some((host.trim().to_owned(), Some(parse_port(raw_port)?))),
-        None => Some((trimmed.to_owned(), None)),
-    }
-}
-
-fn parse_port(raw: &str) -> Option<u16> {
-    if raw.is_empty() || !raw.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    raw.parse::<u16>().ok().filter(|port| *port != 0)
-}
-
-fn format_libsql_url(host: &str, port: u16, tls_mode: TlsMode) -> Option<String> {
-    let host = host.trim();
-    if host.is_empty() {
-        return None;
-    }
-    let formatted_host = if host.contains(':') && !(host.starts_with('[') && host.ends_with(']')) {
-        format!("[{host}]")
-    } else {
-        host.to_owned()
-    };
-    let (scheme, default_port) = match tls_mode {
-        TlsMode::Disable => ("http", 80),
-        TlsMode::Prefer | TlsMode::Require | TlsMode::VerifyCa | TlsMode::VerifyFull | TlsMode::Strict => {
-            ("https", 443)
-        }
-    };
-    if port == 0 || port == default_port {
-        Some(format!("{scheme}://{formatted_host}"))
-    } else {
-        Some(format!("{scheme}://{formatted_host}:{port}"))
-    }
-}
 
 const SAFE_MODES: [(SafeModeLevel, &str); 6] = [
     (SafeModeLevel::Silent, "silent"),
@@ -426,7 +305,7 @@ fn tunnel_from_wire(
 
 // The driver's fields as the Mac syncs them: none a secret or the host sets, the query timeout in its own member, and
 // the connect timeout written only when valid (`syncedAdditionalFields`).
-fn fields_to_wire(saved: &SavedConnection, names: DriverNames) -> Option<Value> {
+fn fields_to_wire(saved: &SavedConnection) -> Option<Value> {
     let held = &saved.details.additional_fields;
     let mut fields = tablepro_storage::field_trust::syncable_fields(held);
     fields.remove(QUERY_TIMEOUT);
@@ -438,18 +317,6 @@ fn fields_to_wire(saved: &SavedConnection, names: DriverNames) -> Option<Value> 
     fields.remove(CONNECT_TIMEOUT);
     if let Some(seconds) = connect.filter(|seconds| (1..=600).contains(seconds)) {
         fields.insert(CONNECT_TIMEOUT.to_owned(), seconds.to_string());
-    }
-    if names == DriverNames::Core && is_remote_libsql(&saved.driver_id, held) {
-        let needs_url = match fields.get(DATABASE_URL).map(String::as_str) {
-            None => true,
-            Some(existing) if existing.trim().is_empty() => true,
-            Some(existing) => parse_libsql_url(existing).is_some_and(|parsed| {
-                parsed.host != saved.host || parsed.port != saved.port || parsed.tls_mode != saved.tls.mode
-            }),
-        };
-        if needs_url && let Some(url) = format_libsql_url(&saved.host, saved.port, saved.tls.mode) {
-            fields.insert(DATABASE_URL.to_owned(), url);
-        }
     }
     (!fields.is_empty()).then(|| {
         Value::Array(
@@ -520,6 +387,9 @@ pub(super) fn to_wire(
     profile: Option<&SshProfile>,
     names: DriverNames,
 ) -> Value {
+    let mut recorded = saved.clone();
+    recorded.name_recorded_server();
+    let saved = &recorded;
     let details = &saved.details;
     let tunnel_on = saved.ssh.as_ref().is_some_and(|ssh| ssh.enabled);
     let mut out = Object::default();
@@ -551,7 +421,7 @@ pub(super) fn to_wire(
         .put_some("ssh_route", details.ssh_route.as_ref().map(route_to_wire))
         .put("ssh_config", tunnel_to_wire(saved, profile))
         .put("ssl_config", tls_to_wire(&saved.tls))
-        .put_some("additional_fields", fields_to_wire(saved, names))
+        .put_some("additional_fields", fields_to_wire(saved))
         .put("external_access", external_access_name(saved.external_access))
         .put_some("credential_profile_id", details.credential_profile_id.map(uuid_value))
         .put_some(
@@ -605,9 +475,16 @@ pub(super) fn model(id: Uuid, fields: &Value, held: Option<Held<'_>>, names: Dri
     let mut saved = read(id, fields, held.map(|held| held.saved), names);
     let mut favorite = boolean(fields, "is_favorite").unwrap_or(false);
     if let Some(held) = held {
+        let mut recorded = held.saved.clone();
+        recorded.name_recorded_server();
+        let held = Held {
+            saved: &recorded,
+            ..held
+        };
         keep(&mut saved, &mut favorite, fields, held, names);
     }
     saved.open_mac_file();
+    saved.open_libsql_server();
     (saved, favorite)
 }
 
@@ -678,18 +555,6 @@ fn read(id: Uuid, fields: &Value, stored: Option<&SavedConnection>, names: Drive
         },
         unknown: unknown_members(fields, MEMBERS),
     };
-    if names == DriverNames::Core
-        && is_remote_libsql(&saved.driver_id, &saved.details.additional_fields)
-        && let Some(endpoint) = saved
-            .details
-            .additional_fields
-            .get(DATABASE_URL)
-            .and_then(|url| parse_libsql_url(url))
-    {
-        saved.host = endpoint.host;
-        saved.port = endpoint.port;
-        saved.tls.mode = endpoint.tls_mode;
-    }
     saved.ssh = tunnel_from_wire(
         &saved,
         fields.get("ssh_config"),
@@ -771,6 +636,7 @@ fn keep(saved: &mut SavedConnection, favorite: &mut bool, fields: &Value, held: 
         tls_mode_unsettled: saved.device.tls_mode_unsettled,
         ssh_profile_unlinked: saved.device.ssh_profile_unlinked,
         recorded_database: None,
+        recorded_server: None,
         ..stored.device.clone()
     };
     saved.last_opened_at = stored.last_opened_at;

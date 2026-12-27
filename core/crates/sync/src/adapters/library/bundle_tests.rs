@@ -397,6 +397,21 @@ fn a_team_copy_opens_the_mac_s_duckdb_file_and_goes_back_out_unchanged() {
     assert_eq!(team_bundle(&saved, None, DriverNames::Core), bundle);
 }
 
+#[test]
+fn a_team_copy_opens_the_mac_s_libsql_url_and_goes_back_out_unchanged() {
+    let bundle = json!({"name": "Shop", "host": "localhost", "port": 0, "database": "", "username": "",
+        "type": "Turso", "additionalFields": {"databaseUrl": "libsql://shop-ada.turso.io"}});
+
+    let saved = team_connection(id(), &bundle, DriverNames::Core);
+
+    assert_eq!(
+        (saved.driver_id.as_str(), saved.host.as_str()),
+        ("libsql", "shop-ada.turso.io")
+    );
+    assert_eq!(saved.tls.mode, tablepro_core::TlsMode::VerifyFull);
+    assert_eq!(team_bundle(&saved, None, DriverNames::Core), bundle);
+}
+
 // A tunnel switched off and TLS disabled are left out, as `ExportableSSHConfig(portable:)` and
 // `ExportableSSLConfig(portable:)` leave them.
 #[test]

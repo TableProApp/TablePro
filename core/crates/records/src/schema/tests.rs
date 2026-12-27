@@ -182,6 +182,7 @@ fn exhaustive_connection(connection: SavedConnection) {
         tls_mode_unsettled: _,
         ssh_profile_unlinked: _,
         recorded_database: _,
+        recorded_server: _,
     } = device;
     let TlsConfig {
         mode: _,
@@ -325,6 +326,7 @@ fn the_connection_table_names_every_member_the_store_holds() {
             "device.tls_mode_unsettled",
             "device.ssh_profile_unlinked",
             "device.recorded_database",
+            "device.recorded_server",
             "unknown",
         ])
     );
@@ -844,13 +846,4 @@ fn every_schema_path_is_unique() {
         unique.dedup();
         assert_eq!(unique.len(), all.len(), "{kind}");
     }
-}
-
-#[test]
-fn libsql_and_turso_map_to_the_libsql_driver_and_not_a_file_engine() {
-    assert_eq!(wire_type("libsql"), "libSQL");
-    assert_eq!(core_driver("libSQL"), "libsql");
-    assert_eq!(core_driver("Turso"), "libsql");
-    assert!(!opens_a_file("libSQL"));
-    assert!(!opens_a_file("Turso"));
 }

@@ -41952,7 +41952,8 @@ internal record DeviceSettingsRecord (
     TunnelCommandRecord? TunnelCommand, 
     bool TlsModeUnsettled = false, 
     bool SshProfileUnlinked = false, 
-    string? RecordedDatabase = null
+    string? RecordedDatabase = null, 
+    RecordedServerRecord? RecordedServer = null
 ) {
 }
 
@@ -41971,7 +41972,8 @@ class FfiConverterTypeDeviceSettingsRecord: FfiConverterRustBuffer<DeviceSetting
             TunnelCommand: FfiConverterOptionalTypeTunnelCommandRecord.INSTANCE.Read(stream),
             TlsModeUnsettled: FfiConverterBoolean.INSTANCE.Read(stream),
             SshProfileUnlinked: FfiConverterBoolean.INSTANCE.Read(stream),
-            RecordedDatabase: FfiConverterOptionalString.INSTANCE.Read(stream)
+            RecordedDatabase: FfiConverterOptionalString.INSTANCE.Read(stream),
+            RecordedServer: FfiConverterOptionalTypeRecordedServerRecord.INSTANCE.Read(stream)
         );
     }
 
@@ -41987,7 +41989,8 @@ class FfiConverterTypeDeviceSettingsRecord: FfiConverterRustBuffer<DeviceSetting
             + FfiConverterOptionalTypeTunnelCommandRecord.INSTANCE.AllocationSize(value.TunnelCommand)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.TlsModeUnsettled)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.SshProfileUnlinked)
-            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.RecordedDatabase);
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.RecordedDatabase)
+            + FfiConverterOptionalTypeRecordedServerRecord.INSTANCE.AllocationSize(value.RecordedServer);
     }
 
     public override void Write(DeviceSettingsRecord value, BigEndianStream stream) {
@@ -42002,6 +42005,7 @@ class FfiConverterTypeDeviceSettingsRecord: FfiConverterRustBuffer<DeviceSetting
             FfiConverterBoolean.INSTANCE.Write(value.TlsModeUnsettled, stream);
             FfiConverterBoolean.INSTANCE.Write(value.SshProfileUnlinked, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.RecordedDatabase, stream);
+            FfiConverterOptionalTypeRecordedServerRecord.INSTANCE.Write(value.RecordedServer, stream);
     }
 }
 
@@ -47609,6 +47613,44 @@ class FfiConverterTypeRecordApprovalInfo: FfiConverterRustBuffer<RecordApprovalI
             FfiConverterBoolean.INSTANCE.Write(value.NewRecord, stream);
             FfiConverterString.INSTANCE.Write(value.Digest, stream);
             FfiConverterSequenceTypeFieldApprovalInfo.INSTANCE.Write(value.Fields, stream);
+    }
+}
+
+
+
+internal record RecordedServerRecord (
+    string DriverId, 
+    string Host, 
+    ushort Port, 
+    TlsModeTag TlsMode
+) {
+}
+
+class FfiConverterTypeRecordedServerRecord: FfiConverterRustBuffer<RecordedServerRecord> {
+    public static FfiConverterTypeRecordedServerRecord INSTANCE = new FfiConverterTypeRecordedServerRecord();
+
+    public override RecordedServerRecord Read(BigEndianStream stream) {
+        return new RecordedServerRecord(
+            DriverId: FfiConverterString.INSTANCE.Read(stream),
+            Host: FfiConverterString.INSTANCE.Read(stream),
+            Port: FfiConverterUInt16.INSTANCE.Read(stream),
+            TlsMode: FfiConverterTypeTlsModeTag.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(RecordedServerRecord value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.DriverId)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Host)
+            + FfiConverterUInt16.INSTANCE.AllocationSize(value.Port)
+            + FfiConverterTypeTlsModeTag.INSTANCE.AllocationSize(value.TlsMode);
+    }
+
+    public override void Write(RecordedServerRecord value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.DriverId, stream);
+            FfiConverterString.INSTANCE.Write(value.Host, stream);
+            FfiConverterUInt16.INSTANCE.Write(value.Port, stream);
+            FfiConverterTypeTlsModeTag.INSTANCE.Write(value.TlsMode, stream);
     }
 }
 
@@ -74914,6 +74956,37 @@ class FfiConverterOptionalTypeQueryPlanInfo: FfiConverterRustBuffer<QueryPlanInf
         } else {
             stream.WriteByte(1);
             FfiConverterTypeQueryPlanInfo.INSTANCE.Write((QueryPlanInfo)value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterOptionalTypeRecordedServerRecord: FfiConverterRustBuffer<RecordedServerRecord?> {
+    public static FfiConverterOptionalTypeRecordedServerRecord INSTANCE = new FfiConverterOptionalTypeRecordedServerRecord();
+
+    public override RecordedServerRecord? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeRecordedServerRecord.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(RecordedServerRecord? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeRecordedServerRecord.INSTANCE.AllocationSize((RecordedServerRecord)value);
+        }
+    }
+
+    public override void Write(RecordedServerRecord? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeRecordedServerRecord.INSTANCE.Write((RecordedServerRecord)value, stream);
         }
     }
 }

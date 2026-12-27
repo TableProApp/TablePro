@@ -197,6 +197,7 @@ fn every_device_field() -> DeviceOnly {
         tls_mode_unsettled: true,
         ssh_profile_unlinked: true,
         recorded_database: None,
+        recorded_server: None,
     }
 }
 

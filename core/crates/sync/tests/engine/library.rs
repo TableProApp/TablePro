@@ -7,12 +7,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
 use serde_json::{Value, json};
+use tablepro_core::TlsMode;
 use tablepro_records::Kind;
 use tablepro_records::record_id::uuid_id;
 use tablepro_storage::{
     ConnectionColor, ConnectionGroup, ConnectionGroupName, ConnectionProject, ConnectionProjectName, ConnectionStore,
     ConnectionTagName, CredentialProfile, DatabaseEnvironment, FavouriteTable, LibraryWrite, SavedConnection,
-    SavedQueryDatabase, SshProfile, StorageError, StoragePaths, TableRef, TableScope,
+    SavedQueryDatabase, SavedSshConfig, SshProfile, StorageError, StoragePaths, TableRef, TableScope,
 };
 use tablepro_sync::adapters::library;
 use tablepro_sync::api::ids::ScopeName;
@@ -761,6 +762,189 @@ async fn a_duckdb_file_changed_here_moves_every_device() {
         fields["additional_fields"],
         json!([{"id": "duckdbFilePath", "value": "/srv/sales.duckdb"}])
     );
+}
+
+fn mac_libsql(kind: &str, fields: Value) -> Value {
+    json!({"name": "Shop", "type": kind, "host": "localhost", "port": 0, "database": "", "username": "",
+        "ssl_config": {"mode": "Disabled", "ca_certificate_path": "", "client_certificate_path": "",
+            "client_key_path": ""},
+        "additional_fields": fields, "future_member": {"kept": true}})
+}
+
+fn url_field(url: &str) -> Value {
+    json!([{"id": "databaseUrl", "value": url}, {"id": "libsqlMode", "value": "remote"}])
+}
+
+fn server_of(saved: &SavedConnection) -> (&str, &str, u16, TlsMode) {
+    (&saved.driver_id, &saved.host, saved.port, saved.tls.mode)
+}
+
+#[tokio::test]
+async fn a_libsql_connection_a_mac_made_opens_its_url_here_and_nothing_goes_back() {
+    let turso = ("libsql", "shop-ada.turso.io", 443, TlsMode::VerifyFull);
+    let untouched = |name| (name, "localhost", 0, TlsMode::Disable);
+    for (kind, fields, opened) in [
+        ("Turso", url_field("libsql://shop-ada.turso.io"), turso),
+        ("libSQL", url_field("https://shop-ada.turso.io/"), turso),
+        (
+            "libSQL",
+            url_field("http://127.0.0.1:8080"),
+            ("libsql", "127.0.0.1", 8080, TlsMode::Disable),
+        ),
+        // The Mac dials these as TLS, or not at all, so no plain connection may stand in.
+        (
+            "libSQL",
+            url_field("libsql://127.0.0.1:8080?tls=0"),
+            untouched("libSQL"),
+        ),
+        ("libSQL", url_field("ws://127.0.0.1:8080"), untouched("libSQL")),
+        (
+            "Turso",
+            url_field("libsql://shop-ada.turso.io?authToken=t"),
+            untouched("Turso"),
+        ),
+        (
+            "Turso",
+            json!([{"id": "libsqlMode", "value": "remote"}]),
+            untouched("Turso"),
+        ),
+        (
+            "libSQL",
+            json!([{"id": "databaseUrl", "value": "https://shop-ada.turso.io"},
+                {"id": "libsqlFilePath", "value": "/Users/ana/shop.db"}, {"id": "libsqlMode", "value": "local"}]),
+            untouched("libSQL"),
+        ),
+    ] {
+        let server = FakeServer::new();
+        let library = Library::new().await;
+        let linux = library.core_device(&server, "dev_linux").await;
+        let mac = Device::new(&server, "dev_mac").await;
+        let id = uuid_id(Uuid::from_u128(CONNECTION));
+        mac.connections.put(&id, mac_libsql(kind, fields.clone()));
+        mac.sync().await;
+        let written = stored_personal(&server, "connection", &id).unwrap().fields;
+
+        let first = linux.sync().await.pushed;
+        let again = linux.sync().await.pushed;
+        let without_base = library
+            .core_device(&server, "dev_linux_again")
+            .await
+            .sync()
+            .await
+            .pushed;
+
+        assert_eq!(server_of(&held(&library)), opened, "{fields}");
+        assert_eq!((first, again, without_base), (0, 0, 0), "{fields}");
+        assert_eq!(stored_personal(&server, "connection", &id).unwrap().fields, written);
+
+        library
+            .store
+            .update_blocking(Uuid::from_u128(CONNECTION), |saved| saved.name = "Shop 2".to_owned())
+            .unwrap();
+        linux.sync().await;
+
+        let mut renamed = written.unwrap();
+        renamed["name"] = json!("Shop 2");
+        assert_eq!(
+            stored_personal(&server, "connection", &id).unwrap().fields,
+            Some(renamed),
+            "{fields}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_libsql_server_changed_here_moves_the_mac_s_url() {
+    let server = FakeServer::new();
+    let library = Library::new().await;
+    let linux = library.core_device(&server, "dev_linux").await;
+    let mac = Device::new(&server, "dev_mac").await;
+    let id = uuid_id(Uuid::from_u128(CONNECTION));
+    mac.connections
+        .put(&id, mac_libsql("Turso", url_field("libsql://shop-ada.turso.io")));
+    mac.sync().await;
+    linux.sync().await;
+
+    library
+        .store
+        .update_blocking(Uuid::from_u128(CONNECTION), |saved| {
+            saved.host = "db.example.com".to_owned();
+            saved.port = 8443;
+        })
+        .unwrap();
+    linux.sync().await;
+
+    let fields = stored_personal(&server, "connection", &id).unwrap().fields.unwrap();
+    assert_eq!(fields["additional_fields"], url_field("https://db.example.com:8443"));
+    assert_eq!(fields["type"], json!("Turso"));
+    assert_eq!(fields["ssl_config"]["mode"], json!("Verify Identity"));
+}
+
+#[tokio::test]
+async fn a_libsql_url_changed_on_the_mac_brings_its_own_tls_here() {
+    let server = FakeServer::new();
+    let library = Library::new().await;
+    let linux = library.core_device(&server, "dev_linux").await;
+    let mac = Device::new(&server, "dev_mac").await;
+    let id = uuid_id(Uuid::from_u128(CONNECTION));
+    for (url, opened) in [
+        ("http://127.0.0.1:8080", ("libsql", "127.0.0.1", 8080, TlsMode::Disable)),
+        (
+            "https://shop-ada.turso.io",
+            ("libsql", "shop-ada.turso.io", 443, TlsMode::VerifyFull),
+        ),
+    ] {
+        mac.connections.put(&id, mac_libsql("libSQL", url_field(url)));
+        mac.sync().await;
+        linux.sync().await;
+
+        assert_eq!(server_of(&held(&library)), opened);
+        assert_eq!(linux.sync().await.pushed, 0);
+    }
+}
+
+#[tokio::test]
+async fn a_libsql_connection_made_here_gets_a_url_the_mac_opens() {
+    let tunnel = |enabled| SavedSshConfig {
+        enabled,
+        ..connection(CONNECTION, "Shop").ssh.unwrap()
+    };
+    for (tls, ssh, url) in [
+        (TlsMode::VerifyFull, None, json!("https://db.example.com:8080")),
+        (TlsMode::Disable, None, json!("http://db.example.com:8080")),
+        (
+            TlsMode::VerifyFull,
+            Some(tunnel(true)),
+            json!("https://db.example.com:8080"),
+        ),
+        // The Mac would send the token in the clear where the tunnel hides it here.
+        (TlsMode::Disable, Some(tunnel(true)), Value::Null),
+    ] {
+        let server = FakeServer::new();
+        let (library, other) = (Library::new().await, Library::new().await);
+        let linux = library.core_device(&server, "dev_linux").await;
+        let windows = other.core_device(&server, "dev_windows").await;
+        let mut saved = SavedConnection {
+            driver_id: "libsql".to_owned(),
+            host: "db.example.com".to_owned(),
+            port: 8080,
+            ssh,
+            ..connection(CONNECTION, "Shop")
+        };
+        saved.tls.mode = tls;
+        library.store.upsert_blocking(saved).unwrap();
+        linux.sync().await;
+        windows.sync().await;
+
+        let id = uuid_id(Uuid::from_u128(CONNECTION));
+        let fields = stored_personal(&server, "connection", &id).unwrap().fields.unwrap();
+        assert_eq!(fields["type"], json!("libSQL"));
+        assert_eq!(fields["additional_fields"][0]["value"], url);
+        for library in [&library, &other] {
+            assert_eq!(server_of(&held(library)), ("libsql", "db.example.com", 8080, tls));
+        }
+        assert_eq!((linux.sync().await.pushed, windows.sync().await.pushed), (0, 0));
+    }
 }
 
 fn duckdb(file: &str) -> SavedConnection {

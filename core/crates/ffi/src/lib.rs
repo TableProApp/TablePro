@@ -203,9 +203,9 @@ pub use library_contents::{
 pub use library_details::{
     AwsTargetKindTag, CloudSqlAuthTag, CloudSqlProxyRecord, CloudflareAuthTag, CloudflareTunnelRecord,
     ConnectionDetailsRecord, CredentialPasswordRecord, CredentialProfileRecord, CredentialReferenceRecord,
-    DeviceSettingsRecord, LocalPasswordSourceRecord, SocksProxyRecord, SshProfileRecord, SshRouteHopRecord,
-    SshRouteRecord, SshRouteTargetRecord, TunnelCommandMethodTag, TunnelCommandRecord, VaultAuthRecord,
-    connection_details_with_connect_timeout,
+    DeviceSettingsRecord, LocalPasswordSourceRecord, RecordedServerRecord, SocksProxyRecord, SshProfileRecord,
+    SshRouteHopRecord, SshRouteRecord, SshRouteTargetRecord, TunnelCommandMethodTag, TunnelCommandRecord,
+    VaultAuthRecord, connection_details_with_connect_timeout,
 };
 pub use library_writes::LibraryWriteReport;
 pub use maintenance::{

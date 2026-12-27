@@ -46,8 +46,8 @@ pub const EXTERNAL_ACCESS: &[&str] = &["blocked", "readOnly", "readWrite"];
 pub const SSL_MODES: &[&str] = &["Disabled", "Preferred", "Required", "Verify CA", "Verify Identity"];
 
 // A connection's `type` is the Mac's `DatabaseType` name; these are the names of the engines the core links, by the
-// core's driver id, as the Linux app's usage data names them. MariaDB runs on the MySQL driver, ScyllaDB on
-// Cassandra's, and Turso on libSQL's, so each reads as its driver's name.
+// core's driver id, as the Linux app's usage data names them. MariaDB runs on the MySQL driver and ScyllaDB on
+// Cassandra's, so each reads as its driver's name. Turso keeps an id of its own, so its records keep their type.
 pub const DRIVER_TYPES: &[(&str, &str)] = &[
     ("cassandra", "Cassandra"),
     ("clickhouse", "ClickHouse"),
@@ -60,6 +60,7 @@ pub const DRIVER_TYPES: &[(&str, &str)] = &[
     ("postgres", "PostgreSQL"),
     ("redis", "Redis"),
     ("sqlite", "SQLite"),
+    ("turso", "Turso"),
 ];
 
 // The wire's name for a core driver id; another id goes as it is.
@@ -72,9 +73,6 @@ pub fn wire_type(driver: &str) -> &str {
 
 // The core driver id for a wire name; a name no linked engine has stays as it is.
 pub fn core_driver(name: &str) -> &str {
-    if name == "Turso" {
-        return "libsql";
-    }
     DRIVER_TYPES
         .iter()
         .find(|(_, known)| *known == name)

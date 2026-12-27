@@ -106,13 +106,13 @@ static MONGODB: DriverCapabilities = DriverCapabilities {
     network_options: &[NetworkOption::DnsSeedList, NetworkOption::AuthDatabase],
     ..network(27017, DataModel::Document, Some(FULL_TLS))
 };
+static LIBSQL: DriverCapabilities = network(443, DataModel::Relational, Some(FULL_TLS));
 static ORACLE: DriverCapabilities = DriverCapabilities {
     network_options: &[NetworkOption::OracleLogin],
     ..network(1521, DataModel::Relational, Some(FULL_TLS))
 };
 static SQLITE: DriverCapabilities = file(&["sqlite"]);
 static DUCKDB: DriverCapabilities = file(&["duckdb"]);
-static LIBSQL: DriverCapabilities = network(443, DataModel::Relational, Some(FULL_TLS));
 static VERIFY_ONLY: DriverCapabilities = network(
     5432,
     DataModel::Relational,
@@ -182,10 +182,10 @@ fn drivers() -> DriverRegistry {
         ("cassandra", &CASSANDRA),
         ("redis", &REDIS),
         ("mongodb", &MONGODB),
+        ("libsql", &LIBSQL),
         ("oracle", &ORACLE),
         ("sqlite", &SQLITE),
         ("duckdb", &DUCKDB),
-        ("libsql", &LIBSQL),
     ])
 }
 
@@ -2191,99 +2191,69 @@ fn tls_the_other_app_used_with_its_ssl_setting_off_is_noted_and_keeps_the_row_ch
 }
 
 #[test]
-fn remote_libsql_and_turso_parse_database_url_without_dropping_its_fields() {
-    let cases = [
+fn a_libsql_server_is_imported_with_tls_unless_its_url_says_http() {
+    let url = |url: &str| BTreeMap::from([("databaseUrl".to_owned(), url.to_owned())]);
+    for (host, port, fields, server) in [
         (
-            "libSQL",
-            Some("remote"),
-            "libsql://notes-ada.turso.io",
-            "notes-ada.turso.io",
-            443,
-            TlsMode::VerifyFull,
+            "localhost",
+            0,
+            url("libsql://shop-ada.turso.io"),
+            ("shop-ada.turso.io", 443, TlsMode::VerifyFull),
         ),
         (
-            "Turso",
-            None,
-            "https://edge-db.turso.io",
-            "edge-db.turso.io",
-            443,
-            TlsMode::VerifyFull,
+            "localhost",
+            0,
+            url("http://127.0.0.1:8080"),
+            ("127.0.0.1", 8080, TlsMode::Disable),
         ),
         (
-            "libSQL",
-            None,
-            "http://127.0.0.1:8080",
-            "127.0.0.1",
+            "https://shop-ada.turso.io",
+            0,
+            BTreeMap::new(),
+            ("shop-ada.turso.io", 443, TlsMode::VerifyFull),
+        ),
+        (
+            "db.example.com",
             8080,
-            TlsMode::Disable,
+            BTreeMap::new(),
+            ("db.example.com", 8080, TlsMode::VerifyFull),
         ),
-        (
-            "libSQL",
-            None,
-            "libsql://127.0.0.1?tls=0",
-            "127.0.0.1",
-            8080,
-            TlsMode::Disable,
-        ),
-        (
-            "libSQL",
-            None,
-            "ws://127.0.0.1:8080",
-            "127.0.0.1",
-            8080,
-            TlsMode::Disable,
-        ),
-    ];
-    for (engine, mode, url, host, port, tls_mode) in cases {
-        let mut fields = BTreeMap::from([("databaseUrl".to_owned(), url.to_owned())]);
-        if let Some(mode) = mode {
-            fields.insert("libsqlMode".to_owned(), mode.to_owned());
+    ] {
+        for engine in ["libSQL", "Turso"] {
+            let row = only_row(ForeignConnection {
+                engine: engine.to_owned(),
+                host: host.to_owned(),
+                port,
+                ssl: None,
+                additional_fields: fields.clone(),
+                ..settings()
+            });
+
+            let mapped = row.connection.expect("a libSQL server");
+            assert_eq!(mapped.driver_id, "libsql");
+            assert_eq!((mapped.host.as_str(), mapped.port, mapped.tls.mode), server);
+            assert!(row.notes.is_empty(), "{:?}", row.notes);
         }
-        let row = only_row(ForeignConnection {
-            engine: engine.to_owned(),
-            host: "localhost".to_owned(),
-            port: 0,
-            additional_fields: fields,
-            ..settings()
-        });
-        let mapped = row.connection.expect("a supported remote libsql engine");
-        assert_eq!(mapped.driver_id, "libsql", "{url}");
-        assert_eq!(mapped.host, host, "{url}");
-        assert_eq!(mapped.port, port, "{url}");
-        assert_eq!(mapped.tls.mode, tls_mode, "{url}");
-        assert!(row.notes.is_empty(), "{url}: {:?}", row.notes);
     }
 }
 
 #[test]
-fn local_libsql_is_not_mapped_as_a_network_host() {
-    let explicit_local = only_row(ForeignConnection {
-        engine: "libSQL".to_owned(),
-        host: String::new(),
-        port: 0,
-        additional_fields: [
-            ("libsqlMode".to_owned(), "local".to_owned()),
-            ("libsqlFilePath".to_owned(), "/Users/me/local.db".to_owned()),
-        ]
-        .into(),
-        ..settings()
-    });
-    assert!(explicit_local.connection.is_none());
-    assert!(!explicit_local.selected_by_default);
-    assert_eq!(
-        explicit_local.notes,
-        [RowNote::UnsupportedEngine {
-            engine: "libSQL".to_owned()
-        }]
-    );
+fn a_libsql_file_or_a_url_that_names_no_server_is_not_imported() {
+    for (field, value) in [
+        ("libsqlFilePath", "/Users/me/local.db"),
+        ("databaseUrl", ""),
+        ("databaseUrl", "file:///Users/me/local.db"),
+        ("databaseUrl", "ws://127.0.0.1:8080"),
+        ("databaseUrl", "libsql://shop-ada.turso.io?authToken=secret"),
+    ] {
+        let row = only_row(ForeignConnection {
+            engine: "libSQL".to_owned(),
+            additional_fields: BTreeMap::from([(field.to_owned(), value.to_owned())]),
+            ..settings()
+        });
 
-    let file_only = only_row(ForeignConnection {
-        engine: "Turso".to_owned(),
-        host: String::new(),
-        port: 0,
-        additional_fields: [("libsqlFilePath".to_owned(), "/Users/me/local.db".to_owned())].into(),
-        ..settings()
-    });
-    assert!(file_only.connection.is_none());
-    assert!(!file_only.selected_by_default);
+        assert!(row.connection.is_none(), "{value}");
+        assert!(!row.selected_by_default);
+        assert!(!format!("{:?}", row.notes).contains("secret"));
+    }
 }
