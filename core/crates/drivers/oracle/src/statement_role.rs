@@ -120,6 +120,21 @@ impl CompiledUnit {
     }
 }
 
+// A query that declares a function of its own, or reaches another database.
+pub(crate) fn declares_code(sql: &str) -> bool {
+    let words = words(sql, usize::MAX);
+    let word = |index: usize| words.get(index).map(HeaderWord::keyword).unwrap_or_default();
+    word(0) == "WITH" && matches!(word(1), "FUNCTION" | "PROCEDURE") || words.iter().any(|word| word.keyword() == "@")
+}
+
+// Every name and keyword of a statement, as the dictionary spells it.
+pub(crate) fn names(sql: &str) -> impl Iterator<Item = String> {
+    words(sql, usize::MAX)
+        .into_iter()
+        .filter(|word| word.quoted || word.text.starts_with(char::is_alphabetic))
+        .map(|word| word.text)
+}
+
 pub(crate) fn commits(sql: &str) -> bool {
     header(sql).first().is_some_and(|word| word.keyword() == "COMMIT")
 }

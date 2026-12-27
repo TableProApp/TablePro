@@ -41,7 +41,8 @@ impl TlsConfig {
     }
 
     pub fn validate(&self, caps: &TlsCapabilities, route: TransportClass) -> Result<(), ConfigError> {
-        // No driver checks a chain without the server's name yet, so Verify CA is refused rather than run as another mode.
+        // The drivers that check a chain without the server's name take Verify CA before they ask here. For the others it
+        // is refused rather than run as another mode.
         if self.mode == TlsMode::VerifyCa || !caps.modes.contains(&self.mode) {
             return Err(ConfigError::UnsupportedTlsMode);
         }

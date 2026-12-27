@@ -2,14 +2,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use tablepro_core::{ClientIdentity, ConnectOptions, DatabaseDriver, ErrorCategory, TlsConfig, WorkspaceSettings};
+use tablepro_core::{
+    ClientIdentity, ConnectOptions, DatabaseDriver, DriverError, ErrorCategory, TlsConfig, TlsMode, WorkspaceSettings,
+};
 use tablepro_driver_oracle::OracleDriver;
 use tablepro_test_fixtures::{OracleFixture, PkiFile, TestPki};
 use tablepro_test_support::conformance::{
     ClientIdentityEngine, ConformanceFailure, TlsConformanceEngine, test_liveness,
 };
 
-use crate::support::{direct, options_over, password};
+use crate::support::{dial, direct, options_over, password};
 
 pub struct OracleTlsEngine {
     fixture: OracleFixture,
@@ -108,4 +110,25 @@ mod suite {
         engine: OracleTlsEngine,
         client_identity: true,
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn verify_ca_takes_any_name_its_authority_signed() {
+    let engine = OracleTlsEngine::start().await.expect("a server with TLS");
+    let verify_ca = |ca: &Path| TlsConfig {
+        mode: TlsMode::VerifyCa,
+        ca_file: Some(ca.to_owned()),
+        server_name: Some("not.the.server.example".to_owned()),
+        ..TlsConfig::disabled()
+    };
+
+    dial(engine.connect_options(verify_ca(&engine.ca)))
+        .await
+        .expect("a certificate of the authority");
+    let stranger = dial(engine.connect_options(verify_ca(&engine.unrelated_ca)))
+        .await
+        .err()
+        .expect("a certificate of another authority");
+    assert!(matches!(stranger, DriverError::Tls { .. }), "{stranger:?}");
 }

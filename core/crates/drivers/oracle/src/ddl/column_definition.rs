@@ -60,7 +60,7 @@ pub(super) fn column_definition(dialect: &OracleDialect, column: &DraftColumn) -
 }
 
 // The one attribute the catalogue leaves unmodeled is the clause itself, DEFAULT ON NULL.
-fn default_keyword(attributes: Option<&ColumnAttributes>) -> &str {
+pub(super) fn default_keyword(attributes: Option<&ColumnAttributes>) -> &str {
     attributes
         .and_then(|attributes| attributes.unmodeled.first())
         .map_or("DEFAULT", |attribute| attribute.name.as_str())

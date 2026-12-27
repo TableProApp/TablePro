@@ -1,6 +1,7 @@
 mod activity;
 #[cfg(test)]
 mod app_sql_tests;
+mod bfile;
 mod call;
 mod capabilities;
 mod catalog;
@@ -11,6 +12,7 @@ mod ddl;
 mod debugger;
 mod decode;
 mod describe;
+mod details;
 mod dialect;
 mod driver;
 mod dump;
@@ -29,9 +31,11 @@ mod relay;
 mod server;
 mod server_output;
 mod session;
+mod session_state;
 mod settings;
 mod statement_role;
 mod stop;
+mod tls_modes;
 mod tns;
 mod upstream;
 mod write_batch;

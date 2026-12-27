@@ -11,6 +11,7 @@ use crate::catalog::{Cells, column_type};
 use crate::editor_run::{RunOutcome, stopped};
 use crate::errors::ends_connection;
 use crate::session::{Events, Session};
+use crate::session_state::current_schema;
 use crate::statement_role::{StatementRole, bare};
 
 pub(crate) const VARIANTS: &[ExplainVariant] = &[
@@ -130,6 +131,11 @@ impl PlanRun<'_> {
         }
         Ok(RunOutcome {
             end,
+            // Only an actual plan ran the statement.
+            schema: match kind {
+                PlanKind::Actual => current_schema(self.session)?,
+                PlanKind::Estimated => None,
+            },
             transaction: match self.open {
                 true => TransactionState::InTransaction,
                 false => TransactionState::Idle,

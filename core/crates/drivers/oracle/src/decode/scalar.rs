@@ -2,7 +2,7 @@ use chrono::{NaiveDate, NaiveDateTime};
 use oracledb::{Metadata, OracleIntervalDS, OracleIntervalYM, OracleNumber, OracleTimestamp};
 use tablepro_core::Value;
 use tablepro_core::column::ColumnKind;
-use tablepro_core::value::{OffsetTimestamp, SqlDecimal, SqlInterval, Temporal, UndecodableReason};
+use tablepro_core::value::{SqlDecimal, SqlInterval, Temporal, UndecodableReason};
 
 use super::{other, undecodable};
 use crate::column_type::number_kind;
@@ -31,17 +31,7 @@ pub(super) fn timestamp(stamp: &OracleTimestamp, metadata: &Metadata) -> Value {
     }
 }
 
-// The crate reads the instant in UTC and drops the offset it was stored with.
-pub(super) fn timestamp_utc(stamp: &OracleTimestamp, metadata: &Metadata) -> Value {
-    match naive(stamp) {
-        Some(stamp) => Value::TimestampTz(Temporal::Finite(OffsetTimestamp::from_datetime(
-            stamp.and_utc().fixed_offset(),
-        ))),
-        None => undecodable(metadata, UndecodableReason::OutOfRange),
-    }
-}
-
-fn naive(stamp: &OracleTimestamp) -> Option<NaiveDateTime> {
+pub(super) fn naive(stamp: &OracleTimestamp) -> Option<NaiveDateTime> {
     // Oracle has no year 0, where chrono counts 1 BC as 0.
     let year = i32::from(stamp.year());
     let year = if year < 0 { year + 1 } else { year };

@@ -2,7 +2,7 @@ use tablepro_core::ddl::ddl_sql::{column_list, default_sql};
 use tablepro_core::ddl::{BuildDdlError, ColumnAlteration, TableChanges, TableDefinition};
 use tablepro_core::dialect::SqlDialect;
 
-use super::column_definition::{column_comment, column_definition};
+use super::column_definition::{column_comment, column_definition, default_keyword};
 use super::constraints::{create_index, drop_index, foreign_key, is_generated_name};
 use super::drop::ignoring;
 use crate::dialect::{OracleDialect, quote};
@@ -129,8 +129,10 @@ fn modification(dialect: &OracleDialect, alteration: &ColumnAlteration) -> Resul
     if changed.default {
         let column_type = draft.column_type.column_type(dialect, &draft.name)?;
         // Oracle has no way to take a default away, and reads DEFAULT NULL as none.
-        let default = default_sql(dialect, &draft.name, &draft.default, &column_type)?;
-        parts.push(format!("DEFAULT {}", default.as_deref().unwrap_or("NULL")));
+        parts.push(match default_sql(dialect, &draft.name, &draft.default, &column_type)? {
+            Some(default) => format!("{} {default}", default_keyword(Some(&alteration.original.attributes))),
+            None => "DEFAULT NULL".to_owned(),
+        });
     }
     if changed.nullability && !loses_not_null(alteration) {
         parts.push(if draft.nullable { "NULL" } else { "NOT NULL" }.to_owned());

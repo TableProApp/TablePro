@@ -17,7 +17,7 @@ fn dialect() -> OracleDialect {
     OracleDialect::new(19)
 }
 
-fn table(name: &str) -> TableRef {
+pub(super) fn table(name: &str) -> TableRef {
     TableRef::new(Some("SHOP".to_owned()), name)
 }
 
@@ -38,7 +38,7 @@ fn column(name: &str, declared: &str) -> ColumnDefinition {
     )
 }
 
-fn numbered(name: &str, identity: IdentityStyle) -> ColumnDefinition {
+pub(super) fn numbered(name: &str, identity: IdentityStyle) -> ColumnDefinition {
     let mut column = column(name, "NUMBER(10)");
     column.info.nullable = false;
     column.info.is_auto_increment = true;
@@ -56,7 +56,7 @@ fn computed(name: &str, expression: &str) -> ColumnDefinition {
     column
 }
 
-fn orders() -> TableDefinition {
+pub(super) fn orders() -> TableDefinition {
     let mut id = column("ID", "NUMBER(10)");
     id.info.primary_key = true;
     id.info.nullable = false;
@@ -127,7 +127,7 @@ fn alter(original: &TableDefinition, edit: impl FnOnce(&mut TableDraft)) -> Resu
     dialect().plan_alter_table(original, &diff_table(original, &draft))
 }
 
-fn sql(plan: Result<DdlPlan, BuildDdlError>) -> Vec<String> {
+pub(super) fn sql(plan: Result<DdlPlan, BuildDdlError>) -> Vec<String> {
     plan.unwrap().sql().into_iter().map(str::to_owned).collect()
 }
 
@@ -414,7 +414,7 @@ fn numbering_can_stop_and_never_start() {
 }
 
 #[test]
-fn a_default_on_null_is_left_alone_and_its_column_can_still_grow() {
+fn a_default_on_null_stays_one_when_its_value_or_type_changes() {
     let mut original = orders();
     original.columns[1].info.nullable = false;
     original.columns[1].attributes.unmodeled = vec![UnmodeledAttribute::new(DEFAULT_ON_NULL)];
@@ -430,9 +430,14 @@ fn a_default_on_null_is_left_alone_and_its_column_can_still_grow() {
         refusal(alter(&original, |draft| draft.columns[1].nullable = true)),
         unmodeled
     );
+    let defaulting = |default: ColumnDefault| sql(alter(&original, |draft| draft.columns[1].default = default));
     assert_eq!(
-        refusal(alter(&original, |draft| draft.columns[1].default = ColumnDefault::None)),
-        unmodeled
+        defaulting(ColumnDefault::Literal(Value::Text("old".to_owned()))),
+        ["ALTER TABLE \"SHOP\".\"ORDERS\" MODIFY (\"STATUS\" DEFAULT ON NULL 'old')"]
+    );
+    assert_eq!(
+        defaulting(ColumnDefault::None),
+        ["ALTER TABLE \"SHOP\".\"ORDERS\" MODIFY (\"STATUS\" DEFAULT NULL)"]
     );
 }
 

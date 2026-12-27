@@ -131,6 +131,8 @@ mongodb = { version = "3.9.1", default-features = false, features = [
     "rustls-tls-aws-lc",
     "dns-resolver",
 ] }
+# The zone rules that turn a moment and a region's name into its clock. Already built for oracledb.
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 csv = "1.4"
 # Already built for duckdb's arrow, with its terminal support; a text

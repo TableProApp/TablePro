@@ -11,6 +11,7 @@ use tablepro_core::{
 use tablepro_net::tls::build_client_config;
 use tokio_util::sync::CancellationToken;
 
+use crate::decode::RegionNames;
 use crate::errors::{ends_connection, map_error, map_login_error};
 use crate::link::OracleLink;
 use crate::relay::Relay;
@@ -28,6 +29,7 @@ pub(crate) struct OracleEndpoint {
     driver_name: String,
     liveness: LivenessPolicy,
     lock_timeout: Duration,
+    regions: Arc<RegionNames>,
 }
 
 impl OracleEndpoint {
@@ -65,6 +67,7 @@ impl OracleEndpoint {
             driver_name: format!("{APPLICATION_NAME} : {}", environment.client_version),
             liveness,
             lock_timeout: settings.lock_timeout,
+            regions: Arc::default(),
         })
     }
 
@@ -123,7 +126,7 @@ impl OracleEndpoint {
             }
         };
         match outcome {
-            Ok(client) => Ok(OracleLink::new(client, relay)),
+            Ok(client) => Ok(OracleLink::new(client, relay, self.regions.clone())),
             Err(error) => {
                 let failure = relay.take_failure().filter(|_| ends_connection(&error));
                 // The crate waits on its socket for as long as the relay holds it.
@@ -207,5 +210,9 @@ fn tls_plan(target: &NetworkTarget) -> Result<Option<TlsPlan>, DriverError> {
     };
     let server_name = ServerName::try_from(target.tls_server_name().to_owned())
         .map_err(|_| DriverError::Config(ConfigError::InvalidServerName))?;
-    Ok(Some(TlsPlan { config, server_name }))
+    Ok(Some(TlsPlan {
+        config,
+        server_name,
+        name_is_given: target.tls.server_name.is_some(),
+    }))
 }

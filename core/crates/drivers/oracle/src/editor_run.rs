@@ -14,6 +14,8 @@ use crate::statement_role::{StatementRole, commits};
 pub(crate) struct RunOutcome {
     pub(crate) end: RunEnd,
     pub(crate) transaction: TransactionState,
+    // Where the run left the session, and None where the server would not say.
+    pub(crate) schema: Option<String>,
 }
 
 // One run on an editor tab's own connection.
@@ -216,8 +218,8 @@ impl EditorRun<'_> {
         self.session.gate().hold();
         self.session.settle()?;
         // Ending a transaction that is not there does no harm.
-        let holds = notices.collect(self.session, self.events)?.unwrap_or(true);
-        if holds && !self.open {
+        let settled = notices.collect(self.session, self.events)?;
+        if settled.in_transaction.unwrap_or(true) && !self.open {
             match end {
                 RunEnd::Completed => self.session.commit()?,
                 _ => self.session.roll_back()?,
@@ -227,12 +229,16 @@ impl EditorRun<'_> {
             true => TransactionState::InTransaction,
             false => TransactionState::Idle,
         };
-        Ok(RunOutcome { end, transaction })
+        Ok(RunOutcome {
+            end,
+            transaction,
+            schema: settled.schema,
+        })
     }
 }
 
 // Text the splitter cannot finish goes whole, so the error is the server's own.
-fn statements(sql: &str) -> Vec<(usize, &str)> {
+pub(crate) fn statements(sql: &str) -> Vec<(usize, &str)> {
     let plan = ScriptPlan::build(
         sql,
         SqlGrammar::Oracle,

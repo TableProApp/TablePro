@@ -11,6 +11,7 @@ mod byte_limited_sink;
 mod call_options;
 mod capabilities;
 mod catalog_budget;
+mod catalog_details;
 mod certificate_file_problem;
 mod client_identity;
 pub mod column;
@@ -78,6 +79,7 @@ pub mod quick_open;
 mod read_emitter;
 mod read_only_refusal;
 mod read_statement;
+mod redirect_problem;
 mod registry;
 mod result_batch;
 mod result_event;
@@ -142,6 +144,10 @@ pub use capabilities::{
     ScriptExecution, StatementStop,
 };
 pub use catalog_budget::CatalogBudget;
+pub use catalog_details::{
+    CatalogDetails, PartitionInfo, RoutineSummary, SchemaSummary, TableColumns, TableForeignKeys, TableSummary,
+    TriggerScope, TriggerSummary, TriggerTarget, TriggerTiming,
+};
 pub use certificate_file_problem::CertificateFileProblem;
 pub use client_identity::ClientIdentity;
 pub use column::ColumnInfo;
@@ -155,7 +161,7 @@ pub use connection_warning::ConnectionWarning;
 pub use copy_in::{CopyInPiece, CopyInRows, CopyInSummary};
 pub use credentials::Credentials;
 pub use driver::DatabaseDriver;
-pub use editor_session::{EditorSession, EditorSessionId, EditorSessionOptions, EditorSessionState};
+pub use editor_session::{EditorSession, EditorSessionId, EditorSessionOptions, EditorSessionState, SessionHeldState};
 pub use editor_session_status::EditorSessionStatus;
 pub use engine_category::EngineCategory;
 pub use engine_stop::{CallResource, EngineStop, StopDelivery, StopScope};
@@ -196,6 +202,7 @@ pub use query_timeout::QueryTimeout;
 pub use read_emitter::ReadEmitter;
 pub use read_only_refusal::ReadOnlyRefusal;
 pub use read_statement::ReadStatement;
+pub use redirect_problem::RedirectProblem;
 pub use registry::DriverRegistry;
 pub use result_batch::ResultBatch;
 pub use result_event::{ResultEvent, RunEnd, RunSummary, ServerNotice, Truncation};

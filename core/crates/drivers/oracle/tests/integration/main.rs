@@ -4,6 +4,7 @@
 )]
 
 mod activity;
+mod catalog;
 mod conformance_engine;
 mod debugger;
 mod dump;
@@ -13,8 +14,10 @@ mod metadata;
 mod principals;
 mod query_plan;
 mod round_trip;
+mod session_state;
 mod sessions;
 mod support;
 mod tls;
 mod value_corpus;
+mod values;
 mod write_batch;

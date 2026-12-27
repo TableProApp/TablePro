@@ -2,7 +2,7 @@ use oracledb::{DbObject, Error, FromDbValue, Metadata, NestedTable, Varray};
 use tablepro_core::Value;
 use tablepro_core::value::{Temporal, UndecodableReason};
 
-use super::{Source, decode, undecodable};
+use super::{Source, Zones, decode, undecodable};
 
 struct Attribute {
     object: DbObject,
@@ -22,7 +22,7 @@ impl Source for &mut Attribute {
 }
 
 // As the constructor that makes it, `SHOP.POINT(1, 2)`.
-pub(super) fn object_text(object: DbObject) -> Result<String, Error> {
+pub(super) fn object_text(object: DbObject, zones: &Zones<'_>) -> Result<String, Error> {
     let kind = object.db_object_type().clone();
     let mut attribute = Attribute {
         object,
@@ -31,7 +31,7 @@ pub(super) fn object_text(object: DbObject) -> Result<String, Error> {
     let mut parts = Vec::with_capacity(kind.attributes().len());
     for metadata in kind.attributes() {
         attribute.name = metadata.name().to_owned();
-        parts.push(literal(&decode(&mut attribute, metadata)?));
+        parts.push(literal(&decode(&mut attribute, metadata, zones)?));
     }
     Ok(format!("{}({})", kind.fqn(), parts.join(", ")))
 }
@@ -70,9 +70,13 @@ impl<C: Collection> Source for Elements<C> {
     }
 }
 
-pub(super) fn elements<C: Collection>(collection: C, element: Option<&Metadata>) -> Result<Vec<Value>, Error> {
+pub(super) fn elements<C: Collection>(
+    collection: C,
+    element: Option<&Metadata>,
+    zones: &Zones<'_>,
+) -> Result<Vec<Value>, Error> {
     match element {
-        Some(metadata) => decode(Elements(collection), metadata),
+        Some(metadata) => decode(Elements(collection), metadata, zones),
         None => Ok(Vec::new()),
     }
 }

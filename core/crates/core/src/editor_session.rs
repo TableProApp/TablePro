@@ -3,6 +3,7 @@ use async_trait::async_trait;
 use crate::call_options::CallOptions;
 use crate::copy_in::{CopyInRows, CopyInSummary};
 use crate::error::DriverError;
+use crate::meta::TableRef;
 use crate::plan::{ExplainStep, ExplainVariant};
 use crate::result_event::RunSummary;
 use crate::result_sink::ResultSink;
@@ -50,6 +51,15 @@ pub struct EditorSessionOptions {
     /// session's database when it connects. Elsewhere the session opens in
     /// the connection's and `EditorSession::use_database` moves it.
     pub database: Option<String>,
+}
+
+/// What closing a session would lose besides its transaction, as the
+/// server says.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SessionHeldState {
+    /// Temporary tables that keep rows for this session alone. A long
+    /// list may be cut.
+    pub temporary_tables: Vec<TableRef>,
 }
 
 /// One editor tab's own connection to the server.
@@ -134,6 +144,32 @@ pub trait EditorSession: Send + Sync {
         Err(DriverError::Unsupported {
             feature: crate::UnsupportedFeature::DatabaseSwitching,
         })
+    }
+
+    /// The schema an unqualified name resolves to now, where a session
+    /// moves between the schemas of one database. It follows the user's
+    /// own statements, and `None` means the driver does not say.
+    fn schema(&self) -> Option<String> {
+        None
+    }
+
+    /// Resolve unqualified names in `schema` from now on, keeping what
+    /// the session holds.
+    async fn use_schema(&self, _schema: &str, _options: CallOptions) -> Result<(), DriverError> {
+        Err(DriverError::Unsupported {
+            feature: crate::UnsupportedFeature::DatabaseSwitching,
+        })
+    }
+
+    async fn held_state(&self, _options: CallOptions) -> Result<SessionHeldState, DriverError> {
+        Ok(SessionHeldState::default())
+    }
+
+    /// Put a new connection in place of a lost one, in the same schema.
+    /// `false` leaves the session `Lost`: it had run something a new
+    /// connection would not know of, or the driver never does this.
+    async fn reopen(&self, _options: CallOptions) -> Result<bool, DriverError> {
+        Ok(false)
     }
 
     async fn close(&self);

@@ -7,24 +7,30 @@ use tablepro_core::plan::ExplainVariant;
 use tablepro_core::statement::Statement;
 use tablepro_core::{
     CallOptions, DriverError, EditorSession, EditorSessionId, EditorSessionOptions, EditorSessionState, LossPhase,
-    ResultEvent, ResultSink, RunEnd, RunOptions, RunSummary, SessionControl, SinkFlow, StopReason, StopRequest,
-    TimeoutPhase, TransactionState, UnsupportedFeature, UserSql, deadline_elapsed,
+    ResultEvent, ResultSink, RunEnd, RunOptions, RunSummary, SessionControl, SessionHeldState, SinkFlow, StopReason,
+    StopRequest, TimeoutPhase, TransactionState, UnsupportedFeature, UserSql, deadline_elapsed,
 };
 use tokio::sync::{MutexGuard, OwnedMutexGuard, mpsc};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::call::forward;
-use crate::editor_run::{EditorRun, RunOutcome};
+use crate::editor_run::{EditorRun, RunOutcome, statements};
 use crate::endpoint::OracleEndpoint;
+use crate::errors::ends_connection;
 use crate::explain::{PlanKind, PlanRun};
 use crate::link::OracleLink;
 use crate::server_output;
 use crate::session::{Events, Session, commit_unknown};
+use crate::session_state::{self, Ran, current_schema};
 use crate::stop::StopGate;
 
 const LOST_IDLE: DriverError = DriverError::ConnectionLost {
     during: LossPhase::Idle,
+};
+const TOO_LONG: DriverError = DriverError::Timeout {
+    phase: TimeoutPhase::Statement,
+    server_cancelled: false,
 };
 const LOST_RUNNING: DriverError = DriverError::ConnectionLost {
     during: LossPhase::Statement,
@@ -43,6 +49,10 @@ struct Held {
 }
 
 struct Shared {
+    endpoint: Arc<OracleEndpoint>,
+    schema: Mutex<Option<String>>,
+    ran: Mutex<Ran>,
+    closed: AtomicBool,
     held: Arc<tokio::sync::Mutex<Option<Held>>>,
     running: AtomicBool,
     lost: AtomicBool,
@@ -63,21 +73,40 @@ enum Work {
     Plan(PlanKind, UserSql),
 }
 
+async fn open_link<T, W>(
+    endpoint: &OracleEndpoint,
+    cancel: &CancellationToken,
+    first: W,
+) -> Result<(OracleLink, T), DriverError>
+where
+    T: Send + 'static,
+    W: FnOnce(&Session<'_>) -> Result<T, DriverError> + Send + 'static,
+{
+    let link = endpoint.open_workspace(cancel).await?;
+    let gate = Arc::new(link.gate()?);
+    let setting_up = link.work(gate, move |session: &Session<'_>| {
+        server_output::enable(session)?;
+        first(session)
+    });
+    let answer = endpoint.within_login(cancel, setting_up).await?;
+    Ok((link, answer))
+}
+
 impl OracleEditorSession {
     pub(crate) async fn open(
-        endpoint: &OracleEndpoint,
+        endpoint: &Arc<OracleEndpoint>,
         options: EditorSessionOptions,
         cancel: CancellationToken,
     ) -> Result<Arc<Self>, DriverError> {
-        let link = endpoint.open_workspace(&cancel).await?;
-        let gate = Arc::new(link.gate()?);
-        endpoint
-            .within_login(&cancel, link.work(gate, server_output::enable))
-            .await?;
+        let (link, schema) = open_link(endpoint, &cancel, current_schema).await?;
         let liveness = endpoint.liveness();
         Ok(Arc::new(Self {
             id: EditorSessionId::new(),
             shared: Arc::new(Shared {
+                endpoint: endpoint.clone(),
+                schema: Mutex::new(schema),
+                ran: Mutex::new(Ran::default()),
+                closed: AtomicBool::new(false),
                 held: Arc::new(tokio::sync::Mutex::new(Some(Held {
                     link,
                     transaction: TransactionState::Idle,
@@ -152,9 +181,7 @@ impl Shared {
         tokio::select! {
             biased;
             () = options.cancel().cancelled() => Err(DriverError::Cancelled),
-            () = deadline_elapsed(options.deadline()) => {
-                Err(DriverError::Timeout { phase: TimeoutPhase::Statement, server_cancelled: false })
-            }
+            () = deadline_elapsed(options.deadline()) => Err(TOO_LONG),
             held = self.held.lock() => Ok(held),
         }
     }
@@ -170,6 +197,14 @@ impl Shared {
         let Some(session) = held.as_mut().filter(|_| !self.lost.load(Ordering::SeqCst)) else {
             return Err(LOST_IDLE);
         };
+        // Nothing is sent on a connection the server has closed meanwhile, and the error says so.
+        if session.link.is_closed() {
+            self.lost.store(true, Ordering::SeqCst);
+            let failure = session.link.failure();
+            *held = None;
+            return Err(failure.unwrap_or(LOST_IDLE));
+        }
+        self.note(&work);
         let started = Instant::now();
         self.running.store(true, Ordering::SeqCst);
         let request = StopRequest::new();
@@ -179,6 +214,7 @@ impl Shared {
         let (end, transaction_state) = match outcome {
             Some(Ok(outcome)) => {
                 session.transaction = outcome.transaction;
+                self.moved_to(outcome.schema);
                 (Ok(outcome.end), outcome.transaction)
             }
             lost => {
@@ -199,6 +235,101 @@ impl Shared {
             end: end?,
             transaction_state,
         })
+    }
+
+    fn note(&self, work: &Work) {
+        let mut ran = self.ran.lock().unwrap_or_else(PoisonError::into_inner);
+        match work {
+            Work::Script(sql) => statements(sql.as_str()).iter().for_each(|(_, text)| ran.note(text)),
+            Work::Bound(statement) => statements(statement.sql()).iter().for_each(|(_, text)| ran.note(text)),
+            Work::Plan(PlanKind::Actual, sql) => ran.note(sql.as_str()),
+            Work::Plan(PlanKind::Estimated, _) => {}
+        }
+    }
+
+    fn moved_to(&self, schema: Option<String>) {
+        if schema.is_some() {
+            *self.schema.lock().unwrap_or_else(PoisonError::into_inner) = schema;
+        }
+    }
+
+    async fn replacement(
+        &self,
+        schema: Option<String>,
+        options: &CallOptions,
+    ) -> Result<Option<OracleLink>, DriverError> {
+        let ran = self.ran.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if ran.is_beyond_reads() || self.closed.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
+        let opening = open_link(&self.endpoint, options.cancel(), move |session| {
+            let Some(schema) = schema else { return Ok(false) };
+            session_state::use_schema(session, &schema)?;
+            Ok(!ran.may_have_called_code(session, &schema)?)
+        });
+        let (link, same) = tokio::select! {
+            opened = opening => opened?,
+            () = deadline_elapsed(options.deadline()) => return Err(TOO_LONG),
+        };
+        Ok(same.then_some(link))
+    }
+
+    // A question of the driver's own, on a task of its own like a run, so a dropped caller leaves no statement behind.
+    async fn ask<T, W>(self: &Arc<Self>, options: CallOptions, work: W) -> Result<T, DriverError>
+    where
+        T: Send + 'static,
+        W: FnOnce(&Session<'_>) -> Result<T, DriverError> + Send + 'static,
+    {
+        let cancel_on_drop = options.cancel().clone().drop_guard();
+        let shared = self.clone();
+        let asking = tokio::spawn(async move { shared.ask_held(&options, work).await });
+        let answer = asking.await.unwrap_or(Err(LOST_RUNNING));
+        drop(cancel_on_drop.disarm());
+        answer
+    }
+
+    async fn ask_held<T, W>(&self, options: &CallOptions, work: W) -> Result<T, DriverError>
+    where
+        T: Send + 'static,
+        W: FnOnce(&Session<'_>) -> Result<T, DriverError> + Send + 'static,
+    {
+        let mut held = self.turn(options).await?;
+        let Some(session) = held.as_ref().filter(|_| !self.lost.load(Ordering::SeqCst)) else {
+            return Err(LOST_IDLE);
+        };
+        let answer = self.answered(&session.link, options, work).await;
+        if answer.as_ref().is_err_and(ends_connection) {
+            self.lost.store(true, Ordering::SeqCst);
+            *held = None;
+        }
+        answer
+    }
+
+    async fn answered<T, W>(&self, link: &OracleLink, options: &CallOptions, work: W) -> Result<T, DriverError>
+    where
+        T: Send + 'static,
+        W: FnOnce(&Session<'_>) -> Result<T, DriverError> + Send + 'static,
+    {
+        let gate = Arc::new(link.gate()?);
+        let asking = link.work(gate.clone(), move |session: &Session<'_>| {
+            let answer = work(session);
+            session.gate().hold();
+            session.settle()?;
+            answer
+        });
+        tokio::pin!(asking);
+        let stopped = tokio::select! {
+            biased;
+            answer = &mut asking => return answer,
+            () = options.cancel().cancelled() => DriverError::Cancelled,
+            () = deadline_elapsed(options.deadline()) => TOO_LONG,
+        };
+        gate.stop();
+        match tokio::time::timeout(self.break_grace, asking).await {
+            Ok(Err(error)) if ends_connection(&error) => Err(error),
+            Ok(_) => Err(stopped),
+            Err(_) => Err(LOST_RUNNING),
+        }
     }
 
     // Stops the run on a cancel or at the deadline, and gives it the cancel grace to end. None once that passed.
@@ -276,7 +407,7 @@ impl EditorSession for OracleEditorSession {
     }
 
     fn state(&self) -> EditorSessionState {
-        if self.shared.lost.load(Ordering::SeqCst) {
+        if self.shared.lost.load(Ordering::SeqCst) || self.shared.closed.load(Ordering::SeqCst) {
             EditorSessionState::Lost
         } else if self.shared.running.load(Ordering::SeqCst) {
             EditorSessionState::Running
@@ -313,12 +444,57 @@ impl EditorSession for OracleEditorSession {
         held.as_ref().map(|held| held.transaction).ok_or(LOST_IDLE)
     }
 
+    fn schema(&self) -> Option<String> {
+        self.shared
+            .schema
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    async fn use_schema(&self, schema: &str, options: CallOptions) -> Result<(), DriverError> {
+        let wanted = schema.to_owned();
+        let moved = self.shared.ask(options, move |session| {
+            session_state::use_schema(session, &wanted)?;
+            current_schema(session)
+        });
+        self.shared.moved_to(moved.await?);
+        Ok(())
+    }
+
+    async fn held_state(&self, options: CallOptions) -> Result<SessionHeldState, DriverError> {
+        self.shared.ask(options, session_state::held_state).await
+    }
+
+    async fn reopen(&self, options: CallOptions) -> Result<bool, DriverError> {
+        let shared = &self.shared;
+        let mut held = shared.turn(&options).await?;
+        let alive = held.as_ref().is_some_and(|held| !held.link.is_closed());
+        if alive && !shared.lost.load(Ordering::SeqCst) {
+            return Ok(true);
+        }
+        let Some(link) = shared.replacement(self.schema(), &options).await? else {
+            return Ok(false);
+        };
+        // The tab may have been closed meanwhile.
+        if shared.closed.load(Ordering::SeqCst) {
+            return Ok(false);
+        }
+        *held = Some(Held {
+            link,
+            transaction: TransactionState::Idle,
+        });
+        shared.lost.store(false, Ordering::SeqCst);
+        Ok(true)
+    }
+
     fn control(&self) -> Option<&dyn SessionControl> {
         Some(self)
     }
 
     async fn close(&self) {
         let shared = &self.shared;
+        shared.closed.store(true, Ordering::SeqCst);
         shared.lost.store(true, Ordering::SeqCst);
         if let Some((request, gate)) = shared.current.lock().unwrap_or_else(PoisonError::into_inner).take() {
             request.request(StopReason::Shutdown);
@@ -373,6 +549,8 @@ impl SessionControl for OracleEditorSession {
     async fn begin(&self, options: CallOptions) -> Result<(), DriverError> {
         let mut held = self.shared.turn(&options).await?;
         held.as_mut().ok_or(LOST_IDLE)?.transaction = TransactionState::InTransaction;
+        let mut ran = self.shared.ran.lock().unwrap_or_else(PoisonError::into_inner);
+        ran.begin_transaction();
         Ok(())
     }
 

@@ -146,18 +146,18 @@ pub(crate) fn column_type(declaration: &str) -> ColumnType {
             },
             ReadForm::Native,
         ),
-        "BLOB" | "LONG RAW" | "BFILE" => (
+        "BLOB" | "LONG RAW" => (
             ColumnKind::Bytes {
                 length: TextLength::Unbounded,
             },
             ReadForm::Native,
         ),
+        "BFILE" => (ColumnKind::Other, ReadForm::Native),
         "DATE" => (timestamp(Some(0), TemporalZone::Naive), ReadForm::Native),
         "TIMESTAMP" => (timestamp(parts.fraction(), TemporalZone::Naive), ReadForm::Native),
-        // The driver gets either in UTC, without the offset it was stored with.
-        "TIMESTAMP WITH TIME ZONE" | "TIMESTAMP WITH LOCAL TIME ZONE" => {
-            (timestamp(parts.fraction(), TemporalZone::Offset), ReadForm::ServerText)
-        }
+        // A value stored in a region reads as text, since no offset says which region it is.
+        "TIMESTAMP WITH TIME ZONE" => (timestamp(parts.fraction(), TemporalZone::Offset), ReadForm::ServerText),
+        "TIMESTAMP WITH LOCAL TIME ZONE" => (timestamp(parts.fraction(), TemporalZone::Offset), ReadForm::Native),
         "INTERVAL YEAR TO MONTH" | "INTERVAL DAY TO SECOND" => (ColumnKind::Interval, ReadForm::Native),
         "JSON" => (ColumnKind::Json { binary: true }, ReadForm::Native),
         "XMLTYPE" => (ColumnKind::Xml, ReadForm::ServerText),

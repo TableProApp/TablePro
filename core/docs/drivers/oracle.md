@@ -9,11 +9,17 @@ The driver needs Oracle Database 11.2 or later. The fork is what adds 11.2 ([ADR
 A connection names a service or a SID, and signs in as itself, as `SYSDBA` or as `SYSOPER`. The Mac keeps these in fields of its own, and `core/crates/storage/src/connections/oracle.rs` reads and writes the same ones, so the connection syncs whole.
 
 - An account whose password has only a 10G verifier signs in through the fork too. The server compares that password in capitals.
+- A login in the last days of its password opens, with `ConnectionWarning::PasswordExpires`.
 - A name with a parenthesis, a quote, `=`, `\`, `#` or a space in it is refused before the login, because it goes into a connect descriptor.
 
 ## TLS
 
-A new connection starts with TLS off, as Oracle's own clients do on port 1521, and on `VerifyFull` on port 2484. There is no `Prefer`. `Require` and `VerifyFull` take a client certificate beside the password. `VerifyFull` also takes a CA file and another server name, on every route.
+A new connection starts with TLS off, as Oracle's own clients do on port 1521, and on `VerifyFull` on port 2484. `Require` and `VerifyFull` take a client certificate beside the password. `VerifyFull` also takes a CA file and another server name, on every route.
+
+The forms offer those three. Two more modes come from a connection the Mac saved (`tls_modes.rs`):
+
+- `Prefer` connects without TLS and gives `ConnectionWarning::TlsNotUsed`, because the protocol has no TLS that is used only when offered.
+- `VerifyCa` checks that the certificate comes from the given CA file and not whose it is. Without a CA file it is refused.
 
 A port that takes only TLS closes on a login in the clear without a word. The driver then tries a TLS handshake on that port, and reports `ServerRequiresTls` when it works.
 
@@ -51,7 +57,7 @@ The crate opens a TCP address by itself and has no way to stop a running call. S
 
 - It opens the stream through the target's transport, so an SSH tunnel works.
 - It does the TLS, with rustls, and the [network encryption](#network-encryption). The certificate is checked against the server name, never the relay's address.
-- It follows a listener's redirect through the same transport, and runs the TLS handshake again when the listener hands the socket to a server process.
+- It follows a listener's redirect through the same transport, and checks the certificate against the server it leads to unless the connection names one. A redirect it can't follow is `TransportError::Redirect`, with the address and a `RedirectProblem`. It runs the TLS handshake again when the listener hands the socket to a server process.
 - It writes Oracle's break marker between two packets, which is how Stop works.
 
 When the server's end fails, the relay keeps the reason. The client library sees only a closed socket.
@@ -69,8 +75,9 @@ When the server's end fails, the relay keeps the reason. The client library sees
 |---|---|
 | ORA-01013 | `Cancelled`, or `Timeout` when the deadline asked for it |
 | ORA-01005, 01017, 28040 at login | `Auth` |
-| ORA-01031, 01045, 28000, 28001, 28009 at login | `LoginRefused`, since typing the password again changes none of them |
+| ORA-01031, 01035, 01045, 28000, 28001, 28009 at login | `LoginRefused`, since typing the password again changes none of them |
 | An unknown service or SID | `DatabaseNotFound` |
+| Any other refusal of the listener, such as ORA-12516, 12520 or 12528 | `LoginRefused`, with that number |
 | ORA-00054, 30006 | `Timeout { phase: LockWait }` |
 | ORA-01456, 16000, 00372 | `ReadOnly(ServerRejected)` |
 | ORA-00018, 00020 | `Busy(NoFreeConnection)` |
@@ -105,7 +112,14 @@ The driver doesn't use `SET TRANSACTION READ ONLY`: a table read right after a s
 - Each statement is committed as it ends, as in the Mac app. The locks of a `SELECT ... FOR UPDATE` go with it. `SET TRANSACTION`, `SAVEPOINT` and `LOCK TABLE` open a transaction, which then lasts until a `COMMIT`, a `ROLLBACK` or a structure change.
 - What a block prints with `DBMS_OUTPUT`, and the errors and warnings of a unit, arrive as notices. The lines of one read are one notice.
 - `DBMS_TRANSACTION` says whether a transaction is open. For a login that may not use it, one the script opened counts as open until a `COMMIT`, a `ROLLBACK` or a structure change ends it.
+- `EditorSession::schema` is the server's own answer. It comes with the output at the end of each run, so it follows an `ALTER SESSION SET CURRENT_SCHEMA` in the text, in a block or in a function a query calls. `use_schema` moves the session and leaves an open transaction alone.
+- `held_state` asks each temporary table that keeps rows for the session whether it has any. From 18c it adds the private temporary tables. A table the login may not read isn't counted.
+- `reopen` gives a lost session a new connection in the same schema, when all it ran was plain reads. It looks up the names of those queries, and a function, a view over one, a synonym to one or another user among them means no. The driver never does this by itself. A run that finds the connection closed sends nothing and ends in `ConnectionLost { during: Idle }`, so it can be run again after a `reopen`.
 - The plans are Estimated, which doesn't run the statement, and Actual, which does.
+
+## Catalog
+
+`Connection::catalog_details` reads what the sidebar and a diagram of a whole schema need, a schema at a time (`catalog/details.rs`): table comments and partition counts, columns, foreign keys, whether a routine compiles, triggers of tables, schemas and the database, partitions, and the size of each schema. Sizes come from `DBA_SEGMENTS`, and a login that can't read it sees its own.
 
 ## SQL dump
 
@@ -147,7 +161,9 @@ Behind the cargo feature `debugger`, off by default. `OracleConnection` is the `
 ## Values
 
 - An empty CLOB or BLOB reads as NULL in the grid and the editor. A SQL dump tells them apart, and it writes JSON in Oracle's extended form, so a binary value or a timestamp inside keeps its type.
-- `TIMESTAMP WITH TIME ZONE` keeps its offset in the grid, where the server writes it as text. In the editor it reads as UTC, because the crate drops the offset.
+- `TIMESTAMP WITH TIME ZONE` reads as it was stored, in the grid and the editor: with its offset, or as text with its region, such as `2024-01-02 03:04:05.5 Europe/Paris`. In the hour a region's clock runs twice the text ends in `CET` or `CEST` too. Oracle sends a region as a number, so the names are read once from `V$TIMEZONE_NAMES`. A login that can't read it, and a region nobody knows here, gets UTC.
+- `TIMESTAMP WITH LOCAL TIME ZONE` reads in the session's time zone.
+- A `BFILE` reads as the call that names it, `BFILENAME('DIRECTORY', 'file')`, and is edited as one.
 - `XMLTYPE` is read as text with `NO INDENT`, so it is the text that was stored. An edited value holds up to 32,767 bytes, or 4,000 where `MAX_STRING_SIZE` is `STANDARD`.
 - Oracle compares no LOB, `LONG`, JSON or XML value with `=`, so a filter offers only what works on each: text searches on a CLOB, JSON or XML column, and the NULL tests on a BLOB, BFILE or `LONG`.
 - The driver asks `DBMS_SQL` for a query's columns before it runs it: `XMLTYPE` has to be read as text, and the crate aborts the process on an object type it hasn't met beside a LOB. A login that may not use `DBMS_SQL` reads no `XMLTYPE`, and has every object type it can see loaded first.

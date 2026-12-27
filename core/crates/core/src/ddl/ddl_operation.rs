@@ -77,6 +77,11 @@ pub enum DdlOperation {
     /// Checking the whole database file's integrity, SQLite's
     /// `PRAGMA integrity_check`.
     IntegrityCheck,
+    DropProgram,
+    RenameObject,
+    SetObjectComment,
+    ReorderColumns,
+    RestartIdentity,
 }
 
 impl DdlOperation {
@@ -133,6 +138,11 @@ impl DdlOperation {
             Self::Check => "check",
             Self::Repair => "repair",
             Self::IntegrityCheck => "integrity_check",
+            Self::DropProgram => "drop_program",
+            Self::RenameObject => "rename_object",
+            Self::SetObjectComment => "set_object_comment",
+            Self::ReorderColumns => "reorder_columns",
+            Self::RestartIdentity => "restart_identity",
         }
     }
 }
@@ -190,6 +200,11 @@ impl fmt::Display for DdlOperation {
             Self::Check => "checking a table",
             Self::Repair => "repairing a table",
             Self::IntegrityCheck => "checking the database's integrity",
+            Self::DropProgram => "dropping a routine or trigger",
+            Self::RenameObject => "renaming an object",
+            Self::SetObjectComment => "setting an object's comment",
+            Self::ReorderColumns => "changing the order of columns",
+            Self::RestartIdentity => "restarting a table's numbering after its highest value",
         })
     }
 }

@@ -4,8 +4,9 @@ use tablepro_core::{DriverError, UnsupportedFeature};
 
 use super::{Cells, dictionary_sql};
 use crate::dialect::quote;
+use crate::dump::view_definition;
 use crate::encode::text;
-use crate::server::Server;
+use crate::server::{Relation, Server};
 use crate::session::Session;
 
 const SCHEMAS_SQL: &str = "SELECT username, oracle_maintained FROM {users} ORDER BY username";
@@ -98,6 +99,16 @@ pub(crate) fn object_definition(
         ObjectKind::Procedure => source(session, &owner, &object.name, "PROCEDURE")?,
         ObjectKind::Trigger => trigger(session, &owner, &object.name)?,
         ObjectKind::Sequence => sequence(session, &owner, &object.name)?,
+        ObjectKind::View | ObjectKind::MaterializedView => {
+            let relation = Relation {
+                owner,
+                name: object.name.clone(),
+            };
+            view_definition(session, server, &relation, object.kind == ObjectKind::MaterializedView)?.map(|sql| {
+                let refusal = holds_client_directive(&sql, SqlGrammar::Oracle).then_some(EditorRefusal::SplitsApart);
+                (sql, refusal)
+            })
+        }
         _ => {
             return Err(DriverError::Unsupported {
                 feature: UnsupportedFeature::ObjectDefinitions,

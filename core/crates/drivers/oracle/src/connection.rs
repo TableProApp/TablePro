@@ -14,10 +14,10 @@ use tablepro_core::meta::{
 };
 use tablepro_core::statement::Statement;
 use tablepro_core::{
-    CallOptions, CommitResolution, CommitToken, Connection, DriverError, EditorSession, EditorSessionOptions,
-    ErrorCategory, ForeignKeyInfo, LinkState, LinkWatch, LivenessPolicy, LoginTimeout, LossPhase, OwnedCalls,
-    ReadStatement, ResultSink, RowLimit, ServerInfo, SessionFate, StreamSummary, TimeoutPhase, WorkspaceSettings,
-    WriteBatch, WriteKind, WriteLedger, WriteReport, bridged_sink,
+    CallOptions, CatalogDetails, CommitResolution, CommitToken, Connection, ConnectionWarning, DriverError,
+    EditorSession, EditorSessionOptions, ErrorCategory, ForeignKeyInfo, LinkState, LinkWatch, LivenessPolicy,
+    LoginTimeout, LossPhase, OwnedCalls, ReadStatement, ResultSink, RowLimit, ServerInfo, SessionFate, StreamSummary,
+    TimeoutPhase, WorkspaceSettings, WriteBatch, WriteKind, WriteLedger, WriteReport, bridged_sink,
 };
 use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
@@ -45,6 +45,7 @@ pub(crate) struct OracleConnection {
     server: Arc<Server>,
     dialect: Arc<OracleDialect>,
     link: LinkWatch,
+    warnings: Vec<ConnectionWarning>,
     closed: AtomicBool,
 }
 
@@ -54,8 +55,10 @@ impl OracleConnection {
         pool: OraclePool,
         settings: WorkspaceSettings,
         server: Server,
+        warnings: Vec<ConnectionWarning>,
     ) -> Self {
         Self {
+            warnings,
             calls: OwnedCalls::new(endpoint.liveness().cancel_grace),
             endpoint,
             pool,
@@ -211,6 +214,10 @@ impl Connection for OracleConnection {
 
     fn lost(&self) -> WaitForCancellationFutureOwned {
         self.link.lost()
+    }
+
+    fn catalog_details(&self) -> Option<&dyn CatalogDetails> {
+        Some(self)
     }
 
     async fn probe(&self, options: CallOptions) -> Result<(), DriverError> {
@@ -473,6 +480,10 @@ impl Connection for OracleConnection {
     ) -> Result<CommitResolution, DriverError> {
         self.ensure_open()?;
         Ok(CommitResolution::Unresolvable)
+    }
+
+    fn warnings(&self) -> Vec<ConnectionWarning> {
+        self.warnings.clone()
     }
 
     async fn open_editor_session(
