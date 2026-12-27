@@ -551,6 +551,9 @@ crates/app/src/ui/preferences_dialog/history_group.rs
 crates/app/src/ui/preferences_dialog/imp.rs
 crates/app/src/ui/preferences_dialog/mcp_group.rs
 crates/app/src/ui/preferences_dialog/mod.rs
+crates/app/src/ui/processes_tab/list_cells.rs
+crates/app/src/ui/processes_tab/lock_row.rs
+crates/app/src/ui/processes_tab/locks.rs
 crates/app/src/ui/processes_tab/mod.rs
 crates/app/src/ui/processes_tab/process_row.rs
 crates/app/src/ui/processes_tab/tests.rs

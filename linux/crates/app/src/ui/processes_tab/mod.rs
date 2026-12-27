@@ -1,7 +1,11 @@
 //! The sessions the server holds, read again on a timer, with Stop Query
 //! and Terminate Session on the one picked. The rules of both are
-//! `tablepro_session::processes` (core ADR 0137).
+//! `tablepro_session::processes` (core ADR 0137). Locks lists the sessions
+//! that wait for another, where the engine says.
 
+mod list_cells;
+mod lock_row;
+mod locks;
 mod process_row;
 #[cfg(test)]
 mod tests;
