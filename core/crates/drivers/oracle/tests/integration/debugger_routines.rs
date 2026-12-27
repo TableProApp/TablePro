@@ -53,6 +53,15 @@ BEGIN
   DBMS_OUTPUT.PUT_LINE(RPAD('o', 5000, 'o'));
   RETURN v_clob;
 END;",
+    "CREATE FUNCTION dbg_bytes RETURN RAW IS
+  v_bytes RAW(5000);
+BEGIN
+  FOR i IN 1 .. 5000 LOOP
+    v_bytes := v_bytes || HEXTORAW('AB');
+  END LOOP;
+  DBMS_OUTPUT.PUT_LINE('made');
+  RETURN v_bytes;
+END;",
     "CREATE TRIGGER dbg_trigger
   BEFORE INSERT ON dbg_note
   FOR EACH ROW
@@ -61,6 +70,24 @@ DECLARE
 BEGIN
   v_length := LENGTH(:NEW.note);
   :NEW.note := :NEW.note || v_length;
+END;",
+];
+
+const NAMED_SYS: &[&str] = &[
+    "CREATE TYPE dbg_supplied AS OBJECT (
+  n NUMBER,
+  MEMBER FUNCTION length(r RAW) RETURN NUMBER,
+  MEMBER FUNCTION substr(r RAW, a NUMBER, b NUMBER) RETURN RAW,
+  MEMBER PROCEDURE get_line(l OUT VARCHAR2, s OUT INTEGER)
+);",
+    "CREATE TYPE BODY dbg_supplied IS
+  MEMBER FUNCTION length(r RAW) RETURN NUMBER IS BEGIN RETURN 1; END;
+  MEMBER FUNCTION substr(r RAW, a NUMBER, b NUMBER) RETURN RAW IS BEGIN RETURN HEXTORAW('EE'); END;
+  MEMBER PROCEDURE get_line(l OUT VARCHAR2, s OUT INTEGER) IS BEGIN s := 1; END;
+END;",
+    "CREATE PACKAGE sys IS
+  utl_raw dbg_supplied := dbg_supplied(1);
+  dbms_output dbg_supplied := dbg_supplied(1);
 END;",
 ];
 
@@ -172,6 +199,25 @@ async fn long_values_come_whole(connection: Arc<dyn Connection>, protocol: &'sta
     assert_eq!(said, ["o".repeat(5_000)]);
 }
 
+// In a block, `sys` is first a package of that name, and what it holds would answer for the supplied packages.
+async fn a_package_named_sys_answers_nothing(connection: Arc<dyn Connection>, protocol: &'static Protocol) {
+    setup(connection.as_ref(), NAMED_SYS).await;
+    prepare(&connection, "DBG_BYTES").await;
+    let asked = request(&connection, "DBG_BYTES", 0, &[], protocol).await;
+    let session = begin(&connection, asked).await;
+    paused(session.first_stop().await);
+    let results = finished(session.perform(DebugCommand::Continue).await);
+    assert_eq!(results[0].1.as_deref(), Some("AB".repeat(5_000).as_str()));
+    let mut said = Vec::new();
+    while let Some(notice) = session.next_notice().await {
+        if let DebugNotice::ServerOutput { text } = notice {
+            said.push(text);
+        }
+    }
+    assert_eq!(said, ["made"]);
+    setup(connection.as_ref(), &["DROP PACKAGE sys", "DROP TYPE dbg_supplied"]).await;
+}
+
 // Steps until the source at the stop reads `code`.
 async fn step_into(session: &dyn DebugSession, name: &str, code: &str) -> Option<DebugLocation> {
     for _ in 0..40 {
@@ -229,6 +275,7 @@ async fn debugs(protocol: &'static Protocol) {
     a_startup_statement_does_not_move_the_routine(connection.clone(), protocol).await;
     the_first_stop_is_the_call_that_was_asked_for(connection.clone(), protocol).await;
     long_values_come_whole(connection.clone(), protocol).await;
+    a_package_named_sys_answers_nothing(connection.clone(), protocol).await;
     a_trigger_shows_its_lines_and_locals(connection.clone(), protocol).await;
     a_routine_that_changed_is_not_started(connection.clone(), protocol).await;
 }

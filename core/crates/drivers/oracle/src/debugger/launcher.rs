@@ -98,7 +98,7 @@ impl Launcher {
             &self.launch.arguments,
             self.launch.server_major,
         )?;
-        let helper = self.open().await?;
+        let helper = self.open_helper().await?;
         let mut target = self.open_target().await?;
         let notice = match first {
             FirstTry::DbmsDebug(reason) => DebugNotice::UsingServerSessions { reason },
@@ -185,6 +185,15 @@ impl Launcher {
             }
         }
         Ok(())
+    }
+
+    // It runs nothing of the person's, and its blocks name packages of SYS. Nothing in that schema is called SYS, which a
+    // package in any other one can be.
+    async fn open_helper(&self) -> Result<Arc<dyn DebugChannel>, DebugError> {
+        let helper = self.open().await?;
+        self.in_time(helper.execute("ALTER SESSION SET CURRENT_SCHEMA = SYS", &[]))
+            .await?;
+        Ok(helper)
     }
 
     async fn open_target(&self) -> Result<Arc<dyn DebugChannel>, DebugError> {

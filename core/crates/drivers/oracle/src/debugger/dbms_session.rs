@@ -98,7 +98,6 @@ impl DbmsDebugSession {
             .execute(&statements::target_setup(), &debug_id)
             .await
             .map_err(refused)?;
-        session.supervisor().execute(statements::OWN_SCHEMA, &[]).await?;
         session
             .supervisor()
             .execute(&statements::attach(), &debug_id)
