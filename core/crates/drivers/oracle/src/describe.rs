@@ -31,6 +31,7 @@ const DESCRIBE_SQL: &str = "DECLARE c INTEGER; n INTEGER; d sys.DBMS_SQL.DESC_TA
 const LARGE_TYPES: &[u32] = &[8, 24, 109, 112, 113, 114, 119, 127];
 
 const OBJECT: u32 = 109;
+const REFERENCE: u32 = 111;
 const LOCATED_TYPES: &[u32] = &[112, 113, 114, 119, 127];
 
 const XML: &str = "XMLTYPE";
@@ -40,6 +41,16 @@ struct DescribedColumn {
     code: u32,
     type_schema: String,
     type_name: String,
+}
+
+impl DescribedColumn {
+    fn read_as_text(&self) -> Option<String> {
+        let owned = || format!("{}.{}", quote(&self.type_schema), quote(&self.type_name));
+        match self.code {
+            REFERENCE => Some(format!("REF {}", owned())),
+            _ => (self.type_name == XML).then(|| XML.to_owned()),
+        }
+    }
 }
 
 // What a query returns, asked without running it.
@@ -52,7 +63,8 @@ pub(crate) struct Described {
 
 pub(crate) struct Readable {
     pub(crate) sql: String,
-    pub(crate) documents: Vec<usize>,
+    // The columns read as text, and the type each has.
+    pub(crate) texts: Vec<(usize, String)>,
 }
 
 pub(crate) enum Description {
@@ -160,16 +172,15 @@ impl Described {
             .collect()
     }
 
-    // The crate reads no XMLTYPE, so the query is asked for the document's text. None when nothing needs it.
+    // The crate reads no XMLTYPE and no REF, so the query is asked for their text. None when nothing needs it.
     pub(crate) fn readable(&self, sql: &str) -> Option<Readable> {
-        let documents: Vec<usize> = self
+        let texts: Vec<(usize, String)> = self
             .columns
             .iter()
             .enumerate()
-            .filter(|(_, column)| column.type_name == XML)
-            .map(|(index, _)| index)
+            .filter_map(|(index, column)| Some((index, column.read_as_text()?)))
             .collect();
-        if documents.is_empty() || self.names.is_empty() || locks_rows(sql) {
+        if texts.is_empty() || self.names.is_empty() || locks_rows(sql) {
             return None;
         }
         let sql = bare(sql);
@@ -187,16 +198,19 @@ impl Described {
         let shown: Vec<String> = inner
             .iter()
             .zip(&quoted)
-            .enumerate()
-            .map(|(index, (inner, name))| match documents.contains(&index) {
-                true => format!("XMLSERIALIZE(CONTENT {inner} AS CLOB NO INDENT) AS {name}"),
-                false => format!("{inner} AS {name}"),
+            .zip(&self.columns)
+            .map(|((inner, name), column)| match column.code {
+                REFERENCE => format!("REFTOHEX({inner}) AS {name}"),
+                _ if column.type_name == XML => {
+                    format!("XMLSERIALIZE(CONTENT {inner} AS CLOB NO INDENT) AS {name}")
+                }
+                _ => format!("{inner} AS {name}"),
             })
             .collect();
         // The line break before a bracket ends a comment on the query's last line.
         Some(Readable {
             sql: format!("{head}SELECT {} FROM {tail}", shown.join(", ")),
-            documents,
+            texts,
         })
     }
 }
@@ -220,11 +234,25 @@ mod tests {
         let readable = described.readable("SELECT id, d AS \"My Doc\" FROM t; ").unwrap();
 
         assert!(described.holds_large_values());
-        assert_eq!(readable.documents, [1]);
+        assert_eq!(readable.texts, [(1, "XMLTYPE".to_owned())]);
         assert_eq!(
             readable.sql,
             "WITH q (c1, c2) AS (\nSELECT id, d AS \"My Doc\" FROM t\n) SELECT c1 AS \"ID\", \
              XMLSERIALIZE(CONTENT c2 AS CLOB NO INDENT) AS \"My Doc\" FROM q"
+        );
+    }
+
+    #[test]
+    fn a_reference_is_asked_for_as_its_digits() {
+        let readable = described(&[NUMBER, "111\u{1f}HR\u{1f}Point\u{1e}"], "ID\u{1e}AT\u{1e}")
+            .readable("SELECT id, at FROM t")
+            .unwrap();
+
+        assert_eq!(readable.texts, [(1, "REF \"HR\".\"Point\"".to_owned())]);
+        assert!(
+            readable
+                .sql
+                .ends_with("SELECT c1 AS \"ID\", REFTOHEX(c2) AS \"AT\" FROM q")
         );
     }
 
