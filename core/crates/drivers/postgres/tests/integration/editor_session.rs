@@ -686,6 +686,7 @@ async fn a_session_opened_in_another_database_runs_there() {
     let options = tablepro_core::EditorSessionOptions {
         statement_timeout: None,
         database: Some("postgres".to_owned()),
+        ..tablepro_core::EditorSessionOptions::default()
     };
     let elsewhere = connection
         .open_editor_session(options, CancellationToken::new())

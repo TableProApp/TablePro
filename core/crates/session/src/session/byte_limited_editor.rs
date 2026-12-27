@@ -74,6 +74,10 @@ impl EditorSession for ByteLimitedEditor {
         self.inner.schema()
     }
 
+    async fn principal_database(&self, options: CallOptions) -> Result<Option<String>, DriverError> {
+        self.inner.principal_database(options).await
+    }
+
     async fn use_schema(&self, schema: &str, options: CallOptions) -> Result<(), DriverError> {
         self.inner.use_schema(schema, options).await
     }

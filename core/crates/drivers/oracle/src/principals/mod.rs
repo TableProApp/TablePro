@@ -1,6 +1,8 @@
 mod queries;
 mod statements;
 
+pub(crate) use queries::container;
+
 use async_trait::async_trait;
 use secrecy::SecretString;
 use tablepro_core::admin::{
@@ -69,7 +71,7 @@ impl PrincipalManagement for OracleConnection {
     }
 
     async fn principal_database(&self, options: CallOptions) -> Result<Option<String>, DriverError> {
-        self.read(options, queries::container).await
+        self.read(options, |session, _| container(session)).await
     }
 
     async fn fetch_grant_statements(&self, of: &GrantsOf, options: CallOptions) -> Result<Vec<String>, DriverError> {

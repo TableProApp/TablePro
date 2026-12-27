@@ -177,6 +177,12 @@ pub(crate) fn oracle_number(error: &DriverError) -> Option<u32> {
     }
 }
 
+// The profile's SESSIONS_PER_USER, the instance's sessions or processes, and a listener that has no process to give.
+pub(crate) fn has_no_room_for_a_session(error: &DriverError) -> bool {
+    matches!(error, DriverError::Busy(BusyReason::NoFreeConnection))
+        || matches!(oracle_number(error), Some(2391 | 12516 | 12518 | 12519 | 12520))
+}
+
 // The connection is gone or out of step with the server, so it must not run anything else.
 pub(crate) fn ends_connection(error: &DriverError) -> bool {
     matches!(
@@ -220,6 +226,33 @@ mod tests {
         assert_eq!(position(0, sql), None);
         assert_eq!(position(9, sql), None, "inside a character");
         assert_eq!(position(900, sql), None);
+    }
+
+    #[test]
+    fn only_a_limit_on_sessions_leaves_the_editor_to_share_one() {
+        let server = |number| {
+            DriverError::reported(ServerDiagnostics::new(
+                Some(ServerCode::Oracle { number }),
+                "refused".to_owned(),
+            ))
+        };
+
+        assert!(has_no_room_for_a_session(&server(2391)));
+        assert!(has_no_room_for_a_session(&listener_refused(
+            12519,
+            "refused".to_owned()
+        )));
+        assert!(has_no_room_for_a_session(&DriverError::Busy(
+            BusyReason::NoFreeConnection
+        )));
+        for other in [
+            server(1045),
+            server(942),
+            listener_refused(12514, "refused".to_owned()),
+            LOST,
+        ] {
+            assert!(!has_no_room_for_a_session(&other), "{other:?}");
+        }
     }
 
     #[test]

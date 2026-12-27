@@ -332,11 +332,9 @@ fn table_scope(owner: &str, name: String) -> PrivilegeScope {
 }
 
 // Users and roles of a container database belong to one of its databases.
-pub(super) fn container(session: &Session<'_>, server: &Server) -> Result<Option<String>, DriverError> {
-    let rows = session.rows(
-        &dictionary_sql("SELECT {container} FROM sys.dual", server.info.major),
-        &[],
-    )?;
+pub(crate) fn container(session: &Session<'_>) -> Result<Option<String>, DriverError> {
+    let sql = dictionary_sql("SELECT {container} FROM sys.dual", session.version()?.major);
+    let rows = session.rows(&sql, &[])?;
     Ok(rows.first().and_then(|row| Cells::new(row, "USERENV").text(0)))
 }
 

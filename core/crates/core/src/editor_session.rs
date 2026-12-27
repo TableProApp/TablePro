@@ -51,6 +51,10 @@ pub struct EditorSessionOptions {
     /// session's database when it connects. Elsewhere the session opens in
     /// the connection's and `EditorSession::use_database` moves it.
     pub database: Option<String>,
+    /// For an app that opens one session per connection: where the server
+    /// has no room for a second, this one takes the connection's own, and
+    /// the connection's reads run on it, between the person's statements.
+    pub may_share_connection: bool,
 }
 
 /// What closing a session would lose besides its transaction, as the
@@ -163,6 +167,12 @@ pub trait EditorSession: Send + Sync {
 
     async fn held_state(&self, _options: CallOptions) -> Result<SessionHeldState, DriverError> {
         Ok(SessionHeldState::default())
+    }
+
+    /// The database whose users and roles this session changes, where a
+    /// session can move to another that has its own. `None` elsewhere.
+    async fn principal_database(&self, _options: CallOptions) -> Result<Option<String>, DriverError> {
+        Ok(None)
     }
 
     /// Put a new connection in place of a lost one, in the same schema.

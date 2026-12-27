@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -20,6 +20,7 @@ use crate::endpoint::OracleEndpoint;
 use crate::errors::ends_connection;
 use crate::explain::{PlanKind, PlanRun};
 use crate::link::OracleLink;
+use crate::principals;
 use crate::server_output;
 use crate::session::{Events, Session, commit_unknown};
 use crate::session_state::{self, Ran, current_schema};
@@ -55,6 +56,8 @@ struct Shared {
     closed: AtomicBool,
     held: Arc<tokio::sync::Mutex<Option<Held>>>,
     running: AtomicBool,
+    // The questions of the driver's own that wait for the connection or have it.
+    asking: AtomicUsize,
     lost: AtomicBool,
     // The running statement's stop, so closing the tab stops it.
     current: Mutex<Option<(StopRequest, Arc<StopGate>)>>,
@@ -83,24 +86,56 @@ where
     W: FnOnce(&Session<'_>) -> Result<T, DriverError> + Send + 'static,
 {
     let link = endpoint.open_workspace(cancel).await?;
+    let answer = set_up(&link, endpoint, cancel, first).await?;
+    Ok((link, answer))
+}
+
+async fn set_up<T, W>(
+    link: &OracleLink,
+    endpoint: &OracleEndpoint,
+    cancel: &CancellationToken,
+    first: W,
+) -> Result<T, DriverError>
+where
+    T: Send + 'static,
+    W: FnOnce(&Session<'_>) -> Result<T, DriverError> + Send + 'static,
+{
     let gate = Arc::new(link.gate()?);
     let setting_up = link.work(gate, move |session: &Session<'_>| {
         server_output::enable(session)?;
         first(session)
     });
-    let answer = endpoint.within_login(cancel, setting_up).await?;
-    Ok((link, answer))
+    endpoint.within_login(cancel, setting_up).await
 }
 
 impl OracleEditorSession {
     pub(crate) async fn open(
         endpoint: &Arc<OracleEndpoint>,
-        options: EditorSessionOptions,
-        cancel: CancellationToken,
+        options: &EditorSessionOptions,
+        cancel: &CancellationToken,
     ) -> Result<Arc<Self>, DriverError> {
-        let (link, schema) = open_link(endpoint, &cancel, current_schema).await?;
+        let (link, schema) = open_link(endpoint, cancel, current_schema).await?;
+        Ok(Self::holding(link, schema, endpoint, options))
+    }
+
+    pub(crate) async fn open_on(
+        link: OracleLink,
+        endpoint: &Arc<OracleEndpoint>,
+        options: &EditorSessionOptions,
+        cancel: &CancellationToken,
+    ) -> Result<Arc<Self>, DriverError> {
+        let schema = set_up(&link, endpoint, cancel, current_schema).await?;
+        Ok(Self::holding(link, schema, endpoint, options))
+    }
+
+    fn holding(
+        link: OracleLink,
+        schema: Option<String>,
+        endpoint: &Arc<OracleEndpoint>,
+        options: &EditorSessionOptions,
+    ) -> Arc<Self> {
         let liveness = endpoint.liveness();
-        Ok(Arc::new(Self {
+        Arc::new(Self {
             id: EditorSessionId::new(),
             shared: Arc::new(Shared {
                 endpoint: endpoint.clone(),
@@ -112,6 +147,7 @@ impl OracleEditorSession {
                     transaction: TransactionState::Idle,
                 }))),
                 running: AtomicBool::new(false),
+                asking: AtomicUsize::new(0),
                 lost: AtomicBool::new(false),
                 current: Mutex::new(None),
                 statement_timeout: options.statement_timeout,
@@ -120,7 +156,15 @@ impl OracleEditorSession {
                 close_timeout: liveness.close_timeout,
                 probe_timeout: liveness.probe_timeout,
             }),
-        }))
+        })
+    }
+
+    pub(crate) async fn read<T, W>(&self, options: CallOptions, work: W) -> Result<T, DriverError>
+    where
+        T: Send + 'static,
+        W: FnOnce(&Session<'_>) -> Result<T, DriverError> + Send + 'static,
+    {
+        self.shared.ask(options, work).await
     }
 
     // On a task of its own, so a dropped caller still stops the statement and settles the session.
@@ -130,9 +174,7 @@ impl OracleEditorSession {
         options: RunOptions,
         sink: Box<dyn ResultSink>,
     ) -> Result<RunSummary, DriverError> {
-        let Ok(held) = self.shared.held.clone().try_lock_owned() else {
-            return Err(DriverError::EditorSessionBusy);
-        };
+        let held = self.shared.take(&options.cancel).await?;
         let cancel_on_drop = options.cancel.clone().drop_guard();
         let shared = self.shared.clone();
         let running = tokio::spawn(async move { shared.run_held(held, work, options, sink).await });
@@ -165,6 +207,21 @@ impl OracleEditorSession {
     }
 }
 
+struct Counted<'a>(&'a AtomicUsize);
+
+impl<'a> Counted<'a> {
+    fn new(count: &'a AtomicUsize) -> Self {
+        count.fetch_add(1, Ordering::SeqCst);
+        Self(count)
+    }
+}
+
+impl Drop for Counted<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 // Drops what a statement with no rows says.
 struct Unheard;
 
@@ -176,6 +233,20 @@ impl ResultSink for Unheard {
 }
 
 impl Shared {
+    // Waits for a question of the driver's own, and not for another statement.
+    async fn take(&self, cancel: &CancellationToken) -> Result<OwnedMutexGuard<Option<Held>>, DriverError> {
+        if let Ok(held) = self.held.clone().try_lock_owned() {
+            return Ok(held);
+        }
+        if self.running.load(Ordering::SeqCst) || self.asking.load(Ordering::SeqCst) == 0 {
+            return Err(DriverError::EditorSessionBusy);
+        }
+        cancel
+            .run_until_cancelled(self.held.clone().lock_owned())
+            .await
+            .ok_or(DriverError::Cancelled)
+    }
+
     // Waits for the statement that runs now.
     async fn turn(&self, options: &CallOptions) -> Result<MutexGuard<'_, Option<Held>>, DriverError> {
         tokio::select! {
@@ -293,6 +364,7 @@ impl Shared {
         T: Send + 'static,
         W: FnOnce(&Session<'_>) -> Result<T, DriverError> + Send + 'static,
     {
+        let _asking = Counted::new(&self.asking);
         let mut held = self.turn(options).await?;
         let Some(session) = held.as_ref().filter(|_| !self.lost.load(Ordering::SeqCst)) else {
             return Err(LOST_IDLE);
@@ -464,6 +536,10 @@ impl EditorSession for OracleEditorSession {
 
     async fn held_state(&self, options: CallOptions) -> Result<SessionHeldState, DriverError> {
         self.shared.ask(options, session_state::held_state).await
+    }
+
+    async fn principal_database(&self, options: CallOptions) -> Result<Option<String>, DriverError> {
+        self.shared.ask(options, principals::container).await
     }
 
     async fn reopen(&self, options: CallOptions) -> Result<bool, DriverError> {

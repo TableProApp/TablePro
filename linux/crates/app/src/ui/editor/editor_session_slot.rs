@@ -109,6 +109,7 @@ impl EditorSessionSlot {
         let options = EditorSessionOptions {
             statement_timeout,
             database: self.database(),
+            ..EditorSessionOptions::default()
         };
         match session.open_editor_session(options, cancel).await {
             Ok(editor) => match self.adopt(session, editor.clone()) {
@@ -218,6 +219,7 @@ impl EditorSessionSlot {
         let options = EditorSessionOptions {
             statement_timeout,
             database: Some(wanted.clone()),
+            ..EditorSessionOptions::default()
         };
         let opened = match session.open_editor_session(options, cancel).await {
             Ok(opened) => opened,
