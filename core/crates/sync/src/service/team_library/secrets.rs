@@ -62,8 +62,8 @@ enum Compared {
 // What a publish writes of the team's envelopes, and why it left its connections' secrets out, when it did.
 #[derive(Debug, Default)]
 pub(super) struct EnvelopeWrites {
-    puts: Vec<TeamLibraryEnvelope>,
-    removes: Vec<String>,
+    pub(super) puts: Vec<TeamLibraryEnvelope>,
+    pub(super) removes: Vec<String>,
     pub(super) left_out: Option<SecretsLeftOut>,
 }
 

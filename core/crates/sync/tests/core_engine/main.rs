@@ -22,6 +22,7 @@ mod harness;
 mod stores;
 
 mod approval;
+mod crash;
 mod device;
 mod key_state;
 mod personal_secrets;

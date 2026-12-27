@@ -68,7 +68,7 @@ Where this ADR is silent, 0114's rules for a personal record hold for a sealed t
 - An item is sealed at push time under the newest TK version the device holds. An edit made offline waits as today and is sealed when it goes up.
 - `rv` is the floor's plus one under the floor's `kv`, and 1 under a newer version or with no floor.
 - Every write sends the whole record: `patch` is the sealed body, on the stored `base_tag`, or with none for a create.
-- A deletion is the sealed deletion at the next revision. A connection's envelopes are deleted as today, in the push that carries its sealed deletion. While a rotation is due both wait.
+- A deletion is the sealed deletion at the next revision. A connection's envelopes are deleted once the team took its deletion, sealed or not, so one the team refuses or contests keeps its passwords. While a rotation is due both wait.
 - Push order stays 0075's: live writes first, then deletions of queries, folders and connections.
 - Nothing goes up from a device that does not hold the current TK, or while the team is `rotation_due`. The edits stay on the device.
 - `key_version_stale`: pull, merge, seal again. A lost answer is settled by the digest in the floor's `sent` (0114, Writing).
@@ -101,7 +101,7 @@ Where this ADR is silent, 0114's rules for a personal record hold for a sealed t
 - **A removal** marks the team `rotation_due`, which now holds items back as well as envelopes. The removed person keeps what they read. Any holder's device rotates on its next roster read (0056), unless a removal review still has to choose.
 - **The owner loses their keys.** Recovery works as before. After a reset, an admin who holds TK confirms them again. If only an editor or member holds it, the owner makes that person an admin first.
 - **A sole holder.** The app asks an owner who is the only holder to confirm a second admin.
-- **A restart** (0056, No holder left; [0064](0064-a-team-restart-waits-for-a-word-comparison-and-the-sync-lanes-readings-are-settled.md)) has no ring when nobody holds the old key. The owner's device then writes the marker under the new version, whether the team is `sealing` or `sealed`, and after it every item its store holds, at `rv` 1. A conversion goes on under the new version. It first shows how many stored rows changed since its own copies, which are lost. Rows with no local copy cannot be opened and stay until the owner confirms removing them, as sealed deletions. With no local copy the library is gone. While a device holds the restart for comparison, it syncs no item.
+- **A restart** (0056, No holder left; [0064](0064-a-team-restart-waits-for-a-word-comparison-and-the-sync-lanes-readings-are-settled.md)) has no ring when nobody holds the old key. The owner's device then writes the marker under the new version, whether the team is `sealing` or `sealed`, and after it every item its store holds, at `rv` 1. A conversion goes on under the new version. It first shows how many stored rows changed since its own copies, which are lost. Rows with no local copy cannot be opened and stay until the owner confirms removing them, as sealed deletions at `rv` 1. With no local copy the library is gone. Another computer of the owner can still hold a removed item from before the restart. It takes that deletion as a conflict, so the person keeps the item or lets it go. While a device holds the restart for comparison, it syncs no item.
 
 ### On the device
 
@@ -109,6 +109,8 @@ Where this ADR is silent, 0114's rules for a personal record hold for a sealed t
 - **When a team leaves the scopes body,** and at Sign Out, its other rows go, but each floor stays with `kv`, `rv`, `wrote` false and `deleted`. Only `fields` and `sent` are dropped, and a row that held only `sent` stays empty, as a pin. Otherwise a server could leave the team out of one scopes body and list it again with older or deleted items. The rows keep ids and counters, and nothing an item said.
 - **A sign-in to another account** leaves the last account's state file with those rows alone, once the person has chosen Move my data or Start empty. A file with no such row goes whole, as before, and so does one that does not verify.
 - **A copy that does not count** never takes the place of a hold that keeps an item out of the store, as one that waits for approval. The hold's reason is what says that the item's absence is no deletion made here. A copy that waits for a key does take its place, and the base goes with it, so the item comes back as new.
+- **A key that stopped or ended on the device** (0056) leaves the items it can open on screen, and edits wait. `access` says which. A stopped key clears by its cause ([0062](0062-a-stopped-scope-records-why-it-stopped.md)): its signer's device sends it again after a restore, or an owner or admin who held the version the device stopped at confirms it again. An ended one takes no new key there, so the owner creates a new team (0056, After a restore).
+- **A pull killed between the stores' write and its commit** leaves the store ahead of the base and the floor. The page writes what it is about to agree on first, as `pending_bases` (0064), and the next pull merges against that while the store still holds it.
 - **A store in refill** takes a floor's copy as it takes a served one: a changed destination waits for approval.
 - **When the team comes back,** a copy above or equal to such a floor is taken with its fields, and one below is refused as always. The device cannot write back a copy it has no fields for, so a refused item is missing here until a teammate's device writes it back.
 - **State file format 5,** oldest reader 5, with no new table and a migration that changes none, so a format 4 build sees a newer file. [0105](0105-the-state-file-names-its-oldest-reader-and-a-slow-or-limited-link-still-syncs.md) raises the oldest reader for a changed meaning: a format 4 build would ignore the pin and could send plaintext.
@@ -175,6 +177,7 @@ Where this ADR is silent, 0114's rules for a personal record hold for a sealed t
 - `blockers` must be fixed: the caller's account does not hold the current TK, a rotation is due, or a device reports a stopped key.
 - `people` lists members with a seat who would lose the library, and `reasons` why: no `key.member`, no wrap of the current TK, only license key sign-ins, or a device on an old app. Someone with no `key.member` gets `no_keys` alone. `devices` lists the old-app devices.
 - A device counts as `old_app` when it is a `tablepro` device on `macos` or `windows`, not revoked, seen in the last 30 days, and its last call carried no header. iOS and Linux have no Team Library to lose and do not count.
+- The app adds to `people` anyone its own roster shows as waiting for a confirmation, since the server's list may leave them out.
 - The app adds what only it knows, and will not start with them: unsent edits, open conflicts, and items too large to seal. A team whose encryption a restore took back holds its unsent edits until it is on again, so there they do not count.
 - An owner with no seat gets 403 `seat_required` from both paths, as from the rest of `/v2/sync`.
 
@@ -203,12 +206,14 @@ Where this ADR is silent, 0114's rules for a personal record hold for a sealed t
 - A converted row goes up as a sealed write with `"convert": true` on the change, on its tag. Its revision follows Writing: 1 with no floor, and the floor's next with one, or devices that hold the item would refuse it as `keys.stale`. At most 100 records or 3 MiB a push.
 - **Keep** seals the fields as the server served them, which are the ones the list shows. It decides for the team alone: a value that waits for approval on the owner's device goes on waiting there, and a refused one stays refused. An approval given while the list waits settles the item instead.
 - **An item of a kind this build does not know** may be kept or removed, by its members.
-- **Two ids that differ only in case.** The one the owner's library already had converts as any other. The other may only be removed, which leaves the connection's envelopes alone, since those name it without case. When the library had neither, one has to be removed before the other may be kept.
+- **Two ids that differ only in case.** The one the owner's library already had converts as any other. The other may only be removed, which leaves the connection's envelopes alone, since those name it without case. When the library had neither, one has to be removed before the other may be kept. Once one is removed, every device takes the other, also one that held it for its id.
 - `convert` is taken only from an approved device of the owner, while `sealing`, over a stored unsealed live row. The row keeps `updated_by`, `updated_device` and `updated_at`, and gets a new version, revision and tag. Only the owner may send it because it hides who wrote the ciphertext.
 - A teammate's edit in between is a `conflict`. It lands above `sealed_from`, so the next read finds nothing to convert there.
 - **A refusal stands until the person resumes.** An item the server or a limit refused is listed with the server's word, and nothing sends it again by itself. Resume tries it once more, since a full quota passes. An edit of the item settles it, and so does Remove. For an item with a secret under a refused name only Remove does: an edit keeps a member the app does not know, so it is refused as well.
 - **Two differences don't ask.** A served `localOnly`, when it is a plain boolean at the top of a connection: Macs up to 0.92 publish it, every device drops it on pull, and it only says how the writer's own computer keeps the connection. And a member teams drop that only the owner's own copy sets, as startup commands: it never went up. A dropped member the server does serve, as startup commands from an older Mac, is asked about, since the owner's app never showed it.
-- **It always ends.** A pass goes on by itself only after a push that applied a row. A row this run already sent is never sent again: when the server asks for one, or answers a row's write with `conflict` three times, or counts rows it does not serve on three reads, the job stops with `sync.team_library.conversion_stalled`, and only the person's Resume starts it again. A server that keeps raising `sealed_from` gets one more copy of a row for each time they do.
+- **It always ends.** A pass goes on by itself only after a push that applied a row. A row this run already sent is never sent again: when the server asks for one, or answers a row's write with `conflict` three times, or counts rows it does not serve on three reads, the job stops with `sync.team_library.conversion_stalled`, and only the person's Resume starts it again. A server that keeps raising `sealed_from` gets one more copy of a row for each time they do. A new epoch in the middle starts the count again, three times a run, since a restored server lost those rows honestly.
+- **Done is what the rows say.** Once the server calls the team `sealed`, the device reads the rows once more. With one still in the clear the job fails with `sync.team_library.left_in_the_clear`, and only the person's next try looks again.
+- **The app's claim comes from the state file.** In a `sealed` team each device counts the items it was served unsealed, and those it knows from before with no sealed copy since. The app says "End-to-end encrypted" only at none, for every role and after a restart too.
 
 **Completion.** In the transaction of the start call or push that leaves no row to convert, the server:
 
@@ -261,7 +266,7 @@ The body of an old app's write still reaches the server before it is refused.
 
 - With a server that lists no `sealed_library`, or a team with no `library` member, an unpinned device syncs plaintext as today and shows "Not encrypted".
 - **A pinned device never does.** With no capability it reports `sync.server_too_old` for the team. With no `library` member or with `off`, it sends the team no item and reports `sync.team_library.sealing_undone`. It keeps its copies.
-- **A restore from before sealing** gives exactly that state. The owner's app offers to turn it on again: the start call carries the marker at the floor's next revision, so pinned devices take it. Items the device holds a floor with a copy for, or a deletion, go up as its sealed copies, which replaces plaintext that old apps wrote to them meanwhile. Every other unsealed row waits for Keep or Remove, since no device can tell an old app's new item from one the server made up. The sheet says that this happens after a restore, and to ask the server's admin if there was none.
+- **A restore from before sealing** gives exactly that state. The owner's app offers to turn it on again: the start call carries the marker at the floor's next revision, so pinned devices take it. Items the device holds a floor with a copy for, or a deletion, go up as its sealed copies over what the restore brought back. One that differs from the sealed copy and was written in a later epoch, or where the epochs cannot tell, was edited since: it is asked about as `Changed`, with the served values, and Keep takes those. The sealed copy can carry a destination the owner refused on this computer, since it is what the team already had; their refusal stands here. Every other unsealed row waits for Keep or Remove, since no device can tell an old app's new item from one the server made up. The sheet says that this happens after a restore, and to ask the server's admin if there was none.
 - **A restore from during sealing** resumes. One from after sealing is 0114's: floors decide.
 - **Items nobody sends back.** A device sends back on its own only a copy it vouches for. After a restore that follows a rotation, a copy written by someone who has left has no such device. The app lists, to an owner or admin, the items its store holds that the server lacks or serves older and that it does not vouch for, with **Send Again**. That sends them as the person's own edit, at the next revision.
 
@@ -313,6 +318,8 @@ The threats are in the [sync threat model](../security/sync-threat-model.md).
 | `sync.team_library.not_ready` | client | A start with a blocker, or the server's `library_not_ready` |
 | `sync.team_library.encryption_unavailable` | client | A start on a server without encrypted libraries, or while it keeps turning on closed |
 | `sync.team_library.conversion_stalled` | client | The server asks for a row this run already sealed, or a row's write never lands |
+| `sync.team_library.left_in_the_clear` | client | The server calls the team `sealed` and still serves a live item in the clear |
+| `sync.team_library.key_stopped`, `sync.team_library.key_ended` | client | An item write on a device whose team key stopped or ended (0056) |
 | `sync.team_library.not_confirmed` | client | An item write from a device that does not hold TK |
 | `sync.team_library.not_writable` | client | An unsent item edit of an account whose role no longer writes |
 | `sync.team_library.rotation_due` | client | An item write while the team is `rotation_due`, as for envelopes today |
@@ -345,6 +352,12 @@ The threats are in the [sync threat model](../security/sync-threat-model.md).
   - two devices of the owner converting at once leave each row sealed once;
   - a device with no pin takes no new unsealed item once the scopes body says `sealing` or `sealed`;
   - turning on again after a restore: pinned devices take the marker, floors go up, other rows wait for the owner;
+  - turning on again asks about an item edited in the clear after the restore, and an item whose case twin the owner removed goes on everywhere;
+  - a `sealed` team with items in the clear says so on every device, after a restart too;
+  - a restore in the middle of a conversion sends its rows again, and a team called `sealed` with a row in the clear is not done;
+  - a connection's envelopes stay while its deletion is refused, by the owner's Remove and by an ordinary one;
+  - a removal after a restart is a conflict on the owner's other computer that holds the item;
+  - a pull killed before its commit opens no conflict with the next edit;
   - Send Again after a restore that follows a rotation;
   - a plaintext edit that races the start call comes back `sealed_required` and goes up sealed;
   - a restart with and without a local copy, and during a conversion;

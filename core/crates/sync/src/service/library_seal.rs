@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::sync::PoisonError;
 
 use serde_json::{Map, Value};
-use tablepro_keys::encoding::{TeamId, Version};
+use tablepro_keys::encoding::{KeyPurpose, TeamId, Version};
 use tablepro_records::Kind;
 use tablepro_records::record_id::LIBRARY_STATE_ID;
 
@@ -25,7 +25,8 @@ use crate::api::ids::{ChangeTag, KindName, RecordKey, ScopeName};
 use crate::api::key_flows::{OpenedRecord, RecordBody};
 use crate::api::scopes::{LibraryState, Role, ScopeInfo};
 use crate::api::state::{
-    BaseRow, FloorCopy, HeldReason, HeldRow, Row, RowKey, RowRange, SealedFloorRow, StateTxn, Table,
+    BaseRow, FloorCopy, HeldReason, HeldRow, KeyVersionState, Row, RowKey, RowRange, SealedFloorRow, StateTxn,
+    StoppedCause, Table,
 };
 use crate::api::team_library::TeamLibraryError;
 use crate::api::transport::RejectedCode;
@@ -280,14 +281,37 @@ impl ServiceSync {
                 | SyncError::Unimplemented { .. }),
             ) => {
                 tracing::debug!(code = error.code(), "a team's items wait for its key");
-                Ok(TeamPush::Waits(if self.team_has_no_key(team).await? {
-                    TeamLibraryError::NoTeamKey.code()
-                } else {
-                    TeamLibraryError::NotConfirmed.code()
-                }))
+                Ok(TeamPush::Waits(self.no_key_error(team).await?.code()))
             }
             Err(error) => Err(error),
         }
+    }
+
+    // Why this device writes nothing under a team key it holds; None while the key is in order.
+    pub(super) async fn team_key_wait(&self, team: TeamId) -> Result<Option<TeamLibraryError>, SyncError> {
+        let row = begin(&self.state)
+            .await?
+            .get(&RowKey::KeyVersion(ScopeName::Team(team), KeyPurpose::Team))
+            .await?;
+        let Some(Row::KeyVersion(row)) = row else {
+            return Ok(None);
+        };
+        Ok(match (row.state, row.stopped_cause) {
+            (KeyVersionState::Ok, _) => None,
+            (KeyVersionState::Ended, _) => Some(TeamLibraryError::KeyEnded),
+            (KeyVersionState::Stopped, Some(StoppedCause::RestartHeld)) => Some(TeamLibraryError::NotConfirmed),
+            (KeyVersionState::Stopped, _) => Some(TeamLibraryError::KeyStopped),
+        })
+    }
+
+    pub(super) async fn no_key_error(&self, team: TeamId) -> Result<TeamLibraryError, SyncError> {
+        if self.team_has_no_key(team).await? {
+            return Ok(TeamLibraryError::NoTeamKey);
+        }
+        Ok(self
+            .team_key_wait(team)
+            .await?
+            .unwrap_or(TeamLibraryError::NotConfirmed))
     }
 
     // Whether the team is sealed and this account opens none of its items now, so no list, review or conflict shows one

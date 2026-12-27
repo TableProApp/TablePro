@@ -1,18 +1,20 @@
 // What the app says of a team's encryption (0152, Turning it on; Servers without it, and restores): the server's word
 // against what this device knows, and why the account opens or sends nothing of the team now.
 
+use std::collections::HashSet;
+
 use tablepro_keys::encoding::TeamId;
-use tablepro_storage::TeamLibraryItem;
+use tablepro_storage::{TeamLibraryItem, TeamLibraryKind};
 
 use super::super::library_seal::{CAPABILITY, ROTATION_DUE, is_sealed_body, pinned};
-use super::super::{ServiceSync, begin};
+use super::super::{ServiceSync, begin, sealed};
 use super::convert::lists;
 use super::library_kind;
 use crate::api::error::SyncError;
-use crate::api::ids::ScopeName;
+use crate::api::ids::{RecordKey, ScopeName};
 use crate::api::key_flows::KeyState;
 use crate::api::scopes::{LibraryInfo, LibraryState, ScopesBody};
-use crate::api::state::{HeldReason, HeldRow, Row, RowRange, Table};
+use crate::api::state::{BaseRow, HeldReason, HeldRow, Row, RowRange, Table};
 use crate::api::team_encryption::{TeamAccess, TeamEncryption};
 use crate::api::team_library::TeamLibraryError;
 
@@ -53,6 +55,8 @@ pub(super) fn outdated(code: &str, access: TeamAccess) -> bool {
         TeamAccess::Ready => {
             code == TeamLibraryError::NotConfirmed.code()
                 || code == TeamLibraryError::NoTeamKey.code()
+                || code == TeamLibraryError::KeyStopped.code()
+                || code == TeamLibraryError::KeyEnded.code()
                 || code == ROTATION_DUE
         }
         _ => false,
@@ -87,6 +91,37 @@ impl ServiceSync {
         Ok(u32::try_from(waiting.count()).unwrap_or(u32::MAX))
     }
 
+    // What a team called `sealed` still has in the clear, by what this device holds: each unsealed copy it was served, and
+    // each item it knows from before with no sealed copy since. It stands with no conversion running, and after a restart.
+    pub(super) async fn items_in_the_clear(
+        &self,
+        scope: ScopeName,
+        bases: &[(TeamLibraryKind, BaseRow)],
+    ) -> Result<u32, SyncError> {
+        let mut txn = begin(&self.state).await?;
+        let mut clear: HashSet<RecordKey> = HashSet::new();
+        let mut sealed_since: HashSet<RecordKey> = HashSet::new();
+        for row in txn.scan(&RowRange::Scope(Table::Held, scope)).await? {
+            let Row::Held(HeldRow { key, record, .. }) = row else {
+                continue;
+            };
+            if key.kind.known().and_then(library_kind).is_none() || record.deleted.is_some() {
+                continue;
+            }
+            match &record.fields {
+                Some(fields) if is_sealed_body(fields) => sealed_since.insert(key),
+                Some(_) => clear.insert(key),
+                None => false,
+            };
+        }
+        for (_, base) in bases.iter().filter(|(_, base)| base.deleted.is_none()) {
+            if !sealed_since.contains(&base.key) && sealed::floor(txn.as_mut(), &base.key).await?.is_none() {
+                clear.insert(base.key.clone());
+            }
+        }
+        Ok(u32::try_from(clear.len()).unwrap_or(u32::MAX))
+    }
+
     // Before the first scopes body only a team this device saw sealed has a state.
     pub(super) async fn team_encryption(
         &self,
@@ -113,10 +148,12 @@ impl ServiceSync {
             return Ok(TeamAccess::Ready);
         }
         if self.keys.team_opens(team).await? {
-            return Ok(if rotation_due {
-                TeamAccess::RotationDue
-            } else {
-                TeamAccess::Ready
+            return Ok(match self.team_key_wait(team).await? {
+                Some(TeamLibraryError::KeyEnded) => TeamAccess::KeyEnded,
+                Some(TeamLibraryError::KeyStopped) => TeamAccess::KeyStopped,
+                Some(_) => TeamAccess::RestartHeld,
+                None if rotation_due => TeamAccess::RotationDue,
+                None => TeamAccess::Ready,
             });
         }
         match self.keys.key_state().await? {

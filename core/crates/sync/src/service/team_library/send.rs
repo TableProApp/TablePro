@@ -13,6 +13,7 @@ use super::super::library_seal::{is_sealed_body, is_team_data};
 use super::super::push::sent_floor;
 use super::super::sealed::{self, SentPlain};
 use super::super::{ServiceSync, begin};
+use super::secrets::EnvelopeWrites;
 use crate::api::error::SyncError;
 use crate::api::ids::{ChangeTag, EpochId, IdempotencyKey, KindName, RecordKey, ScopeName};
 use crate::api::key_flows::{OpenedRecord, RecordBody, RecordToOpen, RecordToSeal};
@@ -41,7 +42,7 @@ pub(super) struct Outgoing {
     pub(super) rv: Version,
     pub(super) body: RecordBody,
     pub(super) convert: bool,
-    // The envelopes a removed connection takes with it, deleted before it.
+    // The envelopes a removed connection takes with it, deleted once the server took its deletion.
     pub(super) envelopes: Vec<(String, ChangeTag)>,
 }
 
@@ -193,7 +194,7 @@ impl ServiceSync {
         }
         let changes = self.sealed_changes(team, kv, items).await?;
         let mut outcomes: Vec<Option<ChangeOutcome>> = vec![None; items.len()];
-        let size = |change: &(Option<usize>, Change)| change_bytes(&change.1);
+        let size = |change: &(usize, Change)| change_bytes(&change.1);
         let now = || {
             let limits = self.transfers.push_limits(limits);
             ServerLimits {
@@ -201,7 +202,7 @@ impl ServiceSync {
                 ..limits
             }
         };
-        let mut batches: VecDeque<Vec<(Option<usize>, Change)>> = split(changes, &now(), size).into();
+        let mut batches: VecDeque<Vec<(usize, Change)>> = split(changes, &now(), size).into();
         while let Some(batch) = batches.pop_front() {
             self.check_stop()?;
             if let Some(refused) = self.team_send_refused() {
@@ -239,16 +240,62 @@ impl ServiceSync {
                 return Err(SyncError::Malformed { what: "push answer" });
             }
             for ((index, _), answer) in batch.into_iter().zip(answers) {
-                if let Some(index) = index {
-                    outcomes[index] = Some(answer);
-                }
+                outcomes[index] = Some(answer);
             }
         }
-        outcomes
+        let outcomes: Vec<ChangeOutcome> = outcomes
             .into_iter()
-            .collect::<Option<Vec<_>>>()
-            .map(Sent::Answered)
-            .ok_or(SyncError::Malformed { what: "push answer" })
+            .collect::<Option<_>>()
+            .ok_or(SyncError::Malformed { what: "push answer" })?;
+        let gone: Vec<(String, ChangeTag)> = items
+            .iter()
+            .zip(&outcomes)
+            .filter(|(_, outcome)| matches!(outcome, ChangeOutcome::Applied { .. }))
+            .flat_map(|(item, _)| item.envelopes.clone())
+            .collect();
+        if !gone.is_empty()
+            && let Err(error) = self.delete_envelopes(scope, epoch, gone).await
+        {
+            tracing::debug!(
+                code = error.code(),
+                "a removed connection's secrets go with a later pass"
+            );
+        }
+        Ok(Sent::Answered(outcomes))
+    }
+
+    // Out of the store first, so the ordinary push deletes what this one could not.
+    async fn delete_envelopes(
+        &self,
+        scope: ScopeName,
+        epoch: EpochId,
+        gone: Vec<(String, ChangeTag)>,
+    ) -> Result<(), SyncError> {
+        let writes = EnvelopeWrites {
+            removes: gone.iter().map(|(id, _)| id.clone()).collect(),
+            ..EnvelopeWrites::default()
+        };
+        self.write_envelopes(scope, &writes, None).await?;
+        for batch in gone.chunks(SEND_ITEMS) {
+            self.check_stop()?;
+            let request = PushBatch {
+                scope,
+                epoch: Some(epoch),
+                idempotency_key: Some(IdempotencyKey(Uuid::new_v4().to_string())),
+                changes: batch
+                    .iter()
+                    .map(|(id, tag)| Change {
+                        kind: KindName::of(Kind::SecretEnvelope),
+                        record_id: id.clone(),
+                        base: Some(tag.clone()),
+                        op: ChangeOp::Delete,
+                    })
+                    .collect(),
+                proof: self.keys.dpop_key().await?.map_or(Proof::None, Proof::Dpop),
+            };
+            self.transport.push(request).await?;
+        }
+        Ok(())
     }
 
     async fn sealed_changes(
@@ -256,7 +303,7 @@ impl ServiceSync {
         team: TeamId,
         kv: Version,
         items: &[Outgoing],
-    ) -> Result<Vec<(Option<usize>, Change)>, SyncError> {
+    ) -> Result<Vec<(usize, Change)>, SyncError> {
         let scope = ScopeName::Team(team);
         let asked = items
             .iter()
@@ -284,15 +331,6 @@ impl ServiceSync {
                 digest: out.digest,
             };
             txn.put(Row::SealedFloor(sent_floor(&item.key, held, &plain))).await?;
-            changes.extend(item.envelopes.iter().map(|(id, tag)| {
-                let change = Change {
-                    kind: KindName::of(Kind::SecretEnvelope),
-                    record_id: id.clone(),
-                    base: Some(tag.clone()),
-                    op: ChangeOp::Delete,
-                };
-                (None, change)
-            }));
             let op = if item.convert {
                 ChangeOp::Convert { fields: out.fields }
             } else {
@@ -302,7 +340,7 @@ impl ServiceSync {
                 }
             };
             changes.push((
-                Some(index),
+                index,
                 Change {
                     kind: item.key.kind.clone(),
                     record_id: item.key.record_id.clone(),
