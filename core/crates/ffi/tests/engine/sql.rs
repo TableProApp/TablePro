@@ -384,6 +384,7 @@ fn table_changes(numbered: Option<EngineColumnDefinition>) -> Vec<EngineTableCha
     columns.extend(numbered);
     let index = |name: &str, column: &str, descending: bool| EngineIndex {
         name: name.to_owned(),
+        schema: None,
         keys: vec![IndexKeyInput::Column {
             name: column.to_owned(),
             descending,
@@ -433,6 +434,7 @@ fn table_changes(numbered: Option<EngineColumnDefinition>) -> Vec<EngineTableCha
         },
         EngineTableChange::DropIndex {
             name: "By note".to_owned(),
+            schema: None,
             is_constraint: false,
         },
         EngineTableChange::AddForeignKey { key: key("TO_THING") },

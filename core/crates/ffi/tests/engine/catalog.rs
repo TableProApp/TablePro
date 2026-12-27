@@ -180,6 +180,7 @@ async fn change(session: &EngineSession, change: EngineTableChange) {
 async fn drop_index(session: &EngineSession, index: &EngineIndex) {
     let dropped = EngineTableChange::DropIndex {
         name: index.name.clone(),
+        schema: index.schema.clone(),
         is_constraint: index.is_constraint,
     };
     change(session, dropped).await;

@@ -709,6 +709,7 @@ fn each_edit_of_a_table_is_one_statement() {
         (
             AppTableChange::DropIndex {
                 name: "BY_C".to_owned(),
+                schema: None,
                 is_constraint: false,
             },
             "DROP INDEX \"SHOP\".\"BY_C\"".to_owned(),
@@ -716,6 +717,15 @@ fn each_edit_of_a_table_is_one_statement() {
         (
             AppTableChange::DropIndex {
                 name: "BY_C".to_owned(),
+                schema: Some("OTHER".to_owned()),
+                is_constraint: false,
+            },
+            "DROP INDEX \"OTHER\".\"BY_C\"".to_owned(),
+        ),
+        (
+            AppTableChange::DropIndex {
+                name: "BY_C".to_owned(),
+                schema: None,
                 is_constraint: true,
             },
             format!("{alter} DROP CONSTRAINT \"BY_C\""),
