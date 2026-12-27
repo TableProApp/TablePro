@@ -282,12 +282,13 @@ struct SchemaStatementGeneratorPluginTests {
     func dropIndexKeepsWhatWasRead() throws {
         let mock = MockPluginDriver()
         mock.dropReadIndexHandler = { index in
-            index.isConstraint ? "DROP CONSTRAINT \(index.name)" : "DROP INDEX \(index.name)"
+            "DROP \(index.isConstraint) \(index.schema ?? "").\(index.name)"
         }
         mock.addIndexHandler = { _, index in "ADD \(index.name) \(index.descendingColumns ?? []) \(index.isConstraint)" }
         let read = PluginIndexInfo(
             name: "UQ_A", columns: ["PRICE", "MADE"], isUnique: true, expressions: nil, includedColumns: nil,
-            ddlMethodAndKeys: nil, ddlWhereClause: nil, isValid: nil, descendingColumns: ["MADE"], isConstraint: true
+            ddlMethodAndKeys: nil, ddlWhereClause: nil, isValid: nil, descendingColumns: ["MADE"], isConstraint: true,
+            schema: "OTHER"
         )
         let decoded = try JSONDecoder().decode(PluginIndexInfo.self, from: JSONEncoder().encode(read))
         let index = EditableIndexDefinition.from(IndexInfo(decoded))
@@ -295,9 +296,9 @@ struct SchemaStatementGeneratorPluginTests {
         renamed.name = "UQ_B"
 
         let generator = SchemaStatementGenerator(tableName: "users", pluginDriver: mock)
-        #expect(try generator.generate(changes: [.deleteIndex(index)]).map(\.sql) == ["DROP CONSTRAINT UQ_A;"])
+        #expect(try generator.generate(changes: [.deleteIndex(index)]).map(\.sql) == ["DROP true OTHER.UQ_A;"])
         #expect(try generator.generate(changes: [.modifyIndex(old: index, new: renamed)]).map(\.sql) == [
-            "DROP CONSTRAINT UQ_A;", "ADD UQ_B [\"MADE\"] true;",
+            "DROP true OTHER.UQ_A;", "ADD UQ_B [\"MADE\"] true;",
         ])
     }
 

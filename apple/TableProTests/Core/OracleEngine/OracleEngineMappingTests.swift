@@ -75,6 +75,7 @@ struct OracleEngineMappingTests {
     func indexes() {
         let read = EngineIndex(
             name: "UQ",
+            schema: "OTHER",
             keys: [
                 .column(name: "PRICE DESC", descending: false), .column(name: "MADE", descending: true),
                 .expression(sql: "LOWER(\"CODE\")", descending: true),
@@ -88,6 +89,12 @@ struct OracleEngineMappingTests {
 
         let definition = EditableIndexDefinition.from(IndexInfo(info)).toPlugin()
         #expect(OracleEngineStructure.index(definition) == read)
+    }
+
+    @Test("A name the server has no room for is named")
+    func nameTooLong() {
+        let refusal = SaveBlockerTag.draft(code: "draft.name_too_long", subject: "IX_LONG", usedBy: [])
+        #expect(OracleEngineStructure.sentence(for: refusal, column: "T").contains("IX_LONG"))
     }
 
     @Test("A definition that would drop the view's triggers is refused with its text at hand")

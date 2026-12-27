@@ -67396,6 +67396,34 @@
         }
       }
     },
+    "The name %@ is longer than this server allows." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이름 %@이(가) 이 서버가 허용하는 길이보다 깁니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tên %@ dài hơn mức máy chủ này cho phép."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名称 %@ 超出了此服务器允许的长度。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名稱 %@ 超過此伺服器允許的長度。"
+          }
+        }
+      }
+    },
     "The name after the backslash is not a SQL Server instance name. Correct it, enter the instance's real port, or remove the backslash and the name if it listens on 1433." : {
       "extractionState" : "manual",
       "generatesSymbol" : false

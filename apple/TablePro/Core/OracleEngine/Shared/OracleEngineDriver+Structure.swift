@@ -92,11 +92,15 @@ nonisolated extension OracleEngineDriver {
     }
 
     func generateDropIndexSQL(table: String, schema: String?, indexName: String) -> String? {
-        statement(.dropIndex(name: indexName, isConstraint: false), table: table, schema: schema)
+        statement(.dropIndex(name: indexName, schema: nil, isConstraint: false), table: table, schema: schema)
     }
 
     func generateDropIndexSQL(table: String, schema: String?, index: PluginIndexDefinition) -> String? {
-        statement(.dropIndex(name: index.name, isConstraint: index.isConstraint), table: table, schema: schema)
+        statement(
+            .dropIndex(name: index.name, schema: index.schema, isConstraint: index.isConstraint),
+            table: table,
+            schema: schema
+        )
     }
 
     func generateAddForeignKeySQL(table: String, schema: String?, fk: PluginForeignKeyDefinition) -> String? {
@@ -182,6 +186,7 @@ nonisolated enum OracleEngineStructure {
     static func index(_ index: PluginIndexDefinition) -> EngineIndex {
         EngineIndex(
             name: index.name,
+            schema: index.schema,
             keys: index.columns.map { key in
                 let isDescending = index.descendingColumns?.contains(key) ?? false
                 return index.expressions?.contains(key) == true
@@ -285,6 +290,8 @@ nonisolated enum OracleEngineStructure {
             return String(format: String(localized: "How column %@ is calculated cannot be written as SQL."), column)
         case .refused(let column, "column_default", .unreadableDefinition):
             return String(format: String(localized: "The default of column %@ cannot be written as SQL."), column)
+        case .draft("draft.name_too_long", let name?, _):
+            return String(format: String(localized: "The name %@ is longer than this server allows."), name)
         case .draft, .invalidNextAutoIncrement, .unsupported, .refused, .invalidIndexExpression,
              .unsupportedReferentialAction, .noTableSource, .unreplayableDependent:
             return String(format: String(localized: "Oracle cannot make this change to %@."), column)

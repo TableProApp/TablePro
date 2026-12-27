@@ -334,6 +334,8 @@ public struct PluginIndexDefinition: Sendable {
     public let descendingColumns: [String]?
     // See `PluginIndexInfo.isConstraint`.
     public let isConstraint: Bool
+    // See `PluginIndexInfo.schema`.
+    public let schema: String?
 
     /// The signature published before key expressions, `INCLUDE` columns and the DDL spellings
     /// existed, kept byte-identical and disfavoured for the same reason as `PluginIndexInfo`'s.
@@ -358,6 +360,7 @@ public struct PluginIndexDefinition: Sendable {
         self.ddlWhereClause = nil
         self.descendingColumns = nil
         self.isConstraint = false
+        self.schema = nil
     }
 
     @_disfavoredOverload
@@ -385,6 +388,7 @@ public struct PluginIndexDefinition: Sendable {
         self.ddlWhereClause = ddlWhereClause
         self.descendingColumns = nil
         self.isConstraint = false
+        self.schema = nil
     }
 
     public init(
@@ -399,7 +403,8 @@ public struct PluginIndexDefinition: Sendable {
         ddlMethodAndKeys: String?,
         ddlWhereClause: String?,
         descendingColumns: [String]?,
-        isConstraint: Bool
+        isConstraint: Bool,
+        schema: String? = nil
     ) {
         self.name = name
         self.columns = columns
@@ -413,6 +418,7 @@ public struct PluginIndexDefinition: Sendable {
         self.ddlWhereClause = ddlWhereClause
         self.descendingColumns = descendingColumns
         self.isConstraint = isConstraint
+        self.schema = schema
     }
 }
 

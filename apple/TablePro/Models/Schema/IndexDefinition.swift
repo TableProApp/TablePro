@@ -27,6 +27,8 @@ struct EditableIndexDefinition: Hashable, Codable, Identifiable {
     var descendingColumns: [String]
     // A constraint owns the index, and `name` is the constraint's.
     var isConstraint: Bool
+    // The schema that owns the index, where it isn't the table's.
+    var schema: String?
 
     /// The server's own spellings of the method and key list and of `whereClause` for a
     /// `CREATE INDEX`, carried from the catalog read.
@@ -66,7 +68,7 @@ struct EditableIndexDefinition: Hashable, Codable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, columns, type, isUnique, isPrimary, comment, columnPrefixes, whereClause
-        case expressions, includedColumns, descendingColumns, isConstraint
+        case expressions, includedColumns, descendingColumns, isConstraint, schema
     }
 
     /// The kind of index the engine reports, such as `BTREE`, PostgreSQL's `SPGIST` and `HNSW`, SQL
@@ -129,7 +131,8 @@ struct EditableIndexDefinition: Hashable, Codable, Identifiable {
         ddlMethodAndKeys: String? = nil,
         ddlWhereClause: String? = nil,
         descendingColumns: [String] = [],
-        isConstraint: Bool = false
+        isConstraint: Bool = false,
+        schema: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -144,6 +147,7 @@ struct EditableIndexDefinition: Hashable, Codable, Identifiable {
         self.includedColumns = includedColumns
         self.descendingColumns = descendingColumns
         self.isConstraint = isConstraint
+        self.schema = schema
         let shape = KeyShape(
             type: type,
             columns: columns,
@@ -174,7 +178,8 @@ struct EditableIndexDefinition: Hashable, Codable, Identifiable {
             expressions: try container.decodeIfPresent([String].self, forKey: .expressions) ?? [],
             includedColumns: try container.decodeIfPresent([String].self, forKey: .includedColumns) ?? [],
             descendingColumns: try container.decodeIfPresent([String].self, forKey: .descendingColumns) ?? [],
-            isConstraint: try container.decodeIfPresent(Bool.self, forKey: .isConstraint) ?? false
+            isConstraint: try container.decodeIfPresent(Bool.self, forKey: .isConstraint) ?? false,
+            schema: try container.decodeIfPresent(String.self, forKey: .schema)
         )
     }
 
@@ -229,7 +234,8 @@ struct EditableIndexDefinition: Hashable, Codable, Identifiable {
             ddlMethodAndKeys: indexInfo.ddlMethodAndKeys,
             ddlWhereClause: indexInfo.ddlWhereClause,
             descendingColumns: indexInfo.descendingColumns ?? [],
-            isConstraint: indexInfo.isConstraint
+            isConstraint: indexInfo.isConstraint,
+            schema: indexInfo.schema
         )
     }
 
@@ -246,7 +252,8 @@ struct EditableIndexDefinition: Hashable, Codable, Identifiable {
             ddlMethodAndKeys: ddlMethodAndKeys,
             ddlWhereClause: ddlWhereClause,
             descendingColumns: orderedDescending,
-            isConstraint: isConstraint && (asRead || isUnique || isPrimary)
+            isConstraint: isConstraint && (asRead || isUnique || isPrimary),
+            schema: schema
         )
     }
 
@@ -271,7 +278,8 @@ struct EditableIndexDefinition: Hashable, Codable, Identifiable {
             ddlMethodAndKeys: ddlMethodAndKeys,
             ddlWhereClause: ddlWhereClause,
             descendingColumns: orderedDescending,
-            isConstraint: isConstraint
+            isConstraint: isConstraint,
+            schema: schema
         )
     }
 
@@ -280,6 +288,7 @@ struct EditableIndexDefinition: Hashable, Codable, Identifiable {
     func withNewIdentity() -> EditableIndexDefinition {
         var copy = self
         copy.id = UUID()
+        copy.schema = nil
         return copy
     }
 

@@ -112,7 +112,8 @@ nonisolated extension OracleEngineDriver {
             ddlWhereClause: nil,
             isValid: nil,
             descendingColumns: index.keys.filter(\.isDescending).map(\.text),
-            isConstraint: index.isConstraint
+            isConstraint: index.isConstraint,
+            schema: index.schema
         )
     }
 

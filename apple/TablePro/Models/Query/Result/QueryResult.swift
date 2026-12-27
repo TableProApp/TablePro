@@ -395,6 +395,7 @@ struct IndexInfo: Identifiable, Hashable {
     let isValid: Bool
     let descendingColumns: [String]?
     let isConstraint: Bool
+    let schema: String?
 
     init(
         name: String,
@@ -410,7 +411,8 @@ struct IndexInfo: Identifiable, Hashable {
         ddlWhereClause: String? = nil,
         isValid: Bool = true,
         descendingColumns: [String]? = nil,
-        isConstraint: Bool = false
+        isConstraint: Bool = false,
+        schema: String? = nil
     ) {
         self.name = name
         self.columns = columns
@@ -426,6 +428,7 @@ struct IndexInfo: Identifiable, Hashable {
         self.isValid = isValid
         self.descendingColumns = descendingColumns
         self.isConstraint = isConstraint
+        self.schema = schema
     }
 }
 

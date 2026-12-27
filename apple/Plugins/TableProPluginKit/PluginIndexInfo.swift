@@ -38,6 +38,8 @@ public struct PluginIndexInfo: Codable, Sendable {
     public let descendingColumns: [String]?
     // A constraint owns the index, `name` is the constraint's, and the index goes only with it.
     public let isConstraint: Bool?
+    // The schema that owns the index, where it isn't the table's.
+    public let schema: String?
 
     /// The signature published before key expressions, `INCLUDE` columns and the DDL spellings
     /// existed. Kept byte-identical and disfavoured so plugins built against an older PluginKit keep
@@ -66,6 +68,7 @@ public struct PluginIndexInfo: Codable, Sendable {
         self.isValid = nil
         self.descendingColumns = nil
         self.isConstraint = nil
+        self.schema = nil
     }
 
     @_disfavoredOverload
@@ -96,6 +99,7 @@ public struct PluginIndexInfo: Codable, Sendable {
         self.isValid = nil
         self.descendingColumns = nil
         self.isConstraint = nil
+        self.schema = nil
     }
 
     @_disfavoredOverload
@@ -127,6 +131,7 @@ public struct PluginIndexInfo: Codable, Sendable {
         self.isValid = isValid
         self.descendingColumns = nil
         self.isConstraint = nil
+        self.schema = nil
     }
 
     public init(
@@ -143,7 +148,8 @@ public struct PluginIndexInfo: Codable, Sendable {
         ddlWhereClause: String?,
         isValid: Bool?,
         descendingColumns: [String]?,
-        isConstraint: Bool?
+        isConstraint: Bool?,
+        schema: String? = nil
     ) {
         self.name = name
         self.columns = columns
@@ -159,5 +165,6 @@ public struct PluginIndexInfo: Codable, Sendable {
         self.isValid = isValid
         self.descendingColumns = descendingColumns
         self.isConstraint = isConstraint
+        self.schema = schema
     }
 }
