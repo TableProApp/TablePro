@@ -288,6 +288,12 @@ struct EditableIndexDefinition: Hashable, Codable, Identifiable {
     func withNewIdentity() -> EditableIndexDefinition {
         var copy = self
         copy.id = UUID()
+        return copy.besideItsTable()
+    }
+
+    // For an index written on another table: the schema it was read from is the source's, or on another server.
+    func besideItsTable() -> EditableIndexDefinition {
+        var copy = self
         copy.schema = nil
         return copy
     }

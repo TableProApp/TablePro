@@ -141,11 +141,15 @@ nonisolated extension TableProFFI.ResultSet {
         return try cellText(row: row, column: column).map { .text($0) } ?? .null
     }
 
-    func pluginRows(_ range: Range<UInt64>) throws -> [[PluginCellValue]] {
+    func pluginRows(_ range: Range<UInt64>, marksUnreadable: Bool = false) throws -> [[PluginCellValue]] {
         let kinds = columns().map(\.valueKind)
+        let marks = marksUnreadable && undecodableColumn() != nil
         do {
             return try range.map { row in
-                try kinds.indices.map { try pluginCell(row: row, column: $0, kind: kinds[$0]) }
+                try kinds.indices.map { column in
+                    if marks, isUndecodable(row: row, column: UInt32(column)) { return .bytes(Data()) }
+                    return try pluginCell(row: row, column: column, kind: kinds[column])
+                }
             }
         } catch {
             throw OracleEngineErrorMapping(stage: .statement(heldTransaction: false)).error(for: error)

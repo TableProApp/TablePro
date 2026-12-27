@@ -4,7 +4,7 @@ use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan, ScriptTokenKind};
 use tablepro_core::{DriverError, UnsupportedFeature};
 
-use super::{MATERIALIZED_VIEW_INDEX, qualified};
+use super::{MATERIALIZED_VIEW_INDEX, ViewText, qualified, view_definition};
 use crate::catalog::{indexes, object_definition};
 use crate::server::{Relation, Server};
 use crate::session::Session;
@@ -15,14 +15,26 @@ pub(crate) fn read_object_script(
     server: &Server,
     object: &ObjectInfo,
 ) -> Result<Option<TableScript>, DriverError> {
-    let Some(definition) = object_definition(session, server, object)? else {
-        return Ok(None);
-    };
     let relation = Relation {
         owner: server.owner(object.schema.as_deref()),
         name: object.name.clone(),
     };
-    let create = statements(object.kind, definition.sql, &relation);
+    let view = match object.kind {
+        ObjectKind::View => Some(ViewText::View),
+        ObjectKind::MaterializedView => Some(ViewText::MaterializedAlone),
+        _ => None,
+    };
+    let create = match view {
+        Some(what) => view_definition(session, server, &relation, what)?.map(|view| {
+            let create = DumpStatement::new(view.sql);
+            std::iter::once(create).chain(view.comments).collect()
+        }),
+        None => object_definition(session, server, object)?
+            .map(|definition| statements(object.kind, definition.sql, &relation)),
+    };
+    let Some(create): Option<Vec<_>> = create else {
+        return Ok(None);
+    };
     let mut after = Vec::new();
     if object.kind == ObjectKind::MaterializedView {
         for index in indexes(session, &relation)? {

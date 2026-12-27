@@ -4,7 +4,7 @@ use tablepro_core::{DriverError, UnsupportedFeature};
 
 use super::{Cells, dictionary_sql};
 use crate::dialect::quote;
-use crate::dump::view_definition;
+use crate::dump::{ViewText, view_definition};
 use crate::encode::text;
 use crate::server::{Relation, Server};
 use crate::session::Session;
@@ -104,7 +104,11 @@ pub(crate) fn object_definition(
                 owner,
                 name: object.name.clone(),
             };
-            match view_definition(session, server, &relation, object.kind == ObjectKind::MaterializedView)? {
+            let what = match object.kind {
+                ObjectKind::MaterializedView => ViewText::Materialized,
+                _ => ViewText::View,
+            };
+            match view_definition(session, server, &relation, what)?.map(|view| view.sql) {
                 Some(sql) if holds_client_directive(&sql, SqlGrammar::Oracle) => {
                     Some((sql, Some(EditorRefusal::SplitsApart)))
                 }

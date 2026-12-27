@@ -160,6 +160,14 @@ impl ResultSet {
         u32::try_from(column).ok()
     }
 
+    // Whether the driver could not read this value: see `undecodable_column`.
+    pub fn is_undecodable(&self, row: u64, column: u32) -> bool {
+        let (rows, mut scratch) = (HeldRows::of(self), Vec::new());
+        let column = usize::try_from(column).unwrap_or(usize::MAX);
+        let cell = rows.cell(row, column, &mut scratch);
+        cell.and_then(|cell| cell.kind) == Some(ValueKind::Undecodable)
+    }
+
     // The text a filter on the cell's column reads back as the very value stored, as a followed foreign key builds its
     // filter. `None` for null, and for a value no filter text binds again, such as 'true' in a SQLite BOOLEAN column.
     pub fn filter_text(&self, row: u64, column: u32) -> Result<Option<String>, CoreError> {
@@ -296,6 +304,8 @@ mod tests {
         store.append_rows(vec![vec![Value::Text(String::new()), unread]]);
 
         assert_eq!(set.undecodable_column(), Some(1));
+        let unread = [(0, 1), (1, 1)].map(|(row, column)| set.is_undecodable(row, column));
+        assert!(unread.contains(&true) && !set.is_undecodable(0, 0) && !set.is_undecodable(9, 9));
         assert_eq!(set.cell_text(1, 1).unwrap().as_deref(), Some(""));
     }
 

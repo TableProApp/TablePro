@@ -62,7 +62,7 @@ const TABLES_SQL: &str = "SELECT t.owner, t.table_name, t.temporary, t.duration,
     LEFT JOIN sys.all_tab_comments m ON m.owner = t.owner AND m.table_name = t.table_name \
     WHERE t.nested = 'NO' AND t.secondary = 'N' AND (t.iot_type IS NULL OR t.iot_type = 'IOT') \
         AND (t.owner, t.table_name) NOT IN ( \
-            SELECT v.owner, v.container_name FROM sys.all_mviews v WHERE v.build_mode <> 'PREBUILT' \
+            SELECT v.owner, v.container_name FROM sys.all_mviews v WHERE {made} \
             UNION ALL SELECT l.log_owner, l.log_table FROM sys.all_mview_logs l \
             UNION ALL SELECT l.log_owner, 'RUPD$_' || SUBSTR(l.log_table, 7) FROM sys.all_mview_logs l) \
         AND t.owner {owner} AND t.table_name {table} \
@@ -478,7 +478,12 @@ impl CatalogRead<'_> {
         let mut identities = self.identities()?;
         let mut constraints = self.constraints()?;
         let mut after = AfterData::default();
-        for row in self.rows(TABLES_SQL)? {
+        // Asked for by its name, the table a materialized view was made on answers as the view, which has its text.
+        let made = match self.table {
+            Some(_) => "v.container_name IS NOT NULL",
+            None => "v.build_mode <> 'PREBUILT'",
+        };
+        for row in self.rows(&TABLES_SQL.replace("{made}", made))? {
             let cells = Cells::new(&row, "ALL_ALL_TABLES");
             let key = (cells.required_text(0)?, cells.required_text(1)?);
             // An external table's rows are in files of the server. A table of objects, or with a table in a column, has
@@ -608,9 +613,7 @@ impl CatalogRead<'_> {
             let columns = columns.remove(&(owner.clone(), name.clone())).unwrap_or_default();
             let view = view(&cells, target.clone(), columns, text);
             let mut statements = vec![DumpStatement::new(view.create(true))];
-            let comment = cells.text(4);
-            statements.extend(comment.map(|comment| comment_on(&format!("TABLE {target}"), &comment)));
-            statements.extend(column_comments(&target, &view.columns));
+            statements.extend(view_comments("TABLE", &target, cells.text(4), &view.columns));
             self.program(DumpObjectKind::View, owner, name, statements);
         }
         Ok(())
@@ -660,13 +663,13 @@ impl CatalogRead<'_> {
                     Err(reason) => self.skip(DumpObjectKind::Index, &owner, &index.name, reason),
                 }
             }
-            let comment = cells
-                .text(8)
-                .filter(|comment| !comment.starts_with(MATERIALIZED_VIEW_COMMENT));
-            beside.extend(comment.map(|comment| comment_on(&format!("MATERIALIZED VIEW {target}"), &comment)));
-            if !prebuilt {
-                beside.extend(column_comments(&target, &view.columns));
-            }
+            let columns = if prebuilt { &[] } else { view.columns.as_slice() };
+            beside.extend(view_comments(
+                "MATERIALIZED VIEW",
+                &target,
+                own_comment(&cells),
+                columns,
+            ));
             let built = |build: Build| {
                 let view = MaterializedView { build, ..view.clone() };
                 let mut statements = vec![DumpStatement::new(view.create())];
@@ -762,13 +765,26 @@ impl CatalogRead<'_> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ViewText {
+    View,
+    Materialized,
+    // For a file without the table it was made on, so it fills one of its own.
+    MaterializedAlone,
+}
+
+pub(crate) struct ViewDefinition {
+    pub(crate) sql: String,
+    pub(crate) comments: Vec<DumpStatement>,
+}
+
 // The statement that makes one view again, or a materialized view with its rows.
 pub(crate) fn view_definition(
     session: &Session<'_>,
     server: &Server,
     relation: &Relation,
-    materialized: bool,
-) -> Result<Option<String>, DriverError> {
+    what: ViewText,
+) -> Result<Option<ViewDefinition>, DriverError> {
     let read = |sql: &str, named: &str, name: &str| {
         let sql = sql.replace("{owner}", &format!("= :1 AND {named} = :2"));
         let sql = dictionary_sql(&sql, server.info.major);
@@ -781,20 +797,29 @@ pub(crate) fn view_definition(
             .collect::<Result<Vec<_>, _>>()
     };
     let target = qualified(&relation.owner, &relation.name);
-    let rows = match materialized {
-        true => read(MATERIALIZED_VIEWS_SQL, "v.mview_name", &relation.name)?,
-        false => read(&views_sql(server), "v.view_name", &relation.name)?,
+    let rows = match what {
+        ViewText::View => read(&views_sql(server), "v.view_name", &relation.name)?,
+        _ => read(MATERIALIZED_VIEWS_SQL, "v.mview_name", &relation.name)?,
     };
     let Some(row) = rows.first() else {
         return Ok(None);
     };
-    if materialized {
+    if what != ViewText::View {
         let cells = Cells::new(row, "ALL_MVIEWS");
         let Some(query) = cells.text(11) else {
             return Ok(None);
         };
         let columns = columns(&cells.required_text(2)?)?;
-        return Ok(materialized_view(&cells, target, columns, query).map(|view| view.create()));
+        let comments = view_comments("MATERIALIZED VIEW", &target, own_comment(&cells), &columns);
+        return Ok(materialized_view(&cells, target, columns, query).map(|mut view| {
+            if what == ViewText::MaterializedAlone && view.build == Build::Prebuilt {
+                view.build = Build::Immediate;
+            }
+            ViewDefinition {
+                sql: view.create(),
+                comments,
+            }
+        }));
     }
     let cells = Cells::new(row, "ALL_VIEWS");
     // Its text says nothing of the objects or documents it gives.
@@ -807,7 +832,10 @@ pub(crate) fn view_definition(
         return Ok(None);
     };
     let columns = columns(&relation.name)?;
-    Ok(Some(view(&cells, target, columns, text).create(false)))
+    Ok(Some(ViewDefinition {
+        comments: view_comments("TABLE", &target, cells.text(4), &columns),
+        sql: view(&cells, target, columns, text).create(false),
+    }))
 }
 
 fn view(cells: &Cells<'_>, name: String, columns: Vec<ViewColumn>, text: String) -> View {
@@ -896,6 +924,16 @@ fn table_comments(target: &str, comment: Option<&str>, columns: &[ColumnDefiniti
         .into_iter()
         .chain(of_columns)
         .collect()
+}
+
+fn own_comment(materialized: &Cells<'_>) -> Option<String> {
+    let comment = materialized.text(8);
+    comment.filter(|comment| !comment.starts_with(MATERIALIZED_VIEW_COMMENT))
+}
+
+fn view_comments(kind: &str, target: &str, own: Option<String>, columns: &[ViewColumn]) -> Vec<DumpStatement> {
+    let own = own.map(|comment| comment_on(&format!("{kind} {target}"), &comment));
+    own.into_iter().chain(column_comments(target, columns)).collect()
 }
 
 fn column_comments(target: &str, columns: &[ViewColumn]) -> Vec<DumpStatement> {

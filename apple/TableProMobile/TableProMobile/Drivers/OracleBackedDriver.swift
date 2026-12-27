@@ -10,8 +10,15 @@ nonisolated protocol OracleReleaseReporting: DatabaseDriver {
     var oracleServerRelease: OracleServerRelease? { get }
 }
 
+// A driver that refuses the app's own statements once the session has left the container its objects were listed in, and
+// runs a file's anyway.
+nonisolated protocol FileStatementRunning: DatabaseDriver {
+    func executeFileStatement(_ statement: String) async throws
+}
+
 // Oracle on the shared core. The driver writes rows of its own, but edits here stay on SQLBuilder's Oracle SQL.
-nonisolated final class OracleBackedDriver: PluginBackedDriver, OracleReleaseReporting, @unchecked Sendable {
+nonisolated final class OracleBackedDriver: PluginBackedDriver, OracleReleaseReporting, FileStatementRunning,
+    @unchecked Sendable {
     private let oracle: OracleEngineDriver
 
     var oracleServerRelease: OracleServerRelease? {
@@ -39,6 +46,13 @@ nonisolated final class OracleBackedDriver: PluginBackedDriver, OracleReleaseRep
 
     override func cancelCurrentQuery() async throws {
         try oracle.cancelQuery()
+    }
+
+    func executeFileStatement(_ statement: String) async throws {
+        var context = statementContext(statement)
+        context.allowsServerCode = false
+        let fileContext = context
+        _ = try await exclusively { try await oracle.execute(query: statement, context: fileContext) }
     }
 
     // A read takes each row as the plugin reads it and cuts its values for display at once, so no row past the one in

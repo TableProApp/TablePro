@@ -5,7 +5,7 @@ import TableProPluginKit
 import TableProSQLGrammar
 @testable import TableProMobile
 
-final class MockDatabaseDriver: DatabaseDriver, OracleReleaseReporting, @unchecked Sendable {
+final class MockDatabaseDriver: DatabaseDriver, OracleReleaseReporting, FileStatementRunning, @unchecked Sendable {
     enum MockError: Error { case scripted }
 
     var scriptedExecuteResults: [Result<QueryResult, Error>] = []
@@ -36,6 +36,7 @@ final class MockDatabaseDriver: DatabaseDriver, OracleReleaseReporting, @uncheck
     var rollbackError: Error?
 
     private(set) var executedQueries: [String] = []
+    private(set) var fileStatements: [String] = []
     private(set) var fetchColumnsCalls: Int = 0
     private(set) var fetchForeignKeysCalls: Int = 0
     private(set) var fetchColumnsSchemas: [String?] = []
@@ -64,6 +65,11 @@ final class MockDatabaseDriver: DatabaseDriver, OracleReleaseReporting, @uncheck
     var enforcesReadOnlyMode: Bool = false
     // What an Oracle login would have reported; nil is a session that has not reported one.
     var oracleServerRelease: OracleServerRelease?
+
+    func executeFileStatement(_ statement: String) async throws {
+        fileStatements.append(statement)
+        _ = try await execute(query: statement)
+    }
 
     func escapeStringLiteral(_ value: String) -> String {
         usesBackslashEscaping

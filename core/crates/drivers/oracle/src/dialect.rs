@@ -26,7 +26,7 @@ use crate::bfile;
 use crate::catalog::column_type;
 use crate::dump::OracleDump;
 use crate::encode::oracle_year;
-use crate::server::Server;
+use crate::server::{CharacterSet, Server};
 use crate::statement_role::StatementRole;
 
 const MAX_LITERAL_BYTES: usize = 4_000;
@@ -62,8 +62,8 @@ const LARGE_TEXT: &[FilterOp] = &[
 pub struct OracleDialect {
     major_version: u32,
     longest_name: usize,
-    // The limit is in bytes of the database's own characters, which take at least one each.
-    names_are_utf8: bool,
+    // The limit is in bytes of the database's own characters.
+    characters: CharacterSet,
 }
 
 // From 12.2 on, and before it.
@@ -79,7 +79,7 @@ impl OracleDialect {
             } else {
                 LONGEST_NAME_BEFORE
             },
-            names_are_utf8: false,
+            characters: CharacterSet::Single,
         }
     }
 
@@ -89,17 +89,13 @@ impl OracleDialect {
                 true => LONGEST_NAME,
                 false => LONGEST_NAME_BEFORE,
             },
-            names_are_utf8: server.is_utf8,
+            characters: server.characters,
             ..Self::new(server.info.major)
         }
     }
 
     pub(crate) fn takes_name(&self, name: &str) -> bool {
-        let bytes = match self.names_are_utf8 {
-            true => name.len(),
-            false => name.chars().count(),
-        };
-        bytes <= self.longest_name
+        self.characters.bytes_in(name) <= self.longest_name
     }
 
     pub(crate) fn major_version(&self) -> u32 {
@@ -930,19 +926,20 @@ mod tests {
 
     #[test]
     fn a_name_is_measured_in_the_databases_own_characters() {
-        let server = |major, is_utf8| Server {
+        let server = |major, characters| Server {
             info: tablepro_core::ServerInfo::new("Oracle Database", "", major, 1, 0),
             schema: "HR".to_owned(),
             user: "HR".to_owned(),
             names_identity_sequences: false,
-            is_utf8,
+            characters,
         };
         let accented = "é".repeat(30);
 
-        assert!(OracleDialect::of(&server(11, false)).takes_name(&accented));
-        assert!(!OracleDialect::of(&server(11, true)).takes_name(&accented));
-        assert!(!OracleDialect::of(&server(12, true)).takes_name(&accented));
-        assert!(OracleDialect::of(&server(19, true)).takes_name(&accented));
+        assert!(OracleDialect::of(&server(11, CharacterSet::Single)).takes_name(&accented));
+        assert!(!OracleDialect::of(&server(11, CharacterSet::Wide)).takes_name(&accented));
+        assert!(!OracleDialect::of(&server(11, CharacterSet::Utf8)).takes_name(&accented));
+        assert!(!OracleDialect::of(&server(12, CharacterSet::Utf8)).takes_name(&accented));
+        assert!(OracleDialect::of(&server(19, CharacterSet::Utf8)).takes_name(&accented));
     }
 
     #[test]

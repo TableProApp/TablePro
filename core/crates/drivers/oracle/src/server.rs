@@ -15,7 +15,37 @@ pub(crate) struct Server {
     pub(crate) user: String,
     // Whether ALL_TAB_IDENTITY_COLS says which sequence an identity has.
     pub(crate) names_identity_sequences: bool,
-    pub(crate) is_utf8: bool,
+    pub(crate) characters: CharacterSet,
+}
+
+// How many bytes the database keeps a character in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CharacterSet {
+    Utf8,
+    // One for ASCII, and two or more for the rest.
+    Wide,
+    Single,
+}
+
+impl CharacterSet {
+    // A set is named by its language, the bits of its widest character and its own name, as ZHS16GBK is.
+    fn named(name: &str) -> Self {
+        let bits = name.trim_start_matches(|c: char| !c.is_ascii_digit());
+        let bits = bits.split(|c: char| !c.is_ascii_digit()).next().unwrap_or_default();
+        match name {
+            "AL32UTF8" | "UTF8" => Self::Utf8,
+            _ if bits.parse::<u32>().is_ok_and(|bits| bits > 8) => Self::Wide,
+            _ => Self::Single,
+        }
+    }
+
+    pub(crate) fn bytes_in(self, text: &str) -> usize {
+        match self {
+            Self::Utf8 => text.len(),
+            Self::Wide => text.chars().map(|c| if c.is_ascii() { 1 } else { 2 }).sum(),
+            Self::Single => text.chars().count(),
+        }
+    }
 }
 
 const FIRST_WITH_IDENTITY_SEQUENCES: Version = Version {
@@ -44,7 +74,7 @@ impl Server {
             schema: cells.required_text(0)?,
             user: cells.required_text(1)?,
             names_identity_sequences: version >= FIRST_WITH_IDENTITY_SEQUENCES,
-            is_utf8: cells.is(3, "AL32UTF8") || cells.is(3, "UTF8"),
+            characters: CharacterSet::named(&cells.text(3).unwrap_or_default()),
         })
     }
 
@@ -94,6 +124,21 @@ pub(crate) struct Relation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_character_takes_the_bytes_its_set_gives_it() {
+        for (set, bytes) in [
+            ("AL32UTF8", 7),
+            ("ZHS16GBK", 5),
+            ("JA16SJISTILDE", 5),
+            ("ZHT32EUC", 5),
+            ("WE8MSWIN1252", 3),
+            ("US7ASCII", 3),
+            ("", 3),
+        ] {
+            assert_eq!(CharacterSet::named(set).bytes_in("a名字"), bytes, "{set}");
+        }
+    }
 
     #[test]
     fn a_release_is_compared_part_by_part() {

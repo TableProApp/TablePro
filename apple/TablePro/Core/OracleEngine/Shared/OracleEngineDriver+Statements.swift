@@ -220,12 +220,18 @@ nonisolated extension OracleEngineDriver {
 
     // For a file or another table, where an empty cell would pass for the value.
     func streamRows(query: String) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        streamRows(query: query, context: PluginStatementContext())
+    }
+
+    func streamRows(query: String, context: PluginStatementContext) -> AsyncThrowingStream<PluginStreamElement, Error> {
         rowStream(
-            query: query, rowsPerBatch: 1_000, rowBudget: nil, refusesUnreadable: true, usesListedObjects: true
+            query: query, rowsPerBatch: 1_000, rowBudget: nil, refusesUnreadable: true,
+            usesListedObjects: context.usesListedObjects
         )
     }
 
-    // Each row on its own, for the iOS grid, which cuts every value for display as it arrives.
+    // Each row on its own, for the iOS grid, which cuts every value for display as it arrives. A value that couldn't be
+    // read arrives as bytes, which the grid neither edits nor exports.
     func streamEachRow(query: String, rowBudget: Int?) -> AsyncThrowingStream<PluginStreamElement, Error> {
         rowStream(
             query: query, rowsPerBatch: 1, rowBudget: rowBudget, refusesUnreadable: false, usesListedObjects: false
@@ -331,7 +337,7 @@ nonisolated struct OracleRowDelivery {
             var start: UInt64 = 0
             while start < set.rowCount(), !Task.isCancelled {
                 let end = min(start + rowsPerBatch, set.rowCount())
-                await send(.rows(try set.pluginRows(start..<end)))
+                await send(.rows(try set.pluginRows(start..<end, marksUnreadable: !refusesUnreadable)))
                 start = end
             }
         }
