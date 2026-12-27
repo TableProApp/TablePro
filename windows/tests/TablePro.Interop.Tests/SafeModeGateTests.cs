@@ -40,7 +40,7 @@ public sealed class SafeModeGateTests : IDisposable
         await using var database = await SqliteDatabase.CreateAsync();
         await using var confirming = await ConnectAsync(database.Path, SafeMode.ConfirmWrites, cancellationToken);
         await using var readOnly = await ConnectAsync(database.Path, SafeMode.ReadOnly, cancellationToken);
-        var plan = Assert.Single(QueryPlans.VariantsFor(confirming.EngineId));
+        var plan = Assert.Single(confirming.ExplainVariants());
         var runsIt = plan with { Id = "unknown" };
 
         var planned = confirming.GateExplain("DELETE FROM people", plan);

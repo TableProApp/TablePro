@@ -786,19 +786,23 @@ struct IOSConnectionImportServiceTests {
         }
     }
 
-    @Test("An unknown SSL mode imports as required, never as off")
-    func unknownSSLModeImportsRequired() async throws {
+    @Test("An unknown SSL mode waits for the person and imports as Verify Full")
+    func unknownSSLModeImportsVerifyFull() async throws {
         let bundle = try ConnectionBundle(appVersion: "Tests", connections: [
             BundleConnection(ref: "c1", settings: settings(ssl: ExportableSSLConfig(mode: "strict-ish")))
         ])
         let preview = try await analyzed(bundle)
-        #expect(preview.connections.first?.warnings.isEmpty == false)
+        let row = try #require(preview.connections.first)
+        #expect(!row.warnings.isEmpty)
+        var selection = ImportSelection.defaults(for: preview)
+        #expect(selection.resolution(for: row.ref) == nil)
 
-        await apply(preview)
+        selection.setSelected(true, connection: row.ref, in: preview)
+        await apply(preview, selection)
 
         let connection = try #require(appState.connections.first)
         #expect(connection.sslEnabled)
-        #expect(connection.sslConfiguration?.mode == .require)
+        #expect(connection.sslConfiguration?.mode == .verifyFull)
     }
 
     @Test("A disabled SSL mode imports with SSL off")

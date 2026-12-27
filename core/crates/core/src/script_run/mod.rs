@@ -13,6 +13,7 @@ mod budget;
 mod collector;
 mod entry;
 mod plan;
+mod session_hold;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -22,6 +23,7 @@ pub use budget::{RowRoom, RunBatch, ScriptRun, room_after};
 pub use collector::{BatchCollector, BatchOutcome};
 pub use entry::{AfterRun, ResultSetSummary, ScriptBatchReport, ScriptEntry, Verdict, continues};
 pub use plan::{BatchGate, PlannedBatch, PlannedScript, gate_batches, plan_script};
+pub use session_hold::SessionHold;
 pub use store::ScriptResultStore;
 
 // The run keeps at most this many rows across all its results. A script

@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use secrecy::SecretString;
+use tablepro_core::column::ColumnOrigin;
 use tablepro_core::statement::{GuardedStatement, Statement, StatementBuilder};
 use tablepro_core::{
     CallOptions, ConnectEnvironment, ConnectOptions, ConnectTarget, Connection, Credentials, DatabaseDriver,
@@ -247,4 +248,21 @@ pub fn text(value: &Value) -> String {
         Value::Text(text) => text.clone(),
         other => tablepro_core::export::value_to_text(other).unwrap_or_default(),
     }
+}
+
+pub fn origins(events: &Events) -> Vec<Option<ColumnOrigin>> {
+    events
+        .all()
+        .into_iter()
+        .find_map(|event| match event {
+            ResultEvent::ResultSetStarted { columns } => {
+                Some(columns.iter().map(|column| column.origin.clone()).collect())
+            }
+            _ => None,
+        })
+        .expect("a result set")
+}
+
+pub fn origin(schema: &str, table: &str, column: &str) -> Option<ColumnOrigin> {
+    Some(ColumnOrigin::new(TableRef::new(Some(schema.to_owned()), table), column))
 }

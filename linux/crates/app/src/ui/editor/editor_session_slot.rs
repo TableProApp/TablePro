@@ -1,7 +1,8 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
-use tablepro_core::{CallOptions, EditorSession, EditorSessionOptions, EditorSessionState, TransactionState};
+use tablepro_core::script_run::SessionHold;
+use tablepro_core::{CallOptions, EditorSession, EditorSessionOptions, EditorSessionState};
 use tablepro_session::{OperationError, Session};
 use tokio_util::sync::CancellationToken;
 
@@ -11,11 +12,11 @@ use tokio_util::sync::CancellationToken;
 /// still opening one, so the slot remembers it was closed and a session
 /// opened after that is handed back to be closed rather than kept.
 ///
-/// A session whose connection went with a transaction open is never
-/// replaced on the same run: the next statement would commit on its
-/// own, outside the transaction the user thinks is still open. Unless
-/// the run that lost it already said so, that run is refused with the
-/// reason, and only the one after it opens a new session.
+/// A session that held a transaction or anything a `SET` or a temporary
+/// table left on it is never replaced on the same run: the next
+/// statement would commit on its own, or run in the default schema.
+/// Unless the run that lost it already said so, that run is refused with
+/// the reason, and only the one after it opens a new session.
 #[derive(Default)]
 pub struct EditorSessionSlot {
     state: Mutex<SlotState>,
@@ -24,9 +25,8 @@ pub struct EditorSessionSlot {
 #[derive(Default)]
 struct SlotState {
     open: Option<OpenEditor>,
-    /// A session was lost with a transaction open, and no run has been
-    /// told yet.
-    rolled_back: bool,
+    /// What went with a lost session that no run has been told of.
+    untold: SessionHold,
     closed: bool,
     /// The database the tab works in once it left the connection's: picked
     /// from the editor bar, restored, or where a `USE` left its session.
@@ -38,8 +38,8 @@ struct OpenEditor {
     /// to another database must not run on the old one.
     owner: Weak<Session>,
     editor: Arc<dyn EditorSession>,
-    /// Where the transaction stood after the last run that reported it.
-    transaction: Option<TransactionState>,
+    /// What the last run left on it.
+    held: SessionHold,
 }
 
 enum Lookup {
@@ -48,10 +48,11 @@ enum Lookup {
     Missing {
         stale: Option<Arc<dyn EditorSession>>,
     },
-    /// The session went with a transaction open; `stale` is it, when it
-    /// is still to be closed.
-    RolledBack {
+    /// The session went with what it held; `stale` is it, when it is
+    /// still to be closed.
+    Lost {
         stale: Option<Arc<dyn EditorSession>>,
+        held: SessionHold,
     },
     Closed,
 }
@@ -61,9 +62,9 @@ enum Lookup {
 pub enum AcquireError {
     /// The tab closed or the run was stopped while it opened.
     Cancelled,
-    /// The session's connection was lost with a transaction open, which
-    /// the server rolled back. Nothing was opened in its place.
-    TransactionRolledBack,
+    /// The session's connection was lost with what it held. Nothing was
+    /// opened in its place.
+    SessionLost(SessionHold),
     /// The tab could not get to its database, so it stays where its
     /// session is.
     Moved {
@@ -95,11 +96,11 @@ impl EditorSessionSlot {
                     .await;
             }
             Lookup::Closed => return Err(AcquireError::Cancelled),
-            Lookup::RolledBack { stale } => {
+            Lookup::Lost { stale, held } => {
                 if let Some(stale) = stale {
                     close_quietly(stale, close_timeout).await;
                 }
-                return Err(AcquireError::TransactionRolledBack);
+                return Err(AcquireError::SessionLost(held));
             }
             Lookup::Missing { stale } => stale,
         };
@@ -205,7 +206,7 @@ impl EditorSessionSlot {
         let holds_transaction = lock(&self.state)
             .open
             .as_ref()
-            .is_some_and(|open| open.editor.id() == editor.id() && open.held_transaction());
+            .is_some_and(|open| open.editor.id() == editor.id() && open.held.in_transaction());
         if holds_transaction {
             lock(&self.state).database = here;
             return Err(AcquireError::Moved {
@@ -249,17 +250,14 @@ impl EditorSessionSlot {
         if state.closed {
             return Lookup::Closed;
         }
-        if std::mem::take(&mut state.rolled_back) {
-            return Lookup::RolledBack {
+        let untold = std::mem::take(&mut state.untold);
+        if !untold.is_empty() {
+            return Lookup::Lost {
                 stale: state.open.take().map(|open| open.editor),
+                held: untold,
             };
         }
         match state.open.take() {
-            Some(open) if open.editor.state() == EditorSessionState::Lost && open.held_transaction() => {
-                Lookup::RolledBack {
-                    stale: Some(open.editor),
-                }
-            }
             Some(open)
                 if open.owner.ptr_eq(&Arc::downgrade(owner)) && open.editor.state() != EditorSessionState::Lost =>
             {
@@ -267,27 +265,28 @@ impl EditorSessionSlot {
                 state.open = Some(open);
                 Lookup::Ready(editor)
             }
+            Some(open) if !open.held.is_empty() => Lookup::Lost {
+                stale: Some(open.editor),
+                held: open.held,
+            },
             stale => Lookup::Missing {
                 stale: stale.map(|open| open.editor),
             },
         }
     }
 
-    /// Where the transaction of `editor` stood after its last run.
-    pub fn transaction(&self, editor: &Arc<dyn EditorSession>) -> Option<TransactionState> {
+    /// What the last run left on `editor`.
+    pub fn held(&self, editor: &Arc<dyn EditorSession>) -> SessionHold {
         let state = lock(&self.state);
-        state
-            .open
-            .as_ref()
-            .filter(|open| open.editor.id() == editor.id())
-            .and_then(|open| open.transaction)
+        let open = state.open.as_ref().filter(|open| open.editor.id() == editor.id());
+        open.map(|open| open.held.clone()).unwrap_or_default()
     }
 
-    /// Record where a run left the transaction of `editor`.
-    pub fn note_transaction(&self, editor: &Arc<dyn EditorSession>, transaction: Option<TransactionState>) {
+    /// Record what a run left on `editor`.
+    pub fn note(&self, editor: &Arc<dyn EditorSession>, held: SessionHold) {
         let mut state = lock(&self.state);
         if let Some(open) = state.open.as_mut().filter(|open| open.editor.id() == editor.id()) {
-            open.transaction = transaction;
+            open.held = held;
         }
     }
 
@@ -301,21 +300,20 @@ impl EditorSessionSlot {
         state.open = Some(OpenEditor {
             owner: Arc::downgrade(owner),
             editor,
-            transaction: None,
+            held: SessionHold::default(),
         });
         Ok(())
     }
 
     /// Let go of a session whose connection went during a run. The next
-    /// run opens a new session, or with `refuse_next`, when a transaction
-    /// went with the connection unannounced, is refused first. Returns
-    /// whether this slot held it.
-    pub fn forget(&self, editor: &Arc<dyn EditorSession>, refuse_next: bool) -> bool {
+    /// run opens a new session, or is refused first when the run left
+    /// something `untold`. Returns whether this slot held it.
+    pub fn forget(&self, editor: &Arc<dyn EditorSession>, untold: SessionHold) -> bool {
         let mut state = lock(&self.state);
         let held = state.open.as_ref().is_some_and(|open| open.editor.id() == editor.id());
         if held {
             state.open = None;
-            state.rolled_back |= refuse_next;
+            state.untold = untold;
         }
         held
     }
@@ -339,20 +337,6 @@ impl std::fmt::Debug for EditorSessionSlot {
     }
 }
 
-impl OpenEditor {
-    fn held_transaction(&self) -> bool {
-        transaction_open(self.transaction)
-    }
-}
-
-/// A transaction the server rolls back when the connection goes.
-pub fn transaction_open(transaction: Option<TransactionState>) -> bool {
-    matches!(
-        transaction,
-        Some(TransactionState::InTransaction | TransactionState::Failed)
-    )
-}
-
 pub async fn close_quietly(editor: Arc<dyn EditorSession>, close_timeout: Duration) {
     if tokio::time::timeout(close_timeout, editor.close()).await.is_err() {
         tracing::warn!("an editor session did not close in time");
@@ -365,6 +349,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 #[cfg(test)]
 pub(super) mod tests {
+    use tablepro_core::TransactionState;
     use tablepro_test_support::{FakeEditorSession, FakeRun, Replies};
 
     use super::*;
@@ -453,7 +438,7 @@ pub(super) mod tests {
             .acquire(&session, None, CLOSE, &CancellationToken::new())
             .await
             .expect("a session in shop");
-        slot.note_transaction(&first, Some(TransactionState::InTransaction));
+        slot.note(&first, TransactionState::InTransaction.into());
 
         slot.set_database("analytics".to_owned());
         let refused = slot.acquire(&session, None, CLOSE, &CancellationToken::new()).await;
@@ -465,7 +450,7 @@ pub(super) mod tests {
         assert_eq!(slot.database().as_deref(), Some("shop"), "the tab left its transaction");
         assert_eq!(shop.close_count(), 0);
 
-        slot.note_transaction(&first, Some(TransactionState::Idle));
+        slot.note(&first, TransactionState::Idle.into());
         slot.set_database("analytics".to_owned());
         let moved = slot
             .acquire(&session, None, CLOSE, &CancellationToken::new())
@@ -517,6 +502,33 @@ pub(super) mod tests {
 
         assert_eq!(old_editor.close_count(), 1, "the old session was left open");
         assert_eq!(new_editor.close_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_new_window_session_says_once_what_the_old_editor_session_held() {
+        let (old_editor, new_editor) = (answering(), answering());
+        let (old_session, _) = session_opening(vec![old_editor.clone()]);
+        let (new_session, _) = session_opening(vec![new_editor.clone()]);
+        let slot = EditorSessionSlot::new();
+        let cancel = CancellationToken::new();
+        let held = SessionHold {
+            transaction: None,
+            state: [tablepro_core::sql_syntax::SessionStateKind::TemporaryObjects].into(),
+        };
+
+        let editor = slot
+            .acquire(&old_session, None, CLOSE, &cancel)
+            .await
+            .expect("an editor session");
+        slot.note(&editor, held.clone());
+        let refused = slot.acquire(&new_session, None, CLOSE, &cancel).await;
+        assert!(
+            matches!(&refused, Err(AcquireError::SessionLost(lost)) if *lost == held),
+            "{:?}",
+            refused.err()
+        );
+        assert_eq!(old_editor.close_count(), 1, "the old session was left open");
+        assert!(slot.acquire(&new_session, None, CLOSE, &cancel).await.is_ok());
     }
 
     #[tokio::test]

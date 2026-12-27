@@ -20,6 +20,16 @@ use crate::pool::build_pool;
 #[derive(Debug, Default, Clone, Copy)]
 pub struct PgDriver;
 
+pub(crate) const COCKROACH_EXPLAIN_VARIANTS: &[ExplainVariant] = &[
+    ExplainVariant::prefix("explain", "EXPLAIN", "EXPLAIN", ExplainPlanFormat::COCKROACH_TEXT),
+    ExplainVariant::prefix(
+        "analyze",
+        "EXPLAIN ANALYZE",
+        "EXPLAIN ANALYZE",
+        ExplainPlanFormat::COCKROACH_TEXT,
+    ),
+];
+
 #[async_trait]
 impl DatabaseDriver for PgDriver {
     fn id(&self) -> &'static str {

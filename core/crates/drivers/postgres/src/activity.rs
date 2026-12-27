@@ -7,6 +7,9 @@ use tablepro_core::admin::{
 
 use crate::dialect::PgDialect;
 
+/// The release that gave `pg_locks` its `waitstart`.
+const RELEASE_14: u32 = 140_000;
+
 /// A timestamp column as text that reads the same whatever the connection's time zone and date style.
 fn microseconds(column: &str) -> String {
     format!("(EXTRACT(EPOCH FROM {column}) OPERATOR(pg_catalog.*) 1000000)::pg_catalog.int8::pg_catalog.text")
@@ -68,6 +71,42 @@ impl ActivityDialect for PgDialect {
             Some(Value::Text(text)) => text == "t",
             _ => false,
         }
+    }
+
+    // `pg_blocking_pids` briefly holds up every lock of the server, so it is asked only for the sessions that wait. A
+    // shared table has database 0, and a table of another database has no name here.
+    fn lock_waits_sql(&self) -> Option<String> {
+        let (seconds, order) = if self.server_version_num() >= RELEASE_14 {
+            let waited = "EXTRACT(EPOCH FROM (pg_catalog.clock_timestamp() OPERATOR(pg_catalog.-) l.waitstart))";
+            (waited, "l.waitstart NULLS LAST, l.pid")
+        } else {
+            ("NULL", "l.pid")
+        };
+        Some(format!(
+            "SELECT l.pid, \
+             pg_catalog.array_to_string(pg_catalog.pg_blocking_pids(l.pid), ','), \
+             CASE WHEN l.database OPERATOR(pg_catalog.=) 0::pg_catalog.oid OR l.database OPERATOR(pg_catalog.=) \
+             (SELECT d.oid FROM pg_catalog.pg_database d \
+             WHERE d.datname OPERATOR(pg_catalog.=) pg_catalog.current_database()) \
+             THEN l.relation::pg_catalog.regclass::pg_catalog.text END, \
+             l.locktype, \
+             l.mode, \
+             {seconds}::pg_catalog.int8, \
+             a.usename::pg_catalog.text, \
+             a.datname::pg_catalog.text, \
+             pg_catalog.\"left\"(a.query, {QUERY_TEXT_LIMIT}) \
+             FROM pg_catalog.pg_locks l \
+             LEFT JOIN pg_catalog.pg_stat_activity a ON a.pid OPERATOR(pg_catalog.=) l.pid \
+             WHERE NOT l.granted \
+             ORDER BY {order}"
+        ))
+    }
+
+    fn uptime_sql(&self) -> Option<&'static str> {
+        Some(
+            "SELECT EXTRACT(EPOCH FROM (pg_catalog.clock_timestamp() OPERATOR(pg_catalog.-) \
+             pg_catalog.pg_postmaster_start_time()))::pg_catalog.int8",
+        )
     }
 }
 

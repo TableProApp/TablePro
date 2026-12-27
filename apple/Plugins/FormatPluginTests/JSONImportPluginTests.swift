@@ -205,6 +205,18 @@ struct JSONImportPluginTests {
         #expect(try inferredType("[]") == .text)
     }
 
+    @Test("Inference: parsed numbers past 64 bits or Double precision fall back to text")
+    func testInferParsedLongNumbers() throws {
+        #expect(try inferredType("[12345678901234567890]") == .text)
+        #expect(try inferredType("[9223372036854775808]") == .text)
+        #expect(try inferredType("[-9223372036854775809]") == .text)
+        #expect(try inferredType("[1234567890123456789012345]") == .text)
+        #expect(try inferredType("[1234567890123456.78]") == .text)
+        #expect(try inferredType("[1.5, 9007199254740993]") == .text)
+        #expect(try inferredType("[9223372036854775807, -9223372036854775808]") == .integer)
+        #expect(try inferredType("[1.5, 9007199254740992]") == .real)
+    }
+
     @Test("detectFields reports sorted fields with inferred types and a sample")
     func testDetectFields() throws {
         let raw = #"[{"id":1,"name":"a","active":true},{"id":2,"name":"b","active":false}]"#

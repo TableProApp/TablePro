@@ -7,7 +7,9 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tablepro_core::admin::{ActivityDialect, ProcessAction, ProcessList, ProcessUnsupported, ServerProcess};
+use tablepro_core::admin::{
+    ActivityDialect, LockWait, ProcessAction, ProcessList, ProcessUnsupported, ServerProcess, uptime_seconds,
+};
 use tablepro_core::sql_syntax::StatementAccess;
 use tablepro_core::statement::StatementBuilder;
 use tablepro_core::{
@@ -117,8 +119,35 @@ pub fn server_process_actions(session: &Session) -> &'static [ProcessAction] {
 pub async fn server_processes(session: &Session, cancel: &CancellationToken) -> Result<ProcessList, ProcessError> {
     let dialect = session.current_dialect().ok_or(ProcessError::NotConnected)?;
     let activity = dialect.activity().ok_or(ProcessError::NoProcessList)?;
+    let result = read(session, &activity.processes_sql(), cancel).await?;
+    listed(activity, &result)
+}
+
+/// Read which sessions wait for a lock and whom they wait for, the longest wait first. `None` where the engine does
+/// not say.
+pub async fn server_lock_waits(
+    session: &Session,
+    cancel: &CancellationToken,
+) -> Result<Option<Vec<LockWait>>, ProcessError> {
+    let dialect = session.current_dialect().ok_or(ProcessError::NotConnected)?;
+    let Some(sql) = dialect.activity().and_then(ActivityDialect::lock_waits_sql) else {
+        return Ok(None);
+    };
+    Ok(Some(LockWait::read(&read(session, &sql, cancel).await?)))
+}
+
+/// Read how many seconds ago the server started. `None` where the engine does not say.
+pub async fn server_uptime_seconds(session: &Session, cancel: &CancellationToken) -> Result<Option<i64>, ProcessError> {
+    let dialect = session.current_dialect().ok_or(ProcessError::NotConnected)?;
+    let Some(sql) = dialect.activity().and_then(ActivityDialect::uptime_sql) else {
+        return Ok(None);
+    };
+    Ok(uptime_seconds(&read(session, sql, cancel).await?))
+}
+
+async fn read(session: &Session, sql: &str, cancel: &CancellationToken) -> Result<QueryResult, ProcessError> {
     let mut builder = StatementBuilder::new();
-    builder.push_sql(&activity.processes_sql());
+    builder.push_sql(sql);
     let statement = builder.finish();
     let result = session
         .run_cancellable(OperationKind::Metadata, cancel, |lease, options| {
@@ -126,7 +155,7 @@ pub async fn server_processes(session: &Session, cancel: &CancellationToken) -> 
             async move { Ok(lease.query_bound(&statement, RowLimit::LARGEST, options).await?) }
         })
         .await?;
-    listed(activity, &result)
+    Ok(result)
 }
 
 /// A planned action on one listed session. It runs at most once, under the Safe Mode gate captured at plan time.

@@ -8,15 +8,17 @@ use tokio_postgres::Client;
 
 use super::editor_dispatch::CursorOwner;
 use crate::metadata::{decode_error, text_rows};
+use crate::server_product::ServerProduct;
 
 pub(super) const SAVEPOINT: &str = "SAVEPOINT tablepro_origin_savepoint";
 pub(super) const RELEASE_SAVEPOINT: &str = "RELEASE SAVEPOINT tablepro_origin_savepoint";
 pub(super) const ROLLBACK_TO_SAVEPOINT: &str =
     "ROLLBACK TO SAVEPOINT tablepro_origin_savepoint; RELEASE SAVEPOINT tablepro_origin_savepoint";
 
-// The open cursor holds a lock on the relation its statement read, so a relation of the same name
-// created since the DECLARE is not taken for it.
-pub(crate) const ORIGIN_SQL: &str = "\
+macro_rules! columns_of_a_table_where {
+    ($guard:literal) => {
+        concat!(
+            "\
 SELECT n.nspname::text, c.relname::text, a.attname::text
 FROM pg_catalog.pg_class c
 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -26,11 +28,33 @@ WHERE c.oid = pg_catalog.to_regclass($1)
   AND c.relpersistence IN ('p', 'u')
   AND n.nspname <> 'information_schema'
   AND pg_catalog.left(n.nspname::text, 3) <> 'pg_'
-  AND EXISTS (
+  AND ",
+            $guard,
+            "
+ORDER BY a.attnum"
+        )
+    };
+}
+
+// The open cursor holds a lock on the relation its statement read, so a relation of the same name
+// created since the DECLARE is not taken for it.
+pub(crate) const ORIGIN_SQL: &str = columns_of_a_table_where!(
+    "EXISTS (
       SELECT 1 FROM pg_catalog.pg_locks l
       WHERE l.locktype = 'relation' AND l.relation = c.oid AND l.pid = pg_catalog.pg_backend_pid()
-  )
-ORDER BY a.attnum";
+  )"
+);
+
+// CockroachDB leaves pg_locks empty and needs no such check: a transaction resolves a name to the same
+// table until it ends, also at READ COMMITTED and when the table is renamed or dropped meanwhile.
+pub(crate) const COCKROACH_ORIGIN_SQL: &str = columns_of_a_table_where!("n.nspname <> 'crdb_internal'");
+
+fn origin_sql(product: ServerProduct) -> &'static str {
+    match product {
+        ServerProduct::PostgreSql => ORIGIN_SQL,
+        ServerProduct::CockroachDb => COCKROACH_ORIGIN_SQL,
+    }
+}
 
 pub(super) struct TracedTable {
     statement: SourceTable,
@@ -57,9 +81,13 @@ pub(super) fn traceable(text: &str, owner: CursorOwner) -> Option<SourceTable> {
 
 // tokio-postgres would prepare a lookup of any non-built-in column type under a name, so the statement is not
 // described; its table is resolved instead, with every projected type built in.
-pub(super) async fn lookup(client: &Client, statement: SourceTable) -> Result<Option<TracedTable>, DriverError> {
+pub(super) async fn lookup(
+    client: &Client,
+    product: ServerProduct,
+    statement: SourceTable,
+) -> Result<Option<TracedTable>, DriverError> {
     let relation = relation(&statement.table);
-    let rows = text_rows(client, ORIGIN_SQL, &[relation.as_str()]).await?;
+    let rows = text_rows(client, origin_sql(product), &[relation.as_str()]).await?;
     let Some(first) = rows.first() else {
         return Ok(None);
     };

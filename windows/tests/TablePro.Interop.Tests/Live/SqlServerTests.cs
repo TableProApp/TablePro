@@ -32,7 +32,7 @@ public sealed class SqlServerTests : SqlEngineTests
         var (session, editor) = await StartAsync(cancellationToken);
         var table = await PeopleAsync(session, editor, cancellationToken);
         var qualified = Qualified(table.Name);
-        var variants = QueryPlans.VariantsFor(session.EngineId);
+        var variants = session.ExplainVariants();
         var estimated = Assert.Single(variants, variant => variant.Id == "estimated");
         var actual = Assert.Single(variants, variant => variant.Id == "actual");
         var insert = $"INSERT INTO {qualified} (id, name) VALUES (99, N'Planned')";
@@ -56,7 +56,7 @@ public sealed class SqlServerTests : SqlEngineTests
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var (session, editor) = await StartAsync(cancellationToken);
-        var actual = Assert.Single(QueryPlans.VariantsFor(session.EngineId), variant => variant.Id == "actual");
+        var actual = Assert.Single(session.ExplainVariants(), variant => variant.Id == "actual");
 
         var outcome = await QueryPlans.ExplainAsync(
             editor, actual, "SELECT * FROM dbo.no_such_table", cancellationToken: cancellationToken);

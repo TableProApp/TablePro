@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -13,12 +14,14 @@ use crate::read_only_refusal::ReadOnlyRefusal;
 use crate::result_event::ResultEvent;
 use crate::result_sink::{ResultSink, SinkFlow};
 use crate::run_options::{RunOptions, ScriptPart};
+use crate::sql_syntax::session_state_after;
 use crate::transaction_state::TransactionState;
 use crate::user_sql::UserSql;
 
 use super::budget::{Kept, ScriptRun, room_after};
 use super::collector::BatchCollector;
 use super::entry::{AfterRun, ScriptBatchReport, ScriptEntry, Verdict, continues};
+use super::session_hold::SessionHold;
 use super::store::ScriptResultStore;
 
 /// Whether the caller still wants the rest of the run's reports.
@@ -36,22 +39,19 @@ pub trait BatchReporter: Send {
     fn report<'a>(&'a mut self, report: ScriptBatchReport) -> Pin<Box<dyn Future<Output = ReportFlow> + Send + 'a>>;
 }
 
-/// Send each batch in turn, reporting each one as it ends. `transaction`
-/// is where the session's transaction stood before the run. Rows go to
-/// `store`; the reports point at each set by its store index. The caller
-/// says the run is finished once the tab knows where it left the session.
+/// Send each batch in turn, reporting each one as it ends. `held` is what
+/// earlier runs left on the session. Rows go to `store`; the reports point at
+/// each set by its store index. The caller says the run is finished once the
+/// tab knows where it left the session.
 pub async fn run_batches(
     editor: &Arc<dyn EditorSession>,
     run: &ScriptRun,
     cancel: &CancellationToken,
     store: &Arc<dyn ScriptResultStore>,
     reporter: &mut dyn BatchReporter,
-    transaction: Option<TransactionState>,
+    held: SessionHold,
 ) -> AfterRun {
-    let mut after = AfterRun {
-        transaction,
-        rollback_told: false,
-    };
+    let mut after = AfterRun { held, loss_told: false };
     let mut kept = Kept::default();
     let last_sent = run.batches.iter().rposition(|batch| !batch.refused);
     let texts: Arc<[String]> = run
@@ -108,11 +108,12 @@ pub async fn run_batches(
                 None => editor.run(sql, options, sink).await,
             };
             let elapsed_ms = started.elapsed().as_millis();
+            // An error of the session itself, such as one still busy, comes before the server gets the text.
+            let reached_server = ran.is_ok();
             let collected = std::mem::replace(&mut *lock(&collector), BatchCollector::new(store.clone()));
             let state = editor.state();
             let lost = state == EditorSessionState::Lost;
-            let in_transaction = transaction_open(after.transaction);
-            let mut outcome = collected.finish(ran, state, in_transaction, batch.error_base);
+            let mut outcome = collected.finish(ran, state, &after.held, batch.error_base);
             leave_out_prefix(&mut outcome.entries, run.explain, batch.error_base);
             let unsaid = outcome.transaction == Some(TransactionState::Unknown);
             unsettled = script_continues && !lost;
@@ -120,10 +121,13 @@ pub async fn run_batches(
             // gone, not the transaction the user had; a driver that held
             // its question back says nothing new.
             if !lost && outcome.transaction.is_some() && !(script_continues && unsaid) {
-                after.transaction = outcome.transaction;
+                after.held.transaction = outcome.transaction;
             }
-            after.rollback_told |= lost
-                && in_transaction
+            if !lost && reached_server && run.explain.is_none_or(ExplainVariant::runs_statement) {
+                let completed = outcome.verdict == Verdict::Completed;
+                after.held.state = session_state_after(&batch.text, run.grammar, &after.held.state, completed);
+            }
+            after.loss_told |= lost
                 && outcome
                     .entries
                     .iter()
@@ -179,7 +183,7 @@ async fn settle(editor: &Arc<dyn EditorSession>, after: &mut AfterRun) {
         CancellationToken::new(),
     );
     if let Ok(state) = editor.transaction_state(asked).await {
-        after.transaction = Some(state);
+        after.held.transaction = Some(state);
     }
 }
 
@@ -208,19 +212,13 @@ pub(super) fn refusal(batch: usize) -> ScriptBatchReport {
             error_char: None,
             lost: false,
             in_transaction: false,
+            session_state: BTreeSet::new(),
         }],
         verdict: Verdict::Failed,
         transaction: None,
         lost: false,
         elapsed_ms: 0,
     }
-}
-
-fn transaction_open(transaction: Option<TransactionState>) -> bool {
-    matches!(
-        transaction,
-        Some(TransactionState::InTransaction | TransactionState::Failed)
-    )
 }
 
 struct CollectingSink {
