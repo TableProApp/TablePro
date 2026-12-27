@@ -33,6 +33,7 @@ pub enum ValueCorpus {
     Mssql,
     Mysql,
     Oracle,
+    Oracle21,
     Postgres,
     Sqlite,
 }
@@ -81,17 +82,19 @@ impl ValueCorpus {
             Self::Duckdb => include_str!("../../corpus/duckdb.json"),
             Self::Mariadb | Self::Mysql => include_str!("../../corpus/mysql.json"),
             Self::Mssql => include_str!("../../corpus/mssql.json"),
-            Self::Oracle => include_str!("../../corpus/oracle.json"),
+            Self::Oracle | Self::Oracle21 => include_str!("../../corpus/oracle.json"),
             Self::Postgres => include_str!("../../corpus/postgres.json"),
             Self::Sqlite => include_str!("../../corpus/sqlite.json"),
         }
     }
 
-    // A column marked `only` belongs to one flavour of a file two engines share.
+    // A column marked `only` belongs to one flavour of a file two engines or releases share.
     fn flavour(self) -> Option<&'static str> {
         match self {
             Self::Mariadb => Some("mariadb"),
             Self::Mysql => Some("mysql"),
+            Self::Oracle => Some("oracle"),
+            Self::Oracle21 => Some("oracle-21"),
             _ => None,
         }
     }
@@ -101,7 +104,7 @@ impl ValueCorpus {
 mod tests {
     use super::ValueCorpus;
 
-    const EVERY: [ValueCorpus; 9] = [
+    const EVERY: [ValueCorpus; 10] = [
         ValueCorpus::Cassandra,
         ValueCorpus::Clickhouse,
         ValueCorpus::Duckdb,
@@ -109,6 +112,7 @@ mod tests {
         ValueCorpus::Mssql,
         ValueCorpus::Mysql,
         ValueCorpus::Oracle,
+        ValueCorpus::Oracle21,
         ValueCorpus::Postgres,
         ValueCorpus::Sqlite,
     ];
