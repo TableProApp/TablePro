@@ -585,7 +585,8 @@ impl DatabaseSession {
     }
 
     // For an app that comes back or changes networks: a connection that answers is left alone with its open
-    // transaction, and one that is gone is dialled again. What it finds comes through `health_change`.
+    // transaction, and one that is gone is dialled again. What it finds comes through `health_change`. A server that
+    // suspends when idle is not woken for it: its next statement finds a lost connection.
     pub fn check_connection(&self) {
         self.session.check_connection();
     }

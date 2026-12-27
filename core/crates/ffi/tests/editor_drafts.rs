@@ -108,6 +108,49 @@ async fn drafts_no_tab_holds_are_removed() {
 }
 
 #[tokio::test]
+async fn calls_take_effect_in_the_order_they_were_made() {
+    let dir = tempfile::tempdir().unwrap();
+    let drafts = started(Some(dir.path())).editor_drafts().unwrap();
+    let long = "SELECT 1;\n".repeat(20_000);
+
+    for round in 0..50 {
+        let (_, _, newest, _, deleted) = tokio::join!(
+            drafts.write(text("shop"), text(FIRST), long.clone()),
+            drafts.write(text("shop"), text(FIRST), text("SELECT 2")),
+            drafts.read(text("shop"), text(FIRST)),
+            drafts.write(text("shop"), text(SECOND), long.clone()),
+            drafts.delete_scope(text("shop")),
+        );
+        deleted.unwrap();
+
+        assert_eq!(newest.unwrap().as_deref(), Some("SELECT 2"), "round {round}");
+        for id in [FIRST, SECOND] {
+            let left = drafts.read(text("shop"), text(id)).await.unwrap();
+            assert_eq!(
+                left, None,
+                "round {round}: a late write brought a deleted connection's text back"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_write_nobody_waits_for_any_more_still_lands() {
+    let dir = tempfile::tempdir().unwrap();
+    let drafts = started(Some(dir.path())).editor_drafts().unwrap();
+
+    for round in 0..50 {
+        let typed = format!("SELECT {round}");
+        let mut write = Box::pin(drafts.write(text("shop"), text(FIRST), typed.clone()));
+        assert!(futures::poll!(&mut write).is_pending());
+        drop(write);
+
+        let read = drafts.read(text("shop"), text(FIRST)).await.unwrap();
+        assert_eq!(read.as_deref(), Some(typed.as_str()));
+    }
+}
+
+#[tokio::test]
 async fn an_unreadable_draft_is_named_so_and_moved_aside_whole() {
     let dir = tempfile::tempdir().unwrap();
     let drafts = started(Some(dir.path())).editor_drafts().unwrap();

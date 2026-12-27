@@ -105,8 +105,8 @@ Everything private goes through `tablepro_storage::fs`:
 An editor tab's text is one such file, `drafts/<scope>/<draft id>.sql`, so a
 long script never rewrites the tabs beside it. The tab's own record holds only
 the draft's id. Linux uses `DraftStore` itself, and the FFI hands it out as
-`EditorDraftStore`, which also lets a newer write of a draft win over an older
-one still running.
+`EditorDraftStore`, whose calls take effect in the order they were made, also
+when the caller was cancelled.
 
 These calls block on `fsync`, so async callers run them through
 `Tasks::spawn_blocking_task`, never on the GTK thread.
