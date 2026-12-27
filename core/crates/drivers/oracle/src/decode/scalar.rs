@@ -85,8 +85,19 @@ pub(super) fn year_interval(interval: &OracleIntervalYM, metadata: &Metadata) ->
             days: 0,
             microseconds: 0,
         }),
-        None => undecodable(metadata, UndecodableReason::OutOfRange),
+        // YEAR(9) goes further than a 32-bit count of months.
+        None => other(metadata, year_interval_text(interval)),
     }
+}
+
+fn year_interval_text(interval: &OracleIntervalYM) -> String {
+    let negative = interval.years() < 0 || interval.months() < 0;
+    format!(
+        "{}{}-{:02}",
+        if negative { "-" } else { "" },
+        interval.years().unsigned_abs(),
+        interval.months().unsigned_abs(),
+    )
 }
 
 #[cfg(test)]
@@ -107,5 +118,17 @@ mod tests {
         let interval = OracleIntervalDS::new(-3, -4, -5, -6, -789_000_001);
 
         assert_eq!(day_interval_text(&interval), "-3 04:05:06.789000001");
+    }
+
+    #[test]
+    fn an_interval_beyond_a_32_bit_count_of_months_keeps_its_years() {
+        assert_eq!(
+            year_interval_text(&OracleIntervalYM::new(200_000_000, 0)),
+            "200000000-00"
+        );
+        assert_eq!(
+            year_interval_text(&OracleIntervalYM::new(-999_999_999, -11)),
+            "-999999999-11"
+        );
     }
 }
