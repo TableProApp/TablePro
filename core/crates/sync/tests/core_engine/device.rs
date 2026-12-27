@@ -18,7 +18,7 @@ use tablepro_sync::adapters::team_library::{TeamEnvelopeAdapter, TeamLibraryAdap
 use tablepro_sync::api::adapter::RecordAdapter;
 use tablepro_sync::api::control::PassReason;
 use tablepro_sync::api::error::AdapterError;
-use tablepro_sync::api::ids::{DeviceRowId, ScopeName};
+use tablepro_sync::api::ids::{DeviceRowId, KindName, ScopeName};
 use tablepro_sync::api::key_flows::{AccountFlows, KeyFlows, KeyHooks, KeyState};
 use tablepro_sync::api::scopes::ScopesAnswer;
 use tablepro_sync::api::secrets::{DeviceSecrets, SecretRef};
@@ -33,6 +33,7 @@ use tablepro_sync::keys::{Clock, KeyService, KeyServiceParts};
 use tablepro_sync::service::{PassReport, ServiceMode, ServiceParts, ServiceSync};
 use tablepro_sync_testing::{FakeClient, FakeDeviceStore, FakeServer, MemoryStateFiles};
 
+use super::crash::Killable;
 use super::harness::{origin, typed_back};
 use super::stores::{MemoryAdapter, StoreFile};
 
@@ -116,7 +117,7 @@ impl Wire {
         self.marker_refused.store(true, Ordering::SeqCst);
     }
 
-    // Every push of items is refused whole with `code` and never lands, until it is None again.
+    // Every item is refused with `code` and never lands, until it is None again. Envelopes land.
     pub fn refuse_items(&self, code: Option<RejectedCode>) {
         *self.items_refused.lock().unwrap() = code;
     }
@@ -146,11 +147,29 @@ impl Transport for Wire {
             reached.notify_one();
             release.notified().await;
         }
-        if let Some(code) = self.items_refused.lock().unwrap().clone() {
-            let refused = ChangeOutcome::Rejected { code };
-            return Ok(PushAnswer {
-                outcomes: vec![refused; batch.changes.len()],
-            });
+        let items = self.items_refused.lock().unwrap().clone();
+        if let Some(code) = items {
+            let envelope = |kind: &KindName| kind.known() == Some(Kind::SecretEnvelope);
+            let kinds: Vec<KindName> = batch.changes.iter().map(|change| change.kind.clone()).collect();
+            batch.changes.retain(|change| envelope(&change.kind));
+            let landed = if batch.changes.is_empty() {
+                Vec::new()
+            } else {
+                self.client.push(batch).await?.outcomes
+            };
+            let mut landed = landed.into_iter();
+            let outcomes = kinds
+                .iter()
+                .map(|kind| {
+                    let refused = ChangeOutcome::Rejected { code: code.clone() };
+                    if envelope(kind) {
+                        landed.next().unwrap()
+                    } else {
+                        refused
+                    }
+                })
+                .collect();
+            return Ok(PushAnswer { outcomes });
         }
         let refused = batch
             .changes
@@ -352,6 +371,8 @@ pub struct Device {
     pub policy_allows: Arc<AtomicBool>,
     pub policy_gate: Arc<tablepro_account::PolicyGate>,
     pub account: AccountId,
+    // Set, the next page of a team's items is in the stores and its commit does not land.
+    pub kill: Arc<AtomicBool>,
     // What asked for a pass since the last `take`, which no scheduler answers here.
     pub wake: Wake,
     mode: ServiceMode,
@@ -462,6 +483,8 @@ impl Device {
                 Arc::new(Wire::new(server.client(account, row.clone()))),
             ),
         };
+        let kill = Arc::new(AtomicBool::new(false));
+        let state: Arc<dyn StateStore> = Arc::new(Killable::new(state, Arc::clone(&kill)));
         let wake = Wake::new();
         let hooks = Arc::new(EngineHooks::new(wake.clone(), None));
         let keys = Arc::new(KeyService::new(KeyServiceParts {
@@ -510,6 +533,7 @@ impl Device {
             policy_allows: Arc::new(AtomicBool::new(true)),
             policy_gate: Arc::default(),
             account,
+            kill,
             wake,
             mode,
             device_store,

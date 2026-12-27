@@ -268,7 +268,12 @@ fn hold_colliding(diffed: &mut Diffed, kind: Kind, local: &LocalRecords, bases: 
             .records
             .iter()
             .map(|record| (library, record.record_id.as_str()))
-            .chain(bases.iter().map(|base| (library, base.key.record_id.as_str()))),
+            .chain(
+                bases
+                    .iter()
+                    .filter(|base| base.deleted.is_none())
+                    .map(|base| (library, base.key.record_id.as_str())),
+            ),
     );
     if !collided.is_empty() {
         diffed
@@ -322,7 +327,7 @@ fn refused_as_too_large(error: &SyncError) -> bool {
 
 // A team scope's deletions go after its writes, the parts before the whole: a query moved out of a folder lands
 // before the folder goes, so the server never deletes it with the folder, a folder before the connection its queries
-// named (0052, Team scope), and a connection's envelopes before the connection.
+// named (0052, Team scope).
 fn deletes_last(pending: &mut [Pending]) {
     let rank = |pending: &Pending| match (&pending.op, pending.key.kind.known()) {
         (PendingOp::Write { .. }, _) => 0,
@@ -486,7 +491,7 @@ impl ServiceSync {
             marker = due;
             pending.extend(items);
         }
-        let waiting = envelopes_after_connections(&mut pending);
+        let waiting = envelopes_after_connections(&mut pending) | self.after_deletions(row.scope, &mut pending).await?;
         deletes_last(&mut pending);
         // Ordered as plaintext, since a sealed deletion is a write on the wire.
         if let TeamPush::Sealed(kv) = mode {
@@ -497,6 +502,54 @@ impl ServiceSync {
             pending = sealed;
         }
         Ok(Some((pending, waiting)))
+    }
+
+    // A connection's envelopes are deleted once the team took the connection's own deletion: one it refuses or contests
+    // would leave a connection with no password (0152, Writing). A clear, whose connection stays here, goes as any other
+    // change. Returns whether any waits on a deletion that goes up now.
+    async fn after_deletions(&self, scope: ScopeName, pending: &mut Vec<Pending>) -> Result<bool, SyncError> {
+        let kind = Kind::LibraryConnection;
+        let deletes =
+            |pending: &Pending, kind| pending.op == PendingOp::Delete && pending.key.kind.known() == Some(kind);
+        if !pending.iter().any(|pending| deletes(pending, Kind::SecretEnvelope)) {
+            return Ok(false);
+        }
+        let mut here = Vec::new();
+        for adapter in self
+            .adapters
+            .in_scope(scope)
+            .into_iter()
+            .filter(|adapter| adapter.kind() == kind)
+        {
+            here.extend(
+                adapter
+                    .records(scope)
+                    .await?
+                    .records
+                    .into_iter()
+                    .map(|record| record.record_id),
+            );
+        }
+        let mut gone = self.bases_in(scope, kind).await?;
+        gone.retain(|base| base.deleted.is_none() && !here.iter().any(|id| library_ids_match(id, &base.key.record_id)));
+        let mut waiting = false;
+        let going: Vec<String> = pending
+            .iter()
+            .filter(|pending| deletes(pending, kind))
+            .map(|pending| pending.key.record_id.clone())
+            .collect();
+        pending.retain(|pending| {
+            let Some((Kind::LibraryConnection, connection, _)) =
+                parse_envelope_id(&pending.key.record_id).filter(|_| deletes(pending, Kind::SecretEnvelope))
+            else {
+                return true;
+            };
+            waiting |= going.iter().any(|id| library_ids_match(id, connection));
+            !gone
+                .iter()
+                .any(|base| library_ids_match(&base.key.record_id, connection))
+        });
+        Ok(waiting)
     }
 
     // What the held, contested and refused records leave of each kind's diff.

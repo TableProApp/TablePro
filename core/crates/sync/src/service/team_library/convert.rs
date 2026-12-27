@@ -24,7 +24,7 @@ use crate::api::control::PassReason;
 use crate::api::error::SyncError;
 use crate::api::ids::{EpochId, RecordKey, ScopeName};
 use crate::api::key_flows::RecordBody;
-use crate::api::scopes::{LibraryState, Role, ScopeInfo};
+use crate::api::scopes::{LibraryState, LineageEpoch, Role, ScopeInfo, ServerLimits};
 use crate::api::state::{BaseRow, FloorCopy, Row, RowKey, StateTxn};
 use crate::api::team_encryption::{TeamConversion, TeamConversionPhase, TeamUndecidedItem, TeamUndecidedReason};
 use crate::api::team_library::TeamLibraryError;
@@ -50,6 +50,8 @@ pub(super) struct Job {
     refused: HashMap<RecordKey, (String, String)>,
     // The epoch, `sealed_from` and count the list in `undecided` was read at.
     looked: Option<(EpochId, u64, u64)>,
+    epoch: Option<EpochId>,
+    restores: u32,
 }
 
 impl Job {
@@ -63,6 +65,8 @@ impl Job {
             applied: HashSet::new(),
             tries: HashMap::new(),
             idle: 0,
+            epoch: None,
+            restores: 0,
             refused: HashMap::new(),
             looked: None,
         }
@@ -84,6 +88,7 @@ impl Job {
         // What refused an item may have passed, as a full quota.
         self.refused.clear();
         self.tries.clear();
+        self.restores = 0;
         self.idle = 0;
         self.look_again();
         self.phase = TeamConversionPhase::Converting;
@@ -115,8 +120,25 @@ impl Job {
         self.fail(TeamLibraryError::ConversionStalled.code());
     }
 
+    // A restored server holds rows in the clear that this run sent sealed, and lost them honestly. One that restores
+    // without end stalls as one that asks without end.
+    fn met(&mut self, epoch: EpochId) {
+        let before = self.epoch.replace(epoch);
+        if before.is_some() && before != self.epoch && self.restores < TRIES {
+            self.restores += 1;
+            self.applied.clear();
+            self.tries.clear();
+            self.done = 0;
+            self.look_again();
+        }
+    }
+
     fn stalled(&self) -> bool {
-        matches!(&self.phase, TeamConversionPhase::Failed { code } if code == TeamLibraryError::ConversionStalled.code())
+        self.failed_as(&TeamLibraryError::ConversionStalled)
+    }
+
+    fn failed_as(&self, error: &TeamLibraryError) -> bool {
+        matches!(&self.phase, TeamConversionPhase::Failed { code } if code == error.code())
     }
 
     // Whether the row may be tried once more.
@@ -205,6 +227,7 @@ struct Known<'a> {
     refused: Option<bool>,
     // Another live item has the id in other case.
     twin: bool,
+    epochs: &'a [LineageEpoch],
 }
 
 // Taken by an ordinary pull before the pin, served now as it was then, and in the owner's library with exactly those
@@ -244,6 +267,23 @@ pub(super) fn lists(key: &RecordKey, stored: &Value, served: &Value) -> bool {
     here == there
 }
 
+// Whether the served row holds something else than this device's sealed copy and was written after it, as by a device
+// that never saw the team encrypted once a restore took that back. A row the restore brought back is from an earlier
+// epoch, and the sealed copy goes over it.
+fn written_since(known: &Known<'_>, copy: &FloorCopy) -> bool {
+    let fields = known.record.fields.as_ref();
+    if known.opened.is_some() || (!copy.deleted && copy.fields.as_ref() == fields) {
+        return false;
+    }
+    let place = |epoch: Option<EpochId>| known.epochs.iter().position(|held| Some(held.id) == epoch);
+    let row = place(known.record.service.as_ref().map(|meta| meta.epoch));
+    let ours = place(known.base.as_ref().and_then(|base| base.epoch));
+    match (row, ours) {
+        (Some(row), Some(ours)) => row > ours,
+        _ => true,
+    }
+}
+
 // Why the row waits for the owner, the reason that limits the answer most first.
 fn why(known: &Known<'_>, elsewhere: bool) -> TeamUndecidedReason {
     match (known.opened, known.refused) {
@@ -251,8 +291,8 @@ fn why(known: &Known<'_>, elsewhere: bool) -> TeamUndecidedReason {
         (_, Some(true)) => TeamUndecidedReason::NotApplied,
         (_, Some(false)) => TeamUndecidedReason::WaitingForApproval,
         _ if elsewhere => TeamUndecidedReason::NewDestination,
-        _ if known.floor.is_some() => TeamUndecidedReason::NoLocalCopy,
-        _ if known.stored.is_some() => TeamUndecidedReason::Changed,
+        _ if known.floor.as_ref().is_some_and(|copy| !has_copy(copy)) => TeamUndecidedReason::NoLocalCopy,
+        _ if known.stored.is_some() || known.floor.is_some() => TeamUndecidedReason::Changed,
         _ => TeamUndecidedReason::NotOnThisDevice,
     }
 }
@@ -267,7 +307,9 @@ fn step(known: &Known<'_>, rows: &Rows, kv: Version, job: &Job) -> Step {
         ..
     } = known;
     let digest = shown::digest(key, &record.tag, record.fields.as_ref());
-    let copy = floor.as_ref().filter(|copy| has_copy(copy));
+    let copy = floor
+        .as_ref()
+        .filter(|copy| has_copy(copy) && !written_since(known, copy));
     let served = match opened {
         Some(Opened::Record(opened)) => opened.body.clone(),
         _ => RecordBody::Fields(record.fields.clone().unwrap_or(Value::Null)),
@@ -431,21 +473,31 @@ impl ServiceSync {
             .as_ref()
             .map(|library| library.state)
             .filter(|_| ctx.body.lists(CAPABILITY));
-        if info.role != Some(Role::Owner) || state != Some(LibraryState::Sealing) {
-            let sealed = info.role == Some(Role::Owner) && state == Some(LibraryState::Sealed);
-            self.jobs(team, |jobs| {
-                if sealed
-                    && jobs
-                        .get(&team)
-                        .is_some_and(|job| job.done > 0 || job.phase != TeamConversionPhase::Paused)
-                {
-                    jobs.entry(team).and_modify(Job::finish);
-                } else {
-                    jobs.remove(&team);
-                }
+        let owns = info.role == Some(Role::Owner);
+        let done = if owns && state == Some(LibraryState::Sealed) {
+            let ran = self.jobs(team, |jobs| {
+                jobs.get(&team).map(|job| {
+                    let ran = job.done > 0 || job.phase != TeamConversionPhase::Paused;
+                    (
+                        ran,
+                        job.phase == TeamConversionPhase::Done || job.failed_as(&TeamLibraryError::LeftInTheClear),
+                    )
+                })
             });
+            match ran {
+                Some((true, true)) => return Ok(()),
+                Some((true, false)) => true,
+                Some((false, _)) | None => {
+                    self.jobs(team, |jobs| jobs.remove(&team));
+                    return Ok(());
+                }
+            }
+        } else if !owns || state != Some(LibraryState::Sealing) {
+            self.jobs(team, |jobs| jobs.remove(&team));
             return Ok(());
-        }
+        } else {
+            false
+        };
         // A restore put the team back to the middle of a conversion this run had finished.
         let stalled = self.job(team, |job| {
             if job.phase == TeamConversionPhase::Done {
@@ -456,7 +508,12 @@ impl ServiceSync {
         if stalled {
             return Ok(());
         }
-        let Err(error) = self.convert_some(ctx, info, team).await else {
+        let went = if done {
+            self.finish_conversion(team, &ctx.body.limits).await
+        } else {
+            self.convert_some(ctx, info, team).await
+        };
+        let Err(error) = went else {
             return Ok(());
         };
         self.check_stop()?;
@@ -470,16 +527,31 @@ impl ServiceSync {
         Ok(())
     }
 
+    // That the team is encrypted is the server's word, which the rows it serves have to bear out.
+    pub(super) async fn finish_conversion(&self, team: TeamId, limits: &ServerLimits) -> Result<(), SyncError> {
+        let scope = ScopeName::Team(team);
+        let rows = self.served_rows(scope, limits).await?;
+        let clear = rows.values().any(|record| {
+            record.deleted.is_none()
+                && is_team_data(scope, &record.kind)
+                && !record.fields.as_ref().is_some_and(is_sealed_body)
+        });
+        self.job(team, |job| {
+            job.finish();
+            if clear {
+                job.fail(TeamLibraryError::LeftInTheClear.code());
+            }
+        });
+        Ok(())
+    }
+
     async fn convert_some(&self, ctx: &PassCtx, info: &ScopeInfo, team: TeamId) -> Result<(), SyncError> {
         let said = self.library_said(team).await?;
         if said.seal.state != LibraryState::Sealing {
-            self.jobs(team, |jobs| {
-                if said.seal.state == LibraryState::Sealed {
-                    jobs.entry(team).and_modify(Job::finish);
-                } else {
-                    jobs.remove(&team);
-                }
-            });
+            if said.seal.state == LibraryState::Sealed {
+                return self.finish_conversion(team, &ctx.body.limits).await;
+            }
+            self.jobs(team, |jobs| jobs.remove(&team));
             return Ok(());
         }
         let from = said.seal.sealed_from.ok_or(SyncError::Malformed {
@@ -487,6 +559,7 @@ impl ServiceSync {
         })?;
         let mark = (ctx.body.epoch, from, said.unsealed);
         let rests = self.job(team, |job| {
+            job.met(ctx.body.epoch);
             job.left = u32::try_from(said.unsealed).unwrap_or(u32::MAX);
             let waits = job.looked == Some(mark) && !job.undecided.is_empty();
             if waits {
@@ -506,7 +579,7 @@ impl ServiceSync {
             TeamPush::Plain => return Ok(()),
         };
         let rows = self.served_rows(info.scope, &ctx.body.limits).await?;
-        let Some(sends) = self.plan_conversion(info.scope, team, &rows, from, kv, mark).await? else {
+        let Some(sends) = self.plan_conversion(info, team, &rows, from, kv, mark).await? else {
             return Ok(());
         };
         let mut landed = false;
@@ -570,13 +643,14 @@ impl ServiceSync {
     // What goes up now, with the list the owner decides on brought up to date; None when nothing does.
     async fn plan_conversion(
         &self,
-        scope: ScopeName,
+        info: &ScopeInfo,
         team: TeamId,
         rows: &Rows,
         from: u64,
         kv: Version,
         mark: (EpochId, u64, u64),
     ) -> Result<Option<Vec<ToSend>>, SyncError> {
+        let scope = info.scope;
         let todo: Vec<&PulledRecord> = rows.values().filter(|record| to_convert(scope, record, from)).collect();
         let sealed: Vec<&PulledRecord> = todo
             .iter()
@@ -617,6 +691,7 @@ impl ServiceSync {
                     stored: stored.get(&key),
                     refused: approvals.refused(&key.kind, &key.record_id),
                     twin: twins.contains(&key),
+                    epochs: &info.epochs,
                     key,
                     record,
                     floor,

@@ -425,6 +425,10 @@ pub enum TeamLibraryError {
     NoTeamKey,
     #[error("this account does not hold the team's key yet")]
     NotConfirmed,
+    #[error("the team's key stopped on this device")]
+    KeyStopped,
+    #[error("the team's key ended on this device")]
+    KeyEnded,
     // The server says the library is not encrypted, or nothing at all, and this device holds the team's marker.
     #[error("the server took the team's encryption back")]
     SealingUndone,
@@ -441,6 +445,9 @@ pub enum TeamLibraryError {
     // The server asks for items this device already encrypted, again and again.
     #[error("the server keeps asking for items that were already encrypted")]
     ConversionStalled,
+    // It calls the team encrypted and still holds items in the clear.
+    #[error("the server says the team is encrypted, and holds items that are not")]
+    LeftInTheClear,
 }
 
 impl TeamLibraryError {
@@ -465,6 +472,9 @@ impl TeamLibraryError {
             Self::NotOwner => "sync.team_library.not_owner",
             Self::EncryptionUnavailable => "sync.team_library.encryption_unavailable",
             Self::ConversionStalled => "sync.team_library.conversion_stalled",
+            Self::LeftInTheClear => "sync.team_library.left_in_the_clear",
+            Self::KeyStopped => "sync.team_library.key_stopped",
+            Self::KeyEnded => "sync.team_library.key_ended",
         }
     }
 }
