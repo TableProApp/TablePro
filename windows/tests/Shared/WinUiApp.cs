@@ -21,6 +21,10 @@ internal static class WinUiApp
     // An exception XAML raised on the UI thread during the test, which would otherwise end the process.
     public static Exception? Unhandled { get; set; }
 
+    public static string? UnhandledDetail { get; set; }
+
+    private static int s_unhandledCount;
+
     public static async Task RunAsync(Func<Task> body)
     {
         var started = s_queue.Value;
@@ -33,10 +37,15 @@ internal static class WinUiApp
             try
             {
                 Unhandled = null;
+                UnhandledDetail = null;
+                s_unhandledCount = 0;
                 await body();
                 if (Unhandled is { } error)
                 {
-                    throw new InvalidOperationException("XAML raised an unhandled exception", error);
+                    var detail = string.IsNullOrEmpty(UnhandledDetail)
+                        ? string.Empty
+                        : $": {UnhandledDetail}";
+                    throw new InvalidOperationException($"XAML raised an unhandled exception ({s_unhandledCount} total){detail}", error);
                 }
                 done.SetResult();
             }
@@ -46,6 +55,15 @@ internal static class WinUiApp
             }
         });
         await done.Task.WaitAsync(TimeSpan.FromMinutes(5));
+    }
+
+    internal static void RecordUnhandled(string message, Exception? exception)
+    {
+        s_unhandledCount++;
+        var hresult = exception is null ? "none" : $"0x{exception.HResult:X8}";
+        var entry = $"[{s_unhandledCount}] Message={message} HResult={hresult} Exception={exception}\nStack:\n{Environment.StackTrace}";
+        Unhandled ??= exception ?? new InvalidOperationException(message);
+        UnhandledDetail = string.IsNullOrEmpty(UnhandledDetail) ? entry : $"{UnhandledDetail}\n---\n{entry}";
     }
 
     public static Task NextFrameAsync()
@@ -129,7 +147,7 @@ internal sealed partial class TestApp : Application, IXamlMetadataProvider
         UnhandledException += (_, e) =>
         {
             e.Handled = true;
-            WinUiApp.Unhandled ??= e.Exception;
+            WinUiApp.RecordUnhandled(e.Message, e.Exception);
         };
     }
 
