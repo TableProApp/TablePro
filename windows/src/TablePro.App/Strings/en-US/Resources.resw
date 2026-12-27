@@ -9057,6 +9057,18 @@ New fingerprint: {2}</value>
   <data name="Error_sync_team_library_sealing_undone" xml:space="preserve">
     <value>The server says this team is no longer encrypted, so TablePro sends it nothing.</value>
   </data>
+  <data name="Error_sync_team_library_not_ready" xml:space="preserve">
+    <value>Something changed since this was checked. Check again, then turn encryption on.</value>
+  </data>
+  <data name="Error_sync_team_library_not_owner" xml:space="preserve">
+    <value>Only the team's owner can do this.</value>
+  </data>
+  <data name="Error_sync_team_library_encryption_unavailable" xml:space="preserve">
+    <value>This server doesn't offer encryption for this team. Ask your server's administrator.</value>
+  </data>
+  <data name="Error_sync_team_library_conversion_stalled" xml:space="preserve">
+    <value>The server keeps asking for items that are already encrypted. Ask your server's administrator, then try again.</value>
+  </data>
   <data name="Error_keys_suite" xml:space="preserve">
     <value>Your keys use a format this version can't read. Update TablePro.</value>
   </data>

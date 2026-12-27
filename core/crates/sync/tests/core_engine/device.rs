@@ -25,8 +25,8 @@ use tablepro_sync::api::secrets::{DeviceSecrets, SecretRef};
 use tablepro_sync::api::state::{Row, RowKey, ScopeRow, StateFiles, StateIdentity, StateStore};
 use tablepro_sync::api::team_library::{SignInGuard, TeamLibraryPolicy};
 use tablepro_sync::api::transport::{
-    ChangeOutcome, ClearedKeyDevice, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RejectedCode,
-    RowKeyDevice, ServiceTransport, Transport, TransportError,
+    ChangeOutcome, ClearedKeyDevice, DpopKey, LibraryReadiness, LibrarySeal, Proof, PullRequest, PulledPage,
+    PushAnswer, PushBatch, RejectedCode, RowKeyDevice, ServiceTransport, Transport, TransportError,
 };
 use tablepro_sync::engine::{Adapters, EngineHooks, Journal, StopSignal, SystemClock, Wake};
 use tablepro_sync::keys::{Clock, KeyService, KeyServiceParts};
@@ -54,6 +54,7 @@ pub struct Wire {
     untagged: AtomicBool,
     unanswered: AtomicBool,
     marker_refused: AtomicBool,
+    items_refused: Mutex<Option<RejectedCode>>,
     calls: Mutex<Vec<Call>>,
 }
 
@@ -67,6 +68,8 @@ pub enum Call {
     RevokeKeyDevice,
     RemoveDeviceRow,
     RowsWithKeyDevices,
+    Library(TeamId),
+    SealLibrary(TeamId),
 }
 
 impl Wire {
@@ -78,6 +81,7 @@ impl Wire {
             untagged: AtomicBool::new(false),
             unanswered: AtomicBool::new(false),
             marker_refused: AtomicBool::new(false),
+            items_refused: Mutex::new(None),
             calls: Mutex::new(Vec::new()),
         }
     }
@@ -112,6 +116,11 @@ impl Wire {
         self.marker_refused.store(true, Ordering::SeqCst);
     }
 
+    // Every push of items is refused whole with `code` and never lands, until it is None again.
+    pub fn refuse_items(&self, code: Option<RejectedCode>) {
+        *self.items_refused.lock().unwrap() = code;
+    }
+
     // The next push's answer names no change tag for the writes it applied.
     pub fn untag_next_answer(&self) {
         self.untagged.store(true, Ordering::SeqCst);
@@ -136,6 +145,12 @@ impl Transport for Wire {
         if let Some((reached, release)) = held {
             reached.notify_one();
             release.notified().await;
+        }
+        if let Some(code) = self.items_refused.lock().unwrap().clone() {
+            let refused = ChangeOutcome::Rejected { code };
+            return Ok(PushAnswer {
+                outcomes: vec![refused; batch.changes.len()],
+            });
         }
         let refused = batch
             .changes
@@ -205,6 +220,34 @@ impl ServiceTransport for Wire {
     async fn rows_with_key_devices(&self) -> Result<Vec<RowKeyDevice>, TransportError> {
         self.sent(Call::RowsWithKeyDevices);
         self.client.rows_with_key_devices().await
+    }
+
+    async fn library(&self, team: TeamId, proof: DpopKey) -> Result<LibraryReadiness, TransportError> {
+        self.sent(Call::Library(team));
+        self.client.library(team, proof).await
+    }
+
+    // Cut off, or its answer lost, as a push is.
+    async fn seal_library(
+        &self,
+        team: TeamId,
+        marker: serde_json::Value,
+        acknowledged: Vec<AccountId>,
+        proof: DpopKey,
+    ) -> Result<LibrarySeal, TransportError> {
+        self.sent(Call::SealLibrary(team));
+        if self.cut.swap(false, Ordering::SeqCst) {
+            return Err(TransportError::Network {
+                detail: "the link went down".to_owned(),
+            });
+        }
+        let said = self.client.seal_library(team, marker, acknowledged, proof).await?;
+        if self.unanswered.swap(false, Ordering::SeqCst) {
+            return Err(TransportError::Network {
+                detail: "the answer was lost".to_owned(),
+            });
+        }
+        Ok(said)
     }
 }
 
@@ -308,7 +351,9 @@ pub struct Device {
     // waits at.
     pub policy_allows: Arc<AtomicBool>,
     pub policy_gate: Arc<tablepro_account::PolicyGate>,
-    account: AccountId,
+    pub account: AccountId,
+    // What asked for a pass since the last `take`, which no scheduler answers here.
+    pub wake: Wake,
     mode: ServiceMode,
     device_store: Arc<FakeDeviceStore>,
     library: Option<PersonalLibrary>,
@@ -445,7 +490,7 @@ impl Device {
             hooks: Arc::clone(&hooks),
             clock: Arc::new(SystemClock),
             stop: StopSignal::new(),
-            journal: Journal::new(wake),
+            journal: Journal::new(wake.clone()),
             events: None,
             categories: tablepro_sync::api::control::SyncCategories {
                 off: Vec::new(),
@@ -465,6 +510,7 @@ impl Device {
             policy_allows: Arc::new(AtomicBool::new(true)),
             policy_gate: Arc::default(),
             account,
+            wake,
             mode,
             device_store,
             library,
@@ -487,6 +533,7 @@ impl Device {
             mode,
             device_store,
             library,
+            ..
         } = self;
         drop(sync);
         drop(keys);
@@ -506,6 +553,12 @@ impl Device {
                 .unwrap();
         }
         device
+    }
+
+    // The device store lost everything it held, as a wiped keychain, and the app started again over the rest.
+    pub async fn without_its_keys(mut self) -> Self {
+        self.device_store = Arc::new(FakeDeviceStore::new());
+        self.restarted().await
     }
 
     pub async fn pass(&self) -> PassReport {

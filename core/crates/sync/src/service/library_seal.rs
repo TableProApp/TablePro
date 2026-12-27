@@ -98,14 +98,17 @@ pub(super) fn bare_floor(floor: &SealedFloorRow) -> SealedFloorRow {
     }
 }
 
+fn did_not_count(row: &HeldRow) -> bool {
+    row.reason == HeldReason::Unreadable
+        && is_team_data(row.key.scope, &row.key.kind)
+        && row.record.fields.as_ref().is_some_and(is_sealed_body)
+}
+
 // A held copy keeps the record out of the push, but for a sealed one that did not count and whose tag the base already
 // took: the device kept its own copy of that record, and the person's next change goes up over the held one. Every other
 // reason can mean that the store never got the record, whose absence would read as a deletion.
 pub(super) async fn holds_back(txn: &mut dyn StateTxn, row: &HeldRow) -> Result<bool, SyncError> {
-    if row.reason != HeldReason::Unreadable
-        || !is_team_data(row.key.scope, &row.key.kind)
-        || !row.record.fields.as_ref().is_some_and(is_sealed_body)
-    {
+    if !did_not_count(row) {
         return Ok(true);
     }
     let own = sealed::floor(txn, &row.key).await?.and_then(|floor| floor.copy);
@@ -320,7 +323,7 @@ impl ServiceSync {
         Ok(hidden)
     }
 
-    async fn saw_sealed(&self, scope: ScopeName) -> Result<bool, SyncError> {
+    pub(super) async fn saw_sealed(&self, scope: ScopeName) -> Result<bool, SyncError> {
         let mut txn = begin(&self.state).await?;
         if pinned(txn.as_mut(), scope).await? {
             return Ok(true);
@@ -385,7 +388,9 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+    use crate::api::ids::ChangeTag;
     use crate::api::state::SentRecord;
+    use crate::api::transport::PulledRecord;
 
     fn v(value: u32) -> Version {
         Version::new(value).unwrap()
@@ -416,6 +421,39 @@ mod tests {
                 fields: name.map(|name| json!({"name": name})),
             }),
             sent: None,
+        }
+    }
+
+    // Any other reason can stand over a store that never got the item.
+    #[test]
+    fn only_a_sealed_copy_that_did_not_count_may_let_the_next_edit_go_up() {
+        let sealed = json!({"suite": "tp1", "kv": 1, "nonce": "AAAAAAAAAAAAAAAA", "ct": "A".repeat(200)});
+        let row = |reason, fields: serde_json::Value| HeldRow {
+            key: key(),
+            reason,
+            record: PulledRecord {
+                kind: key().kind,
+                record_id: key().record_id,
+                tag: ChangeTag::Service("t".to_owned()),
+                fields: Some(fields),
+                fields_json: None,
+                deleted: None,
+                service: None,
+            },
+        };
+        assert!(is_sealed_body(&sealed));
+
+        assert!(did_not_count(&row(HeldReason::Unreadable, sealed.clone())));
+        assert!(!did_not_count(&row(HeldReason::Unreadable, json!({"name": "n"}))));
+        for reason in [
+            HeldReason::UnknownKind,
+            HeldReason::AwaitingApproval,
+            HeldReason::AwaitingDeviceApproval,
+            HeldReason::RefusedInRefill,
+            HeldReason::Collides,
+            HeldReason::AwaitingStore,
+        ] {
+            assert!(!did_not_count(&row(reason, sealed.clone())), "{reason:?}");
         }
     }
 
