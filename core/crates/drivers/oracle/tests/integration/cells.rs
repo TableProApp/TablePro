@@ -107,6 +107,7 @@ const CELLS: &[Cell] = &[
         "DATE",
         &[
             ("NULL", NULL),
+            ("TO_DATE('-0044-03-15', 'SYYYY-MM-DD')", "0044-03-15 00:00:00 BC"),
             (
                 "TO_DATE('2026-10-20 15:22:20', 'YYYY-MM-DD HH24:MI:SS')",
                 "2026-10-20 15:22:20",
