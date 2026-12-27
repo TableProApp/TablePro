@@ -46,7 +46,7 @@ impl GridColumn {
             ColumnKind::Text { .. }
             | ColumnKind::Enum { .. }
             | ColumnKind::Uuid
-            | ColumnKind::Interval
+            | ColumnKind::Interval(_)
             | ColumnKind::BitString { .. }
             | ColumnKind::Network(_)
             | ColumnKind::Xml
@@ -105,6 +105,7 @@ mod tests {
         BoolStorage, ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth, ResultColumn, TemporalZone,
         TextLength,
     };
+    use tablepro_core::value::IntervalText;
 
     use super::{CellDisplay, grid_columns};
     use crate::services::grid::test_columns::{grid, grid_of_kind, info, result_only};
@@ -147,7 +148,7 @@ mod tests {
             CellDisplay::Binary
         );
         assert_eq!(display(ColumnKind::Other), CellDisplay::Text);
-        assert_eq!(display(ColumnKind::Interval), CellDisplay::Text);
+        assert_eq!(display(ColumnKind::Interval(IntervalText::Iso)), CellDisplay::Text);
     }
 
     #[test]

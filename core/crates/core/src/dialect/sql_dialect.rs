@@ -1,4 +1,5 @@
 use crate::admin::ActivityDialect;
+use crate::app_sql::AppScript;
 use crate::column::{ColumnInfo, ColumnType, SqlExpression};
 use crate::ddl::DdlDialect;
 use crate::dump::DumpDialect;
@@ -70,6 +71,38 @@ pub trait SqlDialect: Send + Sync + std::fmt::Debug {
     /// returns a literal and no parameter.
     fn placeholder(&self, ordinal: usize, value: Value, target: BindTarget<'_>) -> Result<Placeholder, BindError>;
 
+    fn regex_predicate(&self, _column_sql: &str, _pattern_sql: &str, _ignores_case: bool) -> Option<String> {
+        None
+    }
+
+    // True of an empty value that reads as NULL though the server keeps the two apart. None for a type that has none, and
+    // the type is None where the app doesn't know it.
+    fn empty_read_as_null(&self, _column_sql: &str, _column_type: Option<&ColumnType>) -> Option<String> {
+        None
+    }
+
+    // The condition of an UPDATE or DELETE that may match rows alike and is to change one of them.
+    fn one_row_matching(&self, predicate: String) -> String {
+        predicate
+    }
+
+    fn app_script(&self, _script: &AppScript) -> Option<String> {
+        None
+    }
+
+    fn empty_text_is_null(&self) -> bool {
+        false
+    }
+
+    // Whether the server takes parameters in this statement. Some parse them in reads and row changes alone.
+    fn takes_parameters(&self, _sql: &str) -> bool {
+        true
+    }
+
+    fn has_boolean_type(&self) -> bool {
+        true
+    }
+
     /// A value written into SQL directly, for the places a parameter
     /// cannot go.
     fn literal(&self, value: &Value, column: &ColumnType) -> Result<String, LiteralError>;
@@ -88,6 +121,11 @@ pub trait SqlDialect: Send + Sync + std::fmt::Debug {
     /// engine that can only number the rows of a query around it.
     fn page_read(&self, read: &str, _names: &[String], order_by: Option<&str>, limit: u64, offset: u64) -> String {
         format!("{read}{}", self.row_window(order_by, limit, offset))
+    }
+
+    // Whether a page after the first says more than the read did, unless its columns are named.
+    fn later_pages_need_names(&self) -> bool {
+        false
     }
 
     /// The comparison that reads the page after (or before) a row,
@@ -309,6 +347,12 @@ pub trait SqlDialect: Send + Sync + std::fmt::Debug {
     /// spelling for it.
     fn insert_default_row(&self, table_sql: &str) -> Option<String> {
         Some(format!("INSERT INTO {table_sql} DEFAULT VALUES"))
+    }
+
+    /// The same for an engine that has to name a column. `column_sql` is
+    /// one the statement may set to its default.
+    fn insert_defaults_into(&self, table_sql: &str, _column_sql: &str) -> Option<String> {
+        self.insert_default_row(table_sql)
     }
 
     /// The clause between an INSERT's columns and VALUES that lets it set

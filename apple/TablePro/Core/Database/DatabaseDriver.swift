@@ -541,9 +541,15 @@ protocol DatabaseDriver: AnyObject, Sendable {
     func streamRows(
         query: String,
         safeModeIsReadOnly: Bool,
-        addsValueTypeColumns: Bool
+        addsValueTypeColumns: Bool,
+        isTyped: Bool
     ) -> AsyncThrowingStream<PluginStreamElement, Error>
-    func streamExportRows(query: String, safeModeIsReadOnly: Bool) -> AsyncThrowingStream<PluginExportStreamElement, Error>
+    // `isTyped`: see `PluginStatementContext.isTyped`.
+    func streamExportRows(
+        query: String,
+        safeModeIsReadOnly: Bool,
+        isTyped: Bool
+    ) -> AsyncThrowingStream<PluginExportStreamElement, Error>
 
     /// Quote an identifier (table or column name) using the driver's quoting style
     func quoteIdentifier(_ name: String) -> String
@@ -765,20 +771,26 @@ extension DatabaseDriver {
     func dropObjectStatement(name: String, objectType: String, schema: String?, cascade: Bool) -> String? { nil }
 
     func streamRows(query: String, safeModeIsReadOnly: Bool) -> AsyncThrowingStream<PluginStreamElement, Error> {
-        streamRows(query: query, safeModeIsReadOnly: safeModeIsReadOnly, addsValueTypeColumns: false)
+        streamRows(query: query, safeModeIsReadOnly: safeModeIsReadOnly, addsValueTypeColumns: false, isTyped: false)
     }
 
     func streamRows(
         query: String,
         safeModeIsReadOnly: Bool,
-        addsValueTypeColumns: Bool
+        addsValueTypeColumns: Bool,
+        isTyped: Bool
     ) -> AsyncThrowingStream<PluginStreamElement, Error> {
         AsyncThrowingStream { $0.finish(throwing: DatabaseError.unsupportedOperation) }
     }
 
+    func streamExportRows(query: String, safeModeIsReadOnly: Bool) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
+        streamExportRows(query: query, safeModeIsReadOnly: safeModeIsReadOnly, isTyped: false)
+    }
+
     func streamExportRows(
         query: String,
-        safeModeIsReadOnly: Bool
+        safeModeIsReadOnly: Bool,
+        isTyped: Bool
     ) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
         AsyncThrowingStream { $0.finish(throwing: DatabaseError.unsupportedOperation) }
     }

@@ -8,7 +8,9 @@ use tablepro_storage::TeamLibraryKind;
 use tablepro_sync::api::control::{ConflictChoice, PassReason, SyncControl};
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::KindName;
-use tablepro_sync::api::key_flows::{ApprovalFlows, RecordBody, RecordToOpen, ResetFlows, ResetKind, TeamFlows};
+use tablepro_sync::api::key_flows::{
+    Acceptance, AccountFlows, ApprovalFlows, RecordBody, RecordToOpen, ResetFlows, ResetKind, TeamFlows,
+};
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::state::{HeldReason, KeyVersionState, Row, RowKey, RowRange, StoppedCause, Table};
 use tablepro_sync::api::team_encryption::{
@@ -2012,6 +2014,143 @@ async fn a_team_whose_key_stopped_or_ended_here_shows_its_items_and_says_why_edi
         assert_eq!(edited.problem, Some(format!("sync.team_library.{code}")));
         assert_eq!(sql(&world.owner, world.team, FIRST).as_deref(), Some("select 1"));
     }
+}
+
+async fn access(device: &Device) -> Option<TeamAccess> {
+    device.sync.team_library().await.unwrap().remove(0).access
+}
+
+async fn accept_the_owner_s_new_key(world: &World, device: &Device) {
+    let owner = world.owner.account;
+    let change = device.keys.key_change(owner).await.unwrap().unwrap();
+    device
+        .keys
+        .accept_key_change(owner, change.offered_ik, Acceptance::Compared)
+        .await
+        .unwrap();
+}
+
+async fn an_edit_waits(world: &World, device: &Device) {
+    let edited = publish(device, world.team, vec![query(FIRST, "Users", "select 9")]).await;
+    assert_eq!(edited.unsent, 1);
+    assert_eq!(unsent(device).await, 1);
+}
+
+// 0064: the owner reset their account keys and started the team key over, and the editor is on the team again.
+async fn restarted_by_a_reset_owner(world: World) -> World {
+    let world = start_over(world).await;
+    world.owner.keys.restart_team(world.team, Vec::new()).await.unwrap();
+    world.server.set_rotation_due(world.team, false);
+    for _ in 0..2 {
+        world.owner.pass().await;
+    }
+    world
+        .server
+        .set_role(world.team, world.editor.account, Some(Role::Editor));
+    world.owner.pass().await;
+    world
+        .owner
+        .keys
+        .confirm_member(world.team, world.editor.account)
+        .await
+        .unwrap();
+    world.owner.pass().await;
+    world.editor.pass().await;
+    world
+}
+
+#[tokio::test]
+async fn a_team_reports_restart_held_while_the_owner_s_key_change_waits_for_acceptance() {
+    let world = restarted_by_a_reset_owner(shared_world().await).await;
+
+    let keys = world.editor.keys.team_keys(world.team).await.unwrap();
+    assert_eq!(
+        (keys.version, keys.state, keys.stopped_cause),
+        (Some(v(1)), KeyVersionState::Ok, None)
+    );
+    assert_eq!(access(&world.editor).await, Some(TeamAccess::RestartHeld));
+    an_edit_waits(&world, &world.editor).await;
+    assert_eq!(access(&world.editor).await, Some(TeamAccess::RestartHeld));
+}
+
+// No owner can confirm this member again before the member compares words, so waiting for an owner is not what it says.
+#[tokio::test]
+async fn a_member_a_rotation_left_out_is_asked_to_compare_the_restarting_owner_s_words() {
+    let world = shared_world().await;
+    let without = vec![world.editor.account];
+    world.owner.keys.rotate_team(world.team, without).await.unwrap();
+    world.owner.pass().await;
+    world.editor.pass().await;
+    assert_eq!(access(&world.editor).await, Some(TeamAccess::WaitingForConfirmation));
+    let world = restarted_by_a_reset_owner(world).await;
+
+    assert_eq!(access(&world.editor).await, Some(TeamAccess::RestartHeld));
+    an_edit_waits(&world, &world.editor).await;
+
+    accept_the_owner_s_new_key(&world, &world.editor).await;
+    assert_eq!(access(&world.editor).await, Some(TeamAccess::RestartHeld));
+    let held = world.editor.keys.held_restart(world.team).await.unwrap().unwrap();
+    world
+        .editor
+        .keys
+        .accept_restart(world.team, held.signer_ik)
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        world.editor.pass().await;
+    }
+    assert_eq!(access(&world.editor).await, Some(TeamAccess::Ready));
+    assert_eq!(unsent(&world.editor).await, 0);
+}
+
+// Another admin took the owner's new key and the owner rotated the team, so nobody started it over.
+#[tokio::test]
+async fn an_ordinary_version_behind_the_owner_s_key_change_holds_the_team_but_is_no_restart() {
+    let world = shared_world().await;
+    let (admin, editor) = (&world.editor, &world.viewer);
+    world.server.set_role(world.team, admin.account, Some(Role::Admin));
+    world.server.set_role(world.team, editor.account, Some(Role::Editor));
+    for device in [&world.owner, admin, editor] {
+        device.pass().await;
+    }
+    let draft = world.owner.keys.begin_reset(ResetKind::KeepScopeKeys).await.unwrap();
+    let proposed = world
+        .owner
+        .keys
+        .finish_reset_proposal(draft.draft, typed_back(&draft))
+        .await
+        .unwrap();
+    world.server.advance_clock(7 * DAY_US);
+    world.owner.keys.activate_reset(proposed.reset).await.unwrap();
+    world.owner.approve().await;
+    for device in [&world.owner, &world.owner, admin, editor] {
+        device.pass().await;
+    }
+    assert_eq!(access(editor).await, Some(TeamAccess::Ready));
+    let sent = publish(editor, world.team, vec![query(FIRST, "Users", "select 8")]).await;
+    assert_eq!(sent.unsent, 0, "the key change alone holds no edit");
+
+    accept_the_owner_s_new_key(&world, admin).await;
+    admin
+        .keys
+        .confirm_member(world.team, world.owner.account)
+        .await
+        .unwrap();
+    admin.pass().await;
+    world.owner.pass().await;
+    world.owner.keys.rotate_team(world.team, Vec::new()).await.unwrap();
+    world.owner.pass().await;
+    editor.pass().await;
+
+    assert_eq!(access(editor).await, Some(TeamAccess::KeyStopped));
+    an_edit_waits(&world, editor).await;
+
+    accept_the_owner_s_new_key(&world, editor).await;
+    for _ in 0..2 {
+        editor.pass().await;
+    }
+    assert_eq!(access(editor).await, Some(TeamAccess::Ready));
+    assert_eq!(unsent(editor).await, 0);
 }
 
 // The process dies once the stores took a page and before its commit lands, and the server moves on before the next one.

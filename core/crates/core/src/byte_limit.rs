@@ -12,8 +12,11 @@ impl ByteLimit {
     // About a thousand times the largest real table's columns, keys and indexes, and a million table names.
     pub const CATALOG_DEFAULT: Self = Self(NonZeroU64::new(64_000_000).expect("64 MB is not zero"));
 
-    pub fn new(bytes: u64) -> Option<Self> {
-        NonZeroU64::new(bytes).map(Self)
+    pub const fn new(bytes: u64) -> Option<Self> {
+        match NonZeroU64::new(bytes) {
+            Some(bytes) => Some(Self(bytes)),
+            None => None,
+        }
     }
 
     pub const fn get(self) -> u64 {

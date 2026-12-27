@@ -440,7 +440,9 @@ struct SchemaStatementGenerator {
     }
 
     private func generateDeleteIndex(_ index: EditableIndexDefinition) -> SchemaStatement? {
-        guard let sql = pluginDriver.generateDropIndexSQL(table: tableName, schema: schema, indexName: index.name) else {
+        guard let sql = pluginDriver.generateDropIndexSQL(
+            table: tableName, schema: schema, index: index.toPlugin(asRead: true)
+        ) else {
             return nil
         }
         return SchemaStatement(sql: sql, description: "Drop index '\(index.name)'", isDestructive: false)

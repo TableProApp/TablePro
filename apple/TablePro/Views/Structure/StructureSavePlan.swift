@@ -44,16 +44,17 @@ internal extension StructureEditingSession {
         guard !staged.isEmpty else { return [] }
         let tableName = tableName
         let schema = scope.schema
+        let databaseType = connection.type
         let resolved = try? await DatabaseManager.shared.withMetadataDriver(scope: scope) { driver -> [String] in
             staged.flatMap { trigger -> [String] in
                 switch trigger.kind {
                 case .create:
-                    return [trigger.sql]
+                    return TriggerEditing.statements(in: trigger.sql, databaseType: databaseType)
                 case .edit(let originalName, _):
                     let drop = driver.triggerEditUsesReplace
                         ? nil
                         : driver.generateDropTriggerSQL(name: originalName, table: tableName, schema: schema)
-                    return [drop, trigger.sql].compactMap { $0 }
+                    return [drop].compactMap { $0 } + TriggerEditing.statements(in: trigger.sql, databaseType: databaseType)
                 case .drop:
                     return [driver.generateDropTriggerSQL(name: trigger.name, table: tableName, schema: schema)].compactMap { $0 }
                 }

@@ -108,6 +108,8 @@ public struct ConnectionField: Codable, Sendable {
     public var dynamicOptions: DynamicFieldOptions?
     public var hidesUsername: Bool = false
     public var content: Content = .plain
+    // Shown below the field where a routine is about to be debugged. The connection form has no place for it.
+    public var note: String?
 
     /// Backward-compatible convenience: true when fieldType is .secure
     public var isSecure: Bool {
@@ -156,6 +158,12 @@ public struct ConnectionField: Codable, Sendable {
         return copy
     }
 
+    public func withNote(_ note: String?) -> ConnectionField {
+        var copy = self
+        copy.note = note
+        return copy
+    }
+
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id)
@@ -170,10 +178,11 @@ public struct ConnectionField: Codable, Sendable {
         dynamicOptions = try container.decodeIfPresent(DynamicFieldOptions.self, forKey: .dynamicOptions)
         hidesUsername = try container.decodeIfPresent(Bool.self, forKey: .hidesUsername) ?? false
         content = try container.decodeIfPresent(Content.self, forKey: .content) ?? .plain
+        note = try container.decodeIfPresent(String.self, forKey: .note)
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, label, placeholder, isRequired, defaultValue, fieldType, section, hidesPassword, visibleWhen
-        case dynamicOptions, hidesUsername, content
+        case dynamicOptions, hidesUsername, content, note
     }
 }

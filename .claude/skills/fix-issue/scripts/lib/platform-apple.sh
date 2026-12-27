@@ -16,8 +16,8 @@
 #
 # A Test is Suite, Suite/case(), or either behind its target name (TableProGrammarsTests/Suite).
 # A bare Suite is a Swift type name, looked up in every test target of the tree.
-# A test target no plan lists (TableProCore, TableProOracle) runs under swift test, not xcodebuild.
-# `test` with no Test runs the Unit plan only; those two packages run with `package <Package>`.
+# A test target no plan lists (TableProCore) runs under swift test, not xcodebuild.
+# `test` with no Test runs the Unit plan only; that package runs with `package <Package>`.
 # A name no target declares exits 3 before anything builds. A Test that runs nothing is FAIL.
 # Here --no-wait skips the wait for another xcodebuild, and --offline pins SwiftPM to Package.resolved.
 # --jobs <n> passes -jobs to xcodebuild, -maximum-parallel-testing-workers to the test plans, --jobs and --num-workers

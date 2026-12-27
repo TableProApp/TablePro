@@ -70,7 +70,7 @@ impl CellEditorKind {
             | ColumnKind::Enum { .. }
             | ColumnKind::Uuid
             | ColumnKind::Network(_)
-            | ColumnKind::Interval
+            | ColumnKind::Interval(_)
             | ColumnKind::Time { .. }
             | ColumnKind::Timestamp { .. }
             | ColumnKind::BitString { .. }
@@ -114,6 +114,7 @@ mod tests {
         TimeRange,
     };
     use tablepro_core::edit::{EditText, ReadOnlyReason};
+    use tablepro_core::value::IntervalText;
 
     use super::{CHOICE_MAX_LABELS, CellEditorKind, DetailsEditor, INLINE_EDIT_MAX_BYTES, TextPurpose};
     use crate::services::grid::CellLock;
@@ -191,7 +192,7 @@ mod tests {
             ),
             (ColumnKind::Uuid, free(false)),
             (ColumnKind::Network(NetworkFamily::Inet), free(false)),
-            (ColumnKind::Interval, free(false)),
+            (ColumnKind::Interval(IntervalText::Iso), free(false)),
             (
                 ColumnKind::Time {
                     fractional_digits: None,

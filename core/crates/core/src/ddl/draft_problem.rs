@@ -31,6 +31,10 @@ pub enum DraftProblem {
     EmptyForeignKeyName,
     #[error("foreign key {0} pairs a different number of columns on each side")]
     ForeignKeyColumnMismatch(String),
+    /// Longer than the server takes, on an engine that commits each
+    /// statement and would refuse the name after it made the rest.
+    #[error("the name {0} is longer than the server takes")]
+    NameTooLong(String),
 }
 
 impl DraftProblem {
@@ -48,6 +52,7 @@ impl DraftProblem {
             Self::IndexWithoutKeys(_) => "draft.index_without_keys",
             Self::EmptyForeignKeyName => "draft.empty_foreign_key_name",
             Self::ForeignKeyColumnMismatch(_) => "draft.foreign_key_column_mismatch",
+            Self::NameTooLong(_) => "draft.name_too_long",
         }
     }
 }

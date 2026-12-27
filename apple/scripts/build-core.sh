@@ -4,7 +4,8 @@
 #
 # The macOS slices link the terminal, on libghostty-vt built with Zig by scripts/ghostty-vt/build-prefix.sh once per
 # architecture (core/docs/decisions/0132-the-core-s-terminal-runs-on-libghostty-vt-built-from-source.md). The iOS app has
-# no terminal, so its slices leave the feature out and their calls answer terminal.unavailable.
+# no terminal, so its slices leave the feature out and their calls answer terminal.unavailable. Every slice links the
+# Oracle engine, the only one the Apple apps run on the core, and the macOS ones its PL/SQL debugger too.
 #
 # Usage: build-core.sh [--no-lto] [slice...]
 #   --no-lto               no LTO and 16 codegen units, for a build only tests run: the shipped fat LTO with one codegen
@@ -81,16 +82,16 @@ for triple in "${TRIPLES[@]}"; do
         *-apple-darwin)
             prefix="$("$REPO_ROOT/scripts/ghostty-vt/build-prefix.sh" "$triple")"
             triple_env=(MACOSX_DEPLOYMENT_TARGET="$DEPLOY_TARGET" GHOSTTY_VT_LIB_DIR="$prefix")
-            features=(--features terminal)
+            features=(--features "terminal,debugger")
             ;;
         *)
             triple_env=(IPHONEOS_DEPLOYMENT_TARGET="$IOS_TARGET" CARGO_PROFILE_RELEASE_OPT_LEVEL=s)
-            features=()
+            features=(--features oracle)
             ;;
     esac
-    # The crate is a cdylib for Windows; the Apple apps link a static library, without the engines no slice moves yet.
+    # The crate is a cdylib for Windows; the Apple apps link a static library, with only the engines they have moved.
     env "${triple_env[@]}" ${PROFILE[@]+"${PROFILE[@]}"} cargo rustc --locked -p tablepro-ffi --lib --release \
-        --no-default-features ${features[@]+"${features[@]}"} --target "$triple" --crate-type staticlib
+        --no-default-features "${features[@]}" --target "$triple" --crate-type staticlib
 done
 
 # A slice without the terminal answers terminal.unavailable to every call, which no build of the app would notice.

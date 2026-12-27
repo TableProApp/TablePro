@@ -8,7 +8,7 @@ Build with what AppKit, SwiftUI and the system offer, used the way Apple documen
 
 - `TablePro/`: the Mac app.
 - `Plugins/`: drivers and import and export formats, and `TableProPluginKit`, which they're built on. Edit PluginKit here. `TableProCore` only links to it.
-- `Packages/`: `TableProCore` is shared with iOS, and `TableProMacCore`, `TableProOracle`, `TableProEditor` and `TableProGrammars` are for the Mac. `TableProFFI` is the Rust core. If you rename a `TableProCore` target, change it in `.oss-scanner/swift/Package.swift` too.
+- `Packages/`: `TableProCore` is shared with iOS, and `TableProMacCore`, `TableProEditor` and `TableProGrammars` are for the Mac. `TableProFFI` is the Rust core. If you rename a `TableProCore` target, change it in `.oss-scanner/swift/Package.swift` too.
 - `Native/`: the Rust and Go bridges. `Libs/`: downloaded libraries, not in git.
 - `docs/storage.md`: where the apps keep every piece of data.
 - XcodeGen writes both `.xcodeproj` files from `project.yml`. Don't edit them by hand. Your signing settings go in `Configs/Secrets.xcconfig`.
@@ -20,9 +20,10 @@ Build with what AppKit, SwiftUI and the system offer, used the way Apple documen
 | Something developers use every week | The app |
 | UI for one engine | The app, shown only when the driver supports it |
 | A database driver, or anything with a heavy library | A plugin from the registry |
+| An engine that runs on the Rust core | An adapter in `TablePro/Core/<Engine>Engine`, with no SQL in it (`core/docs/decisions/0154-the-apple-apps-run-oracle-on-the-core.md`) |
 | Any other advanced tool | A module, off by default. Compare & Sync is on, because Pro sells it |
 
-A module that's off leaves nothing behind: no menu item, shortcut, Settings page, background work, Keychain read or network call. A link or script that asks for it gets an error saying where to turn it on. Test that. Don't put code for one engine in `TablePro/`.
+A module that's off leaves nothing behind: no menu item, shortcut, Settings page, background work, Keychain read or network call. A link or script that asks for it gets an error saying where to turn it on. Test that. Don't put any other code for one engine in `TablePro/`.
 
 ## Commands
 

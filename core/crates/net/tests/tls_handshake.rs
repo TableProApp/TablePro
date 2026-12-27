@@ -136,6 +136,25 @@ fn verify_full(ca_file: Option<&Path>) -> TlsConfig {
     }
 }
 
+#[tokio::test]
+async fn verify_ca_checks_who_signed_and_not_the_name() -> TestResult<()> {
+    let (ours, theirs) = (pki("db.example.com")?, pki("db.example.com")?);
+    let verify_ca = |ca_file: &Path| TlsConfig {
+        mode: TlsMode::VerifyCa,
+        ..verify_full(Some(ca_file))
+    };
+    let server = server_config(ours.server_chain.clone(), ours.server_key.clone_key())?;
+
+    let renamed = handshake(&verify_ca(&ours.ca_file), server.clone(), "elsewhere.example.com").await?;
+    assert_eq!(renamed?, b"ok");
+
+    let stranger = handshake(&verify_ca(&theirs.ca_file), server, "db.example.com")
+        .await?
+        .expect_err("another authority");
+    assert!(classify(&stranger).is_some(), "{stranger}");
+    Ok(())
+}
+
 #[derive(Debug)]
 struct MismatchedKey(Arc<CertifiedKey>);
 

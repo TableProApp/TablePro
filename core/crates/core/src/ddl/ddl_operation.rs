@@ -40,6 +40,8 @@ pub enum DdlOperation {
     DropForeignKey,
     /// A default on a column, on an engine with no column defaults.
     ColumnDefault,
+    /// The expression a column is computed from.
+    GeneratedColumn,
     /// NOT NULL on a column outside the primary key, on an engine with
     /// no such constraint.
     RequiredColumn,
@@ -77,6 +79,11 @@ pub enum DdlOperation {
     /// Checking the whole database file's integrity, SQLite's
     /// `PRAGMA integrity_check`.
     IntegrityCheck,
+    DropProgram,
+    RenameObject,
+    SetObjectComment,
+    ReorderColumns,
+    RestartIdentity,
 }
 
 impl DdlOperation {
@@ -113,6 +120,7 @@ impl DdlOperation {
             Self::AddForeignKey => "add_foreign_key",
             Self::DropForeignKey => "drop_foreign_key",
             Self::ColumnDefault => "column_default",
+            Self::GeneratedColumn => "generated_column",
             Self::RequiredColumn => "required_column",
             Self::TruncateTable => "truncate_table",
             Self::TruncateTableCascade => "truncate_table_cascade",
@@ -133,6 +141,11 @@ impl DdlOperation {
             Self::Check => "check",
             Self::Repair => "repair",
             Self::IntegrityCheck => "integrity_check",
+            Self::DropProgram => "drop_program",
+            Self::RenameObject => "rename_object",
+            Self::SetObjectComment => "set_object_comment",
+            Self::ReorderColumns => "reorder_columns",
+            Self::RestartIdentity => "restart_identity",
         }
     }
 }
@@ -170,6 +183,7 @@ impl fmt::Display for DdlOperation {
             Self::AddForeignKey => "adding a foreign key",
             Self::DropForeignKey => "dropping a foreign key",
             Self::ColumnDefault => "a column default",
+            Self::GeneratedColumn => "a generated column",
             Self::RequiredColumn => "a column that refuses NULL outside the primary key",
             Self::TruncateTable => "emptying a table",
             Self::TruncateTableCascade => "emptying a table with the tables that reference it",
@@ -190,6 +204,11 @@ impl fmt::Display for DdlOperation {
             Self::Check => "checking a table",
             Self::Repair => "repairing a table",
             Self::IntegrityCheck => "checking the database's integrity",
+            Self::DropProgram => "dropping a routine or trigger",
+            Self::RenameObject => "renaming an object",
+            Self::SetObjectComment => "setting an object's comment",
+            Self::ReorderColumns => "changing the order of columns",
+            Self::RestartIdentity => "restarting a table's numbering after its highest value",
         })
     }
 }

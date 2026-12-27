@@ -30,7 +30,6 @@ jobs:
       macos-ui: ${{ steps.decide.outputs.macos-ui }}
       plugins: ${{ steps.decide.outputs.plugins }}
       ios: ${{ steps.decide.outputs.ios }}
-      oracle: ${{ steps.decide.outputs.oracle }}
       hana: ${{ steps.decide.outputs.hana }}
       swiftlint: ${{ steps.decide.outputs.swiftlint }}
       linux: ${{ steps.decide.outputs.linux }}
@@ -86,7 +85,7 @@ jobs:
           release_line=false
           case "$REF" in refs/heads/release/*) release_line=true ;; esac
           case "$BASE_REF" in release/*) release_line=true ;; esac
-          for suite in macos macos-ui plugins ios oracle hana swiftlint linux linux-docs linux-deps packages zig-packages core windows; do
+          for suite in macos macos-ui plugins ios hana swiftlint linux linux-docs linux-deps packages zig-packages core windows; do
             verdict="$(scripts/ci/detect-changed-paths.sh --base "$BASE" "$suite")"
             case "$suite" in
               linux | linux-docs | linux-deps | packages | zig-packages | core | windows) [ "$release_line" = false ] || verdict=false ;;
@@ -117,8 +116,6 @@ jobs:
     needs: plan
     if: needs.plan.outputs.ios == 'true'
     uses: ./.github/workflows/ios-tests.yml
-    with:
-      oracle: ${{ needs.plan.outputs.oracle == 'true' }}
 
   linux:
     needs: plan

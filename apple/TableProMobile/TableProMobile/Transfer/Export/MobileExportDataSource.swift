@@ -197,6 +197,10 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
         try await catalog.fetchIndexDDL(table: table, databaseName: databaseName)
     }
 
+    func fetchForeignKeyDDL(table: String, databaseName: String) async throws -> [String]? {
+        try await catalog.fetchForeignKeyDDL(table: table, databaseName: databaseName)
+    }
+
     func fetchCommentDDL(table: String, databaseName: String) async throws -> [String] {
         try await catalog.fetchCommentDDL(table: table, databaseName: databaseName)
     }

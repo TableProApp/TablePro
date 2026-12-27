@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Prints "true" when a suite has to run for the changes from <base> to <head>, "false" when it can skip.
 # Usage: detect-changed-paths.sh [--base <sha>] [--head <rev>] <suite>
-# Suites: macos, macos-ui, plugins, ios, oracle, hana, release, shipped, swiftlint, linux, linux-docs, linux-deps,
+# Suites: macos, macos-ui, plugins, ios, hana, release, shipped, swiftlint, linux, linux-docs, linux-deps,
 # packages, zig-packages, core, windows.
 # No suite reads apple/CHANGELOG.md or apple/changelog.d/, so a release PR runs Lint only.
 
@@ -53,8 +53,8 @@ case "$SUITE" in
             KEEP=''
         fi ;;
     plugins)
-        # Registry plugins link the TableProCore and TableProOracle products.
-        PATTERNS=('apple/Plugins/' 'apple/Packages/TableProCore/' 'apple/Packages/TableProOracle/' 'apple/Native/'
+        # Registry plugins link the TableProCore products.
+        PATTERNS=('apple/Plugins/' 'apple/Packages/TableProCore/' 'apple/Native/'
             'apple/Libs/' 'apple/Configs/' 'apple/project\.yml$'
             'apple/TablePro\.xcodeproj/project\.xcworkspace/xcshareddata/swiftpm/Package\.resolved$'
             'apple/scripts/(generate-project|download-libs|create-openssl-dylibs|build-dameng|build-hana)\.sh$'
@@ -88,9 +88,6 @@ case "$SUITE" in
         while IFS= read -r shared; do
             PATTERNS+=("$shared")
         done <<< "$SHARED" ;;
-    oracle)
-        PATTERNS=('apple/Packages/TableProOracle/' 'apple/scripts/ci/summarize-xcresult\.sh$'
-            '\.github/actions/setup-xcode/' '\.github/workflows/(ci|ios-tests)\.yml$') ;;
     hana)
         PATTERNS=('apple/Native/HanaBridge/' '\.github/workflows/(ci|ci-lint)\.yml$') ;;
     release|shipped)
@@ -185,7 +182,7 @@ case "$SUITE" in
             '\.github/actions/setup-ghostty-vt/' 'scripts/ghostty-vt/(fetch\.(sh|ps1)|build-prefix\.sh)$')
         SKIP='(windows|core)/.*\.md$' ;;
     *)
-        echo "detect-changed-paths.sh: expected macos, macos-ui, plugins, ios, oracle, hana, release, shipped, swiftlint, linux, linux-docs, linux-deps, packages, zig-packages, core or windows, got '$SUITE'" >&2
+        echo "detect-changed-paths.sh: expected macos, macos-ui, plugins, ios, hana, release, shipped, swiftlint, linux, linux-docs, linux-deps, packages, zig-packages, core or windows, got '$SUITE'" >&2
         exit 2 ;;
 esac
 

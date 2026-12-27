@@ -352,10 +352,6 @@ msgstr "Đang kiểm tra xem có thể sửa các dòng này không…"
 msgid "The table’s columns couldn’t be read, so its rows can’t be edited"
 msgstr "Không đọc được các cột của bảng nên không thể sửa các dòng"
 
-#: crates/app/src/services/file_key.rs
-msgid "This file is not encrypted, so its encryption key was not used."
-msgstr "Tệp này không được mã hóa, nên khóa mã hóa của nó không được dùng."
-
 #: crates/app/src/services/history_availability.rs
 msgid ""
 "The query history was written by a newer version of TablePro. Update "
@@ -2748,6 +2744,14 @@ msgstr ""
 "trong trình soạn thảo."
 
 #: crates/app/src/ui/definition_dialog.rs
+msgid ""
+"Running this definition would drop the triggers on this view, so it does not "
+"open in the editor. Copy takes it as the server keeps it."
+msgstr ""
+"Chạy định nghĩa này sẽ xóa các trigger trên view, nên không thể mở trong "
+"trình soạn thảo. Sao chép lấy nội dung đúng như máy chủ lưu."
+
+#: crates/app/src/ui/definition_dialog.rs
 #, rust-format
 msgid "Trigger “{name}” on “{table}”"
 msgstr "Trigger “{name}” trên “{table}”"
@@ -3911,6 +3915,11 @@ msgstr "Cần nhập tên khóa ngoại."
 
 #: crates/app/src/ui/error_text/ddl.rs
 #, rust-format
+msgid "The name {name} is longer than this database allows."
+msgstr "Tên {name} dài hơn mức cơ sở dữ liệu này cho phép."
+
+#: crates/app/src/ui/error_text/ddl.rs
+#, rust-format
 msgid "Foreign key {name} needs as many referenced columns as source columns."
 msgstr "Khóa ngoại {name} cần có số cột được tham chiếu bằng số cột nguồn."
 
@@ -4230,6 +4239,66 @@ msgid ""
 "This database does not connect through a socket. Enter the server’s host "
 "name."
 msgstr "Cơ sở dữ liệu này không kết nối qua socket. Hãy nhập tên máy chủ."
+
+#: crates/app/src/ui/error_text/connection_warning.rs
+msgid "This file is not encrypted, so its encryption key was not used."
+msgstr "Tệp này không được mã hóa, nên khóa mã hóa của nó không được dùng."
+
+#: crates/app/src/ui/error_text/connection_warning.rs
+msgid ""
+"This connection is not encrypted. To encrypt it, set TLS to Require or a "
+"stricter mode."
+msgstr ""
+"Kết nối này không được mã hóa. Để mã hóa, hãy đặt TLS thành Bắt buộc hoặc một "
+"chế độ chặt hơn."
+
+#: crates/app/src/ui/error_text/connection_warning.rs
+msgid "This account’s password expires today"
+msgstr "Mật khẩu của tài khoản này hết hạn hôm nay"
+
+#: crates/app/src/ui/error_text/connection_warning.rs
+#, rust-format
+msgid "This account’s password expires in {n} day"
+msgid_plural "This account’s password expires in {n} days"
+msgstr[0] "Mật khẩu của tài khoản này hết hạn sau {n} ngày"
+
+#: crates/app/src/ui/error_text/connection_warning.rs
+msgid "This account’s password has expired. Change it now."
+msgstr "Mật khẩu của tài khoản này đã hết hạn. Hãy đổi ngay."
+
+#: crates/app/src/ui/error_text/driver.rs
+#, rust-format
+msgid ""
+"The listener sent this connection to {host}:{port}, which its tunnel does "
+"not reach. Edit the connection to use that host and port, then connect again."
+msgstr ""
+"Listener chuyển kết nối này tới {host}:{port}, nơi tunnel của nó không tới "
+"được. Hãy sửa kết nối để dùng máy chủ và cổng đó, rồi kết nối lại."
+
+#: crates/app/src/ui/error_text/driver.rs
+#, rust-format
+msgid ""
+"The listener sent this connection to {host}:{port}, which takes only TLS. "
+"Edit the connection to turn TLS on, then connect again."
+msgstr ""
+"Listener chuyển kết nối này tới {host}:{port}, nơi chỉ nhận TLS. Hãy sửa kết "
+"nối để bật TLS, rồi kết nối lại."
+
+#: crates/app/src/ui/error_text/driver.rs
+msgid ""
+"The listener kept sending this connection to another address. Ask the "
+"server’s administrator to check its configuration."
+msgstr ""
+"Listener liên tục chuyển kết nối này sang địa chỉ khác. Hãy nhờ quản trị viên "
+"máy chủ kiểm tra cấu hình của nó."
+
+#: crates/app/src/ui/error_text/driver.rs
+msgid ""
+"The listener sent this connection to an address TablePro could not read. Ask "
+"the server’s administrator to check its configuration."
+msgstr ""
+"Listener chuyển kết nối này tới một địa chỉ mà TablePro không đọc được. Hãy "
+"nhờ quản trị viên máy chủ kiểm tra cấu hình của nó."
 
 #: crates/app/src/ui/error_text/driver.rs
 msgid ""
@@ -5824,9 +5893,41 @@ msgstr ""
 "hạn ed25519. Hãy đăng nhập bằng tài khoản dùng mật khẩu hoặc socket."
 
 #: crates/app/src/ui/error_text/unsupported.rs
+msgid ""
+"The server keeps this account’s password in a form TablePro cannot use. Ask "
+"the server’s administrator to set the password again."
+msgstr ""
+"Máy chủ lưu mật khẩu của tài khoản này ở dạng TablePro không dùng được. Hãy "
+"nhờ quản trị viên máy chủ đặt lại mật khẩu."
+
+#: crates/app/src/ui/error_text/unsupported.rs
 #: crates/app/src/ui/workspace/database_transfer.rs
 msgid "This database cannot be exported as a SQL file."
 msgstr "Không thể xuất cơ sở dữ liệu này thành tệp SQL."
+
+#: crates/app/src/ui/error_text/unsupported.rs
+msgid ""
+"This table’s SQL file would leave out a foreign key, an index or a comment, "
+"because this account cannot see the other table or the text cannot go in a "
+"file."
+msgstr ""
+"Tệp SQL của bảng này sẽ thiếu một khóa ngoại, một chỉ mục hoặc một chú thích, "
+"vì tài khoản này không thấy bảng kia hoặc nội dung đó không ghi vào tệp được."
+
+#: crates/app/src/ui/error_text/unsupported.rs
+msgid ""
+"This table is partitioned, and its SQL file would make it without its "
+"partitions."
+msgstr ""
+"Bảng này có phân vùng, và tệp SQL của nó sẽ tạo bảng không có phân vùng."
+
+#: crates/app/src/ui/error_text/unsupported.rs
+msgid ""
+"A line of this object’s SQL file would run as a command of its own, so "
+"TablePro does not write it."
+msgstr ""
+"Một dòng trong tệp SQL của đối tượng này sẽ chạy như một lệnh riêng, nên "
+"TablePro không ghi tệp đó."
 
 #: crates/app/src/ui/error_text/unsupported.rs
 #: crates/app/src/ui/workspace/database_transfer.rs
@@ -6029,6 +6130,14 @@ msgid ""
 msgstr ""
 "{name} được nạp như bảng thường với các mốc thời gian hiệu lực của dòng: tệp "
 "không có system versioning."
+
+#: crates/app/src/ui/export/export_failure_text.rs
+#, rust-format
+msgid ""
+"{name} loads as an ordinary table with all its rows: the file has no "
+"partitions."
+msgstr ""
+"{name} được nạp như bảng thường với đủ các dòng: tệp không có phân vùng."
 
 #: crates/app/src/ui/export/export_failure_text.rs
 #, rust-format

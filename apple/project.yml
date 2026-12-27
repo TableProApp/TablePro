@@ -49,8 +49,6 @@ packages:
     path: Packages/TableProCore
   TableProMacCore:
     path: Packages/TableProMacCore
-  TableProOracle:
-    path: Packages/TableProOracle
   # The shared Rust core (core/docs/decisions/0010-macos-on-the-core.md). Its binary target comes from
   # scripts/build-core.sh, which has to run before a package resolve or a build.
   TableProFFI:
@@ -66,8 +64,7 @@ packages:
   PostHog:
     url: https://github.com/PostHog/posthog-ios
     exactVersion: 3.92.7
-  # Already in the graph through Packages/TableProOracle. Declared here so the Kafka plugin
-  # can link them directly: Kafka is a length-prefixed binary protocol over TCP, and NIOSSL
+  # The Kafka plugin's: Kafka is a length-prefixed binary protocol over TCP, and NIOSSL
   # reads the PEM paths SSLConfiguration already carries.
   swift-nio:
     url: https://github.com/apple/swift-nio
@@ -811,7 +808,7 @@ targets:
       principalClass: SQLExportPlugin
     dependencies:
       - package: TableProCore
-        products: [TableProGzip, TableProMSSQLCore]
+        products: [TableProGzip, TableProMSSQLCore, TableProSQLQuoting]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.TablePro.SQLExportPlugin
@@ -918,7 +915,7 @@ targets:
       - TablePro/Core/RemoteSQLite/RemoteSQLiteWire.swift
     dependencies:
       - package: TableProCore
-        products: [TableProGzip, TableProMSSQLCore, TableProSQLGrammar, TableProTestSupport]
+        products: [TableProGzip, TableProMSSQLCore, TableProSQLGrammar, TableProSQLQuoting, TableProTestSupport]
 
   # Also holds the tests of the HTTP code the registry-only drivers share, since those have no test target.
   ClickHouseDriverTests:
@@ -982,7 +979,7 @@ targets:
     dependencies:
       - target: TableProPluginKit
       - package: TableProCore
-        products: [TableProJavaScriptText, TableProGzip, TableProMSSQLCore, TableProNumberFormatting, TableProTabularIO]
+        products: [TableProJavaScriptText, TableProGzip, TableProMSSQLCore, TableProNumberFormatting, TableProSQLQuoting, TableProTabularIO]
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
@@ -1350,17 +1347,6 @@ targets:
       - package: swift-nio-ssl
         product: NIOSSL
 
-  OracleDriver:
-    templates: [DriverPlugin]
-    templateAttributes:
-      folder: OracleDriverPlugin
-      principalClass: OraclePlugin
-    dependencies:
-      - package: TableProCore
-        products: [TableProLogRedaction, TableProSQLGrammar, TableProSQLVocabulary]
-      - package: TableProOracle
-        product: TableProOracleCore
-
   SnowflakeDriverPlugin:
     templates: [DriverPlugin]
     templateAttributes:
@@ -1556,7 +1542,6 @@ aggregateTargets:
       - MSSQLDriver
       - MongoDBDriver
       - Neo4jDriverPlugin
-      - OracleDriver
       - ParquetExport
       - QdrantDriverPlugin
       - SnowflakeDriverPlugin

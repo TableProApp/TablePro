@@ -616,6 +616,7 @@ mod tests {
             severity: "NOTICE".to_owned(),
             message: "n".repeat(3 * MAX_VALUE_BYTES),
             code: None,
+            unit: None,
         }))
         .await;
 

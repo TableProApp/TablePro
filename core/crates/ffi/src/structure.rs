@@ -1,10 +1,12 @@
-use tablepro_core::ForeignKeyInfo;
+use tablepro_core::app_sql::AppDefaultOnNull;
 use tablepro_core::column::ColumnDefault;
-use tablepro_core::ddl::{ColumnDefinition, ReferentialAction, TableDefinition, default_text};
+use tablepro_core::ddl::{ColumnDefinition, IdentityStyle, ReferentialAction, TableDefinition, default_text};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{IndexInfo, IndexKey};
+use tablepro_core::{ColumnInfo, ForeignKeyInfo};
 
 use crate::catalog::ObjectKindTag;
+use crate::engine::{EngineDefaultOnNull, EngineIdentity};
 
 // `ddl` is the engine's CREATE script for a table; None for a view, or where the engine writes none.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -26,6 +28,13 @@ pub struct StructureColumn {
     pub auto_increment: bool,
     pub generated: bool,
     pub comment: Option<String>,
+    // These three are None where the read has only the plain columns, as for an engine without catalog details.
+    #[uniffi(default = None)]
+    pub identity: Option<EngineIdentity>,
+    #[uniffi(default = None)]
+    pub generated_sql: Option<String>,
+    #[uniffi(default = None)]
+    pub default_on_null: Option<EngineDefaultOnNull>,
 }
 
 // Each key is a column name or an expression, with " DESC" after a descending one.
@@ -71,8 +80,25 @@ pub(crate) fn table_structure(
     }
 }
 
-fn structure_column(column: &ColumnDefinition, dialect: &dyn SqlDialect) -> StructureColumn {
-    let info = &column.info;
+pub(crate) fn structure_column(column: &ColumnDefinition, dialect: &dyn SqlDialect) -> StructureColumn {
+    StructureColumn {
+        generated: column.info.is_generated || column.attributes.generated.is_some(),
+        identity: match column.attributes.identity {
+            IdentityStyle::GeneratedAlways => Some(EngineIdentity::Always),
+            IdentityStyle::GeneratedByDefault => Some(EngineIdentity::ByDefault),
+            _ => None,
+        },
+        generated_sql: column
+            .attributes
+            .generated
+            .as_ref()
+            .map(|generated| generated.expression.as_sql().to_owned()),
+        default_on_null: AppDefaultOnNull::of(&column.attributes).map(Into::into),
+        ..listed_column(&column.info, dialect)
+    }
+}
+
+pub(crate) fn listed_column(info: &ColumnInfo, dialect: &dyn SqlDialect) -> StructureColumn {
     StructureColumn {
         name: info.name.clone(),
         type_name: info.column_type.name.clone(),
@@ -83,8 +109,11 @@ fn structure_column(column: &ColumnDefinition, dialect: &dyn SqlDialect) -> Stru
         },
         primary_key: info.primary_key,
         auto_increment: info.is_auto_increment,
-        generated: info.is_generated || column.attributes.generated.is_some(),
+        generated: info.is_generated,
         comment: info.comment.clone(),
+        identity: None,
+        generated_sql: None,
+        default_on_null: None,
     }
 }
 
@@ -150,6 +179,7 @@ mod tests {
     #[test]
     fn a_descending_key_says_so_after_its_column_or_expression() {
         let index = IndexInfo {
+            schema: None,
             name: "recent".to_owned(),
             keys: vec![
                 IndexKey::Column {

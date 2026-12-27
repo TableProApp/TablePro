@@ -346,16 +346,24 @@ nonisolated final class MobileImportDataSink: PluginImportDataSink, @unchecked S
             if grammar.contains(.batchSeparatorLines), !driver.sendsBatchesWhole {
                 for piece in SQLStatementScanner.executableStatements(in: statement, grammar: grammar) {
                     try admitWrite()
-                    _ = try await driver.execute(query: piece.sql)
+                    try await run(piece.sql)
                 }
             } else {
-                _ = try await driver.execute(query: statement)
+                try await run(statement)
             }
         } catch {
             await noteEffects(of: statement)
             throw error
         }
         await noteEffects(of: statement)
+    }
+
+    private func run(_ statement: String) async throws {
+        if let driver = driver as? any FileStatementRunning {
+            try await driver.executeFileStatement(statement)
+        } else {
+            _ = try await driver.execute(query: statement)
+        }
     }
 
     private func noteSessionEffect(of statement: String) {

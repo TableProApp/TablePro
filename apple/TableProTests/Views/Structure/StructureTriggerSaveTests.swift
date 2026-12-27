@@ -40,8 +40,10 @@ struct StructureTriggerSaveTests {
     private static let edited = "CREATE TRIGGER trg_a BEFORE INSERT ON users FOR EACH ROW SET NEW.x = 2"
     private static let created = "CREATE TRIGGER trg_new AFTER UPDATE ON users FOR EACH ROW SET @n = 1"
 
-    private func makeSession() async throws -> (StructureEditingSession, TriggerSaveDriver, DatabaseConnection) {
-        let connection = TestFixtures.makeConnection(database: "testdb")
+    private func makeSession(
+        type: DatabaseType = .mysql
+    ) async throws -> (StructureEditingSession, TriggerSaveDriver, DatabaseConnection) {
+        let connection = TestFixtures.makeConnection(database: "testdb", type: type)
         let sessionDriver = TriggerSaveDriver()
         var connectionSession = ConnectionSession(
             connection: connection,
@@ -138,5 +140,22 @@ struct StructureTriggerSaveTests {
         #expect(result.unapplied.map(\.name) == ["trg_bad", "trg_old"])
         #expect(pooled.executedQueries.first == Self.created)
         #expect(!pooled.executedQueries.contains { $0.contains("trg_old") })
+    }
+
+    @Test("A trigger that was saved but not disabled isn't sent again")
+    func savedInPartLeavesTheStage() async throws {
+        let (session, pooled, connection) = try await makeSession(type: .oracle)
+        defer { tearDown(connection) }
+        let create = "CREATE OR REPLACE TRIGGER trg_a BEFORE INSERT ON users FOR EACH ROW BEGIN NULL; END;"
+        let staged = StagedTriggerChanges.creating(
+            "\(create)\n/\nALTER TRIGGER trg_a DISABLE;", databaseType: .oracle, in: []
+        )
+        pooled.failing = "DISABLE"
+
+        let result = await session.applyStagedTriggers(staged)
+
+        #expect(result.failure?.failure.message?.contains("not disabled") == true)
+        #expect(result.unapplied.isEmpty)
+        #expect(pooled.executedQueries == [create, "ALTER TRIGGER trg_a DISABLE"])
     }
 }

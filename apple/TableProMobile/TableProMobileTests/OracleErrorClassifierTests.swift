@@ -1,7 +1,6 @@
 import Foundation
 @testable import TableProMobile
 import TableProModels
-import TableProOracleCore
 import Testing
 
 @Suite("Oracle identifier mismatch classification")

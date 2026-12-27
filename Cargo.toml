@@ -131,6 +131,8 @@ mongodb = { version = "3.9.1", default-features = false, features = [
     "rustls-tls-aws-lc",
     "dns-resolver",
 ] }
+# The zone rules that turn a moment and a region's name into its clock. Already built for oracledb.
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 csv = "1.4"
 # Already built for duckdb's arrow, with its terminal support; a text
@@ -254,9 +256,9 @@ winapi-util = "0.1"
 tempfile = "3"
 testcontainers = { version = "0.27", default-features = false, features = ["aws-lc-rs"] }
 testcontainers-modules = { version = "0.15", default-features = false, features = ["aws-lc-rs"] }
-ashpd = { version = "0.13.13", default-features = false, features = ["tokio"] }
+ashpd = { version = "0.14.3", default-features = false, features = ["tokio"] }
 oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto", "unstable"] }
-zbus = { version = "5.19", default-features = false, features = ["tokio"] }
+zbus = { version = "6.9", default-features = false, features = ["tokio"] }
 
 # TablePro's fork of rust-postgres, pinned by revision: the tokio-postgres-v0.7.18 tag plus the
 # copy_in fix in rust-postgres/rust-postgres#1402, without which a COPY the server refuses before
@@ -281,7 +283,7 @@ tiberius = { git = "https://github.com/TableProApp/tiberius", rev = "2f83a1ddc1f
 # TableProApp's fork of rust-oracledb, pinned by revision on its `tablepro` branch: the v26.0.0-beta.7
 # tag plus Oracle 11.2's older protocol and the 10G password verifier. Oracle's drivers leave both out
 # on purpose, so this one stays (core ADR 0153).
-oracledb = { git = "https://github.com/TableProApp/rust-oracledb", rev = "5aa4040ace8b9b8e3f5cdbd01545c93353fed455" }
+oracledb = { git = "https://github.com/TableProApp/rust-oracledb", rev = "5776a4b7481b6ff674ac789a2c04ce47fafdfec6" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

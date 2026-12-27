@@ -129,6 +129,7 @@ internal static class DesignText
             "draft.index_without_keys" => Strings.Format("DesignDraftIndexWithoutKeys", subject),
             "draft.empty_foreign_key_name" => Strings.Get("DesignDraftEmptyForeignKeyName"),
             "draft.foreign_key_column_mismatch" => Strings.Format("DesignDraftForeignKeyMismatch", subject),
+            "draft.name_too_long" => Strings.Format("DesignDraftNameTooLong", subject),
             "ddl.invalid_auto_increment" => Strings.Get("DesignNextAutoIncrementInvalid"),
             _ => Strings.Get("DesignBlockedOther"),
         };

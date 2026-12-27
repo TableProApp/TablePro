@@ -52,6 +52,7 @@ pub(crate) async fn fetch_indexes(
         match indexes.last_mut() {
             Some(index) if index.name == name => index.keys.push(key),
             _ => indexes.push(IndexInfo {
+                schema: None,
                 name,
                 keys: vec![key],
                 unique: row.try_get(1).map_err(&field)?,

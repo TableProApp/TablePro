@@ -1086,7 +1086,7 @@ impl SessionWindow {
             self.on_secret_save(outcome);
         }
         for warning in warnings {
-            self.show_toast(&crate::services::file_key::warning_text(warning));
+            self.show_toast(&crate::ui::error_text::connection_warning_message(warning));
         }
         if let SessionKey::Saved(id) = key {
             self.touch_last_opened(id);

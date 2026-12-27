@@ -49,6 +49,8 @@ struct TableRows: Sendable {
     private(set) var rowLocators: [RowID: String] = [:]
     // Of the fetched rows, by store index; see `PluginQueryResult.valueTypes`. A new row's are in `sparse`.
     private var fetchedValueTypes: [Int: [String?]] = [:]
+    // See `PluginQueryResult.unreadableColumn`. A store the driver filled knows its own.
+    var unreadableColumn: String?
     /// The masking rules matched to these columns. Every fetched value is written through it, and a
     /// masked column never takes an edit, so no reader can see the stored value.
     private(set) var masks: ColumnMasks = .none
@@ -846,6 +848,7 @@ struct TableRows: Sendable {
         sparse = prepared.sparse
         rowLocators = prepared.rowLocators
         fetchedValueTypes = prepared.valueTypes
+        unreadableColumn = nil
         store = prepared.store
         storeIndexByID = prepared.storeIndexByID
         overlay = StoredRowOverlay()

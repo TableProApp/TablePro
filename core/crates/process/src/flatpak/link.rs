@@ -266,7 +266,7 @@ async fn start(
         .iter()
         .map(|(name, value)| (name.as_str(), value.as_str()))
         .collect();
-    let flags = HostCommandFlags::ClearEnv | HostCommandFlags::WatchBus;
+    let flags = HostCommandFlags::CLEAR_ENV | HostCommandFlags::WATCH_BUS;
     let started = development.host_command(&cwd, &argv, handles, variables, flags).await;
     drop(fds);
     match started {

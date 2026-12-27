@@ -283,14 +283,20 @@ extension MCPConnectionBridge {
 
     func getViewDefinition(scope: DatabaseScope, view: String) async throws -> JsonValue {
         try await ensureConnected(scope.connectionId)
-        let definition = try await DatabaseManager.shared.withMetadataDriver(scope: scope) { driver in
-            try await driver.fetchViewDefinition(view: view, schema: scope.schema)
+        let (definition, warning) = try await DatabaseManager.shared.withMetadataDriver(scope: scope) { driver in
+            do {
+                return (try await driver.fetchViewDefinition(view: view, schema: scope.schema), String?.none)
+            } catch PluginObjectSourceError.notForEditor(let definition, let reason) {
+                return (definition, reason)
+            }
         }
-        return .object([
+        var result: [String: JsonValue] = [
             "view": .string(view),
             "schema": scope.schema.map(JsonValue.string) ?? JsonValue.null,
             "definition": .string(definition)
-        ])
+        ]
+        result["warning"] = warning.map(JsonValue.string)
+        return .object(result)
     }
 
     func listRoutines(scope: DatabaseScope, kind: String?) async throws -> JsonValue {

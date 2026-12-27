@@ -65,7 +65,7 @@ impl SavedConnection {
         self.tls.mode = server.tls_mode;
     }
 
-    /// The server a record's Database URL names, as the Mac opens it (core ADR 0154). Only a store that names drivers
+    /// The server a record's Database URL names, as the Mac opens it (core ADR 0155). Only a store that names drivers
     /// by the core's ids holds these two.
     pub fn open_libsql_server(&mut self) {
         self.open_server(self.is_tunnelled());
@@ -279,23 +279,16 @@ mod tests {
         (&saved.host, saved.port, saved.tls.mode)
     }
 
-    fn tunnels() -> Vec<SavedConnection> {
-        let ssh = json!({"ssh": {"host": "bastion", "port": 22, "auth": {"kind": "agent"}}});
-        let cloudflare =
-            json!({"cloudflare_tunnel": {"access_hostname": "db.example.com", "auth_method": "browser_sso"}});
-        let socks = json!({"socks_proxy": {"host": "127.0.0.1", "port": 1080}});
-        let command = json!({"tunnel_command": {"method": "custom", "command": "ssh -L"}});
-        [ssh, cloudflare, socks, command]
-            .into_iter()
-            .map(|tunnel| {
-                let mut entry = serde_json::to_value(record("libsql", "")).unwrap();
-                entry
-                    .as_object_mut()
-                    .unwrap()
-                    .extend(tunnel.as_object().unwrap().clone());
-                serde_json::from_value(entry).unwrap()
-            })
-            .collect()
+    fn tunnels() -> [SavedConnection; 4] {
+        let mut kinds = [(); 4].map(|()| record("libsql", ""));
+        let [ssh, cloudflare, socks, command] = &mut kinds;
+        ssh.ssh = serde_json::from_value(json!({"host": "bastion", "port": 22, "auth": {"kind": "agent"}})).unwrap();
+        cloudflare.device.cloudflare_tunnel =
+            serde_json::from_value(json!({"access_hostname": "db.example.com", "auth_method": "browser_sso"})).unwrap();
+        socks.device.socks_proxy = serde_json::from_value(json!({"host": "127.0.0.1", "port": 1080})).unwrap();
+        command.device.tunnel_command =
+            serde_json::from_value(json!({"method": "custom", "command": "ssh -L"})).unwrap();
+        kinds
     }
 
     fn set_tunnel(saved: &mut SavedConnection, from: &SavedConnection) {

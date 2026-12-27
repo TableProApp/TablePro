@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use super::SqlGrammar;
 use super::script::{LexicalSettings, ScriptPlan};
-use super::statement_tokens::{StatementToken, statements_of};
+use super::statement_tokens::{StatementToken, lex_statements, statements_of};
 
 /// What a statement can leave on its session, gone once the connection is. Kinds only: a `SET` can carry a secret, so
 /// no name and no value is kept.
@@ -54,7 +54,8 @@ pub fn session_state_after(sql: &str, grammar: SqlGrammar, held: &Held, complete
                 SqlGrammar::Oracle => oracle(statement, &mut held),
                 SqlGrammar::Sqlite => temporary(statement, |schema| schema.eq_ignore_ascii_case("temp"), &mut held),
                 SqlGrammar::DuckDb => duckdb(statement, &mut held),
-                SqlGrammar::ClickHouse | SqlGrammar::Cql | SqlGrammar::Redis | SqlGrammar::Mongo => {}
+                SqlGrammar::ClickHouse => clickhouse(statement, &mut held),
+                SqlGrammar::Cql | SqlGrammar::Redis | SqlGrammar::Mongo => {}
             }
         }
         held
@@ -269,6 +270,54 @@ fn duckdb(tokens: &Tokens<'_>, held: &mut Held) {
             held.insert(SessionSettings);
         }
     }
+}
+
+fn clickhouse(tokens: &Tokens<'_>, held: &mut Held) {
+    for clause in parallel_clauses(tokens) {
+        temporary(clause, |_| false, held);
+        if spells(clause, 0, &["REPLACE", "TEMPORARY"]) || spells(clause, 0, &["CREATE", "HYPOTHETICAL", "INDEX"]) {
+            held.insert(TemporaryObjects);
+        }
+        // `SET DEFAULT ROLE` changes the account.
+        if is_any(clause.first(), &["SET"]) && !spells(clause, 1, &["DEFAULT", "ROLE"]) || switches_user(clause) {
+            held.insert(SessionSettings);
+        }
+    }
+}
+
+fn parallel_clauses<'t, 'a>(tokens: &'t Tokens<'a>) -> Vec<&'t Tokens<'a>> {
+    let mut clauses = Vec::new();
+    let mut rest = tokens;
+    while let Some(at) = (0..rest.len()).find(|&at| spells(rest, at, &["PARALLEL", "WITH"])) {
+        clauses.push(&rest[..at]);
+        rest = &rest[at + 2..];
+    }
+    clauses.push(rest);
+    clauses
+}
+
+// `EXECUTE AS bob SELECT 1` is bob for that statement only.
+fn switches_user(tokens: &Tokens<'_>) -> bool {
+    let host = if tokens.get(3).is_some_and(|token| token.is_punct('@')) {
+        2
+    } else {
+        0
+    };
+    spells(tokens, 0, &["EXECUTE", "AS"]) && tokens.len() <= 3 + host
+}
+
+/// Whether a ClickHouse session holds something once `sql` was sent on it: any kind above, or a transaction, which no
+/// kind names.
+pub fn clickhouse_session_holds(sql: &str) -> bool {
+    let grammar = SqlGrammar::ClickHouse;
+    let opens_transaction =
+        |tokens: &Tokens<'_>| is_any(tokens.first(), &["BEGIN", "START"]) && is_any(tokens.get(1), &["TRANSACTION"]);
+    !session_state_after(sql, grammar, &Held::new(), true).is_empty()
+        || lex_statements(&sql[..sql.floor_char_boundary(READ_BYTES)], grammar)
+            .statements
+            .iter()
+            .flat_map(|statement| parallel_clauses(statement))
+            .any(opens_transaction)
 }
 
 // `CREATE TEMP TABLE t`, or `CREATE TABLE temp.t` where `is_temporary` knows the schema.
@@ -566,6 +615,68 @@ mod tests {
                 ("SET GLOBAL threads = 4", &[]),
             ],
         );
+    }
+
+    #[test]
+    fn clickhouse_statements_leave_their_state() {
+        check(
+            SqlGrammar::ClickHouse,
+            &[
+                ("CREATE TEMPORARY TABLE t (id Int32)", &[TemporaryObjects]),
+                ("CREATE OR REPLACE TEMPORARY TABLE t (id Int32)", &[TemporaryObjects]),
+                ("CREATE TEMPORARY TABLE IF NOT EXISTS t (id Int32)", &[TemporaryObjects]),
+                ("CREATE TEMPORARY VIEW v AS SELECT 1", &[TemporaryObjects]),
+                ("REPLACE TEMPORARY TABLE t (id Int32)", &[TemporaryObjects]),
+                // `temp` is a database like any other.
+                ("CREATE TABLE temp.t (id Int32) ENGINE = Memory", &[]),
+                ("SET max_threads = 4", &[SessionSettings]),
+                ("SET param_id = 1", &[SessionSettings]),
+                ("SET ROLE reader", &[SessionSettings]),
+                ("SET DEFAULT ROLE reader TO alice", &[]),
+                ("EXECUTE AS bob", &[SessionSettings]),
+                ("EXECUTE AS `bob`;", &[SessionSettings]),
+                ("EXECUTE AS 'bob'@'%'", &[SessionSettings]),
+                ("EXECUTE AS bob SELECT 1", &[]),
+                ("EXECUTE AS bob (SELECT 1)", &[]),
+                ("EXECUTE AS bob@'%' SELECT 1", &[]),
+                (
+                    "CREATE HYPOTHETICAL INDEX i ON t (b) TYPE minmax GRANULARITY 1",
+                    &[TemporaryObjects],
+                ),
+                (
+                    "CREATE TABLE t (id Int32) ENGINE = Memory PARALLEL WITH SET max_threads = 4 PARALLEL WITH CREATE TEMPORARY TABLE u (id Int32)",
+                    &[TemporaryObjects, SessionSettings],
+                ),
+                ("DROP TABLE t PARALLEL WITH EXECUTE AS bob", &[SessionSettings]),
+                ("DROP TABLE t PARALLEL WITH DROP TABLE u", &[]),
+                ("USE analytics", &[]),
+                ("ALTER TABLE t UPDATE a = 1 WHERE id = 2", &[]),
+                ("SELECT 1 SETTINGS max_threads = 4", &[]),
+                ("SELECT 'SET max_threads = 4' // SET a = 1", &[]),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_clickhouse_session_holds_its_state_and_its_transaction() {
+        for sql in [
+            "SET max_threads = 4",
+            "EXECUTE AS bob",
+            "BEGIN TRANSACTION",
+            "start transaction;",
+            "DROP TABLE t PARALLEL WITH BEGIN TRANSACTION",
+        ] {
+            assert!(clickhouse_session_holds(sql), "{sql}");
+        }
+        for sql in [
+            "SELECT 1",
+            "USE analytics",
+            "COMMIT",
+            "SYSTEM START MERGES",
+            "SELECT 'x' AS begin, 1 AS transaction",
+        ] {
+            assert!(!clickhouse_session_holds(sql), "{sql}");
+        }
     }
 
     #[test]

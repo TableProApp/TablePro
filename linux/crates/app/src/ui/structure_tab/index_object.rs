@@ -31,6 +31,7 @@ glib::wrapper! {
 /// What an object made by `glib::Object::new` rather than
 /// `IndexObject::new` reads as: an index of nothing.
 static UNSET: IndexInfo = IndexInfo {
+    schema: None,
     name: String::new(),
     keys: Vec::new(),
     unique: false,

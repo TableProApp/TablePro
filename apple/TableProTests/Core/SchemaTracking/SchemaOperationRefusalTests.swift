@@ -72,6 +72,27 @@ struct SchemaOperationRefusalTests {
         return driver
     }
 
+    @Test("A foreign key and a new table are refused with the driver's own reason")
+    func foreignKeyAndNewTableAreAsked() throws {
+        let driver = RefusingDDLDriver()
+        driver.refuse = { operation in
+            switch operation {
+            case .addForeignKey(let key): "key \(key.name)"
+            case .createTable(let definition): "table \(definition.tableName)"
+            default: nil
+            }
+        }
+        let key = EditableForeignKeyDefinition(
+            id: UUID(), name: "FK_LONG", columns: ["a"], referencedTable: "p", referencedColumns: ["id"],
+            referencedSchema: nil, onDelete: .noAction, onUpdate: .noAction
+        )
+        #expect(SchemaOperationRefusal.reason(for: .addForeignKey(key), driver: driver) == "key FK_LONG")
+        #expect(SchemaOperationRefusal.reason(for: .modifyForeignKey(old: key, new: key), driver: driver) == "key FK_LONG")
+        #expect(SchemaOperationRefusal.reason(for: .deleteForeignKey(key), driver: driver) == nil)
+        let definition = PluginCreateTableDefinition(tableName: "T_LONG", columns: [])
+        #expect(SchemaOperationRefusal.reason(for: definition, driver: driver) == "table T_LONG")
+    }
+
     private func column(_ name: String, generated: Bool) -> EditableColumnDefinition {
         var column = EditableColumnDefinition.placeholder()
         column.name = name

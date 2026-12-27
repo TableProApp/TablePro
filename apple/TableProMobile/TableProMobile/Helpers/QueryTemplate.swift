@@ -1,6 +1,5 @@
 import Foundation
 import TableProModels
-import TableProOracleCore
 
 nonisolated enum QueryTemplate {
     static let selectAllRowLimit = 100

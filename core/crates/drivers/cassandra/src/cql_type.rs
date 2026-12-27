@@ -9,6 +9,7 @@ use tablepro_core::column::{
     SqlTypeExpr, TemporalZone, TextLength, TimeRange,
 };
 use tablepro_core::sql_syntax::SqlGrammar;
+use tablepro_core::value::IntervalText;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Native {
@@ -130,7 +131,7 @@ impl Native {
                 with_offset: false,
                 range: TimeRange::TimeOfDay,
             },
-            Self::Duration => ColumnKind::Interval,
+            Self::Duration => ColumnKind::Interval(IntervalText::Iso),
             Self::Inet => ColumnKind::Network(NetworkFamily::Inet),
         }
     }

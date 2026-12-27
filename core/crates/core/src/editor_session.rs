@@ -3,10 +3,12 @@ use async_trait::async_trait;
 use crate::call_options::CallOptions;
 use crate::copy_in::{CopyInRows, CopyInSummary};
 use crate::error::DriverError;
+use crate::meta::TableRef;
 use crate::plan::{ExplainStep, ExplainVariant};
 use crate::result_event::RunSummary;
 use crate::result_sink::ResultSink;
 use crate::run_options::RunOptions;
+use crate::session_control::SessionControl;
 use crate::transaction_state::TransactionState;
 use crate::user_sql::UserSql;
 
@@ -49,6 +51,19 @@ pub struct EditorSessionOptions {
     /// session's database when it connects. Elsewhere the session opens in
     /// the connection's and `EditorSession::use_database` moves it.
     pub database: Option<String>,
+    /// For an app that opens one session per connection: where the server
+    /// has no room for a second, this one takes the connection's own, and
+    /// the connection's reads run on it, between the person's statements.
+    pub may_share_connection: bool,
+}
+
+/// What closing a session would lose besides its transaction, as the
+/// server says.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SessionHeldState {
+    /// Temporary tables that keep rows for this session alone. A long
+    /// list may be cut.
+    pub temporary_tables: Vec<TableRef>,
 }
 
 /// One editor tab's own connection to the server.
@@ -76,6 +91,10 @@ pub trait EditorSession: Send + Sync {
     ) -> Result<RunSummary, DriverError>;
 
     async fn transaction_state(&self, options: CallOptions) -> Result<TransactionState, DriverError>;
+
+    fn control(&self) -> Option<&dyn SessionControl> {
+        None
+    }
 
     // The plan's text goes to `sink` as the result sets the variant's format reads. A driver variant the session does
     // not fetch is `Unsupported`, which fails only this plan, as with `copy_in`.
@@ -129,6 +148,38 @@ pub trait EditorSession: Send + Sync {
         Err(DriverError::Unsupported {
             feature: crate::UnsupportedFeature::DatabaseSwitching,
         })
+    }
+
+    /// The schema an unqualified name resolves to now, where a session
+    /// moves between the schemas of one database. It follows the user's
+    /// own statements, and `None` means the driver does not say.
+    fn schema(&self) -> Option<String> {
+        None
+    }
+
+    /// Resolve unqualified names in `schema` from now on, keeping what
+    /// the session holds.
+    async fn use_schema(&self, _schema: &str, _options: CallOptions) -> Result<(), DriverError> {
+        Err(DriverError::Unsupported {
+            feature: crate::UnsupportedFeature::DatabaseSwitching,
+        })
+    }
+
+    async fn held_state(&self, _options: CallOptions) -> Result<SessionHeldState, DriverError> {
+        Ok(SessionHeldState::default())
+    }
+
+    /// The database whose users and roles this session changes, where a
+    /// session can move to another that has its own. `None` elsewhere.
+    async fn principal_database(&self, _options: CallOptions) -> Result<Option<String>, DriverError> {
+        Ok(None)
+    }
+
+    /// Put a new connection in place of a lost one, in the same schema.
+    /// `false` leaves the session `Lost`: it had run something a new
+    /// connection would not know of, or the driver never does this.
+    async fn reopen(&self, _options: CallOptions) -> Result<bool, DriverError> {
+        Ok(false)
     }
 
     async fn close(&self);

@@ -279,7 +279,7 @@ public final class SQLFileParser: Sendable {
     }
 
     private static func isLineBlank(_ char: unichar) -> Bool {
-        char == kSpace || char == kTab || char == kCarriageReturn
+        SqlLexer.isLineBlank(char)
     }
 
     // A word is assembled only while the tracker reads words, so plain SQL costs nothing per character.

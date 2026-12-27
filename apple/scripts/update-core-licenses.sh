@@ -23,13 +23,13 @@ fi
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-# The libraries build-core.sh makes: no engines, every macOS and iOS slice, the macOS ones with the terminal. The C, C++
-# and Zig code libghostty-vt carries is not a crate, so licenses.yml lists it by hand.
+# The libraries build-core.sh makes: every macOS and iOS slice, the macOS ones with the terminal and the debugger. The C,
+# C++ and Zig code libghostty-vt carries is not a crate, so licenses.yml lists it by hand.
 generate() {
     cargo about generate --locked --fail \
         --config "$REPO_ROOT/linux/about.toml" \
         --manifest-path "$REPO_ROOT/core/crates/ffi/Cargo.toml" \
-        --no-default-features --features terminal \
+        --no-default-features --features terminal,debugger \
         --target aarch64-apple-darwin --target x86_64-apple-darwin \
         --target aarch64-apple-ios --target aarch64-apple-ios-sim \
         --output-file "$2" \

@@ -38,7 +38,7 @@ extension PluginMetadataRegistry {
     func registryPluginDefaults() -> [(typeId: String, snapshot: PluginMetadataSnapshot)] {
         let (
             clickhouseDialect, clickhouseColumnTypes, mssqlDialect, mssqlColumnTypes,
-            oracleDialect, oracleColumnTypes, damengDialect, damengCompletions, damengColumnTypes,
+            damengDialect, damengCompletions, damengColumnTypes,
             duckdbDialect, duckdbColumnTypes,
             cassandraDialect, cassandraColumnTypes, cassandraCapabilities, mongoCompletions, mongoColumnTypes,
             etcdCompletions, redisCompletions, redisColumnTypes, d1Dialect, d1ColumnTypes
@@ -526,7 +526,7 @@ extension PluginMetadataRegistry {
             ("Oracle", PluginMetadataSnapshot(
                 displayName: "Oracle", iconName: "oracle-icon", defaultPort: 1_521,
                 requiresAuthentication: true, supportsForeignKeys: true, supportsSchemaEditing: true,
-                isDownloadable: true, primaryUrlScheme: "oracle", parameterStyle: .questionMark,
+                isDownloadable: false, primaryUrlScheme: "oracle", parameterStyle: .questionMark,
                 navigationModel: .standard, explainVariants: [], pathFieldRole: .serviceName,
                 supportsHealthMonitor: true, urlSchemes: ["oracle"],
                 postConnectActions: [.selectSchemaFromLastSession],
@@ -554,6 +554,7 @@ extension PluginMetadataRegistry {
                     supportsRoutines: true,
                     supportsDatabaseTriggerBrowse: true,
                     supportsOpportunisticTLS: false,
+                    verifiesServerWithSystemTrust: true,
                     supportsPrincipalConnectionLimit: false,
                     supportsRoleLogin: false
                 ),
@@ -573,9 +574,9 @@ extension PluginMetadataRegistry {
                     identifierRules: .oracle
                 ),
                 editor: PluginMetadataSnapshot.EditorConfig(
-                    sqlDialect: oracleDialect,
+                    sqlDialect: Self.oracleDialect,
                     statementCompletions: [],
-                    columnTypesByCategory: oracleColumnTypes
+                    columnTypesByCategory: Self.oracleColumnTypes
                 ),
                 connection: PluginMetadataSnapshot.ConnectionConfig(
                     additionalConnectionFields: Self.oracleConnectionFields,

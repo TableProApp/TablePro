@@ -1,6 +1,6 @@
 # 0063: The macOS app holds its results in the core's store before its engines move
 
-- **Status**: Accepted; amends 0010 and 0003
+- **Status**: Accepted; amends 0010 and 0003; a store the core fills, for an engine that has moved, amended by [0154](0154-the-apple-apps-run-oracle-on-the-core.md)
 - **Date**: 2026-11-26
 
 ## Context

@@ -390,7 +390,10 @@ internal final class ShareSheetModel: ObservableObject {
         request.kind == .result && (snapshot == nil || builtColumns != columns || isSourceStale)
     }
 
-    var resultGoneMessage: String? {
+    var noRowsMessage: String? {
+        if let column = source?.unreadableColumn {
+            return OracleEngineError(.valueNotExported(column: column)).localizedDescription
+        }
         guard request.kind == .result, isResultGone else { return nil }
         return String(localized: "This result is no longer open, so there are no rows to share.")
     }
@@ -470,7 +473,7 @@ internal final class ShareSheetModel: ObservableObject {
 
     var canCreate: Bool {
         phase == .form && !isCreating && !isSnapshotTooLarge && !isEveryColumnRemoved && !isPreparingRows
-            && !isResultGone && sqlTooLongMessage == nil && passwordMessage == nil && expiryMessage == nil
+            && noRowsMessage == nil && sqlTooLongMessage == nil && passwordMessage == nil && expiryMessage == nil
             && downloadMessage == nil
     }
 
@@ -507,7 +510,7 @@ internal final class ShareSheetModel: ObservableObject {
     }
 
     func makeDraft() -> ShareDraft? {
-        guard limits != nil, !isSourceStale, !isResultGone, passwordMessage == nil, expiryMessage == nil,
+        guard limits != nil, !isSourceStale, noRowsMessage == nil, passwordMessage == nil, expiryMessage == nil,
               downloadMessage == nil
         else { return nil }
         let snapshotValue: ShareSnapshot?

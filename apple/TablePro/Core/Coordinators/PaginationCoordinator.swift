@@ -433,6 +433,7 @@ final class PaginationCoordinator: ObservableObject {
                     guard let idx = parent.tabManager.tabs.firstIndex(where: { $0.id == tabId }) else { return }
 
                     parent.mutateActiveTableRows(for: tabId) { rows in
+                        defer { rows.unreadableColumn = result.unreadableColumn }
                         if let installed = rows.install(prepared) { return installed }
                         return rows.replace(
                             rows: result.rows,

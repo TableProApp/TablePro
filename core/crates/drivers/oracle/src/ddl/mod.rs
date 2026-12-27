@@ -2,19 +2,22 @@ mod alter;
 mod column_definition;
 mod constraints;
 mod drop;
+mod objects;
 #[cfg(test)]
 mod tests;
 
+use tablepro_core::ForeignKeyInfo;
 use tablepro_core::ddl::ddl_sql::column_list;
 use tablepro_core::ddl::{
-    BuildDdlError, CatalogCapabilities, ColumnCapabilities, ColumnDefinition, DdlCapabilities, DdlDialect,
-    DdlOperation, DdlPlan, DropTableOptions, DroppableObject, IdentityStyle, Permission, ReferentialAction,
-    RefusalReason, TableChanges, TableDefinition, TableDraft,
+    BuildDdlError, CatalogCapabilities, ColumnCapabilities, ColumnDefinition, ColumnReorder, DdlCapabilities,
+    DdlDialect, DdlOperation, DdlPlan, DraftColumn, DraftProblem, DropTableOptions, DroppableObject, IdentityStyle,
+    Permission, ReferentialAction, RefusalReason, TableChanges, TableDefinition, TableDraft,
 };
 use tablepro_core::dialect::SqlDialect;
-use tablepro_core::meta::{IndexInfo, TableRef};
+use tablepro_core::meta::{IndexInfo, ObjectKind, TableRef};
 
 use crate::dialect::OracleDialect;
+pub(crate) use column_definition::{collate_sql, default_sql, expression_sql, type_sql};
 use column_definition::{column_comment, column_definition};
 use constraints::{create_index, foreign_key, held_by};
 use drop::{NO_SUCH_MATERIALIZED_VIEW, NO_SUCH_SEQUENCE, NO_SUCH_TABLE, drop_statement};
@@ -47,6 +50,36 @@ static CAPABILITIES: DdlCapabilities = DdlCapabilities {
     column_collations: false,
     table_options: false,
 };
+
+// Oracle commits each statement, so a name it refuses would leave the ones before it done.
+fn check_names<'a>(dialect: &OracleDialect, names: impl IntoIterator<Item = &'a str>) -> Result<(), BuildDdlError> {
+    let too_long = names.into_iter().find(|name| !dialect.takes_name(name));
+    too_long.map_or(Ok(()), |name| Err(DraftProblem::NameTooLong(name.to_owned()).into()))
+}
+
+fn draft_names(draft: &TableDraft) -> impl Iterator<Item = &str> {
+    let indexes = draft.indexes.iter().filter(|index| !index.primary);
+    std::iter::once(draft.table.name.trim())
+        .chain(draft.columns.iter().map(|column| column.name.as_str()))
+        .chain(new_keys(indexes, &draft.foreign_keys))
+}
+
+fn new_names(changes: &TableChanges) -> impl Iterator<Item = &str> {
+    let renamed = changes.renamed_table.iter().map(String::as_str);
+    renamed
+        .chain(changes.renamed_columns.iter().map(|rename| rename.to.as_str()))
+        .chain(changes.added_columns.iter().map(|column| column.name.as_str()))
+        .chain(new_keys(&changes.added_indexes, &changes.added_foreign_keys))
+}
+
+fn new_keys<'a>(
+    indexes: impl IntoIterator<Item = &'a IndexInfo>,
+    foreign_keys: &'a [ForeignKeyInfo],
+) -> impl Iterator<Item = &'a str> {
+    let foreign_keys = foreign_keys.iter().filter(|key| !key.details.unnamed);
+    let indexes = indexes.into_iter().map(|index| index.name.as_str());
+    indexes.chain(foreign_keys.map(|key| key.name.as_str()))
+}
 
 const FIRST_WITH_TRUNCATE_CASCADE: u32 = 12;
 const REFERENTIAL_ACTIONS: &[ReferentialAction] = &[
@@ -95,6 +128,9 @@ impl DdlDialect for OracleDialect {
         // MODIFY leaves what it does not name as it was, so a new type keeps a DEFAULT ON NULL.
         if column.attributes.generated.is_none() {
             permissions.alter_type = Permission::Allowed;
+            if column.attributes.identity == IdentityStyle::None {
+                permissions.alter_default = Permission::Allowed;
+            }
         }
         if column.attributes.identity != IdentityStyle::None {
             permissions.alter_auto_increment = Permission::Allowed;
@@ -132,8 +168,17 @@ impl DdlDialect for OracleDialect {
         &[ReferentialAction::NoAction]
     }
 
+    fn column_definition(&self, column: &DraftColumn) -> Result<String, BuildDdlError> {
+        column_definition(self, column)
+    }
+
+    fn foreign_key_definition(&self, table: &TableRef, key: &ForeignKeyInfo) -> String {
+        foreign_key(self, table, key)
+    }
+
     fn plan_create_table(&self, draft: &TableDraft) -> Result<DdlPlan, BuildDdlError> {
         draft.check_create(self)?;
+        check_names(self, draft_names(draft))?;
         let table = TableRef::new(draft.table.schema.clone(), draft.table.name.trim());
         let mut definitions = draft
             .columns
@@ -163,7 +208,9 @@ impl DdlDialect for OracleDialect {
     }
 
     fn plan_alter_table(&self, original: &TableDefinition, changes: &TableChanges) -> Result<DdlPlan, BuildDdlError> {
-        DdlPlan::for_changes(changes, alter::statements(self, original, changes)?)
+        let statements = alter::statements(self, original, changes)?;
+        check_names(self, new_names(changes))?;
+        DdlPlan::for_changes(changes, statements)
     }
 
     fn plan_drop_table(&self, table: &TableRef, options: DropTableOptions) -> Result<DdlPlan, BuildDdlError> {
@@ -198,6 +245,26 @@ impl DdlDialect for OracleDialect {
             &self.qualify(name),
             options.if_exists.then_some(missing),
         )]))
+    }
+
+    fn plan_drop_program(&self, kind: ObjectKind, name: &TableRef, if_exists: bool) -> Result<DdlPlan, BuildDdlError> {
+        objects::drop_program(self, kind, name, if_exists)
+    }
+
+    fn plan_rename_object(&self, kind: ObjectKind, name: &TableRef, to: &str) -> Result<DdlPlan, BuildDdlError> {
+        objects::rename_object(kind, name, to)
+    }
+
+    fn plan_comment_on(&self, kind: ObjectKind, name: &TableRef, comment: &str) -> Result<DdlPlan, BuildDdlError> {
+        objects::comment_on(self, kind, name, comment)
+    }
+
+    fn plan_reorder_columns(&self, table: &TableDefinition, wanted: &[String]) -> Result<ColumnReorder, BuildDdlError> {
+        objects::reorder_columns(self, table, wanted)
+    }
+
+    fn plan_restart_identity(&self, table: &TableDefinition) -> Result<DdlPlan, BuildDdlError> {
+        Ok(objects::restart_identity(self, table))
     }
 
     // A schema is a user, with a password and quotas of its own, and a connection reaches one database.

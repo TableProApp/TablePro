@@ -142,15 +142,6 @@ fn is_key_unused(pending: &PendingSession) -> bool {
         .contains(&ConnectionWarning::EncryptionKeyNotUsed)
 }
 
-/// What to tell the user about how a connection opened.
-pub(crate) fn warning_text(warning: ConnectionWarning) -> String {
-    match warning {
-        ConnectionWarning::EncryptionKeyNotUsed => {
-            crate::i18n::gettext("This file is not encrypted, so its encryption key was not used.")
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::time::Duration;

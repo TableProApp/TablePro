@@ -93,7 +93,7 @@ internal extension StructureDiffEngine {
         for index in sourceIndexes {
             let signature = indexSignature(index)
             guard let position = remaining.firstIndex(where: { indexSignature($0) == signature }) else {
-                changes.append(.addIndex(index))
+                changes.append(.addIndex(index.besideItsTable()))
                 continue
             }
             let matched = remaining.remove(at: position)

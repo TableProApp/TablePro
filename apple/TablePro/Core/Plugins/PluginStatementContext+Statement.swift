@@ -36,6 +36,12 @@ extension PluginStatementContext {
         return context
     }
 
+    var asTypedStatement: PluginStatementContext {
+        var context = asUserStatement
+        context.isTyped = true
+        return context
+    }
+
     // What the host marks its own cleanup with, so a Stop that reaches the driver late never aborts it.
     static var hostCleanup: PluginStatementContext {
         var context = PluginStatementContext()

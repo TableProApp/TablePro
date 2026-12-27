@@ -39,6 +39,9 @@ struct QueryResult {
     // See `PluginQueryResult.valueTypes`.
     var valueTypes: [Int: [String?]] = [:]
 
+    // See `PluginQueryResult.unreadableColumn`.
+    var unreadableColumn: String?
+
     /// Per row, what the driver finds that row by again. Only the driver reads it.
     var rowLocators: [String?]?
 
@@ -390,6 +393,9 @@ struct IndexInfo: Identifiable, Hashable {
     let ddlMethodAndKeys: String?
     let ddlWhereClause: String?
     let isValid: Bool
+    let descendingColumns: [String]?
+    let isConstraint: Bool
+    let schema: String?
 
     init(
         name: String,
@@ -403,7 +409,10 @@ struct IndexInfo: Identifiable, Hashable {
         includedColumns: [String]? = nil,
         ddlMethodAndKeys: String? = nil,
         ddlWhereClause: String? = nil,
-        isValid: Bool = true
+        isValid: Bool = true,
+        descendingColumns: [String]? = nil,
+        isConstraint: Bool = false,
+        schema: String? = nil
     ) {
         self.name = name
         self.columns = columns
@@ -417,6 +426,9 @@ struct IndexInfo: Identifiable, Hashable {
         self.ddlMethodAndKeys = ddlMethodAndKeys
         self.ddlWhereClause = ddlWhereClause
         self.isValid = isValid
+        self.descendingColumns = descendingColumns
+        self.isConstraint = isConstraint
+        self.schema = schema
     }
 }
 

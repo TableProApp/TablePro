@@ -2,6 +2,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use tablepro_core::sql_syntax::{SqlGrammar, clickhouse_session_holds, used_database};
 use tablepro_core::{
     CallOptions, DriverError, EditorSession, EditorSessionId, EditorSessionOptions, EditorSessionState,
     EditorSessionStatus, LossPhase, ResultSink, RunEnd, RunOptions, RunSummary, TimeoutPhase, TransactionState,
@@ -64,9 +65,7 @@ impl ClickHouseEditorSession {
         }
         Ok(Arc::new(Self {
             id: EditorSessionId::new(),
-            // Without the check, a run on a session the server let expire
-            // quietly starts a new, empty one under the same id.
-            session: Arc::new(Mutex::new(session.with_setting("session_check", "1"))),
+            session: Arc::new(Mutex::new(session)),
             control: endpoint.control().clone(),
             statement_timeout: options.statement_timeout,
             bounds_on_server: endpoint.bounds_reads(),
@@ -121,8 +120,8 @@ impl EditorSession for ClickHouseEditorSession {
     ) -> Result<RunSummary, DriverError> {
         self.status.begin()?;
         let guard = options.cancel.clone().drop_guard();
-        let used =
-            tablepro_core::sql_syntax::used_database(sql.as_str(), tablepro_core::sql_syntax::SqlGrammar::ClickHouse);
+        let used = used_database(sql.as_str(), SqlGrammar::ClickHouse);
+        let leaves_state = clickhouse_session_holds(sql.as_str());
         let run = EditorRun {
             session: self.client(),
             control: self.control.clone(),
@@ -135,6 +134,12 @@ impl EditorSession for ClickHouseEditorSession {
         let (status, client) = (self.status.clone(), self.session.clone());
         let running = tokio::spawn(async move {
             let outcome = run.run(sql, options, sink).await;
+            // Once the server lets a session expire, a request naming it starts an empty one, unless it carries the
+            // check. That is right only while the session holds nothing.
+            if outcome.is_ok() && leaves_state {
+                let mut client = client.lock().unwrap_or_else(PoisonError::into_inner);
+                *client = client.clone().with_setting("session_check", "1");
+            }
             // The server took the `USE`; the requests after it name that
             // database, as the session would have.
             if let (Ok(summary), Some(database)) = (&outcome, used)
@@ -289,6 +294,28 @@ mod tests {
             })
         );
         assert_eq!(session.state(), EditorSessionState::Lost);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires docker"]
+    async fn a_session_that_expired_holding_nothing_goes_on_in_its_database() {
+        let fixture = ClickHouseFixture::start().await.expect("a ClickHouse container");
+        let endpoint =
+            ClickHouseEndpoint::for_fixture(&fixture, test_liveness()).with_session_timeout(Duration::from_secs(1));
+        let session =
+            ClickHouseEditorSession::open(&endpoint, EditorSessionOptions::default(), CancellationToken::new())
+                .await
+                .expect("an editor session");
+
+        let used = run(&session, "USE system").await;
+        assert_eq!(used.map(|summary| summary.end), Ok(RunEnd::Completed));
+        tokio::time::sleep(Duration::from_secs(4)).await;
+
+        assert_eq!(
+            current_database(&session).await,
+            vec![vec![tablepro_core::Value::Text("system".to_owned())]]
+        );
+        assert_eq!(session.state(), EditorSessionState::Ready);
     }
 
     /// The server notices a KILL inside `sleep` only once a second, so

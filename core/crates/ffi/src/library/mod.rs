@@ -30,7 +30,6 @@ pub enum TlsModeTag {
     Disable,
     Prefer,
     Require,
-    // Stored for a library that holds it; no engine connects with it yet.
     VerifyCa,
     VerifyFull,
     Strict,
