@@ -254,7 +254,7 @@ Some libraries open their own sockets, so they can't take a stream from `open()`
 
 A direct MySQL or MongoDB connection therefore has none of the socket options above. The regular check finds a dead server instead.
 
-Android 17 drops an app's packets to the local network until the person allows them, so a dial there only times out. The system keeps the reason on the socket, and `local_network.rs` in `tablepro-net` reads it as the connect starts and every 250 ms after. MySQL and MongoDB keep their sockets to themselves. If their dial has not finished after a second, `Transport::held_back` opens sockets of its own to the same servers and reads the reason there. A `.local` name fails to resolve instead, which looks like any other unknown name.
+Android 17 drops an app's packets to the local network until the person allows them, so a dial there only times out. The system keeps the reason on the socket, and `local_network.rs` in `tablepro-net` reads it as the connect starts and every 250 ms after. MySQL and MongoDB keep their sockets to themselves. If their dial has not finished after a second, `Transport::held_back` opens sockets of its own to the same servers and reads the reason there. It ends the dial only when one of them is blocked and no other can answer. A `.local` name fails to resolve instead, which looks like any other unknown name.
 
 On Linux, SSH is the system's OpenSSH client with the person's own `~/.ssh/config`. There's one master process per connection, and its sockets are in a folder only that person can open ([Linux 0013](../linux/docs/decisions/0013-openssh-client-transport.md)). On Windows it runs inside the app ([0009](docs/decisions/0009-in-process-ssh-on-windows.md)). Time spent on a password or host key question doesn't count toward the timeout.
 
@@ -314,7 +314,7 @@ A `Session` is one open connection. It checks the server every 30 seconds, excep
 
 - **Some failures wait for the person**: a wrong password, a TLS problem, wrong settings or an SSH host key to review.
 - **A read that lost its connection runs once more** after the reconnect. A save never does, since it may have reached the server.
-- **The app reports network changes and sleep.** A session whose server can't be reached waits, and reconnects when it can. Through the FFI that is `DatabaseSession::reachability`.
+- **The app reports network changes and sleep.** A session whose server can't be reached waits, and reconnects when it can. Through the FFI that is `DatabaseSession::reachability`, which speaks for the device's network rather than one server, so a MongoDB seed list and a replica set wait too.
 - **An app that comes back asks for a check, not a reconnect.** `check_connection` leaves a connection that answers alone, with its open transaction, and dials again only one that is gone. `reconnect` always dials.
 - **A changed SSH host key is never accepted without asking.** After the person agrees, ssh itself checks and saves the key.
 
