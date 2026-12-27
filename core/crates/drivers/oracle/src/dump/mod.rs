@@ -834,11 +834,11 @@ fn source_statements(source: &Source) -> Result<Vec<DumpStatement>, DumpSkipReas
             0 => format!("CREATE OR REPLACE {}", without_padding(&source.kind, text)),
             _ => without_padding("ALTER TYPE", text),
         };
-        statements.push(DumpStatement::body(qualify_created_name(
-            &sql,
-            SqlGrammar::Oracle,
-            &owner,
-        )));
+        statements.push(DumpStatement {
+            sql: qualify_created_name(&sql, SqlGrammar::Oracle, &owner),
+            // SQL*Plus reads ALTER TYPE as SQL, up to its `;`.
+            body: position == 0,
+        });
     }
     if source.disabled {
         statements.push(DumpStatement::new(format!(
@@ -928,6 +928,22 @@ mod tests {
                 "alter type \"SHOP\".t add attribute (b number) cascade",
             ]
         );
+    }
+
+    #[test]
+    fn a_change_of_a_type_is_checked_as_sql() {
+        let changed = |change: &str| {
+            let statements = source_statements(&source("TYPE", &["type t as object (a number)\n", change])).unwrap();
+            safe_for_client(&statements[1]).map(|statement| (statement.sql, statement.body))
+        };
+
+        assert_eq!(
+            changed("alter type t add attribute (\n\nb number)"),
+            Some(("alter type \"SHOP\".t add attribute (\nb number)".to_owned(), false))
+        );
+        for change in ["alter type t compile;\nHOST id", "Alter\ttype t compile;\nHOST id"] {
+            assert_eq!(changed(change), None, "{change}");
+        }
     }
 
     #[test]

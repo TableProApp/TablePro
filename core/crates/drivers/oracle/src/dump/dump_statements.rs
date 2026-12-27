@@ -5,6 +5,8 @@ use tablepro_core::ddl::{BuildDdlError, ColumnDefinition, ColumnVisibility, Iden
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::dump::DumpStatement;
 use tablepro_core::meta::TableRef;
+use tablepro_core::sql_syntax::SqlGrammar;
+use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan, ScriptTokenKind};
 
 use super::dump_values::pieces;
 use crate::ddl::{default_sql, expression_sql, type_sql};
@@ -273,13 +275,23 @@ impl MaterializedView {
 
 // ALL_SOURCE keeps each ALTER TYPE as text after the type's own, and Oracle runs each alone.
 pub(super) fn split_alterations(lines: &[String]) -> Vec<String> {
+    let source = lines.concat();
+    let settings = LexicalSettings::default_for(SqlGrammar::Oracle);
+    let plan = ScriptPlan::build(&source, SqlGrammar::Oracle, settings);
+    let is_word = |at: usize| {
+        let mut tokens = plan.tokens(at..at + 1);
+        tokens.next().is_some_and(|token| token.kind == ScriptTokenKind::Word)
+    };
+    let mut next = 0;
     let mut statements: Vec<String> = Vec::new();
     for line in lines {
+        let first = next + line.len() - line.trim_start().len();
+        next += line.len();
         let mut words = line.split_whitespace();
         let alters = matches!(
             (words.next(), words.next()),
             (Some(verb), Some(kind)) if verb.eq_ignore_ascii_case("ALTER") && kind.eq_ignore_ascii_case("TYPE")
-        );
+        ) && is_word(first);
         match statements.last_mut() {
             Some(last) if !alters => last.push_str(line),
             _ => statements.push(line.clone()),
@@ -560,5 +572,7 @@ mod tests {
                 " alter type t add attribute (b number) cascade"
             ]
         );
+        let comment = ["type t as object (a number /*\n", "alter type t compile;\n", "*/)"].map(str::to_owned);
+        assert_eq!(split_alterations(&comment), [comment.concat()]);
     }
 }

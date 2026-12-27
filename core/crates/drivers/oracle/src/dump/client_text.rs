@@ -4,17 +4,16 @@ use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan, ScriptToken
 
 // SQL*Plus reads a file by the line, a line of a string or a comment too. One that is only `/` or `.` ends the
 // statement, and so does a blank line or a closing `;` outside a program; what follows is then a command, and HOST is
-// one. A `#` starts a command inside the statement, and a closing `-` is dropped. A comment is reworded, and `None`
-// says the text can't be.
+// one. A `#` starts a command inside the statement, a line that starts with `@` is replaced by the file it names, and a
+// closing `-` is dropped. A comment is reworded, and `None` says the text can't be.
 pub(super) fn safe_for_client(statement: &DumpStatement) -> Option<DumpStatement> {
     let sql = &statement.sql;
-    let is_program = statement.body && !sql.starts_with("ALTER ");
     let plan = ScriptPlan::build(
         sql,
         SqlGrammar::Oracle,
         LexicalSettings::default_for(SqlGrammar::Oracle),
     );
-    if !is_program
+    if !statement.body
         && plan
             .tokens(0..sql.len())
             .any(|token| token.kind == ScriptTokenKind::Semicolon)
@@ -31,7 +30,7 @@ pub(super) fn safe_for_client(statement: &DumpStatement) -> Option<DumpStatement
         next += line.len();
         let shown = line.trim();
         if shown.is_empty() {
-            match (is_program, is_comment(start)) {
+            match (statement.body, is_comment(start)) {
                 (true, _) => text.push_str(line),
                 (false, true) => {}
                 (false, false) => return None,
@@ -45,14 +44,21 @@ pub(super) fn safe_for_client(statement: &DumpStatement) -> Option<DumpStatement
                 return None;
             }
             text.push(' ');
+        } else if shown.starts_with('@') {
+            let first = start + line.len() - line.trim_start().len();
+            match kind_at(first) {
+                Some(ScriptTokenKind::Punct) => text.push_str("/**/"),
+                _ if is_comment(first) => text.push_str(". "),
+                _ => return None,
+            }
         }
         text.push_str(&line[..end]);
-        if matches!(shown, "/" | ".") || (!is_program && shown.ends_with(';')) {
+        if matches!(shown, "/" | ".") || (!statement.body && shown.ends_with(';')) {
             if !is_comment(last) {
                 return None;
             }
             text.push_str(" .");
-        } else if !is_program && shown.ends_with('-') && !is_comment(last) {
+        } else if !statement.body && shown.ends_with('-') && !is_comment(last) {
             if kind_at(last) != Some(ScriptTokenKind::Punct) {
                 return None;
             }
@@ -80,13 +86,25 @@ mod tests {
 
     #[test]
     fn a_string_or_a_name_that_would_run_a_command_is_refused() {
-        for line in ["/", "  /  ", ".", "#HOST id", "x;", "x;  ", "", "   ", "x -"] {
+        for line in [
+            "/",
+            "  /  ",
+            ".",
+            "#HOST id",
+            "@x.sql",
+            "  @@x.sql",
+            "x;",
+            "x;  ",
+            "",
+            "   ",
+            "x -",
+        ] {
             for quote in ['\'', '"'] {
                 let text = format!("CREATE VIEW v AS SELECT {quote}a\n{line}\nHOST id\n{quote} FROM dual");
                 assert_eq!(sql(&text), None, "{text}");
             }
         }
-        for line in ["/", ".", "#HOST id"] {
+        for line in ["/", ".", "#HOST id", "@x.sql", "\t@x.sql"] {
             let text = format!("CREATE PROCEDURE p IS a CLOB := 'a\n{line}\nHOST id\n'; BEGIN NULL; END;");
             assert_eq!(program(&text), None, "{text}");
         }
@@ -101,6 +119,18 @@ mod tests {
         assert_eq!(
             program("FUNCTION f IS /*\n#\n.\n*/\n\nBEGIN\n  NULL;\nEND;").as_deref(),
             Some("FUNCTION f IS /*\n #\n. .\n*/\n\nBEGIN\n  NULL;\nEND;")
+        );
+    }
+
+    #[test]
+    fn a_line_no_longer_starts_with_the_name_of_a_file() {
+        assert_eq!(
+            sql("SELECT 1 /*\n@x.sql\n  @@x.sql\n*/ FROM t\n  @remote").as_deref(),
+            Some("SELECT 1 /*\n. @x.sql\n.   @@x.sql\n*/ FROM t\n/**/  @remote")
+        );
+        assert_eq!(
+            program("FUNCTION f IS /*\n@x.sql\n*/ BEGIN NULL; END;").as_deref(),
+            Some("FUNCTION f IS /*\n. @x.sql\n*/ BEGIN NULL; END;")
         );
     }
 
@@ -121,14 +151,6 @@ mod tests {
         assert_eq!(
             sql("CREATE VIEW v AS WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual"),
             None
-        );
-    }
-
-    #[test]
-    fn a_change_of_a_type_is_read_as_sql() {
-        assert_eq!(
-            program("ALTER TYPE t ADD ATTRIBUTE (\n\nb NUMBER)").as_deref(),
-            Some("ALTER TYPE t ADD ATTRIBUTE (\nb NUMBER)")
         );
     }
 
