@@ -201,6 +201,7 @@ impl ServiceSync {
             Some(scope) => vec![scope],
             None => self.known_teams(session).await?,
         };
+        self.finish_saves().await?;
         for scope in scopes {
             // Before the conflicts go, which hold back this device's envelopes of their connections.
             self.revert_envelopes(scope, None, None).await?;

@@ -15,7 +15,7 @@ use crate::api::control::{
     SyncCategories, SyncControl, SyncPhase, SyncStatus, TeamConflict,
 };
 use crate::api::error::SyncError;
-use crate::api::ids::{KindName, RecordKey};
+use crate::api::ids::{KindName, RecordKey, ScopeName};
 use crate::api::state::{Row, RowRange, Table};
 use crate::engine::{Fence, JournalEntry, Pass};
 
@@ -155,6 +155,9 @@ impl SyncControl for ServiceSync {
             return Err(SyncError::NotAllowed {
                 what: "decide on personal data while TablePro Sync is not the personal provider",
             });
+        }
+        if let ScopeName::Team(_) = key.scope {
+            self.finish_saves().await?;
         }
         let mine = self.team_conflict_side(&key).await?;
         // Keep Mine on a team's conflict writes what goes up, a kept password put back first: the read is taken before
