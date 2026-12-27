@@ -19,7 +19,7 @@ nonisolated internal enum SQLExportOracleTemporalLiteral {
     }
 
     internal func render(_ value: String) -> String? {
-        guard Self.startsWithDateAndTime(value), !value.contains("'") else { return nil }
+        guard Self.startsWithDateAndTime(value), !value.unicodeScalars.contains(where: { "'\n\r".unicodeScalars.contains($0) }) else { return nil }
         let value = Self.signedYear(value)
         return switch self {
         case .date: "TO_DATE('\(value)', 'SYYYY-MM-DD HH24:MI:SS')"

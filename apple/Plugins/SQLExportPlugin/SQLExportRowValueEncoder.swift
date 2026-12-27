@@ -6,6 +6,7 @@
 import Foundation
 import TableProMSSQLCore
 import TableProPluginKit
+import TableProSQLQuoting
 
 /// Renders one row of a result as the `(v1, v2, v3)` tuple an `INSERT` carries.
 ///
@@ -56,6 +57,7 @@ nonisolated internal struct SQLExportRowValueEncoder {
     // Where each sql_variant value's base type is in the row, by the value's own position. Empty on every other engine.
     private let variantTypePositions: [Int: Int]
     private let databaseTypeId: String
+    private let isOracle: Bool
     private let stringLiteralPrefix: String
     private let escapeStringLiteral: (String) -> String
 
@@ -91,6 +93,7 @@ nonisolated internal struct SQLExportRowValueEncoder {
             isSQLServer && index < columnTypeNames.count && MSSQLVariantValue.isVariant(typeName: columnTypeNames[index])
         }
         self.databaseTypeId = databaseTypeId
+        isOracle = databaseTypeId == "Oracle"
         // SQL Server reads '...' in the database's code page, so 日本 in an nvarchar restored as ??, and db-lib
         // reports an nvarchar column as varchar, so the type cannot pick the columns. N'...' converts back into any
         // text column. Measured on SQL Server 2022.
@@ -148,6 +151,10 @@ nonisolated internal struct SQLExportRowValueEncoder {
                     line += value
                 default:
                     if let literal = temporalLiterals[position]?.render(value) {
+                        line += literal
+                        continue
+                    }
+                    if isOracle, let literal = OracleTextLiteral.withoutLineBreaks(value) {
                         line += literal
                         continue
                     }
