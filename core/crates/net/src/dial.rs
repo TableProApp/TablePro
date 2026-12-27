@@ -7,6 +7,7 @@ use tokio::net::TcpStream;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
+use crate::local_network::{self, BlockCheck};
 use crate::socket_options::apply_socket_options;
 
 // RFC 8305, section 5: the recommended Connection Attempt Delay.
@@ -16,14 +17,24 @@ const CONNECTION_ATTEMPT_DELAY: Duration = Duration::from_millis(250);
 pub(crate) enum AttemptFailure {
     Refused,
     TimedOut,
+    LocalNetworkBlocked,
     Other(io::Error),
 }
 
 impl AttemptFailure {
-    fn from_io(error: io::Error) -> Self {
+    pub(crate) fn from_io(error: io::Error) -> Self {
         match error.kind() {
             io::ErrorKind::ConnectionRefused => Self::Refused,
             _ => Self::Other(error),
+        }
+    }
+
+    fn detail(&self) -> String {
+        match self {
+            Self::Refused => "connection refused".to_owned(),
+            Self::TimedOut => "connection attempt timed out".to_owned(),
+            Self::LocalNetworkBlocked => "the system blocked the local network".to_owned(),
+            Self::Other(error) => error.to_string(),
         }
     }
 }
@@ -35,6 +46,16 @@ pub(crate) async fn dial_addresses(
     liveness: &LivenessPolicy,
     deadline: Instant,
 ) -> Result<TcpStream, TransportError> {
+    race(addresses, endpoint, liveness, deadline, local_network::block_check()).await
+}
+
+async fn race(
+    addresses: Vec<SocketAddr>,
+    endpoint: &NetworkEndpoint,
+    liveness: &LivenessPolicy,
+    deadline: Instant,
+    block_check: Option<BlockCheck>,
+) -> Result<TcpStream, TransportError> {
     let mut waiting = interleave_families(addresses).into_iter();
     let mut attempts = JoinSet::new();
     let mut failures = Vec::with_capacity(waiting.len());
@@ -43,7 +64,7 @@ pub(crate) async fn dial_addresses(
         if Instant::now() >= next_start
             && let Some(address) = waiting.next()
         {
-            attempts.spawn(TcpStream::connect(address));
+            attempts.spawn(local_network::connect(address, block_check));
             next_start = Instant::now() + CONNECTION_ATTEMPT_DELAY;
         }
         if attempts.is_empty() {
@@ -60,8 +81,8 @@ pub(crate) async fn dial_addresses(
                     })?;
                     return Ok(stream);
                 }
-                Ok(Err(error)) => {
-                    failures.push(AttemptFailure::from_io(error));
+                Ok(Err(failure)) => {
+                    failures.push(failure);
                     next_start = Instant::now();
                 }
                 Err(stopped) => {
@@ -112,12 +133,19 @@ pub(crate) fn aggregate_failures(endpoint: &NetworkEndpoint, failures: Vec<Attem
             phase: TimeoutPhase::Connect,
         };
     }
-    let detail = match failures.into_iter().last() {
-        Some(AttemptFailure::Other(error)) => error.to_string(),
-        Some(AttemptFailure::Refused) => "connection refused".to_owned(),
-        Some(AttemptFailure::TimedOut) => "connection attempt timed out".to_owned(),
-        None => "the name resolved to no addresses".to_owned(),
-    };
+    // The permission is what the person can act on, whatever the other addresses answered.
+    if failures
+        .iter()
+        .any(|failure| matches!(failure, AttemptFailure::LocalNetworkBlocked))
+    {
+        return TransportError::LocalNetworkBlocked {
+            endpoint: endpoint.clone(),
+        };
+    }
+    let detail = failures.last().map_or_else(
+        || "the name resolved to no addresses".to_owned(),
+        AttemptFailure::detail,
+    );
     TransportError::Unreachable {
         endpoint: endpoint.clone(),
         detail,
@@ -127,6 +155,7 @@ pub(crate) fn aggregate_failures(endpoint: &NetworkEndpoint, failures: Vec<Attem
 #[cfg(test)]
 mod tests {
     use std::net::TcpListener as StdListener;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use socket2::{Domain, Socket, Type};
 
@@ -246,6 +275,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_blocked_address_gives_its_turn_to_the_next_and_names_the_permission_alone() {
+        static ASKED: AtomicUsize = AtomicUsize::new(0);
+        fn only_the_first(_: &Socket) -> bool {
+            ASKED.fetch_add(1, Ordering::SeqCst) == 0
+        }
+        let live = StdListener::bind("127.0.0.1:0").unwrap();
+        let live_address = live.local_addr().unwrap();
+        let endpoint = NetworkEndpoint::new("127.0.0.1", live_address.port()).unwrap();
+        let liveness = racing_liveness();
+        let until = deadline(&liveness);
+
+        let beside_a_live_one = vec![refused(), live_address];
+        let stream = race(beside_a_live_one, &endpoint, &liveness, until, Some(only_the_first)).await;
+        let alone = race(vec![refused()], &endpoint, &liveness, until, Some(|_| true)).await;
+
+        assert_eq!(stream.unwrap().peer_addr().unwrap(), live_address);
+        assert_eq!(alone.err(), Some(TransportError::LocalNetworkBlocked { endpoint }));
+    }
+
+    #[tokio::test]
     async fn every_address_refused_is_refused() {
         let endpoint = NetworkEndpoint::new("127.0.0.1", refused().port()).unwrap();
         let liveness = racing_liveness();
@@ -296,6 +345,15 @@ mod tests {
                 phase: TimeoutPhase::Connect
             }
         );
+    }
+
+    #[test]
+    fn aggregate_failures_with_one_blocked_names_the_permission() {
+        let error = aggregate_failures(
+            &endpoint(),
+            vec![AttemptFailure::LocalNetworkBlocked, AttemptFailure::Refused],
+        );
+        assert_eq!(error, TransportError::LocalNetworkBlocked { endpoint: endpoint() });
     }
 
     #[test]

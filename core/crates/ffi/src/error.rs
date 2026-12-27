@@ -5,8 +5,8 @@ use tablepro_account::AccountError;
 use tablepro_ai::AiError;
 use tablepro_core::app_sql::AppSqlError;
 use tablepro_core::{
-    CertificateFileProblem, ConfigError, DriverError, ErrorCategory, ReadOnlyRefusal, Recovery, ServerDiagnostics,
-    SshFailure, TimeoutPhase, TlsFailure, TransportError,
+    CertificateFileProblem, ConfigError, DriverError, ErrorCategory, NetworkEndpoint, ReadOnlyRefusal, Recovery,
+    ServerDiagnostics, SshFailure, TimeoutPhase, TlsFailure, TransportError,
 };
 use tablepro_net::tls::TlsSetupError;
 use tablepro_session::{ConnectError, OperationError};
@@ -68,6 +68,9 @@ pub struct ErrorInfo {
     // What a `driver.timeout` or a `transport.timeout` waited for.
     #[uniffi(default = None)]
     pub timeout: Option<TimeoutPhaseTag>,
+    // The server `transport.local_network_blocked` could not reach, the SSH host where one comes first.
+    #[uniffi(default = None)]
+    pub blocked: Option<NetworkAddress>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -100,6 +103,15 @@ impl From<TimeoutPhase> for TimeoutPhaseTag {
 pub struct NetworkAddress {
     pub host: String,
     pub port: u16,
+}
+
+impl From<&NetworkEndpoint> for NetworkAddress {
+    fn from(endpoint: &NetworkEndpoint) -> Self {
+        Self {
+            host: endpoint.host().to_owned(),
+            port: endpoint.port(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, uniffi::Record)]
@@ -281,6 +293,7 @@ impl CoreError {
                 certificate_file: None,
                 redirect: None,
                 timeout: None,
+                blocked: None,
             }),
         }
     }
@@ -340,6 +353,7 @@ impl ErrorInfo {
             certificate_file: None,
             redirect: redirect_target(cause),
             timeout: timeout_phase(cause),
+            blocked: blocked_address(cause),
         }
     }
 
@@ -362,6 +376,7 @@ impl ErrorInfo {
             certificate_file: None,
             redirect: None,
             timeout: None,
+            blocked: None,
         }
     }
 }
@@ -390,12 +405,14 @@ fn host_key_failure(error: &DriverError) -> Option<HostKeyFailure> {
 
 fn redirect_target(error: &DriverError) -> Option<NetworkAddress> {
     match error {
-        DriverError::Transport(TransportError::Redirect { target, .. }) => {
-            target.as_ref().map(|target| NetworkAddress {
-                host: target.host().to_owned(),
-                port: target.port(),
-            })
-        }
+        DriverError::Transport(TransportError::Redirect { target, .. }) => target.as_ref().map(NetworkAddress::from),
+        _ => None,
+    }
+}
+
+fn blocked_address(error: &DriverError) -> Option<NetworkAddress> {
+    match error {
+        DriverError::Transport(TransportError::LocalNetworkBlocked { endpoint }) => Some(endpoint.into()),
         _ => None,
     }
 }
@@ -649,7 +666,7 @@ impl From<AiError> for CoreError {
 mod tests {
     use std::path::PathBuf;
 
-    use tablepro_core::{ConfigError, NetworkEndpoint, RedirectProblem, ServerCode};
+    use tablepro_core::{RedirectProblem, ServerCode};
 
     use super::*;
 
@@ -722,6 +739,26 @@ mod tests {
             Some(NetworkAddress {
                 host: "node2.example.com".to_owned(),
                 port: 1522
+            })
+        );
+    }
+
+    #[test]
+    fn a_server_the_system_keeps_from_the_app_is_named_apart_from_a_timeout() {
+        let blocked = info(CoreError::from(ConnectError::Driver(DriverError::Transport(
+            TransportError::LocalNetworkBlocked {
+                endpoint: NetworkEndpoint::new("192.168.1.20", 5432).unwrap(),
+            },
+        ))));
+
+        assert_eq!(blocked.code, "transport.local_network_blocked");
+        assert_eq!(blocked.category, Some(ErrorCategoryTag::Network));
+        assert_eq!(blocked.timeout, None);
+        assert_eq!(
+            blocked.blocked,
+            Some(NetworkAddress {
+                host: "192.168.1.20".to_owned(),
+                port: 5432
             })
         );
     }
