@@ -95,6 +95,31 @@ public sealed class WheelTests
         Assert.NotNull(grid.WheelRoot);
     });
 
+    // The glide's last two frames can be any distance apart.
+    [Theory]
+    [InlineData(0.5)]
+    [InlineData(0.049)]
+    [InlineData(0.01)]
+    [InlineData(0.0005)]
+    public Task ATurnsLastFrameReachesTheEdgeFromAnyDistance(double left) => WinUiHost.RunAsync(async () =>
+    {
+        var grid = await WinUiHost.ShowAsync(new SyntheticData());
+        var start = grid.CellBoundsPhysical(0, 1);
+        grid.ScrollTo(108, 0);
+        await WinUiHost.NextFrameAsync();
+        await WinUiHost.NextFrameAsync();
+        Assert.Equal(start.X - 108, grid.CellBoundsPhysical(0, 1).X, 1.0);
+
+        grid.ScrollTo(left, 0);
+        await WinUiHost.NextFrameAsync();
+        grid.ScrollTo(0, 0);
+        await WinUiHost.NextFrameAsync();
+        await WinUiHost.NextFrameAsync();
+
+        Assert.Equal(start, grid.CellBoundsPhysical(0, 1));
+        Assert.Equal(0, grid.Scroller.HorizontalOffset);
+    });
+
     private static async Task ArriveAsync(DataGridView grid)
     {
         for (var i = 0; i < 300 && grid.IsGliding; i++)

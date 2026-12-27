@@ -648,8 +648,6 @@ public sealed partial class DataGridView : UserControl, IGridWindow
         {
             // Not ColumnsChanged: no column's own width changed, so a wrapped row keeps the height it was measured at.
             SizeFrozenPane();
-            // Flush the widened frozen width so hit tests and scroll assertions see the new column offset right away.
-            _scroller.UpdateLayout();
             UpdateSelectionBoxes();
             UpdateFocusBox();
             InvalidateRows();
