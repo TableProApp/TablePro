@@ -5,5 +5,9 @@
         <activity
             android:name="app.tablepro.benchmark.GridActivity"
             android:exported="true" />
+        <activity
+            android:name="app.tablepro.benchmark.EditorActivity"
+            android:exported="true"
+            android:windowSoftInputMode="stateAlwaysHidden" />
     </application>
 </manifest>

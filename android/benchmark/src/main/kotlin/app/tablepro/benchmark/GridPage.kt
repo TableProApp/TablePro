@@ -8,7 +8,7 @@ import androidx.test.uiautomator.Until
 
 internal const val APP = "app.tablepro"
 
-private const val LOAD_MS = 20_000L
+internal const val LOAD_MS = 20_000L
 
 /** Opens the 1,000 rows by 30 columns that the benchmark builds of :app have, and waits until they are drawn. */
 internal fun MacrobenchmarkScope.openGrid(): UiObject2 {

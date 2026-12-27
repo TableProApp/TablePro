@@ -80,7 +80,7 @@ Use an image with 16 KB pages, `google_apis_ps16k`, when you change how the core
 
 ## Measure on a phone
 
-`:benchmark` scrolls the data grid of a release build. Connect a real phone, charged and cool, since an emulator's timings say nothing:
+`:benchmark` scrolls the data grid of a release build, and types in its SQL editor (`EditorTypingBenchmark`). Connect a real phone, charged and cool, since an emulator's timings say nothing:
 
 ```bash
 ./gradlew -Ptablepro.abis=arm64-v8a :benchmark:connectedBenchmarkReleaseAndroidTest \
