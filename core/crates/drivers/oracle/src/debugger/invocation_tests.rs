@@ -96,14 +96,14 @@ fn arguments_are_named_and_defaults_are_left_out() {
 
     let invocation = Invocation::of(&entry, &arguments).unwrap();
 
-    assert_eq!(invocation.binds, ["21", "false"]);
+    assert_eq!(invocation.binds, ["21", "FALSE"]);
     holds(
         &invocation,
         &[
             "  l_arg1 NUMBER;",
             "  l_arg3 BOOLEAN;",
             "  l_arg1 := TO_NUMBER(:1);",
-            "  l_arg3 := CASE UPPER(TRIM(:2)) WHEN 'TRUE' THEN TRUE",
+            "  l_arg3 := CASE :2 WHEN 'TRUE' THEN TRUE WHEN 'FALSE' THEN FALSE END;",
             "l_result := \"PROBE\".\"F_CALC\"(\"P_A\" => l_arg1, \"P_FLAG\" => l_arg3);",
             "put('F_CALC');",
             "OPEN :rows FOR",
@@ -220,6 +220,63 @@ fn text_is_refused_for_a_collection_and_a_file() {
         &Invocation::of(&file, &given(&[("F", DebugArgumentValue::Null)])).unwrap(),
         &["  l_arg1 BFILE;", "(\"F\" => l_arg1);"],
     );
+}
+
+#[test]
+fn an_argument_the_routine_does_not_take_is_refused() {
+    let entry = procedure(vec![input("Y", "NUMBER", REQUIRED)]);
+
+    assert_eq!(
+        Invocation::of(&entry, &given(&[("X", text("42"))])),
+        Err(DebugError::PlanOutdated { name: "P".to_owned() })
+    );
+}
+
+#[test]
+fn an_identity_changes_with_the_signature_and_still_names_the_entry() {
+    let asked = procedure(vec![input("X", "NUMBER", REQUIRED)]);
+    let identity = asked.identity();
+
+    assert_eq!(EntryPoint::named_by(&identity), Some(asked.entry.clone()));
+    assert_eq!(procedure(vec![input("X", "NUMBER", REQUIRED)]).identity(), identity);
+    for changed in [
+        vec![input("Y", "NUMBER", REQUIRED)],
+        vec![input("X", "VARCHAR2", REQUIRED)],
+        vec![input("X", "NUMBER", DEFAULTED)],
+        vec![output("X", "NUMBER")],
+        vec![input("X", "NUMBER", REQUIRED), input("Z", "NUMBER", REQUIRED)],
+        vec![],
+    ] {
+        assert_ne!(procedure(changed.clone()).identity(), identity, "{changed:?}");
+    }
+    let slashed = procedure(vec![input("a/b", "NUMBER", REQUIRED)]);
+    assert_eq!(EntryPoint::named_by(&slashed.identity()), Some(slashed.entry));
+}
+
+#[test]
+fn a_boolean_takes_only_what_reads_as_one() {
+    let entry = procedure(vec![input("P_FLAG", "PL/SQL BOOLEAN", REQUIRED)]);
+    let bound = |value: &str| Invocation::of(&entry, &given(&[("P_FLAG", text(value))])).map(|call| call.binds);
+
+    for (value, expected) in [
+        ("true", "TRUE"),
+        (" False\n", "FALSE"),
+        ("1", "TRUE"),
+        ("0", "FALSE"),
+        ("", ""),
+    ] {
+        assert_eq!(bound(value), Ok(vec![expected.to_owned()]), "{value:?}");
+    }
+    for value in ["ture", "yes", " ", "10"] {
+        assert_eq!(
+            bound(value),
+            Err(DebugError::ArgumentInvalid {
+                name: "P_FLAG".to_owned(),
+                type_name: "PL/SQL BOOLEAN".to_owned(),
+                text: value.to_owned()
+            })
+        );
+    }
 }
 
 #[test]

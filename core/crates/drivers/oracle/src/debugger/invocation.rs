@@ -61,7 +61,12 @@ impl Call {
                     name: parameter.name.clone(),
                     type_name: parameter.shown_type(),
                 })?;
-            self.binds.push(text.clone());
+            let bound = parameter.bound(text).ok_or_else(|| DebugError::ArgumentInvalid {
+                name: parameter.name.clone(),
+                type_name: parameter.shown_type(),
+                text: text.clone(),
+            })?;
+            self.binds.push(bound);
             self.assignments.push(format!("  {local} := {converted};"));
         }
         self.passed.push(format!("{} => {local}", quoted(&parameter.name)));
@@ -77,6 +82,12 @@ impl Call {
 impl Invocation {
     pub(super) fn of(entry_point: &EntryPoint, arguments: &Arguments) -> Result<Self, DebugError> {
         let entry = &entry_point.entry;
+        let takes = |name: &String| entry_point.parameters.iter().any(|parameter| parameter.name == *name);
+        if !arguments.keys().all(takes) {
+            return Err(DebugError::PlanOutdated {
+                name: entry.subprogram.clone(),
+            });
+        }
         let mut call = Call::default();
         for (index, parameter) in entry_point.parameters.iter().enumerate() {
             if !is_left_out(parameter, arguments) {

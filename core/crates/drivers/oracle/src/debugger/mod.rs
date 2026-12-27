@@ -39,7 +39,7 @@ use self::connect_back::{DEFAULT_PORTS, Preference};
 use self::entry_point::EntryPoint;
 use self::launcher::{Launch, Launcher};
 use self::session::RoutineSession;
-use self::unit::{Entry, Unit, has_subprograms};
+use self::unit::{Unit, has_subprograms};
 use crate::connection::OracleConnection;
 
 enum Prepared {
@@ -93,7 +93,7 @@ impl OracleConnection {
         let unreadable = || DebugError::UnitUnreadable {
             name: request.entry_point.clone(),
         };
-        let entry = Entry::from_identity(&request.entry_point).ok_or_else(unreadable)?;
+        let entry = EntryPoint::named_by(&request.entry_point).ok_or_else(unreadable)?;
         let value = |option: &str| request.option_values.get(option).map(|value| value.trim());
         let preference = value(Preference::OPTION)
             .and_then(Preference::from_value)
@@ -112,8 +112,13 @@ impl OracleConnection {
             .filter_map(|breakpoint| Some((Unit::from_identity(&breakpoint.unit_identity)?, breakpoint.line)))
             .collect();
         let unit = entry.unit.clone();
-        let entry_points = self
-            .read(options, move |session, _| catalog::entry_points(session, &unit))
+        let (readiness, entry_points) = self
+            .read(options, move |session, _| {
+                Ok((
+                    catalog::readiness(session, &unit)?,
+                    catalog::entry_points(session, &unit)?,
+                ))
+            })
             .await?;
         let overloads: Vec<EntryPoint> = entry_points
             .into_iter()
@@ -121,10 +126,15 @@ impl OracleConnection {
             .collect();
         let entry_point = overloads
             .iter()
-            .find(|found| found.entry == entry)
+            .find(|found| found.identity() == request.entry_point)
+            .filter(|_| readiness != Readiness::NeedsDebugCompile)
             .cloned()
-            .ok_or_else(|| DebugError::NoEntryPoints {
-                name: entry.subprogram.clone(),
+            .ok_or_else(|| {
+                let name = entry.subprogram.clone();
+                match overloads.is_empty() {
+                    true => DebugError::NoEntryPoints { name },
+                    false => DebugError::PlanOutdated { name },
+                }
             })?;
         Ok(Launch {
             entry_point,

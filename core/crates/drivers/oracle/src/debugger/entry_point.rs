@@ -1,7 +1,7 @@
 use tablepro_core::debug::{DebugEntryPoint, DebugParameter, DebugParameterMode};
 
 use super::payload::FIELD_LIMIT;
-use super::unit::{Entry, quoted};
+use super::unit::{Entry, escape, quoted};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct EntryPoint {
@@ -27,9 +27,25 @@ impl EntryPoint {
         }
     }
 
+    // Holds what a person was asked for too, so a routine that was replaced since does not answer to it.
+    pub(super) fn identity(&self) -> String {
+        let parameters: Vec<String> = self.parameters.iter().map(Parameter::shape).collect();
+        let result = self.result.as_ref().map(Parameter::shape).unwrap_or_default();
+        format!(
+            "{}/{}",
+            self.entry.identity(),
+            escape(&format!("{}:{result}", parameters.join(",")))
+        )
+    }
+
+    // The entry an identity names, whatever its signature is now.
+    pub(super) fn named_by(identity: &str) -> Option<Entry> {
+        Entry::from_identity(identity.rsplit_once('/')?.0)
+    }
+
     pub(super) fn described(&self) -> DebugEntryPoint {
         DebugEntryPoint {
-            identity: self.entry.identity(),
+            identity: self.identity(),
             signature: self.signature(),
             parameters: self
                 .parameters
@@ -82,6 +98,12 @@ enum Scalar {
 }
 
 impl Parameter {
+    fn shape(&self) -> String {
+        let default = if self.has_default { " DEFAULT" } else { "" };
+        let (name, declared) = (quoted(&self.name), self.shown_type());
+        format!("{name} {:?} {} {declared}{default}", self.mode, self.data_type)
+    }
+
     pub(super) fn shown_type(&self) -> String {
         if let Some(pls_type) = &self.pls_type {
             return pls_type.clone();
@@ -165,7 +187,20 @@ impl Parameter {
         Some(path.join("."))
     }
 
-    // The text a person typed, converted in the session's own formats. None when text cannot become this type.
+    // The text to bind for what a person typed. None when the server would make NULL of it without a word.
+    pub(super) fn bound(&self, text: &str) -> Option<String> {
+        if self.scalar() != Some(Scalar::Boolean) || text.is_empty() {
+            return Some(text.to_owned());
+        }
+        let is_true = match text.trim().to_ascii_uppercase().as_str() {
+            "TRUE" | "1" => true,
+            "FALSE" | "0" => false,
+            _ => return None,
+        };
+        Some(if is_true { "TRUE" } else { "FALSE" }.to_owned())
+    }
+
+    // The bound text, converted in the session's own formats. None when text cannot become this type.
     pub(super) fn value_of(&self, bind: &str) -> Option<String> {
         self.scalar()?.value_of(bind)
     }
@@ -204,10 +239,7 @@ impl Scalar {
         let function = match self {
             Self::Text => return Some(bind.to_owned()),
             Self::Boolean => {
-                return Some(format!(
-                    "CASE UPPER(TRIM({bind})) WHEN 'TRUE' THEN TRUE WHEN 'FALSE' THEN FALSE \
-                     WHEN '1' THEN TRUE WHEN '0' THEN FALSE END"
-                ));
+                return Some(format!("CASE {bind} WHEN 'TRUE' THEN TRUE WHEN 'FALSE' THEN FALSE END"));
             }
             Self::Blob | Self::BFile => return None,
             Self::NationalText => "TO_NCHAR",

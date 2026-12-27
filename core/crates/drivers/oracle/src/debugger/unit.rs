@@ -221,7 +221,7 @@ pub(super) fn type_name(signature: &str) -> String {
         .to_owned()
 }
 
-fn escape(part: &str) -> String {
+pub(super) fn escape(part: &str) -> String {
     part.replace('%', "%25").replace('/', "%2F")
 }
 
