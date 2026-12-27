@@ -64,7 +64,7 @@ public sealed partial class QueryTabView
         _share = share;
         _connectionContext = connectionContext;
         var engineId = share.Session.EngineId;
-        _explainVariants = QueryPlans.VariantsFor(engineId);
+        _explainVariants = share.Session.ExplainVariants();
         var restoring = filePath is not null && onDisk is null;
         InitializeComponent();
         DisplaySettings.FollowKeys(this, ShowKeys);

@@ -22,8 +22,7 @@ use crate::script::{BatchErrorPolicyTag, ScriptBatch, ScriptRun, run_script};
 pub struct QueryEditor {
     editor: Arc<dyn EditorSession>,
     tasks: Tasks,
-    // The engine's id, whose EXPLAIN variants `explain` runs.
-    engine: String,
+    variants: &'static [ExplainVariant],
     grammar: SqlGrammar,
 }
 
@@ -38,11 +37,16 @@ pub struct RunSettings {
 }
 
 impl QueryEditor {
-    pub(crate) fn new(editor: Arc<dyn EditorSession>, tasks: Tasks, engine: String, grammar: SqlGrammar) -> Self {
+    pub(crate) fn new(
+        editor: Arc<dyn EditorSession>,
+        tasks: Tasks,
+        variants: &'static [ExplainVariant],
+        grammar: SqlGrammar,
+    ) -> Self {
         Self {
             editor,
             tasks,
-            engine,
+            variants,
             grammar,
         }
     }
@@ -79,12 +83,8 @@ impl QueryEditor {
     }
 }
 
-pub(crate) fn explain_variant(engine: &str, id: &str) -> Option<&'static ExplainVariant> {
-    crate::drivers::registry()
-        .get(engine)?
-        .explain_variants()
-        .iter()
-        .find(|variant| variant.id == id)
+pub(crate) fn variant_of(variants: &'static [ExplainVariant], id: &str) -> Option<&'static ExplainVariant> {
+    variants.iter().find(|variant| variant.id == id)
 }
 
 // The part of `text` a plan is of. A driver's own plan takes the whole batch.
@@ -117,7 +117,7 @@ impl QueryEditor {
         settings: RunSettings,
         listener: Box<dyn RunListener>,
     ) -> Arc<QueryRun> {
-        let variant = explain_variant(&self.engine, &variant_id);
+        let variant = variant_of(self.variants, &variant_id);
         let statement = explained_text(&statement, variant, self.grammar).to_owned();
         self.start(settings, listener, move |editor, options, sink| async move {
             match variant {

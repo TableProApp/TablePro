@@ -78,6 +78,7 @@ struct CockroachDBPlanParserTests {
             "distribution: local",
             "",
             "• scan",
+            "  execution time: 42µs",
             "  estimated row count: 10",
             "  actual row count: 10",
             "  table: users@users_pkey",
@@ -88,6 +89,7 @@ struct CockroachDBPlanParserTests {
         #expect(plan.executionTime == 5.0)
         #expect(plan.rootNode.operation == "scan")
         #expect(plan.rootNode.actualRows == 10)
+        #expect(plan.rootNode.properties["execution time"] == "42µs")
     }
 
     @Test("Returns nil for output without nodes")
