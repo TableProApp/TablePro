@@ -240,6 +240,12 @@ struct NavicatImporterTests {
         #expect(ssl?.portableMode == nil)
     }
 
+    @Test("SSL that is on never imports as off")
+    func keepsSSLOnWhateverItsMode() throws {
+        try writeNCX([conn(extra: ["SSL": "true", "SSL_PGSSLMode": "DISABLE"])])
+        #expect(try importer.collect(.connectionsOnly).connections[0].sslConfig?.portableMode == .required)
+    }
+
     // MARK: - Passwords
 
     @Test("Decrypts the database and SSH passwords")

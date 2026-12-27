@@ -409,7 +409,7 @@ fn make_ssl(ssl: &SslProperties, fields: &mut BTreeMap<String, String>) -> Forei
         "require" | "required" => ForeignSslMode::Required,
         "verify_ca" | "verify-ca" => ForeignSslMode::VerifyCa,
         "verify_full" | "verify-full" => ForeignSslMode::VerifyIdentity,
-        "" | "allow" | "prefer" | "preferred" => ForeignSslMode::Preferred,
+        "" | "disable" | "allow" | "prefer" | "preferred" => ForeignSslMode::Preferred,
         _ => {
             fields.insert(crate::TLS_SETTINGS_UNREAD.to_owned(), "true".to_owned());
             ForeignSslMode::VerifyIdentity
@@ -567,6 +567,7 @@ mod tests {
             (ssl.mode, marked)
         };
         assert_eq!(with_mode(None), (ForeignSslMode::Preferred, false));
+        assert_eq!(with_mode(Some("DISABLE")), (ForeignSslMode::Preferred, false));
         assert_eq!(with_mode(Some("REQUIRE")), (ForeignSslMode::Required, false));
         assert_eq!(with_mode(Some("VERIFY_PINNED")), (ForeignSslMode::VerifyIdentity, true));
     }

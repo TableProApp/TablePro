@@ -222,7 +222,7 @@ fn ssl_mode(raw: &str, fields: &mut BTreeMap<String, String>) -> ForeignSslMode 
         "VERIFY-CA" => ForeignSslMode::VerifyCa,
         "VERIFY-FULL" => ForeignSslMode::VerifyIdentity,
         "PREFER" | "ALLOW" => ForeignSslMode::Preferred,
-        "" | "REQUIRE" => ForeignSslMode::Required,
+        "" | "REQUIRE" | "DISABLE" => ForeignSslMode::Required,
         _ => {
             fields.insert(crate::TLS_SETTINGS_UNREAD.to_owned(), "true".to_owned());
             ForeignSslMode::VerifyIdentity

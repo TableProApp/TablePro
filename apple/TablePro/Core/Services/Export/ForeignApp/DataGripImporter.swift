@@ -389,7 +389,7 @@ struct DataGripImporter: ForeignAppImporter {
         case "require", "required": mode = SSLMode.required.rawValue
         case "verify_ca", "verify-ca": mode = SSLMode.verifyCa.rawValue
         case "verify_full", "verify-full": mode = SSLMode.verifyIdentity.rawValue
-        case "", "allow", "prefer", "preferred": mode = SSLMode.preferred.rawValue
+        case "", "disable", "allow", "prefer", "preferred": mode = SSLMode.preferred.rawValue
         default: mode = written
         }
 
