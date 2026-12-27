@@ -67,7 +67,7 @@ class DetectChangedPathsTests(unittest.TestCase):
         return out
 
     def test_unknown_suite_exits_2(self):
-        self.assertEqual(self.detect("android")[0], 2)
+        self.assertEqual(self.detect("solaris")[0], 2)
 
     def test_linux_runs_on_the_linux_tree_and_what_its_jobs_read(self):
         for path in [
@@ -358,6 +358,47 @@ class DetectChangedPathsTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.verdict_after("windows", path), "false")
 
+    def test_android_runs_on_its_app_and_the_core_it_links(self):
+        for path in [
+            "android/settings.gradle.kts",
+            "android/gradle/libs.versions.toml",
+            "android/app/src/main/kotlin/app/tablepro/MainActivity.kt",
+            "android/ci/junit-cases.py",
+            "core/crates/ffi/src/android.rs",
+            "core/crates/ffi/uniffi.toml",
+            "core/crates/bindgen/Cargo.toml",
+            "core/crates/drivers/postgres/src/lib.rs",
+            "core/crates/drivers/sqlite/src/lib.rs",
+            "core/crates/sqlcipher-sys/build.rs",
+            "Cargo.lock",
+            "rust-toolchain.toml",
+            ".github/workflows/android.yml",
+            ".github/actions/setup-android/action.yml",
+        ]:
+            with self.subTest(path=path):
+                self.assertEqual(self.verdict_after("android", path), "true")
+
+    def test_android_skips_the_other_apps_the_engines_it_leaves_out_and_markdown(self):
+        for path in [
+            "android/AGENTS.md",
+            "android/changelog.d/5800.added.md",
+            "android/docs/decisions/0001-toolchain.md",
+            "apple/TablePro/App.swift",
+            "linux/crates/app/src/main.rs",
+            "windows/TablePro.slnx",
+            "core/AGENTS.md",
+            "core/crates/drivers/duckdb/src/lib.rs",
+            "core/crates/drivers/oracle/Cargo.toml",
+            "core/crates/drivers/postgres/tests/integration/main.rs",
+            "core/crates/ffi/tests/encrypted_file.rs",
+            "core/crates/terminal/src/lib.rs",
+            "core/crates/keys/vectors/encoding.json",
+            "deny.toml",
+            ".github/workflows/core.yml",
+        ]:
+            with self.subTest(path=path):
+                self.assertEqual(self.verdict_after("android", path), "false")
+
     def test_the_ffi_crate_also_runs_the_linux_suite(self):
         self.assertEqual(self.verdict_after("linux", "core/crates/ffi/src/lib.rs"), "true")
         self.assertEqual(self.verdict_after("linux", "windows/src/TablePro.Interop/QueryRun.cs"), "false")
@@ -383,7 +424,7 @@ class DetectChangedPathsTests(unittest.TestCase):
         self.seed = self.commit([])
         for suite in [
             "macos", "macos-ui", "plugins", "ios", "hana", "release", "swiftlint", "linux", "linux-docs", "linux-deps",
-            "packages", "zig-packages", "core", "windows",
+            "packages", "zig-packages", "core", "windows", "android",
         ]:
             with self.subTest(suite=suite):
                 self.assertEqual(self.verdict_after(suite, ".github/workflows/ci.yml"), "true")
@@ -592,7 +633,7 @@ class DetectChangedPathsTests(unittest.TestCase):
             "core/crates/records/src/lib.rs",
             "core/crates/cloud-api/src/lib.rs",
         ]:
-            for suite in ["macos", "ios", "release", "shipped", "linux", "core", "windows"]:
+            for suite in ["macos", "ios", "release", "shipped", "linux", "core", "windows", "android"]:
                 with self.subTest(path=path, suite=suite):
                     self.assertEqual(self.verdict_after(suite, path), "true")
 
@@ -791,7 +832,7 @@ class DetectChangedPathsTests(unittest.TestCase):
         self.commit(["apple/CHANGELOG.md"])
         for suite in [
             "macos", "macos-ui", "plugins", "ios", "hana", "release", "shipped", "swiftlint", "linux",
-            "linux-docs", "linux-deps", "packages", "core", "windows",
+            "linux-docs", "linux-deps", "packages", "core", "windows", "android",
         ]:
             with self.subTest(suite=suite):
                 self.assertEqual(self.detect(suite, base), (0, "false"))

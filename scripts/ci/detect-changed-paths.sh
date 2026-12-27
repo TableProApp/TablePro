@@ -4,7 +4,7 @@ set -euo pipefail
 # Prints "true" when a suite has to run for the changes from <base> to <head>, "false" when it can skip.
 # Usage: detect-changed-paths.sh [--base <sha>] [--head <rev>] <suite>
 # Suites: macos, macos-ui, plugins, ios, hana, release, shipped, swiftlint, linux, linux-docs, linux-deps,
-# packages, zig-packages, core, windows.
+# packages, zig-packages, core, windows, android.
 # No suite reads apple/CHANGELOG.md or apple/changelog.d/, so a release PR runs Lint only.
 
 BASE=""
@@ -181,8 +181,17 @@ case "$SUITE" in
             'scripts/ci/(detect-changed-paths\.sh|start-windows-sshd\.ps1)$' '\.github/workflows/(ci|windows)\.yml$'
             '\.github/actions/setup-ghostty-vt/' 'scripts/ghostty-vt/(fetch\.(sh|ps1)|build-prefix\.sh)$')
         SKIP='(windows|core)/.*\.md$' ;;
+    android)
+        # The app links the core's FFI crate for a phone, and its JVM tests link it for the runner.
+        PATTERNS=('android/' 'core/' 'Cargo\.(toml|lock)$' 'rust-toolchain\.toml$'
+            'scripts/ci/detect-changed-paths\.sh$' '\.github/workflows/(ci|android)\.yml$'
+            '\.github/actions/setup-android/')
+        # Neither build links the engines Android leaves out, the terminal or the core's tests.
+        SKIP="(android|core)/.*\\.md\$|core/crates/drivers/(cassandra|clickhouse|duckdb|hana|libsql|mssql|oracle)/"
+        SKIP="$SKIP|core/crates/(terminal|ghostty-vt-sys|test-fixtures|test-support)/"
+        SKIP="$SKIP|core/crates/([^/]+|drivers/[^/]+)/tests/|$CORE_TEST_ONLY" ;;
     *)
-        echo "detect-changed-paths.sh: expected macos, macos-ui, plugins, ios, hana, release, shipped, swiftlint, linux, linux-docs, linux-deps, packages, zig-packages, core or windows, got '$SUITE'" >&2
+        echo "detect-changed-paths.sh: expected macos, macos-ui, plugins, ios, hana, release, shipped, swiftlint, linux, linux-docs, linux-deps, packages, zig-packages, core, windows or android, got '$SUITE'" >&2
         exit 2 ;;
 esac
 
