@@ -22,6 +22,7 @@ mod encode;
 mod endpoint;
 mod errors;
 mod explain;
+mod fragment;
 mod link;
 mod network_encryption;
 mod pool;

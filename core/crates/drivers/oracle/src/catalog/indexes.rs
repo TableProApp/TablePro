@@ -3,6 +3,7 @@ use tablepro_core::meta::{IndexInfo, IndexKey};
 
 use super::{Cells, relation_rows};
 use crate::dialect::{quote, string_literal};
+use crate::fragment::one_expression;
 use crate::server::Relation;
 use crate::session::Session;
 
@@ -60,17 +61,25 @@ impl ReadIndex {
     }
 
     fn finish(self, relation: &Relation) -> IndexInfo {
+        // Its statement runs as it is when a table is copied to another server.
+        let readable = self.keys.iter().all(|key| match key {
+            IndexKey::Column { .. } => true,
+            IndexKey::Expression { sql, .. } => one_expression(sql).is_some_and(|whole| whole == sql.as_str()),
+        });
         let keys = keys_sql(&self.keys);
         let kind = if self.primary { "PRIMARY KEY" } else { "UNIQUE" };
         IndexInfo {
-            definition: self.statement.filter(|_| !self.constrained).map(|(head, tail)| {
-                format!(
-                    "{head} ON {}.{} ({keys}){tail}",
-                    quote(&relation.owner),
-                    quote(&relation.name)
-                )
-            }),
-            constraint: self.constrained.then(|| format!("{kind} ({keys})")),
+            definition: self
+                .statement
+                .filter(|_| readable && !self.constrained)
+                .map(|(head, tail)| {
+                    format!(
+                        "{head} ON {}.{} ({keys}){tail}",
+                        quote(&relation.owner),
+                        quote(&relation.name)
+                    )
+                }),
+            constraint: (readable && self.constrained).then(|| format!("{kind} ({keys})")),
             name: self.name,
             keys: self.keys,
             unique: self.unique,

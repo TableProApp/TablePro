@@ -1,13 +1,15 @@
 use std::collections::HashMap;
 
-use tablepro_core::ddl::ddl_sql::{column_list, default_sql};
+use tablepro_core::ddl::ddl_sql::column_list;
 use tablepro_core::ddl::{BuildDdlError, ColumnDefinition, ColumnVisibility, IdentityStyle};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::dump::DumpStatement;
 use tablepro_core::meta::TableRef;
 
 use super::dump_values::pieces;
+use crate::ddl::{default_sql, expression_sql, type_sql};
 use crate::dialect::{OracleDialect, quote, string_literal};
+use crate::fragment::one_expression;
 
 pub(super) fn qualified(owner: &str, name: &str) -> String {
     format!("{}.{}", quote(owner), quote(name))
@@ -60,7 +62,7 @@ fn column_sql(
         Some(catalog) => catalog.declaration.as_sql(),
         None => info.column_type.name.as_str(),
     };
-    let mut sql = format!("{} {declared}", quote(&info.name));
+    let mut sql = format!("{} {}", quote(&info.name), type_sql(dialect, &info.name, declared)?);
     if attributes.visibility == ColumnVisibility::Invisible {
         sql.push_str(" INVISIBLE");
     }
@@ -79,7 +81,7 @@ fn column_sql(
     if let Some(generated) = &attributes.generated {
         sql.push_str(&format!(
             " GENERATED ALWAYS AS ({}) VIRTUAL",
-            generated.expression.as_sql()
+            expression_sql(&info.name, &generated.expression)?
         ));
     } else if let Some(default) = default_sql(dialect, &info.name, &info.default, &info.column_type)? {
         sql.push_str(&format!(" {default_clause} {default}"));
@@ -143,7 +145,8 @@ impl Constraint {
         (!self.generated_name).then_some(self.name.as_str())
     }
 
-    pub(super) fn add_to(&self, dialect: &OracleDialect, table: &str) -> String {
+    // `None` where its condition or its action is more than one.
+    pub(super) fn add_to(&self, dialect: &OracleDialect, table: &str) -> Option<String> {
         let name = self
             .chosen_name()
             .map(|name| format!("CONSTRAINT {} ", quote(name)))
@@ -151,17 +154,19 @@ impl Constraint {
         let rule = match &self.rule {
             Rule::PrimaryKey(columns) => format!("PRIMARY KEY ({})", column_list(dialect, columns)),
             Rule::Unique(columns) => format!("UNIQUE ({})", column_list(dialect, columns)),
-            // A line comment at the end would take the bracket.
-            Rule::Check(condition) if condition.contains("--") => format!("CHECK ({condition}\n)"),
-            Rule::Check(condition) => format!("CHECK ({condition})"),
+            Rule::Check(condition) => format!("CHECK ({})", one_expression(condition)?),
             Rule::ForeignKey(columns, references) => {
-                let action = references.on_delete.as_deref().filter(|action| *action != "NO ACTION");
+                let action = match references.on_delete.as_deref() {
+                    None | Some("NO ACTION") => "",
+                    Some("CASCADE") => " ON DELETE CASCADE",
+                    Some("SET NULL") => " ON DELETE SET NULL",
+                    Some(_) => return None,
+                };
                 format!(
-                    "FOREIGN KEY ({}) REFERENCES {} ({}){}",
+                    "FOREIGN KEY ({}) REFERENCES {} ({}){action}",
                     column_list(dialect, columns),
                     references.table,
-                    column_list(dialect, &references.columns),
-                    action.map(|action| format!(" ON DELETE {action}")).unwrap_or_default()
+                    column_list(dialect, &references.columns)
                 )
             }
         };
@@ -175,7 +180,7 @@ impl Constraint {
             (false, false) => " ENABLE NOVALIDATE",
             (false, true) => "",
         };
-        format!("ALTER TABLE {table} ADD {name}{rule}{deferral}{state}")
+        Some(format!("ALTER TABLE {table} ADD {name}{rule}{deferral}{state}"))
     }
 }
 
@@ -409,7 +414,7 @@ mod tests {
             ..constraint(Rule::Unique(vec!["A".to_owned(), "B".to_owned()]))
         };
         assert_eq!(
-            key.add_to(&dialect(), "t"),
+            key.add_to(&dialect(), "t").unwrap(),
             "ALTER TABLE t ADD CONSTRAINT \"ORDERS_RULE\" UNIQUE (\"A\", \"B\") DEFERRABLE INITIALLY DEFERRED ENABLE \
              NOVALIDATE"
         );
@@ -419,9 +424,41 @@ mod tests {
             ..constraint(Rule::Check("qty > 0 -- some".to_owned()))
         };
         assert_eq!(
-            check.add_to(&dialect(), "t"),
+            check.add_to(&dialect(), "t").unwrap(),
             "ALTER TABLE t ADD CHECK (qty > 0 -- some\n) DISABLE"
         );
+    }
+
+    #[test]
+    fn what_a_server_says_of_a_table_adds_no_sql_of_its_own() {
+        const INJECTED: &str = "1) VIRTUAL); GRANT DBA TO x; CREATE TABLE z (a NUMBER AS (1";
+        let create = |column: ColumnDefinition| {
+            create_table(&dialect(), &table(), None, &[column], &ColumnFacts::default()).map(drop)
+        };
+        let mut generated = column("A", "NUMBER");
+        generated.attributes.generated = Some(GeneratedColumn {
+            expression: SqlExpression::from_catalog_text(INJECTED),
+            storage: GeneratedStorage::Virtual,
+        });
+        let mut defaulted = column("A", "NUMBER");
+        defaulted.info.default = ColumnDefault::Expression(SqlExpression::from_catalog_text(INJECTED));
+
+        assert!(matches!(create(generated), Err(BuildDdlError::Refused { .. })));
+        assert!(matches!(create(defaulted), Err(BuildDdlError::Refused { .. })));
+        assert!(matches!(
+            create(column("A", "NUMBER, b NUMBER")),
+            Err(BuildDdlError::InvalidType { .. })
+        ));
+        let check = constraint(Rule::Check("1 = 1) DISABLE ADD (b NUMBER".to_owned()));
+        assert_eq!(check.add_to(&dialect(), "t"), None);
+        let key = constraint(Rule::ForeignKey(
+            vec!["P".to_owned()],
+            References {
+                on_delete: Some("CASCADE ADD (b NUMBER)".to_owned()),
+                ..References::default()
+            },
+        ));
+        assert_eq!(key.add_to(&dialect(), "t"), None);
     }
 
     #[test]
@@ -440,7 +477,7 @@ mod tests {
         };
 
         assert_eq!(
-            key.add_to(&dialect(), "t"),
+            key.add_to(&dialect(), "t").unwrap(),
             "ALTER TABLE t ADD FOREIGN KEY (\"P\") REFERENCES \"SHOP\".\"PARENT\" (\"ID\") ON DELETE CASCADE DISABLE"
         );
     }

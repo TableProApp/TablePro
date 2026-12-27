@@ -1,4 +1,7 @@
-use tablepro_core::ddl::ddl_sql::default_sql;
+use std::borrow::Cow;
+
+use tablepro_core::column::{ColumnDefault, ColumnType, SqlExpression};
+use tablepro_core::ddl::ddl_sql;
 use tablepro_core::ddl::{
     BuildDdlError, ColumnAttributes, ColumnVisibility, DdlOperation, DraftColumn, IdentitySeed, IdentityStyle,
     RefusalReason,
@@ -7,6 +10,7 @@ use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::TableRef;
 
 use crate::dialect::{OracleDialect, quote, string_literal};
+use crate::fragment::{one_default, one_expression};
 
 const FIRST_WITH_NEWER_COLUMNS: u32 = 12;
 const FIRST_WITH_ON_NULL_FOR_UPDATE: u32 = 23;
@@ -20,7 +24,7 @@ pub(super) fn column_definition(dialect: &OracleDialect, column: &DraftColumn) -
         operation,
         reason: RefusalReason::EngineUnsupported,
     };
-    let mut parts = vec![quote(&column.name), resolved.sql.clone()];
+    let mut parts = vec![quote(&column.name), type_sql(dialect, &column.name, &resolved.sql)?];
     if attributes.is_some_and(|attributes| attributes.visibility == ColumnVisibility::Invisible) {
         if older {
             return Err(refused(DdlOperation::AddColumn));
@@ -31,7 +35,7 @@ pub(super) fn column_definition(dialect: &OracleDialect, column: &DraftColumn) -
     if let Some(generated) = attributes.and_then(|attributes| attributes.generated.as_ref()) {
         parts.push(format!(
             "GENERATED ALWAYS AS ({}) VIRTUAL",
-            generated.expression.as_sql()
+            expression_sql(&column.name, &generated.expression)?
         ));
     } else if column.auto_increment {
         if older {
@@ -55,6 +59,44 @@ pub(super) fn column_definition(dialect: &OracleDialect, column: &DraftColumn) -
         parts.push("NOT NULL".to_owned());
     }
     Ok(parts.join(" "))
+}
+
+// A copy's columns come from another server, which can say anything of them.
+pub(crate) fn type_sql(dialect: &OracleDialect, column: &str, declared: &str) -> Result<String, BuildDdlError> {
+    match dialect.parse_type(declared) {
+        Ok(_) => Ok(declared.to_owned()),
+        Err(error) => Err(BuildDdlError::InvalidType {
+            column: column.to_owned(),
+            error,
+        }),
+    }
+}
+
+pub(crate) fn expression_sql<'a>(column: &str, expression: &'a SqlExpression) -> Result<Cow<'a, str>, BuildDdlError> {
+    one_expression(expression.as_sql()).ok_or_else(|| unreadable(column))
+}
+
+fn unreadable(column: &str) -> BuildDdlError {
+    BuildDdlError::Refused {
+        column: column.to_owned(),
+        operation: DdlOperation::ColumnDefault,
+        reason: RefusalReason::UnreadableDefinition,
+    }
+}
+
+pub(crate) fn default_sql(
+    dialect: &OracleDialect,
+    column: &str,
+    default: &ColumnDefault,
+    column_type: &ColumnType,
+) -> Result<Option<String>, BuildDdlError> {
+    match default {
+        ColumnDefault::Expression(expression) => match one_default(expression.as_sql()) {
+            Some(sql) => Ok(Some(sql.into_owned())),
+            None => Err(unreadable(column)),
+        },
+        _ => ddl_sql::default_sql(dialect, column, default, column_type),
+    }
 }
 
 // The one attribute the catalogue leaves unmodeled is the clause itself, DEFAULT ON NULL.

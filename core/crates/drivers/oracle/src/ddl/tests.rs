@@ -292,6 +292,54 @@ fn a_default_clause_its_server_lacks_is_refused_before_anything_is_planned() {
 }
 
 #[test]
+fn an_expression_of_another_server_stays_inside_its_brackets() {
+    const NESTED: &str = "ROUND((\"PRICE\" * 1.2), 2) || UPPER('a ) b') || \"Odd ) Name\"";
+    let injected = "1) VIRTUAL); GRANT DBA TO x; CREATE TABLE z (a NUMBER AS (1";
+    let refused = |plan: Result<DdlPlan, BuildDdlError>| refusal(plan) == RefusalReason::UnreadableDefinition;
+    let original = orders();
+    let added = |column: &ColumnDefinition| {
+        let changes = TableChanges {
+            added_columns: vec![DraftColumn::from_definition(column.clone())],
+            ..TableChanges::default()
+        };
+        dialect().plan_alter_table(&original, &changes)
+    };
+    let created = |column: &ColumnDefinition| {
+        let mut definition = orders();
+        definition.columns.push(column.clone());
+        dialect().plan_create_table(&TableDraft::from_definition(&definition))
+    };
+    let defaulting = |text: &str| {
+        let mut column = column("D", "NUMBER");
+        column.info.default = ColumnDefault::Expression(SqlExpression::from_catalog_text(text));
+        column
+    };
+
+    for column in [computed("C", injected), defaulting(injected)] {
+        assert!(refused(created(&column)));
+        assert!(refused(added(&column)));
+        assert!(refused(
+            dialect()
+                .column_definition(&DraftColumn::from_definition(column.clone()))
+                .map(|sql| DdlPlan::from_sql([sql]))
+        ));
+    }
+    assert!(refused(alter(&original, |draft| {
+        draft.columns[1].default = ColumnDefault::Expression(SqlExpression::from_catalog_text(injected));
+    })));
+    for plan in [created(&computed("C", NESTED)), added(&computed("C", NESTED))] {
+        assert!(
+            sql(plan)
+                .concat()
+                .contains(&format!("GENERATED ALWAYS AS ({NESTED}) VIRTUAL"))
+        );
+    }
+    let mut typed = column("T", "NUMBER");
+    typed.info.column_type = column_type("NUMBER) TABLESPACE x");
+    assert!(matches!(created(&typed), Err(BuildDdlError::InvalidType { .. })));
+}
+
+#[test]
 fn an_identity_keeps_its_kind_and_a_start_outside_the_usual_limits() {
     let newest = OracleDialect::new(23);
     let stated = |identity, unmodeled: Option<&str>, seed: (&str, &str)| {
