@@ -2861,6 +2861,10 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -8396,6 +8400,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_tablepro_ffi_fn_method_databasesession_back_up_file(ulong @ptr,RustBuffer @path,RustBuffer @cancel
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      RustBuffer uniffi_tablepro_ffi_fn_method_databasesession_catalog_abilities(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -11663,6 +11678,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_app_ssh_key(RustBuffer @text,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      RustBuffer uniffi_tablepro_ffi_fn_func_format_sql(RustBuffer @text,RustBuffer @grammar,uint @caret,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -13160,6 +13186,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_func_parse_app_link(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_app_ssh_key(
     );
 
     #if NET8_0_OR_GREATER
@@ -18351,6 +18388,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_databasesession_back_up_file(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_databasesession_catalog_abilities(
     );
 
@@ -21713,6 +21761,12 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_app_ssh_key();
+            if (checksum != 10473) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_app_ssh_key` checksum `10473`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_format_sql();
             if (checksum != 8856) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_format_sql` checksum `8856`, library returned `{checksum}`");
@@ -24536,6 +24590,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_scriptrun_result_set();
             if (checksum != 15965) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_scriptrun_result_set` checksum `15965`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_back_up_file();
+            if (checksum != 58614) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_back_up_file` checksum `58614`, library returned `{checksum}`");
             }
         }
         {
@@ -30666,6 +30726,8 @@ class FfiConverterTypeCsvImport: FfiConverter<CsvImport, ulong> {
 
 
 internal interface IDatabaseSession {
+    /// <exception cref="CoreException"></exception>
+    Task BackUpFile(string @path, CancelToken? @cancel);
     CatalogAbilities CatalogAbilities();
     /// <exception cref="CoreException"></exception>
     Task<DatabaseChoicesInfo> DatabaseChoices(CancelToken? @cancel);
@@ -30875,6 +30937,24 @@ internal class DatabaseSession : IDatabaseSession, IDisposable {
         }
     }
 
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task BackUpFile(string @path, CancelToken? @cancel) {await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_back_up_file(thisPtr, FfiConverterString.INSTANCE.Lower(@path), FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {_UniFFILib.ffi_tablepro_ffi_rust_future_complete_void(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
     
     public CatalogAbilities CatalogAbilities() {
         return CallWithPointer(thisPtr => FfiConverterTypeCatalogAbilities.INSTANCE.Lift(
@@ -45050,6 +45130,44 @@ class FfiConverterTypeAiWriteRequest: FfiConverterRustBuffer<AiWriteRequest> {
             FfiConverterOptionalString.INSTANCE.Write(value.Database, stream);
             FfiConverterString.INSTANCE.Write(value.Sql, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Destructive, stream);
+    }
+}
+
+
+
+internal record AppSshKey (
+    SecretString Text, 
+    SecretString? MadePassphrase, 
+    string? Algorithm, 
+    string? Fingerprint
+) {
+}
+
+class FfiConverterTypeAppSshKey: FfiConverterRustBuffer<AppSshKey> {
+    public static FfiConverterTypeAppSshKey INSTANCE = new FfiConverterTypeAppSshKey();
+
+    public override AppSshKey Read(BigEndianStream stream) {
+        return new AppSshKey(
+            Text: FfiConverterTypeSecretString.INSTANCE.Read(stream),
+            MadePassphrase: FfiConverterOptionalTypeSecretString.INSTANCE.Read(stream),
+            Algorithm: FfiConverterOptionalString.INSTANCE.Read(stream),
+            Fingerprint: FfiConverterOptionalString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(AppSshKey value) {
+        return 0
+            + FfiConverterTypeSecretString.INSTANCE.AllocationSize(value.Text)
+            + FfiConverterOptionalTypeSecretString.INSTANCE.AllocationSize(value.MadePassphrase)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Algorithm)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Fingerprint);
+    }
+
+    public override void Write(AppSshKey value, BigEndianStream stream) {
+            FfiConverterTypeSecretString.INSTANCE.Write(value.Text, stream);
+            FfiConverterOptionalTypeSecretString.INSTANCE.Write(value.MadePassphrase, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.Algorithm, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.Fingerprint, stream);
     }
 }
 
@@ -100497,6 +100615,15 @@ internal static class CoreMethods {
         return FfiConverterTypeAppLinkInfo.INSTANCE.Lift(
     _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_func_parse_app_link(FfiConverterString.INSTANCE.Lower(@link), ref _status)
+));
+    }
+
+
+    /// <exception cref="CoreException"></exception>
+    public static AppSshKey AppSshKey(SecretString @text) {
+        return FfiConverterTypeAppSshKey.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_app_ssh_key(FfiConverterTypeSecretString.INSTANCE.Lower(@text), ref _status)
 ));
     }
 

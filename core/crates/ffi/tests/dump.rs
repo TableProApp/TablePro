@@ -230,3 +230,28 @@ async fn a_path_that_is_not_whole_is_refused_with_a_code() {
 
     assert_eq!(error.code(), "ffi.export_bad_path");
 }
+
+#[tokio::test]
+async fn a_file_backup_holds_what_the_write_ahead_log_still_does() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, session) = seeded(dir.path(), "people.db").await;
+    run(&session, "PRAGMA journal_mode = WAL").await;
+    run(&session, "INSERT INTO people VALUES (3, 'Edsger', 9)").await;
+    let copy = dir.path().join("copy.db");
+
+    session.back_up_file(copy.display().to_string(), None).await.unwrap();
+
+    let request = FileOpenRequest {
+        path: copy.display().to_string(),
+        driver_id: None,
+        read_only: true,
+        create: false,
+        key: None,
+    };
+    let copied = core.open_file(request, None).await.unwrap();
+    assert_eq!(count(&copied, "people").await.as_deref(), Some("3"));
+    let relative = session.back_up_file("copy.db".to_owned(), None).await.unwrap_err();
+    assert_eq!(relative.code(), "ffi.export_bad_path");
+    copied.close().await.unwrap();
+    session.close().await.unwrap();
+}

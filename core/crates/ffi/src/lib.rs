@@ -5,6 +5,8 @@ mod ai;
 #[cfg(target_os = "android")]
 mod android;
 mod app_link;
+mod app_ssh_key;
+mod backup;
 pub mod batch_sink;
 mod cancel_token;
 mod catalog;
@@ -104,6 +106,7 @@ pub use ai::{
     ai_providers,
 };
 pub use app_link::{AppLinkInfo, parse_app_link};
+pub use app_ssh_key::{AppSshKey, app_ssh_key};
 pub use cancel_token::CancelToken;
 pub use catalog::{ColumnEntry, ObjectEntry, ObjectKindTag, ObjectScopeArg, SchemaEntry, TableName};
 pub use catalog_change::{
