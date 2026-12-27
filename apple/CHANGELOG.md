@@ -9,7 +9,7 @@ Unreleased changes are files in `changelog.d/`.
 
 <!-- towncrier release notes start -->
 
-## [0.93.0](https://github.com/TableProApp/TablePro/releases/tag/v0.93.0) - 2026-12-28
+## [0.93.0](https://github.com/TableProApp/TablePro/releases/tag/v0.93.0) - 2026-12-27 [CRITICAL]
 
 **Terminal tabs.** Turn on Terminal in Settings > Plugins to open a shell, or a client such as psql, next to your tables. <!-- symbol: terminal -->
 **SSH shell.** With Terminal on, open a shell on the server your connection tunnels through, even while the database is down. <!-- symbol: network -->
