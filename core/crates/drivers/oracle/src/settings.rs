@@ -34,14 +34,13 @@ WHERE s.name IN (
     'SQL*Net roundtrips to/from client', 'bytes sent via SQL*Net to client', 'bytes received via SQL*Net from client'
 )
 UNION ALL
-SELECT v.name, v.value, v.unit, NULL
-FROM (SELECT instance_name, status, startup_time FROM sys.v_$instance) i
-CROSS APPLY (
-    SELECT 'instance_name' AS name, i.instance_name AS value, NULL AS unit FROM sys.dual
-    UNION ALL SELECT 'instance_status', i.status, NULL FROM sys.dual
-    UNION ALL SELECT 'startup_time', TO_CHAR(i.startup_time, 'YYYY-MM-DD\"T\"HH24:MI:SS'), NULL FROM sys.dual
-    UNION ALL SELECT 'uptime_seconds', TO_CHAR(ROUND((SYSDATE - i.startup_time) * 86400)), 's' FROM sys.dual
-) v
+SELECT 'instance_name', instance_name, NULL, NULL FROM sys.v_$instance
+UNION ALL
+SELECT 'instance_status', status, NULL, NULL FROM sys.v_$instance
+UNION ALL
+SELECT 'startup_time', TO_CHAR(startup_time, 'YYYY-MM-DD\"T\"HH24:MI:SS'), NULL, NULL FROM sys.v_$instance
+UNION ALL
+SELECT 'uptime_seconds', TO_CHAR(ROUND((SYSDATE - startup_time) * 86400)), 's', NULL FROM sys.v_$instance
 ORDER BY 1";
 
 impl ServerSettingsDialect for OracleDialect {

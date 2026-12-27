@@ -66,15 +66,22 @@ internal final class TeamKeysModel: ObservableObject {
 
     let team: TeamKeysTeam
     let service: any TeamKeysService
+    private let stepUp: StepUpRetry
     private var allNotices: [KeyNoticeInfo] = []
     private var changeObserver: AnyCancellable?
     // A load still out when a newer one starts lands nowhere, so a slow answer never overwrites a newer one.
     private var generation = 0
     private var passing = false
 
-    init(team: TeamKeysTeam, service: any TeamKeysService, changes: AnyPublisher<Void, Never>) {
+    init(
+        team: TeamKeysTeam,
+        service: any TeamKeysService,
+        changes: AnyPublisher<Void, Never>,
+        stepUp: StepUpRetry = .live
+    ) {
         self.team = team
         self.service = service
+        self.stepUp = stepUp
         changeObserver = changes.sink { [weak self] _ in
             guard let self else { return }
             Task { await self.load() }
@@ -153,8 +160,8 @@ internal final class TeamKeysModel: ObservableObject {
     }
 
     func createKeys() async {
-        await perform(.creating, failureTitle: String(localized: "Couldn't Create Team Keys")) { [service, team] in
-            try await service.createTeamKeys(team: team.id)
+        await perform(.creating, failureTitle: String(localized: "Couldn't Create Team Keys")) { [service, team, stepUp] in
+            try await stepUp.run { try await service.createTeamKeys(team: team.id) }
         }
     }
 

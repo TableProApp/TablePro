@@ -606,24 +606,25 @@ public sealed class ConnectionDraftTests
     }
 
     [Fact]
-    public void AnOracleConnectionKeepsItsSidAndRoleAndOtherEnginesSendNeither()
+    public void AnOracleConnectionKeepsItsLoginAndOtherEnginesSendNone()
     {
         var saved = new SavedConnection(
             Guid.NewGuid(), "orders", "oracle", "db", 1521, "ORCL", "sys", TlsSettings.Disabled)
         {
-            Oracle = new OracleLogin(NamesSid: true, OracleRole.SysDba),
+            Oracle = new OracleLogin(NamesSid: true, OracleRole.SysDba, OracleEncryption.Required),
         };
 
         var draft = ConnectionDraft.From(saved, Oracle);
         var untouched = draft.ToConnection();
         draft.NamesSid = false;
         draft.OracleRole = OracleRole.Normal;
+        draft.OracleEncryption = OracleEncryption.Requested;
         draft.Database = "orders.example.com";
         var changed = draft.ToConnection();
 
         Assert.Equal(saved.Oracle, untouched.Oracle);
         Assert.Equal("ORCL", untouched.Database);
-        Assert.Equal(new OracleLogin(NamesSid: false, OracleRole.Normal), changed.Oracle);
+        Assert.Equal(new OracleLogin(NamesSid: false, OracleRole.Normal, OracleEncryption.Requested), changed.Oracle);
         Assert.Equal("orders.example.com", changed.Database);
         Assert.True(ConnectionDraft.ChangesConnect(untouched, changed));
         Assert.False(draft.HoldsTheSameAs(ConnectionDraft.From(saved, Oracle)));

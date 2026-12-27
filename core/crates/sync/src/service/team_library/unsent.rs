@@ -8,7 +8,7 @@ use serde_json::Value;
 use tablepro_storage::TeamLibraryKind;
 
 use super::super::library_seal::holds_back;
-use super::super::push::fingerprint;
+use super::super::push::{fingerprint, waits_since};
 use super::super::{ServiceSync, Session, begin};
 use super::{library_kind, team_of};
 use crate::adapters::approval;
@@ -67,7 +67,8 @@ impl ServiceSync {
                 }
             }
         }
-        let refused = self.refused_in(scope).await?;
+        let mut refused = self.refused_in(scope).await?;
+        refused.retain(|_, refusal| !waits_since(refusal));
         let held = approval::held_members(begin(&self.state).await?.as_mut(), scope).await?;
         let mut out = Vec::new();
         for (kind, adapter) in self.library_adapters(scope) {

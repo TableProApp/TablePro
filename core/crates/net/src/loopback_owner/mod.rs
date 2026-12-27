@@ -5,6 +5,8 @@ use std::os::windows::io::BorrowedHandle;
 
 #[cfg(windows)]
 mod job;
+#[cfg(target_vendor = "apple")]
+mod own_sockets;
 #[cfg(any(target_os = "linux", test))]
 mod proc_net_tcp;
 #[cfg(target_os = "linux")]
@@ -14,7 +16,8 @@ mod tcp_table;
 #[cfg(windows)]
 mod token_user;
 
-// Ours is this user's on Linux and this process's on Windows, the owner each socket table records. Blocks.
+// Ours is this user's on Linux, the owner its socket table records, and this process's on Windows and Apple's
+// systems. Blocks.
 pub fn loopback_peer_is_ours(peer: SocketAddr, local: SocketAddr) -> io::Result<bool> {
     let (SocketAddr::V4(peer), SocketAddr::V4(local)) = (peer, local) else {
         return Ok(false);
@@ -111,11 +114,16 @@ fn owned_here(peer: SocketAddrV4, local: SocketAddrV4) -> io::Result<bool> {
     Ok(tcp_table::owner(&table, peer, local) == Some(std::process::id()))
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(target_vendor = "apple")]
+fn owned_here(peer: SocketAddrV4, local: SocketAddrV4) -> io::Result<bool> {
+    own_sockets::holds(peer, local)
+}
+
+#[cfg(not(any(target_os = "linux", windows, target_vendor = "apple")))]
 fn owned_here(_peer: SocketAddrV4, _local: SocketAddrV4) -> io::Result<bool> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
-        "only Linux and Windows name the owner of a loopback connection",
+        "this system names no owner of a loopback connection",
     ))
 }
 
@@ -125,7 +133,7 @@ mod tests {
 
     use super::*;
 
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_vendor = "apple"))]
     #[test]
     fn a_connection_this_process_opens_is_its_own() {
         let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -144,6 +152,31 @@ mod tests {
         let client = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
 
         assert!(loopback_peer_is_ours(client.peer_addr().unwrap(), client.local_addr().unwrap()).unwrap());
+    }
+
+    #[cfg(target_vendor = "apple")]
+    #[test]
+    fn a_connection_another_process_opens_is_not_ours() {
+        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let local = listener.local_addr().unwrap();
+        let mut other = netcat(local.port());
+        let (_server, peer) = listener.accept().unwrap();
+
+        let ours = loopback_peer_is_ours(peer, local).unwrap();
+
+        let _ = other.kill();
+        let _ = other.wait();
+        assert!(!ours);
+    }
+
+    #[cfg(target_vendor = "apple")]
+    #[expect(clippy::disallowed_methods, reason = "a test child that runs nothing of the user's")]
+    fn netcat(port: u16) -> std::process::Child {
+        std::process::Command::new("/usr/bin/nc")
+            .args(["127.0.0.1", &port.to_string()])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap()
     }
 
     // The client's end, as a server checks it, and the server's before it accepts, as the command line checks it.
@@ -270,7 +303,7 @@ mod tests {
         assert!(!loopback_peer_is_this_user(peer, local).unwrap());
     }
 
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_vendor = "apple")))]
     #[test]
     fn other_systems_name_no_owner() {
         let peer = SocketAddr::from((Ipv4Addr::LOCALHOST, 50_000));

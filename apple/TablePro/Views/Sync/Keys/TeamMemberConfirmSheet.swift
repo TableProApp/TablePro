@@ -12,6 +12,8 @@ import TableProFFI
 internal struct TeamMemberConfirmSheet: View {
     @ObservedObject var model: TeamKeysModel
     let member: TeamMemberKeys
+    // The team key opens the team's library, not only its passwords.
+    let opensLibrary: Bool
 
     // Comparing words is a check by eye, so Return never confirms it (HIG Alerts: no default where people should read).
     internal static let confirmKeys = DialogFooterKeys(primaryTakesReturn: false)
@@ -39,6 +41,11 @@ internal struct TeamMemberConfirmSheet: View {
                 ))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+
+                if opensLibrary {
+                    NoticeLabel(String(localized: "Once confirmed, they can open this team's whole library, passwords included."))
+                        .accessibilityIdentifier("team-member-confirm-library")
+                }
 
                 GroupBox {
                     TeamFingerprintLoadView(load: words)

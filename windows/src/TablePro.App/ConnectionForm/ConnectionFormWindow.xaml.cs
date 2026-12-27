@@ -296,8 +296,10 @@ public sealed partial class ConnectionFormWindow : Window
             Strings.Get(keepsSecrets ? "FileKeyKeptPlaceholder" : "DatabaseOptionalPlaceholder");
         var oracle = draft.OffersOracleLogin ? Visibility.Visible : Visibility.Collapsed;
         OracleRoleButtons.Visibility = oracle;
+        OracleEncryptionBox.Visibility = oracle;
         OracleTypeButtons.Visibility = oracle;
         OracleRoleButtons.SelectedIndex = (int)draft.OracleRole;
+        OracleEncryptionBox.SelectedIndex = (int)draft.OracleEncryption;
         OracleTypeButtons.SelectedIndex = draft.NamesSid ? 1 : 0;
         UpdateDatabaseHeader();
         DatabaseBox.Text = draft.Database;
@@ -374,6 +376,7 @@ public sealed partial class ConnectionFormWindow : Window
             draft.Database = DatabaseBox.Text;
             draft.NamesSid = PicksSid;
             draft.OracleRole = (OracleRole)Math.Max(0, OracleRoleButtons.SelectedIndex);
+            draft.OracleEncryption = (OracleEncryption)Math.Max(0, OracleEncryptionBox.SelectedIndex);
             draft.UseSsh = SshSwitch.IsOn;
             draft.SshHost = SshHostBox.Text;
             draft.SshPort = SshPortBox.Text;
@@ -1224,7 +1227,14 @@ public sealed partial class ConnectionFormWindow : Window
         var outcome = await _workbench.TeamLibrary
             .PublishConnectionEditAsync(destination, row, draft.ToConnection(), TeamSecretChanges(draft))
             .ConfigureAwait(true);
-        if (outcome is TeamPublishOutcome.Failed or TeamPublishOutcome.NotWritable or TeamPublishOutcome.SignedOut)
+        if (outcome is TeamPublishOutcome.Cancelled)
+        {
+            SetBusy(false);
+            return;
+        }
+
+        if (outcome is TeamPublishOutcome.Failed or TeamPublishOutcome.NotWritable or TeamPublishOutcome.SignedOut
+            or TeamPublishOutcome.NeedsEncryption)
         {
             ShowFailure(TeamText.Outcome(outcome));
             SetBusy(false);

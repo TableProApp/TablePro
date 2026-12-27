@@ -1227,14 +1227,14 @@ fn forget_sealing(world: &World) {
     world.server.set_library(world.team, None);
 }
 
-// Runs a pass until the store holds the query as `want`, and drops it there, as a crash after that write would.
+// Runs a pass until the store has taken the query as `want`, and drops it there, as a crash after that write would.
 async fn cut_once_stored(device: &Device, team: TeamId, want: &str) {
-    let mut pass = Box::pin(device.try_pass());
-    while sql(device, team, FIRST).as_deref() != Some(want) {
-        let ended = std::future::poll_fn(|cx| std::task::Poll::Ready(pass.as_mut().poll(cx).is_ready())).await;
-        assert!(!ended, "the pass ended before the store took the item");
-        tokio::task::yield_now().await;
+    let written = device.cut.after_write_of(id(FIRST));
+    tokio::select! {
+        ended = device.try_pass() => panic!("the pass ended before the store took the item: {ended:?}"),
+        () = written.notified() => {}
     }
+    assert_eq!(sql(device, team, FIRST).as_deref(), Some(want));
 }
 
 #[tokio::test]
@@ -1709,7 +1709,7 @@ async fn an_edit_a_team_takes_only_sealed_goes_up_once_a_pass_and_says_why_it_wa
     assert_eq!(pushes.count(), 1);
     assert_eq!(
         problem(&world.owner, world.team).await.as_deref(),
-        Some("sealed_required")
+        Some("sync.team_library.encryption_off")
     );
     assert_eq!(unsent(&world.owner).await, 1);
 }

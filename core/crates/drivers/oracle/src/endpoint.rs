@@ -97,7 +97,11 @@ impl OracleEndpoint {
     }
 
     pub(crate) async fn open(&self, cancel: &CancellationToken) -> Result<OracleLink, DriverError> {
-        let relay = Arc::new(Relay::start(self.transport.clone(), self.tls.clone())?);
+        let relay = Arc::new(Relay::start(
+            self.transport.clone(),
+            self.tls.clone(),
+            self.login.encryption,
+        )?);
         let config = self.config(relay.address().port())?;
         let database = self.database.clone();
         let logging_in = tokio::task::spawn_blocking(move || {

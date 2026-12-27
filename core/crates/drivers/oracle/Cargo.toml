@@ -7,8 +7,11 @@ publish.workspace = true
 
 [dependencies]
 async-trait.workspace = true
+aws-lc-rs.workspace = true
 chrono.workspace = true
 deadpool.workspace = true
+md-5.workspace = true
+num-bigint.workspace = true
 oracledb.workspace = true
 rustls.workspace = true
 rustls-pki-types.workspace = true

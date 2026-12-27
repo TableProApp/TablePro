@@ -11,7 +11,7 @@ use super::super::{PassCtx, ServiceSync, begin};
 use super::Pull;
 use super::commit::PageWrites;
 use super::opened::reads_floors;
-use super::settle::LocalIndex;
+use super::settle::{LocalIndex, local_indexes};
 use crate::adapters::categories::DeviceCategories;
 use crate::api::adapter::RecordAdapter;
 use crate::api::error::SyncError;
@@ -129,9 +129,13 @@ impl ServiceSync {
                 self.commit_page(writes, None).await?;
             }
         }
+        let freed = self.freed(pull, adapters, &rows).await?;
         let held: Vec<HeldRow> = rows
             .into_iter()
             .filter_map(|row| match row {
+                Row::Held(row) if row.reason == HeldReason::Collides => {
+                    (freed.contains(&row.key) && !rests(pull, &row)).then_some(row)
+                }
                 Row::Held(row)
                     if matches!(
                         row.reason,
@@ -184,6 +188,33 @@ impl ServiceSync {
             }
         }
         Ok(())
+    }
+
+    // The team items held for their id whose other spelling is gone since.
+    async fn freed(
+        &self,
+        pull: &Pull,
+        adapters: &[Arc<dyn RecordAdapter>],
+        rows: &[Row],
+    ) -> Result<HashSet<RecordKey>, SyncError> {
+        let waits: Vec<&HeldRow> = rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::Held(row) if row.reason == HeldReason::Collides && row.record.deleted.is_none() => Some(row),
+                _ => None,
+            })
+            .collect();
+        if waits.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let records: Vec<PulledRecord> = waits.iter().map(|row| row.record.clone()).collect();
+        let locals = local_indexes(pull.scope, adapters, &records, &[]).await?;
+        let collided = self.colliding(pull.scope, adapters, &records, &locals).await?;
+        Ok(waits
+            .into_iter()
+            .map(|row| row.key.clone())
+            .filter(|key| !collided.contains(key))
+            .collect())
     }
 
     async fn take_again(

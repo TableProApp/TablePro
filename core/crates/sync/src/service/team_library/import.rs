@@ -11,7 +11,7 @@ use tablepro_records::record_id::library_ids_match;
 use tablepro_storage::{TeamLibraryCopy, TeamLibraryImported, TeamLibraryKind, TeamLibraryLocal, TeamLibraryRef};
 
 use super::super::{ServiceSync, Session, begin};
-use super::plan::{collisions, kind_of, same_item, tangled, with_unknown_members};
+use super::plan::{collisions, kind_of, live_ids, same_item, tangled, with_unknown_members};
 use super::writes;
 use crate::adapters::approval;
 use crate::adapters::conflict::{contested, overlay};
@@ -132,7 +132,7 @@ impl ServiceSync {
             stores
                 .iter()
                 .flat_map(|(kind, _, records)| records.iter().map(|record| (*kind, record.record_id.as_str())))
-                .chain(bases.iter().map(|(kind, base)| (*kind, base.key.record_id.as_str()))),
+                .chain(live_ids(&bases)),
         );
         let mut done: Vec<TeamLibraryImported> = Vec::new();
         let mut refused: Vec<(TeamLibraryImported, &'static str)> = Vec::new();
