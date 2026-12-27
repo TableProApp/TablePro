@@ -574,6 +574,14 @@
     <value>{0} This tab's connection was lost, so the server rolled back its open transaction.</value>
     <comment>{0} is the error.</comment>
   </data>
+  <data name="ScriptLineLostTransactionAndState" xml:space="preserve">
+    <value>{0} This tab's connection was lost, so the server rolled back its open transaction and what the tab had set up is gone: {1}.</value>
+    <comment>{0} is the error, {1} is a list, such as "temporary tables, session settings".</comment>
+  </data>
+  <data name="ScriptLineLostState" xml:space="preserve">
+    <value>{0} This tab's connection was lost, so what the tab had set up is gone: {1}. The next run opens a new one.</value>
+    <comment>{0} is the error, {1} is a list, such as "temporary tables, session settings".</comment>
+  </data>
   <data name="ScriptLineLost" xml:space="preserve">
     <value>{0} This tab's connection was lost; the next run opens a new one.</value>
     <comment>{0} is the error.</comment>
@@ -1760,7 +1768,37 @@
     <value>Roll back</value>
   </data>
   <data name="TransactionLost" xml:space="preserve">
-    <value>The connection was lost, and its open transaction with it. The next run opens a new connection.</value>
+    <value>This tab's connection was lost, so the server rolled back its open transaction. Nothing was run; run again to open a new connection.</value>
+  </data>
+  <data name="TransactionAndStateLost" xml:space="preserve">
+    <value>This tab's connection was lost, so the server rolled back its open transaction and what the tab had set up is gone: {0}. Nothing was run; run again to open a new connection.</value>
+    <comment>{0} is a list, such as "temporary tables, session settings".</comment>
+  </data>
+  <data name="SessionStateLost" xml:space="preserve">
+    <value>This tab's connection was lost, so what the tab had set up is gone: {0}. Nothing was run; run again to open a new connection.</value>
+    <comment>{0} is a list, such as "temporary tables, session settings".</comment>
+  </data>
+  <data name="SessionStateTemporaryTables" xml:space="preserve">
+    <value>temporary tables</value>
+    <comment>Part of a list inside a sentence, as are the six after it.</comment>
+  </data>
+  <data name="SessionStateSettings" xml:space="preserve">
+    <value>session settings</value>
+  </data>
+  <data name="SessionStateVariables" xml:space="preserve">
+    <value>user variables</value>
+  </data>
+  <data name="SessionStatePrepared" xml:space="preserve">
+    <value>prepared statements</value>
+  </data>
+  <data name="SessionStateCursors" xml:space="preserve">
+    <value>cursors</value>
+  </data>
+  <data name="SessionStateLocks" xml:space="preserve">
+    <value>session locks</value>
+  </data>
+  <data name="SessionStateListeners" xml:space="preserve">
+    <value>LISTEN registrations</value>
   </data>
   <data name="RolledBackTitle" xml:space="preserve">
     <value>Transaction rolled back</value>

@@ -503,7 +503,7 @@ internal sealed class FakeEditor(FakeSession session) : ITabEditor
 
     public List<FakeRun> Started { get; } = [];
 
-    public bool IsLost { get; set; }
+    public SessionLoss? Loss { get; set; }
 
     public Gate? Disposing { get; set; }
 
@@ -795,7 +795,12 @@ internal sealed class FakeQueryView : IQueryTabView
 
     public void ShowRefused() => Shown.Add("refused");
 
-    public void ShowTransactionLost() => Shown.Add("transaction lost");
+    public void ShowSessionLost(SessionLoss loss) => Shown.Add("stopped, lost " + Words(loss));
+
+    public void ShowRunLost(CoreError failure, SessionLoss loss) => Shown.Add($"{failure.Code}, lost {Words(loss)}");
+
+    private static string Words(SessionLoss loss) =>
+        string.Join(' ', loss.Kinds.Select(kind => kind.ToString()).Prepend(loss.InTransaction ? "transaction" : "no transaction"));
 
     public void ShowSortedHeld(long rows) => Shown.Add($"sorted held {rows}");
 
@@ -1531,7 +1536,7 @@ internal sealed class FakeScriptRun(IReadOnlyList<ScriptEvent> events) : ITabScr
         new(index, entries, verdict, TransactionState.Idle, Lost: false, TimeSpan.FromMilliseconds(5));
 
     public static ScriptEvent.Finished Finished(TransactionState transaction = TransactionState.Idle) =>
-        new(transaction, Lost: false, RolledBack: false);
+        new(transaction, Lost: false, LossTold: false);
 
     public static ScriptEntry.ResultSet Rows(int setIndex, long rows) =>
         new(setIndex, rows, null, Truncation.Complete, null, null);

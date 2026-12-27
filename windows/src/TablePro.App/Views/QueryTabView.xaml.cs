@@ -431,7 +431,10 @@ public sealed partial class QueryTabView
 
     void IQueryTabView.ShowRefused() => Results.ShowError(Strings.Get("Error_driver_read_only"));
 
-    void IQueryTabView.ShowTransactionLost() => Results.ShowError(Strings.Get("TransactionLost"));
+    void IQueryTabView.ShowSessionLost(SessionLoss loss) => Results.ShowError(SessionLossText.Stopped(loss));
+
+    void IQueryTabView.ShowRunLost(CoreError failure, SessionLoss loss) =>
+        Results.ShowError(SessionLossText.After(failure, loss));
 
     void IQueryTabView.ShowSortedHeld(long rows) => StatusText.Text = Strings.Format("StatusSortedHeld", rows);
 

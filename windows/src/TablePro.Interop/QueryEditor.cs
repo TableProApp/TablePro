@@ -60,8 +60,9 @@ public sealed class QueryEditor : IAsyncDisposable
     // Where an unqualified name resolves now, as the server last said, a typed USE included; null where not followed.
     public string? Database => _editor.Database();
 
-    // The connection is gone, and is never opened again by itself since its transaction would not come back with it.
-    public bool IsLost => _editor.IsLost();
+    // What went with the connection, as the runs before the loss left it; null while it is there. It is never opened
+    // again by itself, since none of this would come back with it.
+    public SessionLoss? Loss => _editor.Loss() is { } loss ? Mapping.SessionLoss(loss.InTransaction, loss.Kinds) : null;
 
     // Ends any transaction the connection holds.
     public async ValueTask DisposeAsync()

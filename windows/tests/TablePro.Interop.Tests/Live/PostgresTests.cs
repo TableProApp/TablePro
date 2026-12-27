@@ -58,6 +58,31 @@ public sealed class PostgresTests : SqlEngineTests
     }
 
     [Fact]
+    public async Task AnEditorWhoseConnectionIsEndedSaysWhatItsRunsLeftThere()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var (_, editor) = await StartAsync(cancellationToken);
+        var (_, other) = await StartAsync(cancellationToken);
+        await ExecuteAsync(editor, $"SET application_name = 'lost_{Unique}'", cancellationToken);
+        await ExecuteAsync(editor, "BEGIN", cancellationToken);
+        await ExecuteAsync(editor, $"CREATE TEMP TABLE picked_{Unique} (id integer)", cancellationToken);
+        Assert.Null(editor.Loss);
+
+        await ExecuteAsync(
+            other,
+            $"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'lost_{Unique}'",
+            cancellationToken);
+        for (var read = 0; editor.Loss is null && read < 200; read++)
+        {
+            await Task.Delay(50, cancellationToken);
+        }
+
+        Assert.NotNull(editor.Loss);
+        Assert.True(editor.Loss.InTransaction);
+        Assert.Equal([SessionStateKind.TemporaryObjects, SessionStateKind.SessionSettings], editor.Loss.Kinds);
+    }
+
+    [Fact]
     public async Task ServerVariablesAndStatusAreReadable()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

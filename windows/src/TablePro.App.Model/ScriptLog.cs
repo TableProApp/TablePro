@@ -98,7 +98,8 @@ public sealed class ScriptLog
 
     public bool Lost { get; private set; }
 
-    public bool RolledBack { get; private set; }
+    // The lines already say what went with the lost connection.
+    public bool LossTold { get; private set; }
 
     // The batches' times summed, as the Linux app's log adds them.
     public TimeSpan Elapsed { get; private set; }
@@ -266,7 +267,7 @@ public sealed class ScriptLog
                 _nextBatch = Batches.Count;
                 Transaction = finished.Transaction;
                 Lost |= finished.Lost;
-                RolledBack = finished.RolledBack;
+                LossTold = finished.LossTold;
                 IsFinished = true;
                 break;
             default:

@@ -91,7 +91,7 @@ public sealed class QueryTabTests
         await reading.Reached;
         var disposing = new Gate();
         editor.Disposing = disposing;
-        editor.IsLost = true;
+        editor.Loss = new SessionLoss(true, []);
 
         reading.Open();
         await disposing.Reached;
@@ -103,7 +103,7 @@ public sealed class QueryTabTests
         Assert.Equal(1, editor.Disposals);
         Assert.Equal(1, _session.Releases);
         Assert.Equal(TransactionState.Idle, _tab.Transaction);
-        Assert.DoesNotContain("transaction lost", _view.Shown);
+        Assert.DoesNotContain(_view.Shown, shown => shown.Contains("lost", StringComparison.Ordinal));
         Assert.Equal("clear", _results.Shown[^1]);
     }
 
@@ -143,14 +143,14 @@ public sealed class QueryTabTests
         _session.Script = _ => FakeRun.Rows(1, TransactionState.InTransaction);
         await _tab.RunAsync();
         var lost = Assert.Single(_session.Editors);
-        lost.IsLost = true;
+        lost.Loss = new SessionLoss(true, []);
 
         await _tab.RunAsync();
 
         Assert.Single(lost.Runs);
         Assert.Equal(1, lost.Disposals);
         Assert.Single(_session.Editors);
-        Assert.Contains("transaction lost", _view.Shown);
+        Assert.Contains("stopped, lost transaction", _view.Shown);
         Assert.Equal(TransactionState.Idle, _tab.Transaction);
 
         await _tab.RunAsync();
@@ -164,14 +164,74 @@ public sealed class QueryTabTests
     {
         await _tab.RunAsync();
         var lost = Assert.Single(_session.Editors);
-        lost.IsLost = true;
+        lost.Loss = new SessionLoss(false, []);
 
         await _tab.RunAsync();
 
         Assert.Equal(1, lost.Disposals);
         Assert.Equal(2, _session.Editors.Count);
         Assert.Single(_session.Editors[1].Runs);
-        Assert.DoesNotContain("transaction lost", _view.Shown);
+        Assert.DoesNotContain(_view.Shown, shown => shown.Contains("lost", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AnIdleLossOfWhatTheTabSetUpStopsOneRunAndTheNextGoesAhead()
+    {
+        await _tab.RunAsync();
+        var lost = Assert.Single(_session.Editors);
+        lost.Loss = new SessionLoss(false, [SessionStateKind.TemporaryObjects, SessionStateKind.SessionSettings]);
+
+        await _tab.RunAsync();
+
+        Assert.Single(_session.Editors);
+        Assert.Single(lost.Runs);
+        Assert.Contains("stopped, lost no transaction TemporaryObjects SessionSettings", _view.Shown);
+
+        await _tab.RunAsync();
+
+        Assert.Single(_session.Editors[1].Runs);
+        Assert.Single(_view.Shown, shown => shown.Contains("lost", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ARunThatFailsWithTheConnectionSaysTheLossSoTheNextRunGoesAhead()
+    {
+        await RunLosingTheConnectionAsync(new QueryOutcome.Failed(Errors.Of("driver.connection_lost")));
+
+        Assert.Contains("driver.connection_lost, lost no transaction SessionSettings", _view.Shown);
+
+        await _tab.RunAsync();
+
+        Assert.Equal(2, _session.Editors.Count);
+        Assert.Single(_session.Editors[1].Runs);
+        Assert.Single(_view.Shown, shown => shown.Contains("lost no", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ATimeoutThatTookTheConnectionLeavesTheLossForTheNextRunToSay()
+    {
+        await RunLosingTheConnectionAsync(new QueryOutcome.TimedOut(ServerCancelled: false));
+
+        Assert.DoesNotContain(_view.Shown, shown => shown.Contains("lost", StringComparison.Ordinal));
+
+        await _tab.RunAsync();
+
+        Assert.Single(_session.Editors);
+        Assert.Contains("stopped, lost no transaction SessionSettings", _view.Shown);
+    }
+
+    private async Task RunLosingTheConnectionAsync(QueryOutcome outcome)
+    {
+        var reading = new Gate();
+        var run = FakeRun.Ending(outcome);
+        run.Reading = reading;
+        _session.Script = _ => run;
+        var running = _tab.RunAsync();
+        await reading.Reached;
+        _session.Script = _ => FakeRun.Rows(1);
+        Assert.Single(_session.Editors).Loss = new SessionLoss(false, [SessionStateKind.SessionSettings]);
+        reading.Open();
+        await running;
     }
 
     [Fact]

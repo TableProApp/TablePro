@@ -90,7 +90,7 @@ public sealed class ScriptRunTests
         Assert.Equal(BatchVerdict.Failed, batches[1].Verdict);
         var failed = Assert.IsType<ScriptEntry.Failed>(Assert.Single(batches[1].Entries));
         Assert.False(string.IsNullOrEmpty(failed.Error.Code));
-        Assert.False(failed.Lost);
+        Assert.Null(failed.Loss);
     }
 
     [Fact]

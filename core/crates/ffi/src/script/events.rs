@@ -3,6 +3,7 @@ use tablepro_core::script_run::{BatchErrorPolicy, ResultSetSummary, ScriptBatchR
 
 use crate::error::{BoxedErrorInfo, CoreError};
 use crate::run::{TransactionStateTag, TruncationTag};
+use crate::session_loss::SessionStateTag;
 
 /// One unit the script sends: a statement, or a whole `GO` batch on SQL
 /// Server. The app splits the text with `SqlSyntax.Statements` and fills
@@ -97,6 +98,8 @@ pub enum ScriptEntryInfo {
         lost: bool,
         /// A transaction was open on the session when the batch was sent.
         in_transaction: bool,
+        /// What else the session held when the batch was sent.
+        session_state: Vec<SessionStateTag>,
     },
     Cancelled,
     TimedOut {
@@ -124,9 +127,9 @@ pub enum ScriptRunEvent {
         transaction: TransactionStateTag,
         /// The session is gone, so the next run opens a new one.
         lost: bool,
-        /// The run lost the connection with a transaction open, and its
-        /// reports already say it was rolled back.
-        rolled_back: bool,
+        /// The run lost the connection, and its reports already say what
+        /// went with it.
+        loss_told: bool,
     },
 }
 
@@ -135,7 +138,7 @@ pub enum ScriptRunEvent {
 pub struct ScriptRunSummary {
     pub transaction: TransactionStateTag,
     pub lost: bool,
-    pub rolled_back: bool,
+    pub loss_told: bool,
 }
 
 fn truncation(summary: &ResultSetSummary) -> TruncationTag {
@@ -169,12 +172,13 @@ impl ScriptEntryInfo {
                 error_char,
                 lost,
                 in_transaction,
-                ..
+                session_state,
             } => Self::Failed {
                 info: CoreError::from(error).into_info(),
                 error_char: error_char.map(|position| position as u64),
                 lost,
                 in_transaction,
+                session_state: session_state.into_iter().map(Into::into).collect(),
             },
             ScriptEntry::Cancelled => Self::Cancelled,
             ScriptEntry::TimedOut { server_cancelled } => Self::TimedOut { server_cancelled },

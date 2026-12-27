@@ -75,6 +75,9 @@ enum Wakeup {
 /// is the runtime's own.
 pub(crate) async fn run_monitor(ctx: MonitorContext) {
     let mut policy = HealthPolicy::new(ctx.link.generation(), Instant::now());
+    if ctx.plan.request.target.suspends_when_idle() {
+        policy = policy.without_idle_probes();
+    }
     // A lost connection stays lost, so its watch is dropped once it has
     // fired; otherwise a failed reconnect would wake on it forever.
     let mut reported_loss: Option<LinkGeneration> = None;
@@ -372,7 +375,16 @@ mod tests {
     }
 
     fn start_with(script: ConnectionScript, connector: FakeConnector, prompter: Option<Arc<FakePrompter>>) -> Started {
-        let (pending, connection) = FakeConnector::pending_session(FakeConnector::request().unwrap(), script);
+        start_request(FakeConnector::request().unwrap(), script, connector, prompter)
+    }
+
+    fn start_request(
+        request: ConnectRequest,
+        script: ConnectionScript,
+        connector: FakeConnector,
+        prompter: Option<Arc<FakePrompter>>,
+    ) -> Started {
+        let (pending, connection) = FakeConnector::pending_session(request, script);
         let connector = Arc::new(connector);
         let credentials = Arc::new(FakeCredentialSource::new());
         let session = Session::start(
@@ -722,6 +734,37 @@ mod tests {
             started.connector.calls().is_empty(),
             "a busy server was treated as lost"
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_idle_session_is_probed_unless_its_server_suspends() {
+        for (host, probed) in [
+            ("db.example.com", true),
+            ("ep-cool-darkness-123456.us-east-2.aws.neon.tech", false),
+        ] {
+            let request = FakeConnector::network_request(host, 5432).unwrap();
+            let started = start_request(request, healthy(), FakeConnector::new([]), None);
+
+            tokio::time::sleep(HealthPolicy::PROBE_INTERVAL * 20).await;
+
+            let probes = CallCounters::get(&started.connection.counters().probe);
+            assert_eq!(probes > 0, probed, "{host} was probed {probes} times");
+            assert!(started.connector.calls().is_empty(), "{host}");
+            assert_eq!(*started.session.health().borrow(), SessionHealth::Online, "{host}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_server_that_suspends_is_dialled_again_once_its_loss_is_reported() {
+        let request = FakeConnector::network_request("ep-cool.us-east-2.aws.neon.tech", 5432).unwrap();
+        let connector = FakeConnector::new([FakeEstablish::Connect(healthy())]);
+        let started = start_request(request, healthy(), connector, None);
+
+        started.session.signal(lost());
+        settle().await;
+
+        assert_eq!(started.connector.calls().len(), 1);
+        assert_eq!(*started.session.health().borrow(), SessionHealth::Online);
     }
 
     #[tokio::test(start_paused = true)]
