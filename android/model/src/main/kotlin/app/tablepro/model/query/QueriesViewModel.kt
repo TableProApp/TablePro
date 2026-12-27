@@ -90,14 +90,18 @@ public class QueriesViewModel
         /** The id of a query that is there as soon as something is typed in it. */
         public fun newId(): String = UUID.randomUUID().toString()
 
-        /** Asks first when something would be lost with it that Undo can't bring back. */
-        public fun delete(id: String) {
+        /**
+         * Deletes a query, or asks first when something would be lost with it that Undo can't bring back. Returns
+         * whether it went without a question.
+         */
+        public fun delete(id: String): Boolean {
             val query = queries.query(QueryKey(connectionId, id))
             if (query.isUnfinished) {
                 question.value = DeleteQuestion(id, isRunning = query.state.value.running != null)
-            } else {
-                deleteNow(id)
+                return false
             }
+            deleteNow(id)
+            return true
         }
 
         public fun confirmDelete() {

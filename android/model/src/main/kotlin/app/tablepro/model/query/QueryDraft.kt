@@ -48,6 +48,8 @@ internal class QueryDraft(
 
     /** Reads it for a screen that opens, with what the one before it left unwritten. */
     suspend fun load() {
+        // What the last screen started with is old by now.
+        mutableState.value = DraftState.Loading
         write()
         mutableState.value =
             try {

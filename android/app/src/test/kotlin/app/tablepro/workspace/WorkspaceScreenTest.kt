@@ -1,11 +1,16 @@
 package app.tablepro.workspace
 
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.navigation3.runtime.NavEntry
@@ -59,16 +64,35 @@ class WorkspaceScreenTest {
         assertEquals(listOf("reconnect"), asked)
     }
 
+    @Test
+    fun `a new query is one tap away, but not without a connection`() {
+        show(WorkspaceStatus.Connected(SessionHealthTag.Online))
+        compose.onNodeWithContentDescription("New query").performClick()
+
+        assertEquals(listOf("new query"), asked)
+    }
+
+    @Test
+    fun `without a connection there is nothing to write a query for`() {
+        show(WorkspaceStatus.Disconnected)
+
+        compose.onNodeWithContentDescription("New query").assertDoesNotExist()
+    }
+
     /** Each section shows its own name, as the page its list would be. */
     private fun pages(section: WorkspaceSection) =
         SectionPages(listOf(NavEntry(Connections) { Text("The ${section.name}") }), onBack = {})
 
     private fun show(status: WorkspaceStatus) =
         compose.setContent {
+            var current by remember { mutableStateOf(WorkspaceSection.Objects) }
             TableProTheme {
                 WorkspaceScreen(
                     uiState = WorkspaceUiState("Shop", status),
-                    sections = WorkspaceSection.entries.associateWith { pages(it) },
+                    sections =
+                        Sections(WorkspaceSection.entries.associateWith { pages(it) }) { asked += "new query" },
+                    current = current,
+                    onSelect = { current = it },
                     onBack = { asked += "back" },
                     onConnect = { asked += "connect" },
                     onReconnect = { asked += "reconnect" },

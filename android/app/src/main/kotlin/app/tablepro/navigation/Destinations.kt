@@ -89,6 +89,18 @@ data class Row(
     }
 }
 
+/** A query by the id of its draft. */
+@Serializable
+data class Query(
+    val id: String,
+) : NavKey
+
+/** What the last run of a query gave. After the process was killed there is nothing, and nothing runs again. */
+@Serializable
+data class Results(
+    val queryId: String,
+) : NavKey
+
 // Two taps can land in one frame, before the screen they were meant for is gone. The back stack knows at once, so it
 // decides: a second tap neither opens a screen twice nor takes the one below away.
 

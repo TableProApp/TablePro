@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -20,7 +21,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldValue.Hidden
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldValue.Visible
@@ -32,17 +33,24 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.ui.NavDisplay
-import androidx.window.core.layout.WindowSizeClass
 import app.tablepro.R
 import app.tablepro.common.ErrorPlaceholder
 import app.tablepro.common.LoadingPlaceholder
 import app.tablepro.common.Placeholder
 import app.tablepro.ffi.SessionHealthTag
+import app.tablepro.model.workspace.DisconnectViewModel
 import app.tablepro.model.workspace.WorkspaceStatus
 import app.tablepro.model.workspace.WorkspaceUiState
 import app.tablepro.model.workspace.WorkspaceViewModel
@@ -61,43 +69,65 @@ fun WorkspaceScreen(
     connectionId: String,
     onBack: () -> Unit,
     viewModel: WorkspaceViewModel,
+    disconnecting: DisconnectViewModel,
 ) {
+    var current by rememberSaveable { mutableStateOf(WorkspaceSection.Objects) }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     WorkspaceScreen(
         uiState = uiState,
-        sections = rememberSections(connectionId, uiState.name.orEmpty(), onBack),
+        sections =
+            rememberSections(
+                connectionId,
+                uiState.name.orEmpty(),
+                onLeave = onBack,
+                onDisconnect = disconnecting::disconnect,
+                onShow = { current = it },
+            ),
+        current = current,
+        onSelect = { current = it },
         onBack = onBack,
         onConnect = viewModel::connect,
         onReconnect = viewModel::reconnect,
+    )
+    val question by disconnecting.question.collectAsStateWithLifecycle()
+    DisconnectDialog(
+        uiState.name.orEmpty(),
+        question,
+        DisconnectActions(
+            onDisconnect = disconnecting::disconnectNow,
+            onEnd = disconnecting::endTransactions,
+            onDismiss = disconnecting::dismiss,
+        ),
     )
 }
 
 @Composable
 internal fun WorkspaceScreen(
     uiState: WorkspaceUiState,
-    sections: Map<WorkspaceSection, SectionPages>,
+    sections: Sections,
+    current: WorkspaceSection,
+    onSelect: (WorkspaceSection) -> Unit,
     onBack: () -> Unit,
     onConnect: () -> Unit,
     onReconnect: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var current by rememberSaveable { mutableStateOf(WorkspaceSection.Objects) }
-    val shown = sections.getValue(current)
-    val window = currentWindowAdaptiveInfoV2().windowSizeClass
-    val isWide = window.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND)
+    val shown = sections.pages.getValue(current)
+    val isConnected = uiState.status is WorkspaceStatus.Connected
     // A page needs the room the bar takes. The rail takes none it needs.
-    val hasBar = isWide || shown.entries.size == 1 || uiState.status !is WorkspaceStatus.Connected
+    val hasBar = isWideWindow() || shown.entries.size == 1 || !isConnected
     val bar = rememberNavigationSuiteScaffoldState(if (hasBar) Visible else Hidden)
     LaunchedEffect(bar, hasBar) { if (hasBar) bar.show() else bar.hide() }
 
     NavigationSuiteScaffold(
-        modifier = modifier,
+        modifier = modifier.onPreviewKeyEvent { isConnected && it.isNewQuery && true.also { sections.onNewQuery() } },
         state = bar,
-        navigationSuiteItems = {
+        primaryActionContent = { if (hasBar && isConnected) NewQueryButton(sections.onNewQuery) },
+        navigationItems = {
             WorkspaceSection.entries.forEach { section ->
-                item(
+                NavigationSuiteItem(
                     selected = section == current,
-                    onClick = { current = section },
+                    onClick = { onSelect(section) },
                     icon = { Icon(painterResource(section.icon), contentDescription = null) },
                     label = { Text(stringResource(section.label)) },
                 )
@@ -129,7 +159,7 @@ internal fun WorkspaceScreen(
 
             is WorkspaceStatus.Connected -> {
                 // The other sections are one step from Objects, and Objects is one step from the connections.
-                BackHandler(enabled = current != WorkspaceSection.Objects) { current = WorkspaceSection.Objects }
+                BackHandler(enabled = current != WorkspaceSection.Objects) { onSelect(WorkspaceSection.Objects) }
                 Column {
                     val isHealthy = status.health == SessionHealthTag.Online
                     HealthNotice(status.health, onReconnect, Modifier.windowInsetsPadding(noticeInsets()))
@@ -144,6 +174,14 @@ internal fun WorkspaceScreen(
         }
     }
 }
+
+@Composable
+private fun NewQueryButton(onClick: () -> Unit) =
+    FloatingActionButton(onClick) {
+        Icon(painterResource(R.drawable.ic_add), stringResource(R.string.query_new))
+    }
+
+private val KeyEvent.isNewQuery get() = type == KeyEventType.KeyDown && isCtrlPressed && key == Key.N
 
 /** The connection is not there yet, or no more, so there is no section to show. */
 @OptIn(ExperimentalMaterial3Api::class)

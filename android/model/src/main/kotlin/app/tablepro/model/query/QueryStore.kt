@@ -2,6 +2,7 @@ package app.tablepro.model.query
 
 import app.tablepro.interop.DatabaseSession
 import app.tablepro.interop.TableProCore
+import app.tablepro.model.session.SessionState
 import app.tablepro.model.session.SessionStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -40,6 +41,8 @@ public class QueryStore(
                 }
             }.distinctUntilChanged()
 
+    public val hasRunning: Boolean get() = queries.value.values.any { it.state.value.running != null }
+
     @Synchronized
     public fun query(key: QueryKey): OpenQuery {
         queries.value[key]?.let { return it }
@@ -55,6 +58,10 @@ public class QueryStore(
                 if (queries.isEmpty()) return@flatMapLatest flowOf(emptyMap())
                 combine(queries.map { query -> query.state.map { query.key.id to it } }) { it.toMap() }
             }
+
+    /** The connection's name, while it is open. */
+    public fun connectionName(connectionId: String): String? =
+        (sessions.state(connectionId).value as? SessionState.Open)?.session?.name
 
     /** What would be cut short if the connection went now. */
     public fun unfinished(connectionId: String): List<OpenQuery> =

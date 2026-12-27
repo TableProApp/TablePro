@@ -10,6 +10,7 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import app.tablepro.connections.ConnectionsScreen
 import app.tablepro.model.session.WindowViewModel
+import app.tablepro.model.workspace.DisconnectViewModel
 import app.tablepro.model.workspace.WorkspaceViewModel
 import app.tablepro.workspace.WorkspaceScreen
 
@@ -36,6 +37,10 @@ fun TableProNavigation(window: WindowViewModel = hiltViewModel()) {
                         onBack = { backStack.leave(key) },
                         viewModel =
                             hiltViewModel<WorkspaceViewModel, WorkspaceViewModel.Factory> {
+                                it.create(key.connectionId)
+                            },
+                        disconnecting =
+                            hiltViewModel<DisconnectViewModel, DisconnectViewModel.Factory> {
                                 it.create(key.connectionId)
                             },
                     )

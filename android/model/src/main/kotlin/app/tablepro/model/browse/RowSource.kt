@@ -41,8 +41,10 @@ public class RowSources
     constructor() {
         private val sources = mutableMapOf<String, RowSource>()
 
+        /** One that is here already keeps its id. */
         public fun add(source: RowSource): String {
             sources.values.removeAll { it.isClosed }
+            sources.entries.find { it.value === source }?.let { return it.key }
             return UUID.randomUUID().toString().also { sources[it] = source }
         }
 

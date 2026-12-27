@@ -2,6 +2,7 @@ package app.tablepro
 
 import android.app.Application
 import android.os.StrictMode
+import app.tablepro.background.BackgroundQueries
 import app.tablepro.interop.TableProCore
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.Deferred
@@ -13,8 +14,12 @@ class TableProApplication : Application() {
     @Inject
     lateinit var core: Deferred<TableProCore>
 
+    @Inject
+    lateinit var background: BackgroundQueries
+
     override fun onCreate() {
         super.onCreate()
+        background.watch()
         if (BuildConfig.DEBUG) StrictMode.enableDefaults()
     }
 }

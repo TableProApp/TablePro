@@ -17,7 +17,6 @@
     <string name="workspace_objects">Objects</string>
     <string name="workspace_queries">Queries</string>
     <string name="workspace_history">History</string>
-    <string name="workspace_not_built">This part of the app isn’t built yet.</string>
     <string name="workspace_connecting">Connecting</string>
     <string name="workspace_connect_failed">Couldn’t connect</string>
     <string name="workspace_disconnected">Disconnected</string>

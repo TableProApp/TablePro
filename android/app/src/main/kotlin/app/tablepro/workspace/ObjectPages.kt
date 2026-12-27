@@ -41,6 +41,7 @@ internal class ObjectPages(
     private val backStack: NavBackStack<NavKey>,
     private val unsaved: UnsavedChanges,
     private val onLeave: () -> Unit,
+    private val onDisconnect: () -> Unit,
 ) {
     fun entries(scope: EntryProviderScope<NavKey>): Unit =
         with(scope) {
@@ -57,6 +58,7 @@ internal class ObjectPages(
             connectionName = connectionName.value,
             current = backStack.getOrNull(1)?.takeIf { hasPaneBeside() }?.entry(),
             onBack = { unsaved.leave(onLeave) },
+            onDisconnect = { unsaved.leave(onDisconnect) },
             onOpen = { database, entry -> open(ObjectList, entry.page(database)) },
             viewModel =
                 hiltViewModel<ObjectsViewModel, ObjectsViewModel.Factory> { it.create(connectionId) },

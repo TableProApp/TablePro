@@ -9,7 +9,9 @@ import app.tablepro.interop.sqliteConnection
 import app.tablepro.model.session.SessionStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
@@ -22,16 +24,16 @@ import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
 
 /** A process with a saved connection to a SQLite file that has a table of three orders. */
-class Shop : TemporaryFolder() {
-    lateinit var core: TableProCore
+public class Shop : TemporaryFolder() {
+    public lateinit var core: TableProCore
         private set
-    lateinit var sessions: SessionStore<DatabaseSession>
+    public lateinit var sessions: SessionStore<DatabaseSession>
         private set
-    lateinit var queries: QueryStore
+    public lateinit var queries: QueryStore
         private set
-    lateinit var id: String
+    public lateinit var id: String
         private set
-    val loaded get() = CompletableDeferred(core)
+    public val loaded: Deferred<TableProCore> get() = CompletableDeferred(core)
     private lateinit var process: CoroutineScope
     private lateinit var file: File
 
@@ -46,7 +48,8 @@ class Shop : TemporaryFolder() {
             val setup = query("setup")
             setup
                 .run(
-                    "CREATE TABLE orders (id INTEGER PRIMARY KEY, total); INSERT INTO orders VALUES (1, 40), (2, 75), (3, 9)",
+                    "CREATE TABLE orders (id INTEGER PRIMARY KEY, total); " +
+                        "INSERT INTO orders VALUES (1, 40), (2, 75), (3, 9)",
                 )
             queries.delete(setup.key)
             core.history.clear(id)
@@ -59,25 +62,26 @@ class Shop : TemporaryFolder() {
     }
 
     /** The process ends without a word to anybody, and starts again. */
-    fun restart() {
+    public fun restart() {
         process.cancel()
         start()
     }
 
-    suspend fun safeMode(mode: SafeModeTag) {
+    public suspend fun safeMode(mode: SafeModeTag) {
         core.library.save(sqliteConnection("Shop", file).copy(id = id, safeMode = mode))
         sessions.disconnect(id)
     }
 
     /** The query a test calls [name]. The core only takes a UUID. */
-    fun key(name: String) = QueryKey(id, UUID.nameUUIDFromBytes(name.toByteArray()).toString())
+    public fun key(name: String): QueryKey = QueryKey(id, UUID.nameUUIDFromBytes(name.toByteArray()).toString())
 
-    fun query(name: String = "a") = queries.query(key(name))
+    public fun query(name: String = "a"): OpenQuery = queries.query(key(name))
 
-    suspend fun OpenQuery.start(sql: String) = checkNotNull(run(sessions.connect(id).plan(sql), sql, offset = 0))
+    public suspend fun OpenQuery.start(sql: String): Job =
+        checkNotNull(run(sessions.connect(id).plan(sql), sql, offset = 0))
 
     /** Runs all of [sql] and waits for the end. */
-    suspend fun OpenQuery.run(sql: String): QueryState {
+    public suspend fun OpenQuery.run(sql: String): QueryState {
         start(sql).join()
         return state.value
     }
@@ -91,7 +95,8 @@ class Shop : TemporaryFolder() {
 }
 
 /** It runs until it is stopped. */
-const val ENDLESS = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n"
+public const val ENDLESS: String =
+    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n"
 
 /** The first value that is [wanted]. */
-suspend fun <T> Flow<T>.reach(wanted: (T) -> Boolean): T = withTimeout(10.seconds) { first(wanted) }
+public suspend fun <T> Flow<T>.reach(wanted: (T) -> Boolean): T = withTimeout(10.seconds) { first(wanted) }

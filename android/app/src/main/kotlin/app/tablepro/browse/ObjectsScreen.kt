@@ -43,6 +43,7 @@ import app.tablepro.common.ErrorPlaceholder
 import app.tablepro.common.LoadingPlaceholder
 import app.tablepro.common.Placeholder
 import app.tablepro.common.onSecondaryClick
+import app.tablepro.common.withRoomForButton
 import app.tablepro.ffi.ObjectEntry
 import app.tablepro.grid.rememberCopier
 import app.tablepro.model.browse.ObjectList
@@ -56,6 +57,7 @@ fun ObjectsScreen(
     connectionName: String,
     current: ObjectEntry?,
     onBack: () -> Unit,
+    onDisconnect: () -> Unit,
     onOpen: (database: String?, ObjectEntry) -> Unit,
     viewModel: ObjectsViewModel,
 ) {
@@ -72,6 +74,7 @@ fun ObjectsScreen(
                 onOpenDatabase = viewModel::openDatabase,
                 onOpenSchema = viewModel::openSchema,
                 onRefresh = viewModel::refresh,
+                onDisconnect = onDisconnect,
                 onRetry = viewModel::retry,
                 onDismissError = viewModel::dismissError,
             ),
@@ -86,6 +89,7 @@ class ObjectsActions(
     val onOpenDatabase: (String) -> Unit = {},
     val onOpenSchema: (String) -> Unit = {},
     val onRefresh: () -> Unit = {},
+    val onDisconnect: () -> Unit = {},
     val onRetry: () -> Unit = {},
     val onDismissError: () -> Unit = {},
 )
@@ -108,6 +112,9 @@ fun ObjectsScreen(
         topBar = {
             PageBar(connectionName, subtitle = "", onBack = actions.onBack, scrolling = scrolling) {
                 BarButton(R.drawable.ic_refresh, stringResource(R.string.objects_refresh), actions.onRefresh)
+                MoreMenu { close ->
+                    MenuAction(stringResource(R.string.workspace_disconnect), close, actions.onDisconnect)
+                }
             }
         },
     ) { insets ->
@@ -134,7 +141,7 @@ fun ObjectsScreen(
 
                 is ObjectList.Loaded -> {
                     PullToRefreshBox(list.isRefreshing, actions.onRefresh) {
-                        Objects(uiState.search, list, current, actions, sides)
+                        Objects(uiState.search, list, current, actions, sides.withRoomForButton())
                     }
                 }
             }
