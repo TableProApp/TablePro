@@ -6,6 +6,7 @@
 mod activity;
 mod catalog;
 mod cells;
+mod column_defaults;
 mod conformance_engine;
 mod debugger;
 mod dump;
