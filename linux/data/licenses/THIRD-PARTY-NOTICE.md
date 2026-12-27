@@ -9436,7 +9436,7 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- field-offset 0.3.6
+- field-offset 0.3.8
 
 ~~~~text
 MIT License

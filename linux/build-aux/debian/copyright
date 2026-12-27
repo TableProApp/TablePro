@@ -8751,7 +8751,7 @@ License: Apache-2.0 or BSD-1-Clause or Expat
  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  SOFTWARE.
 
-Files: vendor/field-offset-0.3.6/*
+Files: vendor/field-offset-0.3.8/*
 Copyright: 2016-2021 Diggory Blake, and other contributors.
 License: Apache-2.0 or Expat
  On Debian systems, the complete text of the Apache License, Version 2.0

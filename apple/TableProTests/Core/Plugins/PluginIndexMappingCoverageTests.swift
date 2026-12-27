@@ -46,7 +46,7 @@ struct PluginIndexMappingCoverageTests {
                 columnPrefixes: $0.columnPrefixes, whereClause: $0.whereClause, expressions: $0.expressions,
                 includedColumns: $0.includedColumns, ddlMethodAndKeys: $0.ddlMethodAndKeys,
                 ddlWhereClause: $0.ddlWhereClause, descendingColumns: $0.descendingColumns,
-                isConstraint: $0.isConstraint ?? false
+                isConstraint: $0.isConstraint ?? false, schema: $0.schema
             )
         }
         let problems = StructureMappingCoverage.carryProblems(from: fixtures, to: mapped, appOnly: ["id"])
