@@ -6,7 +6,7 @@ use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan, ScriptTokenKind};
 use tablepro_core::statement::Statement;
 use tablepro_core::{DriverError, ResultBatch, ResultEvent, RowLimit, Truncation, Value};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use crate::catalog::column_type;
 use crate::column_type::{lob_name, result_column};
@@ -373,17 +373,21 @@ impl OpenRead {
     }
 }
 
-// The way from the thread that reads to the sink, which waits as the sink does.
-pub(crate) struct Events(mpsc::Sender<ResultEvent>);
+// An event, and what says that the sink took it.
+pub(crate) type Handed = (ResultEvent, oneshot::Sender<()>);
+
+// The way from the thread that reads to the sink. Nothing more is read off the wire until the sink took what came.
+pub(crate) struct Events(mpsc::Sender<Handed>);
 
 impl Events {
-    pub(crate) fn new(sender: mpsc::Sender<ResultEvent>) -> Self {
+    pub(crate) fn new(sender: mpsc::Sender<Handed>) -> Self {
         Self(sender)
     }
 
     // False once nobody reads.
     pub(crate) fn send(&self, event: ResultEvent) -> bool {
-        self.0.blocking_send(event).is_ok()
+        let (taken, taking) = oneshot::channel();
+        self.0.blocking_send((event, taken)).is_ok() && taking.blocking_recv().is_ok()
     }
 }
 

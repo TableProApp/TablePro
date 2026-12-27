@@ -10,7 +10,7 @@ use crate::endpoint::OracleEndpoint;
 use crate::errors::map_pool_error;
 use crate::link::OracleLink;
 use crate::pool::{LinkManager, OraclePool};
-use crate::session::{Events, Session, Streamed};
+use crate::session::{Events, Handed, Session, Streamed};
 use crate::stop::{OracleStop, StopGate, unsent};
 
 enum Held {
@@ -148,17 +148,15 @@ impl OracleCall {
 }
 
 // True when the sink went away, which stops the read on the server too.
-pub(crate) async fn forward(
-    mut events: mpsc::Receiver<tablepro_core::ResultEvent>,
-    sink: &mut dyn ResultSink,
-    gate: &StopGate,
-) -> bool {
-    while let Some(event) = events.recv().await {
+pub(crate) async fn forward(mut events: mpsc::Receiver<Handed>, sink: &mut dyn ResultSink, gate: &StopGate) -> bool {
+    while let Some((event, taken)) = events.recv().await {
         if sink.accept(event).await == SinkFlow::ConsumerGone {
-            drop(events);
+            drop((events, taken));
             gate.stop();
             return true;
         }
+        // The reader has gone when its run was given up.
+        let _ = taken.send(());
     }
     false
 }

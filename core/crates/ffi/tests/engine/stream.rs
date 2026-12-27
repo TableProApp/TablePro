@@ -212,3 +212,23 @@ async fn a_server_that_went_silent_confirms_no_stop() {
     );
     assert!(session.is_lost());
 }
+
+#[tokio::test]
+#[ignore = "requires docker"]
+async fn a_slow_statement_does_not_hide_behind_rows_nobody_took() {
+    let fixture = start().await;
+    let session = connect(&fixture).await;
+    let limited = RunSettings {
+        timeout_ms: Some(2_000),
+        ..RunSettings::default()
+    };
+
+    // The first fetch comes in batches of 256, 512 and 232 rows, and row 1500 is in the second.
+    let sql = "SELECT CASE LEVEL WHEN 1500 THEN WORK_FOR(6) END FROM dual CONNECT BY LEVEL <= 2000";
+    let slow = stream(&session, sql, limited);
+    while !matches!(slow.next().await.unwrap(), Some(EngineStreamPart::Rows { .. })) {}
+    tokio::time::sleep(Duration::from_secs(9)).await;
+
+    let (_, _, end) = drained(&slow).await;
+    assert!(matches!(end, RunOutcome::TimedOut { .. }), "{end:?}");
+}
