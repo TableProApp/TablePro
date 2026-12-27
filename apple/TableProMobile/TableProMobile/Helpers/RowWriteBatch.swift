@@ -29,6 +29,10 @@ nonisolated enum RowWriteBatch: Sendable {
         }
     }
 
+    static func columnTypes(from details: [ColumnInfo]) -> [String: String] {
+        Dictionary(details.map { ($0.name, $0.typeName) }, uniquingKeysWith: { first, _ in first })
+    }
+
     static func update(
         table: String,
         schema: String?,
@@ -43,8 +47,8 @@ nonisolated enum RowWriteBatch: Sendable {
         guard !changes.isEmpty else { return nil }
         if let writer = driver as? any DriverRowWriting {
             let writes = try writer.updateWrites(
-                table: table, schema: schema, columns: columns, originalRow: locator.row,
-                documentLocator: locator.documentLocator, changes: changes
+                table: table, schema: schema, columns: columns, columnTypes: columnTypes(from: columnDetails),
+                originalRow: locator.row, documentLocator: locator.documentLocator, changes: changes
             )
             return .driver(writes, writer)
         }
@@ -68,8 +72,8 @@ nonisolated enum RowWriteBatch: Sendable {
     ) throws -> RowWriteBatch? {
         if let writer = driver as? any DriverRowWriting {
             let writes = try writer.deleteWrites(
-                table: table, schema: schema, columns: columns, originalRow: locator.row,
-                documentLocator: locator.documentLocator
+                table: table, schema: schema, columns: columns, columnTypes: columnTypes(from: columnDetails),
+                rows: [locator]
             )
             return .driver(writes, writer)
         }

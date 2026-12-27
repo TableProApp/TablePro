@@ -6,8 +6,8 @@ final class StubPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     var answersBoundedReads = true
     var hasTransactions = false
     var scriptedColumns: [PluginColumnInfo] = []
-    // How many rows each row lookup finds, in order: the check before a change, then the writer's lookup when it runs.
-    var rowCounts: [Int] = [1, 1, 0]
+    // How many rows each write's lookup finds, in order.
+    var rowCounts: [Int] = [1]
     // How many rows each writer's check after a write finds; a row means the write did not land.
     var checkRows: [Int] = []
     var onFetchTables: (@Sendable () async -> Void)?
@@ -63,7 +63,7 @@ final class StubPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     }
 
     func executeParameterized(query: String, parameters: [PluginCellValue]) async throws -> PluginQueryResult {
-        if query.hasPrefix("LOOKUP ") || (query.hasPrefix("SELECT ") && query.hasSuffix(" LIMIT 2")) {
+        if query.hasPrefix("LOOKUP ") {
             rowLookups.append((query, parameters))
             let count = rowCounts.isEmpty ? 0 : rowCounts.removeFirst()
             return PluginQueryResult(

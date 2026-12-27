@@ -217,3 +217,39 @@ async fn a_row_known_only_by_the_time_s_text_is_refused_when_two_read_alike() {
     );
     connection.close().await.expect("a close");
 }
+
+/// Each row has a granule of its own here. Up to 26.3 the server skips the
+/// first of the two for a bare `toString(ts)`, and the save would change the
+/// second.
+#[tokio::test]
+#[ignore = "requires docker"]
+async fn two_rows_that_read_alike_are_found_in_granules_apart() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let connection = connection.as_ref();
+    let name = unique("granules");
+    let qualified = quoted(&name);
+    setup(
+        connection,
+        &[
+            &format!(
+                "CREATE TABLE {qualified} (ts DateTime('America/New_York'), hits UInt32) \
+                 ENGINE = MergeTree ORDER BY ts SETTINGS index_granularity = 1"
+            ),
+            &format!("INSERT INTO {qualified} SELECT toDateTime(1730608200 + number * 600), number FROM numbers(18)"),
+        ],
+    )
+    .await;
+    let shown = page(connection, &name).await;
+    assert_eq!(shown.rows[6][0], shown.rows[12][0], "the two rows read apart");
+
+    assert_eq!(
+        save(connection, &name, vec![set_hits(vec![shown.rows[6][0].clone()], 999)]).await,
+        Err(DriverError::RowGuardFailed {
+            statement_index: 0,
+            expected: 1,
+            actual: 2
+        })
+    );
+    connection.close().await.expect("a close");
+}

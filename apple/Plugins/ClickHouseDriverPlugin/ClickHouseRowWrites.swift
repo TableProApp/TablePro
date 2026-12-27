@@ -231,8 +231,9 @@ nonisolated extension ClickHouseRowWrites {
                 if value.isNull {
                     conditions.append("\(clickHouseQuotedIdentifier(column)) IS NULL")
                 } else {
-                    conditions.append("\(loadedForm(of: column)) = ?")
-                    parameters.append(value)
+                    let match = condition(for: column, value: value)
+                    conditions.append(match.sql)
+                    parameters.append(contentsOf: match.parameters)
                 }
             }
             guard !conditions.isEmpty else {
@@ -244,10 +245,34 @@ nonisolated extension ClickHouseRowWrites {
             return (conditions.joined(separator: " AND "), parameters)
         }
 
-        // The grid read every value as the server's text, and a JSON value or a NaN compares equal only as text.
+        // The grid shows wall-clock text, which two instants share in the hour a clock change repeats, and `ts = ?` reads
+        // it as the first. The text matches both. The bounds only let the sorting key narrow the read: no clock change
+        // moves a day.
+        private func condition(for column: String, value: PluginCellValue) -> (sql: String, parameters: [PluginCellValue]) {
+            let type = typeName(of: column)
+            let matches = "\(loadedForm(of: column)) = ?"
+            // 25.8 can't compare a LowCardinality sorting key with a DateTime64 (ILLEGAL_COLUMN).
+            guard type.hasPrefix("DateTime"), !declaredType(of: column).contains("LowCardinality(") else {
+                return (matches, [value])
+            }
+            let quoted = clickHouseQuotedIdentifier(column)
+            // Read in the column's own time zone. The server's can be more than a day away from it.
+            let shown = "toDateTime64(CAST(? AS \(type)), 0)"
+            let day = "INTERVAL 86400 SECOND"
+            return (
+                "\(quoted) >= \(shown) - \(day) AND \(quoted) <= \(shown) + \(day) AND \(matches)",
+                [value, value, value]
+            )
+        }
+
+        // The grid read every value as the server's text, and a JSON value or a NaN compares equal only as text. The
+        // server takes `toString` of a DateTime for ascending even where the clock goes back, and then skips granules
+        // that hold a match (measured on 24.8, 25.8 and 26.3). `concat` keeps it away from the sorting key.
         func loadedForm(of column: String) -> String {
             let quoted = clickHouseQuotedIdentifier(column)
-            return Self.matchesAsText(typeName(of: column)) ? "toString(\(quoted))" : quoted
+            let type = typeName(of: column)
+            if type.contains("DateTime") { return "concat(toString(\(quoted)), '')" }
+            return Self.matchesAsText(type) ? "toString(\(quoted))" : quoted
         }
 
         // The value typed is compared as the column stores it, read by the server: 1.50 is the 1.5 a float holds, NaN
