@@ -123,7 +123,7 @@ internal enum TeamEncryptionText {
                 isWarning: false,
                 title: title,
                 message: isOwner
-                    ? String(localized: "Teammates can keep working meanwhile.")
+                    ? String(localized: "Teammates with access can keep working meanwhile.")
                     : String(localized: "The owner is encrypting this library. You can keep working.")
             )
         case .sealed:

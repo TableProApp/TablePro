@@ -102,7 +102,7 @@ internal struct TeamEncryptionSheet: View {
         } else {
             TeamEncryptionProgressView(progress: progress)
             if model.canPause {
-                Text("You can close this. It goes on while TablePro is open, and teammates can keep working.")
+                Text("You can close this. It goes on while TablePro is open, and teammates with access can keep working.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("team-encryption-goes-on")

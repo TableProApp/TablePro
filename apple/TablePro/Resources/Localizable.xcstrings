@@ -435498,9 +435498,6 @@
         }
       }
     },
-    "Teammates can keep working meanwhile." : {
-
-    },
     "Teammates see that your keys changed. An owner or admin of each team confirms you again before you get its passwords." : {
       "localizations" : {
         "fr" : {
@@ -435540,6 +435537,9 @@
           }
         }
       }
+    },
+    "Teammates with access can keep working meanwhile." : {
+
     },
     "Teams" : {
       "localizations" : {
@@ -545770,7 +545770,7 @@
         }
       }
     },
-    "You can close this. It goes on while TablePro is open, and teammates can keep working." : {
+    "You can close this. It goes on while TablePro is open, and teammates with access can keep working." : {
 
     },
     "You can put it back from the Trash." : {
