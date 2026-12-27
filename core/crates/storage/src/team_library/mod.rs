@@ -140,11 +140,11 @@ pub struct TeamLibraryWriter {
 }
 
 // What only this device knows of a team, never synced: the team's name for an offline launch, its last pull, the items
-// this device put there (so a later publish removes only those), the copies a publish wrote that the team has not
-// taken yet, the copies Keep Theirs turned down, 0.88's edits still to apply, who last wrote each item, and the team's
-// envelopes of a connection kept against a teammate's deletion, sealed as the team held them, for Keep Mine (core
-// ADR 0085), the questions a save raised that the state file does not have yet, and whether sync already asked about the tunnel commands a build before core ADR 0126 kept out of the
-// store.
+// this device put there (so a later publish removes only those), the copies a publish wrote that the team has not taken
+// yet, the copies Keep Theirs turned down, 0.88's edits still to apply, who last wrote each item, and the team's
+// envelopes of a connection kept against a teammate's deletion, sealed as the team held them, for Keep Mine (core ADR
+// 0085), the questions a save raised that the state file does not have yet, and whether sync already asked about the
+// tunnel commands a build before core ADR 0126 kept out of the store.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TeamLibraryLocal {
     pub team_id: String,
@@ -466,8 +466,8 @@ impl TeamLibraryStore {
         )
     }
 
-    // One write, so an app that dies leaves all of it or none. The journal hears of the items alone: an envelope goes up
-    // with the pass its connection's write asks for.
+    // One write, so an app that dies leaves all of it or none. The journal hears of the items alone: an envelope goes
+    // up with the pass its connection's write asks for.
     pub fn save_blocking(
         &self,
         team_id: &str,
