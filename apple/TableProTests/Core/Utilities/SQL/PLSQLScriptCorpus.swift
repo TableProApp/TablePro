@@ -317,6 +317,42 @@ enum PLSQLScriptCorpus {
             ]
         ),
         PLSQLScriptCase(
+            name: "query named function",
+            script: """
+            WITH function AS (SELECT 1 a FROM dual) SELECT a FROM function;
+            WITH procedure (a) AS (SELECT 1 FROM dual) SELECT a FROM procedure;
+            SELECT 2 FROM dual;
+            """,
+            statements: [
+                "WITH function AS (SELECT 1 a FROM dual) SELECT a FROM function",
+                "WITH procedure (a) AS (SELECT 1 FROM dual) SELECT a FROM procedure",
+                "SELECT 2 FROM dual",
+            ]
+        ),
+        PLSQLScriptCase(
+            name: "insert whose query declares a function",
+            script: """
+            INSERT INTO t
+            WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual;
+            COMMIT;
+            """,
+            statements: [
+                "INSERT INTO t\nWITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual",
+                "COMMIT",
+            ]
+        ),
+        PLSQLScriptCase(
+            name: "inline function with a quoted name",
+            script: """
+            WITH FUNCTION "f" RETURN NUMBER IS BEGIN RETURN 1; END; SELECT "f" FROM dual;
+            SELECT 3 FROM dual;
+            """,
+            statements: [
+                "WITH FUNCTION \"f\" RETURN NUMBER IS BEGIN RETURN 1; END; SELECT \"f\" FROM dual",
+                "SELECT 3 FROM dual",
+            ]
+        ),
+        PLSQLScriptCase(
             name: "SQL*Plus slash lines end units and plain statements",
             script: """
             CREATE OR REPLACE PROCEDURE probe_p IS

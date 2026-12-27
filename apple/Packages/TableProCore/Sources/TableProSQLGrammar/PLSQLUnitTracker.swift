@@ -7,8 +7,9 @@ import Foundation
 /// - `DECLARE`, `BEGIN` and a labelled block are anonymous PL/SQL blocks.
 /// - `CREATE [OR REPLACE] [EDITIONABLE | NONEDITIONABLE]` followed by `PROCEDURE`, `FUNCTION`, `PACKAGE [BODY]`,
 ///   `TYPE [BODY]`, `TRIGGER` or `LIBRARY` is a stored unit.
-/// - `WITH FUNCTION` or `WITH PROCEDURE` is SQL whose `WITH` clause declares PL/SQL, so each declaration's `END;` is
-///   inside the statement and only the query after them ends it.
+/// - `WITH FUNCTION` or `WITH PROCEDURE` before a name is SQL whose `WITH` clause declares PL/SQL, so each
+///   declaration's `END;` is inside the statement and only the query after them ends it. The query of an `INSERT` can
+///   start with one too. `WITH function AS (...)` and `WITH function (a) AS (...)` name a query.
 /// - `CREATE JAVA` and `CREATE MLE MODULE` carry source in another language after `AS`, which only a `/` line or the
 ///   end of the script can end. So does a unit whose body is `WRAPPED`.
 /// - Everything else is SQL, and its first `;` ends it.
@@ -31,6 +32,9 @@ public struct PLSQLUnitTracker: SQLStatementBoundaryTracking {
         case afterCreate
         case afterCreateType
         case afterWith
+        case afterWithRoutine
+        // Plain SQL that a `WITH` can still come up in.
+        case statement
         case decided
     }
 
@@ -135,11 +139,17 @@ public struct PLSQLUnitTracker: SQLStatementBoundaryTracking {
             header = word == "BODY" ? .unitBody : nil
             return
         case .afterWith:
-            lead = .decided
-            if word == "FUNCTION" || word == "PROCEDURE" {
-                kind = .inlineDeclarations
-                header = .subprogram
+            lead = word == "FUNCTION" || word == "PROCEDURE" ? .afterWithRoutine : .statement
+            return
+        case .afterWithRoutine:
+            if word == "AS" {
+                lead = .statement
+            } else {
+                startInlineDeclarations()
             }
+            return
+        case .statement:
+            continueStatement(word)
             return
         case .decided:
             break
@@ -185,6 +195,7 @@ public struct PLSQLUnitTracker: SQLStatementBoundaryTracking {
             return
         }
         previousSymbol = symbol
+        leaveWith()
         guard !inLabel, tracksConstructs else { return }
         settlePendingBeforeNonWord()
         switch symbol {
@@ -201,6 +212,7 @@ public struct PLSQLUnitTracker: SQLStatementBoundaryTracking {
     public mutating func observeOpaqueToken() {
         previousSymbol = nil
         followsPeriod = false
+        leaveWith()
         guard tracksConstructs else { return }
         settlePendingBeforeNonWord()
     }
@@ -212,6 +224,9 @@ public struct PLSQLUnitTracker: SQLStatementBoundaryTracking {
         if pendingBodyKeyword, opener != SqlLexer.doubleQuote {
             pendingBodyKeyword = false
             header = nil
+        }
+        if lead == .afterWithRoutine, opener == SqlLexer.doubleQuote {
+            startInlineDeclarations()
         }
         observeOpaqueToken()
     }
@@ -284,8 +299,31 @@ public struct PLSQLUnitTracker: SQLStatementBoundaryTracking {
         case "WITH":
             lead = .afterWith
         default:
-            lead = .decided
+            lead = .statement
         }
+    }
+
+    private mutating func continueStatement(_ word: String) {
+        switch word {
+        case "WITH":
+            lead = .afterWith
+        // An INSERT with its rows written out has no query, and a dump is made of them.
+        case "VALUES":
+            lead = .decided
+        default:
+            break
+        }
+    }
+
+    private mutating func startInlineDeclarations() {
+        lead = .decided
+        kind = .inlineDeclarations
+        header = .subprogram
+    }
+
+    private mutating func leaveWith() {
+        guard lead == .afterWith || lead == .afterWithRoutine else { return }
+        lead = .statement
     }
 
     private mutating func continueCreate(_ word: String) {
