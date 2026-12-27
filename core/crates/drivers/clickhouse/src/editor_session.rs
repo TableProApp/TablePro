@@ -1,9 +1,8 @@
-use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use tablepro_core::sql_syntax::{SqlGrammar, session_state_after, used_database};
+use tablepro_core::sql_syntax::{SqlGrammar, clickhouse_session_holds, used_database};
 use tablepro_core::{
     CallOptions, DriverError, EditorSession, EditorSessionId, EditorSessionOptions, EditorSessionState,
     EditorSessionStatus, LossPhase, ResultSink, RunEnd, RunOptions, RunSummary, TimeoutPhase, TransactionState,
@@ -122,8 +121,7 @@ impl EditorSession for ClickHouseEditorSession {
         self.status.begin()?;
         let guard = options.cancel.clone().drop_guard();
         let used = used_database(sql.as_str(), SqlGrammar::ClickHouse);
-        let leaves_state =
-            !session_state_after(sql.as_str(), SqlGrammar::ClickHouse, &BTreeSet::new(), true).is_empty();
+        let leaves_state = clickhouse_session_holds(sql.as_str());
         let run = EditorRun {
             session: self.client(),
             control: self.control.clone(),
