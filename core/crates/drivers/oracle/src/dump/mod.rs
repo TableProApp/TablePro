@@ -400,7 +400,8 @@ impl CatalogRead<'_> {
                 continue;
             }
             // Without its partitions a table takes rows the original refuses.
-            if self.table.is_some() && cells.yes(8) {
+            let partitioned = cells.yes(8);
+            if self.table.is_some() && partitioned {
                 return Err(DriverError::Unsupported {
                     feature: UnsupportedFeature::PartitionedTableScript,
                 });
@@ -411,7 +412,12 @@ impl CatalogRead<'_> {
             });
             let own = constraints.remove(&key).unwrap_or_default();
             let identity_options = identities.remove(&key).unwrap_or_default();
-            self.table(key, temporary, own, identity_options, cells.text(7), &mut after)?;
+            let name = key.clone();
+            let written = self.table(key, temporary, own, identity_options, cells.text(7), &mut after)?;
+            if written && partitioned {
+                let reason = DumpSkipReason::PartitioningNotCarried;
+                self.skip(DumpObjectKind::Table, &name.0, &name.1, reason);
+            }
         }
         Ok(after)
     }
@@ -424,7 +430,7 @@ impl CatalogRead<'_> {
         identity_options: HashMap<String, String>,
         comment: Option<String>,
         after: &mut AfterData,
-    ) -> Result<(), DriverError> {
+    ) -> Result<bool, DriverError> {
         let relation = Relation {
             owner: owner.clone(),
             name: name.clone(),
@@ -456,7 +462,7 @@ impl CatalogRead<'_> {
         // Its rows, keys and indexes go with it.
         let Some(create) = create.filter(|create| safe_for_client(create).is_some()) else {
             self.skip(DumpObjectKind::Table, &owner, &name, DumpSkipReason::SplitsApart);
-            return Ok(());
+            return Ok(false);
         };
         self.catalog
             .objects
@@ -513,7 +519,7 @@ impl CatalogRead<'_> {
         if !comments.is_empty() {
             after.comments.push(object(DumpObjectKind::Comment, &name, comments));
         }
-        Ok(())
+        Ok(true)
     }
 
     fn view_columns(&self) -> Result<HashMap<TableKey, Vec<ViewColumn>>, DriverError> {

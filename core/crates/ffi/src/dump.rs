@@ -129,6 +129,7 @@ pub enum DumpSkipReasonTag {
     NotReadable,
     ExpressionNotCarried,
     VersioningNotCarried,
+    PartitioningNotCarried,
 }
 
 impl From<DumpSkipReason> for DumpSkipReasonTag {
@@ -145,6 +146,7 @@ impl From<DumpSkipReason> for DumpSkipReasonTag {
             DumpSkipReason::NotReadable => Self::NotReadable,
             DumpSkipReason::ExpressionNotCarried => Self::ExpressionNotCarried,
             DumpSkipReason::VersioningNotCarried => Self::VersioningNotCarried,
+            DumpSkipReason::PartitioningNotCarried => Self::PartitioningNotCarried,
             _ => Self::NotSupported,
         }
     }

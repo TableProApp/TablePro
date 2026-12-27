@@ -134,7 +134,7 @@ The type, the default and the generated expression of a column, the condition of
 
 External tables, tables of objects and tables with a nested table are skipped too. The export names everything it skipped.
 
-A dump writes a partitioned table as an ordinary one with all its rows, and doesn't say so yet.
+A dump writes a partitioned table as an ordinary one with all its rows, and names it with `DumpSkipReason::PartitioningNotCarried`.
 
 `fetch_table_script` has nowhere to name what it skipped, so it fails instead: with `IncompleteTableScript` when a key, an index or a comment can't go in, as when the login can't see the table a foreign key points at, and with `PartitionedTableScript` for a partitioned table.
 

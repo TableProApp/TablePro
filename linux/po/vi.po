@@ -6055,6 +6055,14 @@ msgstr ""
 #: crates/app/src/ui/export/export_failure_text.rs
 #, rust-format
 msgid ""
+"{name} loads as an ordinary table with all its rows: the file has no "
+"partitions."
+msgstr ""
+"{name} được nạp như bảng thường với đủ các dòng: tệp không có phân vùng."
+
+#: crates/app/src/ui/export/export_failure_text.rs
+#, rust-format
+msgid ""
 "The position of sequence {name} could not be read, so it starts over when "
 "the file loads."
 msgstr ""

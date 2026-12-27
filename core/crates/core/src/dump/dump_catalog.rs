@@ -238,6 +238,8 @@ pub enum DumpSkipReason {
     /// ordinary table with its period columns' values. Its history table
     /// is an ordinary table too.
     VersioningNotCarried,
+    /// A partitioned table, written as an ordinary one with all its rows.
+    PartitioningNotCarried,
 }
 
 /// What a dump of one scope writes, read from the catalog in one go.
