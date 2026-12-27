@@ -217,14 +217,26 @@ nonisolated enum OracleEngineFilters {
             return filter.value.allSatisfy(\.isWhitespace) ? nil : .raw(sql: filter.value)
         }
         guard let op = operators[filter.op] else { return nil }
+        let (value, secondValue) = op == .between ? bounds(of: filter) : (filter.value, filter.secondValue)
         return .column(
             column: filter.column,
             kind: kinds[filter.column]?.engineColumnKind,
             op: op,
-            value: filter.value,
-            secondValue: filter.secondValue,
+            value: value,
+            secondValue: secondValue,
             ignoresCase: !filter.isCaseSensitive
         )
+    }
+
+    // The host joins both bounds into `value`, and also gives the upper one on its own.
+    private static func bounds(of filter: PluginQueryFilter) -> (String, String?) {
+        guard let upper = filter.secondValue else {
+            let bounds = filter.value.split(separator: ",", maxSplits: 1, omittingEmptySubsequences: false)
+            guard bounds.count == 2 else { return (filter.value, nil) }
+            return (String(bounds[0]), String(bounds[1]))
+        }
+        let joined = "," + upper
+        return (filter.value.hasSuffix(joined) ? String(filter.value.dropLast(joined.count)) : filter.value, upper)
     }
 
     static let operators: [String: EngineFilterOp] = [
