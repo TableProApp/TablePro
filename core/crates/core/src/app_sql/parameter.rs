@@ -1,7 +1,7 @@
 use super::AppSqlError;
 use crate::column::{BoolStorage, ColumnDefault, ColumnInfo, ColumnKind, ColumnType, ReadForm, TextLength};
 use crate::dialect::SqlDialect;
-use crate::edit::parse_literal_text;
+use crate::edit::{EditParseError, parse_literal_text};
 use crate::value::Value;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,6 +70,8 @@ pub(super) fn typed_text(text: &str, type_name: &str, dialect: &dyn SqlDialect) 
     };
     match parse_literal_text(text, &column) {
         Ok(value) => (value, column),
+        // A moment in the session's zone, which the server knows.
+        Err(EditParseError::OffsetRequired) => (Value::Text(text.to_owned()), column),
         // `1.5` for a NUMBER(10,0), which the server rounds.
         Err(_) if column.kind.is_numeric() => {
             number(text.trim()).unwrap_or_else(|| (Value::Text(text.to_owned()), plain(TEXT)))
