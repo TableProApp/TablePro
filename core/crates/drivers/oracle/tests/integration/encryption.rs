@@ -233,11 +233,7 @@ async fn a_save_of_many_rows_is_stopped_on_an_encrypted_connection() {
 async fn a_server_with_small_packets_is_sent_small_packets() {
     let fixture = start().await;
     let set = fixture
-        .exec(&[
-            "bash",
-            "-c",
-            "printf '\\nDEFAULT_SDU_SIZE=1024\\n' >> \"$(readlink -f \"$ORACLE_HOME/network/admin/sqlnet.ora\")\"",
-        ])
+        .edit_network_file("printf '\\nDEFAULT_SDU_SIZE=1024\\n' >> \"$file\"")
         .await
         .expect("the setting");
     assert!(set.succeeded(), "{}", set.stderr_text());
