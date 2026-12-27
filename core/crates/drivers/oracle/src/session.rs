@@ -13,18 +13,13 @@ use crate::column_type::result_column;
 use crate::decode::{RegionNames, Zones, decode_row};
 use crate::describe::{Described, Description, load_object_types};
 use crate::encode::{Bind, as_binds, encode_params};
-use crate::errors::{ends_connection, map_error, map_error_after, map_statement_error};
+use crate::errors::{ends_connection, map_error, map_statement_error};
 use crate::server::Version;
-use crate::statement_role::starts_with_a_label;
 use crate::stop::StopGate;
 
 // The server sends this many rows at a time. Large values come inside their rows, so more would hold too much at once.
 const ROWS_PER_FETCH: u32 = 100;
 const MAX_ROWS_PER_FETCH: u32 = 1_000;
-
-// The crate knows a block by its first word, and sends one that starts with a label as SQL: ORA-00600 on 11.2.
-const FIRST_WITH_LABELS_AS_SQL: u32 = 23;
-const BLOCK: &str = "BEGIN ";
 
 // A connection while a call has it. Everything here blocks.
 pub(crate) struct Session<'a> {
@@ -57,12 +52,6 @@ impl<'a> Session<'a> {
     }
 
     pub(crate) fn run_with(&self, sql: &str, binds: &[&dyn ToDbValue]) -> Result<u64, DriverError> {
-        if starts_with_a_label(sql) && self.version()?.major < FIRST_WITH_LABELS_AS_SQL {
-            let outcome = self.client.execute(&format!("{BLOCK}{sql}\nEND;"), binds);
-            return self
-                .answer(outcome.map_err(|error| map_error_after(BLOCK, &error, sql)))
-                .map(|done| done.rows_affected());
-        }
         let outcome = self.client.execute(sql, binds);
         self.answer(outcome.map_err(|error| map_statement_error(&error, sql)))
             .map(|done| done.rows_affected())

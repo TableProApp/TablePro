@@ -134,12 +134,6 @@ pub(crate) fn names(sql: &str) -> impl Iterator<Item = String> {
         .map(|word| word.text)
 }
 
-pub(crate) fn starts_with_a_label(sql: &str) -> bool {
-    header(sql)
-        .first()
-        .is_some_and(|word| matches!(word.keyword(), "<" | "<<"))
-}
-
 pub(crate) fn commits(sql: &str) -> bool {
     header(sql).first().is_some_and(|word| word.keyword() == "COMMIT")
 }
@@ -177,7 +171,6 @@ mod tests {
         assert!(!locks_rows("SELECT 'for update' FROM t"));
         assert!(!locks_rows("SELECT (SELECT 1 FROM t FOR UPDATE) FROM t"));
         assert!(commits("commit work") && !commits("ROLLBACK"));
-        assert!(starts_with_a_label("-- a\n<<outer>> BEGIN NULL; END;") && !starts_with_a_label("BEGIN NULL; END;"));
     }
 
     #[test]

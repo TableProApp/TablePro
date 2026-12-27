@@ -4,8 +4,8 @@
 //
 //  Oracle scripts and the exact text each statement reaches the driver as. Every unit here was sent to Oracle 23ai
 //  in that form and compiled VALID or ran, which is what makes the expected text the right answer rather than a
-//  transcription of what the scanner happens to do. scripts/probes/check-oracle-plsql-terminators.sh re-measures the rules
-//  the corpus rests on.
+//  transcription of what the scanner happens to do. The core's plsql_terminators.rs measures the rules the corpus rests
+//  on.
 //
 
 import Foundation
