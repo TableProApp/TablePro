@@ -25,6 +25,12 @@ pub enum PrincipalRefusal {
     #[error("no privilege is granted on a whole schema")]
     SchemaScope { schema: String },
 
+    #[error("a role cannot hold {privilege}")]
+    RolePrivilege { privilege: String },
+
+    #[error("a role cannot be given {privilege} with the right to grant it on")]
+    RoleGrantOption { privilege: String },
+
     #[error("{privilege:?} is not a privilege's name")]
     PrivilegeName { privilege: String },
 }
@@ -39,6 +45,8 @@ impl PrincipalRefusal {
             Self::Rename => "principal.rename",
             Self::ColumnRevoke { .. } => "principal.column_revoke",
             Self::SchemaScope { .. } => "principal.schema_scope",
+            Self::RolePrivilege { .. } => "principal.role_privilege",
+            Self::RoleGrantOption { .. } => "principal.role_grant_option",
             Self::PrivilegeName { .. } => "principal.privilege_name",
         }
     }

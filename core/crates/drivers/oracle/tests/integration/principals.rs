@@ -285,6 +285,8 @@ async fn exported_grants_bring_back_what_was_there() {
         on_column("UPDATE", "PRICE"),
     ];
     carry_out(admin, principals.plan_grant(&held, &user)).await;
+    carry_out(admin, principals.plan_create(&new_role(ROLE))).await;
+    setup(admin, &["GRANT lane_read TO \"Lane User\" WITH ADMIN OPTION"]).await;
     setup(
         owner.as_ref(),
         &[
@@ -329,13 +331,23 @@ async fn exported_grants_bring_back_what_was_there() {
         principal.first().map(String::as_str),
         Some("GRANT CREATE SESSION TO \"Lane User\" WITH ADMIN OPTION")
     );
+    for expected in [
+        "GRANT SELECT ON \"TABLEPRO\".\"LANE_IDS\" TO \"Lane User\"",
+        "GRANT EXECUTE ON \"TABLEPRO\".\"LANE_WORK\" TO \"Lane User\"",
+        "GRANT \"LANE_READ\" TO \"Lane User\" WITH ADMIN OPTION",
+    ] {
+        assert!(
+            principal.iter().any(|sql| sql == expected),
+            "{expected}: {principal:#?}"
+        );
+    }
     // The owner sees the grants on its own objects without the DBA views.
     assert_eq!(export(owner.as_ref(), &of_schema).await, schema);
 
     carry_out(admin, principals.plan_drop(&user)).await;
     setup(admin, &["REVOKE SELECT ON tablepro.lane_view FROM PUBLIC"]).await;
     carry_out(admin, principals.plan_create(&new_user(USER, PASSWORD, Vec::new()))).await;
-    for exported in [&schema, &principal] {
+    for exported in [&principal, &schema] {
         let statements: Vec<&str> = exported.iter().map(String::as_str).collect();
         setup(admin, &statements).await;
     }

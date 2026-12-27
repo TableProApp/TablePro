@@ -12,6 +12,7 @@ use tablepro_core::{CallOptions, DriverError};
 use crate::connection::OracleConnection;
 use crate::server::Server;
 use crate::session::Session;
+use queries::Held;
 
 // READ lets a login query a table without locking its rows, as SELECT can with FOR UPDATE.
 const FIRST_WITH_READ: u32 = 12;
@@ -34,8 +35,10 @@ impl PrincipalManagement for OracleConnection {
 
     async fn fetch_grants(&self, principal: &PrincipalRef, options: CallOptions) -> Result<Vec<Grant>, DriverError> {
         let principal = principal.clone();
-        self.read(options, move |session, _| queries::grants(session, &principal))
-            .await
+        self.read(options, move |session, _| {
+            queries::grants(session, &principal, Held::OnTablesAndViews)
+        })
+        .await
     }
 
     async fn list_grantable_children(
@@ -100,6 +103,7 @@ impl PrincipalManagement for OracleConnection {
     }
 
     fn plan_grant(&self, grants: &[Grant], to: &PrincipalRef) -> Planned {
+        statements::check_grants(grants, to.kind)?;
         statements::grant(grants, &to.name, self.server()).map(planned)
     }
 
@@ -114,7 +118,10 @@ fn planned(statements: Vec<String>) -> Vec<PrincipalStatement> {
 
 fn grant_statements(session: &Session<'_>, server: &Server, of: &GrantsOf) -> Result<Vec<String>, DriverError> {
     let held = match of {
-        GrantsOf::Principal(principal) => vec![(principal.name.clone(), queries::grants(session, principal)?)],
+        GrantsOf::Principal(principal) => {
+            let grants = queries::grants(session, principal, Held::OnNamedObjects)?;
+            vec![(principal.name.clone(), grants)]
+        }
         GrantsOf::Object(object) => {
             let relation = server.relation(object);
             queries::grants_on(session, &relation.owner, Some(&relation.name))?
@@ -129,6 +136,10 @@ fn grant_statements(session: &Session<'_>, server: &Server, of: &GrantsOf) -> Re
                 detail: refusal.to_string(),
             })?,
         );
+    }
+    if let GrantsOf::Principal(principal) = of {
+        let roles = queries::memberships(session, principal)?;
+        written.extend(statements::grant_roles(&roles, &principal.name));
     }
     Ok(written)
 }
