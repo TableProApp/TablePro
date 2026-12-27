@@ -1,6 +1,9 @@
 package app.tablepro.model.browse
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.CreationExtras
 import app.tablepro.ffi.RunOutcome
 import app.tablepro.interop.DatabaseSession
 import app.tablepro.interop.Prompter
@@ -11,6 +14,7 @@ import app.tablepro.model.session.SessionStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -20,18 +24,19 @@ import org.junit.Assert.assertTrue
 import org.junit.rules.ExternalResource
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import kotlin.reflect.KClass
 import kotlin.time.Duration.Companion.seconds
 
 /** A saved connection to a SQLite shop, on the real core. */
-class Shop : ExternalResource() {
+public class Shop : ExternalResource() {
     private val folder = TemporaryFolder()
     private val process = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var core: TableProCore
-    lateinit var file: File
+    public lateinit var file: File
         private set
-    lateinit var sessions: SessionStore<DatabaseSession>
+    public lateinit var sessions: SessionStore<DatabaseSession>
         private set
-    lateinit var connectionId: String
+    public lateinit var connectionId: String
         private set
 
     override fun before() {
@@ -56,7 +61,7 @@ class Shop : ExternalResource() {
     }
 
     /** Runs statements as another program would, past the session under test. */
-    suspend fun run(vararg statements: String) {
+    public suspend fun run(vararg statements: String) {
         val session = core.sessions.openFile(file.path)
         val editor = session.openEditor()
         for (statement in statements) {
@@ -70,7 +75,7 @@ class Shop : ExternalResource() {
     }
 
     /** The first column of what [query] returns. */
-    suspend fun read(query: String): List<String?> {
+    public suspend fun read(query: String): List<String?> {
         val session = core.sessions.openFile(file.path)
         val editor = session.openEditor()
         val values =
@@ -104,17 +109,24 @@ class Shop : ExternalResource() {
     }
 }
 
-suspend fun <T> StateFlow<T>.reach(state: (T) -> Boolean): T =
+public suspend fun <T> StateFlow<T>.reach(state: (T) -> Boolean): T =
     try {
         withTimeout(10.seconds) { first(state) }
-    } catch (error: kotlinx.coroutines.TimeoutCancellationException) {
+    } catch (error: TimeoutCancellationException) {
         throw AssertionError("still $value", error)
     }
 
 /** What the owner of a view model does at its end. */
-fun ViewModel.end() {
-    androidx.lifecycle.ViewModelStore().apply {
-        put("it", this@end)
-        clear()
-    }
+public fun ViewModel.end() {
+    val store = ViewModelStore()
+    val factory =
+        object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(
+                modelClass: KClass<T>,
+                extras: CreationExtras,
+            ): T = this@end as T
+        }
+    ViewModelProvider.create(store, factory)[this::class]
+    store.clear()
 }

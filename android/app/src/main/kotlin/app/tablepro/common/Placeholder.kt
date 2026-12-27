@@ -2,6 +2,7 @@ package app.tablepro.common
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -65,7 +66,7 @@ fun Placeholder(
     }
 }
 
-/** [title] says what failed. The server's own words follow when it sent some, and the code to report always does. */
+/** [title] says what failed, and [errorDetails] why. */
 @Composable
 fun ErrorPlaceholder(
     title: String,
@@ -73,22 +74,23 @@ fun ErrorPlaceholder(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val code = stringResource(R.string.error_code, error.code)
     Placeholder(
         icon = R.drawable.ic_error,
         title = title,
         modifier = modifier,
-        body = listOfNotNull(error.info.server?.message, code).joinToString("\n\n"),
+        body = errorDetails(error),
         actionLabel = stringResource(R.string.retry),
         onAction = onRetry,
     )
 }
 
+/** Nothing at first, since what loads fast enough only flickers. */
 @Composable
 fun LoadingPlaceholder(
     label: String,
     modifier: Modifier = Modifier,
 ) {
+    if (!rememberIsLate()) return Box(modifier.fillMaxSize())
     CenteredColumn(modifier) {
         CircularProgressIndicator(Modifier.semantics { contentDescription = label })
     }

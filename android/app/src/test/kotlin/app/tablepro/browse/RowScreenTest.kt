@@ -1,0 +1,236 @@
+package app.tablepro.browse
+
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.SavedStateHandle
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.tablepro.ffi.PlannedStatement
+import app.tablepro.ffi.ValueKind
+import app.tablepro.interop.TableProException
+import app.tablepro.model.browse.EditField
+import app.tablepro.model.browse.FieldDraft
+import app.tablepro.model.browse.PageView
+import app.tablepro.model.browse.RowAddress
+import app.tablepro.model.browse.RowSources
+import app.tablepro.model.browse.RowUiState
+import app.tablepro.model.browse.RowViewModel
+import app.tablepro.model.browse.SaveStep
+import app.tablepro.model.browse.Shop
+import app.tablepro.model.browse.TableAddress
+import app.tablepro.model.browse.TableChanges
+import app.tablepro.model.browse.end
+import app.tablepro.theme.TableProTheme
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class RowScreenTest {
+    @get:Rule(order = 0)
+    val shop = Shop()
+
+    @get:Rule(order = 1)
+    val compose = createComposeRule()
+
+    private lateinit var row: RowViewModel
+    private lateinit var goBack: () -> Unit
+    private val asked = mutableListOf<String>()
+
+    @After
+    fun end() {
+        if (::row.isInitialized) row.end()
+    }
+
+    @Test
+    fun `a change goes from the field to the database`() {
+        show("customers", place = 1)
+        waitFor("Row 2")
+        compose.onNodeWithContentDescription("Edit row").performClick()
+        waitFor("Edit row 2")
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+
+        field("Customer 2").performTextReplacement("Ada")
+        compose.onNodeWithText("Save").assertIsEnabled().performClick()
+
+        waitFor("Row 2")
+        scrollTo("ADA")
+        runBlocking { assertEquals(listOf("Ada"), shop.read("SELECT name FROM customers WHERE id = 2")) }
+    }
+
+    @Test
+    fun `the key says why it cannot be typed in`() {
+        show("customers", place = 0)
+        waitFor("Row 1")
+        compose.onNodeWithContentDescription("Edit row").performClick()
+
+        waitFor("Rows are found by their key, so it can’t be changed here.")
+        scrollTo("The server fills this in.")
+    }
+
+    @Test
+    fun `null and undo are in the field's menu, and typing takes null back`() {
+        show("customers", place = 0)
+        waitFor("Row 1")
+        compose.onNodeWithContentDescription("Edit row").performClick()
+        waitFor("Edit row 1")
+
+        compose.onNodeWithContentDescription("Options for email").performClick()
+        compose.onNodeWithText("Set to NULL").performClick()
+        compose.onNodeWithText("Changed").assertExists()
+        assertEquals(FieldDraft.Null, draft("email"))
+
+        compose.onNodeWithContentDescription("Options for email").performClick()
+        compose.onNodeWithText("Undo change").performClick()
+        compose.waitForIdle()
+        assertEquals(null, draft("email"))
+
+        field("c1@example.com").performTextClearance()
+        compose.waitForIdle()
+        assertEquals(FieldDraft.Text(""), draft("email"))
+    }
+
+    @Test
+    fun `back asks before it loses what was typed`() {
+        show("customers", place = 0)
+        waitFor("Row 1")
+        compose.onNodeWithContentDescription("Edit row").performClick()
+        waitFor("Edit row 1")
+        field("Customer 1").performTextReplacement("Ada")
+
+        compose.waitForIdle()
+        compose.runOnUiThread { goBack() }
+        compose.onNodeWithText("Discard changes to this row?").assertIsDisplayed()
+        compose.onNodeWithText("Keep editing").performClick()
+        field("Ada").assertExists()
+
+        compose.runOnUiThread { goBack() }
+        compose.onNodeWithText("Discard").performClick()
+        waitFor("Row 1")
+        assertEquals("the page is still there", emptyList<String>(), asked)
+    }
+
+    @Test
+    fun `a value the column cannot hold says so at its field`() {
+        val amount =
+            EditField(
+                column = 0,
+                name = "amount",
+                typeName = "int4",
+                kind = ValueKind.INTEGER,
+                start = FieldDraft.Text("5"),
+                draft = FieldDraft.Text("x"),
+                takesNull = true,
+                takesEmpty = false,
+                takesDefault = false,
+                problem = "edit.invalid_integer",
+            )
+        show(editing(amount))
+
+        compose.onNodeWithText("Enter a whole number.", useUnmergedTree = true).assertExists()
+        compose.onNode(hasSetTextAction()).assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.Error, "Enter a whole number."),
+        )
+    }
+
+    @Test
+    fun `safe mode shows what will run before it does`() {
+        val statement = PlannedStatement("UPDATE customers SET name = ? WHERE id = ?", listOf("'Ada'", "1"))
+        show(editing(step = SaveStep.Asking(deletes = 0, listOf(statement))))
+
+        compose
+            .onNodeWithText("Safe Mode asks before every change to Shop. This statement will run:")
+            .assertIsDisplayed()
+        compose.onNodeWithText("Values: 'Ada', 1").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a save nobody knows the end of offers to look, not to save again`() {
+        show(editing(step = SaveStep.Unknown(TableProException.cancelled())))
+
+        compose.onNodeWithText("It’s not known whether this was saved").assertIsDisplayed()
+        compose.onNodeWithText("Check").performClick()
+
+        assertEquals(listOf("check"), asked)
+    }
+
+    private fun editing(
+        field: EditField? = null,
+        step: SaveStep? = null,
+    ) = RowUiState.Editing(number = 1, listOfNotNull(field), step)
+
+    private fun draft(name: String) = (row.uiState.value as RowUiState.Editing).fields.single { it.name == name }.draft
+
+    private fun field(text: String) = compose.onNode(hasSetTextAction() and hasText(text))
+
+    private fun scrollTo(text: String) {
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasAnyDescendant(hasText(text)) or hasText(text))
+    }
+
+    private fun waitFor(text: String) =
+        compose.waitUntil("$text is shown", WAIT) {
+            compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+
+    private fun show(state: RowUiState) =
+        compose.setContent {
+            TableProTheme {
+                RowScreen(
+                    tableName = "customers",
+                    place = "Shop",
+                    connectionName = "Shop",
+                    uiState = state,
+                    actions = RowActions(form = FormActions(onCheckAgain = { asked += "check" })),
+                )
+            }
+        }
+
+    private fun show(
+        name: String,
+        place: Int,
+    ) {
+        val table = TableAddress(shop.connectionId, database = null, schema = null, name)
+        row =
+            RowViewModel(
+                RowAddress(table, sourceId = null, PageView(), place),
+                SavedStateHandle(),
+                shop.sessions,
+                RowSources(),
+                TableChanges(),
+            )
+        compose.setContent { TableProTheme { Page(name) } }
+    }
+
+    @Composable
+    private fun Page(name: String) {
+        val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+        goBack = { dispatcher?.onBackPressed() }
+        val unsaved = rememberUnsavedChanges()
+        UnsavedChangesDialog(unsaved)
+        RowScreen(name, "Shop", "Shop", unsaved, onClose = { asked += "close" }, row)
+    }
+
+    private companion object {
+        const val WAIT = 10_000L
+    }
+}

@@ -58,8 +58,12 @@ class ConnectionsScreenTest {
     }
 
     @Test
-    fun `loading is announced`() {
+    fun `loading is announced once it takes a while`() {
+        compose.mainClock.autoAdvance = false
         show(ConnectionsUiState.Loading)
+        compose.onNodeWithContentDescription("Loading").assertDoesNotExist()
+
+        compose.mainClock.advanceTimeBy(300)
 
         compose.onNodeWithContentDescription("Loading").assertIsDisplayed()
     }

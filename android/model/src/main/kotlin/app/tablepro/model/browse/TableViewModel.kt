@@ -127,6 +127,10 @@ public class TableViewModel
         private var describing: Job? = null
 
         init {
+            onWorkEnd {
+                uiState.value.page?.close()
+                hold.close()
+            }
             viewModelScope.launch { wanted.collectLatest(::read) }
             viewModelScope.launch { changes.of(address).collect { refresh() } }
             viewModelScope.launch {
@@ -205,11 +209,6 @@ public class TableViewModel
         public fun stopDelete(): Unit = save.stop()
 
         public fun dismissDelete(): Unit = mutableUiState.update { it.copy(delete = null) }
-
-        override fun onCleared() {
-            uiState.value.page?.close()
-            hold.close()
-        }
 
         private fun delete(isConfirmed: Boolean) {
             val page = uiState.value.page ?: return
