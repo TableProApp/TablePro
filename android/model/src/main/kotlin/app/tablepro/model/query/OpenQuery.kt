@@ -1,0 +1,347 @@
+package app.tablepro.model.query
+
+import app.tablepro.ffi.DataModelTag
+import app.tablepro.ffi.ErrorInfo
+import app.tablepro.ffi.HistoryOutcomeTag
+import app.tablepro.ffi.HistoryRun
+import app.tablepro.ffi.HistoryRunDetails
+import app.tablepro.ffi.HistorySourceTag
+import app.tablepro.ffi.RunSettings
+import app.tablepro.ffi.ScriptPlanInfo
+import app.tablepro.ffi.ScriptRunEvent
+import app.tablepro.ffi.SessionLoss
+import app.tablepro.interop.DatabaseSession
+import app.tablepro.interop.QueryEditor
+import app.tablepro.interop.ScriptRun
+import app.tablepro.interop.TableProCore
+import app.tablepro.interop.TableProException
+import app.tablepro.model.session.SessionState
+import app.tablepro.model.session.SessionStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlin.time.TimeSource
+
+/**
+ * One query of a connection: its own line to the server, what runs on it and what came back. It belongs to the process,
+ * so a run goes on when the screen that started it is gone. It never runs anything by itself.
+ */
+public class OpenQuery internal constructor(
+    public val key: QueryKey,
+    private val process: CoroutineScope,
+    private val core: Deferred<TableProCore>,
+    private val sessions: SessionStore<DatabaseSession>,
+) {
+    internal val draft = QueryDraft(key, core, process)
+    private val mutableState = MutableStateFlow(QueryState())
+    public val state: StateFlow<QueryState> = mutableState.asStateFlow()
+
+    // Whoever has the turn may touch the line and the rows.
+    private val turn = Mutex()
+    private var line: Line? = null
+    private var shown: ScriptRun? = null
+
+    // Under the lock of this object, so Stop reaches a run at any moment.
+    private var work: Job? = null
+    private var script: ScriptRun? = null
+
+    private val watcher =
+        process.launch {
+            sessions.state(key.connectionId).collect { session ->
+                stopIfDisconnected()
+                turn.withLock { follow(session) }
+            }
+        }
+
+    /** Sends [plan], whose text starts at [offset] in the query. Null when something runs already. */
+    public fun run(
+        plan: ScriptPlanInfo,
+        sql: String,
+        offset: Int,
+    ): Job? =
+        start {
+            try {
+                perform(plan, offset, ::show)?.let { ended -> record(sql, ended) }
+            } catch (error: TableProException) {
+                mutableState.update { it.copy(failure = error) }
+            }
+        }
+
+    /** Stops what runs. What came back before stays. */
+    @Synchronized
+    public fun stop() {
+        if (work?.isActive != true) return
+        mutableState.update { it.copy(running = it.running?.copy(isStopping = true)) }
+        script?.cancel() ?: work?.cancel()
+    }
+
+    /** Commits or rolls back the open transaction, because the person said so. The results stay. */
+    public suspend fun endTransaction(commit: Boolean): TransactionEnd {
+        val ending =
+            start {
+                try {
+                    val session = sessions.connect(key.connectionId)
+                    val engine = core.await().engines.find { it.id == session.driverId }
+                    val plan = session.plan(endTransactionSql(engine?.dataModel, commit))
+                    val results = perform(plan, offset = 0) { _, _ -> }?.results
+                    when (val failure = results?.failure) {
+                        is QueryEntry.Failed -> TransactionEnd.Refused(failure.error)
+                        null -> if (results == null || results.isStopped) TransactionEnd.Unsure else TransactionEnd.Done
+                        else -> TransactionEnd.Unsure
+                    }
+                } catch (error: TableProException) {
+                    TransactionEnd.Refused(error.info)
+                }
+            } ?: return TransactionEnd.Unsure
+        return try {
+            ending.await()
+        } catch (_: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            TransactionEnd.Unsure
+        }
+    }
+
+    /** Clears what [QueryState.lost] and [QueryState.failure] said. */
+    public fun dismissFailure(): Unit = mutableState.update { it.copy(lost = null, failure = null) }
+
+    /** Stops what runs and gives up the line, which rolls back an open transaction. */
+    internal suspend fun close(): Unit =
+        withContext(NonCancellable) {
+            watcher.cancel()
+            stop()
+            synchronized(this@OpenQuery) { work }?.join()
+            turn.withLock {
+                hangUp()
+                letGoOfRows()
+            }
+        }
+
+    private fun <T> start(run: suspend () -> T): Deferred<T>? =
+        synchronized(this) {
+            if (work?.isActive == true) return null
+            val progress = QueryProgress(TimeSource.Monotonic.markNow())
+            mutableState.update { it.copy(running = progress, failure = null, lost = null) }
+            script = null
+            process
+                .async(start = CoroutineStart.LAZY) { turn.withLock { run() } }
+                .also { job ->
+                    work = job
+                    // Also when it was stopped before it began.
+                    job.invokeOnCompletion { ended(job) }
+                    job.start()
+                }
+        }
+
+    @Synchronized
+    private fun ended(job: Job) {
+        // The next one may have started already.
+        if (work !== job) return
+        script = null
+        mutableState.update { it.copy(running = null) }
+    }
+
+    /** Null when the line was lost and the person has to hear of it first. */
+    private suspend fun perform(
+        plan: ScriptPlanInfo,
+        offset: Int,
+        progress: suspend (ScriptRun, QueryResults) -> Unit,
+    ): EndedRun? =
+        // The connection stays open until this ends, also when the last window goes.
+        sessions.hold(key.connectionId).use {
+            val session = sessions.connect(key.connectionId)
+            val line = line(session) ?: return null
+            val database = line.editor.database ?: session.database
+            val startedAtMs = System.currentTimeMillis()
+            currentCoroutineContext().ensureActive()
+            val run =
+                synchronized(this) {
+                    work?.ensureActive()
+                    line.editor.run(plan, Settings).also { script = it }
+                }
+            withContext(NonCancellable) {
+                val reader = ScriptReader(run, plan, offset)
+                try {
+                    run.events.collect { event ->
+                        when (event) {
+                            is ScriptRunEvent.Batch -> reader.read(event)
+                            is ScriptRunEvent.Finished -> finish(line, event).also { reader.finish() }
+                        }
+                        progress(run, reader.results)
+                    }
+                } finally {
+                    if (shown !== run) run.close()
+                }
+                EndedRun(session, database, startedAtMs, reader.results)
+            }
+        }
+
+    private suspend fun line(session: DatabaseSession): Line? {
+        line?.let { line ->
+            if (line.session === session && line.editor.loss() == null) return line
+            lose(line)
+            if (state.value.lost != null) return null
+        }
+        return Line(session, session.openEditor()).also { line = it }
+    }
+
+    private suspend fun finish(
+        line: Line,
+        end: ScriptRunEvent.Finished,
+    ) {
+        if (end.lost) {
+            if (end.lossTold) hangUp() else lose(line)
+        } else {
+            val database = line.editor.database
+            mutableState.update { it.copy(transaction = end.transaction.toState(it.transaction), database = database) }
+        }
+    }
+
+    /** The rows of the run before go once the new ones took their place. */
+    private fun show(
+        run: ScriptRun,
+        results: QueryResults,
+    ) {
+        mutableState.update { it.copy(results = results) }
+        if (shown !== run) {
+            shown?.close()
+            shown = run
+        }
+    }
+
+    /** The core lets a statement go on after its session was closed. */
+    @Synchronized
+    private fun stopIfDisconnected() {
+        if (script != null && sessions.state(key.connectionId).value is SessionState.Closed) stop()
+    }
+
+    private suspend fun follow(session: SessionState<DatabaseSession>) {
+        if (session is SessionState.Closed) {
+            hangUp()
+            letGoOfRows()
+            return
+        }
+        val line = line ?: return
+        if ((session as? SessionState.Open)?.session !== line.session || line.editor.loss() != null) lose(line)
+    }
+
+    /** The line went without anybody asking. What it held is told once. */
+    private suspend fun lose(line: Line) {
+        val loss = line.editor.loss() ?: SessionLoss(state.value.transaction != TransactionState.None, emptyList())
+        hangUp()
+        if (loss.inTransaction || loss.kinds.isNotEmpty()) mutableState.update { it.copy(lost = loss) }
+    }
+
+    private suspend fun hangUp() {
+        val line = line ?: return
+        this.line = null
+        mutableState.update { it.copy(transaction = TransactionState.None, database = null) }
+        try {
+            line.editor.close()
+        } catch (_: TableProException) {
+            // The server is gone already, and there is nothing to do about it.
+        }
+    }
+
+    private fun letGoOfRows() {
+        mutableState.update { it.copy(results = null) }
+        shown?.close()
+        shown = null
+    }
+
+    private suspend fun record(
+        sql: String,
+        ended: EndedRun,
+    ) {
+        try {
+            core.await().history.record(ended.session, ended.toHistory(sql))
+        } catch (_: TableProException) {
+            // The run stands, whether or not the history could keep it.
+        }
+    }
+
+    private class Line(
+        val session: DatabaseSession,
+        val editor: QueryEditor,
+    )
+
+    private class EndedRun(
+        val session: DatabaseSession,
+        val database: String?,
+        val startedAtMs: Long,
+        val results: QueryResults,
+    ) {
+        fun toHistory(sql: String) =
+            HistoryRun(
+                sql = sql,
+                executedAtMs = startedAtMs,
+                durationUs = results.elapsed.inWholeMicroseconds,
+                rowsAffected = results.rowsAffected,
+                outcome = outcome(),
+                details =
+                    HistoryRunDetails(
+                        database = database,
+                        schema = null,
+                        source = HistorySourceTag.EDITOR,
+                        statementType = null,
+                        firstRowUs = null,
+                        serverUs = null,
+                        fingerprint = null,
+                    ),
+            )
+
+        private fun outcome(): HistoryOutcomeTag =
+            when (val failure = results.failure) {
+                is QueryEntry.Failed -> {
+                    HistoryOutcomeTag.Failed(failure.error.server?.message ?: failure.error.message)
+                }
+
+                null -> {
+                    if (results.isStopped) HistoryOutcomeTag.Cancelled else HistoryOutcomeTag.Succeeded
+                }
+
+                else -> {
+                    HistoryOutcomeTag.Failed("timeout")
+                }
+            }
+    }
+
+    private companion object {
+        /** The rows stay in memory until the next run, so a phone keeps fewer bytes of them than the core would. */
+        val Settings = RunSettings(rowLimit = null, timeoutMs = null, byteLimit = 32uL * 1024uL * 1024uL)
+    }
+}
+
+public sealed interface TransactionEnd {
+    public data object Done : TransactionEnd
+
+    public data class Refused(
+        public val error: ErrorInfo,
+    ) : TransactionEnd
+
+    /** It was stopped, or the connection went before it. [QueryState] says how the transaction stands. */
+    public data object Unsure : TransactionEnd
+}
+
+/** Redis has no COMMIT: what it queued since MULTI runs with EXEC. */
+private fun endTransactionSql(
+    model: DataModelTag?,
+    commit: Boolean,
+) = when {
+    model == DataModelTag.KEY_VALUE -> if (commit) "EXEC" else "DISCARD"
+    commit -> "COMMIT"
+    else -> "ROLLBACK"
+}
