@@ -3,6 +3,21 @@ import Foundation
 import TableProPluginKit
 import Testing
 
+private final class StubCompiledPlugin: NSObject, TableProPlugin, DriverPlugin {
+    static let pluginName = "Stub"
+    static let pluginVersion = "1.0.0"
+    static let pluginDescription = "Test plugin"
+    static let capabilities: [PluginCapability] = [.databaseDriver]
+    static let databaseTypeId = "compiled-stub-db"
+    static let databaseDisplayName = "Stub"
+    static let iconName = "cylinder"
+    static let defaultPort = 9_999
+
+    func createDriver(config: DriverConnectionConfig) -> any PluginDatabaseDriver {
+        OracleEngineDriver(config: config)
+    }
+}
+
 @MainActor
 struct CompiledDriverTests {
     private static let oracleId = "com.TablePro.OracleDriver"
@@ -33,7 +48,7 @@ struct CompiledDriverTests {
         return url
     }
 
-    @Test("Oracle is offered from launch as a built-in driver, and its driver is made on first use")
+    @Test("Oracle is offered from launch as a built-in driver")
     func oracleIsBuiltIn() async throws {
         try await withPluginsFolder { folder in
             let manager = PluginManager(builtInPluginsURL: nil, userPluginsDir: folder)
@@ -46,7 +61,24 @@ struct CompiledDriverTests {
             #expect(entry.source == .builtIn)
             #expect(manager.isDriverInstalled(for: .oracle))
             #expect(manager.driverPlugins["Oracle"] == nil)
-            #expect(manager.driverPlugin(for: .oracle) is OracleEnginePlugin)
+            #expect(manager.compiledDriver(servingTypeId: "Oracle")?.plugin is OracleEnginePlugin.Type)
+        }
+    }
+
+    // On a type of its own: activating Oracle here would change the metadata every other suite reads.
+    @Test("A compiled driver is made on first use, and one instance serves from then on")
+    func activatesOnFirstUse() async throws {
+        try await withPluginsFolder { folder in
+            let stub = CompiledDriver(id: "com.example.stub", plugin: StubCompiledPlugin.self)
+            let manager = PluginManager(builtInPluginsURL: nil, userPluginsDir: folder, compiledDrivers: [stub])
+            defer { PluginMetadataRegistry.shared.unregister(typeId: StubCompiledPlugin.databaseTypeId) }
+            manager.loadPlugins()
+            await manager.waitForInitialLoad()
+            #expect(manager.driverPlugins.isEmpty)
+
+            let type = DatabaseType(rawValue: StubCompiledPlugin.databaseTypeId)
+            let first = try #require(manager.driverPlugin(for: type) as? StubCompiledPlugin)
+            #expect(manager.driverPlugin(for: type) as? StubCompiledPlugin === first)
         }
     }
 
@@ -67,7 +99,7 @@ struct CompiledDriverTests {
             #expect(manager.plugins.filter { $0.serves("Oracle") }.map(\.source) == [.builtIn])
             #expect(manager.rejectedPlugins.isEmpty)
             #expect(manager.lazyDriverURLs.isEmpty)
-            #expect(manager.driverPlugin(for: .oracle) is OracleEnginePlugin)
+            #expect(manager.compiledDriver(servingTypeId: "Oracle")?.plugin is OracleEnginePlugin.Type)
         }
     }
 
