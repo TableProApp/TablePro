@@ -352,10 +352,6 @@ msgstr "Đang kiểm tra xem có thể sửa các dòng này không…"
 msgid "The table’s columns couldn’t be read, so its rows can’t be edited"
 msgstr "Không đọc được các cột của bảng nên không thể sửa các dòng"
 
-#: crates/app/src/services/file_key.rs
-msgid "This file is not encrypted, so its encryption key was not used."
-msgstr "Tệp này không được mã hóa, nên khóa mã hóa của nó không được dùng."
-
 #: crates/app/src/services/history_availability.rs
 msgid ""
 "The query history was written by a newer version of TablePro. Update "
@@ -4193,6 +4189,66 @@ msgid ""
 "name."
 msgstr "Cơ sở dữ liệu này không kết nối qua socket. Hãy nhập tên máy chủ."
 
+#: crates/app/src/ui/error_text/connection_warning.rs
+msgid "This file is not encrypted, so its encryption key was not used."
+msgstr "Tệp này không được mã hóa, nên khóa mã hóa của nó không được dùng."
+
+#: crates/app/src/ui/error_text/connection_warning.rs
+msgid ""
+"This connection is not encrypted. To encrypt it, set TLS to Require or a "
+"stricter mode."
+msgstr ""
+"Kết nối này không được mã hóa. Để mã hóa, hãy đặt TLS thành Bắt buộc hoặc một "
+"chế độ chặt hơn."
+
+#: crates/app/src/ui/error_text/connection_warning.rs
+msgid "This account’s password expires today"
+msgstr "Mật khẩu của tài khoản này hết hạn hôm nay"
+
+#: crates/app/src/ui/error_text/connection_warning.rs
+#, rust-format
+msgid "This account’s password expires in {n} day"
+msgid_plural "This account’s password expires in {n} days"
+msgstr[0] "Mật khẩu của tài khoản này hết hạn sau {n} ngày"
+
+#: crates/app/src/ui/error_text/connection_warning.rs
+msgid "This account’s password expires soon"
+msgstr "Mật khẩu của tài khoản này sắp hết hạn"
+
+#: crates/app/src/ui/error_text/driver.rs
+#, rust-format
+msgid ""
+"The listener sent this connection to {host}:{port}, which its tunnel does "
+"not reach. Edit the connection to use that host and port, then connect again."
+msgstr ""
+"Listener chuyển kết nối này tới {host}:{port}, nơi tunnel của nó không tới "
+"được. Hãy sửa kết nối để dùng máy chủ và cổng đó, rồi kết nối lại."
+
+#: crates/app/src/ui/error_text/driver.rs
+#, rust-format
+msgid ""
+"The listener sent this connection to {host}:{port}, which takes only TLS. "
+"Edit the connection to turn TLS on, then connect again."
+msgstr ""
+"Listener chuyển kết nối này tới {host}:{port}, nơi chỉ nhận TLS. Hãy sửa kết "
+"nối để bật TLS, rồi kết nối lại."
+
+#: crates/app/src/ui/error_text/driver.rs
+msgid ""
+"The listener kept sending this connection to another address. Ask the "
+"server’s administrator to check its configuration."
+msgstr ""
+"Listener liên tục chuyển kết nối này sang địa chỉ khác. Hãy nhờ quản trị viên "
+"máy chủ kiểm tra cấu hình của nó."
+
+#: crates/app/src/ui/error_text/driver.rs
+msgid ""
+"The listener sent this connection to an address TablePro could not read. Ask "
+"the server’s administrator to check its configuration."
+msgstr ""
+"Listener chuyển kết nối này tới một địa chỉ mà TablePro không đọc được. Hãy "
+"nhờ quản trị viên máy chủ kiểm tra cấu hình của nó."
+
 #: crates/app/src/ui/error_text/driver.rs
 msgid ""
 "A socket is on this computer, so an SSH tunnel cannot reach it. Turn the "
@@ -5756,6 +5812,14 @@ msgid ""
 msgstr ""
 "Tài khoản này đăng nhập bằng plugin xác thực TablePro không hỗ trợ, chẳng "
 "hạn ed25519. Hãy đăng nhập bằng tài khoản dùng mật khẩu hoặc socket."
+
+#: crates/app/src/ui/error_text/unsupported.rs
+msgid ""
+"The server keeps this account’s password in a form TablePro cannot use. Ask "
+"the server’s administrator to set the password again."
+msgstr ""
+"Máy chủ lưu mật khẩu của tài khoản này ở dạng TablePro không dùng được. Hãy "
+"nhờ quản trị viên máy chủ đặt lại mật khẩu."
 
 #: crates/app/src/ui/error_text/unsupported.rs
 #: crates/app/src/ui/workspace/database_transfer.rs
