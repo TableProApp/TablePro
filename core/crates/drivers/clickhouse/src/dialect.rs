@@ -609,7 +609,7 @@ mod tests {
             condition(Value::Timestamp(Temporal::Finite(when)), "DateTime('UTC')"),
             "`c` >= toDateTime64({p0:DateTime('UTC')}, 0) - INTERVAL 86400 SECOND \
              AND `c` <= toDateTime64({p0:DateTime('UTC')}, 0) + INTERVAL 86400 SECOND \
-             AND toString(`c`) = toString({p0:DateTime('UTC')})"
+             AND concat(toString(`c`), '') = toString({p0:DateTime('UTC')})"
         );
         assert_eq!(condition(Value::Int(7), "UInt64"), "`c` = {p0:UInt64}");
     }
