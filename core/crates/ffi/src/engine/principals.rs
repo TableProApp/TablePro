@@ -341,7 +341,9 @@ impl From<&PrincipalRefusal> for EnginePrincipalRefusal {
             PrincipalRefusal::PasswordCharacter { character } => (Some(character.to_string()), None),
             PrincipalRefusal::ColumnRevoke { privilege, column } => (Some(privilege.clone()), Some(column.clone())),
             PrincipalRefusal::SchemaScope { schema } => (Some(schema.clone()), None),
-            PrincipalRefusal::PrivilegeName { privilege } => (Some(privilege.clone()), None),
+            PrincipalRefusal::RolePrivilege { privilege }
+            | PrincipalRefusal::RoleGrantOption { privilege }
+            | PrincipalRefusal::PrivilegeName { privilege } => (Some(privilege.clone()), None),
             _ => (None, None),
         };
         Self {
