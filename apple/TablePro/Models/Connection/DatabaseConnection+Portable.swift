@@ -124,10 +124,10 @@ internal extension SSHConfiguration {
 }
 
 internal extension SSLConfiguration {
-    /// A mode this build does not recognize imports as Required: guessing Disabled would send credentials in clear.
+    // A mode this build does not recognize may have checked the certificate, so it imports with the check on.
     init(importing ssl: ExportableSSLConfig) {
         self.init(
-            mode: ssl.portableMode.map { SSLMode($0) } ?? .required,
+            mode: ssl.portableMode.map { SSLMode($0) } ?? .verifyIdentity,
             caCertificatePath: PathPortability.expandHome(ssl.caCertificatePath ?? ""),
             clientCertificatePath: PathPortability.expandHome(ssl.clientCertificatePath ?? ""),
             clientKeyPath: PathPortability.expandHome(ssl.clientKeyPath ?? "")

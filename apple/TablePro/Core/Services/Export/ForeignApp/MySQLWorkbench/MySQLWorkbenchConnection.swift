@@ -115,8 +115,8 @@ struct MySQLWorkbenchConnection {
 
     private static func strictness(_ ssl: ExportableSSLConfig?) -> Int {
         guard let ssl else { return 0 }
-        // A mode the review does not know imports with TLS required.
-        return PortableSSLMode.allCases.firstIndex(of: ssl.portableMode ?? .required) ?? 0
+        // A mode the review does not know ranks above every known one, so it is never dropped unseen.
+        return ssl.portableMode.flatMap { PortableSSLMode.allCases.firstIndex(of: $0) } ?? PortableSSLMode.allCases.count
     }
 
     static func ssh(host: String, port: Int?, username: String, keyFile: String?) -> ExportableSSHConfig {

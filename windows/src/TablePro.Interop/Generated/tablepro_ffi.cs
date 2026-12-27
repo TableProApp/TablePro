@@ -63716,8 +63716,9 @@ internal record RowNoteInfo {
         TlsModeTag To
     ) : RowNoteInfo {}
     
-    public record TlsSettingsNotRead: RowNoteInfo {}
-    
+    public record TlsSettingsNotRead (
+        TlsModeTag Mode
+    ) : RowNoteInfo {}
     
     public record TlsFromDriverDefault (
         ForeignSslModeTag Mode
@@ -63805,6 +63806,7 @@ class FfiConverterTypeRowNoteInfo : FfiConverterRustBuffer<RowNoteInfo>{
                 );
             case 8:
                 return new RowNoteInfo.TlsSettingsNotRead(
+                    FfiConverterTypeTlsModeTag.INSTANCE.Read(stream)
                 );
             case 9:
                 return new RowNoteInfo.TlsFromDriverDefault(
@@ -63881,7 +63883,8 @@ class FfiConverterTypeRowNoteInfo : FfiConverterRustBuffer<RowNoteInfo>{
                     + FfiConverterTypeForeignSslModeTag.INSTANCE.AllocationSize(variant_value.From)
                     + FfiConverterTypeTlsModeTag.INSTANCE.AllocationSize(variant_value.To);
             case RowNoteInfo.TlsSettingsNotRead variant_value:
-                return 4;
+                return 4
+                    + FfiConverterTypeTlsModeTag.INSTANCE.AllocationSize(variant_value.Mode);
             case RowNoteInfo.TlsFromDriverDefault variant_value:
                 return 4
                     + FfiConverterTypeForeignSslModeTag.INSTANCE.AllocationSize(variant_value.Mode);
@@ -63954,6 +63957,7 @@ class FfiConverterTypeRowNoteInfo : FfiConverterRustBuffer<RowNoteInfo>{
                 break;
             case RowNoteInfo.TlsSettingsNotRead variant_value:
                 stream.WriteInt(8);
+                FfiConverterTypeTlsModeTag.INSTANCE.Write(variant_value.Mode, stream);
                 break;
             case RowNoteInfo.TlsFromDriverDefault variant_value:
                 stream.WriteInt(9);

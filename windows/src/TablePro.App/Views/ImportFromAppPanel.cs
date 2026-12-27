@@ -282,7 +282,10 @@ internal sealed class ImportFromAppPanel : IDisposable
             "ImportAppNote_TlsModeChanged",
             SslName(changed.From),
             Strings.Get("TlsMode_" + changed.To)),
-        ForeignRowNote.TlsSettingsNotRead => Strings.Get("ImportAppNote_TlsSettingsNotRead"),
+        ForeignRowNote.TlsSettingsNotRead { Mode: TlsMode.Disable } =>
+            Strings.Get("ImportAppNote_TlsSettingsNotReadWithoutTls"),
+        ForeignRowNote.TlsSettingsNotRead unread =>
+            Strings.Format("ImportAppNote_TlsSettingsNotRead", Strings.Get("TlsMode_" + unread.Mode)),
         ForeignRowNote.TlsFromDriverDefault from =>
             Strings.Format("ImportAppNote_TlsFromDriverDefault", SslName(from.Mode)),
         ForeignRowNote.TlsNotKept dropped => Strings.Format("ImportAppNote_TlsNotKept", SslName(dropped.From)),

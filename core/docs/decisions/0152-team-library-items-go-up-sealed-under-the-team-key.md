@@ -72,7 +72,7 @@ Where this ADR is silent, 0114's rules for a personal record hold for a sealed t
 - **A connection's envelopes** live as long as the team has the connection.
   - Any device that writes the library deletes them once the team took the connection's deletion, sealed or not. That deletion is the only evidence: a connection that is held, contested or only missing on the device proves nothing. So one whose deletion the team refuses or contests keeps its passwords, and what a cut push, a lost answer or a kill left over goes with the next push of any such device.
   - The only other deletion is the person's clear of one secret, on a connection the device has.
-  - A connection that comes back ends the deletions a device still owed its envelopes. The device that brings it back seals them again, so a deletion another device already sent meets a newer copy.
+  - A connection that comes back ends the deletions a device still owed its envelopes. The device that brings it back seals them again, so a deletion another device already sent meets a newer copy. Until the connection has gone up, a pulled deletion of an envelope leaves the device's copy, which can be the last one.
   - They need no encryption, so they also go up while an empty team waits for its owner to turn encryption on. While a rotation is due they wait, as every envelope write does.
 - **An edit of an item the team still has in the clear** waits while the review asks about a value the server changed in it, or after the person refused one. Sealed with the edit, that value would go to everyone in the person's name. The conversion asks the owner about the item first.
 - Push order stays 0075's: live writes first, then deletions of queries, folders and connections.
@@ -365,10 +365,10 @@ The threats are in the [sync threat model](../security/sync-threat-model.md).
   - a restore in the middle of a conversion sends its rows again, and a team called `sealed` with a row in the clear is not done;
   - a connection's envelopes stay while its deletion is refused, by the owner's Remove and by an ordinary one;
   - they go once it is taken, whatever is cut, lost or killed in between, though the remover never returns, and with the last item of a team that is not encrypted;
-  - a connection a teammate adds again or keeps has its password on every device, also with the password's deletion on its way;
+  - a connection a teammate adds again or keeps has its password on every device, also with the password's deletion on its way or pulled before the connection went up;
   - an edit never seals a value of the server's that the owner refused or was not asked about yet;
   - a removal after a restart is a conflict on the owner's other computer that holds the item;
-  - a pull killed before its commit opens no conflict with the next edit;
+  - a pull killed before its commit opens no conflict with the next edit, leaves nothing listed as unsent, and ends the open conflicts it settled and no other;
   - Send Again after a restore that follows a rotation;
   - an edit, a new item and a new connection the server takes only encrypted wait, and go up once the requirement is lifted or the owner turned encryption on, after a restart too and after a refusal an older build stored;
   - a plaintext edit that races the start call comes back `sealed_required` and goes up sealed;

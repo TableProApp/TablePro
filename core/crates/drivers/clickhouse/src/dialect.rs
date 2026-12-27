@@ -609,7 +609,7 @@ mod tests {
             condition(Value::Timestamp(Temporal::Finite(when)), "DateTime('UTC')"),
             "`c` >= toDateTime64({p0:DateTime('UTC')}, 0) - INTERVAL 86400 SECOND \
              AND `c` <= toDateTime64({p0:DateTime('UTC')}, 0) + INTERVAL 86400 SECOND \
-             AND toString(`c`) = toString({p0:DateTime('UTC')})"
+             AND concat(toString(`c`), '') = toString({p0:DateTime('UTC')})"
         );
         assert_eq!(condition(Value::Int(7), "UInt64"), "`c` = {p0:UInt64}");
     }
@@ -842,6 +842,25 @@ mod tests {
                 signed: false
             }))
         );
+    }
+
+    #[test]
+    fn parse_type_takes_a_datetime_with_a_time_zone() {
+        let zoned = dialect().parse_type("DateTime('UTC')").expect("a type").kind;
+        let plain = dialect().parse_type("DateTime").expect("a type").kind;
+
+        assert!(
+            matches!(
+                zoned,
+                ColumnKind::Timestamp {
+                    fractional_digits: Some(0),
+                    ..
+                }
+            ),
+            "{zoned:?}"
+        );
+        assert_ne!(zoned, plain, "the time zone reaches the column kind");
+        assert!(dialect().parse_type("Nullable(DateTime('Asia/Ho_Chi_Minh'))").is_ok());
     }
 
     #[test]

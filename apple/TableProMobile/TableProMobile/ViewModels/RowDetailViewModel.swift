@@ -447,13 +447,6 @@ final class RowDetailViewModel {
             operationError = shared
             return false
         }
-        if let writer = session.driver as? any DriverRowWriting, let identical = await SharedRowKey.identicalRowsError(
-            writer: writer, table: table.name, schema: schema, locator: locator,
-            columns: locator.columnNames(of: columns), type: databaseType, isUpdate: true
-        ) {
-            operationError = identical
-            return false
-        }
         guard isEditing else { return false }
 
         let write = PlannedRowWrite.update(
