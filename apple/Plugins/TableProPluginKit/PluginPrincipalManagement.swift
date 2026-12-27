@@ -55,6 +55,10 @@ public protocol PluginPrincipalManagement: AnyObject, Sendable {
     // reads nothing more.
     func revokeBasis(for principal: PluginPrincipalRef) -> Data?
 
+    // The statements that give `principal` all it was granted, role memberships and kinds of object the editor doesn't
+    // list included.
+    func fetchGrantStatementsForExport(for principal: PluginPrincipalRef) async throws -> [String]
+
     // Whether `issuedSecret` reads what the server makes for a new principal. A driver built before it says no, and the
     // host then refuses to make one nobody could use.
     var returnsIssuedSecrets: Bool { get }
@@ -80,6 +84,11 @@ public extension PluginPrincipalManagement {
     func revokeRefusal(changeSet: PluginPrincipalChangeSet) -> String? { nil }
     func grantRefusal(changeSet: PluginPrincipalChangeSet) -> String? { nil }
     func revokeBasis(for principal: PluginPrincipalRef) -> Data? { nil }
+    func fetchGrantStatementsForExport(for principal: PluginPrincipalRef) async throws -> [String] {
+        let grants = try await fetchGrants(for: principal)
+        guard !grants.isEmpty else { return [] }
+        return generateGrantSQL(changeSet: PluginPrincipalChangeSet(principal: principal, grantsToAdd: grants)) ?? []
+    }
     var returnsIssuedSecrets: Bool { false }
     func issuedSecret(of statement: String, columns: [String], rows: [[PluginCellValue]]) -> String? { nil }
 

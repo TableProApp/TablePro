@@ -78,6 +78,8 @@ nonisolated struct OracleEngineErrorMapping {
             return .tableScriptIncomplete
         case "unsupported.partitioned_table_script":
             return .tableScriptPartitioned
+        case "unsupported.script_runs_commands":
+            return .scriptRunsCommands
         case let code where code.hasPrefix("unsupported.") || code.hasPrefix("engine."):
             return .unavailable
         default:

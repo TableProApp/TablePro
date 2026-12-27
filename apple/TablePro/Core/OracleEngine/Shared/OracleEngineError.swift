@@ -32,6 +32,8 @@ nonisolated enum OracleEngineFailure: Sendable, Equatable {
     case clientIdentityIncomplete
     case queryFailed(String)
     case queryTimedOut
+    // The server never said that it stopped.
+    case queryTimedOutUnconfirmed
     case lockWaitTimedOut
     case sessionLimitReached
     case sessionBusy
@@ -40,6 +42,7 @@ nonisolated enum OracleEngineFailure: Sendable, Equatable {
     case containersDiffer(listed: String, editor: String)
     case tableScriptIncomplete
     case tableScriptPartitioned
+    case scriptRunsCommands
     case connectionClosed
     case transactionLost
     case protocolError
@@ -107,6 +110,11 @@ nonisolated extension OracleEngineFailure {
             return detail.isEmpty ? String(localized: "Query execution failed") : detail
         case .queryTimedOut:
             return String(localized: "The query did not finish within the configured timeout, so it was stopped.")
+        case .queryTimedOutUnconfirmed:
+            return String(localized: """
+                The statement did not finish within the configured timeout, and the server didn't confirm that it \
+                stopped. It may still finish and commit, so check what it changed before you run it again.
+                """)
         case .lockWaitTimedOut:
             return String(localized: "Another session holds a lock this statement needs. Run it again once that session has finished.")
         case .sessionLimitReached:
@@ -122,16 +130,18 @@ nonisolated extension OracleEngineFailure {
                 """), column)
         case .containersDiffer(let listed, let editor):
             return String(format: String(localized: """
-                The SQL editor works in container %1$@, and the users and roles listed here are those of %2$@. Nothing \
-                was changed. Run ALTER SESSION SET CONTAINER = %2$@, or connect to %1$@.
+                The SQL editor works in container %1$@, and TablePro lists the objects and users of %2$@. Nothing was \
+                read or changed. Run ALTER SESSION SET CONTAINER = %2$@, or connect to %1$@.
                 """), editor, listed)
         case .tableScriptIncomplete:
             return String(localized: """
-                This table has a key, an index or a comment this account can't read, so TablePro doesn't write its \
-                definition without it.
+                This table has a key, an index or a comment that this account can't read or a file can't hold, so \
+                TablePro doesn't write its definition without it.
                 """)
         case .tableScriptPartitioned:
             return String(localized: "This table is partitioned, and TablePro can't write its partitions into a definition yet.")
+        case .scriptRunsCommands:
+            return String(localized: "SQL*Plus would run a line of this definition as a command, so TablePro doesn't write it to a file.")
         case .connectionClosed:
             return String(localized: "The Oracle connection closed while the statement was running. Run it again.")
         case .transactionLost:

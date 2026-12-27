@@ -108,6 +108,14 @@ struct OracleEngineMappingTests {
     }
 
     @Test("A key over two columns is one row for each")
+    @Test("A disabled trigger goes to a file as its block, a slash and the statement that turns it off")
+    func fileText() {
+        let block = EngineScriptStatement(sql: "CREATE TRIGGER t BEGIN NULL; END;", isBlock: true)
+        let disable = EngineScriptStatement(sql: "ALTER TRIGGER t DISABLE", isBlock: false)
+        #expect(OracleEngineDriver.fileText([block]) == block.sql)
+        #expect(OracleEngineDriver.fileText([block, disable]) == "\(block.sql)\n/\n\(disable.sql)")
+    }
+
     func foreignKeys() {
         let keys = OracleEngineDriver.foreignKeyInfo(StructureForeignKey(
             name: "FK", columns: ["A", "B"], refSchema: "HR", refTable: "P", refColumns: ["X", "Y"],

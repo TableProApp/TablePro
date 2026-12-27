@@ -33,6 +33,7 @@ nonisolated protocol MobileExportCatalog: Sendable {
     func fetchAllForeignKeys(databaseName: String) async throws -> [String: [PluginForeignKeyInfo]]
     var tableDDLIncludesForeignKeys: Bool { get }
     func fetchIndexDDL(table: String, databaseName: String) async throws -> [String]
+    func fetchForeignKeyDDL(table: String, databaseName: String) async throws -> [String]?
     func fetchCommentDDL(table: String, databaseName: String) async throws -> [String]
     func fetchObjectDDL(_ object: PluginExportTable) async throws -> String
     func fetchSequence(_ object: PluginExportTable) async throws -> PluginSequenceInfo?
@@ -63,6 +64,7 @@ nonisolated extension MobileExportCatalog {
     func fetchAllForeignKeys(databaseName: String) async throws -> [String: [PluginForeignKeyInfo]] { [:] }
     var tableDDLIncludesForeignKeys: Bool { false }
     func fetchIndexDDL(table: String, databaseName: String) async throws -> [String] { [] }
+    func fetchForeignKeyDDL(table: String, databaseName: String) async throws -> [String]? { nil }
     func fetchCommentDDL(table: String, databaseName: String) async throws -> [String] { [] }
     func fetchObjectDDL(_ object: PluginExportTable) async throws -> String {
         try await fetchTableDDL(table: object.name, databaseName: object.databaseName)

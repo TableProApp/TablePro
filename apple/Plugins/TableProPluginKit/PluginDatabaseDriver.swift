@@ -425,6 +425,9 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
     func fetchViewDefinitionForExport(view: String, schema: String?) async throws -> String
     func fetchRoutineDDLForExport(_ routine: PluginRoutineInfo) async throws -> String
     func fetchTriggerDDLForExport(_ trigger: PluginTriggerInfo) async throws -> String
+    // The statements that add the table's foreign keys, each in the state it is in, for after every table's rows. Nil
+    // where `fetchForeignKeys` says all there is.
+    func fetchForeignKeyDDL(table: String, schema: String?) async throws -> [String]?
     // `fetchTableDDL` for the tables of the schema it can answer from one snapshot, keyed by table name, each the text
     // the per-table read gives. A table it leaves out is read alone.
     func fetchAllTableDDL(schema: String?) async throws -> [String: String]

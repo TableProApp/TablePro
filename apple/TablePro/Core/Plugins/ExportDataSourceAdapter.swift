@@ -376,6 +376,11 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
         return try await pluginDriver.fetchIndexDDL(table: table, schema: exportSchema(for: databaseName))
     }
 
+    func fetchForeignKeyDDL(table: String, databaseName: String) async throws -> [String]? {
+        guard let pluginDriver else { return nil }
+        return try await pluginDriver.fetchForeignKeyDDL(table: table, schema: exportSchema(for: databaseName))
+    }
+
     func fetchCommentDDL(table: String, databaseName: String) async throws -> [String] {
         guard let pluginDriver else { return [] }
         return try await pluginDriver.fetchCommentDDL(table: table, schema: exportSchema(for: databaseName))
@@ -524,12 +529,7 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
     // separates two principals of one name.
     func fetchGrantStatements(principal: String, host: String?) async throws -> [String] {
         guard let management = pluginDriver as? any PluginPrincipalManagement else { return [] }
-        let ref = PluginPrincipalRef(name: principal, host: host)
-        let grants = try await management.fetchGrants(for: ref)
-        guard !grants.isEmpty else { return [] }
-        return management.generateGrantSQL(
-            changeSet: PluginPrincipalChangeSet(principal: ref, grantsToAdd: grants)
-        ) ?? []
+        return try await management.fetchGrantStatementsForExport(for: PluginPrincipalRef(name: principal, host: host))
     }
 
     // The owner Compare & Sync saves its scripts with, so a dump ends an Oracle unit on a `/` line and wraps a MySQL

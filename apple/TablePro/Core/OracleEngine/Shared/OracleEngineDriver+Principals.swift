@@ -34,8 +34,7 @@ nonisolated extension OracleEngineDriver: PluginPrincipalManagement {
         return try await call { try await $0.grants(principal: principal, cancel: $1) }.map(OracleEnginePrincipals.grant)
     }
 
-    // The GRANT statements an export writes for one principal.
-    func grantStatements(for principal: PluginPrincipalRef) async throws -> [String] {
+    func fetchGrantStatementsForExport(for principal: PluginPrincipalRef) async throws -> [String] {
         let principal = engineRef(principal)
         return try await call { try await $0.grantStatements(of: .principal(principal: principal), cancel: $1) }
     }
