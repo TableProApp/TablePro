@@ -11,6 +11,7 @@ import app.tablepro.ffi.ConnectionLibrary as CoreConnectionLibrary
 /** The saved connections. The core stores them, so nothing here keeps a copy. */
 public class ConnectionLibrary internal constructor(
     private val library: CoreConnectionLibrary,
+    private val drafts: EditorDrafts,
 ) {
     private val writes = MutableStateFlow(0)
 
@@ -29,8 +30,11 @@ public class ConnectionLibrary internal constructor(
         name: String,
     ): ConnectionRecord = change { library.duplicate(id, name) }
 
-    /** Deletes a connection with its secrets. */
-    public suspend fun delete(id: String): Unit = change { library.delete(id) }
+    /** Deletes a connection with its secrets and the queries open on it. */
+    public suspend fun delete(id: String) {
+        change { library.delete(id) }
+        drafts.deleteAll(id)
+    }
 
     public suspend fun setFavorite(
         id: String,

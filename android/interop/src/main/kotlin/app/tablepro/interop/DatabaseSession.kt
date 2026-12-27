@@ -3,9 +3,12 @@ package app.tablepro.interop
 import app.tablepro.ffi.ColumnSort
 import app.tablepro.ffi.ObjectEntry
 import app.tablepro.ffi.ObjectScopeArg
+import app.tablepro.ffi.ScriptPlanInfo
 import app.tablepro.ffi.SessionHealthTag
+import app.tablepro.ffi.StatementSpan
 import app.tablepro.ffi.TableFilterArg
 import app.tablepro.ffi.TableName
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -36,11 +39,14 @@ public interface LiveSession {
 public class DatabaseSession internal constructor(
     session: CoreDatabaseSession,
 ) : LiveSession {
-    private val handle = Handle(session, TableProException::sessionClosed)
+    internal val handle = Handle(session, TableProException::sessionClosed)
 
     public val name: String = session.name()
     public val driverId: String = session.driverId()
     public val isReadOnly: Boolean = session.readOnly()
+
+    /** The database the connection asks for. Null for a file, and for a login that names none. */
+    public val database: String? = session.database()
 
     override val health: Flow<SessionHealthTag> =
         flow {
@@ -90,6 +96,16 @@ public class DatabaseSession internal constructor(
         TableEditor(
             handle.borrow { session -> coreOpen { cancel -> session.tableEditor(table, refresh, cancel) } },
         )
+
+    /** The statements of [sql] as a run sends them, and what Safe Mode wants asked or refuses now. */
+    public suspend fun plan(sql: String): ScriptPlanInfo =
+        withContext(Dispatchers.Default) { handle.borrow { it.planScript(sql) } }
+
+    /** The statement [caret] is in, or the last one before it. Null where there is none. */
+    public suspend fun statementAt(
+        sql: String,
+        caret: Int,
+    ): StatementSpan? = withContext(Dispatchers.Default) { handle.borrow { it.statementAt(sql, caret.toUInt()) } }
 
     /** [database] opens it in another of the server's databases. */
     public suspend fun openEditor(database: String? = null): QueryEditor =
