@@ -200,6 +200,19 @@ class SqliteTest {
         }
 
     @Test
+    fun `a caller that leaves after the run was closed ends as cancelled`() =
+        runBlocking<Unit> {
+            val run = editor.run(ENDLESS)
+            val waiting = launch(start = CoroutineStart.UNDISPATCHED) { run.outcome() }
+            run.close()
+            run.cancel()
+
+            waiting.cancelAndJoin()
+
+            assertNull("a collector that is behind may still ask", run.resultSet(0))
+        }
+
+    @Test
     fun `a file that is not a database is refused with a code`() {
         val notes =
             File(folder.root, "notes.txt").apply { writeText("not a database, though it is long enough to be read") }
@@ -218,6 +231,28 @@ class SqliteTest {
                 other.close()
                 assertEquals("ffi.session_closed", (awaitError() as TableProException).code)
             }
+        }
+
+    @Test
+    fun `a session someone else closed answers with the core's code`() =
+        runBlocking<Unit> {
+            val other = core.sessions.openFile(file.path)
+            other.close()
+            other.close()
+
+            val calls =
+                listOf<suspend () -> Unit>(
+                    { other.objects() },
+                    { other.readTablePage(people, limit = 1) },
+                    { other.openTableEditor(people) },
+                    { other.openEditor() },
+                    { other.health.collect {} },
+                    { other.reconnect() },
+                )
+            val codes =
+                calls.map { call -> assertThrows(TableProException::class.java) { runBlocking { call() } }.code }
+
+            assertEquals(setOf("ffi.session_closed"), codes.toSet())
         }
 
     private suspend fun finish(

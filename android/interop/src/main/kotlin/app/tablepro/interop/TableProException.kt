@@ -16,7 +16,26 @@ public class TableProException(
         /** The code of a call that ended because a question was dismissed, or its connection closed by someone else. */
         public const val CANCELLED: String = "cancelled"
 
-        public fun cancelled(): TableProException = TableProException(cancelledInfo)
+        public fun cancelled(): TableProException = of(CANCELLED, "the call was cancelled")
+
+        /** What the core says of a session that was closed, for the calls that no longer reach it. */
+        internal fun sessionClosed(): TableProException = of("ffi.session_closed", "the session was closed")
+
+        private fun of(
+            code: String,
+            message: String,
+        ) = TableProException(
+            ErrorInfo(
+                code = code,
+                codes = listOf(code),
+                message = message,
+                server = null,
+                path = null,
+                secret = null,
+                hostKey = null,
+                tlsFailure = null,
+            ),
+        )
     }
 }
 
@@ -32,15 +51,3 @@ internal fun CoreException.translated(): TableProException =
         is CoreException.Failed -> TableProException(info)
         is CoreException.Cancelled -> TableProException.cancelled()
     }
-
-private val cancelledInfo =
-    ErrorInfo(
-        code = TableProException.CANCELLED,
-        codes = listOf(TableProException.CANCELLED),
-        message = "the call was cancelled",
-        server = null,
-        path = null,
-        secret = null,
-        hostKey = null,
-        tlsFailure = null,
-    )

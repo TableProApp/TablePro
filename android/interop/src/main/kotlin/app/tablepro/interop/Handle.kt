@@ -1,14 +1,19 @@
 package app.tablepro.interop
 
 /**
- * Owns a generated object that is passed to the core as an argument. UniFFI hands Rust a freed address when such an
- * object is closed (uniffi-rs#3034), so [borrow] refuses a closed one and [close] waits for the last borrower.
+ * Owns a generated object that one coroutine may close while another uses it. [borrow] refuses a closed one with
+ * [refusal], and the object is freed once the last borrower has given it back. UniFFI refuses only a call on a closed
+ * object: one passed to the core as an argument reaches Rust as a freed address (uniffi-rs#3034).
  */
 internal class Handle<T : AutoCloseable>(
     private val value: T,
+    private val refusal: () -> Exception = { IllegalStateException("used after close") },
 ) : AutoCloseable {
     private var borrowers = 0
-    private var closed = false
+
+    @get:Synchronized
+    var isClosed = false
+        private set
 
     inline fun <R> borrow(use: (T) -> R): R {
         val borrowed = take()
@@ -21,7 +26,7 @@ internal class Handle<T : AutoCloseable>(
 
     @Synchronized
     fun take(): T {
-        check(!closed) { "used after close" }
+        if (isClosed) throw refusal()
         borrowers += 1
         return value
     }
@@ -29,13 +34,13 @@ internal class Handle<T : AutoCloseable>(
     @Synchronized
     fun giveBack() {
         borrowers -= 1
-        if (closed && borrowers == 0) value.close()
+        if (isClosed && borrowers == 0) value.close()
     }
 
     @Synchronized
     override fun close() {
-        if (closed) return
-        closed = true
+        if (isClosed) return
+        isClosed = true
         if (borrowers == 0) value.close()
     }
 }

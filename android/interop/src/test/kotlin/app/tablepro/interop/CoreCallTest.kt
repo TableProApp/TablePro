@@ -13,7 +13,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.supervisorScope
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -43,11 +42,14 @@ class CoreCallTest {
         }
 
     @Test
-    fun `a call that ends well leaves its token alone`() =
+    fun `a call that ends well is not cancelled, and its token is freed with it`() =
         runBlocking<Unit> {
-            val token = coreCall { token -> token.also { assertFalse(it.isCancelled()) } }
+            var cancels = 0
 
-            assertTrue("the token is freed with the call", token.uniffiIsDestroyed)
+            assertEquals("saved", untilAnswered({ cancels += 1 }) { "saved" })
+
+            assertEquals(0, cancels)
+            assertTrue(coreCall { token -> token }.uniffiIsDestroyed)
         }
 
     @Test

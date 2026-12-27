@@ -10,13 +10,13 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import app.tablepro.ffi.QueryRun as CoreQueryRun
 
-/** A statement sent to the server. Closing it stops it and lets go of its rows, so its owner closes it once. */
+/** A statement sent to the server. Closing it stops it and lets go of its rows, so cancel who reads them first. */
 public class QueryRun internal constructor(
-    private val run: CoreQueryRun,
+    run: CoreQueryRun,
     private val pending: PendingEvents,
 ) : AutoCloseable {
+    private val handle = Handle(run)
     private val sets = mutableMapOf<Int, ResultSet>()
-    private var closed = false
 
     /**
      * What happens in the run, in order, for one collector. It completes after `RunEvent.Finished`. Rows that arrive
@@ -36,27 +36,32 @@ public class QueryRun internal constructor(
      * Waits for the end. A statement the server refused is `RunOutcome.Failed`, not an exception. Cancelling the
      * caller stops the statement and still returns how it ended.
      */
-    public suspend fun outcome(): RunOutcome = untilAnswered(run::cancel) { run.outcome() }
+    public suspend fun outcome(): RunOutcome = handle.borrow { run -> untilAnswered(::cancel) { run.outcome() } }
 
     /** Stops the statement. [outcome] says whether it had already ended. */
-    public fun cancel(): Unit = run.cancel()
-
-    /** The set `RunEvent.ResultSetStarted` announced, the same object each time. Null for one the run does not have. */
     @Synchronized
-    public fun resultSet(index: Int): ResultSet? =
-        sets[index] ?: run.resultSet(index.toUInt())?.let(::ResultSet)?.also { sets[index] = it }
+    public fun cancel() {
+        if (!handle.isClosed) handle.borrow { it.cancel() }
+    }
 
-    // A collector may still be on its way here when the run's owner closes it.
+    /**
+     * The set `RunEvent.ResultSetStarted` announced, the same object each time. Null for one the run does not have, and
+     * once the run is closed, since a collector may still hold an event from before.
+     */
     @Synchronized
-    private fun drain(): List<RunEvent> = if (closed) emptyList() else run.drainEvents()
+    public fun resultSet(index: Int): ResultSet? {
+        if (handle.isClosed) return null
+        return sets.getOrPut(index) { handle.borrow { it.resultSet(index.toUInt()) }?.let(::ResultSet) ?: return null }
+    }
+
+    @Synchronized
+    private fun drain(): List<RunEvent> = if (handle.isClosed) emptyList() else handle.borrow { it.drainEvents() }
 
     @Synchronized
     override fun close() {
-        if (closed) return
-        closed = true
-        run.cancel()
+        cancel()
         sets.values.forEach(ResultSet::close)
-        run.close()
+        handle.close()
         pending.signals.close()
     }
 }
