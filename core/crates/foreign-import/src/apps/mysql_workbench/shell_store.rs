@@ -262,7 +262,7 @@ fn ssl(options: &Options, fields: &mut BTreeMap<String, String>) -> Option<Forei
         Some("VERIFY_IDENTITY") => ForeignSslMode::VerifyIdentity,
         Some(_) => {
             fields.insert(crate::TLS_SETTINGS_UNREAD.to_owned(), "true".to_owned());
-            return None;
+            ForeignSslMode::VerifyIdentity
         }
     };
     Some(ForeignSsl {

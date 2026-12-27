@@ -274,8 +274,8 @@ fn ssm_target_kind(tunnel: &Value) -> Option<AwsTargetKind> {
     }
 }
 
-// `PortableSSLMode(carrying:)`, in the CloudKit record's names; a mode no build names checks as Required, so a team copy
-// never connects in the clear on a guess.
+// `PortableSSLMode(carrying:)`, in the CloudKit record's names; a mode no build names checks the certificate, so a team
+// copy never connects weaker than it was shared.
 fn ssl_mode(raw: Option<&str>) -> &'static str {
     let key: String = raw
         .unwrap_or_default()
@@ -286,9 +286,9 @@ fn ssl_mode(raw: Option<&str>) -> &'static str {
     match key.as_str() {
         "disabled" | "disable" => "Disabled",
         "preferred" | "prefer" => "Preferred",
+        "required" | "require" => "Required",
         "verifyca" => "Verify CA",
-        "verifyidentity" | "verifyfull" => "Verify Identity",
-        _ => "Required",
+        _ => "Verify Identity",
     }
 }
 

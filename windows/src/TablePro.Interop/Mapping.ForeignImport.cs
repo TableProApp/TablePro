@@ -129,7 +129,7 @@ internal static partial class Mapping
         Native.RowNoteInfo.ClientKeyMissing missing => new ForeignRowNote.ClientKeyMissing(missing.Path),
         Native.RowNoteInfo.TlsModeChanged changed =>
             new ForeignRowNote.TlsModeChanged(SslMode(changed.From), Tls(changed.To)),
-        Native.RowNoteInfo.TlsSettingsNotRead => new ForeignRowNote.TlsSettingsNotRead(),
+        Native.RowNoteInfo.TlsSettingsNotRead unread => new ForeignRowNote.TlsSettingsNotRead(Tls(unread.Mode)),
         Native.RowNoteInfo.TlsFromDriverDefault from => new ForeignRowNote.TlsFromDriverDefault(SslMode(from.Mode)),
         Native.RowNoteInfo.TlsNotKept dropped => new ForeignRowNote.TlsNotKept(SslMode(dropped.From)),
         Native.RowNoteInfo.CaFileNotKept dropped =>

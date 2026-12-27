@@ -223,10 +223,10 @@ struct IOSImportLibraryStore: ImportLibraryStore {
 }
 
 nonisolated extension SSLConfiguration.SSLMode {
-    // iOS has no Preferred mode, and an unknown mode must never weaken a connection to plain text.
+    // iOS has no Preferred mode, and an unknown mode may have checked the certificate.
     init(importing portable: PortableSSLMode?) {
         guard let portable else {
-            self = .require
+            self = .verifyFull
             return
         }
         switch portable {

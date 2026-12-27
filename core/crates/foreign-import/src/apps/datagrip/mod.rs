@@ -2,7 +2,7 @@ mod consoles;
 mod data_sources;
 mod locations;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -338,7 +338,7 @@ fn make_connection(source: &DataSource, ssh_configs: &HashMap<String, SshConfig>
     let mut additional_fields = jdbc::url_fields(&source.jdbc_url);
     // The macOS port read TLS from the XML alone, so a URL that asks for it imported in the clear.
     let ssl = match source.ssl.as_ref() {
-        Some(ssl) => Some(make_ssl(ssl)),
+        Some(ssl) => Some(make_ssl(ssl, &mut additional_fields)),
         None => jdbc::url_ssl_or_mark(&source.jdbc_url, &mut additional_fields).or_else(|| {
             let mode = driver_default_mode(&engine, &subprotocol)?;
             jdbc::driver_default_ssl(&source.jdbc_url, source.tls_property, mode, &mut additional_fields)
@@ -404,12 +404,16 @@ fn uses_key_authentication(auth_type: Option<&str>, key_path: &str) -> bool {
     }
 }
 
-fn make_ssl(ssl: &SslProperties) -> ForeignSsl {
+fn make_ssl(ssl: &SslProperties, fields: &mut BTreeMap<String, String>) -> ForeignSsl {
     let mode = match ssl.mode.as_deref().unwrap_or_default().to_lowercase().as_str() {
         "require" | "required" => ForeignSslMode::Required,
         "verify_ca" | "verify-ca" => ForeignSslMode::VerifyCa,
         "verify_full" | "verify-full" => ForeignSslMode::VerifyIdentity,
-        _ => ForeignSslMode::Preferred,
+        "" | "disable" | "allow" | "prefer" | "preferred" => ForeignSslMode::Preferred,
+        _ => {
+            fields.insert(crate::TLS_SETTINGS_UNREAD.to_owned(), "true".to_owned());
+            ForeignSslMode::VerifyIdentity
+        }
     };
     ForeignSsl {
         mode,
@@ -542,6 +546,30 @@ mod tests {
                 .map(String::as_str),
             Some("true")
         );
+    }
+
+    #[test]
+    fn an_unknown_ssl_mode_is_marked_and_keeps_its_ca_path() {
+        let with_mode = |mode: Option<&str>| {
+            let source = DataSource {
+                ssl: Some(SslProperties {
+                    mode: mode.map(str::to_owned),
+                    ca_cert_path: Some("/certs/ca.pem".to_owned()),
+                    client_cert_path: None,
+                    client_key_path: None,
+                }),
+                ..source("postgresql", "jdbc:postgresql://db.example.com/app")
+            };
+            let settings = make_connection(&source, &HashMap::new());
+            let ssl = settings.ssl.expect("ssl");
+            assert_eq!(ssl.ca_certificate_path.as_deref(), Some("/certs/ca.pem"), "{mode:?}");
+            let marked = settings.additional_fields.contains_key(crate::TLS_SETTINGS_UNREAD);
+            (ssl.mode, marked)
+        };
+        assert_eq!(with_mode(None), (ForeignSslMode::Preferred, false));
+        assert_eq!(with_mode(Some("DISABLE")), (ForeignSslMode::Preferred, false));
+        assert_eq!(with_mode(Some("REQUIRE")), (ForeignSslMode::Required, false));
+        assert_eq!(with_mode(Some("VERIFY_PINNED")), (ForeignSslMode::VerifyIdentity, true));
     }
 
     #[test]

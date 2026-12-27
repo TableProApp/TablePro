@@ -152,7 +152,7 @@ public abstract record ForeignRowNote
 
     public sealed record TlsModeChanged(ForeignSslMode From, TlsMode To) : ForeignRowNote;
 
-    public sealed record TlsSettingsNotRead : ForeignRowNote;
+    public sealed record TlsSettingsNotRead(TlsMode Mode) : ForeignRowNote;
 
     public sealed record TlsFromDriverDefault(ForeignSslMode Mode) : ForeignRowNote;
 

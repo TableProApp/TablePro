@@ -198,7 +198,8 @@ private extension NavicatImporter {
         case "VERIFY-CA": return SSLMode.verifyCa.rawValue
         case "VERIFY-FULL": return SSLMode.verifyIdentity.rawValue
         case "PREFER", "ALLOW": return SSLMode.preferred.rawValue
-        default: return SSLMode.required.rawValue
+        case "", "REQUIRE", "DISABLE": return SSLMode.required.rawValue
+        default: return raw
         }
     }
 }

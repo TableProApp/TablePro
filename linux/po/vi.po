@@ -6993,8 +6993,12 @@ msgid "SSL {from} becomes {to}"
 msgstr "SSL {from} chuyển thành {to}"
 
 #: crates/app/src/ui/import_from_app/wording.rs
-msgid "Its TLS settings could not be read, so it would connect without TLS"
-msgstr "Không đọc được cài đặt TLS nên sẽ kết nối không có TLS"
+msgid "Its TLS settings could not be read, and this engine connects without TLS"
+msgstr "Không đọc được cài đặt TLS, và hệ quản trị này kết nối không có TLS"
+
+#: crates/app/src/ui/import_from_app/wording.rs
+msgid "Its TLS settings could not be read, so it imports with SSL set to “{mode}”"
+msgstr "Không đọc được cài đặt TLS nên sẽ nhập với SSL đặt là “{mode}”"
 
 #: crates/app/src/ui/import_from_app/wording.rs
 #, rust-format

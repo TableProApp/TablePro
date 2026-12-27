@@ -213,7 +213,7 @@ fn ssl(parameters: &Parameters<'_, '_>, fields: &mut BTreeMap<String, String>) -
         "4" => ForeignSslMode::VerifyIdentity,
         _ => {
             fields.insert(crate::TLS_SETTINGS_UNREAD.to_owned(), "true".to_owned());
-            return None;
+            ForeignSslMode::VerifyIdentity
         }
     };
     Some(ForeignSsl {
