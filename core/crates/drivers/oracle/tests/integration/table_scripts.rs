@@ -48,6 +48,7 @@ async fn an_index_of_another_schema_is_dropped_there() {
             "CREATE TABLE tablepro.lane_u (x NUMBER)",
             "CREATE INDEX lane_audit.lane_ix ON tablepro.lane_t (x)",
             "CREATE UNIQUE INDEX tablepro.lane_ix ON tablepro.lane_u (x)",
+            "INSERT INTO tablepro.lane_t VALUES (1, 1)",
             "CREATE INDEX lane_audit.lane_y ON tablepro.lane_t (y)",
             "ALTER TABLE tablepro.lane_t ADD CONSTRAINT lane_uy UNIQUE (y) USING INDEX lane_audit.lane_y",
         ],
@@ -61,6 +62,14 @@ async fn an_index_of_another_schema_is_dropped_there() {
     let elsewhere = named("LANE_IX");
     assert_eq!(elsewhere.schema.as_deref(), Some(OTHER));
     assert!(named("LANE_UY").constraint.is_some());
+
+    let info = admin.table_info(&owned("LANE_T"), within(CALL)).await;
+    let index_bytes = info.expect("the table's sizes").index_bytes;
+    let segments = "SELECT TO_CHAR(SUM(bytes)) FROM dba_segments WHERE owner = 'LANE_AUDIT'";
+    assert_eq!(
+        index_bytes.map(|bytes| bytes.to_string()),
+        Some(count(admin, segments).await)
+    );
 
     let script = admin
         .fetch_table_script(&owned("LANE_T"), within(CALL))
