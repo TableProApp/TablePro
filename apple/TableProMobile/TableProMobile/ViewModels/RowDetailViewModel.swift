@@ -449,7 +449,7 @@ final class RowDetailViewModel {
         }
         if let writer = session.driver as? any DriverRowWriting, let identical = await SharedRowKey.identicalRowsError(
             writer: writer, table: table.name, schema: schema, locator: locator,
-            columns: locator.columnNames(of: columns), type: databaseType, isUpdate: true
+            columns: locator.columnNames(of: columns), columnDetails: columnDetails, type: databaseType, isUpdate: true
         ) {
             operationError = identical
             return false

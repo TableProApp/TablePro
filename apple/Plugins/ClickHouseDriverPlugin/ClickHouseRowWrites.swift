@@ -231,8 +231,7 @@ nonisolated extension ClickHouseRowWrites {
                 if value.isNull {
                     conditions.append("\(clickHouseQuotedIdentifier(column)) IS NULL")
                 } else {
-                    conditions.append("\(loadedForm(of: column)) = ?")
-                    parameters.append(value)
+                    appendCondition(for: column, value: value, into: &conditions, parameters: &parameters)
                 }
             }
             guard !conditions.isEmpty else {
@@ -242,6 +241,30 @@ nonisolated extension ClickHouseRowWrites {
                 )
             }
             return (conditions.joined(separator: " AND "), parameters)
+        }
+
+        private func appendCondition(
+            for column: String,
+            value: PluginCellValue,
+            into conditions: inout [String],
+            parameters: inout [PluginCellValue]
+        ) {
+            let type = typeName(of: column)
+            if Self.isDateTime(type) {
+                let quoted = clickHouseQuotedIdentifier(column)
+                // Wall-clock text repeats across a daylight-saving fallback, and `col = ?` reads it as only the first
+                // hour. Matching `toString(col)` reaches both hours, while the +/-1 day bounds let the sorting key
+                // narrow the scan.
+                conditions.append(
+                    "\(quoted) >= toDateTime64(?, 0) - INTERVAL 86400 SECOND"
+                        + " AND \(quoted) <= toDateTime64(?, 0) + INTERVAL 86400 SECOND"
+                        + " AND toString(\(quoted)) = ?"
+                )
+                parameters.append(contentsOf: [value, value, value])
+                return
+            }
+            conditions.append("\(loadedForm(of: column)) = ?")
+            parameters.append(value)
         }
 
         // The grid read every value as the server's text, and a JSON value or a NaN compares equal only as text.
@@ -274,6 +297,12 @@ nonisolated extension ClickHouseRowWrites {
 
         static func isUncomparable(_ type: String) -> Bool {
             type.hasPrefix("AggregateFunction(")
+        }
+
+        static func isDateTime(_ type: String) -> Bool {
+            type == "DateTime" || type.hasPrefix("DateTime(")
+                || type == "DateTime32" || type.hasPrefix("DateTime32(")
+                || type == "DateTime64" || type.hasPrefix("DateTime64(")
         }
 
         static func matchesAsText(_ type: String) -> Bool {

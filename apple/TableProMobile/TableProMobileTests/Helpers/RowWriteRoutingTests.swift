@@ -511,4 +511,20 @@ struct RowWriteRoutingTests {
         #expect(delete?.statements == [#"DELETE FROM "events" WHERE "id" = 1"#])
         #expect(insert?.statements == [#"INSERT INTO "events" ("name") VALUES ('x')"#])
     }
+
+    @Test("Deleting two identical every-column rows together sends them as one group and checks up to three rows")
+    func deletingTwoIdenticalEveryColumnRowsGroupsThem() async throws {
+        let plugin = StubPluginDriver()
+        plugin.rowCounts = [2, 1, 1, 0]
+        let vm = await loadedBrowser(plugin)
+        let locator = RowLocator(row: ["1", "signup"], keyValues: nil)
+
+        let deleted = await vm.deleteRows([locator, locator])
+
+        #expect(deleted == 2)
+        #expect(plugin.generatedChanges.count == 2)
+        #expect(plugin.generatedChanges.allSatisfy { $0.type == .delete })
+        #expect(plugin.rowLookups.first?.query == #"SELECT 1 FROM "events" WHERE "id" = ? AND "name" = ? LIMIT 3"#)
+        #expect(plugin.writeContexts.first?.columnTypeNames == ["id": "UInt64", "name": "String"])
+    }
 }

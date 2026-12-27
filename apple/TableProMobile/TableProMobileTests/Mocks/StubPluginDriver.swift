@@ -63,7 +63,7 @@ final class StubPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     }
 
     func executeParameterized(query: String, parameters: [PluginCellValue]) async throws -> PluginQueryResult {
-        if query.hasPrefix("LOOKUP ") || (query.hasPrefix("SELECT ") && query.hasSuffix(" LIMIT 2")) {
+        if query.hasPrefix("LOOKUP ") || (query.hasPrefix("SELECT ") && query.contains(" LIMIT ")) {
             rowLookups.append((query, parameters))
             let count = rowCounts.isEmpty ? 0 : rowCounts.removeFirst()
             return PluginQueryResult(

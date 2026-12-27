@@ -610,19 +610,85 @@ final class DataBrowserViewModel {
     }
 
     // Stops at the first row that fails and reloads once, so a page of selected rows is not read back row by row.
+    // Identical every-column rows selected together are deleted as one group so ClickHouse's row-count guard allows them.
     func deleteRows(_ locators: [RowLocator]) async -> Int {
         var deletedCount = 0
         var reloads = false
-        for locator in locators {
-            let outcome = await deleteOne(locator)
-            reloads = reloads || outcome.reloads
-            guard outcome.deleted else { break }
-            deletedCount += 1
+        let groups = RowWriteBatch.groupedForDelete(
+            locators, columns: columns, usesDriverWrites: session?.driver is any DriverRowWriting
+        )
+        for group in groups {
+            if group.count > 1, let writer = session?.driver as? any DriverRowWriting {
+                let outcome = await deleteIdenticalGroup(group, writer: writer)
+                reloads = reloads || outcome.reloads
+                deletedCount += outcome.deletedCount
+                guard outcome.deletedCount == group.count else { break }
+            } else if let locator = group.first {
+                let outcome = await deleteOne(locator)
+                reloads = reloads || outcome.reloads
+                guard outcome.deleted else { break }
+                deletedCount += 1
+            }
         }
         if reloads {
             await load()
         }
         return deletedCount
+    }
+
+    private func deleteIdenticalGroup(
+        _ group: [RowLocator],
+        writer: any DriverRowWriting
+    ) async -> (deletedCount: Int, reloads: Bool) {
+        guard let table, let first = group.first else { return (0, false) }
+        let schema = schema
+        let columnNames = first.columnNames(of: columns)
+        if let identical = await SharedRowKey.identicalRowsError(
+            writer: writer, table: table.name, schema: schema, locator: first,
+            columns: columnNames, columnDetails: columnDetails, type: databaseType,
+            isUpdate: false, expectedCount: group.count
+        ) {
+            operationError = identical
+            return (0, false)
+        }
+        do {
+            guard let batch = try RowWriteBatch.deleteGroup(
+                table: table.name,
+                schema: schema,
+                columns: columnNames,
+                columnDetails: columnDetails,
+                locators: group,
+                writer: writer
+            ) else { return (0, false) }
+            let deleted = try await batch.run()
+            var isGone = deleted > 0
+            if !isGone {
+                isGone = try await writer.matchingRowCount(
+                    table: table.name,
+                    schema: schema,
+                    columns: columnNames,
+                    columnTypes: RowWriteBatch.columnTypes(from: columnDetails),
+                    row: first.row
+                ) == 0
+            }
+            guard isGone else {
+                operationError = Self.rowNotDeleted
+                return (0, true)
+            }
+            return (group.count, true)
+        } catch RowChangeRefusal.notApplied {
+            operationError = Self.rowNotDeleted
+            return (0, true)
+        } catch let refusal as RowChangeRefusal {
+            operationError = SharedRowKey.error(for: refusal)
+            return (0, refusal == .rowNotFound)
+        } catch {
+            operationError = ErrorClassifier.classify(
+                error,
+                context: ErrorContext(operation: "deleteRow", databaseType: databaseType, host: host)
+            )
+            return (0, false)
+        }
     }
 
     private func deleteOne(_ locator: RowLocator) async -> (deleted: Bool, reloads: Bool) {
@@ -643,7 +709,7 @@ final class DataBrowserViewModel {
         let writer = session.driver as? any DriverRowWriting
         if let writer, let identical = await SharedRowKey.identicalRowsError(
             writer: writer, table: table.name, schema: schema, locator: locator,
-            columns: locator.columnNames(of: columns), type: databaseType, isUpdate: false
+            columns: locator.columnNames(of: columns), columnDetails: columnDetails, type: databaseType, isUpdate: false
         ) {
             operationError = identical
             return (false, false)
@@ -670,7 +736,11 @@ final class DataBrowserViewModel {
                 )
             } else if !isGone, let writer {
                 isGone = try await writer.matchingRowCount(
-                    table: table.name, schema: schema, columns: locator.columnNames(of: columns), row: locator.row
+                    table: table.name,
+                    schema: schema,
+                    columns: locator.columnNames(of: columns),
+                    columnTypes: RowWriteBatch.columnTypes(from: columnDetails),
+                    row: locator.row
                 ) == 0
             }
             guard isGone else {

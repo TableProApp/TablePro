@@ -13,18 +13,27 @@ nonisolated enum SharedRowKey {
         schema: String?,
         locator: RowLocator,
         columns: [String],
+        columnDetails: [ColumnInfo] = [],
         type: DatabaseType,
-        isUpdate: Bool
+        isUpdate: Bool,
+        expectedCount: Int = 1
     ) async -> AppError? {
         guard locator.keyValues == nil else { return nil }
         let count: Int
         do {
-            count = try await writer.matchingRowCount(table: table, schema: schema, columns: columns, row: locator.row)
+            count = try await writer.matchingRowCount(
+                table: table,
+                schema: schema,
+                columns: columns,
+                columnTypes: RowWriteBatch.columnTypes(from: columnDetails),
+                row: locator.row,
+                limit: expectedCount + 1
+            )
         } catch {
             return ErrorClassifier.classify(error, context: ErrorContext(operation: "checkRowKey", databaseType: type))
         }
         if count == 0, isUpdate { return error(for: .rowNotFound) }
-        guard count > 1 else { return nil }
+        guard count > expectedCount else { return nil }
         return error(for: .identicalRows)
     }
 
