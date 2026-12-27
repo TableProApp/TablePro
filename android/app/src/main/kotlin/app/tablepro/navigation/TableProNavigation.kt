@@ -27,12 +27,12 @@ fun TableProNavigation(window: WindowViewModel = hiltViewModel()) {
         entryProvider =
             entryProvider {
                 entry<Connections> {
-                    ConnectionsScreen(onOpen = { backStack.add(Workspace(it)) })
+                    ConnectionsScreen(onOpen = { backStack.open(Workspace(it)) })
                 }
                 entry<Workspace> { key ->
                     LaunchedEffect(key) { window.hold(key.connectionId) }
                     WorkspaceScreen(
-                        onBack = { backStack.removeLastOrNull() },
+                        onBack = { backStack.leave(key) },
                         viewModel =
                             hiltViewModel<WorkspaceViewModel, WorkspaceViewModel.Factory> {
                                 it.create(key.connectionId)
