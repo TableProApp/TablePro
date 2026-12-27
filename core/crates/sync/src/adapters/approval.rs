@@ -147,6 +147,8 @@ pub fn split_under(
                 if row.is_some_and(|row| row.decision.is_waiting()) {
                     out.clear.push(pointer.clone());
                 }
+                // A record the store lacks lands only whole, so the choice brings it in.
+                waiting |= stored.is_none();
                 set(&mut out.fields, &pointer, old.cloned());
                 continue;
             }

@@ -15,7 +15,7 @@ use super::approval::{self, Contest, Split, split_under};
 use crate::api::adapter::{LocalChange, LocalRecord, RecordAdapter};
 use crate::api::control::{ConflictChoice, TeamConflict, conflict_digest};
 use crate::api::error::SyncError;
-use crate::api::ids::RecordKey;
+use crate::api::ids::{RecordKey, ScopeName};
 use crate::api::state::{
     ApprovalRow, BaseRow, ConflictRow, HeldReason, HeldRow, Row, RowKey, RowRange, Standing, StateStore, Table,
 };
@@ -124,15 +124,15 @@ pub fn overlay(onto: &Value, from: Option<&Value>, names: &[String]) -> Value {
 }
 
 // What a pull of a record with an open conflict merges: the base it had before the conflict in the contested members,
-// and the device's own values in them, beside the store's copy and the base for the rest. Against a deletion the row
-// alone has the device's side: the store may still show the team's last copy, or nothing. A row with no base stands
-// against one with no members, or a deletion would end the conflict unasked.
+// and the device's own values in them, beside the store's copy and the base for the rest. Against a deletion, and while
+// the store has no copy of a team's item, the row alone has the device's side: the store may still show the team's last
+// copy, or nothing. A row with no base stands against one with no members, or a deletion would end the conflict unasked.
 pub fn sides(
     row: &ConflictRow,
     base: Option<&BaseRow>,
     stored: Option<&LocalRecord>,
 ) -> (Option<BaseRow>, Option<LocalRecord>) {
-    if !over_members(row) {
+    if !over_members(row) || (stored.is_none() && matches!(row.key.scope, ScopeName::Team(_))) {
         let base = base.map(|base| BaseRow {
             deleted: None,
             fields: Some(row.base.clone().unwrap_or_else(|| Value::Object(Default::default()))),
@@ -373,7 +373,7 @@ mod tests {
     use tablepro_records::Kind;
 
     use super::*;
-    use crate::api::ids::{ChangeTag, ScopeName};
+    use crate::api::ids::ChangeTag;
 
     fn key() -> RecordKey {
         RecordKey::new(
@@ -444,6 +444,25 @@ mod tests {
             stored.unwrap().fields,
             json!({"name": "mine", "query": "q", "keyword": "k"})
         );
+    }
+
+    // A teammate added the item back, so its copy waits whole for the review, or is held for a colliding id. Read as the
+    // device's deletion, Keep Mine would delete it for the team. In a personal record nothing waits: the person deleted it.
+    #[test]
+    fn a_team_s_item_the_store_lacks_has_the_device_s_side_in_the_open_conflict() {
+        let mine = json!({"name": "mine", "query": "q"});
+        for (scope, side) in [(key().scope, Some(&mine)), (ScopeName::Personal, None)] {
+            let mut conflict = row(
+                json!({"name": "a", "query": "q"}),
+                Some(mine.clone()),
+                Some(json!({"name": "theirs", "query": "q"})),
+            );
+            conflict.key.scope = scope;
+
+            let (_, held) = sides(&conflict, None, None);
+
+            assert_eq!(held.map(|held| held.fields).as_ref(), side, "{scope}");
+        }
     }
 
     fn waiting(field: &str, pulled: Value, kept: Value) -> ApprovalRow {
