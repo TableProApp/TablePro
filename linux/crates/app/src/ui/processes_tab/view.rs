@@ -1,13 +1,14 @@
 //! The tab's widgets, its timer and its reads.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 use gtk4::{self as gtk, gdk, gio, glib, prelude::*};
 use libadwaita as adw;
-use tablepro_core::admin::{ActivityDialect, LockWait, ProcessAction, ProcessColumn, ProcessList, ServerProcess};
+use tablepro_core::admin::{ProcessAction, ProcessColumn, ProcessList, ServerProcess};
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_session::processes::{
     self, ProcessActionPlan, ProcessError, ProcessGate, ProcessOutcome, process_gate, server_process_actions,
@@ -16,11 +17,10 @@ use tablepro_session::runtime::{Tasks, WatchForwarder};
 use tablepro_session::{LinkGeneration, OperationError, Session};
 use tokio_util::sync::CancellationToken;
 
-use super::process_row::{LockRow, ProcessRow, build_column, build_lock_column, lock_row_names, row_names};
-use super::{
-    ActiveView, Awaited, ENDING_PAUSE, ENDING_READS, LockColumn, ProcessOrder, ProcessesState, ReadKind,
-    RefreshInterval, uptime_text, wording,
-};
+use super::list_cells::row_names;
+use super::locks::LocksView;
+use super::process_row::{ProcessRow, process_column};
+use super::{Awaited, ENDING_PAUSE, ENDING_READS, ProcessOrder, ProcessesState, ReadKind, RefreshInterval, wording};
 use crate::i18n::gettext;
 use crate::ui::a11y;
 use crate::ui::handler_guard::HandlerGuard;
@@ -31,21 +31,9 @@ pub(super) const LOADING: &str = "loading";
 pub(super) const TABLE: &str = "table";
 pub(super) const EMPTY: &str = "empty";
 pub(super) const ERROR: &str = "error";
-pub(super) const LOCKS_LOADING: &str = "locks-loading";
-pub(super) const LOCKS_TABLE: &str = "locks-table";
-pub(super) const LOCKS_EMPTY: &str = "locks-empty";
-pub(super) const LOCKS_ERROR: &str = "locks-error";
 
-type LockKey = (i64, Option<String>, Option<String>, Option<String>);
-
-fn lock_key(wait: &LockWait) -> LockKey {
-    (
-        wait.id,
-        wait.relation.clone(),
-        wait.lock_type.clone(),
-        wait.mode.clone(),
-    )
-}
+const PROCESSES: &str = "processes";
+pub(super) const LOCKS: &str = "locks";
 
 /// What the tab asks of the workspace around it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,21 +61,21 @@ pub(super) struct Inner {
     tasks: Tasks,
     pub(super) root: gtk::Box,
     pub(super) toolbar: Toolbar,
+    pub(super) views: adw::ViewStack,
+    pub(super) locks: Rc<LocksView>,
     pub(super) hidden_details: adw::Banner,
     stale: StaleBanner,
-    locks_stale: StaleBanner,
     pub(super) stack: gtk::Stack,
     pub(super) error: adw::StatusPage,
-    pub(super) locks_error: adw::StatusPage,
     pub(super) list: List,
-    pub(super) locks_list: LocksList,
     pub(super) query: QueryPane,
     pub(super) state: RefCell<ProcessesState>,
+    /// When the server started, where it says so.
+    started: Cell<Option<SystemTime>>,
     pub(super) timer: RefCell<Option<glib::SourceId>>,
     /// Ends the read under way, which an action starting makes old.
     read_cancel: RefCell<CancellationToken>,
     tab_cancel: CancellationToken,
-    uptime_reading: Cell<bool>,
     shut_down: Cell<bool>,
     /// Set while a list is written into the view, which picks no session.
     filling: Cell<bool>,
@@ -108,36 +96,55 @@ impl Drop for Inner {
 impl ProcessesTab {
     pub(crate) fn new(init: ProcessesTabInit) -> Self {
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        let toolbar = Toolbar::build();
+        let views = adw::ViewStack::builder().vhomogeneous(false).build();
+        let toolbar = Toolbar::build(&views);
         let hidden_details = adw::Banner::builder().use_markup(false).build();
         let stale_banner = adw::Banner::new(&gettext("The sessions could not be read again."));
-        let locks_stale_banner = adw::Banner::new(&gettext("The lock waits could not be read again."));
         let list = List::build();
-        let locks_list = LocksList::build();
-        let (stack, error, try_again, locks_error, locks_try_again) = build_stack(&list, &locks_list);
+        let (error, try_again) = error_page(&gettext("Could Not Read the Sessions"));
+        let stack = gtk::Stack::builder().vexpand(true).hexpand(true).build();
+        let loading = crate::ui::loading_page::loading_page(&gettext("Loading Sessions"));
+        stack.add_named(&loading, Some(LOADING));
+        stack.add_named(&list.scrolled, Some(TABLE));
+        stack.add_named(&empty_page(), Some(EMPTY));
+        stack.add_named(&error, Some(ERROR));
         let query = QueryPane::build();
 
         let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
         body.append(&hidden_details);
         body.append(&stale_banner);
-        body.append(&locks_stale_banner);
         body.append(&stack);
         body.append(&query.pane);
         root.append(&toolbar.bar);
         root.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        root.append(&scrolled_when_short(&body));
+        root.append(&views);
 
         let link = init.session.link_generation();
+        let tab_cancel = CancellationToken::new();
         let inner = Rc::new_cyclic(|this: &std::rc::Weak<Inner>| {
-            let weak_processes = this.clone();
+            let tab = this.clone();
+            let locks = LocksView::new(
+                init.session.clone(),
+                init.tasks.clone(),
+                tab_cancel.clone(),
+                toolbar.refresh.clone(),
+                move |say| {
+                    if let Some(inner) = tab.upgrade() {
+                        inner.locks_changed(say);
+                    }
+                },
+            );
+            for (name, title, child) in [
+                (PROCESSES, gettext("_Processes"), &body),
+                (LOCKS, gettext("_Locks"), &locks.root),
+            ] {
+                views
+                    .add_titled(&scrolled_when_short(child), Some(name), &title)
+                    .set_use_underline(true);
+            }
+            let this = this.clone();
             let stale = StaleBanner::new(stale_banner, move || {
-                if let Some(inner) = weak_processes.upgrade() {
-                    inner.read(ReadKind::Asked);
-                }
-            });
-            let weak_locks = this.clone();
-            let locks_stale = StaleBanner::new(locks_stale_banner, move || {
-                if let Some(inner) = weak_locks.upgrade() {
+                if let Some(inner) = this.upgrade() {
                     inner.read(ReadKind::Asked);
                 }
             });
@@ -147,20 +154,19 @@ impl ProcessesTab {
                 tasks: init.tasks,
                 root,
                 toolbar,
+                views,
+                locks,
                 hidden_details,
                 stale,
-                locks_stale,
                 stack,
                 error,
-                locks_error,
                 list,
-                locks_list,
                 query,
                 state: RefCell::new(ProcessesState::new(RefreshInterval::default())),
+                started: Cell::new(None),
                 timer: RefCell::new(None),
                 read_cancel: RefCell::new(CancellationToken::new()),
-                tab_cancel: CancellationToken::new(),
-                uptime_reading: Cell::new(false),
+                tab_cancel,
                 shut_down: Cell::new(false),
                 filling: Cell::new(false),
                 events: RefCell::new(None),
@@ -170,7 +176,7 @@ impl ProcessesTab {
             }
         });
 
-        connect_buttons(&inner, &try_again, &locks_try_again);
+        connect_buttons(&inner, &try_again);
         connect_selection_and_sort(&inner);
         connect_visibility_and_link(&inner);
         inner.sync_server();
@@ -215,31 +221,8 @@ impl ProcessesTab {
         inner.toplevel_guard.borrow_mut().take();
         inner.link_watch.borrow_mut().take();
         crate::ui::text_view_teardown::release(&inner.query.view);
+        crate::ui::text_view_teardown::release(&inner.locks.query.view);
     }
-}
-
-fn build_stack(
-    list: &List,
-    locks_list: &LocksList,
-) -> (gtk::Stack, adw::StatusPage, gtk::Button, adw::StatusPage, gtk::Button) {
-    let (error, try_again) = error_page();
-    let (locks_error, locks_try_again) = locks_error_page();
-    let stack = gtk::Stack::builder().vexpand(true).hexpand(true).build();
-    stack.add_named(
-        &crate::ui::loading_page::loading_page(&gettext("Loading Sessions")),
-        Some(LOADING),
-    );
-    stack.add_named(&list.scrolled, Some(TABLE));
-    stack.add_named(&empty_page(), Some(EMPTY));
-    stack.add_named(&error, Some(ERROR));
-    stack.add_named(
-        &crate::ui::loading_page::loading_page(&gettext("Loading Lock Waits")),
-        Some(LOCKS_LOADING),
-    );
-    stack.add_named(&locks_list.scrolled, Some(LOCKS_TABLE));
-    stack.add_named(&locks_empty_page(), Some(LOCKS_EMPTY));
-    stack.add_named(&locks_error, Some(LOCKS_ERROR));
-    (stack, error, try_again, locks_error, locks_try_again)
 }
 
 /// `body` fills the tab, and scrolls as a whole in a window too low for
@@ -258,8 +241,8 @@ pub(super) struct Toolbar {
     bar: adw::WrapBox,
     pub(super) server: gtk::Label,
     pub(super) uptime: gtk::Label,
+    pub(super) switcher: adw::InlineViewSwitcher,
     pub(super) status: gtk::Label,
-    pub(super) view_toggle: adw::ToggleGroup,
     pub(super) cancel: gtk::Button,
     pub(super) terminate: gtk::Button,
     pub(super) refresh: gtk::Button,
@@ -268,7 +251,7 @@ pub(super) struct Toolbar {
 
 impl Toolbar {
     /// The actions go below the rest in a tab too narrow for one line.
-    fn build() -> Self {
+    fn build(views: &adw::ViewStack) -> Self {
         let bar = adw::WrapBox::builder()
             .child_spacing(12)
             .line_spacing(6)
@@ -284,16 +267,12 @@ impl Toolbar {
             .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
         server.add_css_class("heading");
-        let uptime_tooltip = gettext("Uptime");
         let uptime = gtk::Label::builder()
             .xalign(0.0)
             .ellipsize(gtk::pango::EllipsizeMode::End)
             .visible(false)
-            .tooltip_text(&uptime_tooltip)
             .build();
         uptime.add_css_class("dimmed");
-        uptime.add_css_class("numeric");
-        uptime.update_property(&[gtk::accessible::Property::Description(&uptime_tooltip)]);
         let status = gtk::Label::builder()
             .xalign(0.0)
             .ellipsize(gtk::pango::EllipsizeMode::End)
@@ -314,23 +293,11 @@ impl Toolbar {
         about.append(&refresh);
         about.append(&interval);
 
-        let view_toggle = adw::ToggleGroup::builder().visible(false).build();
-        view_toggle.add(
-            adw::Toggle::builder()
-                .name(ActiveView::Processes.name())
-                .label(gettext("_Processes"))
-                .use_underline(true)
-                .build(),
-        );
-        view_toggle.add(
-            adw::Toggle::builder()
-                .name(ActiveView::Locks.name())
-                .label(gettext("_Locks"))
-                .use_underline(true)
-                .build(),
-        );
-        view_toggle.set_active_name(Some(ActiveView::Processes.name()));
-        view_toggle.update_property(&[gtk::accessible::Property::Label(&gettext("View"))]);
+        let switcher = adw::InlineViewSwitcher::builder()
+            .stack(views)
+            .display_mode(adw::InlineViewSwitcherDisplayMode::Labels)
+            .valign(gtk::Align::Center)
+            .build();
 
         let cancel = text_button(&gettext("Stop _Query"));
         let terminate = text_button(&gettext("Terminate _Session"));
@@ -339,14 +306,14 @@ impl Toolbar {
         actions.append(&terminate);
 
         bar.append(&about);
-        bar.append(&view_toggle);
+        bar.append(&switcher);
         bar.append(&actions);
         Self {
             bar,
             server,
             uptime,
+            switcher,
             status,
-            view_toggle,
             cancel,
             terminate,
             refresh,
@@ -370,24 +337,7 @@ pub(super) struct List {
 impl List {
     fn build() -> Self {
         let store = gio::ListStore::new::<ProcessRow>();
-        let selection = gtk::SingleSelection::builder()
-            .model(&store)
-            .autoselect(false)
-            .can_unselect(true)
-            .build();
-        let view = gtk::ColumnView::builder()
-            .model(&selection)
-            .row_factory(&row_names())
-            .show_row_separators(true)
-            .reorderable(false)
-            .build();
-        view.update_property(&[gtk::accessible::Property::Label(&gettext("Sessions"))]);
-        let scrolled = gtk::ScrolledWindow::builder()
-            .child(&view)
-            .vexpand(true)
-            .hexpand(true)
-            .min_content_height(96)
-            .build();
+        let (scrolled, view, selection) = list_view(&store, &row_names::<ProcessRow>(), &gettext("Sessions"));
         Self {
             scrolled,
             view,
@@ -398,44 +348,30 @@ impl List {
     }
 }
 
-pub(super) struct LocksList {
-    scrolled: gtk::ScrolledWindow,
-    pub(super) view: gtk::ColumnView,
-    pub(super) store: gio::ListStore,
-    pub(super) selection: gtk::SingleSelection,
-}
-
-impl LocksList {
-    fn build() -> Self {
-        let store = gio::ListStore::new::<LockRow>();
-        let selection = gtk::SingleSelection::builder()
-            .model(&store)
-            .autoselect(false)
-            .can_unselect(true)
-            .build();
-        let view = gtk::ColumnView::builder()
-            .model(&selection)
-            .row_factory(&lock_row_names())
-            .show_row_separators(true)
-            .reorderable(false)
-            .build();
-        for column in LockColumn::ALL {
-            view.append_column(&build_lock_column(column));
-        }
-        view.update_property(&[gtk::accessible::Property::Label(&gettext("Lock Waits"))]);
-        let scrolled = gtk::ScrolledWindow::builder()
-            .child(&view)
-            .vexpand(true)
-            .hexpand(true)
-            .min_content_height(96)
-            .build();
-        Self {
-            scrolled,
-            view,
-            store,
-            selection,
-        }
-    }
+pub(super) fn list_view(
+    store: &gio::ListStore,
+    rows: &gtk::SignalListItemFactory,
+    label: &str,
+) -> (gtk::ScrolledWindow, gtk::ColumnView, gtk::SingleSelection) {
+    let selection = gtk::SingleSelection::builder()
+        .model(store)
+        .autoselect(false)
+        .can_unselect(true)
+        .build();
+    let view = gtk::ColumnView::builder()
+        .model(&selection)
+        .row_factory(rows)
+        .show_row_separators(true)
+        .reorderable(false)
+        .build();
+    view.update_property(&[gtk::accessible::Property::Label(label)]);
+    let scrolled = gtk::ScrolledWindow::builder()
+        .child(&view)
+        .vexpand(true)
+        .hexpand(true)
+        .min_content_height(96)
+        .build();
+    (scrolled, view, selection)
 }
 
 /// The server leaves out what a login may not see, so a list with nothing
@@ -450,33 +386,13 @@ fn empty_page() -> adw::StatusPage {
         .build()
 }
 
-fn locks_empty_page() -> adw::StatusPage {
-    adw::StatusPage::builder()
-        .icon_name(crate::ui::icons::CHANGES_PREVENT)
-        .title(gettext("No Lock Waits"))
-        .description(gettext("No sessions are waiting for a lock."))
-        .build()
-}
-
-fn error_page() -> (adw::StatusPage, gtk::Button) {
+pub(super) fn error_page(title: &str) -> (adw::StatusPage, gtk::Button) {
     let try_again = text_button(&gettext("_Try Again"));
     try_again.set_halign(gtk::Align::Center);
     try_again.add_css_class("pill");
     let page = adw::StatusPage::builder()
         .icon_name(crate::ui::icons::DIALOG_ERROR)
-        .title(gettext("Could Not Read the Sessions"))
-        .child(&try_again)
-        .build();
-    (page, try_again)
-}
-
-fn locks_error_page() -> (adw::StatusPage, gtk::Button) {
-    let try_again = text_button(&gettext("_Try Again"));
-    try_again.set_halign(gtk::Align::Center);
-    try_again.add_css_class("pill");
-    let page = adw::StatusPage::builder()
-        .icon_name(crate::ui::icons::DIALOG_ERROR)
-        .title(gettext("Could Not Read Lock Waits"))
+        .title(title)
         .child(&try_again)
         .build();
     (page, try_again)
@@ -485,11 +401,10 @@ fn locks_error_page() -> (adw::StatusPage, gtk::Button) {
 pub(super) struct QueryPane {
     pub(super) pane: gtk::Box,
     pub(super) view: gtk::TextView,
-    copy: gtk::Button,
 }
 
 impl QueryPane {
-    fn build() -> Self {
+    pub(super) fn build() -> Self {
         let pane = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .visible(false)
@@ -535,26 +450,37 @@ impl QueryPane {
         pane.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         pane.append(&header);
         pane.append(&scrolled);
-        Self { pane, view, copy }
-    }
-
-    fn text(&self) -> glib::GString {
-        let buffer = self.view.buffer();
-        buffer.text(&buffer.start_iter(), &buffer.end_iter(), false)
+        let shown = view.downgrade();
+        copy.connect_clicked(move |button| {
+            let text = shown.upgrade().map(|view| text_of(&view)).unwrap_or_default();
+            if !text.is_empty() && crate::ui::clipboard::put_text(button, text.to_string()).is_ok() {
+                a11y::announce(
+                    button,
+                    &gettext("Query copied"),
+                    gtk::AccessibleAnnouncementPriority::Low,
+                );
+            }
+        });
+        Self { pane, view }
     }
 
     /// The same text again is left alone: writing it would drop what the
     /// person selected in it.
-    fn show(&self, query: &str) {
-        if self.text() != query {
+    pub(super) fn show(&self, query: &str) {
+        if text_of(&self.view) != query {
             self.view.buffer().set_text(query);
         }
         self.pane.set_visible(!query.is_empty());
     }
 }
 
-fn connect_buttons(inner: &Rc<Inner>, try_again: &gtk::Button, locks_try_again: &gtk::Button) {
-    for button in [&inner.toolbar.refresh, try_again, locks_try_again] {
+fn text_of(view: &gtk::TextView) -> glib::GString {
+    let buffer = view.buffer();
+    buffer.text(&buffer.start_iter(), &buffer.end_iter(), false)
+}
+
+fn connect_buttons(inner: &Rc<Inner>, try_again: &gtk::Button) {
+    for button in [&inner.toolbar.refresh, try_again] {
         let weak = Rc::downgrade(inner);
         button.connect_clicked(move |_| {
             if let Some(inner) = weak.upgrade() {
@@ -562,16 +488,6 @@ fn connect_buttons(inner: &Rc<Inner>, try_again: &gtk::Button, locks_try_again: 
             }
         });
     }
-    let weak = Rc::downgrade(inner);
-    inner.toolbar.view_toggle.connect_active_name_notify(move |toggle| {
-        let Some(inner) = weak.upgrade() else {
-            return;
-        };
-        let view = toggle
-            .active_name()
-            .map_or(ActiveView::Processes, |name| ActiveView::from_name(&name));
-        inner.set_active_view(view);
-    });
     for (button, action) in [
         (&inner.toolbar.cancel, ProcessAction::Cancel),
         (&inner.toolbar.terminate, ProcessAction::Terminate),
@@ -591,17 +507,13 @@ fn connect_buttons(inner: &Rc<Inner>, try_again: &gtk::Button, locks_try_again: 
         }
     });
     let weak = Rc::downgrade(inner);
-    inner.query.copy.connect_clicked(move |button| {
-        let Some(inner) = weak.upgrade() else {
-            return;
-        };
-        let text = inner.query.text();
-        if !text.is_empty() && crate::ui::clipboard::put_text(button, text.to_string()).is_ok() {
-            a11y::announce(
-                button,
-                &gettext("Query copied"),
-                gtk::AccessibleAnnouncementPriority::Low,
-            );
+    inner.views.connect_visible_child_notify(move |_| {
+        if let Some(inner) = weak.upgrade() {
+            inner.sync_commands();
+            inner.sync_status();
+            if !inner.shows_locks() {
+                inner.read(ReadKind::Automatic);
+            }
         }
     });
 }
@@ -620,21 +532,6 @@ fn connect_selection_and_sort(inner: &Rc<Inner>) {
         inner.sync_query();
         inner.sync_commands();
     });
-    let weak = Rc::downgrade(inner);
-    inner
-        .locks_list
-        .selection
-        .connect_selected_item_notify(move |selection| {
-            let Some(inner) = weak.upgrade().filter(|inner| !inner.filling.get()) else {
-                return;
-            };
-            let selected = selection
-                .selected_item()
-                .and_downcast::<LockRow>()
-                .and_then(|row| row.wait());
-            inner.state.borrow_mut().selected_lock = selected;
-            inner.sync_query();
-        });
     let Some(sorter) = inner.list.view.sorter().and_downcast::<gtk::ColumnViewSorter>() else {
         return;
     };
@@ -752,88 +649,66 @@ impl Inner {
         self.timer.replace(Some(source));
     }
 
-    fn supports_locks(&self) -> bool {
-        self.session
-            .current_dialect()
-            .and_then(|dialect| dialect.activity())
-            .is_some_and(|activity| activity.lock_waits_sql().is_some())
-    }
-
-    fn supports_uptime(&self) -> bool {
-        self.session
-            .current_dialect()
-            .and_then(|dialect| dialect.activity())
-            .and_then(ActivityDialect::uptime_sql)
-            .is_some()
-    }
-
-    pub(super) fn set_active_view(self: &Rc<Self>, view: ActiveView) {
-        let target = if view == ActiveView::Locks && !self.supports_locks() {
-            ActiveView::Processes
-        } else {
-            view
-        };
-        if !self.state.borrow_mut().set_active_view(target) {
-            return;
-        }
-        self.sync_commands();
-        self.present();
-        self.sync_status();
-        self.sync_query();
-        match target {
-            ActiveView::Processes => {
-                if !self.state.borrow().has_list() {
-                    self.read_processes(ReadKind::Asked);
-                }
-            }
-            ActiveView::Locks => {
-                let kind = if self.state.borrow().has_locks() {
-                    ReadKind::Automatic
-                } else {
-                    ReadKind::Asked
-                };
-                self.read_locks(kind);
-            }
-        }
-    }
-
     fn on_link_changed(self: &Rc<Self>, generation: LinkGeneration) {
         if generation <= self.last_link.get() {
             return;
         }
         self.last_link.set(generation);
-        if !self.supports_locks() && self.state.borrow().active_view == ActiveView::Locks {
-            self.toolbar
-                .view_toggle
-                .set_active_name(Some(ActiveView::Processes.name()));
-            self.set_active_view(ActiveView::Processes);
-        }
-        if !self.supports_uptime() {
-            self.state.borrow_mut().uptime_seconds = None;
-            self.sync_uptime();
-        }
+        self.started.set(None);
         self.sync_server();
+        self.read_uptime();
         self.sync_status();
         self.sync_commands();
-        if self.state.borrow().read_failed() {
+        let failed = match self.shows_locks() {
+            true => self.locks.read_failed(),
+            false => self.state.borrow().read_failed(),
+        };
+        if failed {
             self.read(ReadKind::Automatic);
         }
+    }
+
+    fn shows_locks(&self) -> bool {
+        self.views.visible_child_name().as_deref() == Some(LOCKS)
+    }
+
+    fn locks_changed(&self, say: bool) {
+        match say {
+            true => self.say_status(),
+            false => self.sync_status(),
+        }
+    }
+
+    /// Asked with the reads the person asks for: the label counts on by
+    /// itself. A server that does not say shows no uptime, and no error.
+    fn read_uptime(self: &Rc<Self>) {
+        let session = self.session.clone();
+        let cancel = self.tab_cancel.child_token();
+        let work = async move { processes::server_uptime_seconds(&session, &cancel).await };
+        let weak = Rc::downgrade(self);
+        crate::runtime::spawn_and_deliver(&self.tasks, work, move |joined| {
+            let (Some(inner), Ok(Ok(Some(seconds)))) = (weak.upgrade(), joined) else {
+                return;
+            };
+            let up = Duration::from_secs(u64::try_from(seconds).unwrap_or(0));
+            inner.started.set(SystemTime::now().checked_sub(up));
+            inner.sync_status();
+        });
     }
 
     pub(super) fn read(self: &Rc<Self>, kind: ReadKind) {
         if self.shut_down.get() {
             return;
         }
-        match self.state.borrow().active_view {
-            ActiveView::Processes => self.read_processes(kind),
-            ActiveView::Locks => self.read_locks(kind),
+        if kind == ReadKind::Asked {
+            self.read_uptime();
         }
-        self.read_uptime();
-    }
-
-    fn read_processes(self: &Rc<Self>, kind: ReadKind) {
+        if self.shows_locks() {
+            self.locks.read(kind);
+            return;
+        }
         let started = self.state.borrow_mut().begin_read(kind);
-        if kind == ReadKind::Asked && self.state.borrow().active_view == ActiveView::Processes {
+        if kind == ReadKind::Asked {
             self.present();
             self.say_status();
         }
@@ -854,54 +729,6 @@ impl Inner {
         });
     }
 
-    fn read_locks(self: &Rc<Self>, kind: ReadKind) {
-        if !self.supports_locks() {
-            return;
-        }
-        let started = self.state.borrow_mut().begin_locks_read(kind);
-        if kind == ReadKind::Asked && self.state.borrow().active_view == ActiveView::Locks {
-            self.present();
-            self.say_status();
-        }
-        let Some(read) = started else {
-            return;
-        };
-        let cancel = self.tab_cancel.child_token();
-        let issued_on = self.session.link_generation();
-        let session = self.session.clone();
-        let work = async move { processes::server_lock_waits(&session, &cancel).await };
-        let weak = Rc::downgrade(self);
-        crate::runtime::spawn_and_deliver(&self.tasks, work, move |joined| {
-            if let Some(inner) = weak.upgrade() {
-                let outcome = joined.unwrap_or_else(|failure| Err(OperationError::from(failure).into()));
-                inner.landed_locks(read, issued_on, outcome);
-            }
-        });
-    }
-
-    fn read_uptime(self: &Rc<Self>) {
-        if self.shut_down.get() || !self.supports_uptime() || self.uptime_reading.replace(true) {
-            return;
-        }
-        let cancel = self.tab_cancel.child_token();
-        let session = self.session.clone();
-        let work = async move { processes::server_uptime_seconds(&session, &cancel).await };
-        let weak = Rc::downgrade(self);
-        crate::runtime::spawn_and_deliver(&self.tasks, work, move |joined| {
-            let Some(inner) = weak.upgrade() else {
-                return;
-            };
-            inner.uptime_reading.set(false);
-            if inner.shut_down.get() {
-                return;
-            }
-            if let Ok(Ok(Some(seconds))) = joined {
-                inner.state.borrow_mut().uptime_seconds = Some(seconds);
-                inner.sync_uptime();
-            }
-        });
-    }
-
     fn landed(self: &Rc<Self>, read: u64, issued_on: LinkGeneration, outcome: Result<ProcessList, ProcessError>) {
         if self.shut_down.get() {
             return;
@@ -911,50 +738,13 @@ impl Inner {
         };
         let failed = outcome.is_err();
         self.apply(outcome);
-        if kind == ReadKind::Asked && self.state.borrow().active_view == ActiveView::Processes {
+        if kind == ReadKind::Asked {
             self.say_status();
         }
         // A read that failed after its link was already replaced would
         // wait for a reconnect that has come and gone.
-        if failed
-            && self.session.link_generation() > issued_on
-            && self.state.borrow().active_view == ActiveView::Processes
-        {
-            self.read_processes(ReadKind::Automatic);
-        }
-    }
-
-    fn landed_locks(
-        self: &Rc<Self>,
-        read: u64,
-        issued_on: LinkGeneration,
-        outcome: Result<Option<Vec<LockWait>>, ProcessError>,
-    ) {
-        if self.shut_down.get() {
-            return;
-        }
-        let Some(kind) = self.state.borrow_mut().finish_locks_read(read) else {
-            return;
-        };
-        let failed = outcome.is_err();
-        match outcome {
-            Ok(waits) => {
-                self.state.borrow_mut().apply_locks(waits.unwrap_or_default());
-                self.fill_lock_rows();
-            }
-            Err(error) => self.state.borrow_mut().fail_locks_read(error),
-        }
-        if self.state.borrow().active_view == ActiveView::Locks {
-            self.present();
-            self.sync_status();
-            self.sync_query();
-            if kind == ReadKind::Asked {
-                self.say_status();
-            }
-        }
-        if failed && self.session.link_generation() > issued_on && self.state.borrow().active_view == ActiveView::Locks
-        {
-            self.read_locks(ReadKind::Automatic);
+        if failed && self.session.link_generation() > issued_on {
+            self.read(ReadKind::Automatic);
         }
     }
 
@@ -964,73 +754,39 @@ impl Inner {
                 let over = self.state.borrow_mut().apply_list(list);
                 self.sync_columns();
                 self.fill_rows();
-                if self.state.borrow().active_view == ActiveView::Processes {
-                    self.sync_query();
-                }
+                self.sync_query();
                 if let Some(over) = over {
                     self.toast(wording::over(&over));
                 }
             }
             Err(error) => self.state.borrow_mut().fail_read(error),
         }
-        if self.state.borrow().active_view == ActiveView::Processes {
-            self.present();
-            self.sync_status();
-        }
+        self.present();
+        self.sync_status();
         self.sync_commands();
     }
 
-    /// Show the page and the banners for where the active view's reads stand.
+    /// Show the page and the banners for where the reads stand.
     fn present(&self) {
-        let (active_view, presentation, empty, hides_details) = {
+        let (presentation, empty, hides_details) = {
             let state = self.state.borrow();
-            match state.active_view {
-                ActiveView::Processes => (
-                    ActiveView::Processes,
-                    state.presentation(),
-                    state.rows.is_empty(),
-                    state.hides_details(),
-                ),
-                ActiveView::Locks => (
-                    ActiveView::Locks,
-                    state.locks_presentation(),
-                    state.locks.is_empty(),
-                    false,
-                ),
-            }
+            (state.presentation(), state.rows.is_empty(), state.hides_details())
         };
-        let page = match (active_view, &presentation.page) {
-            (ActiveView::Processes, ContentPage::Spinner) => LOADING,
-            (ActiveView::Processes, ContentPage::Content) if empty => EMPTY,
-            (ActiveView::Processes, ContentPage::Content) => TABLE,
-            (ActiveView::Processes, ContentPage::Error(failure)) => {
+        let page = match &presentation.page {
+            ContentPage::Spinner => LOADING,
+            ContentPage::Content if empty => EMPTY,
+            ContentPage::Content => TABLE,
+            ContentPage::Error(failure) => {
                 self.error
                     .set_description(Some(&glib::markup_escape_text(&failure.message())));
                 ERROR
-            }
-            (ActiveView::Locks, ContentPage::Spinner) => LOCKS_LOADING,
-            (ActiveView::Locks, ContentPage::Content) if empty => LOCKS_EMPTY,
-            (ActiveView::Locks, ContentPage::Content) => LOCKS_TABLE,
-            (ActiveView::Locks, ContentPage::Error(failure)) => {
-                self.locks_error
-                    .set_description(Some(&glib::markup_escape_text(&failure.message())));
-                LOCKS_ERROR
             }
         };
         if self.stack.visible_child_name().as_deref() != Some(page) {
             a11y::pass_focus(&self.stack, &self.toolbar.refresh);
             self.stack.set_visible_child_name(page);
         }
-        match active_view {
-            ActiveView::Processes => {
-                self.stale.show(presentation.stale.as_ref());
-                self.locks_stale.show(None);
-            }
-            ActiveView::Locks => {
-                self.stale.show(None);
-                self.locks_stale.show(presentation.stale.as_ref());
-            }
-        }
+        self.stale.show(presentation.stale.as_ref());
         if hides_details {
             let postgres = self
                 .session
@@ -1042,31 +798,27 @@ impl Inner {
     }
 
     fn status_text(&self) -> String {
+        if self.shows_locks() {
+            return self.locks.status_text();
+        }
         let state = self.state.borrow();
-        match state.active_view {
-            ActiveView::Processes => {
-                if state.is_reading_for_the_person() {
-                    gettext("Reading…")
-                } else if state.has_list() {
-                    wording::count(state.rows.len(), self.session.read_only())
-                } else {
-                    String::new()
-                }
-            }
-            ActiveView::Locks => {
-                if state.is_reading_locks_for_the_person() {
-                    gettext("Reading…")
-                } else if state.has_locks() {
-                    wording::lock_count(state.locks.len())
-                } else {
-                    String::new()
-                }
-            }
+        if state.is_reading_for_the_person() {
+            gettext("Reading…")
+        } else if state.has_list() {
+            wording::count(state.rows.len(), self.session.read_only())
+        } else {
+            String::new()
         }
     }
 
     fn sync_status(&self) {
         self.toolbar.status.set_label(&self.status_text());
+        let up = self
+            .started
+            .get()
+            .map(|started| wording::uptime(started.elapsed().unwrap_or_default().as_secs()));
+        self.toolbar.uptime.set_label(up.as_deref().unwrap_or_default());
+        self.toolbar.uptime.set_visible(up.is_some());
     }
 
     /// For a read the person asked for. One on the timer would have a
@@ -1079,20 +831,12 @@ impl Inner {
 
     fn sync_server(&self) {
         self.toolbar.server.set_label(&wording::server(&self.session));
-        self.toolbar.view_toggle.set_visible(self.supports_locks());
-    }
-
-    fn sync_uptime(&self) {
-        match self.state.borrow().uptime_seconds {
-            Some(seconds) => {
-                self.toolbar.uptime.set_label(&uptime_text(seconds));
-                self.toolbar.uptime.set_visible(true);
-            }
-            None => {
-                self.toolbar.uptime.set_label("");
-                self.toolbar.uptime.set_visible(false);
-            }
-        }
+        let says_locks = self.session.current_dialect().is_some_and(|dialect| {
+            dialect
+                .activity()
+                .is_some_and(|activity| activity.lock_waits_sql().is_some())
+        });
+        self.toolbar.switcher.set_visible(says_locks);
     }
 
     fn sync_columns(&self) {
@@ -1114,7 +858,7 @@ impl Inner {
         }
         let columns: Vec<_> = wanted
             .into_iter()
-            .map(|column| (column, build_column(column)))
+            .map(|column| (column, process_column(column)))
             .collect();
         for (_, widget) in &columns {
             self.list.view.append_column(widget);
@@ -1156,51 +900,13 @@ impl Inner {
         self.filling.set(false);
     }
 
-    /// Write the lock waits into the rows that already show them, and put
-    /// the rows in order.
-    fn fill_lock_rows(&self) {
-        let (waits, selected) = {
-            let state = self.state.borrow();
-            (state.locks.clone(), state.selected_lock_index())
-        };
-        let store = &self.locks_list.store;
-        let mut held: HashMap<LockKey, VecDeque<LockRow>> = HashMap::new();
-        for at in 0..store.n_items() {
-            if let Some(row) = store.item(at).and_downcast::<LockRow>()
-                && let Some(wait) = row.wait()
-            {
-                held.entry(lock_key(&wait)).or_default().push_back(row);
-            }
-        }
-        let rows: Vec<LockRow> = waits
-            .into_iter()
-            .map(
-                |wait| match held.get_mut(&lock_key(&wait)).and_then(VecDeque::pop_front) {
-                    Some(row) => {
-                        row.show(wait);
-                        row
-                    }
-                    None => LockRow::new(wait),
-                },
-            )
-            .collect();
-        self.filling.set(true);
-        crate::ui::store_sync::reorder(store, &rows);
-        let selected = selected
-            .and_then(|at| u32::try_from(at).ok())
-            .unwrap_or(gtk::INVALID_LIST_POSITION);
-        self.locks_list.selection.set_selected(selected);
-        self.filling.set(false);
-    }
-
     fn sync_query(&self) {
-        let query = {
-            let state = self.state.borrow();
-            match state.active_view {
-                ActiveView::Processes => state.selected.as_ref().and_then(|process| process.query.clone()),
-                ActiveView::Locks => state.selected_lock.as_ref().and_then(|wait| wait.query.clone()),
-            }
-        };
+        let query = self
+            .state
+            .borrow()
+            .selected
+            .as_ref()
+            .and_then(|process| process.query.clone());
         let query = query.unwrap_or_default();
         if query.is_empty() {
             self.move_focus_from(&self.query.pane);
@@ -1211,10 +917,7 @@ impl Inner {
     fn sync_commands(&self) {
         let offered = server_process_actions(&self.session);
         let (level, read_only) = (self.session.safe_mode(), self.session.read_only());
-        let (acting, in_processes) = {
-            let state = self.state.borrow();
-            (state.acting, state.active_view == ActiveView::Processes)
-        };
+        let acting = self.state.borrow().acting;
         for (action, button) in [
             (ProcessAction::Cancel, &self.toolbar.cancel),
             (ProcessAction::Terminate, &self.toolbar.terminate),
@@ -1223,13 +926,13 @@ impl Inner {
                 .state
                 .borrow()
                 .refusal(action, process_gate(level, read_only, action));
-            let shown = in_processes && offered.contains(&action);
+            let shown = !self.shows_locks() && offered.contains(&action);
             if !shown || acting || refused.is_some() {
                 self.move_focus_from(button);
             }
             button.set_visible(shown);
             a11y::offer(button, refused.map(wording::refusal).as_deref());
-            if acting || !in_processes {
+            if acting {
                 button.set_sensitive(false);
             }
         }
@@ -1238,12 +941,8 @@ impl Inner {
     /// Before `widget` turns off or hides: GTK would drop the keyboard
     /// focus. An empty list is about to leave the screen.
     fn move_focus_from(&self, widget: &impl IsA<gtk::Widget>) {
-        let (view, has_rows) = match self.state.borrow().active_view {
-            ActiveView::Processes => (&self.list.view, self.list.store.n_items() > 0),
-            ActiveView::Locks => (&self.locks_list.view, self.locks_list.store.n_items() > 0),
-        };
-        match view.is_mapped() && has_rows {
-            true => a11y::pass_focus(widget, view),
+        match self.list.view.is_mapped() && self.list.store.n_items() > 0 {
+            true => a11y::pass_focus(widget, &self.list.view),
             false => a11y::pass_focus(widget, &self.toolbar.refresh),
         };
     }

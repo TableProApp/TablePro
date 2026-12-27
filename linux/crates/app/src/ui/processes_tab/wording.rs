@@ -5,7 +5,7 @@ use tablepro_core::admin::{LockWait, ProcessAction, ProcessActivity, ProcessColu
 use tablepro_session::Session;
 use tablepro_session::processes::ProcessError;
 
-use super::{Awaited, Refusal, blocked_by_text, cell_text, column_title, query_snippet};
+use super::{Awaited, Refusal, cell_text, column_title, query_snippet};
 use crate::i18n::{gettext, gettext_f, ngettext_f};
 use crate::ui::error_text::process_error_message;
 use crate::ui::write_confirmation::{WriteConfirmation, with_hidden_characters_shown};
@@ -28,10 +28,28 @@ pub(super) fn count(sessions: usize, read_only: bool) -> String {
     }
 }
 
-pub(super) fn lock_count(waits: usize) -> String {
-    let n = waits.to_string();
-    let args = [("n", n.as_str())];
-    ngettext_f("{n} lock wait", "{n} lock waits", waits, &args)
+pub(super) fn lock_count(waits: u32) -> String {
+    ngettext_f("{n} lock wait", "{n} lock waits", waits, &[("n", &waits.to_string())])
+}
+
+/// The largest unit that fits, since the label shares its line.
+pub(super) fn uptime(seconds: u64) -> String {
+    let counted = |n: u64| (n, n.to_string());
+    match seconds {
+        0..60 => gettext("Up less than a minute"),
+        60..3_600 => {
+            let (n, text) = counted(seconds / 60);
+            ngettext_f("Up {n} minute", "Up {n} minutes", n, &[("n", &text)])
+        }
+        3_600..86_400 => {
+            let (n, text) = counted(seconds / 3_600);
+            ngettext_f("Up {n} hour", "Up {n} hours", n, &[("n", &text)])
+        }
+        _ => {
+            let (n, text) = counted(seconds / 86_400);
+            ngettext_f("Up {n} day", "Up {n} days", n, &[("n", &text)])
+        }
+    }
 }
 
 /// The product and its release, as the server names them.
@@ -50,24 +68,27 @@ pub(super) fn row_name(process: &ServerProcess) -> String {
     parts.join(", ")
 }
 
-/// A lock wait row for a screen reader, such as “Session 101, blocked by 42, orders”.
+/// A waiting session for a screen reader, such as “Session 101, blocked by 42, orders”.
 pub(super) fn lock_row_name(wait: &LockWait) -> String {
     let mut parts = vec![gettext_f("Session {id}", &[("id", &wait.id.to_string())])];
-    let blockers = blocked_by_text(&wait.blocked_by);
-    if !blockers.is_empty() {
-        parts.push(gettext_f("blocked by {ids}", &[("ids", &blockers)]));
+    if !wait.blocked_by.is_empty() {
+        parts.push(gettext_f("blocked by {ids}", &[("ids", &blockers(&wait.blocked_by))]));
     }
-    if let Some(relation) = &wait.relation {
-        parts.push(relation.clone());
-    }
+    parts.extend(wait.relation.clone());
     parts.join(", ")
 }
 
-pub(super) fn prepared_blocker_tooltip(blockers: &str) -> String {
-    gettext_f(
-        "{blockers}\n0 is a prepared transaction with no session.",
-        &[("blockers", blockers)],
-    )
+/// A prepared transaction has no session, so the server gives it the id 0.
+pub(super) fn blockers(ids: &[i64]) -> String {
+    let named = ids.iter().map(|id| match id {
+        0 => gettext("prepared transaction"),
+        id => id.to_string(),
+    });
+    named.collect::<Vec<_>>().join(", ")
+}
+
+pub(super) fn prepared_transaction() -> String {
+    gettext("A prepared transaction has no session to terminate. Commit it or roll it back by its name.")
 }
 
 pub(super) fn refusal(refusal: Refusal) -> String {
