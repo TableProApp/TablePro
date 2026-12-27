@@ -57891,6 +57891,36 @@
         }
       }
     },
+    "SQL*Plus would run a line of %@ as a command, so it is not written to the file" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus가 %@의 한 줄을 명령으로 실행하게 되므로 파일에 쓰지 않습니다"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus sẽ chạy một dòng của %@ như một lệnh, nên nó không được ghi vào tệp"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus 会将 %@ 中的一行作为命令运行，因此未将其写入文件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus 會將 %@ 中的一行當作命令執行，因此未寫入檔案"
+          }
+        }
+      }
+    },
     "SQLite did not allow extension loading on this connection." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,

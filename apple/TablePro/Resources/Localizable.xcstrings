@@ -251873,6 +251873,48 @@
         }
       }
     },
+    "Left out, because SQL*Plus would run a line of their text as a command: %@" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exclus, car SQL*Plus exécuterait une ligne de leur texte comme une commande : %@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "텍스트의 한 줄을 SQL*Plus가 명령으로 실행하게 되므로 제외됨: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus metinlerindeki bir satırı komut olarak çalıştıracağı için dışarıda bırakıldı: %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bị bỏ ra, vì SQL*Plus sẽ chạy một dòng trong nội dung của chúng như một lệnh: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已排除，因为 SQL*Plus 会将其文本中的一行作为命令运行：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已排除，因為 SQL*Plus 會將其文字中的一行當作命令執行：%@"
+          }
+        }
+      }
+    },
     "Left out, because they do not import into a table: %@" : {
       "localizations" : {
         "fr" : {
@@ -408810,6 +408852,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "工作階段提議的 SQL 會在執行前顯示在這裡。"
+          }
+        }
+      }
+    },
+    "SQL*Plus would run a line of %@ as a command, so it is not written to the file" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus exécuterait une ligne de %@ comme une commande, cet objet n’est donc pas écrit dans le fichier"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus가 %@의 한 줄을 명령으로 실행하게 되므로 파일에 쓰지 않습니다"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus %@ içindeki bir satırı komut olarak çalıştıracağı için dosyaya yazılmadı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus sẽ chạy một dòng của %@ như một lệnh, nên nó không được ghi vào tệp"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus 会将 %@ 中的一行作为命令运行，因此未将其写入文件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus 會將 %@ 中的一行當作命令執行，因此未寫入檔案"
           }
         }
       }
