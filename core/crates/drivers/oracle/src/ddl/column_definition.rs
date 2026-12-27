@@ -3,8 +3,8 @@ use std::borrow::Cow;
 use tablepro_core::column::{ColumnDefault, ColumnType, SqlExpression};
 use tablepro_core::ddl::ddl_sql;
 use tablepro_core::ddl::{
-    BuildDdlError, ColumnAttributes, ColumnVisibility, DdlOperation, DraftColumn, IdentitySeed, IdentityStyle,
-    RefusalReason,
+    BuildDdlError, CollationName, ColumnAttributes, ColumnVisibility, DdlOperation, DraftColumn, IdentitySeed,
+    IdentityStyle, RefusalReason,
 };
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::TableRef;
@@ -25,6 +25,12 @@ pub(super) fn column_definition(dialect: &OracleDialect, column: &DraftColumn) -
         reason: RefusalReason::EngineUnsupported,
     };
     let mut parts = vec![quote(&column.name), type_sql(dialect, &column.name, &resolved.sql)?];
+    if let Some(collation) = attributes.and_then(|attributes| attributes.collation.as_ref()) {
+        if older {
+            return Err(refused(DdlOperation::AlterColumnCollation));
+        }
+        parts.push(collate_sql(&column.name, collation)?);
+    }
     if attributes.is_some_and(|attributes| attributes.visibility == ColumnVisibility::Invisible) {
         if older {
             return Err(refused(DdlOperation::AddColumn));
@@ -69,6 +75,15 @@ pub(crate) fn type_sql(dialect: &OracleDialect, column: &str, declared: &str) ->
             column: column.to_owned(),
             error,
         }),
+    }
+}
+
+// Every collation is a word, which goes in as it is.
+pub(crate) fn collate_sql(column: &str, collation: &CollationName) -> Result<String, BuildDdlError> {
+    let is_word = |character: char| character.is_ascii_alphanumeric() || character == '_';
+    match collation.name.chars().all(is_word) {
+        true => Ok(format!("COLLATE {}", collation.name)),
+        false => Err(unreadable(column, DdlOperation::AlterColumnCollation)),
     }
 }
 

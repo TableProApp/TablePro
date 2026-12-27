@@ -1,9 +1,9 @@
 use tablepro_core::ForeignKeyInfo;
 use tablepro_core::column::{ColumnDefault, ColumnInfo, SqlExpression};
 use tablepro_core::ddl::{
-    self as catalog, ColumnAttributes, ColumnVisibility, DdlDialect, DraftColumn, DraftType, ForeignKeyDeferral,
-    ForeignKeyDetails, ForeignKeyEnforcement, GeneratedColumn, GeneratedStorage, IdentitySeed, InboundForeignKey,
-    PrimaryKeyConstraint, SchemaDraft, TruncateTableOptions, UnmodeledAttribute, diff_table,
+    self as catalog, CollationName, ColumnAttributes, ColumnVisibility, DdlDialect, DraftColumn, DraftType,
+    ForeignKeyDeferral, ForeignKeyDetails, ForeignKeyEnforcement, GeneratedColumn, GeneratedStorage, IdentitySeed,
+    InboundForeignKey, PrimaryKeyConstraint, SchemaDraft, TruncateTableOptions, UnmodeledAttribute, diff_table,
 };
 use tablepro_core::meta::IndexKey;
 use tablepro_core::value::Value;
@@ -594,6 +594,26 @@ fn an_index_goes_by_its_schema_and_a_constraint_by_its_table() {
             "DROP INDEX \"AUDIT\".\"BY_NOTE\"",
             "ALTER TABLE \"SHOP\".\"ORDERS\" DROP CONSTRAINT \"ORDERS_UQ\"",
         ]
+    );
+}
+
+#[test]
+fn a_copied_column_keeps_its_collation_where_the_server_has_them() {
+    let mut code = column("CODE", "VARCHAR2(20 CHAR)");
+    code.attributes.collation = Some(CollationName::new(None, "BINARY_CI"));
+    let code = DraftColumn::from_definition(code);
+
+    assert_eq!(
+        dialect().column_definition(&code).as_deref(),
+        Ok("\"CODE\" VARCHAR2(20 CHAR) COLLATE BINARY_CI")
+    );
+    assert_eq!(
+        OracleDialect::new(11).column_definition(&code),
+        Err(BuildDdlError::Refused {
+            column: "CODE".to_owned(),
+            operation: DdlOperation::AlterColumnCollation,
+            reason: RefusalReason::EngineUnsupported,
+        })
     );
 }
 

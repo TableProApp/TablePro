@@ -1,7 +1,7 @@
 use tablepro_core::column::{ColumnDefault, ColumnInfo, ColumnType, SqlExpression};
 use tablepro_core::ddl::{
-    ColumnAttributes, ColumnDefinition, ColumnVisibility, GeneratedColumn, GeneratedStorage, IdentitySeed,
-    IdentityStyle, UnmodeledAttribute,
+    CollationName, ColumnAttributes, ColumnDefinition, ColumnVisibility, GeneratedColumn, GeneratedStorage,
+    IdentitySeed, IdentityStyle, UnmodeledAttribute,
 };
 use tablepro_core::edit::parse_literal_text;
 use tablepro_core::sql_syntax::{LiteralToken, MAX_EXPRESSION_LEN, SqlGrammar, parse_expression};
@@ -17,7 +17,7 @@ use crate::session::Session;
 const COLUMNS_SQL: &str = "SELECT c.column_name, c.data_type, c.data_length, c.data_precision, c.data_scale, \
         c.char_length, c.char_used, c.data_type_owner, c.data_type_mod, {vector_info}, c.nullable, \
         c.virtual_column, c.hidden_column, {default_on_null}, {on_null_update}, i.generation_type, \
-        i.identity_options, m.comments, k.column_name, c.table_name, c.data_default \
+        i.identity_options, m.comments, k.column_name, c.table_name, {collation}, c.data_default \
     FROM sys.all_tab_cols c \
     LEFT JOIN {identities} i \
         ON i.owner = c.owner AND i.table_name = c.table_name AND i.column_name = c.column_name \
@@ -32,14 +32,22 @@ const COLUMNS_SQL: &str = "SELECT c.column_name, c.data_type, c.data_length, c.d
     WHERE c.owner = :1 {of_table} AND {own_column} \
     ORDER BY c.table_name, c.column_id NULLS LAST, c.internal_column_id";
 
+// What a column has that was given none: the session's settings say how its text compares.
+const SESSION_COLLATION: &str = "USING_NLS_COMP";
+
 fn columns_sql(server: &ServerInfo, of_table: &str) -> String {
     let (vector_info, on_null_update) = match server.at_least(23, 4, 0) {
         true => ("c.vector_info", "c.default_on_null_upd"),
         false => ("NULL", "'NO'"),
     };
+    let collation = match server.at_least(12, 2, 0) {
+        true => "c.collation",
+        false => "NULL",
+    };
     dictionary_sql(COLUMNS_SQL, server.major)
         .replace("{of_table}", of_table)
         .replace("{vector_info}", vector_info)
+        .replace("{collation}", collation)
         .replace("{on_null_update}", on_null_update)
 }
 
@@ -97,7 +105,7 @@ fn column_definition(cells: &Cells<'_>, owner: &str) -> Result<ColumnDefinition,
         table_owner: owner.to_owned(),
     }
     .column_type();
-    let stored = cells.text(20).and_then(|text| stored_expression(&text));
+    let stored = cells.text(21).and_then(|text| stored_expression(&text));
     let identity = match cells.text(15).as_deref() {
         Some("ALWAYS") => IdentityStyle::GeneratedAlways,
         Some(_) => IdentityStyle::GeneratedByDefault,
@@ -140,6 +148,10 @@ fn column_definition(cells: &Cells<'_>, owner: &str) -> Result<ColumnDefinition,
         },
         identity,
         identity_seed: cells.text(16).as_deref().and_then(identity_seed),
+        collation: cells
+            .text(20)
+            .filter(|name| name != SESSION_COLLATION)
+            .map(|name| CollationName::new(None, name)),
         unmodeled: replaces_null.map(UnmodeledAttribute::new).into_iter().collect(),
         ..ColumnAttributes::default()
     };
@@ -189,6 +201,44 @@ fn identity_seed(options: &str) -> Option<IdentitySeed> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn read(collation: Value) -> ColumnDefinition {
+        let text = |text: &str| Value::Text(text.to_owned());
+        let mut row = vec![Value::Null; 22];
+        row[0] = text("C");
+        row[1] = text("VARCHAR2");
+        row[2] = Value::Int(20);
+        row[5] = Value::Int(20);
+        row[10] = text("Y");
+        row[19] = text("T");
+        row[20] = collation;
+        row[21] = text("'x'");
+        column_definition(&Cells::new(&row, "ALL_TAB_COLS"), "SHOP").unwrap()
+    }
+
+    #[test]
+    fn a_column_says_how_its_text_compares_unless_the_session_does() {
+        let of = |collation: Value| read(collation).attributes.collation.map(|collation| collation.name);
+
+        assert_eq!(of(Value::Text("BINARY_CI".to_owned())).as_deref(), Some("BINARY_CI"));
+        assert_eq!(of(Value::Text("USING_NLS_COMP".to_owned())), None);
+        assert_eq!(of(Value::Null), None);
+        assert_eq!(
+            read(Value::Null).info.default,
+            ColumnDefault::Literal(Value::Text("x".to_owned()))
+        );
+    }
+
+    #[test]
+    fn a_collation_is_asked_for_where_the_dictionary_has_it() {
+        let sql = |major, minor| columns_sql(&ServerInfo::new("Oracle Database", "", major, minor, 0), "");
+
+        for (major, minor, has_it) in [(11, 2, false), (12, 1, false), (12, 2, true), (19, 0, true)] {
+            let sql = sql(major, minor);
+            assert_eq!(sql.contains("c.collation"), has_it, "{major}.{minor}");
+            assert!(!sql.contains('{'), "{sql}");
+        }
+    }
 
     #[test]
     fn an_identity_starts_and_steps_as_its_options_say() {

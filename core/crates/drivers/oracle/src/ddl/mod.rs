@@ -17,8 +17,8 @@ use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{IndexInfo, ObjectKind, TableRef};
 
 use crate::dialect::OracleDialect;
+pub(crate) use column_definition::{collate_sql, default_sql, expression_sql, type_sql};
 use column_definition::{column_comment, column_definition};
-pub(crate) use column_definition::{default_sql, expression_sql, type_sql};
 use constraints::{create_index, foreign_key, held_by};
 use drop::{NO_SUCH_MATERIALIZED_VIEW, NO_SUCH_SEQUENCE, NO_SUCH_TABLE, drop_statement};
 

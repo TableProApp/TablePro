@@ -10,7 +10,7 @@ use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan, ScriptToken
 
 use super::dump_values::pieces;
 use crate::catalog::TableIndex;
-use crate::ddl::{default_sql, expression_sql, type_sql};
+use crate::ddl::{collate_sql, default_sql, expression_sql, type_sql};
 use crate::dialect::{OracleDialect, quote, string_literal};
 use crate::fragment::one_expression;
 
@@ -66,6 +66,9 @@ fn column_sql(
         None => info.column_type.name.as_str(),
     };
     let mut sql = format!("{} {}", quote(&info.name), type_sql(dialect, &info.name, declared)?);
+    if let Some(collation) = &attributes.collation {
+        sql.push_str(&format!(" {}", collate_sql(&info.name, collation)?));
+    }
     if attributes.visibility == ColumnVisibility::Invisible {
         sql.push_str(" INVISIBLE");
     }
@@ -357,7 +360,7 @@ pub(super) fn split_alterations(lines: &[String]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use tablepro_core::column::{ColumnDefault, ColumnInfo, SqlExpression};
-    use tablepro_core::ddl::{ColumnAttributes, GeneratedColumn, GeneratedStorage, UnmodeledAttribute};
+    use tablepro_core::ddl::{CollationName, ColumnAttributes, GeneratedColumn, GeneratedStorage, UnmodeledAttribute};
     use tablepro_core::value::Value;
 
     use super::*;
@@ -448,6 +451,25 @@ mod tests {
             "{sql}"
         );
         assert!(sql.ends_with(") ON COMMIT PRESERVE ROWS"), "{sql}");
+    }
+
+    #[test]
+    fn a_column_keeps_how_its_text_compares() {
+        let collated = |name: &str| {
+            let mut code = column("CODE", "VARCHAR2(20 CHAR)");
+            code.attributes.collation = Some(CollationName::new(None, name));
+            code.attributes.visibility = ColumnVisibility::Invisible;
+            create_table(&dialect(), &table(), None, &[code], &ColumnFacts::default())
+        };
+
+        assert_eq!(
+            collated("BINARY_CI").unwrap(),
+            "CREATE TABLE \"SHOP\".\"ORDERS\" (\n    \"CODE\" VARCHAR2(20 CHAR) COLLATE BINARY_CI INVISIBLE\n)"
+        );
+        assert!(matches!(
+            collated("BINARY, b NUMBER"),
+            Err(BuildDdlError::Refused { .. })
+        ));
     }
 
     #[test]
