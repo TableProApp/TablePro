@@ -6,6 +6,7 @@ use tablepro_core::admin::{
     PrivilegeScope, RoleMembership,
 };
 
+use super::queries::HeldRoles;
 use crate::dialect::quote;
 use crate::server::{Relation, Server};
 
@@ -128,6 +129,20 @@ pub(super) fn grant_roles(roles: &[RoleMembership], to: &str) -> Vec<String> {
         .into_iter()
         .map(|(role, admin)| grant_role(role, admin, &grantee))
         .collect()
+}
+
+// A new user has every role it is granted from its login on. `None` where this one has too.
+pub(super) fn roles_at_login(roles: &HeldRoles, user: &str) -> Option<String> {
+    let is_active = |member: &RoleMembership| roles.at_login.contains(&member.role);
+    if roles.members.iter().all(is_active) {
+        return None;
+    }
+    let named: Vec<String> = roles.at_login.iter().map(|role| quote(role)).collect();
+    let active = match named.is_empty() {
+        true => "NONE".to_owned(),
+        false => named.join(", "),
+    };
+    Some(format!("ALTER USER {} DEFAULT ROLE {active}", quote(user)))
 }
 
 fn grant_role(role: &str, admin_option: bool, grantee: &str) -> String {
@@ -281,6 +296,30 @@ mod tests {
             can_login,
             member_of,
         }
+    }
+
+    #[test]
+    fn a_role_that_waits_to_be_turned_on_is_said_to() {
+        let held = |at_login: &[&str]| HeldRoles {
+            members: ["A", "b", "C"]
+                .map(|role| RoleMembership {
+                    role: role.to_owned(),
+                    admin_option: false,
+                })
+                .to_vec(),
+            at_login: at_login.iter().map(|role| (*role).to_owned()).collect(),
+        };
+
+        assert_eq!(roles_at_login(&held(&["A", "b", "C"]), "SCOTT"), None);
+        assert_eq!(roles_at_login(&HeldRoles::default(), "SCOTT"), None);
+        assert_eq!(
+            roles_at_login(&held(&["b", "A"]), "SCOTT").as_deref(),
+            Some("ALTER USER \"SCOTT\" DEFAULT ROLE \"A\", \"b\"")
+        );
+        assert_eq!(
+            roles_at_login(&held(&[]), "SCOTT").as_deref(),
+            Some("ALTER USER \"SCOTT\" DEFAULT ROLE NONE")
+        );
     }
 
     fn on_employees(privilege: &str) -> Grant {

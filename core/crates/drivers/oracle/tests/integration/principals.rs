@@ -286,7 +286,14 @@ async fn exported_grants_bring_back_what_was_there() {
     ];
     carry_out(admin, principals.plan_grant(&held, &user)).await;
     carry_out(admin, principals.plan_create(&new_role(ROLE))).await;
-    setup(admin, &["GRANT lane_read TO \"Lane User\" WITH ADMIN OPTION"]).await;
+    setup(
+        admin,
+        &[
+            "GRANT lane_read TO \"Lane User\" WITH ADMIN OPTION",
+            "ALTER USER \"Lane User\" DEFAULT ROLE NONE",
+        ],
+    )
+    .await;
     setup(
         owner.as_ref(),
         &[
@@ -335,6 +342,7 @@ async fn exported_grants_bring_back_what_was_there() {
         "GRANT SELECT ON \"TABLEPRO\".\"LANE_IDS\" TO \"Lane User\"",
         "GRANT EXECUTE ON \"TABLEPRO\".\"LANE_WORK\" TO \"Lane User\"",
         "GRANT \"LANE_READ\" TO \"Lane User\" WITH ADMIN OPTION",
+        "ALTER USER \"Lane User\" DEFAULT ROLE NONE",
     ] {
         assert!(
             principal.iter().any(|sql| sql == expected),

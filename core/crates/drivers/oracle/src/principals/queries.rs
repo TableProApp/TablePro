@@ -69,11 +69,11 @@ impl Access {
 
     fn memberships_sql(self) -> &'static str {
         match self {
-            Self::Dba => "SELECT grantee, granted_role, admin_option FROM sys.dba_role_privs",
+            Self::Dba => "SELECT grantee, granted_role, admin_option, default_role FROM sys.dba_role_privs",
             Self::Session => {
-                "SELECT username AS grantee, granted_role, admin_option FROM sys.user_role_privs \
+                "SELECT username AS grantee, granted_role, admin_option, default_role FROM sys.user_role_privs \
                  WHERE username <> 'PUBLIC' \
-                 UNION ALL SELECT role, granted_role, admin_option FROM sys.role_role_privs"
+                 UNION ALL SELECT role, granted_role, admin_option, 'YES' FROM sys.role_role_privs"
             }
         }
     }
@@ -191,15 +191,30 @@ pub(super) enum Held {
     OnNamedObjects,
 }
 
-pub(super) fn memberships(session: &Session<'_>, principal: &PrincipalRef) -> Result<Vec<RoleMembership>, DriverError> {
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct HeldRoles {
+    pub(super) members: Vec<RoleMembership>,
+    // Which of them a login has from the start.
+    pub(super) at_login: BTreeSet<String>,
+}
+
+pub(super) fn held_roles(session: &Session<'_>, principal: &PrincipalRef) -> Result<HeldRoles, DriverError> {
     let access = Access::read(session)?;
     let sql = format!("SELECT * FROM ({}) WHERE grantee = :1", access.memberships_sql());
     let mut members = Memberships::default();
+    let mut at_login = BTreeSet::new();
     for row in session.rows(&sql, &[text(&principal.name)])? {
         let cells = Cells::new(&row, "DBA_ROLE_PRIVS");
-        members.add(cells.required_text(0)?, cells.required_text(1)?, cells.yes(2));
+        let role = cells.required_text(1)?;
+        if cells.yes(3) {
+            at_login.insert(role.clone());
+        }
+        members.add(cells.required_text(0)?, role, cells.yes(2));
     }
-    Ok(members.take(&principal.name))
+    Ok(HeldRoles {
+        members: members.take(&principal.name),
+        at_login,
+    })
 }
 
 pub(super) fn grants(session: &Session<'_>, principal: &PrincipalRef, held: Held) -> Result<Vec<Grant>, DriverError> {

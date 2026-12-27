@@ -140,8 +140,11 @@ fn grant_statements(session: &Session<'_>, server: &Server, of: &GrantsOf) -> Re
         );
     }
     if let GrantsOf::Principal(principal) = of {
-        let roles = queries::memberships(session, principal)?;
-        written.extend(statements::grant_roles(&roles, &principal.name));
+        let roles = queries::held_roles(session, principal)?;
+        written.extend(statements::grant_roles(&roles.members, &principal.name));
+        if !principal.is_role() {
+            written.extend(statements::roles_at_login(&roles, &principal.name));
+        }
     }
     Ok(written)
 }
