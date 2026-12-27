@@ -2744,6 +2744,14 @@ msgstr ""
 "trong trình soạn thảo."
 
 #: crates/app/src/ui/definition_dialog.rs
+msgid ""
+"Running this definition would drop the triggers on this view, so it does not "
+"open in the editor. Copy takes it as the server keeps it."
+msgstr ""
+"Chạy định nghĩa này sẽ xóa các trigger trên view, nên không thể mở trong "
+"trình soạn thảo. Sao chép lấy nội dung đúng như máy chủ lưu."
+
+#: crates/app/src/ui/definition_dialog.rs
 #, rust-format
 msgid "Trigger “{name}” on “{table}”"
 msgstr "Trigger “{name}” trên “{table}”"
