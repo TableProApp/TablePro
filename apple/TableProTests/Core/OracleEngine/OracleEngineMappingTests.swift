@@ -64,10 +64,47 @@ struct OracleEngineMappingTests {
         #expect(OracleColumnDefault(text: "ON NULL").sql == "ON NULL")
     }
 
-    @Test("Tables and views are listed, a materialized view as the table it is stored in, and nothing else")
+    @Test("Tables and views are listed by their kind, and nothing else")
     func objectKinds() {
         let kinds: [ObjectKindTag] = [.table, .materializedView, .partitionedTable, .view, .sequence, .procedure]
-        #expect(kinds.map(OracleEngineDriver.tableType) == ["TABLE", "TABLE", "PARTITIONED TABLE", "VIEW", nil, nil])
+        #expect(kinds.map(OracleEngineDriver.tableType) == ["TABLE", "MATERIALIZED VIEW", "PARTITIONED TABLE", "VIEW", nil, nil])
+    }
+
+    @Test("An index keeps each key's direction, expressions and constraint, also for a column named like a direction")
+    func indexes() {
+        let read = EngineIndex(
+            name: "UQ",
+            keys: [
+                .column(name: "PRICE DESC", descending: false), .column(name: "MADE", descending: true),
+                .expression(sql: "LOWER(\"CODE\")", descending: true),
+            ],
+            unique: true, primary: false, isConstraint: true
+        )
+        let info = OracleEngineDriver.indexInfo(read)
+        #expect(info.columns == ["PRICE DESC", "MADE", "LOWER(\"CODE\")"])
+        #expect(info.descendingColumns == ["MADE", "LOWER(\"CODE\")"])
+        #expect(info.isConstraint == true)
+
+        let definition = EditableIndexDefinition.from(IndexInfo(info)).toPlugin()
+        #expect(OracleEngineStructure.index(definition) == read)
+    }
+
+    @Test("A definition that would drop the view's triggers is refused with its text at hand")
+    func watchedView() {
+        func source(_ refusal: EditorRefusalTag?) -> ObjectSource {
+            ObjectSource(sql: "CREATE OR REPLACE VIEW v", database: nil, opensInEditor: refusal == nil, refusal: refusal)
+        }
+        #expect((try? OracleEngineDriver.editorText(source(nil))) == "CREATE OR REPLACE VIEW v")
+        let error = #expect(throws: PluginObjectSourceError.self) {
+            try OracleEngineDriver.editorText(source(.losesTriggers))
+        }
+        guard case .notForEditor(let definition, let reason) = error else {
+            Issue.record("The refusal should carry the text")
+            return
+        }
+        #expect(definition == "CREATE OR REPLACE VIEW v")
+        #expect(reason.contains("triggers"))
+        #expect(error?.errorDescription == reason)
     }
 
     @Test("A key over two columns is one row for each")
@@ -205,7 +242,44 @@ struct OracleEngineMappingTests {
         #expect(value == "3")
     }
 
+    @Test("BETWEEN splits the bounds the host joined, a comma in either of them included", arguments: [
+        ("1,5", "5", "1", "5"), ("a,b,c,d", "c,d", "a,b", "c,d"), ("1,5", nil, "1", "5"), ("1", "5", "1", "5"),
+    ])
+    func betweenBounds(value: String, second: String?, lower: String, upper: String) {
+        let filter = PluginQueryFilter(
+            column: "N", op: "BETWEEN", value: value, isCaseSensitive: true, secondValue: second, elementScope: nil
+        )
+        guard case .column(_, _, .between, let from, let to, _) = OracleEngineFilters.rule(for: filter, kinds: [:]) else {
+            Issue.record("BETWEEN should make a rule")
+            return
+        }
+        #expect(from == lower)
+        #expect(to == upper)
+    }
+
     // MARK: - Principals
+
+    @Test("Users read in one container are not changed in another")
+    func containers() throws {
+        func database(_ listed: String?, _ changed: String?) throws -> String? {
+            try OracleEnginePrincipals.database(EnginePrincipalDatabase(listed: listed, changed: changed))
+        }
+        #expect(try database("SALES", "SALES") == "SALES")
+        #expect(try database("SALES", nil) == "SALES")
+        #expect(try database(nil, nil) == nil)
+        let error = #expect(throws: OracleEngineError.self) { try database("SALES", "HR") }
+        #expect(error?.failure == .containersDiffer(listed: "SALES", editor: "HR"))
+    }
+
+    @Test("A privilege a role can't have is named")
+    func roleRefusals() {
+        func sentence(_ code: String, _ subject: String?) -> String? {
+            OracleEnginePrincipals.sentence(for: EnginePrincipalRefusal(code: code, subject: subject, column: nil))
+        }
+        #expect(sentence("principal.role_privilege", "REFERENCES")?.contains("REFERENCES") == true)
+        #expect(sentence("principal.role_grant_option", "SELECT")?.contains("SELECT") == true)
+        #expect(sentence("principal.rename", nil) == nil)
+    }
 
     @Test("A schema stands where the host puts a database, and a grant on one is not written")
     func privilegeScopes() {

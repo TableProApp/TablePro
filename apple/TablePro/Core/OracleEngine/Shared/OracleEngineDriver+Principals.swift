@@ -57,7 +57,7 @@ nonisolated extension OracleEngineDriver: PluginPrincipalManagement {
     }
 
     func principalDatabase() async throws -> String? {
-        try await call { try await $0.principalDatabase(cancel: $1) }
+        try OracleEnginePrincipals.database(try await call { try await $0.principalDatabase(cancel: $1) })
     }
 
     func privilegeCascades(from ancestor: PluginPrivilegeScope, to descendant: PluginPrivilegeScope) -> Bool {
@@ -100,6 +100,12 @@ nonisolated extension OracleEngineDriver: PluginPrincipalManagement {
         return statements(.revoke(grants: grants, from: engineRef(changeSet.principal)))
     }
 
+    func grantRefusal(changeSet: PluginPrincipalChangeSet) -> String? {
+        guard let grants = OracleEnginePrincipals.grants(changeSet.grantsToAdd) else { return nil }
+        let plan = try? engine?.planPrincipalChange(change: .grant(grants: grants, to: engineRef(changeSet.principal)))
+        return plan?.refusal.flatMap(OracleEnginePrincipals.sentence)
+    }
+
     // An empty list means nothing changed. Nil means it can't be written.
     private func statements(_ change: EnginePrincipalChange) -> [String]? {
         guard let plan = try? engine?.planPrincipalChange(change: change), plan.refusal == nil else { return nil }
@@ -120,6 +126,29 @@ nonisolated extension OracleEngineDriver: PluginPrincipalManagement {
 }
 
 nonisolated enum OracleEnginePrincipals {
+    // The lists come from the catalog's session and the changes run on the person's own, which ALTER SESSION SET
+    // CONTAINER moves alone.
+    static func database(_ database: EnginePrincipalDatabase) throws -> String? {
+        guard let listed = database.listed, let changed = database.changed, listed != changed else {
+            return database.listed
+        }
+        throw OracleEngineError(.containersDiffer(listed: listed, editor: changed))
+    }
+
+    static func sentence(for refusal: EnginePrincipalRefusal) -> String? {
+        switch (refusal.code, refusal.subject) {
+        case ("principal.role_privilege", let privilege?):
+            String(format: String(localized: "Oracle doesn't grant %@ to a role. Grant it to each user instead."), privilege)
+        case ("principal.role_grant_option", let privilege?):
+            String(format: String(localized: """
+                Oracle doesn't let a role pass %@ on to others. Grant it to the role without the grant option, or to a \
+                user with it.
+                """), privilege)
+        default:
+            nil
+        }
+    }
+
     static func catalog(_ catalog: EnginePrivilegeCatalog) -> PluginPrivilegeCatalog {
         PluginPrivilegeCatalog(
             serverPrivileges: catalog.server.map(descriptor),

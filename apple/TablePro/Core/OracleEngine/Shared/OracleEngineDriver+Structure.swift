@@ -87,6 +87,10 @@ nonisolated extension OracleEngineDriver {
         statement(.addIndex(index: OracleEngineStructure.index(index)), table: table, schema: schema)
     }
 
+    func addIndexStatement(_ index: EngineIndex, table: String, schema: String?) -> String? {
+        statement(.addIndex(index: index), table: table, schema: schema)
+    }
+
     func generateDropIndexSQL(table: String, schema: String?, indexName: String) -> String? {
         statement(.dropIndex(name: indexName, isConstraint: false), table: table, schema: schema)
     }
@@ -263,6 +267,10 @@ nonisolated enum OracleEngineStructure {
             return autoIncrementRefusal(column)
         case .refused(let column, _, .generatedColumn):
             return generationRefusal(column)
+        case .refused(let column, "generated_column", .unreadableDefinition):
+            return String(format: String(localized: "How column %@ is calculated cannot be written as SQL."), column)
+        case .refused(let column, "column_default", .unreadableDefinition):
+            return String(format: String(localized: "The default of column %@ cannot be written as SQL."), column)
         case .draft, .invalidNextAutoIncrement, .unsupported, .refused, .invalidIndexExpression,
              .unsupportedReferentialAction, .noTableSource, .unreplayableDependent:
             return String(format: String(localized: "Oracle cannot make this change to %@."), column)
