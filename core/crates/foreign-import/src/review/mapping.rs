@@ -23,6 +23,9 @@ const PROMPT_FOR_PASSWORD: &str = "promptForPassword";
 const MONGO_USE_SRV: &str = "mongoUseSrv";
 const MONGO_AUTH_SOURCE: &str = "mongoAuthSource";
 const ORACLE_CONNECTION_TYPE: &str = "oracleConnectionType";
+const LIBSQL_MODE: &str = "libsqlMode";
+const LIBSQL_FILE_PATH: &str = "libsqlFilePath";
+const DATABASE_URL: &str = "databaseUrl";
 
 const DRIVER_IDS: &[(&str, &str)] = &[
     ("MySQL", "mysql"),
@@ -30,6 +33,8 @@ const DRIVER_IDS: &[(&str, &str)] = &[
     ("PostgreSQL", "postgres"),
     ("SQLite", "sqlite"),
     ("DuckDB", "duckdb"),
+    ("libSQL", "libsql"),
+    ("Turso", "libsql"),
     ("SQL Server", "mssql"),
     ("ClickHouse", "clickhouse"),
     ("Cassandra", "cassandra"),
@@ -51,12 +56,36 @@ pub(super) struct Mapped {
     pub(super) secrets: Vec<ImportedSecret>,
 }
 
-pub(super) fn driver_id(engine: &str) -> Option<&'static str> {
-    DRIVER_IDS
+fn is_local_libsql(settings: &ForeignConnection) -> bool {
+    let mode = settings.additional_fields.get(LIBSQL_MODE).map(String::as_str);
+    if mode == Some("local") {
+        return true;
+    }
+    mode.is_none()
+        && settings
+            .additional_fields
+            .get(DATABASE_URL)
+            .is_none_or(|url| url.trim().is_empty())
+        && settings
+            .additional_fields
+            .get(LIBSQL_FILE_PATH)
+            .is_some_and(|path| !path.trim().is_empty())
+}
+
+pub(super) fn driver_id(settings: &ForeignConnection) -> Option<&'static str> {
+    let id = DRIVER_IDS
         .iter()
-        .find(|(name, _)| *name == engine)
-        .or_else(|| DRIVER_IDS.iter().find(|(name, _)| name.eq_ignore_ascii_case(engine)))
-        .map(|(_, id)| *id)
+        .find(|(name, _)| *name == settings.engine)
+        .or_else(|| {
+            DRIVER_IDS
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case(&settings.engine))
+        })
+        .map(|(_, id)| *id)?;
+    if id == "libsql" && is_local_libsql(settings) {
+        return None;
+    }
+    Some(id)
 }
 
 pub(super) fn map(
@@ -94,8 +123,10 @@ pub(super) fn map(
             .as_ref()
             .map(|ssh| map_ssh(ssh, credentials, dirs, &mut notes));
         notes.extend(ssh_config_file_note(settings));
+        let (host, port, tls) = libsql_url_override(driver.id(), settings, caps, tls_unread, &tls)
+            .unwrap_or_else(|| (settings.host.trim().to_owned(), port, tls));
         (
-            settings.host.trim().to_owned(),
+            host,
             port,
             settings.database.clone(),
             settings.username.clone(),
@@ -107,7 +138,7 @@ pub(super) fn map(
     if tls_unread {
         notes.push(RowNote::TlsSettingsNotRead { mode: tls.mode });
     }
-    let EngineFields { options, oracle, kept } = engine_fields(settings, caps);
+    let EngineFields { options, oracle, kept } = engine_fields(settings, caps, driver.id());
     let dropped = dropped_fields(settings, &kept);
     if !dropped.is_empty() {
         notes.push(RowNote::FieldsNotKept { fields: dropped });
@@ -157,7 +188,7 @@ struct EngineFields {
     kept: Vec<&'static str>,
 }
 
-fn engine_fields(settings: &ForeignConnection, caps: &DriverCapabilities) -> EngineFields {
+fn engine_fields(settings: &ForeignConnection, caps: &DriverCapabilities, driver_id: &str) -> EngineFields {
     let field = |key: &str| settings.additional_fields.get(key).map(String::as_str);
     let seed_list = field(MONGO_USE_SRV) == Some("true") && caps.offers(NetworkOption::DnsSeedList);
     let auth_database = field(MONGO_AUTH_SOURCE)
@@ -167,10 +198,17 @@ fn engine_fields(settings: &ForeignConnection, caps: &DriverCapabilities) -> Eng
         names_sid: field(ORACLE_CONNECTION_TYPE) == Some("sid"),
         ..OracleLogin::default()
     });
+    let libsql_remote = driver_id == "libsql" && !is_local_libsql(settings);
+    let keep_database_url = libsql_remote && field(DATABASE_URL).is_some_and(|url| parse_libsql_url(url).is_some());
     let kept = [
         (oracle.is_some(), ORACLE_CONNECTION_TYPE),
         (seed_list, MONGO_USE_SRV),
         (auth_database.is_some(), MONGO_AUTH_SOURCE),
+        (
+            libsql_remote && settings.additional_fields.contains_key(LIBSQL_MODE),
+            LIBSQL_MODE,
+        ),
+        (keep_database_url, DATABASE_URL),
     ]
     .into_iter()
     .filter_map(|(kept, key)| kept.then_some(key))
@@ -184,6 +222,123 @@ fn engine_fields(settings: &ForeignConnection, caps: &DriverCapabilities) -> Eng
         oracle,
         kept,
     }
+}
+
+struct LibsqlEndpoint {
+    host: String,
+    port: u16,
+    tls_mode: TlsMode,
+}
+
+fn libsql_url_override(
+    driver_id: &str,
+    settings: &ForeignConnection,
+    caps: &DriverCapabilities,
+    tls_unread: bool,
+    tls: &TlsConfig,
+) -> Option<(String, u16, TlsConfig)> {
+    if driver_id != "libsql" || is_local_libsql(settings) {
+        return None;
+    }
+    let endpoint = settings
+        .additional_fields
+        .get(DATABASE_URL)
+        .and_then(|url| parse_libsql_url(url))?;
+    let wanted = caps
+        .tls
+        .as_ref()
+        .and_then(|tls_caps| nearest_mode(endpoint.tls_mode, tls_caps.modes))
+        .unwrap_or(endpoint.tls_mode);
+    let mut tls = tls.clone();
+    if !tls_unread || strength(wanted) > strength(tls.mode) {
+        tls.mode = wanted;
+    }
+    if tls.mode == TlsMode::Disable {
+        tls = TlsConfig::disabled();
+    }
+    Some((endpoint.host, endpoint.port, tls))
+}
+
+fn parse_libsql_url(raw: &str) -> Option<LibsqlEndpoint> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let (scheme, rest) = match trimmed.split_once("://") {
+        Some((scheme, rest)) => (Some(scheme.to_ascii_lowercase()), rest),
+        None => (None, trimmed),
+    };
+    let (mut tls_mode, mut default_port, is_libsql_scheme) = match scheme.as_deref() {
+        None => (TlsMode::VerifyFull, 443, false),
+        Some("libsql") => (TlsMode::VerifyFull, 443, true),
+        Some("https" | "wss") => (TlsMode::VerifyFull, 443, false),
+        Some("http" | "ws") => (TlsMode::Disable, 80, false),
+        Some(_) => return None,
+    };
+    let (before_fragment, _) = rest.split_once('#').unwrap_or((rest, ""));
+    let (before_query, query) = before_fragment.split_once('?').unwrap_or((before_fragment, ""));
+    let authority = before_query.split_once('/').map_or(before_query, |(auth, _)| auth);
+    let host_port = authority.rsplit_once('@').map_or(authority, |(_, hp)| hp);
+    let (host, explicit_port) = split_host_port(host_port)?;
+    if host.is_empty() {
+        return None;
+    }
+    if is_libsql_scheme {
+        for pair in query.split('&') {
+            let Some((key, value)) = pair.split_once('=') else {
+                continue;
+            };
+            if !key.trim().eq_ignore_ascii_case("tls") {
+                continue;
+            }
+            match value.trim().to_ascii_lowercase().as_str() {
+                "0" | "false" | "no" => {
+                    tls_mode = TlsMode::Disable;
+                    default_port = 8080;
+                }
+                "1" | "true" | "yes" => {
+                    tls_mode = TlsMode::VerifyFull;
+                    default_port = 443;
+                }
+                _ => {}
+            }
+        }
+    }
+    Some(LibsqlEndpoint {
+        host,
+        port: explicit_port.unwrap_or(default_port),
+        tls_mode,
+    })
+}
+
+fn split_host_port(host_port: &str) -> Option<(String, Option<u16>)> {
+    let trimmed = host_port.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(after_open) = trimmed.strip_prefix('[') {
+        let (host, rest) = after_open.split_once(']')?;
+        let port = match rest {
+            "" => None,
+            _ => Some(parse_port(rest.strip_prefix(':')?)?),
+        };
+        return Some((host.trim().to_owned(), port));
+    }
+    if trimmed.bytes().filter(|byte| *byte == b':').count() > 1 {
+        return Some((trimmed.to_owned(), None));
+    }
+    match trimmed.rsplit_once(':') {
+        Some((host, "")) => Some((host.trim().to_owned(), None)),
+        Some((host, raw_port)) => Some((host.trim().to_owned(), Some(parse_port(raw_port)?))),
+        None => Some((trimmed.to_owned(), None)),
+    }
+}
+
+fn parse_port(raw: &str) -> Option<u16> {
+    if raw.is_empty() || !raw.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    raw.parse::<u16>().ok().filter(|port| *port != 0)
 }
 
 // Where the macOS app keeps the engine's file, then the database field another importer fills.

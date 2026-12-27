@@ -112,6 +112,7 @@ static ORACLE: DriverCapabilities = DriverCapabilities {
 };
 static SQLITE: DriverCapabilities = file(&["sqlite"]);
 static DUCKDB: DriverCapabilities = file(&["duckdb"]);
+static LIBSQL: DriverCapabilities = network(443, DataModel::Relational, Some(FULL_TLS));
 static VERIFY_ONLY: DriverCapabilities = network(
     5432,
     DataModel::Relational,
@@ -184,6 +185,7 @@ fn drivers() -> DriverRegistry {
         ("oracle", &ORACLE),
         ("sqlite", &SQLITE),
         ("duckdb", &DUCKDB),
+        ("libsql", &LIBSQL),
     ])
 }
 
@@ -2186,4 +2188,102 @@ fn tls_the_other_app_used_with_its_ssl_setting_off_is_noted_and_keeps_the_row_ch
         ..defaulted(ForeignSslMode::Required)
     });
     assert!(without_tls.notes.is_empty(), "{:?}", without_tls.notes);
+}
+
+#[test]
+fn remote_libsql_and_turso_parse_database_url_without_dropping_its_fields() {
+    let cases = [
+        (
+            "libSQL",
+            Some("remote"),
+            "libsql://notes-ada.turso.io",
+            "notes-ada.turso.io",
+            443,
+            TlsMode::VerifyFull,
+        ),
+        (
+            "Turso",
+            None,
+            "https://edge-db.turso.io",
+            "edge-db.turso.io",
+            443,
+            TlsMode::VerifyFull,
+        ),
+        (
+            "libSQL",
+            None,
+            "http://127.0.0.1:8080",
+            "127.0.0.1",
+            8080,
+            TlsMode::Disable,
+        ),
+        (
+            "libSQL",
+            None,
+            "libsql://127.0.0.1?tls=0",
+            "127.0.0.1",
+            8080,
+            TlsMode::Disable,
+        ),
+        (
+            "libSQL",
+            None,
+            "ws://127.0.0.1:8080",
+            "127.0.0.1",
+            8080,
+            TlsMode::Disable,
+        ),
+    ];
+    for (engine, mode, url, host, port, tls_mode) in cases {
+        let mut fields = BTreeMap::from([("databaseUrl".to_owned(), url.to_owned())]);
+        if let Some(mode) = mode {
+            fields.insert("libsqlMode".to_owned(), mode.to_owned());
+        }
+        let row = only_row(ForeignConnection {
+            engine: engine.to_owned(),
+            host: "localhost".to_owned(),
+            port: 0,
+            additional_fields: fields,
+            ..settings()
+        });
+        let mapped = row.connection.expect("a supported remote libsql engine");
+        assert_eq!(mapped.driver_id, "libsql", "{url}");
+        assert_eq!(mapped.host, host, "{url}");
+        assert_eq!(mapped.port, port, "{url}");
+        assert_eq!(mapped.tls.mode, tls_mode, "{url}");
+        assert!(row.notes.is_empty(), "{url}: {:?}", row.notes);
+    }
+}
+
+#[test]
+fn local_libsql_is_not_mapped_as_a_network_host() {
+    let explicit_local = only_row(ForeignConnection {
+        engine: "libSQL".to_owned(),
+        host: String::new(),
+        port: 0,
+        additional_fields: [
+            ("libsqlMode".to_owned(), "local".to_owned()),
+            ("libsqlFilePath".to_owned(), "/Users/me/local.db".to_owned()),
+        ]
+        .into(),
+        ..settings()
+    });
+    assert!(explicit_local.connection.is_none());
+    assert!(!explicit_local.selected_by_default);
+    assert_eq!(
+        explicit_local.notes,
+        [RowNote::UnsupportedEngine {
+            engine: "libSQL".to_owned()
+        }]
+    );
+
+    let file_only = only_row(ForeignConnection {
+        engine: "Turso".to_owned(),
+        host: String::new(),
+        port: 0,
+        additional_fields: [("libsqlFilePath".to_owned(), "/Users/me/local.db".to_owned())].into(),
+        ..settings()
+    });
+    assert!(file_only.connection.is_none());
+    assert!(!file_only.selected_by_default);
 }

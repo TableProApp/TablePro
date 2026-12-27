@@ -845,3 +845,12 @@ fn every_schema_path_is_unique() {
         assert_eq!(unique.len(), all.len(), "{kind}");
     }
 }
+
+#[test]
+fn libsql_and_turso_map_to_the_libsql_driver_and_not_a_file_engine() {
+    assert_eq!(wire_type("libsql"), "libSQL");
+    assert_eq!(core_driver("libSQL"), "libsql");
+    assert_eq!(core_driver("Turso"), "libsql");
+    assert!(!opens_a_file("libSQL"));
+    assert!(!opens_a_file("Turso"));
+}
