@@ -1072,6 +1072,76 @@ fn local_proxy() -> SocksProxy {
     }
 }
 
+fn mac_server(kind: &str, port: u16) -> Value {
+    json!({"name": "Shop", "type": kind, "host": "db.internal", "port": port, "database": "shop", "username": "app"})
+}
+
+#[tokio::test]
+async fn an_engine_that_runs_on_another_s_driver_opens_here_and_keeps_its_type() {
+    for (kind, driver, port) in [("MariaDB", "mysql", 3306), ("ScyllaDB", "cassandra", 9042)] {
+        let server = FakeServer::new();
+        let library = Library::new().await;
+        let linux = library.core_device(&server, "dev_linux").await;
+        let mac = Device::new(&server, "dev_mac").await;
+        let id = uuid_id(Uuid::from_u128(CONNECTION));
+        mac.connections.put(&id, mac_server(kind, port));
+        mac.sync().await;
+
+        let pushed = (linux.sync().await.pushed, linux.sync().await.pushed);
+        let opened = held(&library).driver_id;
+        library
+            .store
+            .update_blocking(Uuid::from_u128(CONNECTION), |saved| {
+                saved.host = "db2.internal".to_owned()
+            })
+            .unwrap();
+        linux.sync().await;
+        let moved = stored_personal(&server, "connection", &id).unwrap().fields.unwrap();
+        library
+            .store
+            .update_blocking(Uuid::from_u128(CONNECTION), |saved| {
+                saved.driver_id = "postgres".to_owned()
+            })
+            .unwrap();
+        linux.sync().await;
+        let changed = stored_personal(&server, "connection", &id).unwrap().fields.unwrap();
+
+        assert_eq!((pushed, opened.as_str()), ((0, 0), driver));
+        assert_eq!((&moved["type"], &moved["host"]), (&json!(kind), &json!("db2.internal")));
+        assert_eq!(changed["type"], json!("PostgreSQL"));
+    }
+}
+
+// An earlier test build stored the Mac's name as the driver id, which no driver here has.
+#[tokio::test]
+async fn a_connection_stored_under_the_mac_s_engine_name_opens_after_its_next_change() {
+    let server = FakeServer::new();
+    let library = Library::new().await;
+    let linux = library.core_device(&server, "dev_linux").await;
+    let mac = Device::new(&server, "dev_mac").await;
+    let id = uuid_id(Uuid::from_u128(CONNECTION));
+    mac.connections.put(&id, mac_server("MariaDB", 3306));
+    mac.sync().await;
+    linux.sync().await;
+    library
+        .store
+        .update_blocking(Uuid::from_u128(CONNECTION), |saved| {
+            saved.driver_id = "MariaDB".to_owned()
+        })
+        .unwrap();
+    linux.sync().await;
+
+    let mut renamed = mac_server("MariaDB", 3306);
+    renamed["name"] = json!("Store");
+    mac.connections.put(&id, renamed);
+    mac.sync().await;
+    linux.sync().await;
+
+    assert_eq!(held(&library).driver_id, "mysql");
+    let fields = stored_personal(&server, "connection", &id).unwrap().fields.unwrap();
+    assert_eq!(fields["type"], json!("MariaDB"));
+}
+
 fn duckdb(file: &str) -> SavedConnection {
     SavedConnection {
         driver_id: "duckdb".to_owned(),

@@ -46608,7 +46608,8 @@ internal record DeviceSettingsRecord (
     bool TlsModeUnsettled = false, 
     bool SshProfileUnlinked = false, 
     string? RecordedDatabase = null, 
-    RecordedServerRecord? RecordedServer = null
+    RecordedServerRecord? RecordedServer = null, 
+    string? RecordedType = null
 ) {
 }
 
@@ -46628,7 +46629,8 @@ class FfiConverterTypeDeviceSettingsRecord: FfiConverterRustBuffer<DeviceSetting
             TlsModeUnsettled: FfiConverterBoolean.INSTANCE.Read(stream),
             SshProfileUnlinked: FfiConverterBoolean.INSTANCE.Read(stream),
             RecordedDatabase: FfiConverterOptionalString.INSTANCE.Read(stream),
-            RecordedServer: FfiConverterOptionalTypeRecordedServerRecord.INSTANCE.Read(stream)
+            RecordedServer: FfiConverterOptionalTypeRecordedServerRecord.INSTANCE.Read(stream),
+            RecordedType: FfiConverterOptionalString.INSTANCE.Read(stream)
         );
     }
 
@@ -46645,7 +46647,8 @@ class FfiConverterTypeDeviceSettingsRecord: FfiConverterRustBuffer<DeviceSetting
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.TlsModeUnsettled)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.SshProfileUnlinked)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.RecordedDatabase)
-            + FfiConverterOptionalTypeRecordedServerRecord.INSTANCE.AllocationSize(value.RecordedServer);
+            + FfiConverterOptionalTypeRecordedServerRecord.INSTANCE.AllocationSize(value.RecordedServer)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.RecordedType);
     }
 
     public override void Write(DeviceSettingsRecord value, BigEndianStream stream) {
@@ -46661,6 +46664,7 @@ class FfiConverterTypeDeviceSettingsRecord: FfiConverterRustBuffer<DeviceSetting
             FfiConverterBoolean.INSTANCE.Write(value.SshProfileUnlinked, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.RecordedDatabase, stream);
             FfiConverterOptionalTypeRecordedServerRecord.INSTANCE.Write(value.RecordedServer, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.RecordedType, stream);
     }
 }
 

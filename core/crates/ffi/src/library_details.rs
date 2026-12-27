@@ -115,6 +115,9 @@ pub struct DeviceSettingsRecord {
     // The record's own server where the connection opens the libSQL one a Mac named; None from the Apple apps.
     #[uniffi(default = None)]
     pub recorded_server: Option<RecordedServerRecord>,
+    // The engine the record names, where it opens with another engine's driver, kept the same way.
+    #[uniffi(default = None)]
+    pub recorded_type: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -271,6 +274,7 @@ impl ConnectionLibrary {
                 keep_unknown_tunnel_members(&mut device, &saved.device);
                 device.recorded_database = saved.device.recorded_database.take();
                 device.recorded_server = saved.device.recorded_server.take();
+                device.recorded_type = saved.device.recorded_type.take();
                 saved.device = device;
             })?;
             updated
@@ -597,6 +601,7 @@ impl From<&DeviceOnly> for DeviceSettingsRecord {
                     tunnelled: held.is_tunnelled(),
                 }
             }),
+            recorded_type: device.recorded_type.clone(),
         }
     }
 }
@@ -661,6 +666,7 @@ impl From<DeviceSettingsRecord> for DeviceOnly {
             recorded_database: record.recorded_database,
             // `connection_from` restores it, against the fields it comes with.
             recorded_server: None,
+            recorded_type: record.recorded_type,
         }
     }
 }
