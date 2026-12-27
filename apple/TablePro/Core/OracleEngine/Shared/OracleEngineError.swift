@@ -34,6 +34,7 @@ nonisolated enum OracleEngineFailure: Sendable, Equatable {
     case queryTimedOut
     case lockWaitTimedOut
     case sessionLimitReached
+    case sessionBusy
     case valueUnreadable(detail: String)
     case connectionClosed
     case transactionLost
@@ -104,6 +105,8 @@ nonisolated extension OracleEngineFailure {
             return String(localized: "Another session holds a lock this statement needs. Run it again once that session has finished.")
         case .sessionLimitReached:
             return String(localized: "The Oracle server has no room for another session. Close other connections to it, or ask the DBA to raise its limit.")
+        case .sessionBusy:
+            return String(localized: "This connection is still reading the rows of another statement. Wait for it to finish, or stop it.")
         case .valueUnreadable(let detail):
             return String(format: String(localized: "The result holds a value the driver could not read (%@)."), detail)
         case .connectionClosed:

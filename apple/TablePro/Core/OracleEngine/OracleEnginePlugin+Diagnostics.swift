@@ -129,7 +129,7 @@ nonisolated extension OracleEnginePlugin: PluginDiagnosticProvider {
             )
         case .notConnected, .connectionFailed, .connectionRefused, .listenerRefused, .connectTimedOut,
              .certificateAuthorityRequired, .clientIdentityIncomplete, .queryFailed, .lockWaitTimedOut,
-             .sessionLimitReached, .valueUnreadable, .transactionLost, .unfilledParameters, .unavailable:
+             .sessionLimitReached, .sessionBusy, .valueUnreadable, .transactionLost, .unfilledParameters, .unavailable:
             return nil
         }
     }

@@ -116,13 +116,14 @@ nonisolated enum OracleDebugMapping {
 
     // MARK: - Request
 
-    static func request(_ request: PluginDebugRequest, schema: String?) -> EngineDebugRequest {
+    static func request(_ request: PluginDebugRequest, schema: String?, startup: [String]) -> EngineDebugRequest {
         EngineDebugRequest(
             entryPoint: request.entryPoint.identity,
             arguments: request.arguments.map { EngineDebugArgument(parameter: $0.parameterName, value: value($0.value)) },
             breakpoints: request.breakpoints.compactMap(breakpoint),
             optionValues: request.optionValues,
-            schema: schema
+            schema: schema,
+            startup: startup
         )
     }
 

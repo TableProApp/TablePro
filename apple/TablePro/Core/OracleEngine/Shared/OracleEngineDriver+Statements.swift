@@ -46,17 +46,17 @@ nonisolated extension OracleEngineDriver {
     func follow(
         _ sql: String,
         parameters: [EngineParameter] = [],
-        limits: OracleRunLimits = OracleRunLimits()
+        limits: OracleRunLimits = OracleRunLimits(),
+        isPersonsStatement: Bool = false
     ) async throws -> FinishedRun {
         let engine = try openEngine()
-        return try await follow(sql) {
+        return try await follow(isPersonsStatement: isPersonsStatement) {
             engine.run(sql: sql, parameters: parameters, settings: limits.settings, listener: $0)
         }
     }
 
     func follow(
-        _ sql: String,
-        onProgress: (QueryRun, [RunEvent]) async -> Void = { _, _ in },
+        isPersonsStatement: Bool = false,
         start: (RunListener) -> QueryRun
     ) async throws -> FinishedRun {
         try Task.checkCancellation()
@@ -71,15 +71,16 @@ nonisolated extension OracleEngineDriver {
                 if firstRow == nil, events.contains(where: \.bringsRows) {
                     firstRow = (clock.now - started).seconds
                 }
-                await onProgress(run, events)
             }
         }
         settle(report, heldTransaction: heldTransaction)
-        try report.check(sql: sql, heldTransaction: heldTransaction)
+        let total = (clock.now - started).seconds
+        await noteHeldRows(after: report, isPersonsStatement: isPersonsStatement)
+        try report.check(heldTransaction: heldTransaction)
         return FinishedRun(
             report: report,
             set: run.resultSet(index: 0),
-            timing: PluginQueryTiming(total: (clock.now - started).seconds, firstRow: firstRow)
+            timing: PluginQueryTiming(total: total, firstRow: firstRow)
         )
     }
 
@@ -105,6 +106,9 @@ nonisolated extension OracleEngineDriver {
 
     func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
         if let answer = try await healthCheck(query) { return answer }
+        #if !os(iOS)
+        state.withLockUnchecked { if $0.isStarting { $0.startupCommands.append(query) } }
+        #endif
         guard context.isHostCleanup else { return try await follow(query).result() }
         // Cleanup reaches the server whatever a Stop did to this task.
         return try await Task { try await self.follow(query).result() }.value
@@ -182,7 +186,8 @@ nonisolated extension OracleEngineDriver {
         try await follow(
             query,
             parameters: OracleEngineParameters.parameters(parameters ?? [], context: context),
-            limits: .capped(rowCap, bytes: context.resultByteLimit)
+            limits: .capped(rowCap, bytes: context.resultByteLimit),
+            isPersonsStatement: true
         )
     }
 
@@ -205,31 +210,19 @@ nonisolated extension OracleEngineDriver {
         rowStream(query: query, rowsPerBatch: 1, rowBudget: rowBudget)
     }
 
+    // The server waits while the reader does, so a table of any size passes through without being held.
     private func rowStream(
         query: String,
         rowsPerBatch: UInt64,
         rowBudget: Int?
     ) -> AsyncThrowingStream<PluginStreamElement, Error> {
-        var limits = OracleRunLimits(rows: OracleRunLimits.unboundedRows)
-        if let rowBudget { limits = .capped(rowBudget) }
-        return PluginRowStream.makeBounded { [limits] continuation, abort in
+        PluginRowStream.makeBounded { continuation, abort in
             let reading = Task {
                 do {
-                    let engine = try self.openEngine()
-                    var delivery = OracleRowDelivery(rowsPerBatch: rowsPerBatch, continuation: continuation)
-                    var failure: (any Error)?
-                    _ = try await self.follow(query) { run, events in
-                        guard failure == nil else { return }
-                        do {
-                            try await delivery.deliver(from: run, events: events)
-                        } catch {
-                            failure = error
-                            run.cancel()
-                        }
-                    } start: {
-                        engine.run(sql: query, parameters: [], settings: limits.settings, listener: $0)
+                    var delivery = OracleRowDelivery(rowsPerBatch: rowsPerBatch) {
+                        _ = await PluginRowStream.deliver($0, to: continuation)
                     }
-                    if let failure { throw failure }
+                    try await self.read(query, rowBudget: rowBudget, into: &delivery)
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)
@@ -238,38 +231,75 @@ nonisolated extension OracleEngineDriver {
             abort.onAbort { reading.cancel() }
         }
     }
+
+    private func read(_ query: String, rowBudget: Int?, into delivery: inout OracleRowDelivery) async throws {
+        try Task.checkCancellation()
+        let heldTransaction = state.withLockUnchecked { $0.holdsTransaction }
+        let rows = try openEngine().stream(sql: query, parameters: [], settings: OracleRunLimits.streaming(rowBudget))
+        var report = OracleRunReport()
+        var failure: (any Error)?
+        // Read to its end even once stopped: the connection takes no other statement before that.
+        try await withTaskCancellationHandler {
+            try await stoppable(by: { rows.cancel() }) {
+                while let part = try await OracleEngineCall.run(statementStage, { _ in try await rows.next() }) {
+                    if case .event(let event) = part { report.apply(event) }
+                    guard failure == nil else { continue }
+                    do {
+                        try await delivery.deliver(part)
+                    } catch {
+                        failure = error
+                        rows.cancel()
+                    }
+                }
+            }
+        } onCancel: {
+            rows.cancel()
+        }
+        settle(report, heldTransaction: heldTransaction)
+        await noteHeldRows(after: report, isPersonsStatement: false)
+        if let failure { throw failure }
+        try report.check(heldTransaction: heldTransaction)
+    }
 }
 
-// Hands a run's rows on as they reach the core's store. The store keeps them until the run is let go.
-nonisolated private struct OracleRowDelivery {
+// Hands the first result set on. A cursor's columns can get their types after the set began, so the header waits for the
+// rows.
+nonisolated struct OracleRowDelivery {
     let rowsPerBatch: UInt64
-    let continuation: AsyncThrowingStream<PluginStreamElement, Error>.Continuation
-    private var set: TableProFFI.ResultSet?
-    private var delivered: UInt64 = 0
+    let send: @Sendable (PluginStreamElement) async -> Void
+    private var header: PluginStreamHeader?
     private var sentHeader = false
 
-    init(rowsPerBatch: UInt64, continuation: AsyncThrowingStream<PluginStreamElement, Error>.Continuation) {
+    init(rowsPerBatch: UInt64, send: @escaping @Sendable (PluginStreamElement) async -> Void) {
         self.rowsPerBatch = rowsPerBatch
-        self.continuation = continuation
+        self.send = send
     }
 
-    mutating func deliver(from run: QueryRun, events: [RunEvent]) async throws {
-        if set == nil { set = run.resultSet(index: 0) }
-        guard let set else { return }
-        if !sentHeader {
-            sentHeader = true
-            let columns = set.columns()
-            _ = await PluginRowStream.deliver(
-                .header(PluginStreamHeader(columns: columns.map(\.name), columnTypeNames: columns.map(\.typeName))),
-                to: continuation
-            )
+    mutating func deliver(_ part: EngineStreamPart) async throws {
+        switch part {
+        case .event(.resultSetStarted(let index, let columns)), .event(.columnsResolved(let index, let columns)):
+            guard index == 0, !sentHeader else { return }
+            header = PluginStreamHeader(columns: columns.map(\.name), columnTypeNames: columns.map(\.typeName))
+        case .event(.resultSetFinished(0, _, _, _)):
+            await sendHeader()
+        case .event:
+            break
+        case .rows(let set):
+            guard set.index() == 0 else { return }
+            await sendHeader()
+            var start: UInt64 = 0
+            while start < set.rowCount(), !Task.isCancelled {
+                let end = min(start + rowsPerBatch, set.rowCount())
+                await send(.rows(try set.pluginRows(start..<end)))
+                start = end
+            }
         }
-        let available = set.rowCount()
-        while delivered < available, !Task.isCancelled {
-            let end = min(delivered + rowsPerBatch, available)
-            _ = await PluginRowStream.deliver(.rows(try set.pluginRows(delivered..<end)), to: continuation)
-            delivered = end
-        }
+    }
+
+    private mutating func sendHeader() async {
+        guard !sentHeader, let header else { return }
+        sentHeader = true
+        await send(.header(header))
     }
 }
 

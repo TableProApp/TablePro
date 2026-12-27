@@ -15,6 +15,12 @@ nonisolated struct OracleRunLimits: Sendable {
         return OracleRunLimits(rows: min(UInt64(rowCap), unboundedRows), bytes: bytes)
     }
 
+    // Every row, unless the reader named a number.
+    static func streaming(_ rowBudget: Int?) -> RunSettings {
+        let rows = rowBudget.map { UInt64(max($0, 1)) }
+        return RunSettings(rowLimit: rows, timeoutMs: nil, byteLimit: nil)
+    }
+
     // An unset limit takes the core's own, which is meant for the editor.
     var settings: RunSettings {
         RunSettings(rowLimit: rows, timeoutMs: nil, byteLimit: bytes.map { UInt64(max($0, 1)) } ?? UInt64(Int64.max))
@@ -28,6 +34,7 @@ nonisolated struct OracleRunReport: Sendable {
     private(set) var output: [String] = []
     private(set) var outputIsTruncated = false
     private(set) var compilationErrors: [OracleCompilationError] = []
+    private(set) var compiledUnit: CompiledUnit?
     private(set) var outcome: RunOutcome?
     private(set) var transaction: TransactionStateTag = .unknown
 
@@ -37,8 +44,8 @@ nonisolated struct OracleRunReport: Sendable {
             rowsAffected += Int(clamping: affected ?? 0)
         case .resultSetFinished(let index, _, _, let truncation):
             if index == 0, truncation != .complete { isTruncated = true }
-        case .notice(let severity, let message, _):
-            note(severity: severity, message: message)
+        case .notice(let severity, let message, _, let unit):
+            note(severity: severity, message: message, unit: unit)
         case .noticeLimitReached:
             outputIsTruncated = true
         case .finished(let outcome, let transaction):
@@ -49,25 +56,35 @@ nonisolated struct OracleRunReport: Sendable {
         }
     }
 
-    private mutating func note(severity: String, message: String) {
+    // Nothing more can be asked of a session whose run was stopped, or never said how it ended.
+    var leftSessionOpen: Bool {
+        switch outcome {
+        case .completed, .failed, .timedOut: true
+        case .cancelled, nil: false
+        }
+    }
+
+    private mutating func note(severity: String, message: String, unit: CompiledUnit?) {
         switch severity {
         case "NOTICE":
             output += message.components(separatedBy: "\n")
         case "ERROR":
-            if let error = OracleCompilationError(notice: message) { compilationErrors.append(error) }
+            guard let error = OracleCompilationError(notice: message) else { return }
+            compilationErrors.append(error)
+            compiledUnit = compiledUnit ?? unit
         default:
             break
         }
     }
 
     // Throws what the run ended with, so a caller past this has a statement that did its work.
-    func check(sql: String, heldTransaction: Bool) throws {
+    func check(heldTransaction: Bool) throws {
         switch outcome {
         case .completed:
             guard !compilationErrors.isEmpty else { return }
             // The server stored the unit, so the statement ran though it failed.
             throw OracleEngineError(
-                .queryFailed(OracleCompilationError.message(for: compilationErrors, unit: .definition(in: sql))),
+                .queryFailed(OracleCompilationError.message(for: compilationErrors, unit: compiledUnit)),
                 statementRanOnServer: true
             )
         case .failed(let info):
