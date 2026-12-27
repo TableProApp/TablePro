@@ -39,6 +39,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material3.adaptive)
+    implementation(libs.androidx.compose.material3.adaptive.navigation3)
     implementation(libs.androidx.compose.material3.navigation.suite)
     implementation(libs.androidx.hilt.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
@@ -50,6 +51,7 @@ dependencies {
 
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     testImplementation(testFixtures(project(":interop")))
+    testImplementation(testFixtures(project(":model")))
     testImplementation(libs.androidx.compose.ui.test.junit4)
     testImplementation(libs.androidx.test.junit)
     testImplementation(libs.junit)

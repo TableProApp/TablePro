@@ -95,6 +95,11 @@ public class RowViewModel
         private var place = savedState[PLACE] ?: address.place ?: 0
 
         init {
+            onWorkEnd {
+                editor?.close()
+                source?.close()
+                hold?.close()
+            }
             load()
         }
 
@@ -147,13 +152,14 @@ public class RowViewModel
         }
 
         /** Says whether the column can hold what was typed, once the person is done with the field. */
-        public fun check(column: Int) {
-            val field = (uiState.value as? RowUiState.Editing)?.fields?.find { it.column == column } ?: return
-            val draft = field.draft ?: return
-            val editor = editor ?: return
-            val problem = problemOf { editor.check(column, draft.toEdit(), isNewRow = address.place == null) }
-            updateField(column) { if (it.draft == draft) it.copy(problem = problem) else it }
-        }
+        public fun check(column: Int): Unit =
+            reading {
+                val field = (uiState.value as? RowUiState.Editing)?.fields?.find { it.column == column }
+                val draft = field?.draft ?: return@reading
+                val editor = editor ?: return@reading
+                val problem = problemOf { editor.check(column, draft.toEdit(), isNewRow = address.place == null) }
+                updateField(column) { if (it.draft == draft) it.copy(problem = problem) else it }
+            }
 
         public fun save(): Unit = save(isConfirmed = false)
 
@@ -173,12 +179,6 @@ public class RowViewModel
         public fun askToDelete(): Unit = delete(isConfirmed = false)
 
         public fun confirmDelete(): Unit = delete(isConfirmed = true)
-
-        override fun onCleared() {
-            editor?.close()
-            source?.close()
-            hold?.close()
-        }
 
         private fun load() {
             viewModelScope.launch {

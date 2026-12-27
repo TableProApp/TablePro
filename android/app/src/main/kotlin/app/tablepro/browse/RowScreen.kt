@@ -1,0 +1,417 @@
+package app.tablepro.browse
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.tablepro.R
+import app.tablepro.common.ErrorNotice
+import app.tablepro.common.ErrorPlaceholder
+import app.tablepro.common.LoadingPlaceholder
+import app.tablepro.common.Placeholder
+import app.tablepro.ffi.EditLock
+import app.tablepro.grid.Copier
+import app.tablepro.grid.CopyProblemDialog
+import app.tablepro.grid.rememberCopier
+import app.tablepro.model.browse.FieldDraft
+import app.tablepro.model.browse.FieldValue
+import app.tablepro.model.browse.RowField
+import app.tablepro.model.browse.RowUiState
+import app.tablepro.model.browse.RowViewModel
+import app.tablepro.model.browse.SaveStep
+import app.tablepro.model.grid.GridCopied
+
+/** [unsaved] hears what would be lost by leaving. [onClose] leaves the page. */
+@Composable
+fun RowScreen(
+    tableName: String,
+    place: String,
+    connectionName: String,
+    unsaved: UnsavedChanges,
+    onClose: () -> Unit,
+    viewModel: RowViewModel,
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val editing = uiState as? RowUiState.Editing
+    SideEffect { unsaved.hasChanges = editing?.hasChanges == true }
+    val currentOnClose by rememberUpdatedState(onClose)
+    if (uiState == RowUiState.Done) LaunchedEffect(Unit) { currentOnClose() }
+    BackHandler(enabled = editing != null) { unsaved.leave(viewModel::discard) }
+
+    RowScreen(
+        tableName = tableName,
+        place = place,
+        connectionName = connectionName,
+        uiState = uiState,
+        actions =
+            RowActions(
+                onClose = { if (editing == null) onClose() else unsaved.leave(viewModel::discard) },
+                onRetry = viewModel::retry,
+                onPrevious = viewModel::previous,
+                onNext = viewModel::next,
+                onShowMore = viewModel::showMore,
+                onCopy = viewModel::copy,
+                onEdit = viewModel::edit,
+                onDelete = viewModel::askToDelete,
+                form =
+                    FormActions(
+                        onChange = viewModel::change,
+                        onCheck = viewModel::check,
+                        onSave = viewModel::save,
+                        onCheckAgain = viewModel::checkAgain,
+                    ),
+                save =
+                    SaveActions(
+                        onConfirm = viewModel::confirmSave,
+                        onStop = viewModel::stopSaving,
+                        onDismiss = viewModel::dismissStep,
+                    ),
+                delete =
+                    SaveActions(
+                        onConfirm = viewModel::confirmDelete,
+                        onStop = viewModel::stopSaving,
+                        onDismiss = viewModel::dismissStep,
+                    ),
+            ),
+    )
+}
+
+/** What a person can do with a row. */
+class RowActions(
+    val onClose: () -> Unit = {},
+    val onRetry: () -> Unit = {},
+    val onPrevious: () -> Unit = {},
+    val onNext: () -> Unit = {},
+    val onShowMore: (column: Int) -> Unit = {},
+    val onCopy: suspend (column: Int) -> GridCopied? = { null },
+    val onEdit: () -> Unit = {},
+    val onDelete: () -> Unit = {},
+    val form: FormActions = FormActions(),
+    val save: SaveActions = SaveActions({}, {}, {}),
+    val delete: SaveActions = SaveActions({}, {}, {}),
+)
+
+class FormActions(
+    val onChange: (column: Int, FieldDraft?) -> Unit = { _, _ -> },
+    val onCheck: (column: Int) -> Unit = {},
+    val onSave: () -> Unit = {},
+    val onCheckAgain: () -> Unit = {},
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RowScreen(
+    tableName: String,
+    place: String,
+    connectionName: String,
+    uiState: RowUiState,
+    actions: RowActions,
+    modifier: Modifier = Modifier,
+) {
+    val scrolling = TopAppBarDefaults.pinnedScrollBehavior()
+    Scaffold(
+        modifier = modifier.nestedScroll(scrolling.nestedScrollConnection),
+        topBar = {
+            val editing = uiState as? RowUiState.Editing
+            PageBar(
+                title = rowTitle(uiState, tableName),
+                subtitle = listOf(tableName, place).filter(String::isNotEmpty).joinToString(" · "),
+                onBack = actions.onClose,
+                backIcon = if (editing == null) R.drawable.ic_arrow_back else R.drawable.ic_close,
+                scrolling = scrolling,
+            ) {
+                when (uiState) {
+                    is RowUiState.Viewing -> {
+                        ViewingButtons(uiState, actions)
+                    }
+
+                    is RowUiState.Editing -> {
+                        val canSave = uiState.hasChanges || uiState.number == null
+                        Button(
+                            onClick = actions.form.onSave,
+                            modifier = Modifier.padding(end = 8.dp),
+                            enabled = canSave && uiState.step !is SaveStep.Saving,
+                        ) { Text(stringResource(R.string.row_save)) }
+                    }
+
+                    else -> {}
+                }
+            }
+        },
+    ) { insets ->
+        val whole = Modifier.padding(insets)
+        when (uiState) {
+            RowUiState.Loading, RowUiState.Done -> {
+                LoadingPlaceholder(stringResource(R.string.loading), whole)
+            }
+
+            is RowUiState.Failed -> {
+                ErrorPlaceholder(stringResource(R.string.row_failed), uiState.error, actions.onRetry, whole)
+            }
+
+            RowUiState.Gone -> {
+                Placeholder(
+                    icon = R.drawable.ic_table,
+                    title = stringResource(R.string.row_gone),
+                    modifier = whole,
+                    body = stringResource(R.string.row_gone_body),
+                    actionLabel = stringResource(R.string.row_go_back),
+                    onAction = actions.onClose,
+                )
+            }
+
+            is RowUiState.Viewing -> {
+                Fields(uiState, actions, insets)
+            }
+
+            is RowUiState.Editing -> {
+                Column(Modifier.fillMaxSize().consumeWindowInsets(insets).imePadding()) {
+                    FormNotice(uiState.step, actions, Modifier.padding(top = insets.calculateTopPadding()))
+                    val hasNotice = uiState.step is SaveStep.Failed || uiState.step is SaveStep.Unknown
+                    RowForm(uiState, actions.form, if (hasNotice) insets.withoutTop() else insets)
+                }
+            }
+        }
+    }
+    if (uiState is RowUiState.Viewing) DeleteDialog(uiState.delete, tableName, actions.delete)
+    if (uiState is RowUiState.Editing) {
+        when (val step = uiState.step) {
+            is SaveStep.Asking -> {
+                SaveDialog(step, connectionName, actions.save)
+            }
+
+            SaveStep.Saving -> {
+                SavingDialog(stringResource(R.string.row_saving), actions.save.onStop)
+            }
+
+            else -> {}
+        }
+    }
+}
+
+@Composable
+private fun rowTitle(
+    uiState: RowUiState,
+    tableName: String,
+): String =
+    when (uiState) {
+        is RowUiState.Viewing -> {
+            stringResource(R.string.row_title, uiState.number.text())
+        }
+
+        is RowUiState.Editing -> {
+            uiState.number?.let { stringResource(R.string.row_edit_title, it.text()) }
+                ?: stringResource(R.string.row_new_title)
+        }
+
+        else -> {
+            tableName
+        }
+    }
+
+@Composable
+private fun ViewingButtons(
+    uiState: RowUiState.Viewing,
+    actions: RowActions,
+) {
+    val canChange = uiState.isInTable && uiState.lock == null
+    BarButton(
+        R.drawable.ic_chevron_left,
+        stringResource(R.string.row_previous),
+        actions.onPrevious,
+        enabled = uiState.hasPrevious,
+    )
+    BarButton(
+        R.drawable.ic_chevron_right,
+        stringResource(R.string.row_next),
+        actions.onNext,
+        enabled = uiState.hasNext,
+    )
+    if (canChange) {
+        BarButton(R.drawable.ic_edit, stringResource(R.string.row_edit), actions.onEdit)
+        MoreMenu { close -> MenuAction(stringResource(R.string.row_delete), close, actions.onDelete) }
+    }
+}
+
+/** A save that did not go through. What was typed is below it. */
+@Composable
+private fun FormNotice(
+    step: SaveStep?,
+    actions: RowActions,
+    modifier: Modifier = Modifier,
+) = when (step) {
+    is SaveStep.Failed -> {
+        ErrorNotice(stringResource(R.string.save_failed), step.error, modifier, onClose = actions.save.onDismiss)
+    }
+
+    is SaveStep.Unknown -> {
+        ErrorNotice(
+            stringResource(R.string.save_unknown),
+            step.error,
+            modifier,
+            body = stringResource(R.string.save_unknown_body),
+            actionLabel = stringResource(R.string.save_check),
+            onAction = actions.form.onCheckAgain,
+        )
+    }
+
+    else -> {}
+}
+
+@Composable
+private fun Fields(
+    uiState: RowUiState.Viewing,
+    actions: RowActions,
+    insets: PaddingValues,
+    modifier: Modifier = Modifier,
+) {
+    val copier = rememberCopier()
+    LazyColumn(modifier.fillMaxSize(), contentPadding = insets) {
+        val lock = uiState.lock
+        if (uiState.isInTable && lock != null) item(contentType = "lock") { LockLine(lock) }
+        items(uiState.fields, key = RowField::column, contentType = { "field" }) { field ->
+            FieldItem(field, copier, actions)
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+        }
+    }
+    CopyProblemDialog(copier)
+}
+
+@Composable
+private fun LockLine(lock: EditLock) =
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Row(
+            Modifier.fillMaxWidth().padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(painterResource(R.drawable.ic_lock), contentDescription = null)
+            Text(lockReason(lock), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+
+@Composable
+private fun FieldItem(
+    field: RowField,
+    copier: Copier,
+    actions: RowActions,
+) {
+    val value = field.value
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, end = 4.dp, bottom = 12.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            FieldName(field.name, field.typeName, field.isKey)
+            ValueText(value)
+            if (value is FieldValue.Text && value.isCut) {
+                TextButton(onClick = { actions.onShowMore(field.column) }) {
+                    Text(stringResource(R.string.row_show_more))
+                }
+            }
+            if (value is FieldValue.Text && value.isLongest) {
+                Text(
+                    stringResource(R.string.row_longest),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        if (value is FieldValue.Text) {
+            BarButton(
+                R.drawable.ic_content_copy,
+                stringResource(R.string.row_copy_field, field.name),
+                onClick = { copier.copy { actions.onCopy(field.column) } },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun FieldName(
+    name: String,
+    typeName: String,
+    isKey: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (isKey) {
+            Icon(
+                painterResource(R.drawable.ic_key),
+                stringResource(R.string.row_key),
+                Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Text(name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge)
+        if (typeName.isNotEmpty()) {
+            Text(
+                typeName,
+                Modifier.weight(1f, fill = false),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ValueText(value: FieldValue) {
+    val word =
+        when (value) {
+            FieldValue.Null -> stringResource(R.string.grid_null)
+            FieldValue.Unreadable -> stringResource(R.string.row_unreadable)
+            is FieldValue.Text -> if (value.text.isEmpty()) stringResource(R.string.row_empty_text) else null
+        }
+    if (word != null) {
+        Text(
+            word,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontStyle = FontStyle.Italic,
+            style = MaterialTheme.typography.bodyLarge,
+        )
+    } else {
+        SelectionContainer {
+            Text(
+                (value as FieldValue.Text).text,
+                fontFamily = FontFamily.Monospace,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        }
+    }
+}

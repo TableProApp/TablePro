@@ -55,6 +55,12 @@ public class KeyViewModel
         private var source: RowSource? = null
 
         init {
+            onWorkEnd {
+                uiState.value.grid?.close()
+                source?.close()
+                reader?.close()
+                hold.close()
+            }
             viewModelScope.launch { wanted.collectLatest(::read) }
             viewModelScope.launch {
                 sessions.whenBack(connectionId, database) { if (uiState.value.error != null) refresh() }
@@ -68,13 +74,6 @@ public class KeyViewModel
         public fun refresh() {
             sessions.reconnectIfLost(connectionId, database)
             wanted.update { Wanted(startsOver = true, revision = it.revision + 1) }
-        }
-
-        override fun onCleared() {
-            uiState.value.grid?.close()
-            source?.close()
-            reader?.close()
-            hold.close()
         }
 
         private suspend fun read(wanted: Wanted) {
