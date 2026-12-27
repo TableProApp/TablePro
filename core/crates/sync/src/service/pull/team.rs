@@ -31,6 +31,17 @@ struct Copy {
     opened: OpenedRecord,
     newest: Version,
     place: Place,
+    restarted: Option<Version>,
+}
+
+// The owner's clean-up after a restart deletes what no key of theirs opens (0152, Keys over time), at revision 1 of the
+// new key. This device can still hold such an item, so the person decides instead of losing it.
+fn removes_unread(opened: &OpenedRecord, mine: Option<&FloorCopy>, restarted: Option<Version>) -> bool {
+    opened.body == RecordBody::Deleted
+        && opened.rv == Version::FIRST
+        && mine.is_some_and(|mine| {
+            !mine.deleted && has_copy(mine) && restarted.is_some_and(|from| mine.kv < from && from <= opened.kv)
+        })
 }
 
 impl ServiceSync {
@@ -84,6 +95,10 @@ impl ServiceSync {
         if newest.is_none() && batch.iter().any(|(record, _)| record.deleted.is_some()) {
             newest = self.newest_team(pull, team).await?;
         }
+        let restarted = match newest {
+            Some(_) => self.keys.team_restarted_at(team).await?,
+            None => None,
+        };
         let mut txn = begin(&self.state).await?;
         for ((record, place), opening) in batch.into_iter().zip(openings) {
             let key = RecordKey::new(pull.scope, record.kind.clone(), record.record_id.clone());
@@ -134,6 +149,7 @@ impl ServiceSync {
                         opened,
                         newest,
                         place,
+                        restarted,
                     };
                     self.take_item(pull, adapters, txn.as_mut(), copy, writes, to_settle)
                         .await?;
@@ -283,6 +299,7 @@ impl ServiceSync {
             opened,
             newest,
             place,
+            restarted,
         } = copy;
         let floor = sealed::floor(txn, &key).await?;
         let mine = floor.as_ref().and_then(|floor| floor.copy.clone());
@@ -302,7 +319,11 @@ impl ServiceSync {
         let plain = plain_record(&record, &key.record_id, &opened.body);
         // Under no tag, so a copy that counts settles whatever base an earlier reading of it left.
         let common = mine.as_ref().map(|copy| sealed::ancestor(&key, copy, None));
-        match judge(&opened, floor.as_ref(), newest, place, pull.team.role) {
+        let verdict = match judge(&opened, floor.as_ref(), newest, place, pull.team.role) {
+            Verdict::Take { floor } if removes_unread(&opened, mine.as_ref(), restarted) => Verdict::Contest { floor },
+            verdict => verdict,
+        };
+        match verdict {
             Verdict::Take { floor: next } => {
                 pull.team.pin();
                 pull.sealed_floors

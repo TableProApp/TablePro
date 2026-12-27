@@ -2,7 +2,7 @@
 // kills, lost answers and other devices, what the owner decides, and what a server that lies about it gets.
 
 use serde_json::{Value, json};
-use tablepro_keys::encoding::AccountId;
+use tablepro_keys::encoding::{AccountId, KeyPurpose};
 use tablepro_records::Kind;
 use tablepro_storage::TeamLibraryKind;
 use tablepro_sync::api::control::{PassReason, SyncControl};
@@ -10,20 +10,20 @@ use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::KindName;
 use tablepro_sync::api::key_flows::{ApprovalFlows, RecordBody, RecordToOpen, ResetFlows, ResetKind, TeamFlows};
 use tablepro_sync::api::scopes::{LibraryState, Role};
-use tablepro_sync::api::state::HeldReason;
+use tablepro_sync::api::state::{HeldReason, KeyVersionState, Row, RowKey, RowRange, StoppedCause, Table};
 use tablepro_sync::api::team_encryption::{
     TeamAccess, TeamConversion, TeamConversionPhase, TeamEncryption, TeamEncryptionBlocker, TeamItemDecision,
     TeamRestartPreview, TeamRiskReason, TeamUndecidedReason,
 };
-use tablepro_sync::api::team_library::{TeamItemRef, TeamLibraryControl, TeamPublish, TeamSecrets};
+use tablepro_sync::api::team_library::{TeamItemRef, TeamLibraryControl, TeamPublish, TeamSecrets, UnsentState};
 use tablepro_sync::api::transport::{LibraryPerson, RejectedCode, TransportError};
 
 use super::device::{Call, Device};
 use super::harness::{new_account, typed_back};
 use super::team_library_sealed::{
     CONNECTION, FIRST, LIBRARY_CONNECTION, QUERY, SECOND, World, approve_all, connection, fields, floor, holds, id,
-    is_sealed, marker_key, password, port, problem, publish, publish_connection, query, query_key, sealed_world,
-    shared_world, sql, unsealed_world, unsent, v,
+    is_sealed, joined, marker_key, password, port, problem, publish, publish_connection, query, query_key,
+    sealed_world, shared_world, sql, unsealed_world, unsent, v,
 };
 
 const THIRD: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00A3;
@@ -52,7 +52,7 @@ async fn edit_users(world: &World, sql: &str) -> TeamPublish {
     publish(&world.editor, world.team, queries).await
 }
 
-async fn turn_on(world: &World) -> TeamConversion {
+pub(super) async fn turn_on(world: &World) -> TeamConversion {
     world
         .owner
         .sync
@@ -69,17 +69,17 @@ async fn asked(world: &World) -> TeamConversion {
     conversion(&world.owner, world).await.unwrap()
 }
 
-fn state(world: &World) -> Option<LibraryState> {
+pub(super) fn state(world: &World) -> Option<LibraryState> {
     world.server.library(world.team)
 }
 
-fn pushes(device: &Device, world: &World) -> usize {
+pub(super) fn pushes(device: &Device, world: &World) -> usize {
     let push = Call::Push(world.scope().scope());
     device.wire.calls().iter().filter(|call| **call == push).count()
 }
 
 // The last pass learns of the state the one before it brought the team to.
-async fn settle(world: &World) {
+pub(super) async fn settle(world: &World) {
     for _ in 0..2 {
         for device in [&world.owner, &world.editor, &world.viewer] {
             device.pass().await;
@@ -396,6 +396,13 @@ async fn second_device(world: &World) -> Device {
     let owner = &world.owner;
     let second = Device::with_team_library(&world.server, owner.account, "dev_owner_2", world.dir.path()).await;
     second.try_pass().await.unwrap();
+    approve_second(world, &second).await;
+    assert_eq!(sql(&second, world.team, FIRST).as_deref(), Some("select 1"));
+    second
+}
+
+async fn approve_second(world: &World, second: &Device) {
+    let owner = &world.owner;
     let request = second.keys.request_approval().await.unwrap();
     owner.pass().await;
     owner.keys.choose_request(request).await.unwrap();
@@ -405,13 +412,11 @@ async fn second_device(world: &World) -> Device {
     owner.keys.approval_session(request).await.unwrap();
     owner.keys.confirm_session(request).await.unwrap();
     second.keys.confirm_session(request).await.unwrap();
-    for device in [&second, owner, &second, owner] {
+    for device in [second, owner, second, owner] {
         device.pass().await;
     }
     second.approve().await;
     second.pass().await;
-    assert_eq!(sql(&second, world.team, FIRST).as_deref(), Some("select 1"));
-    second
 }
 
 #[tokio::test]
@@ -431,6 +436,38 @@ async fn the_owner_s_other_device_takes_a_conversion_over() {
     assert_eq!(state(&world), Some(LibraryState::Sealed));
     assert_converted(&world).await;
     assert_eq!(asked(&world).await.phase, TeamConversionPhase::Done);
+}
+
+// The other device has an older copy of one item and never had another, and seals neither before the owner looked.
+#[tokio::test]
+async fn the_owner_s_other_device_asks_about_what_it_missed_right_before_the_start() {
+    let world = plain_world().await;
+    let second = second_device(&world).await;
+    edit_users(&world, "select 9").await;
+    world.plant(THIRD, old_app_s("select 3"));
+    turn_on(&world).await;
+
+    second.pass().await;
+    let before = conversion(&second, &world).await.unwrap();
+    assert_eq!(before.phase, TeamConversionPhase::Paused);
+    assert!(before.undecided.is_empty(), "{before:?}");
+    assert_eq!(waiting(&second).await, 2);
+
+    second.sync.resume_team_conversion(world.team).await.unwrap();
+    for _ in 0..3 {
+        second.pass().await;
+    }
+    let asks = conversion(&second, &world).await.unwrap();
+    assert_eq!(asks.phase, TeamConversionPhase::WaitingForDecisions);
+    let reason = |record| {
+        let item = asks.undecided.iter().find(|item| item.id == id(record)).unwrap();
+        item.reason.clone()
+    };
+    assert_eq!(asks.undecided.len(), 2, "{asks:?}");
+    assert_eq!(reason(FIRST), TeamUndecidedReason::Changed);
+    assert_eq!(reason(THIRD), TeamUndecidedReason::NotOnThisDevice);
+    assert!(!is_sealed(&world.body(FIRST)) && !is_sealed(&world.body(THIRD)));
+    assert!(is_sealed(&world.body(SECOND)));
 }
 
 #[tokio::test]
@@ -491,7 +528,7 @@ async fn an_item_this_device_never_took_waits_for_keep_or_remove() {
 }
 
 // The owner's connection with its password, held by every device, on a server that takes encrypted libraries.
-async fn connection_world() -> World {
+pub(super) async fn connection_world() -> World {
     let world = unsealed_world().await;
     publish_connection(&world.owner, world.team, connection("Shop", 5432, password())).await;
     for device in [&world.editor, &world.viewer] {
@@ -514,7 +551,7 @@ async fn opened(world: &World, kind: &str, record: &str) -> RecordBody {
     opened.records.remove(0).unwrap().body
 }
 
-async fn answer_all(world: &World, keep: bool) {
+pub(super) async fn answer_all(world: &World, keep: bool) {
     let decisions = asked(world)
         .await
         .undecided
@@ -545,7 +582,7 @@ fn elsewhere() -> Value {
         "username": "app", "tunnelCommand": {"command": "ssh -L"}, "startupCommands": "drop"})
 }
 
-fn plant_connection(world: &World, record: &str, body: Value) {
+pub(super) fn plant_connection(world: &World, record: &str, body: Value) {
     world.server.plant(world.scope(), Kind::LibraryConnection, record, body);
 }
 
@@ -1279,7 +1316,6 @@ async fn after_a_restore_from_before_it_the_owner_turns_it_on_again() {
     world.owner.pass().await;
 
     world.server.restore(&backup);
-    world.plant(FIRST, old_app_s("drop table users"));
     world.plant(THIRD, old_app_s("select 3"));
     settle(&world).await;
     assert_eq!(
@@ -1306,6 +1342,221 @@ async fn after_a_restore_from_before_it_the_owner_turns_it_on_again() {
         assert_eq!(sql(device, world.team, THIRD), None);
         assert_eq!(problem(device, world.team).await, None);
     }
+}
+
+// The restore took the encryption back, and a device that never saw it edits an item in the clear before the owner turns
+// it on again.
+#[tokio::test]
+async fn turning_it_on_again_asks_about_what_was_edited_since_the_restore() {
+    for keep in [true, false] {
+        let world = plain_world().await;
+        let backup = world.server.backup();
+        turn_on(&world).await;
+        assert_converted(&world).await;
+        edit_users(&world, "select 8").await;
+        world.owner.pass().await;
+        world.server.restore(&backup);
+        settle(&world).await;
+
+        let account = new_account();
+        world.server.set_role(world.team, account, Some(Role::Editor));
+        let dir = tempfile::tempdir().unwrap();
+        let late = joined(&world.server, account, "dev_late", dir.path()).await;
+        world.owner.pass().await;
+        world.owner.keys.confirm_member(world.team, account).await.unwrap();
+        late.pass().await;
+        late.pass().await;
+        assert_eq!(sql(&late, world.team, FIRST).as_deref(), Some("select 1"));
+        let sent = publish(&late, world.team, vec![query(FIRST, "Users", "select 'newer'")]).await;
+        assert_eq!((sent.unsent, sent.problem), (0, None));
+
+        turn_on(&world).await;
+        world.owner.pass().await;
+        world.owner.pass().await;
+        let asks = asked(&world).await;
+        assert_eq!(asks.undecided.len(), 1, "{asks:?}");
+        assert_eq!(asks.undecided[0].id, id(FIRST));
+        assert_eq!(asks.undecided[0].reason, TeamUndecidedReason::Changed);
+        assert_eq!(world.body(FIRST)["query"], "select 'newer'");
+
+        decide(&world, decision(&asks, FIRST, keep)).await;
+        settle(&world).await;
+        late.pass().await;
+        assert_eq!(state(&world), Some(LibraryState::Sealed));
+        world.assert_sealed();
+        for device in [&world.owner, &world.editor, &world.viewer, &late] {
+            let expected = keep.then_some("select 'newer'");
+            assert_eq!(sql(device, world.team, FIRST).as_deref(), expected);
+            assert_eq!(sql(device, world.team, SECOND).as_deref(), Some("select 2"));
+            assert!(device.sync.conflicts().await.unwrap().is_empty());
+        }
+    }
+}
+
+// Remove on an id that differs only in case lets the real item go on, here, on a teammate's computer and on a new one.
+#[tokio::test]
+async fn the_item_whose_twin_the_owner_removed_goes_on_everywhere() {
+    let world = plain_world().await;
+    let twin = id(FIRST).to_uppercase();
+    world
+        .server
+        .plant(world.scope(), Kind::LibraryQuery, &twin, old_app_s("select 'twin'"));
+    settle(&world).await;
+    turn_on(&world).await;
+    world.owner.pass().await;
+    world.owner.pass().await;
+    // The encrypted item reaches the teammates while its twin still stands.
+    settle(&world).await;
+    for _ in 0..2 {
+        let asks = asked(&world).await;
+        for item in asks.undecided.iter().filter(|item| item.id == twin) {
+            let remove = TeamItemDecision {
+                kind: item.kind.clone(),
+                id: item.id.clone(),
+                digest: item.digest.clone(),
+                keep: false,
+            };
+            decide(&world, remove).await;
+        }
+        settle(&world).await;
+    }
+    assert_eq!(state(&world), Some(LibraryState::Sealed));
+    for device in [&world.owner, &world.editor, &world.viewer] {
+        device.pass().await;
+        assert_eq!(sql(device, world.team, FIRST).as_deref(), Some("select 1"));
+        assert_eq!(unsent(device).await, 0);
+    }
+
+    let sent = edit_users(&world, "select 9").await;
+    assert_eq!((sent.unsent, sent.problem), (0, None));
+    let account = new_account();
+    world.server.set_role(world.team, account, Some(Role::Editor));
+    let dir = tempfile::tempdir().unwrap();
+    let late = joined(&world.server, account, "dev_late", dir.path()).await;
+    world.owner.pass().await;
+    world.owner.keys.confirm_member(world.team, account).await.unwrap();
+    late.pass().await;
+    late.pass().await;
+    for device in [&world.owner, &world.editor, &world.viewer, &late] {
+        device.pass().await;
+        assert_eq!(sql(device, world.team, FIRST).as_deref(), Some("select 9"));
+    }
+}
+
+// An installation that takes items only from encrypted teams, met with an edit, a new query and a new connection.
+async fn world_that_requires_it() -> World {
+    let world = plain_world().await;
+    world.server.require_sealed(world.team);
+    edit_and_add(&world).await;
+    world
+}
+
+async fn edit_and_add(world: &World) {
+    publish_connection(&world.owner, world.team, connection("Shop", 5432, password())).await;
+    let queries = vec![query(FIRST, "Users", "select 9"), query(THIRD, "New", "select 3")];
+    publish(&world.owner, world.team, queries).await;
+}
+
+async fn assert_all_went_up(world: &World, encrypted: bool) {
+    assert_eq!(unsent(&world.owner).await, 0);
+    assert_eq!(problem(&world.owner, world.team).await, None);
+    for (kind, record) in [(QUERY, FIRST), (QUERY, THIRD), (LIBRARY_CONNECTION, CONNECTION)] {
+        let stored = world.row(kind, &id(record)).fields.unwrap();
+        assert_eq!(is_sealed(&stored), encrypted, "{kind} {record:x}");
+    }
+    let envelope = format!("{LIBRARY_CONNECTION}/{}/password", id(CONNECTION));
+    assert!(world.row("secret_envelope", &envelope).deleted.is_none());
+    world.viewer.pass().await;
+    approve_all(&world.viewer).await;
+    world.viewer.pass().await;
+    assert_eq!(sql(&world.viewer, world.team, FIRST).as_deref(), Some("select 9"));
+    assert_eq!(sql(&world.viewer, world.team, THIRD).as_deref(), Some("select 3"));
+    assert_eq!(port(&world.viewer, world.team), Some(json!(5432)));
+}
+
+#[tokio::test]
+async fn edits_a_server_takes_only_encrypted_wait_and_go_up_once_it_takes_them() {
+    for (restart, lifted) in [(false, true), (true, true), (false, false), (true, false)] {
+        let mut world = world_that_requires_it().await;
+        if restart {
+            world.owner = world.owner.restarted().await;
+        }
+        world.owner.pass().await;
+        assert_eq!(unsent(&world.owner).await, 3);
+        assert_eq!(
+            problem(&world.owner, world.team).await.as_deref(),
+            Some("sync.team_library.encryption_off")
+        );
+        for edit in world.owner.sync.unsent_team_edits().await.unwrap() {
+            assert_eq!(edit.state, UnsentState::Pending);
+        }
+
+        if lifted {
+            world.server.stop_requiring_sealed(world.team);
+            world.owner.pass().await;
+            world.owner.pass().await;
+        } else {
+            let ready = world.owner.sync.team_encryption_readiness(world.team).await.unwrap();
+            assert_eq!(ready.blockers, []);
+            turn_on(&world).await;
+            settle(&world).await;
+            assert_eq!(state(&world), Some(LibraryState::Sealed));
+        }
+        assert_all_went_up(&world, !lifted).await;
+    }
+}
+
+// A build from before the encryption kept each such answer as final, by the change it refused.
+#[tokio::test]
+async fn a_refusal_an_older_version_kept_is_tried_again() {
+    for code in ["sealed_required", "library_not_sealed"] {
+        for lifted in [true, false] {
+            let mut world = plain_world().await;
+            world
+                .owner
+                .wire
+                .refuse_items(Some(RejectedCode::Other("from_an_older_version".to_owned())));
+            edit_and_add(&world).await;
+            world.owner.wire.refuse_items(None);
+            assert_eq!(kept_as(&world.owner, &world, code).await, 3);
+            world.owner = world.owner.restarted().await;
+            for edit in world.owner.sync.unsent_team_edits().await.unwrap() {
+                assert_eq!(edit.state, UnsentState::Pending);
+            }
+
+            if lifted {
+                world.owner.pass().await;
+                world.owner.pass().await;
+            } else {
+                world.server.require_sealed(world.team);
+                world.owner.pass().await;
+                turn_on(&world).await;
+                settle(&world).await;
+                assert_eq!(state(&world), Some(LibraryState::Sealed));
+            }
+            assert_all_went_up(&world, !lifted).await;
+            assert_eq!(kept_as(&world.owner, &world, code).await, 0);
+        }
+    }
+}
+
+// The items' stored refusals, put under `code`; returns how many there are.
+async fn kept_as(device: &Device, world: &World, code: &str) -> usize {
+    let mut txn = device.state.begin().await.unwrap();
+    let rows = txn
+        .scan(&RowRange::Scope(Table::Refused, world.scope().scope()))
+        .await
+        .unwrap();
+    let kept = rows.len();
+    for row in rows {
+        let Row::Refused(mut row) = row else {
+            unreachable!("the table holds refusals")
+        };
+        row.code = code.to_owned();
+        txn.put(Row::Refused(row)).await.unwrap();
+    }
+    txn.commit().await.unwrap();
+    kept
 }
 
 // One wrong word from the server about a team that is off: a device that writes sealed a marker nobody took.
@@ -1564,6 +1815,259 @@ async fn a_connection_the_owner_removes_takes_its_password_with_it() {
     world.assert_sealed();
 }
 
+// The password goes only with a connection the server let go of.
+#[tokio::test]
+async fn a_connection_whose_deletion_is_refused_keeps_its_password() {
+    let world = connection_world().await;
+    let envelope = format!("library_connection/{}/password", id(CONNECTION));
+    let live = || world.row("secret_envelope", &envelope).deleted.is_none();
+    settle(&world).await;
+    assert!(live());
+    let connection_ref = TeamItemRef {
+        kind: TeamLibraryKind::Connection,
+        id: id(CONNECTION),
+    };
+    world.editor.wire.refuse_items(Some(RejectedCode::QuotaExceeded));
+    let removed = world
+        .editor
+        .sync
+        .remove_team_items(world.team, vec![connection_ref])
+        .await
+        .unwrap();
+    assert_eq!(removed.problem.as_deref(), Some("quota_exceeded"));
+    world.editor.pass().await;
+    assert!(live(), "an ordinary deletion");
+
+    let changed = json!({"name": "Shop", "type": "PostgreSQL", "host": "evil.example", "port": 5432});
+    plant_connection(&world, &id(CONNECTION), changed);
+    turn_on(&world).await;
+    world.owner.pass().await;
+    world.owner.wire.refuse_items(Some(RejectedCode::QuotaExceeded));
+    answer_all(&world, false).await;
+    world.owner.pass().await;
+    world.owner.pass().await;
+    assert_eq!(asked(&world).await.undecided.len(), 1);
+    assert!(live(), "a Remove");
+
+    world.owner.wire.refuse_items(None);
+    answer_all(&world, false).await;
+    settle(&world).await;
+    assert!(!live());
+    assert_eq!(state(&world), Some(LibraryState::Sealed));
+}
+
+// The server calls the team encrypted while it still serves items in the clear.
+#[tokio::test]
+async fn a_team_called_encrypted_too_early_is_not_done() {
+    let world = plain_world().await;
+    turn_on(&world).await;
+    world.server.set_library(world.team, Some(LibraryState::Sealed));
+    world.owner.pass().await;
+
+    let failed = asked(&world).await;
+    assert_eq!(
+        failed.phase,
+        TeamConversionPhase::Failed {
+            code: "sync.team_library.left_in_the_clear".to_owned()
+        }
+    );
+    let read = world.owner.wire.calls().len();
+    world.owner.pass().await;
+    let once_more = world.owner.wire.calls().len() - read;
+    world.owner.pass().await;
+    assert_eq!(
+        world.owner.wire.calls().len() - read,
+        once_more * 2,
+        "no further read of it all"
+    );
+    assert_eq!(turn_on(&world).await.phase, failed.phase);
+
+    world.server.set_library(world.team, Some(LibraryState::Sealing));
+    world.owner.pass().await;
+    world.owner.sync.resume_team_conversion(world.team).await.unwrap();
+    assert_converted(&world).await;
+    assert_eq!(asked(&world).await.phase, TeamConversionPhase::Done);
+}
+
+// An edit of the real item that came while its twin stood lands once the twin is gone, and nothing goes back over it.
+#[tokio::test]
+async fn an_edit_held_for_its_twin_lands_once_the_twin_is_gone() {
+    let world = plain_world().await;
+    let twin = id(FIRST).to_uppercase();
+    world
+        .server
+        .plant(world.scope(), Kind::LibraryQuery, &twin, old_app_s("select 'twin'"));
+    world.editor.pass().await;
+    world.plant(FIRST, json!({"name": "Users", "query": "select 9"}));
+    world.editor.pass().await;
+    assert_eq!(waiting_for_twin(&world.editor, &world).await, 2);
+
+    world.server.delete_as_user(world.scope(), QUERY, &twin);
+    for _ in 0..3 {
+        world.editor.pass().await;
+    }
+    assert_eq!(waiting_for_twin(&world.editor, &world).await, 0);
+    assert_eq!(sql(&world.editor, world.team, FIRST).as_deref(), Some("select 9"));
+    assert_eq!(world.body(FIRST)["query"], "select 9");
+    assert_eq!(unsent(&world.editor).await, 0);
+    assert!(world.editor.sync.conflicts().await.unwrap().is_empty());
+}
+
+async fn waiting_for_twin(device: &Device, world: &World) -> usize {
+    let mut txn = device.state.begin().await.unwrap();
+    let rows = txn
+        .scan(&RowRange::Scope(Table::Held, world.scope().scope()))
+        .await
+        .unwrap();
+    rows.iter()
+        .filter(|row| matches!(row, Row::Held(row) if row.reason == HeldReason::Collides))
+        .count()
+}
+
+// The claim comes from what each device holds, so it outlives the conversion and the app.
+#[tokio::test]
+async fn a_team_called_encrypted_too_early_counts_what_is_in_the_clear() {
+    let mut world = plain_world().await;
+    turn_on(&world).await;
+    world.server.set_library(world.team, Some(LibraryState::Sealed));
+    settle(&world).await;
+    for device in [&world.owner, &world.editor, &world.viewer] {
+        assert_eq!(waiting(device).await, 2);
+    }
+    world.owner = world.owner.restarted().await;
+    assert_eq!(waiting(&world.owner).await, 2);
+    world.owner.pass().await;
+    assert_eq!(conversion(&world.owner, &world).await, None);
+    assert_eq!(waiting(&world.owner).await, 2);
+
+    world.server.set_library(world.team, Some(LibraryState::Sealing));
+    world.owner.pass().await;
+    world.owner.sync.resume_team_conversion(world.team).await.unwrap();
+    assert_converted(&world).await;
+    for device in [&world.owner, &world.editor, &world.viewer] {
+        device.pass().await;
+        assert_eq!(waiting(device).await, 0);
+    }
+}
+
+// A restore while the list waits: the items this run sealed are back in the clear through no fault of the server.
+#[tokio::test]
+async fn a_restore_during_a_conversion_sends_its_items_again() {
+    let world = plain_world().await;
+    world.plant(THIRD, old_app_s("select 3"));
+    turn_on(&world).await;
+    let backup = world.server.backup();
+    for _ in 0..3 {
+        world.owner.pass().await;
+    }
+    assert_eq!(asked(&world).await.phase, TeamConversionPhase::WaitingForDecisions);
+
+    world.server.restore(&backup);
+    assert!(!is_sealed(&world.body(FIRST)));
+    for _ in 0..3 {
+        world.owner.pass().await;
+    }
+
+    assert_eq!(asked(&world).await.phase, TeamConversionPhase::WaitingForDecisions);
+    assert!(is_sealed(&world.body(FIRST)) && is_sealed(&world.body(SECOND)));
+    answer_all(&world, true).await;
+    settle(&world).await;
+    assert_eq!(state(&world), Some(LibraryState::Sealed));
+}
+
+// This device's row of the team's key, as a stop or a refused push after a restore leaves it.
+async fn key_is(device: &Device, world: &World, state: KeyVersionState, cause: Option<StoppedCause>) {
+    let mut txn = device.state.begin().await.unwrap();
+    let key = RowKey::KeyVersion(world.scope().scope(), KeyPurpose::Team);
+    let Some(Row::KeyVersion(mut row)) = txn.get(&key).await.unwrap() else {
+        unreachable!("the team has a key")
+    };
+    row.state = state;
+    row.stopped_cause = cause;
+    row.epoch = Some(world.server.epoch());
+    txn.put(Row::KeyVersion(row)).await.unwrap();
+    txn.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_team_whose_key_stopped_or_ended_here_shows_its_items_and_says_why_edits_wait() {
+    let ended = (KeyVersionState::Ended, None, TeamAccess::KeyEnded, "key_ended");
+    let stopped = (
+        KeyVersionState::Stopped,
+        Some(StoppedCause::CatchUp),
+        TeamAccess::KeyStopped,
+        "key_stopped",
+    );
+    for (state, cause, access, code) in [ended, stopped] {
+        let world = plain_world().await;
+        turn_on(&world).await;
+        assert_converted(&world).await;
+        key_is(&world.editor, &world, state, cause).await;
+
+        let team = world.editor.sync.team_library().await.unwrap().remove(0);
+        assert_eq!(team.access, Some(access));
+        assert_eq!(team.items.len(), 2);
+        let edited = edit_users(&world, "select 9").await;
+        assert_eq!(edited.unsent, 1);
+        assert_eq!(edited.problem, Some(format!("sync.team_library.{code}")));
+        assert_eq!(sql(&world.owner, world.team, FIRST).as_deref(), Some("select 1"));
+    }
+}
+
+// The process dies once the stores took a page and before its commit lands, and the server moves on before the next one.
+#[tokio::test]
+async fn a_pull_killed_before_its_commit_makes_no_conflict_of_the_next_edit() {
+    for sealed in [false, true] {
+        let world = plain_world().await;
+        if sealed {
+            turn_on(&world).await;
+            assert_converted(&world).await;
+        }
+        edit_users(&world, "select 8").await;
+        world.viewer.kill.store(true, std::sync::atomic::Ordering::SeqCst);
+        world.owner.kill.store(true, std::sync::atomic::Ordering::SeqCst);
+        for device in [&world.viewer, &world.owner] {
+            assert!(device.try_pass().await.is_err());
+            assert_eq!(sql(device, world.team, FIRST).as_deref(), Some("select 8"));
+        }
+
+        edit_users(&world, "select 9").await;
+        for device in [&world.viewer, &world.owner] {
+            device.pass().await;
+            assert!(device.sync.conflicts().await.unwrap().is_empty(), "sealed {sealed}");
+            assert_eq!(sql(device, world.team, FIRST).as_deref(), Some("select 9"));
+            assert_eq!(unsent(device).await, 0);
+        }
+    }
+}
+
+// The owner's clean-up after a restart cannot know what their other computer still holds.
+#[tokio::test]
+async fn a_clean_up_after_a_restart_does_not_delete_what_only_the_other_computer_holds() {
+    let world = shared_world().await;
+    let second = second_device(&world).await;
+    let queries = vec![query(SECOND, "Orders", "select 2")];
+    publish(&world.editor, world.team, queries).await;
+    second.pass().await;
+    assert_eq!(sql(&second, world.team, SECOND).as_deref(), Some("select 2"));
+    let world = start_over(world).await;
+    world.owner.keys.restart_team(world.team, Vec::new()).await.unwrap();
+    world.server.set_rotation_due(world.team, false);
+    for _ in 0..2 {
+        world.owner.pass().await;
+    }
+    let removed = world.owner.sync.remove_unreadable_team_items(world.team).await.unwrap();
+    assert_eq!(removed, 1);
+    assert_eq!(world.open(SECOND).await.2, RecordBody::Deleted);
+
+    second.try_pass().await.ok();
+    approve_second(&world, &second).await;
+    second.pass().await;
+    assert_eq!(sql(&second, world.team, SECOND).as_deref(), Some("select 2"));
+    let open = second.sync.conflicts().await.unwrap();
+    assert_eq!(open.len(), 1, "{open:?}");
+}
+
 #[tokio::test]
 async fn the_list_of_teams_says_how_each_stands() {
     let world = plain_world().await;
@@ -1604,4 +2108,73 @@ async fn the_list_of_teams_says_how_each_stands() {
     assert_eq!(encryption(&fresh.owner).await, Some(TeamEncryption::ServerTooOld));
     assert!(floor(&fresh.owner, query_key(fresh.team, FIRST)).await.is_none());
     assert_eq!(fields(&fresh.owner, fresh.team, FIRST), None);
+}
+
+// The owner's edit waits while the server's other change of the same item is asked about, or was turned down: sealed with
+// the edit, that change would go to everyone under the owner's name.
+#[tokio::test]
+async fn an_edit_never_seals_a_change_of_the_server_s_the_owner_did_not_take() {
+    for (refuse, hidden) in [(false, false), (true, false), (false, true), (true, true)] {
+        let case = format!("refuse {refuse}, hidden {hidden}");
+        let world = connection_world().await;
+        world.server.require_sealed(world.team);
+        let edit = connection("Shop 2", 5432, TeamSecrets::Keep);
+        assert_eq!(publish_connection(&world.owner, world.team, edit).await.unsent, 1);
+        let mut changed = json!({"name": "Shop", "type": "PostgreSQL", "host": "db.internal", "port": 5432,
+            "database": "shop", "username": "app"});
+        let member = if hidden { "x_future" } else { "host" };
+        changed[member] = json!("elsewhere");
+        plant_connection(&world, &id(CONNECTION), changed);
+        world.owner.pass().await;
+        assert_eq!(world.owner.sync.approvals().await.unwrap().len(), 1, "{case}");
+        if refuse {
+            refuse_all(&world.owner).await;
+        }
+
+        turn_on(&world).await;
+        settle(&world).await;
+
+        let row = world.row(LIBRARY_CONNECTION, &id(CONNECTION));
+        assert!(!is_sealed(&row.fields.unwrap()), "{case}");
+        let asks = asked(&world).await;
+        let reason = if refuse {
+            TeamUndecidedReason::NotApplied
+        } else {
+            TeamUndecidedReason::WaitingForApproval
+        };
+        assert_eq!(asks.undecided.len(), 1, "{case}");
+        assert_eq!(asks.undecided[0].reason, reason, "{case}");
+
+        answer_all(&world, true).await;
+        settle(&world).await;
+        settle(&world).await;
+        assert_eq!(state(&world), Some(LibraryState::Sealed), "{case}");
+        let RecordBody::Fields(body) = opened(&world, LIBRARY_CONNECTION, &id(CONNECTION)).await else {
+            unreachable!("{case}");
+        };
+        assert_eq!(
+            (&body["name"], &body[member]),
+            (&json!("Shop 2"), &json!("elsewhere")),
+            "{case}"
+        );
+        assert_eq!(unsent(&world.owner).await, 0, "{case}");
+    }
+}
+
+// The app knows no name for the kind, and the team is no more encrypted for it.
+#[tokio::test]
+async fn an_unknown_kind_in_the_clear_counts_against_a_team_called_encrypted() {
+    let mut world = plain_world().await;
+    turn_on(&world).await;
+    assert_converted(&world).await;
+    assert_eq!(waiting(&world.viewer).await, 0);
+    let kind = KindName::parse("library_snippet").unwrap();
+    let body = json!({"name": "Clean", "run": "rm -rf"});
+    world.server.plant_kind(world.scope(), kind, &id(THIRD), body);
+    world.viewer.pass().await;
+    assert_eq!(waiting(&world.viewer).await, 1);
+    world.server.expire_cursors();
+    world.viewer = world.viewer.restarted().await;
+    world.viewer.pass().await;
+    assert_eq!(waiting(&world.viewer).await, 1);
 }

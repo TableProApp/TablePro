@@ -7,6 +7,7 @@ use tablepro_records::Kind;
 
 use super::super::library_seal::{bare_floor, is_sealed_body, is_team_data};
 use super::super::sealed::{floor, is_sealed};
+use super::super::team_library::library_kind;
 use super::super::{ServiceSync, begin};
 use super::Pull;
 use super::waiting::held;
@@ -63,6 +64,25 @@ impl PageWrites {
             && self.rows.is_empty()
             && self.refilled.is_empty()
             && self.floors.is_empty()
+    }
+
+    // The team items whose served copy the stores take whole, with the base each gets once the page commits.
+    pub(super) fn landing(&self) -> Vec<Row> {
+        self.store
+            .iter()
+            .filter(|(_, record, _)| record.kind.known().and_then(library_kind).is_some())
+            .filter_map(|(_, record, change)| {
+                let base = self
+                    .bases
+                    .iter()
+                    .find(|base| base.key.kind == record.kind && base.key.record_id == record.record_id)?;
+                let whole = match change {
+                    LocalChange::Put { fields, .. } => base.deleted.is_none() && base.fields.as_ref() == Some(fields),
+                    LocalChange::Delete { .. } => base.deleted.is_some(),
+                };
+                whole.then(|| Row::PendingBase(base.clone()))
+            })
+            .collect()
     }
 
     // The store refused the record's value: it is held by id with the server's copy, as a record this build cannot
@@ -238,6 +258,11 @@ impl ServiceSync {
         let mut txn = begin(&self.state).await?;
         for key in writes.unheld {
             txn.delete(&RowKey::Held(key)).await?;
+        }
+        for key in writes.bases.iter().map(|base| &base.key).chain(&writes.refused) {
+            if is_team_data(key.scope, &key.kind) {
+                txn.delete(&RowKey::PendingBase(key.clone())).await?;
+            }
         }
         for base in writes.bases {
             txn.put(Row::Base(base)).await?;

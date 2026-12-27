@@ -36,6 +36,17 @@ struct SettleInputs {
     // The store's copies a refill found while their kind was off, which the kind merges against once it is read.
     deferred: HashMap<RecordKey, PulledRecord>,
     deleted_history: HashSet<String>,
+    // What a page a kill cut short was about to agree on.
+    landing: HashMap<RecordKey, BaseRow>,
+}
+
+// A kill between the stores' write and the page's commit leaves an item in the store that no base names, which would read
+// as the person's edit. What the page meant to agree on stands for the base while the store still holds it.
+fn landed<'a>(landing: Option<&'a BaseRow>, stored: Option<&serde_json::Value>) -> Option<&'a BaseRow> {
+    landing.filter(|base| match stored {
+        Some(fields) => base.deleted.is_none() && base.fields.as_ref() == Some(fields),
+        None => base.deleted.is_some(),
+    })
 }
 
 // Every row of a record the provider deleted goes.
@@ -52,10 +63,10 @@ pub(super) struct LocalIndex {
 }
 
 impl ServiceSync {
-    // The team library records of this page whose id another of their kind holds in other case, among the page, the
-    // bases and the store. Both are held by id with the server's copy as their base, so neither is applied, sent or
-    // listed, the same way the publish plan leaves both out (0052, Team scope; K8t).
-    async fn colliding(
+    // The live team library records of this page whose id another live one of their kind has in other case, among the
+    // page, the bases and the store. Each is held by id, so neither is applied, sent or listed, the same way the publish
+    // plan leaves both out (0052, Team scope; K8t). One that was deleted collides with nothing (0152, Turning it on).
+    pub(super) async fn colliding(
         &self,
         scope: ScopeName,
         adapters: &[Arc<dyn RecordAdapter>],
@@ -70,8 +81,18 @@ impl ServiceSync {
             let Some(library) = library_kind(adapter.kind()) else {
                 continue;
             };
+            let served: HashSet<&str> = records
+                .iter()
+                .filter(|record| record.kind.known() == Some(adapter.kind()))
+                .map(|record| record.record_id.as_str())
+                .collect();
             let bases = self.bases_in(scope, adapter.kind()).await?;
-            ids.extend(bases.into_iter().map(|base| (library, base.key.record_id)));
+            ids.extend(
+                bases
+                    .into_iter()
+                    .filter(|base| base.deleted.is_none() && !served.contains(base.key.record_id.as_str()))
+                    .map(|base| (library, base.key.record_id)),
+            );
             ids.extend(
                 locals
                     .get(&index)
@@ -80,13 +101,13 @@ impl ServiceSync {
                     .map(|id| (library, id)),
             );
         }
-        ids.extend(records.iter().filter_map(|record| {
+        let live = || records.iter().filter(|record| record.deleted.is_none());
+        ids.extend(live().filter_map(|record| {
             let library = record.kind.known().and_then(library_kind)?;
             Some((library, record.record_id.clone()))
         }));
         let collided = colliding_ids(ids.iter().map(|(kind, id)| (*kind, id.as_str())));
-        Ok(records
-            .iter()
+        Ok(live()
             .filter(|record| {
                 record
                     .kind
@@ -127,6 +148,7 @@ impl ServiceSync {
             .map(|record| RecordKey::new(pull.scope, record.kind.clone(), record.record_id.clone()))
             .collect();
         let inputs = self.settle_inputs(&keys).await?;
+        self.drop_envelopes_before(pull.scope, &records).await?;
         // One read of the stores for the page and the floor's copies alike, the one their writes are judged against.
         let locals = local_indexes(pull.scope, adapters, &records, &writes.repairs).await?;
         keep_repairs(pull, &locals, writes);
@@ -135,8 +157,18 @@ impl ServiceSync {
         let collided = self.colliding(pull.scope, adapters, &records, &locals).await?;
         for (key, record) in keys.into_iter().zip(records) {
             if collided.contains(&key) {
-                writes.bases.push(base_of(&key, false, &record));
-                writes.held.push(held(HeldReason::Collides, key, record));
+                let stored = record
+                    .kind
+                    .known()
+                    .and_then(|kind| adapters.iter().position(|adapter| adapter.kind() == kind))
+                    .and_then(|index| locals.get(&index))
+                    .is_some_and(|local| local.records.contains_key(&key.record_id));
+                // An item the store has keeps the base it merges against once the other spelling is gone.
+                if !(stored && inputs.bases.contains_key(&key)) {
+                    writes.bases.push(base_of(&key, false, &record));
+                }
+                let copy = pull.sealed.get(&key).cloned().unwrap_or(record);
+                writes.held.push(held(HeldReason::Collides, key, copy));
                 continue;
             }
             let adapter = record
@@ -172,11 +204,13 @@ impl ServiceSync {
             let arrival = pull.arrival.as_deref().filter(|_| stored_base.is_none());
             let moved = arrival.and_then(|arrival| arrival.icloud_base(&key));
             let marker = arrival.and_then(|arrival| arrival.marker(&key));
-            let mut base = stored_base.or(moved.as_ref());
+            let stored = local.and_then(|local| local.records.get(&key.record_id));
+            let landed = landed(inputs.landing.get(&key), stored.map(|stored| &stored.fields));
+            let mut base = landed.or(stored_base).or(moved.as_ref());
             let mut judgement = pull.judge(kind, &key, base, &record);
             // A sealed copy merges against the floor's copy, and the floor, not the epoch's cut, decides what counts.
             if let Some(floor) = pull.sealed_settle.get(&key) {
-                if let Some(ancestor) = floor {
+                if let Some(ancestor) = floor.as_ref().filter(|_| landed.is_none()) {
                     base = Some(ancestor);
                 }
                 if judgement == Judgement::LocalWins {
@@ -197,7 +231,6 @@ impl ServiceSync {
             if judgement == Judgement::Merge && inputs.conflicts.contains_key(&key) {
                 judgement = Judgement::Contest;
             }
-            let stored = local.and_then(|local| local.records.get(&key.record_id));
             if !on {
                 Self::while_off(&key, kind, judgement, base, stored, &record, writes);
                 continue;
@@ -234,9 +267,13 @@ impl ServiceSync {
             .await?;
         // A conflict is kept before the store takes the server's side of it, so a crash between the two never loses
         // the device's side (0044, Conflict rules).
-        if !writes.conflicts.is_empty() {
+        let landing = writes.landing();
+        if !writes.conflicts.is_empty() || !landing.is_empty() {
             self.check_stop()?;
             let mut txn = begin(&self.state).await?;
+            for row in landing {
+                txn.put(row).await?;
+            }
             for conflict in &writes.conflicts {
                 txn.put(Row::Conflict(conflict.clone())).await?;
             }
@@ -552,6 +589,11 @@ impl ServiceSync {
             if let Some(Row::Base(base)) = txn.get(&RowKey::Base(key.clone())).await? {
                 inputs.bases.insert(key.clone(), base);
             }
+            if is_team_data(key.scope, &key.kind)
+                && let Some(Row::PendingBase(base)) = txn.get(&RowKey::PendingBase(key.clone())).await?
+            {
+                inputs.landing.insert(key.clone(), base);
+            }
             if let Some(Row::Conflict(row)) = txn.get(&RowKey::Conflict(key.clone())).await? {
                 inputs.conflicts.insert(key.clone(), row);
             }
@@ -587,7 +629,7 @@ impl ServiceSync {
 // What each store holds of the page's records. A team library kind reads every id, which a collision is judged
 // against; the others read the page's ids only, so a history snapshot reads each entry once, not the whole history on
 // every page (0105).
-async fn local_indexes(
+pub(super) async fn local_indexes(
     scope: ScopeName,
     adapters: &[Arc<dyn RecordAdapter>],
     records: &[PulledRecord],

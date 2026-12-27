@@ -8,7 +8,7 @@ use std::sync::Arc;
 use tablepro_keys::encoding::{TeamId, Version};
 use tablepro_records::Kind;
 
-use super::super::library_seal::{has_copy, is_team_data, marker_fields, marker_key, writes_back};
+use super::super::library_seal::{ROTATION_DUE, has_copy, is_team_data, marker_fields, marker_key, writes_back};
 use super::super::scopes::kind_off;
 use super::super::sealed::{self, SentPlain, store_fields};
 use super::super::team_library::{UnsentState, library_kind, with_unknown_members, writes};
@@ -20,7 +20,8 @@ use crate::api::error::SyncError;
 use crate::api::ids::{ChangeTag, KindName, RecordKey, ScopeName};
 use crate::api::key_flows::{RecordBody, RecordToSeal};
 use crate::api::scopes::{LibraryState, Role, ScopeInfo};
-use crate::api::state::{BaseRow, Row, RowKey, RowRange, ScopeRow, SealedFloorRow, Standing, Table};
+use crate::api::state::{BaseRow, RefusedRow, Row, RowKey, RowRange, ScopeRow, SealedFloorRow, Standing, Table};
+use crate::api::team_library::TeamLibraryError;
 use crate::api::transport::RejectedCode;
 use crate::engine::{Diffed, Pending, PendingOp, diff};
 
@@ -45,6 +46,15 @@ impl ItemDiff {
             base: pending.base.clone().filter(|_| !absent),
             ..pending.clone()
         }
+    }
+
+    // An edit of an item the team has in the clear, with a value of the server's that the person did not take: sealed
+    // whole, it would carry that value under this device's name. The conversion asks the owner first (0152, Writing).
+    fn asks_first(&self, pending: &Pending, held: &approval::Held) -> bool {
+        let id = pending.key.record_id.as_str();
+        matches!(pending.op, PendingOp::Write { .. })
+            && self.floors.get(id).is_none_or(|floor| floor.copy.is_none())
+            && held.refused(&pending.key.kind, id).is_some()
     }
 
     fn write_backs(&self, info: &ScopeInfo, newest: Version, skipped: &HashSet<String>) -> Vec<Pending> {
@@ -163,6 +173,22 @@ pub(in crate::service) fn asks_again(code: &RejectedCode) -> bool {
             | RejectedCode::KeyVersionUnknown
             | RejectedCode::RotationDue
     )
+}
+
+// A refusal a build from before 0152 kept of a team's item, whose answer only says that the item waits: it never keeps
+// the item back.
+pub(in crate::service) fn waits_since(refusal: &RefusedRow) -> bool {
+    is_team_data(refusal.key.scope, &refusal.key.kind) && asks_again(&RejectedCode::parse(&refusal.code))
+}
+
+// What the app hears of an answer that asks again.
+pub(super) fn asks_again_problem(code: &RejectedCode) -> &str {
+    match code {
+        RejectedCode::RotationDue => ROTATION_DUE,
+        // The installation takes items only from encrypted teams, and this one is not encrypted.
+        RejectedCode::SealedRequired => TeamLibraryError::EncryptionOff.code(),
+        code => code.as_str(),
+    }
 }
 
 fn marker_base(key: &RecordKey, tag: ChangeTag) -> BaseRow {
@@ -306,6 +332,13 @@ impl ServiceSync {
                 standing.insert(key.clone());
                 refusals.keep(&refused, key, [0; 32], code);
             }
+            pending.retain(|pending| {
+                let asks = items.asks_first(pending, &held);
+                if asks {
+                    standing.insert(pending.key.clone());
+                }
+                !asks
+            });
             pending.retain(|pending| {
                 let print = fingerprint(&pending.change());
                 let held = refused.get(&pending.key).is_some_and(|held| held.digest == print);

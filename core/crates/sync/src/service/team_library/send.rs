@@ -5,8 +5,6 @@ use std::collections::{BTreeMap, VecDeque};
 
 use tablepro_keys::body::parse_sealed;
 use tablepro_keys::encoding::{TeamId, Version};
-use tablepro_records::Kind;
-use tablepro_records::record_id::{library_ids_match, parse_envelope_id};
 use uuid::Uuid;
 
 use super::super::library_seal::{is_sealed_body, is_team_data};
@@ -14,7 +12,7 @@ use super::super::push::sent_floor;
 use super::super::sealed::{self, SentPlain};
 use super::super::{ServiceSync, begin};
 use crate::api::error::SyncError;
-use crate::api::ids::{ChangeTag, EpochId, IdempotencyKey, KindName, RecordKey, ScopeName};
+use crate::api::ids::{ChangeTag, EpochId, IdempotencyKey, RecordKey, ScopeName};
 use crate::api::key_flows::{OpenedRecord, RecordBody, RecordToOpen, RecordToSeal};
 use crate::api::scopes::ServerLimits;
 use crate::api::state::Row;
@@ -41,8 +39,6 @@ pub(super) struct Outgoing {
     pub(super) rv: Version,
     pub(super) body: RecordBody,
     pub(super) convert: bool,
-    // The envelopes a removed connection takes with it, deleted before it.
-    pub(super) envelopes: Vec<(String, ChangeTag)>,
 }
 
 pub(super) enum Sent {
@@ -68,33 +64,6 @@ pub(super) fn sealed_version(record: &PulledRecord) -> Option<Version> {
 
 pub(super) fn row_key(scope: ScopeName, record: &PulledRecord) -> RecordKey {
     RecordKey::new(scope, record.kind.clone(), record.record_id.clone())
-}
-
-// The live envelopes of a connection's secrets, by the ids the server holds them under. Those name the connection without
-// case, so with another row of the same id in other case they are that one's too, and stay.
-pub(super) fn envelopes_of(rows: &Rows, key: &RecordKey) -> Vec<(String, ChangeTag)> {
-    if key.kind.known() != Some(Kind::LibraryConnection) {
-        return Vec::new();
-    }
-    let shared = rows.values().any(|record| {
-        record.kind == key.kind
-            && record.deleted.is_none()
-            && record.record_id != key.record_id
-            && library_ids_match(&record.record_id, &key.record_id)
-    });
-    if shared {
-        return Vec::new();
-    }
-    let kind = KindName::of(Kind::SecretEnvelope);
-    rows.values()
-        .filter(|record| record.kind == kind && record.deleted.is_none())
-        .filter(|record| {
-            parse_envelope_id(&record.record_id).is_some_and(|(parent, connection, _)| {
-                parent == Kind::LibraryConnection && library_ids_match(connection, &key.record_id)
-            })
-        })
-        .map(|record| (record.record_id.clone(), record.tag.clone()))
-        .collect()
 }
 
 fn too_large(error: &TransportError) -> bool {
@@ -193,7 +162,7 @@ impl ServiceSync {
         }
         let changes = self.sealed_changes(team, kv, items).await?;
         let mut outcomes: Vec<Option<ChangeOutcome>> = vec![None; items.len()];
-        let size = |change: &(Option<usize>, Change)| change_bytes(&change.1);
+        let size = |change: &(usize, Change)| change_bytes(&change.1);
         let now = || {
             let limits = self.transfers.push_limits(limits);
             ServerLimits {
@@ -201,7 +170,7 @@ impl ServiceSync {
                 ..limits
             }
         };
-        let mut batches: VecDeque<Vec<(Option<usize>, Change)>> = split(changes, &now(), size).into();
+        let mut batches: VecDeque<Vec<(usize, Change)>> = split(changes, &now(), size).into();
         while let Some(batch) = batches.pop_front() {
             self.check_stop()?;
             if let Some(refused) = self.team_send_refused() {
@@ -239,14 +208,12 @@ impl ServiceSync {
                 return Err(SyncError::Malformed { what: "push answer" });
             }
             for ((index, _), answer) in batch.into_iter().zip(answers) {
-                if let Some(index) = index {
-                    outcomes[index] = Some(answer);
-                }
+                outcomes[index] = Some(answer);
             }
         }
         outcomes
             .into_iter()
-            .collect::<Option<Vec<_>>>()
+            .collect::<Option<_>>()
             .map(Sent::Answered)
             .ok_or(SyncError::Malformed { what: "push answer" })
     }
@@ -256,7 +223,7 @@ impl ServiceSync {
         team: TeamId,
         kv: Version,
         items: &[Outgoing],
-    ) -> Result<Vec<(Option<usize>, Change)>, SyncError> {
+    ) -> Result<Vec<(usize, Change)>, SyncError> {
         let scope = ScopeName::Team(team);
         let asked = items
             .iter()
@@ -284,15 +251,6 @@ impl ServiceSync {
                 digest: out.digest,
             };
             txn.put(Row::SealedFloor(sent_floor(&item.key, held, &plain))).await?;
-            changes.extend(item.envelopes.iter().map(|(id, tag)| {
-                let change = Change {
-                    kind: KindName::of(Kind::SecretEnvelope),
-                    record_id: id.clone(),
-                    base: Some(tag.clone()),
-                    op: ChangeOp::Delete,
-                };
-                (None, change)
-            }));
             let op = if item.convert {
                 ChangeOp::Convert { fields: out.fields }
             } else {
@@ -302,7 +260,7 @@ impl ServiceSync {
                 }
             };
             changes.push((
-                Some(index),
+                index,
                 Change {
                     kind: item.key.kind.clone(),
                     record_id: item.key.record_id.clone(),
