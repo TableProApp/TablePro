@@ -221,7 +221,15 @@ impl MysqlEndpoint {
             relay.take_failure();
         }
         let database = options.get_database();
-        let mut connection = match options.connect().await {
+        // sqlx dials the server itself, so only the transport can say that the system keeps the app from it.
+        let connected = tokio::select! {
+            biased;
+            connected = options.connect() => connected,
+            held_back = self.transport.held_back(std::slice::from_ref(self.service())) => {
+                return Err(DriverError::Transport(held_back));
+            }
+        };
+        let mut connection = match connected {
             Ok(connection) => connection,
             Err(error) => return Err(self.explain(self.connect_error(&error, database)).await),
         };
@@ -619,6 +627,73 @@ mod tests {
         assert_eq!(options.get_host(), "127.0.0.1");
         assert_eq!(options.get_port(), relay.port());
         assert_eq!(options.get_socket(), None);
+    }
+
+    // A server the system keeps the app from: nothing answers, and only the transport knows why.
+    #[derive(Debug)]
+    struct HeldBack(NetworkEndpoint);
+
+    #[async_trait::async_trait]
+    impl Transport for HeldBack {
+        fn service_endpoint(&self) -> &NetworkEndpoint {
+            &self.0
+        }
+
+        fn kind(&self) -> TransportKind {
+            TransportKind::DirectTcp
+        }
+
+        fn route(&self) -> TransportRoute {
+            TransportRoute::Tcp(self.0.clone())
+        }
+
+        async fn open(&self) -> Result<Box<dyn TransportStream>, TransportError> {
+            std::future::pending().await
+        }
+
+        async fn reroute(&self, endpoint: NetworkEndpoint) -> Result<Arc<dyn Transport>, TransportError> {
+            Ok(Arc::new(Self(endpoint)))
+        }
+
+        async fn explain_closed_stream(&self) -> Option<TransportError> {
+            None
+        }
+
+        async fn held_back(&self, endpoints: &[NetworkEndpoint]) -> TransportError {
+            assert_eq!(endpoints, std::slice::from_ref(&self.0));
+            TransportError::LocalNetworkBlocked {
+                endpoint: self.0.clone(),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_login_the_system_holds_back_says_so_before_its_timeout() {
+        // The kernel accepts for a listener nobody reads, so the login waits for a greeting.
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let service = NetworkEndpoint::new("127.0.0.1", silent.local_addr().unwrap().port()).unwrap();
+        let target = NetworkTarget {
+            transport: Arc::new(HeldBack(service.clone())),
+            credentials: Credentials::Password {
+                username: "app".to_owned(),
+                password: SecretString::from("secret"),
+            },
+            database: None,
+            tls: TlsConfig::disabled(),
+            options: Default::default(),
+        };
+        let held = MysqlEndpoint::new(&target, LivenessPolicy::DESKTOP).unwrap();
+
+        let opened = tokio::time::timeout(Duration::from_secs(5), held.open(SessionKind::Control, &no_limits()))
+            .await
+            .expect("the login ended");
+
+        assert_eq!(
+            opened.err(),
+            Some(DriverError::Transport(TransportError::LocalNetworkBlocked {
+                endpoint: service
+            }))
+        );
     }
 
     #[tokio::test]

@@ -18,6 +18,10 @@ pub enum TransportError {
     #[error("could not reach {endpoint}: {detail}")]
     Unreachable { endpoint: NetworkEndpoint, detail: String },
 
+    // Android drops the packets of an app without its local network permission, which looks like a timeout otherwise.
+    #[error("the system keeps this app from the local network, where {endpoint} is")]
+    LocalNetworkBlocked { endpoint: NetworkEndpoint },
+
     #[error("timed out during {phase}")]
     Timeout { phase: TimeoutPhase },
 
@@ -51,6 +55,7 @@ impl TransportError {
             Self::NameResolution { .. } => "transport.name_resolution",
             Self::Refused { .. } => "transport.refused",
             Self::Unreachable { .. } => "transport.unreachable",
+            Self::LocalNetworkBlocked { .. } => "transport.local_network_blocked",
             Self::Timeout { .. } => "transport.timeout",
             Self::LocalSocket { .. } => "transport.local_socket",
             Self::NamedInstance { .. } => "transport.named_instance",
@@ -66,6 +71,7 @@ impl TransportError {
             Self::NameResolution { .. }
             | Self::Refused { .. }
             | Self::Unreachable { .. }
+            | Self::LocalNetworkBlocked { .. }
             | Self::LocalSocket { .. }
             | Self::NamedInstance { .. }
             | Self::Redirect { .. } => ErrorCategory::Network,
@@ -99,6 +105,12 @@ mod tests {
             ),
             (
                 TransportError::Refused {
+                    endpoint: endpoint.clone(),
+                },
+                ErrorCategory::Network,
+            ),
+            (
+                TransportError::LocalNetworkBlocked {
                     endpoint: endpoint.clone(),
                 },
                 ErrorCategory::Network,

@@ -142,12 +142,13 @@ The rest is a `cfg` split inside a crate:
 | A client's credential files (`tablepro-terminal`) | 0600 files in a per-session folder under a 0700 root the user owns | the same | the same layout, each folder and file made with a protected DACL that allows this account alone |
 | The tool environment (`tablepro-process`) | the login shell's from the user database, read once through a fixed probe; a Flatpak without the `org.freedesktop.Flatpak` talk-name reads none and searches the sandbox's PATH | the same; iOS has none | the process's own |
 
-Android follows the Linux column for `FileIdentity`, `TCP_USER_TIMEOUT` and SQLite, and iOS for processes and pseudo-terminals: it has none. It offers no Unix-domain socket of a server. It differs from every other platform in four places, all in `ffi`'s `android.rs` or beside a `cfg` for it:
+Android follows the Linux column for `FileIdentity`, `TCP_USER_TIMEOUT` and SQLite, and iOS for processes and pseudo-terminals: it has none. It offers no Unix-domain socket of a server. It differs from every other platform in five places, all in `ffi`'s `android.rs` or beside a `cfg` for it:
 
 - The app calls `CoreLibrary.start` with its `Context` first. The DNS lookup behind `mongodb+srv` needs it, and the core's threads stay attached to the Java VM.
 - The app hands over the phone's certificate authorities ([0156](docs/decisions/0156-android-checks-certificates-against-authorities-the-app-hands-over.md)).
 - The SSH hosts the user trusts are in `ssh/known_hosts` in the storage folder. There is no agent and no default key.
 - The app sets `TMPDIR` to its cache folder before it loads the library on Android 9 to 12, where the default can't be written.
+- A dial asks Android 17 whether the local network permission blocks it, and fails at once with `transport.local_network_blocked` instead of a timeout ([Transports](#transports)).
 
 The core has no translations. Every error has a stable `code()`, such as `driver.timeout`, and the app writes the message ([docs/error-handling.md](docs/error-handling.md)).
 
@@ -252,6 +253,8 @@ Some libraries open their own sockets, so they can't take a stream from `open()`
 - **SAP HANA** connects from a helper program, and needs a TCP address.
 
 A direct MySQL or MongoDB connection therefore has none of the socket options above. The regular check finds a dead server instead.
+
+Android 17 drops an app's packets to the local network until the person allows them, so a dial there only times out. The system keeps the reason on the socket, and `local_network.rs` in `tablepro-net` reads it as the connect starts and every 250 ms after. MySQL and MongoDB keep their sockets to themselves. If their dial has not finished after a second, `Transport::held_back` opens sockets of its own to the same servers and reads the reason there. A `.local` name fails to resolve instead, which looks like any other unknown name.
 
 On Linux, SSH is the system's OpenSSH client with the person's own `~/.ssh/config`. There's one master process per connection, and its sockets are in a folder only that person can open ([Linux 0013](../linux/docs/decisions/0013-openssh-client-transport.md)). On Windows it runs inside the app ([0009](docs/decisions/0009-in-process-ssh-on-windows.md)). Time spent on a password or host key question doesn't count toward the timeout.
 

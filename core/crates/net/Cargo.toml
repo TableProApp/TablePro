@@ -29,7 +29,7 @@ rustls-platform-verifier.workspace = true
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["fs", "process"] }
 
-[target.'cfg(target_vendor = "apple")'.dependencies]
+[target.'cfg(any(target_vendor = "apple", target_os = "android"))'.dependencies]
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
