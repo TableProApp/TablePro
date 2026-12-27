@@ -38,8 +38,11 @@ dependencies {
     implementation(project(":model"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material3.adaptive.layout)
+    implementation(libs.androidx.compose.material3.adaptive.navigation3)
     implementation(libs.androidx.compose.material3.navigation.suite)
     implementation(libs.androidx.hilt.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.process)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.navigation3)
     implementation(libs.androidx.navigation3.runtime)
@@ -53,4 +56,12 @@ dependencies {
     testImplementation(libs.androidx.test.junit)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
+}
+
+// ErrorWordsTest looks for the error codes in the core's sources.
+tasks.withType<Test>().configureEach {
+    inputs
+        .files(fileTree(rootDir.resolve("../core/crates")) { include("**/*.rs") })
+        .withPropertyName("coreSources")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }

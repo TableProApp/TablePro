@@ -2,15 +2,12 @@ package app.tablepro.workspace
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.runtime.Composable
@@ -24,11 +21,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tablepro.R
-import app.tablepro.common.ErrorPlaceholder
-import app.tablepro.common.LoadingPlaceholder
 import app.tablepro.common.Placeholder
-import app.tablepro.ffi.SessionHealthTag
-import app.tablepro.model.workspace.WorkspaceStatus
 import app.tablepro.model.workspace.WorkspaceUiState
 import app.tablepro.model.workspace.WorkspaceViewModel
 
@@ -44,10 +37,18 @@ enum class WorkspaceSection(
 @Composable
 fun WorkspaceScreen(
     onBack: () -> Unit,
+    onEdit: () -> Unit,
     viewModel: WorkspaceViewModel,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    WorkspaceScreen(uiState, onBack, onConnect = viewModel::connect, onReconnect = viewModel::reconnect)
+    WorkspaceScreen(
+        uiState = uiState,
+        onBack = onBack,
+        onConnect = viewModel::connect,
+        onReconnect = viewModel::reconnect,
+        onForgetHostKey = viewModel::forgetHostKey,
+        onEdit = onEdit,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -57,6 +58,8 @@ fun WorkspaceScreen(
     onBack: () -> Unit,
     onConnect: () -> Unit,
     onReconnect: () -> Unit,
+    onForgetHostKey: () -> Unit,
+    onEdit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var current by rememberSaveable { mutableStateOf(WorkspaceSection.Objects) }
@@ -85,63 +88,15 @@ fun WorkspaceScreen(
                 )
             },
         ) { insets ->
-            val content = Modifier.padding(insets)
-            when (val status = uiState.status) {
-                WorkspaceStatus.Connecting -> {
-                    LoadingPlaceholder(stringResource(R.string.workspace_connecting), content)
-                }
-
-                is WorkspaceStatus.Failed -> {
-                    ErrorPlaceholder(
-                        stringResource(R.string.workspace_connect_failed),
-                        status.error,
-                        onConnect,
-                        content,
-                    )
-                }
-
-                WorkspaceStatus.Disconnected -> {
-                    Placeholder(
-                        icon = R.drawable.ic_database,
-                        title = stringResource(R.string.workspace_disconnected),
-                        modifier = content,
-                        actionLabel = stringResource(R.string.workspace_connect),
-                        onAction = onConnect,
-                    )
-                }
-
-                is WorkspaceStatus.Connected -> {
-                    Column(content) {
-                        HealthNotice(status.health, onReconnect)
-                        Section(current)
-                    }
-                }
-            }
+            ConnectStatus(
+                uiState.status,
+                onConnect,
+                onReconnect,
+                onForgetHostKey,
+                onEdit,
+                Modifier.padding(insets),
+            ) { Section(current) }
         }
-    }
-}
-
-/** What was loaded stays readable while the core reconnects, so this sits above it. */
-@Composable
-private fun HealthNotice(
-    health: SessionHealthTag,
-    onReconnect: () -> Unit,
-) {
-    val message =
-        when (health) {
-            SessionHealthTag.Online -> return
-            is SessionHealthTag.Reconnecting -> R.string.workspace_reconnecting
-            SessionHealthTag.Offline -> R.string.workspace_offline
-            is SessionHealthTag.Failed -> R.string.workspace_lost
-        }
-    ListItem(
-        trailingContent = {
-            if (health is SessionHealthTag.Failed) {
-                TextButton(onClick = onReconnect) { Text(stringResource(R.string.workspace_reconnect)) }
-            }
-        },
-    ) {
-        Text(stringResource(message))
     }
 }
 

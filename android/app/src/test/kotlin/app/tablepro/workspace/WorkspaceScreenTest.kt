@@ -8,7 +8,10 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.tablepro.common.failure
 import app.tablepro.ffi.FailureCauseTag
+import app.tablepro.ffi.HostKeyFailure
+import app.tablepro.ffi.NetworkAddress
 import app.tablepro.ffi.SessionHealthTag
 import app.tablepro.interop.TableProException
 import app.tablepro.model.workspace.WorkspaceStatus
@@ -56,6 +59,39 @@ class WorkspaceScreenTest {
         assertEquals(listOf("reconnect"), asked)
     }
 
+    @Test
+    fun `a connect that failed leads to the settings`() {
+        show(WorkspaceStatus.Failed(failure("driver.auth")))
+
+        compose.onNodeWithText("Edit connection").performClick()
+
+        assertEquals(listOf("edit"), asked)
+    }
+
+    @Test
+    fun `a blocked local network names the address and asks for access`() {
+        val blocked =
+            failure("transport.local_network_blocked").info.copy(blocked = NetworkAddress("192.168.1.20", 5432u))
+        show(WorkspaceStatus.Failed(TableProException(blocked)))
+
+        compose.onNodeWithText("192.168.1.20:5432 is on your local network.", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Allow").assertIsDisplayed()
+        compose.onNodeWithText("Try again").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a changed SSH key stops, and is accepted only on purpose`() {
+        val hostKey = HostKeyFailure("bastion.example.com", "ssh-ed25519", "SHA256:new", "known_hosts", 1u, true)
+        val info = failure("transport.ssh", "ssh.host_key_changed").info.copy(hostKey = hostKey)
+        show(WorkspaceStatus.Failed(TableProException(info)))
+
+        compose.onNodeWithText("SHA256:new").assertIsDisplayed()
+        compose.onNodeWithText("Try again").assertDoesNotExist()
+        compose.onNodeWithText("Accept the new key").performClick()
+
+        assertEquals(listOf("forget"), asked)
+    }
+
     private fun show(status: WorkspaceStatus) =
         compose.setContent {
             TableProTheme {
@@ -64,6 +100,8 @@ class WorkspaceScreenTest {
                     onBack = { asked += "back" },
                     onConnect = { asked += "connect" },
                     onReconnect = { asked += "reconnect" },
+                    onForgetHostKey = { asked += "forget" },
+                    onEdit = { asked += "edit" },
                 )
             }
         }

@@ -6,6 +6,23 @@ import kotlinx.serialization.Serializable
 @Serializable
 data object Connections : NavKey
 
+/** One connection beside the list. */
+@Serializable
+data class ConnectionDetails(
+    val connectionId: String,
+) : NavKey
+
+/** The engines to choose from. */
+@Serializable
+data object NewConnection : NavKey
+
+/** The form for a new connection, or for the saved one [connectionId]. */
+@Serializable
+data class ConnectionForm(
+    val engineId: String? = null,
+    val connectionId: String? = null,
+) : NavKey
+
 @Serializable
 data class Workspace(
     val connectionId: String,

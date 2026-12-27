@@ -15,6 +15,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -26,8 +31,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.tablepro.R
 import app.tablepro.interop.TableProException
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 
-/** What a screen says when it has no content, with the one thing to do about it. */
+/** What a screen says when it has no content, with the one thing to do about it. [more] goes below that. */
 @Composable
 fun Placeholder(
     @DrawableRes icon: Int,
@@ -36,6 +43,7 @@ fun Placeholder(
     body: String? = null,
     actionLabel: String? = null,
     onAction: () -> Unit = {},
+    more: @Composable () -> Unit = {},
 ) {
     CenteredColumn(modifier) {
         Icon(
@@ -62,35 +70,43 @@ fun Placeholder(
         if (actionLabel != null) {
             Button(onClick = onAction) { Text(actionLabel) }
         }
+        more()
     }
 }
 
-/** [title] says what failed. The server's own words follow when it sent some, and the code to report always does. */
+/** [title] says what failed, and [errorDetails] why. */
 @Composable
 fun ErrorPlaceholder(
     title: String,
     error: TableProException,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    more: @Composable () -> Unit = {},
 ) {
-    val code = stringResource(R.string.error_code, error.code)
     Placeholder(
         icon = R.drawable.ic_error,
         title = title,
         modifier = modifier,
-        body = listOfNotNull(error.info.server?.message, code).joinToString("\n\n"),
+        body = errorDetails(error),
         actionLabel = stringResource(R.string.retry),
         onAction = onRetry,
+        more = more,
     )
 }
 
+/** Says nothing at first: most waits are over by then, and a spinner that only flashes is worse than none. */
 @Composable
 fun LoadingPlaceholder(
     label: String,
     modifier: Modifier = Modifier,
 ) {
+    var isSlow by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(SLOW)
+        isSlow = true
+    }
     CenteredColumn(modifier) {
-        CircularProgressIndicator(Modifier.semantics { contentDescription = label })
+        if (isSlow) CircularProgressIndicator(Modifier.semantics { contentDescription = label })
     }
 }
 
@@ -106,3 +122,5 @@ private fun CenteredColumn(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) { content() }
 }
+
+private val SLOW = 200.milliseconds
