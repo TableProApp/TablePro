@@ -14,7 +14,9 @@ use tablepro_keys::encoding::Version;
 use tablepro_keys::envelope::EnvelopeId;
 use tablepro_records::Kind;
 use tablepro_records::envelope::{SecretKind, destination};
+use tablepro_storage::{ConnectionStore, SavedConnection, StoragePaths};
 use tablepro_sync::adapters::envelopes::EnvelopeAdapter;
+use tablepro_sync::adapters::library::{DriverNames, Provider, adapters};
 use tablepro_sync::api::adapter::{LocalChange, LocalRecords, RecordAdapter, StoreStamp};
 use tablepro_sync::api::control::{SyncCategories, SyncControl};
 use tablepro_sync::api::error::{AdapterError, SyncError};
@@ -846,6 +848,84 @@ async fn with_password_sync_off_a_pulled_change_from_a_server_to_a_file_takes_th
 
     assert_eq!(mini.connections.get(&id), Some(a_file()));
     assert_eq!(vault.password(record), None);
+}
+
+// A device over a connection store, as an app opens it: a Mac's by the Mac's engine names, the others' by driver id.
+struct StoreDevice {
+    _dir: tempfile::TempDir,
+    store: ConnectionStore,
+    vault: Arc<Vault>,
+    device: Device,
+}
+
+impl StoreDevice {
+    async fn new(server: &Arc<FakeServer>, row: &str, names: DriverNames) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConnectionStore::new(&StoragePaths::under(dir.path(), "tablepro", "app.tablepro.TablePro"));
+        let state = MemoryStateFiles::new().open(identity(row)).await.unwrap();
+        let vault = Arc::new(Vault::default());
+        let secrets = Arc::clone(&vault) as Arc<dyn DeviceSecrets>;
+        let envelopes = EnvelopeAdapter::new(&store, names, None, secrets, Arc::new(Sealer), Arc::clone(&state));
+        let device = DeviceBuilder::new(server, row)
+            .state(state)
+            .core_stores(adapters(&store, None, names, Provider::TableproSync, None))
+            .extra_adapter(Arc::new(envelopes) as Arc<dyn RecordAdapter>)
+            .build()
+            .await;
+        Self {
+            _dir: dir,
+            store,
+            vault,
+            device,
+        }
+    }
+
+    fn connection(&self) -> SavedConnection {
+        self.store.load_blocking().unwrap()[0].clone()
+    }
+}
+
+// The password is sealed for the Mac's name of the engine, which Linux and Windows open with another one's driver.
+#[tokio::test]
+async fn a_password_sealed_for_mariadb_or_scylladb_opens_on_a_mac_and_on_a_device_that_names_drivers() {
+    for (kind, driver) in [("MariaDB", "mysql"), ("ScyllaDB", "cassandra")] {
+        let server = FakeServer::new();
+        let mac = StoreDevice::new(&server, "dev_mac", DriverNames::Mac).await;
+        let windows = StoreDevice::new(&server, "dev_windows", DriverNames::Core).await;
+        let record = Uuid::from_u128(0xE7);
+        let made = serde_json::from_value(json!({
+            "id": record, "name": "Shop", "driver_id": kind, "host": "db.internal", "port": 3306, "database": "shop",
+            "username": "app", "tls": {"mode": "verify_full"}, "safe_mode": "silent", "external_access": "read_only",
+            "ai_policy": "ask",
+        }))
+        .unwrap();
+        mac.store.upsert_blocking(made).unwrap();
+        mac.vault.set(record, "hunter2");
+        mac.device.sync().await;
+        windows.device.sync().await;
+        let landed = windows.vault.password(record);
+
+        windows
+            .store
+            .update_blocking(record, |saved| saved.host = "db2.internal".to_owned())
+            .unwrap();
+        windows.vault.set(record, "s3cret");
+        windows.device.sync().await;
+        mac.device.sync().await;
+        let back = mac.vault.password(record);
+        mac.vault.set(record, "third");
+        mac.device.sync().await;
+        windows.device.sync().await;
+
+        assert_eq!(landed.as_deref(), Some("hunter2"), "{kind}");
+        assert_eq!(back.as_deref(), Some("s3cret"), "{kind}");
+        assert_eq!(windows.vault.password(record).as_deref(), Some("third"), "{kind}");
+        assert_eq!(windows.connection().driver_id, driver);
+        assert_eq!(
+            (mac.connection().driver_id, mac.connection().host),
+            (kind.to_owned(), "db2.internal".to_owned())
+        );
+    }
 }
 
 // A device whose connections' secrets sync through the engine from `vault`.

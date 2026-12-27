@@ -39,6 +39,7 @@ fn read(name: &str, columns: Vec<ColumnInfo>, foreign_keys: Vec<ForeignKeyInfo>)
 
 fn unique_index(name: &str, column: &str) -> IndexInfo {
     IndexInfo {
+        schema: None,
         name: name.to_owned(),
         keys: vec![IndexKey::Column {
             name: column.to_owned(),

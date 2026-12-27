@@ -3,7 +3,7 @@ use tablepro_core::{
     AuthMode, CommitResolutionSupport, DriverCapabilities, EndpointKind, EstimateQuality, ReadOnlyEnforcement,
     ScriptExecution, ServerNameOverride, StatementStop, TlsCapabilities, TlsMode, WriteAtomicity,
 };
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "android")))]
 use tablepro_core::{LocalSocket, NetworkOption};
 
 pub(crate) const DEFAULT_PORT: u16 = 3306;
@@ -46,7 +46,8 @@ pub(crate) static CAPABILITIES: DriverCapabilities = DriverCapabilities {
     database_required: true,
     network_options: &[
         // Where MySQL's and MariaDB's packages put the server's socket: Debian, Ubuntu and Arch, then Fedora and RHEL, then upstream.
-        #[cfg(unix)]
+        // An Android app can reach no server's socket on the phone.
+        #[cfg(all(unix, not(target_os = "android")))]
         NetworkOption::LocalSocket(LocalSocket::File {
             defaults: &[
                 "/run/mysqld/mysqld.sock",

@@ -373,6 +373,7 @@ pub(crate) fn fetch_indexes(
     let mut indexes: Vec<IndexInfo> = key_constraints(link, catalog, table, budget)?
         .into_iter()
         .map(|(name, kind, columns)| IndexInfo {
+            schema: None,
             name,
             keys: columns
                 .into_iter()
@@ -406,6 +407,7 @@ pub(crate) fn fetch_indexes(
     let target = format!("{}.{}.{}", quote(catalog), quote(schema_of(table)), quote(&table.name));
     indexes.extend(rows.iter().map(|row| {
         IndexInfo {
+            schema: None,
             name: text(row, 0),
             keys: split_names(&text(row, 3))
                 .iter()

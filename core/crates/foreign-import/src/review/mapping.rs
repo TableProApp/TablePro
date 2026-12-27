@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use secrecy::SecretString;
+use tablepro_core::connection_url::LibsqlServer;
 use tablepro_core::credentials::SecretKind;
 use tablepro_core::unicode_blank::is_default_ignorable;
 use tablepro_core::{
@@ -23,6 +24,8 @@ const PROMPT_FOR_PASSWORD: &str = "promptForPassword";
 const MONGO_USE_SRV: &str = "mongoUseSrv";
 const MONGO_AUTH_SOURCE: &str = "mongoAuthSource";
 const ORACLE_CONNECTION_TYPE: &str = "oracleConnectionType";
+const LIBSQL: &str = "libsql";
+const DATABASE_URL: &str = "databaseUrl";
 
 const DRIVER_IDS: &[(&str, &str)] = &[
     ("MySQL", "mysql"),
@@ -30,6 +33,8 @@ const DRIVER_IDS: &[(&str, &str)] = &[
     ("PostgreSQL", "postgres"),
     ("SQLite", "sqlite"),
     ("DuckDB", "duckdb"),
+    ("libSQL", "libsql"),
+    ("Turso", "libsql"),
     ("SQL Server", "mssql"),
     ("ClickHouse", "clickhouse"),
     ("Cassandra", "cassandra"),
@@ -51,12 +56,35 @@ pub(super) struct Mapped {
     pub(super) secrets: Vec<ImportedSecret>,
 }
 
-pub(super) fn driver_id(engine: &str) -> Option<&'static str> {
+pub(super) fn driver_id(settings: &ForeignConnection) -> Option<&'static str> {
+    let engine = settings.engine.as_str();
     DRIVER_IDS
         .iter()
         .find(|(name, _)| *name == engine)
         .or_else(|| DRIVER_IDS.iter().find(|(name, _)| name.eq_ignore_ascii_case(engine)))
         .map(|(_, id)| *id)
+        .filter(|id| *id != LIBSQL || libsql_server(settings).is_some())
+}
+
+// Both apps keep the server as one URL: Beekeeper Studio in its own setting, TablePlus where the host goes. None for a
+// local file and for a URL that says more than the server.
+fn libsql_server(settings: &ForeignConnection) -> Option<LibsqlServer> {
+    let fields = &settings.additional_fields;
+    if engine::local_file_path_field(&settings.engine)
+        .is_some_and(|field| matches!(field, LocalFilePathField::AdditionalField(key) if fields.contains_key(key)))
+    {
+        return None;
+    }
+    let host = settings.host.trim();
+    match fields.get(DATABASE_URL) {
+        Some(url) => LibsqlServer::parse(url),
+        None if host.contains("://") => LibsqlServer::parse(host),
+        // Nothing says the server takes no TLS, and the token would go out in the clear.
+        None => LibsqlServer::parse(&format!("https://{host}")).map(|server| LibsqlServer {
+            port: if settings.port == 0 { server.port } else { settings.port },
+            ..server
+        }),
+    }
 }
 
 pub(super) fn map(
@@ -94,8 +122,19 @@ pub(super) fn map(
             .as_ref()
             .map(|ssh| map_ssh(ssh, credentials, dirs, &mut notes));
         notes.extend(ssh_config_file_note(settings));
+        let (host, port, tls) = match libsql_server(settings).filter(|_| driver.id() == LIBSQL) {
+            Some(server) => {
+                let mode = if server.tls {
+                    TlsMode::VerifyFull
+                } else {
+                    TlsMode::Disable
+                };
+                (server.host, server.port, TlsConfig { mode, ..tls })
+            }
+            None => (settings.host.trim().to_owned(), port, tls),
+        };
         (
-            settings.host.trim().to_owned(),
+            host,
             port,
             settings.database.clone(),
             settings.username.clone(),
@@ -171,6 +210,7 @@ fn engine_fields(settings: &ForeignConnection, caps: &DriverCapabilities) -> Eng
         (oracle.is_some(), ORACLE_CONNECTION_TYPE),
         (seed_list, MONGO_USE_SRV),
         (auth_database.is_some(), MONGO_AUTH_SOURCE),
+        (libsql_server(settings).is_some(), DATABASE_URL),
     ]
     .into_iter()
     .filter_map(|(kept, key)| kept.then_some(key))

@@ -1,6 +1,6 @@
-use tablepro_core::{DriverError, RunEnd, RunSummary, ServerNotice, TransactionState, Truncation};
+use tablepro_core::{RunEnd, RunSummary, ServerNotice, TransactionState, Truncation};
 
-use crate::error::{BoxedErrorInfo, CoreError};
+use crate::error::{CoreError, ErrorInfo};
 use crate::results::ResultColumnInfo;
 
 /// One thing that happened in a run, in the order it happened. Rows that
@@ -47,6 +47,8 @@ pub enum RunEvent {
         severity: String,
         message: String,
         code: Option<String>,
+        // Set on an error or a warning of the unit the statement compiled.
+        unit: Option<CompiledUnit>,
     },
     /// The run raised more notices than it keeps; `retained` came before
     /// this and the rest are gone.
@@ -59,6 +61,15 @@ pub enum RunEvent {
         outcome: RunOutcome,
         transaction: TransactionStateTag,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CompiledUnit {
+    // None where the statement named none.
+    pub schema: Option<String>,
+    pub name: String,
+    // The server's own word, such as PACKAGE BODY.
+    pub kind: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -97,20 +108,20 @@ pub enum TruncationTag {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum RunOutcome {
     Completed { elapsed_ms: u64 },
-    Failed { info: BoxedErrorInfo },
+    Failed { info: Box<ErrorInfo> },
     Cancelled,
     TimedOut { server_cancelled: bool },
 }
 
 impl RunOutcome {
-    pub(crate) fn with_transaction(result: Result<RunSummary, DriverError>) -> (Self, TransactionStateTag) {
+    pub(crate) fn with_transaction<E: Into<CoreError>>(result: Result<RunSummary, E>) -> (Self, TransactionStateTag) {
         let transaction = result
             .as_ref()
             .map_or(TransactionStateTag::Unknown, |summary| summary.transaction_state.into());
         (Self::of(result), transaction)
     }
 
-    pub(crate) fn of(result: Result<RunSummary, DriverError>) -> Self {
+    pub(crate) fn of<E: Into<CoreError>>(result: Result<RunSummary, E>) -> Self {
         match result {
             Ok(summary) => match summary.end {
                 RunEnd::Completed => Self::Completed {
@@ -120,7 +131,7 @@ impl RunOutcome {
                 RunEnd::Cancelled => Self::Cancelled,
                 RunEnd::TimedOut { server_cancelled } => Self::TimedOut { server_cancelled },
             },
-            Err(error) => Self::from(CoreError::from(error)),
+            Err(error) => Self::from(error.into()),
         }
     }
 }
@@ -151,6 +162,11 @@ impl From<ServerNotice> for RunEvent {
             severity: notice.severity,
             message: notice.message,
             code: notice.code.as_ref().map(ToString::to_string),
+            unit: notice.unit.map(|unit| CompiledUnit {
+                schema: unit.schema,
+                name: unit.name,
+                kind: unit.kind,
+            }),
         }
     }
 }

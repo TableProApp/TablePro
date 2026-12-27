@@ -59,6 +59,7 @@ fn column(name: &str, column_type: ColumnType, primary_key: bool) -> ColumnDefin
 
 fn index(name: &str, columns: &[&str]) -> IndexInfo {
     IndexInfo {
+        schema: None,
         name: name.to_owned(),
         keys: columns
             .iter()

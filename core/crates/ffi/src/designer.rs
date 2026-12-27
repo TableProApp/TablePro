@@ -5,9 +5,10 @@ use std::sync::{Arc, PoisonError};
 use tablepro_core::ForeignKeyInfo;
 use tablepro_core::column::ColumnDefault;
 use tablepro_core::ddl::{
-    BuildDdlError, ChangeReview, CharacterSet, DdlPlan, DefaultRefusal, DestructiveChange, DraftColumn, DraftProblem,
-    DraftTableOptions, DraftType, ForeignKeyDetails, PendingStructure, Permission, ReferentialAction, RefusalReason,
-    SaveBlocker, StructureAbilities, TableChanges, TableDefinition, TableDraft, diff_table, parse_next_auto_increment,
+    BuildDdlError, ChangeReview, CharacterSet, DdlOperation, DdlPlan, DefaultRefusal, DestructiveChange, DraftColumn,
+    DraftProblem, DraftTableOptions, DraftType, ForeignKeyDetails, PendingStructure, Permission, ReferentialAction,
+    RefusalReason, SaveBlocker, StructureAbilities, TableChanges, TableDefinition, TableDraft, diff_table,
+    parse_next_auto_increment,
 };
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{IndexInfo, IndexKey, TableRef};
@@ -21,7 +22,7 @@ use tablepro_session::{OperationError, OperationKind, Session};
 
 use crate::cancel_token::{CancelToken, token};
 use crate::catalog::TableName;
-use crate::error::{BoxedErrorInfo, CoreError};
+use crate::error::{CoreError, ErrorInfo};
 use crate::row_edits::{SaveGate, resolve_commit};
 use crate::runtime::on_runtime;
 use crate::session::DatabaseSession;
@@ -46,6 +47,24 @@ pub struct DraftColumnInput {
 pub enum IndexKeyInput {
     Column { name: String, descending: bool },
     Expression { sql: String, descending: bool },
+}
+
+impl From<IndexKeyInput> for IndexKey {
+    fn from(key: IndexKeyInput) -> Self {
+        match key {
+            IndexKeyInput::Column { name, descending } => Self::Column { name, descending },
+            IndexKeyInput::Expression { sql, descending } => Self::Expression { sql, descending },
+        }
+    }
+}
+
+impl From<IndexKey> for IndexKeyInput {
+    fn from(key: IndexKey) -> Self {
+        match key {
+            IndexKey::Column { name, descending } => Self::Column { name, descending },
+            IndexKey::Expression { sql, descending } => Self::Expression { sql, descending },
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -310,9 +329,9 @@ pub struct TableDesignerPlan {
 pub enum TableSaveOutcome {
     Done,
     // Nothing changed.
-    Failed { error: BoxedErrorInfo },
+    Failed { error: Box<ErrorInfo> },
     // The change may have landed in part or in full.
-    Unknown { error: BoxedErrorInfo },
+    Unknown { error: Box<ErrorInfo> },
 }
 
 #[uniffi::export]
@@ -559,7 +578,7 @@ impl TableDesigner {
                 };
                 (Some(plan), Some(review), None)
             }
-            Err(error) => (None, None, Some(build_blocker_tag(error, &pending))),
+            Err(error) => (None, None, Some(refused_build(error, pending.operation()))),
         };
         // The draft is checked before the engine's plan, so a draft that cannot be written says why first.
         let blocked = pending
@@ -865,17 +884,11 @@ fn draft_column(
     (column, problem)
 }
 
-fn index_info(input: IndexInput) -> IndexInfo {
+pub(crate) fn index_info(input: IndexInput) -> IndexInfo {
     IndexInfo {
+        schema: None,
         name: input.name,
-        keys: input
-            .keys
-            .into_iter()
-            .map(|key| match key {
-                IndexKeyInput::Column { name, descending } => IndexKey::Column { name, descending },
-                IndexKeyInput::Expression { sql, descending } => IndexKey::Expression { sql, descending },
-            })
-            .collect(),
+        keys: input.keys.into_iter().map(Into::into).collect(),
         unique: input.unique,
         primary: input.primary,
         predicate: input.predicate,
@@ -901,7 +914,7 @@ fn restored_index(index: IndexInfo, original: Option<&TableDefinition>) -> Index
         .unwrap_or(index)
 }
 
-fn foreign_key_info(input: ForeignKeyInput) -> ForeignKeyInfo {
+pub(crate) fn foreign_key_info(input: ForeignKeyInput) -> ForeignKeyInfo {
     ForeignKeyInfo {
         name: input.name,
         columns: input.columns,
@@ -1102,7 +1115,8 @@ fn draft_tag(problem: &DraftProblem) -> SaveBlockerTag {
         | DraftProblem::EmptyColumnType(name)
         | DraftProblem::NullablePrimaryKey(name)
         | DraftProblem::IndexWithoutKeys(name)
-        | DraftProblem::ForeignKeyColumnMismatch(name) => (Some(name.clone()), Vec::new()),
+        | DraftProblem::ForeignKeyColumnMismatch(name)
+        | DraftProblem::NameTooLong(name) => (Some(name.clone()), Vec::new()),
         DraftProblem::ColumnInUse { column, used_by } => (Some(column.clone()), used_by.clone()),
         DraftProblem::EmptyTableName
         | DraftProblem::NoColumns
@@ -1118,7 +1132,7 @@ fn draft_tag(problem: &DraftProblem) -> SaveBlockerTag {
     }
 }
 
-fn blocker_tag(blocker: SaveBlocker, invalid_next: Option<u64>) -> SaveBlockerTag {
+pub(crate) fn blocker_tag(blocker: SaveBlocker, invalid_next: Option<u64>) -> SaveBlockerTag {
     match blocker {
         SaveBlocker::Draft(problem) => draft_tag(&problem),
         SaveBlocker::UnparsedDefault(column) => SaveBlockerTag::UnparsedDefault { column },
@@ -1129,7 +1143,7 @@ fn blocker_tag(blocker: SaveBlocker, invalid_next: Option<u64>) -> SaveBlockerTa
 }
 
 // What the engine refused while writing the draft, worded by the app as the draft's other problems are.
-fn build_blocker_tag(error: BuildDdlError, pending: &PendingStructure) -> SaveBlockerTag {
+pub(crate) fn refused_build(error: BuildDdlError, operation: DdlOperation) -> SaveBlockerTag {
     match error {
         BuildDdlError::Draft(problem) => draft_tag(&problem),
         BuildDdlError::Unsupported(operation) => SaveBlockerTag::Unsupported {
@@ -1163,7 +1177,7 @@ fn build_blocker_tag(error: BuildDdlError, pending: &PendingStructure) -> SaveBl
         BuildDdlError::NotAsReviewed
         | BuildDdlError::InvalidOption { .. }
         | BuildDdlError::InvalidMaintenanceOption { .. } => SaveBlockerTag::Unsupported {
-            operation: pending.operation().code().to_owned(),
+            operation: operation.code().to_owned(),
         },
     }
 }

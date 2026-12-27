@@ -45,7 +45,8 @@ enum CreateTableStatementComposer {
         guard let createTable = driver.generateCreateTableStatements(definition: definition, schema: schema), !createTable.isEmpty else {
             issues.append(SchemaDraftIssue(
                 section: .columns, row: nil,
-                message: String(localized: "This database cannot create a table from the visual editor.")
+                message: driver.schemaOperationRefusal(.createTable(definition))
+                    ?? String(localized: "This database cannot create a table from the visual editor.")
             ))
             return CreateTableStatements(statements: [], issues: issues, tableName: definition.tableName)
         }

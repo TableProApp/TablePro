@@ -15,6 +15,10 @@ public enum PluginObjectSourceError: Error, LocalizedError, Sendable {
     case unsupported(String)
     case notFound(String)
     case insufficientPrivilege(String)
+    // Readable, but running `definition` would do more than put the object back as it is.
+    case notForEditor(definition: String, reason: String)
+    // Readable, but the engine's client would run a line of it as a command when it restores the file.
+    case notForScript(String)
 
     public var errorDescription: String? {
         switch self {
@@ -25,6 +29,13 @@ public enum PluginObjectSourceError: Error, LocalizedError, Sendable {
         case .insufficientPrivilege(let object):
             return String(
                 format: String(localized: "Your account is not allowed to read the source of %@"),
+                object
+            )
+        case .notForEditor(_, let reason):
+            return reason
+        case .notForScript(let object):
+            return String(
+                format: String(localized: "SQL*Plus would run a line of %@ as a command, so it is not written to the file"),
                 object
             )
         }

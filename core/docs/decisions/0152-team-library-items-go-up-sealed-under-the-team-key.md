@@ -73,6 +73,15 @@ Where this ADR is silent, 0114's rules for a personal record hold for a sealed t
   - Any device that writes the library deletes them once the team took the connection's deletion, sealed or not. That deletion is the only evidence: a connection that is held, contested or only missing on the device proves nothing. So one whose deletion the team refuses or contests keeps its passwords, and what a cut push, a lost answer or a kill left over goes with the next push of any such device.
   - The only other deletion is the person's clear of one secret, on a connection the device has.
   - A connection that comes back ends the deletions a device still owed its envelopes. The device that brings it back seals them again, so a deletion another device already sent meets a newer copy. Until the connection has gone up, a pulled deletion of an envelope leaves the device's copy, which can be the last one.
+  - A publish names its connections before its first pass, and that pass ends no removal of theirs that another device left half sent. The person is asked next, and the envelopes follow the answer.
+  - A publish that moves a connection the team deleted since the person saw it seals the secrets again for the new destination, from the copy the device showed, or from the earlier save the person is still asked about.
+  - A device drops its copy of the password when it pulls the end of a removal. While its person is saving that connection, or is asked about it, the copy waits beside the store: Keep Mine sends it back, and Keep Theirs or a clear drops it. A password a teammate cleared before the removal leaves no copy, and a save that asks nothing drops its copies as it ends.
+  - The copy also tells a password this device only brought back from one the person set. If the team got a newer password after the removal, a password that is only the old one gives way to it. When this device's person keeps the connection at another place than the team has it, the newer password is sealed for the place they keep. The copy stays until the team has the connection again.
+  - A password still to go up gives way to the team's when it was sealed for a place the team's connection no longer names and the team's fits. A move that waits for approval here counts as the team's.
+  - A connection's removal drops every copy of its password on each device that pulls it, one a policy deleted earlier included.
+  - A save writes its items, their sealed passwords and the questions it raises to the Team Library's file in one write. The questions go to the state file after it, and the next pass or answer writes those an app that died left there. A password is never sealed again afterwards from what is left of a save.
+  - Removing a connection the person is still asked about answers the question as Keep Theirs does. That device then ends the removal itself, its kept copies included.
+  - Once every device has dropped its copy, a connection that comes back has no password, and the app asks for it.
   - They need no encryption, so they also go up while an empty team waits for its owner to turn encryption on. While a rotation is due they wait, as every envelope write does.
 - **An edit of an item the team still has in the clear** waits while the review asks about a value the server changed in it, or after the person refused one. Sealed with the edit, that value would go to everyone in the person's name. The conversion asks the owner about the item first.
 - Push order stays 0075's: live writes first, then deletions of queries, folders and connections.
@@ -116,6 +125,7 @@ Where this ADR is silent, 0114's rules for a personal record hold for a sealed t
 - **A sign-in to another account** leaves the last account's state file with those rows alone, once the person has chosen Move my data or Start empty. A file with no such row goes whole, as before, and so does one that does not verify.
 - **A copy that does not count** never takes the place of a hold that keeps an item out of the store, as one that waits for approval. The hold's reason is what says that the item's absence is no deletion made here. A copy that waits for a key does take its place, and the base goes with it, so the item comes back as new.
 - **A key that stopped or ended on the device** (0056) leaves the items it can open on screen, and edits wait. `access` says which. A stopped key clears by its cause ([0062](0062-a-stopped-scope-records-why-it-stopped.md)): its signer's device sends it again after a restore, or an owner or admin who held the version the device stopped at confirms it again. An ended one takes no new key there, so the owner creates a new team (0056, After a restore).
+- **A next version whose signer's changed key the person has not accepted** (0056, Pins) holds edits the same way, though the row stays `ok`. `access` says `restart_held` when the version starts the key over, to a member without the current key too, and `key_stopped` for any other. Accepting the key is what moves it.
 - **A pull killed between the stores' write and its commit** leaves the store ahead of the base and the floor. The page writes what it is about to agree on first, as `pending_bases` (0064), and the next pull merges against that while the store still holds it.
 - **A store in refill** takes a floor's copy as it takes a served one: a changed destination waits for approval.
 - **When the team comes back,** a copy above or equal to such a floor is taken with its fields, and one below is refused as always. The device cannot write back a copy it has no fields for, so a refused item is missing here until a teammate's device writes it back.
@@ -366,6 +376,15 @@ The threats are in the [sync threat model](../security/sync-threat-model.md).
   - a connection's envelopes stay while its deletion is refused, by the owner's Remove and by an ordinary one;
   - they go once it is taken, whatever is cut, lost or killed in between, though the remover never returns, and with the last item of a team that is not encrypted;
   - a connection a teammate adds again or keeps has its password on every device, also with the password's deletion on its way or pulled before the connection went up;
+  - so has one a teammate publishes, or had an edit waiting for, after the remover's app died between the two deletions, moved to another server too, and neither is left when the team stands by the removal;
+  - one saved again before the first save's question is answered has it too, two saves at once included;
+  - one saved before the teammate's computer heard that the removal had ended has it when they pick Keep Mine, and no computer has a copy after Keep Theirs or a clear;
+  - one a teammate set after the removal stays when this device picks Keep Mine, unless the person set one in that save;
+  - one a cut push left behind goes over none a teammate set for a later move;
+  - no device has a copy after a removal made while password sync was off;
+  - one whose app died in a save that moved the connection opens for the new server, whether the save asked anything or not;
+  - a password a teammate cleared before the removal does not come back with Keep Mine, and a save that asks nothing leaves no copy;
+  - one removed while its question is open leaves no password and no copy, though no other computer returns;
   - an edit never seals a value of the server's that the owner refused or was not asked about yet;
   - a removal after a restart is a conflict on the owner's other computer that holds the item;
   - a pull killed before its commit opens no conflict with the next edit, leaves nothing listed as unsent, and ends the open conflicts it settled and no other;

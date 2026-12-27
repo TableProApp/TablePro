@@ -598,6 +598,7 @@ impl ServiceSync {
     ) -> Result<PassReport, SyncError> {
         self.check_stop()?;
         self.refill_stale_file(session).await?;
+        self.finish_saves_before_pass().await?;
         self.count_recovery_wait().await?;
         self.owe_account_choice().await?;
         self.queue().settle_personal(Earlier::Drop).await?;

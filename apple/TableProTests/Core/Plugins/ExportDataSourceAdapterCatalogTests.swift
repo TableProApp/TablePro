@@ -106,6 +106,23 @@ private final class ExportReadStubDriver: PluginDriverStub, @unchecked Sendable 
     }
 }
 
+private final class GrantingStubDriver: PluginDriverStub, PluginPrincipalManagement, @unchecked Sendable {
+    func fetchPrincipals() async throws -> [PluginPrincipalInfo] { [] }
+    func fetchPrivilegeCatalog() async throws -> PluginPrivilegeCatalog { PluginPrivilegeCatalog() }
+    func fetchGrants(for principal: PluginPrincipalRef) async throws -> [PluginGrantInfo] { [] }
+
+    func fetchGrantStatementsForExport(for principal: PluginPrincipalRef) async throws -> [String] {
+        ["GRANT R TO \(principal.name) WITH ADMIN OPTION"]
+    }
+
+    func generateCreatePrincipalSQL(definition: PluginPrincipalDefinition) -> [String]? { nil }
+    func generateAlterPrincipalSQL(old: PluginPrincipalDefinition, new: PluginPrincipalDefinition) -> [String]? { nil }
+    func generateSetPasswordSQL(principal: PluginPrincipalRef, password: String) -> [String]? { nil }
+    func generateDropPrincipalSQL(principal: PluginPrincipalRef, options: PluginPrincipalDropOptions) -> [String]? { nil }
+    func generateGrantSQL(changeSet: PluginPrincipalChangeSet) -> [String]? { nil }
+    func generateRevokeSQL(changeSet: PluginPrincipalChangeSet) -> [String]? { nil }
+}
+
 // The plain reads serve Compare and Object Copy, whose text names no schema.
 private final class ExportDefinitionStubDriver: PluginDriverStub, @unchecked Sendable {
     func fetchDependentSequencesForExport(table: String, schema: String?) async throws -> [PluginSequenceInfo] {
@@ -187,6 +204,15 @@ struct ExportDataSourceAdapterCatalogTests {
 
     private func object(_ name: String, kind: PluginExportObjectKind) -> PluginExportTable {
         PluginExportTable(name: name, databaseName: "sales", tableType: kind.rawValue, schema: "sales", kind: kind)
+    }
+
+    @Test("A dump has every grant the driver writes, though the editor lists none")
+    func grantsTheEditorDoesNotList() async throws {
+        let driver = PluginDriverAdapter(
+            connection: TestFixtures.makeConnection(type: .oracle), pluginDriver: GrantingStubDriver()
+        )
+        let source = ExportDataSourceAdapter(driver: driver, databaseType: .oracle)
+        #expect(try await source.fetchGrantStatements(principal: "U", host: nil) == ["GRANT R TO U WITH ADMIN OPTION"])
     }
 
     @Test("A comment is read for the kinds the engine can comment on, in the object's own schema")

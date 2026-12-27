@@ -155,7 +155,7 @@ pub fn held_by_this_process(path: &Path) -> bool {
 }
 
 /// The files the descriptors of this process name.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn held_keys() -> HashSet<FileIdentity> {
     let Ok(descriptors) = std::fs::read_dir("/proc/self/fd") else {
         return HashSet::new();
@@ -170,7 +170,7 @@ fn held_keys() -> HashSet<FileIdentity> {
 /// reports the fdesc file system's device, and opening it would add a
 /// descriptor whose close drops the locks, so each one is read with
 /// fstat.
-#[cfg(all(unix, not(target_os = "linux")))]
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "android"))))]
 fn held_keys() -> HashSet<FileIdentity> {
     use std::os::fd::{BorrowedFd, RawFd};
 

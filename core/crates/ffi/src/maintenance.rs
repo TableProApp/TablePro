@@ -27,7 +27,7 @@ use tokio_util::sync::CancellationToken;
 use crate::cancel_token::{CancelToken, token};
 use crate::catalog::ObjectKindTag;
 use crate::catalog_change::catalog_gate;
-use crate::error::{BoxedErrorInfo, CoreError};
+use crate::error::{CoreError, ErrorInfo};
 use crate::row_edits::SaveGate;
 use crate::runtime::on_runtime;
 use crate::session::{DatabaseSession, editor_in};
@@ -133,8 +133,8 @@ pub struct MaintenanceNote {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum MaintenanceOutcome {
     Done { notes: Vec<MaintenanceNote> },
-    Failed { error: BoxedErrorInfo },
-    Unknown { error: BoxedErrorInfo },
+    Failed { error: Box<ErrorInfo> },
+    Unknown { error: Box<ErrorInfo> },
 }
 
 fn build_error(error: BuildDdlError) -> CoreError {
@@ -589,6 +589,7 @@ mod tests {
             severity: "WARNING".to_owned(),
             message: "permission denied to vacuum \"orders\", skipping it".to_owned(),
             code: None,
+            unit: None,
         })])
         .await;
 

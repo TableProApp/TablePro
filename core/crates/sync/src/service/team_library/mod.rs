@@ -100,6 +100,8 @@ pub(crate) struct TeamLibrarySlot {
     conversions: convert::Conversions,
     // When this run last took the profile's names, so a renamed team shows within one poll of it.
     named_at_ms: Mutex<Option<i64>>,
+    // The connections of each publish under way, from before its first pass.
+    publishing: Mutex<Vec<(ScopeName, String)>>,
 }
 
 // As often as the Swift app read the profile.
@@ -225,6 +227,10 @@ impl ServiceSync {
             || self.team_library.attached.get().is_some_and(|attached| {
                 attached.store.delete_pending_blocking() || attached.store.deleting_blocking(&self.database())
             })
+    }
+
+    pub(super) fn has_team_library(&self) -> bool {
+        self.team_library.attached.get().is_some()
     }
 
     // True with no Team Library attached, as the engine's own tests run.

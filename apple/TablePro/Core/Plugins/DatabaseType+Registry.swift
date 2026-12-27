@@ -185,7 +185,7 @@ extension DatabaseType {
                 Use Required for Redis Cloud, Upstash, and AWS ElastiCache encrypted endpoints.
                 """)
         case "Oracle":
-            return String(localized: "OracleNIO has no TLS fallback. Preferred connects in plain TCP. Use Required for TCPS to Oracle Autonomous Database.")
+            return String(localized: "Oracle has no TLS fallback. Preferred connects in plain TCP. Use Required for TCPS to Oracle Autonomous Database.")
         case "Cassandra", "ScyllaDB":
             return String(localized: "Use Required for Amazon Keyspaces and other hosted Cassandra deployments.")
         case "ClickHouse":

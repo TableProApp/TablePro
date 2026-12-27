@@ -390,7 +390,7 @@ fn column_param_type(column: &ColumnInfo, value: &Value) -> Result<ParamType, Bi
         | ColumnKind::Variant
         | ColumnKind::Composite
         | ColumnKind::Array { .. }
-        | ColumnKind::Interval
+        | ColumnKind::Interval(_)
         | ColumnKind::BitString { .. }
         | ColumnKind::Other => ParamType::ServerText(
             column_type

@@ -268,8 +268,7 @@ impl ServiceSync {
                 writes.floors.push(floor);
             }
         }
-        self.keep_envelopes_against_deletion(pull.scope, adapters, &locals, writes)
-            .await?;
+        self.keep_envelopes_against_deletion(pull.scope, writes).await?;
         self.keep_envelopes_coming_back(pull.scope, writes).await?;
         // A conflict is kept before the store takes the server's side of it, so a crash between the two never loses
         // the device's side (0044, Conflict rules).
@@ -341,29 +340,32 @@ impl ServiceSync {
     }
 
     // A pulled deletion of the envelopes of a team connection this device keeps against a teammate's deletion: the store
-    // lets them go as the team did, and their copies wait in the Team Library's own record for Keep Mine to send back.
+    // lets them go as the team did, and the team's copies wait in the Team Library's own record for Keep Mine to send
+    // back, and to tell an envelope that only seals one of them again from one the person set.
+    // A connection a publish names may be asked about next, so its copies wait too. One deleted before the connection was
+    // a clear, which Keep Mine does not undo.
     // Only the store's copies go up, so a teammate's later copy is never overwritten by one this device kept (0085).
-    async fn keep_envelopes_against_deletion(
-        &self,
-        scope: ScopeName,
-        adapters: &[Arc<dyn RecordAdapter>],
-        locals: &HashMap<usize, LocalIndex>,
-        writes: &PageWrites,
-    ) -> Result<(), SyncError> {
-        let deleted: Vec<(&LocalIndex, &str)> = writes
-            .store
+    async fn keep_envelopes_against_deletion(&self, scope: ScopeName, writes: &PageWrites) -> Result<(), SyncError> {
+        let deleted: Vec<&BaseRow> = writes
+            .bases
             .iter()
-            .filter(|(index, _, _)| {
-                adapters
-                    .get(*index)
-                    .is_some_and(|adapter| adapter.kind() == Kind::SecretEnvelope)
-            })
-            .filter_map(|(index, _, change)| match change {
-                LocalChange::Delete { record_id } => Some((locals.get(index)?, record_id.as_str())),
-                LocalChange::Put { .. } => None,
+            .filter(|base| {
+                base.key.kind.known() == Some(Kind::SecretEnvelope) && base.deleted == Some(DeletedReason::User)
             })
             .collect();
-        if !matches!(scope, ScopeName::Team(_)) || deleted.is_empty() {
+        // The team's envelopes of a connection whose deletion came without theirs, as when the remover's app died.
+        let removed: Vec<&str> = writes
+            .bases
+            .iter()
+            .filter(|base| {
+                base.key.kind.known() == Some(Kind::LibraryConnection) && base.deleted == Some(DeletedReason::User)
+            })
+            .map(|base| base.key.record_id.as_str())
+            .collect();
+        if !matches!(scope, ScopeName::Team(_))
+            || (deleted.is_empty() && removed.is_empty())
+            || !self.has_team_library()
+        {
             return Ok(());
         }
         let connections = RowRange::ScopeKind(Table::Conflicts, scope, KindName::of(Kind::LibraryConnection));
@@ -379,23 +381,59 @@ impl ServiceSync {
         for row in &writes.conflicts {
             open.insert(row.key.clone(), row.clone());
         }
+        let publishing = self.in_publish(scope);
         let contested: Vec<&str> = open
             .values()
             .filter(|row| row.key.kind == KindName::of(Kind::LibraryConnection) && against_deletion(row))
             .map(|row| row.key.record_id.as_str())
+            .chain(publishing.iter().map(String::as_str))
             .collect();
+        let connections = self.team_connections(scope).await?;
+        let stored = self.bases_in(scope, Kind::LibraryConnection).await?;
+        let base_of_connection = |id: &str| {
+            let named = |base: &&BaseRow| {
+                base.key.kind.known() == Some(Kind::LibraryConnection) && library_ids_match(&base.key.record_id, id)
+            };
+            writes
+                .bases
+                .iter()
+                .rev()
+                .find(named)
+                .or_else(|| stored.iter().find(named))
+        };
+        let cleared = |connection: &str, at: Option<u64>| {
+            base_of_connection(connection).is_some_and(|base| base.deleted.is_none() || base.revision > at)
+        };
+        let before = self.bases_in(scope, Kind::SecretEnvelope).await?;
+        let here = self.team_envelopes(scope).await?;
+        let left = before
+            .iter()
+            .filter(|base| base.deleted.is_none() && !deleted.iter().any(|gone| gone.key == base.key));
         let kept: Vec<TeamLibraryEnvelope> = deleted
-            .into_iter()
-            .filter(|(_, id)| {
-                parse_envelope_id(id).is_some_and(|(parent, connection, _)| {
+            .iter()
+            .copied()
+            .chain(left)
+            .filter(|base| {
+                parse_envelope_id(&base.key.record_id).is_some_and(|(parent, connection, _)| {
+                    let named = |ids: &[&str]| ids.iter().any(|id| library_ids_match(id, connection));
                     parent == Kind::LibraryConnection
-                        && contested.iter().any(|held| library_ids_match(held, connection))
+                        && (named(&contested) || connections.comes_back(connection))
+                        && if base.deleted.is_some() {
+                            !cleared(connection, base.revision)
+                        } else {
+                            named(&removed)
+                        }
                 })
             })
-            .filter_map(|(local, id)| {
-                local.records.get(id).map(|record| TeamLibraryEnvelope {
-                    id: id.to_owned(),
-                    fields: record.fields.clone(),
+            .filter_map(|base| {
+                let here = here.iter().find(|held| held.id == base.key.record_id)?;
+                let theirs = before
+                    .iter()
+                    .find(|held| held.key == base.key)
+                    .and_then(|held| held.fields.clone());
+                Some(TeamLibraryEnvelope {
+                    id: base.key.record_id.clone(),
+                    fields: theirs.unwrap_or_else(|| here.fields.clone()),
                 })
             })
             .collect();

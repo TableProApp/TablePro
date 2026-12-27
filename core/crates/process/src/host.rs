@@ -119,7 +119,9 @@ impl HostEnvironment {
         static SHARED: OnceLock<HostEnvironment> = OnceLock::new();
         SHARED.get_or_init(|| {
             Self::with_resolver(HostPolicy::default(), || {
-                if cfg!(all(unix, not(target_os = "ios"))) && environment::started_from_terminal() {
+                if cfg!(all(unix, not(any(target_os = "ios", target_os = "android"))))
+                    && environment::started_from_terminal()
+                {
                     return Ok(ResolvedEnvironment::inherited());
                 }
                 environment::resolve(&ResolveOptions::default())

@@ -1227,9 +1227,7 @@ Files: vendor/anstyle-1.0.14/*
  vendor/env_filter-2.0.0/*
  vendor/env_logger-0.11.11/*
  vendor/serde_spanned-1.1.1/*
- vendor/toml-0.9.12+spec-1.1.0/*
  vendor/toml-1.1.6+spec-1.1.0/*
- vendor/toml_datetime-0.7.5+spec-1.1.0/*
  vendor/toml_datetime-1.1.1+spec-1.1.0/*
  vendor/toml_edit-0.25.15+spec-1.1.0/*
  vendor/toml_parser-1.1.3+spec-1.1.0/*
@@ -1671,8 +1669,7 @@ License: Apache-2.0 and Expat
   * Copyright Jörn Horstmann
   * https://github.com/jhorstmann/compact-thrift
 
-Files: vendor/ashpd-0.13.13/*
- vendor/ashpd-0.14.3/*
+Files: vendor/ashpd-0.14.3/*
 Copyright: 2020 Bilal Elmoussaoui
 License: Expat
  MIT License
@@ -1697,9 +1694,10 @@ License: Expat
  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  SOFTWARE.
 
-Files: vendor/askama-0.14.0/*
- vendor/askama_derive-0.14.0/*
- vendor/askama_parser-0.14.0/*
+Files: vendor/askama-0.16.1/*
+ vendor/askama_derive-0.16.1/*
+ vendor/askama_macros-0.16.1/*
+ vendor/askama_parser-0.16.1/*
 Copyright: 2017-2020 Dirkjan Ochtman
 License: Apache-2.0 or Expat
  On Debian systems, the complete text of the Apache License, Version 2.0
@@ -4186,7 +4184,7 @@ License: Apache-2.0 or Expat
  IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
  DEALINGS IN THE SOFTWARE.
 
-Files: vendor/cargo-platform-0.1.9/*
+Files: vendor/cargo-platform-0.3.5/*
 Copyright: the cargo-platform authors
 License: Apache-2.0 or Expat
  On Debian systems, the complete text of the Apache License, Version 2.0
@@ -4241,7 +4239,7 @@ License: Apache-2.0 or Expat
  IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
  DEALINGS IN THE SOFTWARE.
 
-Files: vendor/cargo_metadata-0.19.2/*
+Files: vendor/cargo_metadata-0.23.1/*
 Copyright: Oliver Schneider <git-spam-no-reply9815368754983@oli-obk.de>
 License: Expat
  Permission is hereby granted, free of charge, to any
@@ -9189,7 +9187,7 @@ License: Apache-2.0 or Expat
  IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
  DEALINGS IN THE SOFTWARE.
 
-Files: vendor/fs-err-2.11.0/*
+Files: vendor/fs-err-3.3.3/*
 Copyright: Andrew Hickman <andrew.hickman1@sky.com>
 License: Apache-2.0 or Expat
  On Debian systems, the complete text of the Apache License, Version 2.0
@@ -12994,7 +12992,7 @@ License: Expat
  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  SOFTWARE.
 
-Files: vendor/libc-0.2.189/*
+Files: vendor/libc-0.2.192/*
 Copyright: The Rust Project Developers
 License: Apache-2.0 or Expat
  On Debian systems, the complete text of the Apache License, Version 2.0
@@ -14672,7 +14670,7 @@ License: Apache-2.0 or Expat or Zlib
 
 Files: vendor/objc2-core-foundation-0.3.2/*
 Copyright: the objc2-core-foundation authors
-License: Apache-2.0 or Expat or Zlib
+License: Apache-2.0
 
 Files: vendor/objc2-core-graphics-0.3.2/*
 Copyright: the objc2-core-graphics authors
@@ -14704,7 +14702,7 @@ License: Apache-2.0 or Expat or Zlib
 
 Files: vendor/objc2-system-configuration-0.3.2/*
 Copyright: the objc2-system-configuration authors
-License: Apache-2.0 or Expat or Zlib
+License: Apache-2.0
 
 Files: vendor/objc2-ui-kit-0.3.2/*
 Copyright: the objc2-ui-kit authors
@@ -22284,35 +22282,35 @@ License: Apache-2.0 or Expat
  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  SOFTWARE.
 
-Files: vendor/uniffi-0.31.2/*
+Files: vendor/uniffi-0.32.2/*
 Copyright: the uniffi authors
 License: MPL-2.0
 
-Files: vendor/uniffi_bindgen-0.31.2/*
+Files: vendor/uniffi_bindgen-0.32.2/*
 Copyright: the uniffi_bindgen authors
 License: MPL-2.0
 
-Files: vendor/uniffi_core-0.31.2/*
+Files: vendor/uniffi_core-0.32.2/*
 Copyright: the uniffi_core authors
 License: MPL-2.0
 
-Files: vendor/uniffi_internal_macros-0.31.2/*
+Files: vendor/uniffi_internal_macros-0.32.2/*
 Copyright: the uniffi_internal_macros authors
 License: MPL-2.0
 
-Files: vendor/uniffi_macros-0.31.2/*
+Files: vendor/uniffi_macros-0.32.2/*
 Copyright: the uniffi_macros authors
 License: MPL-2.0
 
-Files: vendor/uniffi_meta-0.31.2/*
+Files: vendor/uniffi_meta-0.32.2/*
 Copyright: the uniffi_meta authors
 License: MPL-2.0
 
-Files: vendor/uniffi_pipeline-0.31.2/*
+Files: vendor/uniffi_pipeline-0.32.2/*
 Copyright: the uniffi_pipeline authors
 License: MPL-2.0
 
-Files: vendor/uniffi_udl-0.31.2/*
+Files: vendor/uniffi_udl-0.32.2/*
 Copyright: the uniffi_udl authors
 License: MPL-2.0
 
@@ -23516,11 +23514,13 @@ Files: vendor/windows-0.62.2/*
  vendor/windows-future-0.3.2/*
  vendor/windows-implement-0.60.2/*
  vendor/windows-interface-0.59.3/*
+ vendor/windows-link-0.101.0/*
  vendor/windows-link-0.2.1/*
  vendor/windows-numerics-0.3.1/*
  vendor/windows-registry-0.6.1/*
  vendor/windows-result-0.4.1/*
  vendor/windows-strings-0.5.1/*
+ vendor/windows-sys-0.101.0/*
  vendor/windows-sys-0.52.0/*
  vendor/windows-sys-0.61.2/*
  vendor/windows-targets-0.52.6/*
@@ -23980,9 +23980,9 @@ License: Expat
  SOFTWARE.
 
 Files: vendor/zbus-5.19.0/*
- vendor/zbus-6.3.0/*
+ vendor/zbus-6.9.0/*
  vendor/zbus_macros-5.19.0/*
- vendor/zbus_macros-6.6.0/*
+ vendor/zbus_macros-6.9.0/*
  vendor/zbus_names-4.3.4/*
  vendor/zbus_utils-6.2.0/*
  vendor/zvariant-5.15.0/*
@@ -24015,7 +24015,7 @@ License: Expat
  IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
  DEALINGS IN THE SOFTWARE.
 
-Files: vendor/zcheapstr-1.1.0/*
+Files: vendor/zcheapstr-1.4.0/*
 Copyright: 2026 Zeeshan Ali Khan & zcheapstr contributors
 License: Expat
  Copyright (c) 2026 Zeeshan Ali Khan & zcheapstr contributors
@@ -24347,6 +24347,35 @@ License: Expat
  IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
  DEALINGS IN THE SOFTWARE.
 
+Files: vendor/zocket-0.2.2/*
+Copyright: 2026 Zeeshan Ali Khan & zocket contributors
+License: Expat
+ Copyright (c) 2026 Zeeshan Ali Khan & zocket contributors
+ .
+ Permission is hereby granted, free of charge, to any
+ person obtaining a copy of this software and associated
+ documentation files (the "Software"), to deal in the
+ Software without restriction, including without
+ limitation the rights to use, copy, modify, merge,
+ publish, distribute, sublicense, and/or sell copies of
+ the Software, and to permit persons to whom the Software
+ is furnished to do so, subject to the following
+ conditions:
+ .
+ The above copyright notice and this permission notice
+ shall be included in all copies or substantial portions
+ of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+ TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+ PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+ SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+ DEALINGS IN THE SOFTWARE.
+
 Files: vendor/zopfli-0.8.3/*
 Copyright: 2011 Google Inc.
 License: Apache-2.0
@@ -24377,6 +24406,35 @@ License: Apache-2.0
     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
     See the License for the specific language governing permissions and
     limitations under the License.
+
+Files: vendor/zoter-0.3.0/*
+Copyright: 2026 Zeeshan Ali Khan & zoter contributors
+License: Expat
+ Copyright (c) 2026 Zeeshan Ali Khan & zoter contributors
+ .
+ Permission is hereby granted, free of charge, to any
+ person obtaining a copy of this software and associated
+ documentation files (the "Software"), to deal in the
+ Software without restriction, including without
+ limitation the rights to use, copy, modify, merge,
+ publish, distribute, sublicense, and/or sell copies of
+ the Software, and to permit persons to whom the Software
+ is furnished to do so, subject to the following
+ conditions:
+ .
+ The above copyright notice and this permission notice
+ shall be included in all copies or substantial portions
+ of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+ TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+ PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+ SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+ DEALINGS IN THE SOFTWARE.
 
 Files: vendor/zruntime-0.2.5/*
 Copyright: 2026 Zeeshan Ali Khan & zruntime contributors
@@ -24484,7 +24542,7 @@ License: Apache-2.0 or Expat, and public-domain
  Based on code from ARM, and by Johannes Schneiders, Skip Hovsmith and
  Barry O'Rourke for the mbedTLS project.
 
-Files: vendor/askama_parser-0.14.0/benches/librustdoc/*
+Files: vendor/askama_parser-0.16.1/benches/librustdoc/*
 Copyright: The Rust Project Developers
 License: Apache-2.0 or MIT
  The files in this folder were copied verbatim from [librustdoc/html/templates] in version
@@ -24492,8 +24550,8 @@ License: Apache-2.0 or MIT
  .
  Please find the authors in [their Git history].
  .
- [librustdoc/html/templates]: <https://github.com/rust-lang/rust/tree/master/src/librustdoc/html/templates>
- [their Git history]: <https://github.com/rust-lang/rust/commits/master/src/librustdoc/html/templates>
+ [librustdoc/html/templates]: <https://github.com/rust-lang/rust/tree/main/src/librustdoc/html/templates>
+ [their Git history]: <https://github.com/rust-lang/rust/commits/main/src/librustdoc/html/templates>
 
 Files: vendor/aws-lc-sys-0.45.0/aws-lc/cmake/JoinPaths.cmake
 Copyright: 2020 Jan Tojnar

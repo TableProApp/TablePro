@@ -240,6 +240,8 @@ extension MainContentCoordinator {
                 let read = try await DatabaseManager.shared.withMetadataDriver(scope: target.scope) { driver in
                     do {
                         return ViewDefinitionRead.definition(try await driver.fetchViewDefinition(view: viewName, schema: schema))
+                    } catch PluginObjectSourceError.notForEditor(let definition, let reason) {
+                        return ViewDefinitionRead.notForEditor(definition: definition, reason: reason)
                     } catch {
                         return ViewDefinitionRead.unreadable(
                             error, template: driver.editViewFallbackTemplate(viewName: viewName)
@@ -249,6 +251,9 @@ extension MainContentCoordinator {
                 switch read {
                 case .definition(let definition):
                     query = definition
+                case .notForEditor(let definition, let reason):
+                    await self.offerCopy(of: definition, viewName: viewName, reason: reason)
+                    return
                 case .unreadable(let error, let template):
                     query = Self.viewDefinitionFallback(
                         viewName: viewName, error: error, template: template, lineComment: lineComment
@@ -271,6 +276,16 @@ extension MainContentCoordinator {
                 initialQuery: query
             ))
         }
+    }
+
+    private func offerCopy(of definition: String, viewName: String, reason: String) async {
+        let copies = await AlertHelper.confirm(
+            title: String(format: String(localized: "Couldn't Open “%@” in the Editor"), viewName),
+            message: reason,
+            confirmButton: String(localized: "Copy Definition"),
+            window: contentWindow
+        )
+        if copies { ClipboardService.shared.writeText(definition) }
     }
 
     /// Every line of the error is commented out in the tab's own language, and a line ends wherever
@@ -601,5 +616,6 @@ internal enum MaintenanceResultNote {
 
 private enum ViewDefinitionRead: Sendable {
     case definition(String)
+    case notForEditor(definition: String, reason: String)
     case unreadable(any Error, template: String?)
 }

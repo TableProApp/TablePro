@@ -1,7 +1,7 @@
 use tablepro_core::TransactionState;
 use tablepro_core::script_run::{BatchErrorPolicy, ResultSetSummary, ScriptBatchReport, ScriptEntry, Verdict};
 
-use crate::error::{BoxedErrorInfo, CoreError};
+use crate::error::{CoreError, ErrorInfo};
 use crate::run::{TransactionStateTag, TruncationTag};
 use crate::session_loss::SessionStateTag;
 
@@ -90,7 +90,7 @@ pub enum ScriptEntryInfo {
         retained: u64,
     },
     Failed {
-        info: BoxedErrorInfo,
+        info: Box<ErrorInfo>,
         /// Where the server says the error is in the buffer, in
         /// characters, when it says.
         error_char: Option<u64>,

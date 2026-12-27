@@ -17,7 +17,6 @@ import yaml
 INVENTORY = "TablePro/Resources/ThirdPartyLicenses/licenses.yml"
 RESOLVED = (
     "TablePro.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved",
-    "Packages/TableProOracle/Package.resolved",
     "TableProMobile/TableProMobile.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved",
 )
 ACKNOWLEDGEMENTS = "TableProMobile/TableProMobile/Acknowledgements/Acknowledgements.json"

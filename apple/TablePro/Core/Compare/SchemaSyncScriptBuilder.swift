@@ -101,7 +101,7 @@ internal struct SchemaSyncScriptBuilder {
         let definition = PluginCreateTableDefinition(
             tableName: snapshot.name,
             columns: snapshot.columns.map { $0.toPlugin() },
-            indexes: snapshot.indexes.filter { !$0.isPrimary }.map { $0.toPlugin() },
+            indexes: snapshot.indexes.filter { !$0.isPrimary }.map { $0.besideItsTable().toPlugin() },
             foreignKeys: snapshot.foreignKeys.map { $0.toPlugin() },
             primaryKeyColumns: snapshot.primaryKeyColumns,
             engine: snapshot.engine,

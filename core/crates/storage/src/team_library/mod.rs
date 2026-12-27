@@ -106,6 +106,29 @@ pub struct TeamLibraryImported {
     pub refused: Option<String>,
 }
 
+// A conflict row a save leaves, both sides as the state file takes them, until it is there. With neither side, the save
+// settled the one that was open.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeamLibraryQuestion {
+    pub kind: TeamLibraryKind,
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mine: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theirs: Option<Value>,
+}
+
+// What one save writes of a team's items and envelopes.
+#[derive(Debug, Clone, Default)]
+pub struct TeamLibrarySave {
+    pub items: Vec<TeamLibraryItem>,
+    pub removed_items: Vec<(TeamLibraryKind, String)>,
+    pub envelopes: Vec<TeamLibraryEnvelope>,
+    pub removed_envelopes: Vec<String>,
+}
+
 // Who last wrote an item the team holds and when, as the server named them to this account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TeamLibraryWriter {
@@ -117,11 +140,11 @@ pub struct TeamLibraryWriter {
 }
 
 // What only this device knows of a team, never synced: the team's name for an offline launch, its last pull, the items
-// this device put there (so a later publish removes only those), the copies a publish wrote that the team has not
-// taken yet, the copies Keep Theirs turned down, 0.88's edits still to apply, who last wrote each item, and the team's
-// envelopes of a connection kept against a teammate's deletion, sealed as the team held them, for Keep Mine (core
-// ADR 0085), and whether sync already asked about the tunnel commands a build before core ADR 0126 kept out of the
-// store.
+// this device put there (so a later publish removes only those), the copies a publish wrote that the team has not taken
+// yet, the copies Keep Theirs turned down, 0.88's edits still to apply, who last wrote each item, and the team's
+// envelopes of a connection kept against a teammate's deletion, sealed as the team held them, for Keep Mine (core ADR
+// 0085), the questions a save raised that the state file does not have yet, and whether sync already asked about the
+// tunnel commands a build before core ADR 0126 kept out of the store.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TeamLibraryLocal {
     pub team_id: String,
@@ -141,6 +164,8 @@ pub struct TeamLibraryLocal {
     pub writers: Vec<TeamLibraryWriter>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept_envelopes: Vec<TeamLibraryEnvelope>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub questions: Vec<TeamLibraryQuestion>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tunnels_asked: bool,
 }
@@ -353,17 +378,7 @@ impl TeamLibraryStore {
     ) -> Result<T, StorageError> {
         let mut out = None;
         self.write(|document| {
-            let index = match document.local.iter().position(|local| local.team_id == team_id) {
-                Some(index) => index,
-                None => {
-                    document.local.push(TeamLibraryLocal {
-                        team_id: team_id.to_owned(),
-                        ..TeamLibraryLocal::default()
-                    });
-                    document.local.len() - 1
-                }
-            };
-            out = Some(change(&mut document.local[index]));
+            out = Some(change(local_mut(document, team_id)));
             Vec::new()
         })?;
         out.ok_or(StorageError::NotFound)
@@ -398,16 +413,105 @@ impl TeamLibraryStore {
     }
 
     pub fn put_items_blocking(&self, team_id: &str, items: Vec<TeamLibraryItem>) -> Result<(), StorageError> {
-        if let Some(item) = items.iter().find(|item| !matches!(item.fields, Value::Object(_))) {
+        self.save_blocking(
+            team_id,
+            TeamLibrarySave {
+                items,
+                ..TeamLibrarySave::default()
+            },
+            |_| (),
+        )
+    }
+
+    // Ids match exactly.
+    pub fn remove_items_blocking(
+        &self,
+        team_id: &str,
+        items: &[(TeamLibraryKind, String)],
+    ) -> Result<(), StorageError> {
+        self.save_blocking(
+            team_id,
+            TeamLibrarySave {
+                removed_items: items.to_vec(),
+                ..TeamLibrarySave::default()
+            },
+            |_| (),
+        )
+    }
+
+    pub fn put_envelopes_blocking(
+        &self,
+        team_id: &str,
+        envelopes: Vec<TeamLibraryEnvelope>,
+    ) -> Result<(), StorageError> {
+        self.save_blocking(
+            team_id,
+            TeamLibrarySave {
+                envelopes,
+                ..TeamLibrarySave::default()
+            },
+            |_| (),
+        )
+    }
+
+    // Ids match exactly.
+    pub fn remove_envelopes_blocking(&self, team_id: &str, ids: &[String]) -> Result<(), StorageError> {
+        self.save_blocking(
+            team_id,
+            TeamLibrarySave {
+                removed_envelopes: ids.to_vec(),
+                ..TeamLibrarySave::default()
+            },
+            |_| (),
+        )
+    }
+
+    // One write, so an app that dies leaves all of it or none. The journal hears of the items alone: an envelope goes
+    // up with the pass its connection's write asks for.
+    pub fn save_blocking(
+        &self,
+        team_id: &str,
+        save: TeamLibrarySave,
+        change: impl FnOnce(&mut TeamLibraryLocal),
+    ) -> Result<(), StorageError> {
+        if let Some(item) = save.items.iter().find(|item| !matches!(item.fields, Value::Object(_))) {
             return Err(StorageError::Schema(format!(
                 "the fields of the team library {:?} item are not an object",
                 item.kind
             )));
         }
+        if save
+            .envelopes
+            .iter()
+            .any(|envelope| !matches!(envelope.fields, Value::Object(_)))
+        {
+            return Err(StorageError::Schema(
+                "the fields of a team envelope are not an object".to_owned(),
+            ));
+        }
         self.write(|document| {
+            let local = local_mut(document, team_id);
+            local.writers.retain(|writer| {
+                !save
+                    .removed_items
+                    .iter()
+                    .any(|(kind, id)| *kind == writer.kind && *id == writer.id)
+            });
+            change(local);
             let team = team_mut(document, team_id);
+            let mut deleted = Vec::new();
+            team.items.retain(|held| {
+                let gone = save
+                    .removed_items
+                    .iter()
+                    .any(|(kind, id)| held.kind == *kind && held.id == *id);
+                if gone {
+                    deleted.push((held.kind.record_kind(), item_record(team_id, &held.id)));
+                }
+                !gone
+            });
             let mut written = Vec::new();
-            for item in items {
+            for item in save.items {
                 let record = (item.kind.record_kind(), item_record(team_id, &item.id));
                 match team
                     .items
@@ -420,70 +524,14 @@ impl TeamLibraryStore {
                 }
                 written.push(record);
             }
-            entries(written, Vec::new())
-        })
-    }
-
-    // Ids match exactly.
-    pub fn remove_items_blocking(
-        &self,
-        team_id: &str,
-        items: &[(TeamLibraryKind, String)],
-    ) -> Result<(), StorageError> {
-        self.write(|document| {
-            let named =
-                |kind: TeamLibraryKind, id: &str| items.iter().any(|(held, held_id)| *held == kind && held_id == id);
-            if let Some(local) = document.local.iter_mut().find(|local| local.team_id == team_id) {
-                local.writers.retain(|writer| !named(writer.kind, &writer.id));
-            }
-            let Some(team) = document.teams.iter_mut().find(|team| team.team_id == team_id) else {
-                return Vec::new();
-            };
-            let mut deleted = Vec::new();
-            team.items.retain(|held| {
-                let gone = items.iter().any(|(kind, id)| held.kind == *kind && held.id == *id);
-                if gone {
-                    deleted.push((held.kind.record_kind(), item_record(team_id, &held.id)));
-                }
-                !gone
-            });
-            entries(Vec::new(), deleted)
-        })
-    }
-
-    // The journal hears nothing: an envelope goes up with the pass its connection's write asks for.
-    pub fn put_envelopes_blocking(
-        &self,
-        team_id: &str,
-        envelopes: Vec<TeamLibraryEnvelope>,
-    ) -> Result<(), StorageError> {
-        if envelopes
-            .iter()
-            .any(|envelope| !matches!(envelope.fields, Value::Object(_)))
-        {
-            return Err(StorageError::Schema(
-                "the fields of a team envelope are not an object".to_owned(),
-            ));
-        }
-        self.write(|document| {
-            let team = team_mut(document, team_id);
-            for envelope in envelopes {
+            for envelope in save.envelopes {
                 match team.envelopes.iter_mut().find(|held| held.id == envelope.id) {
                     Some(held) => *held = envelope,
                     None => team.envelopes.push(envelope),
                 }
             }
-            Vec::new()
-        })
-    }
-
-    // Ids match exactly.
-    pub fn remove_envelopes_blocking(&self, team_id: &str, ids: &[String]) -> Result<(), StorageError> {
-        self.write(|document| {
-            if let Some(team) = document.teams.iter_mut().find(|team| team.team_id == team_id) {
-                team.envelopes.retain(|held| !ids.contains(&held.id));
-            }
-            Vec::new()
+            team.envelopes.retain(|held| !save.removed_envelopes.contains(&held.id));
+            entries(written, deleted)
         })
     }
 
@@ -765,6 +813,20 @@ impl std::fmt::Debug for TeamLibraryStore {
             .field("path", &self.inner.path)
             .finish()
     }
+}
+
+fn local_mut<'a>(document: &'a mut TeamLibraryDocument, team_id: &str) -> &'a mut TeamLibraryLocal {
+    let index = match document.local.iter().position(|local| local.team_id == team_id) {
+        Some(index) => index,
+        None => {
+            document.local.push(TeamLibraryLocal {
+                team_id: team_id.to_owned(),
+                ..TeamLibraryLocal::default()
+            });
+            document.local.len() - 1
+        }
+    };
+    &mut document.local[index]
 }
 
 fn team_mut<'a>(document: &'a mut TeamLibraryDocument, team_id: &str) -> &'a mut TeamLibraryTeam {

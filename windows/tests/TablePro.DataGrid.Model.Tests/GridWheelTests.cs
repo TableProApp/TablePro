@@ -24,6 +24,18 @@ public sealed class GridWheelTests
     public void ATurnSlowsIntoItsPlace(int milliseconds, double expected) =>
         Assert.Equal(expected, GridWheel.Position(100, 200, TimeSpan.FromMilliseconds(milliseconds)));
 
+    [Theory]
+    [InlineData(96, 0)]
+    [InlineData(0, 96)]
+    public void ATurnNeverStopsAPartOfAPixelShortOfItsPlace(double from, double to)
+    {
+        for (var elapsed = TimeSpan.Zero; elapsed < GridWheel.GlideTime; elapsed += TimeSpan.FromMicroseconds(100))
+        {
+            var rest = Math.Abs(to - GridWheel.Position(from, to, elapsed));
+            Assert.True(rest is 0 or >= 0.5, $"{rest} px short after {elapsed.TotalMilliseconds} ms");
+        }
+    }
+
     [Fact]
     public void WindowsSetToScrollNoLinesScrollsNone() =>
         Assert.Equal(0, GridWheel.Sideways(-120, lines: 0, rowHeight: 32, viewWidth: 800));

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use tablepro_core::{
     AuthMode, DataModel, DatabaseDriver, DriverRegistry, EndpointKind, EngineCategory, NetworkOption, NetworkOptions,
     ServerNameOverride,
@@ -6,29 +8,38 @@ use tablepro_storage::offers_file_access;
 
 use crate::library::TlsModeTag;
 
-#[cfg(not(feature = "engines"))]
-pub(crate) fn registry() -> DriverRegistry {
-    DriverRegistry::new()
-}
-
 // Compiled in until the driver ABI lands (core/docs/decisions/0004-driver-plugin-abi.md).
-#[cfg(feature = "engines")]
 pub(crate) fn registry() -> DriverRegistry {
-    use std::sync::Arc;
-
+    let drivers: [Arc<dyn DatabaseDriver>; _] = [
+        #[cfg(feature = "cassandra")]
+        Arc::new(tablepro_driver_cassandra::CassandraDriver),
+        #[cfg(feature = "clickhouse")]
+        Arc::new(tablepro_driver_clickhouse::ClickhouseDriver),
+        #[cfg(feature = "duckdb")]
+        Arc::new(tablepro_driver_duckdb::DuckDbDriver),
+        #[cfg(feature = "hana")]
+        Arc::new(tablepro_driver_hana::HanaDriver),
+        #[cfg(feature = "libsql")]
+        Arc::new(tablepro_driver_libsql::LibsqlDriver),
+        #[cfg(feature = "mongodb")]
+        Arc::new(tablepro_driver_mongodb::MongoDriver),
+        #[cfg(feature = "mssql")]
+        Arc::new(tablepro_driver_mssql::MssqlDriver),
+        #[cfg(feature = "mysql")]
+        Arc::new(tablepro_driver_mysql::MysqlDriver),
+        #[cfg(feature = "oracle")]
+        Arc::new(tablepro_driver_oracle::OracleDriver),
+        #[cfg(feature = "postgres")]
+        Arc::new(tablepro_driver_postgres::PgDriver),
+        #[cfg(feature = "redis")]
+        Arc::new(tablepro_driver_redis::RedisDriver),
+        #[cfg(feature = "sqlite")]
+        Arc::new(tablepro_driver_sqlite::SqliteDriver),
+    ];
     let mut registry = DriverRegistry::new();
-    registry.register(Arc::new(tablepro_driver_cassandra::CassandraDriver));
-    registry.register(Arc::new(tablepro_driver_clickhouse::ClickhouseDriver));
-    registry.register(Arc::new(tablepro_driver_duckdb::DuckDbDriver));
-    registry.register(Arc::new(tablepro_driver_hana::HanaDriver));
-    registry.register(Arc::new(tablepro_driver_libsql::LibsqlDriver));
-    registry.register(Arc::new(tablepro_driver_mongodb::MongoDriver));
-    registry.register(Arc::new(tablepro_driver_mssql::MssqlDriver));
-    registry.register(Arc::new(tablepro_driver_mysql::MysqlDriver));
-    registry.register(Arc::new(tablepro_driver_oracle::OracleDriver));
-    registry.register(Arc::new(tablepro_driver_postgres::PgDriver));
-    registry.register(Arc::new(tablepro_driver_redis::RedisDriver));
-    registry.register(Arc::new(tablepro_driver_sqlite::SqliteDriver));
+    for driver in drivers {
+        registry.register(driver);
+    }
     registry
 }
 
@@ -147,6 +158,35 @@ impl DriverInfo {
                 },
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod linked_engines {
+    use super::*;
+
+    #[test]
+    fn a_build_links_the_engines_its_features_name_and_no_other() {
+        let named = [
+            ("cassandra", cfg!(feature = "cassandra")),
+            ("clickhouse", cfg!(feature = "clickhouse")),
+            ("duckdb", cfg!(feature = "duckdb")),
+            ("hana", cfg!(feature = "hana")),
+            ("libsql", cfg!(feature = "libsql")),
+            ("mongodb", cfg!(feature = "mongodb")),
+            ("mssql", cfg!(feature = "mssql")),
+            ("mysql", cfg!(feature = "mysql")),
+            ("oracle", cfg!(feature = "oracle")),
+            ("postgres", cfg!(feature = "postgres")),
+            ("redis", cfg!(feature = "redis")),
+            ("sqlite", cfg!(feature = "sqlite")),
+        ];
+        let named: Vec<&str> = named.into_iter().filter(|(_, on)| *on).map(|(id, _)| id).collect();
+        let registry = registry();
+        let mut linked: Vec<&str> = registry.iter().map(|driver| driver.id()).collect();
+        linked.sort_unstable();
+
+        assert_eq!(linked, named);
     }
 }
 

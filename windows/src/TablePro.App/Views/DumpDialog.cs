@@ -110,6 +110,7 @@ internal static class DumpDialog
         DumpSkipReason.RowsFiltered => Strings.Format("DumpSkipRowsFiltered", skipped.Name),
         DumpSkipReason.ExpressionNotCarried => Strings.Format("DumpSkipExpressionNotCarried", skipped.Name),
         DumpSkipReason.VersioningNotCarried => Strings.Format("DumpSkipVersioningNotCarried", skipped.Name),
+        DumpSkipReason.PartitioningNotCarried => Strings.Format("DumpSkipPartitioningNotCarried", skipped.Name),
         DumpSkipReason.NotReadable when skipped.Kind == DumpObjectKind.SequenceValue =>
             Strings.Format("DumpSkipSequencePosition", skipped.Name),
         _ => Strings.Format("DumpLeftOut", skipped.Name, Reason(skipped.Reason)),

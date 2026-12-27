@@ -184,6 +184,12 @@ internal struct RoutineDebugStartSheet: View {
                 Form {
                     ForEach(model.plan.options.filter { model.isVisible($0) }, id: \.id) { field in
                         optionRow(field)
+                        if let note = field.note {
+                            Text(note)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
             }

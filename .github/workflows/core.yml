@@ -24,6 +24,38 @@ env:
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
+  # The library as the Android app links it. It is checked and not run: no runner step starts an emulator.
+  android:
+    name: Core (Android)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      TARGET: aarch64-linux-android
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "1.98"
+          targets: ${{ env.TARGET }}
+          components: clippy
+      # The image's default NDK is r27, which links 4 KB pages; Play asks for 16 KB, r30's default.
+      - name: Use NDK r30
+        run: |
+          grep -qE '^Pkg\.Revision *= *30\.' "$ANDROID_NDK_LATEST_HOME/source.properties"
+          bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          {
+            echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME"
+            echo "CC_aarch64_linux_android=$bin/aarch64-linux-android28-clang"
+            echo "CXX_aarch64_linux_android=$bin/aarch64-linux-android28-clang++"
+            echo "AR_aarch64_linux_android=$bin/llvm-ar"
+          } >> "$GITHUB_ENV"
+      - name: Check the FFI with Android's engines
+        run: |
+          cargo clippy --locked --target "$TARGET" -p tablepro-ffi --lib --no-default-features \
+            --features postgres,mysql,sqlite,mongodb,redis -- -D warnings
+
   check:
     name: Core (${{ matrix.name }})
     strategy:
@@ -42,8 +74,9 @@ jobs:
             target: aarch64-apple-darwin
             # GSSAPI from the system's GSS framework, as the macOS app links it.
             features: tablepro-driver-mssql/kerberos
-            # The Apple build leaves the engines out (apple/scripts/build-core.sh); the Windows app keeps them.
+            # The Apple build links one engine (apple/scripts/build-core.sh); the Windows app links them all.
             ffi-no-default-features: true
+            ffi-features: ",tablepro-ffi/debugger"
             swift: true
     runs-on: ${{ matrix.runner }}
     # DuckDB's C++ takes most of it, and MSVC builds it slowly.
@@ -52,6 +85,7 @@ jobs:
       TARGET: ${{ matrix.target }}
       FEATURES: ${{ matrix.features }}
       FFI_NO_DEFAULT_FEATURES: ${{ matrix.ffi-no-default-features }}
+      FFI_FEATURES: ${{ matrix.ffi-features }}
       RUSTFLAGS: -D warnings
       # aws-lc-sys assembles x64 with NASM, which the Windows runner lacks;
       # its prebuilt objects stand in.
@@ -102,7 +136,7 @@ jobs:
       - name: Check the FFI with the terminal
         run: |
           cargo check --locked --target "$TARGET" -p tablepro-ffi ${FFI_NO_DEFAULT_FEATURES:+--no-default-features} \
-            --features tablepro-ffi/terminal
+            --features "tablepro-ffi/terminal$FFI_FEATURES"
       # Creating and replacing a file differ per platform: Windows refuses a rename onto a file another handle holds.
       - name: SQLite file opens
         run: cargo test --locked --target "$TARGET" -p tablepro-driver-sqlite --lib --test integration
@@ -161,7 +195,7 @@ jobs:
       # Each importer reads its app's files from this platform's own places.
       - name: Importers from other apps
         run: cargo test --locked --target "$TARGET" -p tablepro-foreign-import
-      # Release with fat LTO, without the engines (core/docs/decisions/0010-macos-on-the-core.md), the macOS slice with
+      # Release with fat LTO and the Oracle engine (core/docs/decisions/0010-macos-on-the-core.md), the macOS slice with
       # the terminal on the prefix setup-ghostty-vt left. The iOS slice proves the core builds for an iPhone at the iOS
       # app's floor on the system SQLite; ios-tests.yml builds the Simulator's.
       - name: Build the static libraries and their Swift bindings

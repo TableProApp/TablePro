@@ -18,6 +18,8 @@ enum TriggerEditingError: LocalizedError {
     case notCreateTrigger
     case definitionUnavailable
     case originalDropped(reason: String, definition: String)
+    // `failed` came after the CREATE, which the server kept.
+    case savedInPart(reason: String, failed: String)
 
     var errorDescription: String? {
         switch self {
@@ -48,7 +50,24 @@ enum TriggerEditingError: LocalizedError {
                 ),
                 reason
             )
+        case let .savedInPart(reason, failed):
+            String(
+                format: Self.disablesTrigger(failed)
+                    ? String(localized: "The trigger was saved but not disabled, so it runs now. Error: %@")
+                    : String(localized: "The trigger was saved, but a statement after it failed. Error: %@"),
+                reason
+            )
         }
+    }
+
+    private static func disablesTrigger(_ statement: String) -> Bool {
+        let words = statement.split(whereSeparator: \.isWhitespace).map { $0.uppercased() }
+        return words.starts(with: ["ALTER", "TRIGGER"]) && words.last == "DISABLE"
+    }
+
+    var savedTheTrigger: Bool {
+        if case .savedInPart = self { return true }
+        return false
     }
 
     var droppedDefinition: String? {
@@ -273,9 +292,9 @@ struct TriggerApplyPlan: Equatable, Sendable {
     }
 
     // What the gate previews, in the order they run.
-    func gatedStatements(for sql: String) -> [String] {
-        guard dropsFirst, let dropSQL else { return [] }
-        return [dropSQL, sql]
+    func gatedStatements(for statements: [String]) -> [String] {
+        guard dropsFirst, let dropSQL else { return statements.count > 1 ? statements : [] }
+        return [dropSQL] + statements
     }
 }
 
@@ -324,6 +343,7 @@ enum TriggerEditing {
             for: plan, sql: sql, originalDefinition: originalDefinition, databaseType: connection.type
         )
 
+        let statements = Self.statements(in: sql, databaseType: connection.type)
         let decision = await gate.authorize(
             OperationRequest(
                 connectionId: connection.id,
@@ -335,7 +355,7 @@ enum TriggerEditing {
                 operationDescription: isEdit
                     ? String(localized: "Edit Trigger")
                     : String(localized: "Create Trigger"),
-                statements: plan.gatedStatements(for: sql)
+                statements: plan.gatedStatements(for: statements)
             )
         )
         if let denial = decision.denialError { throw denial }
@@ -365,11 +385,11 @@ enum TriggerEditing {
                     guard let dropSQL = plan.dropSQL, let restore else { throw TriggerEditingError.dropUnavailable }
                     try await runDropThenCreate(driver: driver, dropSQL: dropSQL, sql: sql, rollback: restore)
                 case .direct:
-                    _ = try await driver.execute(query: sql)
+                    try await runInOrder(statements, on: driver)
                 }
             }
         } catch let error as TriggerEditingError {
-            if error.droppedDefinition != nil {
+            if error.droppedDefinition != nil || error.savedTheTrigger {
                 AppCommands.shared.objectChanged.send(
                     DatabaseObjectChange(connectionId: connection.id, scope: scope, name: tableName, kind: .structure)
                 )
@@ -380,10 +400,42 @@ enum TriggerEditing {
         if plan.dropsFirst, let dropSQL = plan.dropSQL {
             await recordHistory(dropSQL, scope: scope, connection: connection, executionTime: 0)
         }
-        await recordHistory(sql, scope: scope, connection: connection, executionTime: Date().timeIntervalSince(startedAt))
+        let executionTime = Date().timeIntervalSince(startedAt)
+        for (index, statement) in statements.enumerated() {
+            await recordHistory(
+                statement, scope: scope, connection: connection, executionTime: index == 0 ? executionTime : 0
+            )
+        }
         AppCommands.shared.objectChanged.send(
             DatabaseObjectChange(connectionId: connection.id, scope: scope, name: tableName, kind: .structure)
         )
+    }
+
+    // An Oracle call takes one statement, and a disabled trigger's definition is two: the CREATE and an ALTER TRIGGER.
+    nonisolated static func statements(in sql: String, databaseType: DatabaseType) -> [String] {
+        guard databaseType == .oracle else { return [sql] }
+        let statements = SQLScriptText(databaseType: databaseType).sendableStatements(sql)
+        return statements.isEmpty ? [sql] : statements
+    }
+
+    static func runInOrder(_ statements: [String], on driver: DatabaseDriver) async throws {
+        var saved = false
+        var compileErrors: (any Error)?
+        for statement in statements {
+            let creates = TriggerStatementShape.createsTrigger(statement, databaseType: driver.connection.type)
+            do {
+                _ = try await driver.execute(query: statement)
+            } catch where creates && (error as? any PluginDriverError)?.statementRanOnServer == true {
+                // The server keeps a trigger with compile errors and enables it, and it then refuses every row change.
+                compileErrors = error
+            } catch where saved && !(error is CancellationError) {
+                logger.error("The trigger was saved and a statement after it failed: \(error.publicLogShape, privacy: .public)")
+                let reasons = [compileErrors, error].compactMap { $0?.localizedDescription }
+                throw TriggerEditingError.savedInPart(reason: reasons.joined(separator: "\n"), failed: statement)
+            }
+            saved = saved || creates
+        }
+        if let compileErrors { throw compileErrors }
     }
 
     // Refuses, before the gate and before any statement, an edit that would drop the trigger and leave nothing.

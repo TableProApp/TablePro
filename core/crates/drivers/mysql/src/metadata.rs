@@ -361,6 +361,7 @@ pub(crate) async fn fetch_indexes(
         match indexes.last_mut().filter(|index| index.name == name) {
             Some(index) => index.keys.push(key),
             None => indexes.push(IndexInfo {
+                schema: None,
                 unique: row.number(1)? == Some(0),
                 primary: name == "PRIMARY",
                 name,
@@ -963,6 +964,7 @@ mod tests {
 
     fn index(name: &str, unique: bool, columns: &[&str]) -> IndexInfo {
         IndexInfo {
+            schema: None,
             name: name.to_owned(),
             keys: columns
                 .iter()

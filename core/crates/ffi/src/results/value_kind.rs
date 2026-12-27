@@ -77,7 +77,7 @@ impl ValueKind {
                 ..
             } => Self::Timestamp,
             ColumnKind::Timestamp { .. } => Self::TimestampWithOffset,
-            ColumnKind::Interval => Self::Interval,
+            ColumnKind::Interval(_) => Self::Interval,
             ColumnKind::BitString { .. } => Self::Bits,
             ColumnKind::Network(_) => Self::Network,
             ColumnKind::Xml => Self::Xml,

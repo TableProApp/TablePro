@@ -126,6 +126,7 @@ impl SavedConnection {
         let shown_alike = |saved: &Self| {
             let mut recorded = saved.clone();
             recorded.name_recorded_database();
+            recorded.name_recorded_server();
             Self {
                 name: String::new(),
                 last_opened_at: None,

@@ -1,8 +1,10 @@
 use std::time::Duration;
 
+use tablepro_core::statement::{BoundParam, ParamType, StatementBuilder};
 use tablepro_core::{
-    ConnectTarget, DriverError, EditorSessionState, LivenessPolicy, OracleRole, ResultEvent, RowLimit, RunEnd,
-    RunOptions, ServerCode, TlsConfig, TransactionState, Truncation, UnsupportedFeature, Value, WorkspaceSettings,
+    ConnectTarget, DriverError, EditorSession, EditorSessionState, LivenessPolicy, OracleRole, ResultEvent, RowLimit,
+    RunEnd, RunOptions, ServerCode, TlsConfig, TransactionState, Truncation, UnsupportedFeature, Value,
+    WorkspaceSettings,
 };
 use tablepro_test_fixtures::FixtureCredentials;
 use tokio_util::sync::CancellationToken;
@@ -104,6 +106,16 @@ async fn a_script_stops_at_its_first_error_and_places_it() {
     let at = script.find("nope").map(|byte| script[..byte].chars().count() + 1);
     assert_eq!(diagnostics.position.map(|position| position as usize), at);
     assert_eq!(events.rows(), vec![vec![Value::Text("é".to_owned())]]);
+
+    let labelled = "SELECT 1 FROM dual;\n/* é */ <<outer>> BEGIN nope; END;\n/";
+    let (summary, _) = run(session.as_ref(), labelled).await;
+    let RunEnd::Failed(DriverError::Server(diagnostics)) = summary.end else {
+        unreachable!("{summary:?}");
+    };
+    assert_eq!(diagnostics.code, Some(ServerCode::Oracle { number: 6550 }));
+    let at = labelled.find("nope").map(|byte| labelled[..byte].chars().count() + 1);
+    assert_eq!(diagnostics.position.map(|position| position as usize), at);
+    run_ok(session.as_ref(), "<<outer>> BEGIN NULL; END outer;\n/").await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -500,6 +512,20 @@ async fn a_login_without_the_packages_still_reads_and_lets_go_of_its_locks() {
     assert_eq!(making.transaction_state(within(CALL)).await, Ok(TransactionState::Idle));
     let kept = scalar(connection.as_ref(), "SELECT COUNT(*) FROM after_it").await;
     assert_eq!(crate::support::text(&kept), "1");
+    // 11.2 reads a line this long in a block alone.
+    let line = "x".repeat(5_000);
+    let printed = run_ok(
+        making.as_ref(),
+        "BEGIN DBMS_OUTPUT.PUT_LINE(RPAD('x', 5000, 'x')); END;\n/",
+    )
+    .await;
+    assert_eq!(notices(&printed), [("NOTICE".to_owned(), line)]);
+    // Private temporary tables came with 18.
+    if fixture.version().major() >= 18 {
+        private_tables_leave_the_transaction_open(making.as_ref()).await;
+        let kept = scalar(connection.as_ref(), "SELECT COUNT(*) FROM after_it").await;
+        assert_eq!(crate::support::text(&kept), "1");
+    }
     run_ok(
         revoking.as_ref(),
         "REVOKE EXECUTE ON sys.DBMS_SQL FROM PUBLIC; REVOKE EXECUTE ON sys.DBMS_OUTPUT FROM PUBLIC",
@@ -520,6 +546,65 @@ async fn a_login_without_the_packages_still_reads_and_lets_go_of_its_locks() {
     run_ok(making.as_ref(), "SELECT id FROM marked FOR UPDATE NOWAIT").await;
 }
 
+async fn private_tables_leave_the_transaction_open(session: &dyn EditorSession) {
+    run_ok(session, "SAVEPOINT here; INSERT INTO after_it VALUES (2)").await;
+    for sql in [
+        "CREATE PRIVATE TEMPORARY TABLE ora$ptt_t (id NUMBER) ON COMMIT DROP DEFINITION",
+        "INSERT INTO ora$ptt_t VALUES (1)",
+        "DROP TABLE ora$ptt_t",
+        "CREATE PRIVATE TEMPORARY TABLE ora$ptt_u AS SELECT 1 AS id FROM dual",
+        "SELECT id FROM ora$ptt_u",
+        "TRUNCATE TABLE ora$ptt_u",
+    ] {
+        run_ok(session, sql).await;
+        assert_eq!(
+            session.transaction_state(within(CALL)).await,
+            Ok(TransactionState::InTransaction),
+            "{sql}"
+        );
+    }
+    run_ok(session, "ROLLBACK").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_value_that_cannot_be_sent_leaves_the_transaction_open() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let session = session(connection.as_ref()).await;
+    run_ok(
+        session.as_ref(),
+        "CREATE TABLE pending (id NUMBER); SAVEPOINT here; INSERT INTO pending VALUES (1)",
+    )
+    .await;
+    let too_wide = Value::Decimal("9".repeat(41).parse().expect("a number"));
+    let mut insert = StatementBuilder::new();
+    insert.push_sql("INSERT INTO pending VALUES (:1)");
+    insert.push_bound(BoundParam::new(too_wide, ParamType::Decimal).expect("a parameter"));
+
+    let ended = session
+        .control()
+        .expect("a session that takes parameters")
+        .run_statement(
+            insert.finish(),
+            RunOptions::new(CancellationToken::new()),
+            Box::new(Events::default()),
+        )
+        .await
+        .expect("the session outlives it");
+
+    assert_eq!(
+        ended.end,
+        RunEnd::Failed(DriverError::Unsupported {
+            feature: UnsupportedFeature::NumberWiderThan { digits: 38 }
+        })
+    );
+    assert_eq!(ended.transaction_state, TransactionState::InTransaction);
+    run_ok(session.as_ref(), "COMMIT").await;
+    let kept = scalar(connection.as_ref(), "SELECT COUNT(*) FROM pending").await;
+    assert_eq!(crate::support::text(&kept), "1");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires docker"]
 async fn a_private_temporary_table_leaves_the_transaction_open() {
@@ -535,7 +620,8 @@ async fn a_private_temporary_table_leaves_the_transaction_open() {
     run_ok(
         session.as_ref(),
         "SAVEPOINT here; INSERT INTO kept VALUES (1); \
-         CREATE PRIVATE TEMPORARY TABLE ora$ptt_t (id NUMBER) ON COMMIT DROP DEFINITION",
+         CREATE PRIVATE TEMPORARY TABLE ora$ptt_t (id NUMBER) ON COMMIT DROP DEFINITION; \
+         TRUNCATE TABLE ora$ptt_t",
     )
     .await;
 

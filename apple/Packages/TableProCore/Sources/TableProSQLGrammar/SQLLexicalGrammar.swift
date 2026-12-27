@@ -215,6 +215,10 @@ public struct SQLLexicalGrammar: OptionSet, Hashable, Sendable {
     // Curated only.
     public static let heredocTagsTakeAnyText = SQLLexicalGrammar(rawValue: 1 << 56)
 
+    // A full-width `／` or `－` may start a comment, as in Oracle's `／* ... */` and `－- ...`. Measured on 11.2.
+    // Curated only.
+    public static let wideCommentOpeners = SQLLexicalGrammar(rawValue: 1 << 57)
+
     /// Standard SQL: quotes close only on a doubled quote, `--` and flat `/* */` are the only comments.
     public static let ansi: SQLLexicalGrammar = []
 

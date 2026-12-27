@@ -2,17 +2,22 @@
 // clear of a secret of a connection that is here, which is an envelope missing in the store while the team has it, and
 // the connection's own deletion once the team took it, which the bases alone say. Any device that writes the library
 // sends the second, and the store keeps the envelope until the team let go of it, so neither is ever read as the other.
+// A device never ends a deletion another one left half sent while its own person is bringing that connection back.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::PoisonError;
 
 use tablepro_records::Kind;
-use tablepro_storage::TeamLibraryKind;
+use tablepro_records::record_id::library_ids_match;
+use tablepro_storage::{TeamLibraryEnvelope, TeamLibraryKind};
 
 use super::super::{ServiceSync, begin};
-use super::secrets::{EnvelopeWrites, connection_of};
+use super::TeamLibrarySlot;
+use super::secrets::{EnvelopeWrites, InPlace, connection_of};
 use crate::api::error::SyncError;
 use crate::api::ids::{KindName, RecordKey, ScopeName};
 use crate::api::state::{BaseRow, HeldRow, Row, RowRange, Table};
+use crate::api::team_library::TeamConnection;
 use crate::api::transport::{DeletedReason, PulledRecord};
 use crate::engine::{Pending, PendingOp, base_of};
 
@@ -24,6 +29,25 @@ pub(in crate::service) struct TeamConnections {
     deleted: HashSet<String>,
     // Held or contested: what the server has of it is not what the base says.
     open: HashSet<String>,
+    // In a publish under way, which asks the person once it has read the team.
+    publishing: HashSet<String>,
+}
+
+// Names a publish's connections until it ends or is dropped.
+pub(super) struct Publishing<'a> {
+    slot: &'a TeamLibrarySlot,
+    named: Vec<(ScopeName, String)>,
+}
+
+impl Drop for Publishing<'_> {
+    fn drop(&mut self) {
+        let mut publishing = self.slot.publishing.lock().unwrap_or_else(PoisonError::into_inner);
+        for named in &self.named {
+            if let Some(at) = publishing.iter().position(|held| held == named) {
+                publishing.swap_remove(at);
+            }
+        }
+    }
 }
 
 impl TeamConnections {
@@ -35,13 +59,15 @@ impl TeamConnections {
         self.ended(id) && !self.open.contains(id)
     }
 
-    // Here again over the deletion the team took, which another device may still delete the envelopes for.
-    fn comes_back(&self, id: &str) -> bool {
+    // Here again over the deletion the team took, which another device may still delete the envelopes for. Its id in any
+    // case.
+    pub(in crate::service) fn comes_back(&self, id: &str) -> bool {
+        let id = &id.to_lowercase();
         self.here.contains(id) && self.deleted.contains(id) && !self.live.contains(id) && !self.open.contains(id)
     }
 
     fn takes_envelope(&self, envelope: &str) -> bool {
-        parent(envelope).is_some_and(|id| self.removed(&id))
+        parent(envelope).is_some_and(|id| self.removed(&id) && !self.publishing.contains(&id))
     }
 
     pub(in crate::service) fn brings_envelope_back(&self, envelope: &str) -> bool {
@@ -69,8 +95,45 @@ fn parent(envelope: &str) -> Option<String> {
 }
 
 impl ServiceSync {
+    pub(super) fn publishing(&self, scope: ScopeName, connections: &[TeamConnection]) -> Publishing<'_> {
+        let slot = &self.team_library;
+        let named: Vec<(ScopeName, String)> = connections
+            .iter()
+            .map(|connection| (scope, connection.id.hyphenated().to_string()))
+            .collect();
+        slot.publishing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend(named.iter().cloned());
+        Publishing { slot, named }
+    }
+
+    pub(in crate::service) fn in_publish(&self, scope: ScopeName) -> HashSet<String> {
+        self.team_library
+            .publishing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|(of, _)| *of == scope)
+            .map(|(_, id)| id.clone())
+            .collect()
+    }
+
+    // The connections a publish under way names that the team deleted, which the person is asked about next.
+    pub(super) async fn about_to_ask(&self, scope: ScopeName) -> Result<Vec<String>, SyncError> {
+        let publishing = self.in_publish(scope);
+        if publishing.is_empty() {
+            return Ok(Vec::new());
+        }
+        let connections = self.team_connections(scope).await?;
+        Ok(publishing.into_iter().filter(|id| connections.ended(id)).collect())
+    }
+
     pub(in crate::service) async fn team_connections(&self, scope: ScopeName) -> Result<TeamConnections, SyncError> {
-        let mut out = TeamConnections::default();
+        let mut out = TeamConnections {
+            publishing: self.in_publish(scope),
+            ..TeamConnections::default()
+        };
         for base in self.bases_in(scope, Kind::LibraryConnection).await? {
             let id = base.key.record_id.to_lowercase();
             match base.deleted {
@@ -120,8 +183,9 @@ impl ServiceSync {
             .collect();
         let ended = |envelope: &str| {
             parent(envelope).is_some_and(|id| match back {
-                Some(back) => back.contains(&id) && connections.ended(&id),
-                None => connections.removed(&id),
+                // One the person is asked about has this device's own envelopes, which `give_way` settles.
+                Some(back) => back.contains(&id) && connections.removed(&id),
+                None => connections.removed(&id) && !connections.publishing.contains(&id),
             })
         };
         let removes: Vec<String> = held
@@ -158,7 +222,77 @@ impl ServiceSync {
         if !matches!(scope, ScopeName::Team(_)) || back.is_empty() {
             return Ok(());
         }
-        self.drop_ended_envelopes(scope, Some(&back)).await
+        self.drop_ended_envelopes(scope, Some(&back)).await?;
+        self.give_way(scope, records).await
+    }
+
+    // An envelope that holds no more than the team's password from before a removal, brought back by Keep Mine or sealed
+    // again by a save, gives way to one the team got after that removal. One the person set stays.
+    async fn give_way(&self, scope: ScopeName, records: &[PulledRecord]) -> Result<(), SyncError> {
+        let ScopeName::Team(team) = scope else {
+            return Ok(());
+        };
+        if self.readable().is_err() {
+            return Ok(());
+        }
+        let kept = self.team_local(scope).await?.kept_envelopes;
+        if kept.is_empty() {
+            return Ok(());
+        }
+        let held = self.team_envelopes(scope).await?;
+        let removals = self.bases_in(scope, Kind::LibraryConnection).await?;
+        let bases = self.bases_in(scope, Kind::SecretEnvelope).await?;
+        let mut writes = EnvelopeWrites::default();
+        let mut copies = Vec::new();
+        for record in records
+            .iter()
+            .filter(|record| record.kind.known() == Some(Kind::SecretEnvelope) && record.deleted.is_none())
+        {
+            let id = &record.record_id;
+            let here = held.iter().find(|held| held.id == *id);
+            let (Some(copy), Some(service), Some((connection, _))) = (
+                kept.iter().find(|kept| kept.id == *id),
+                record.service.as_ref(),
+                connection_of(id),
+            ) else {
+                continue;
+            };
+            // A save that changed neither the place nor the password wrote no envelope: the kept copy is what it has.
+            let mine = here.unwrap_or(copy);
+            let since_the_removal = removals.iter().any(|base| {
+                library_ids_match(&base.key.record_id, connection) && Some(service.revision) > base.revision
+            });
+            let Some(theirs) = record
+                .fields
+                .as_ref()
+                .filter(|fields| since_the_removal && **fields != mine.fields)
+                .map(|fields| TeamLibraryEnvelope {
+                    id: id.clone(),
+                    fields: fields.clone(),
+                })
+            else {
+                continue;
+            };
+            match self.in_place_of(team, copy, mine, &theirs).await? {
+                None => {}
+                Some(InPlace::Theirs) if here.is_none() => {}
+                Some(InPlace::Sealed(fields)) => {
+                    writes.puts.push(TeamLibraryEnvelope { id: id.clone(), fields });
+                    copies.push(theirs);
+                }
+                // Against a base still live, the store without it would read as the person's clear.
+                Some(InPlace::Theirs) => match bases
+                    .iter()
+                    .find(|base| base.key.record_id == *id && base.deleted.is_none())
+                    .and_then(|base| base.fields.clone())
+                {
+                    Some(fields) => writes.puts.push(TeamLibraryEnvelope { id: id.clone(), fields }),
+                    None => writes.removes.push(id.clone()),
+                },
+            }
+        }
+        self.write_envelopes(scope, &writes, None).await?;
+        self.keep_against_deletion(scope, copies).await
     }
 
     // The deletions of every envelope the team still has of a connection it removed. One this device could not take goes

@@ -58,7 +58,7 @@ public sealed class TerminalControlTests
                 Assert.True(
                     condition(read),
                     $"{missing}: read '{read}'; core '{held}'; frames {terminal.FramesPresented}; loaded {terminal.IsLoaded} "
-                    + $"{terminal.ActualWidth}x{terminal.ActualHeight}; closed {session.IsClosed}; unhandled {WinUiApp.Unhandled}");
+                    + $"{terminal.ActualWidth}x{terminal.ActualHeight}; closed {session.IsClosed}; unhandled {string.Join("\n\n", WinUiApp.Unhandled)}");
             }
         }
         finally

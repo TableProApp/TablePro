@@ -87,6 +87,7 @@ fn object(kind: SchemaObjectKind, name: &str, owner: &str, sql: &str) -> SchemaO
 
 fn index(name: &str, column: &str) -> IndexInfo {
     IndexInfo {
+        schema: None,
         name: name.to_owned(),
         keys: vec![IndexKey::Column {
             name: column.to_owned(),
@@ -262,6 +263,7 @@ fn plan_create_table_composite_key_index_and_foreign_key() {
     line.nullable = false;
     draft.columns = vec![order, line, typed("sku", "TEXT")];
     draft.indexes = vec![IndexInfo {
+        schema: None,
         name: "by_sku".to_owned(),
         keys: vec![IndexKey::Column {
             name: "sku".to_owned(),

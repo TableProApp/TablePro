@@ -87,7 +87,9 @@ internal extension ObjectCopyPlanner {
 
         let viewSelections = selections.filter { $0.kind == .view || $0.kind == .materializedView }
         if !viewSelections.isEmpty {
-            let found = try await CompareMetadataService.readViewDefinitions(views, schema: schema, using: plugin)
+            let found = try await CompareMetadataService.readViewDefinitions(
+                views, schema: schema, forNewViews: true, using: plugin
+            )
             for (selection, read) in pairedByName(viewSelections, found, name: \.name) {
                 reads[selection.id] = read
             }

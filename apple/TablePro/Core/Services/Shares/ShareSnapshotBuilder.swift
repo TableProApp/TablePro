@@ -19,6 +19,8 @@ internal struct ShareResultSource: Sendable {
     var masks: ColumnMasks = .none
     // The masked columns nothing traced to a table column.
     var untracedColumns: Set<Int> = []
+    // A column with a value the driver couldn't read, which would be shared as empty.
+    var unreadableColumn: String?
 }
 
 internal enum ShareSnapshotOutcome: Equatable, Sendable {

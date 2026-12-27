@@ -225,6 +225,7 @@ pub(crate) async fn emit(
                 severity: "INFO".to_owned(),
                 message: format!("switched to db {database}"),
                 code: None,
+                unit: None,
             };
             if sink.accept(ResultEvent::Notice(notice)).await == SinkFlow::ConsumerGone {
                 return Ok((SinkFlow::ConsumerGone, 0));

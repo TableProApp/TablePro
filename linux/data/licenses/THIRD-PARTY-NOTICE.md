@@ -8643,9 +8643,9 @@ SOFTWARE.
 Used by:
 
 - zbus 5.19.0
-- zbus 6.3.0
+- zbus 6.9.0
 - zbus_macros 5.19.0
-- zbus_macros 6.6.0
+- zbus_macros 6.9.0
 - zbus_names 4.3.4
 - zbus_utils 6.2.0
 - zvariant 5.15.0
@@ -8747,7 +8747,7 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- zcheapstr 1.1.0
+- zcheapstr 1.4.0
 
 ~~~~text
 Copyright (c) 2026 Zeeshan Ali Khan & zcheapstr contributors
@@ -8787,6 +8787,41 @@ Used by:
 
 ~~~~text
 Copyright (c) 2026 Zeeshan Ali Khan & zgvariant contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+~~~~
+
+### MIT License
+
+Used by:
+
+- zocket 0.2.2
+
+~~~~text
+Copyright (c) 2026 Zeeshan Ali Khan & zocket contributors
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -8989,7 +9024,7 @@ SOFTWARE.
 
 Used by:
 
-- libc 0.2.189
+- libc 0.2.192
 
 ~~~~text
 Copyright (c) The Rust Project Developers
@@ -10052,7 +10087,6 @@ SOFTWARE.
 
 Used by:
 
-- ashpd 0.13.13
 - ashpd 0.14.3
 
 ~~~~text

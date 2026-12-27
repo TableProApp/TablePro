@@ -105,6 +105,19 @@ impl KeyService {
         Ok(())
     }
 
+    pub(super) async fn held_behind_key_change(&self, team: TeamId) -> Result<Option<Start>, SyncError> {
+        let mut txn = self.begin().await?;
+        let book = self.load_team(&mut *txn, team).await?;
+        let mut cache = FactsCache::default();
+        let mut facts = ServiceFacts {
+            service: self,
+            txn: &mut *txn,
+            scope: ScopeName::Team(team),
+            cache: &mut cache,
+        };
+        book.held_behind_key_change(&mut facts).await
+    }
+
     // The restart the team row is held at, the version after the one held, and its signer's certificate in the team,
     // which verifies itself and the record.
     async fn restart_held(

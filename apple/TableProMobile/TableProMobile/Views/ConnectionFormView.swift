@@ -2,7 +2,6 @@ import SwiftUI
 import TableProConnectionLibrary
 import TableProDatabase
 import TableProModels
-import TableProOracleCore
 import TableProSSHTransport
 import UniformTypeIdentifiers
 

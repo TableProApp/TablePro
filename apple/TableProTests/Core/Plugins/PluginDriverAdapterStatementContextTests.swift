@@ -550,6 +550,18 @@ struct PluginDriverAdapterReadOnlyModeTests {
         #expect(driver.contexts.allSatisfy { !$0.enforcesReadOnly })
     }
 
+    @Test("The export of a typed query says the person wrote it, and a table's export doesn't")
+    func typedExportSaysSo() async throws {
+        let driver = ContextRecordingDriver(capabilities: [])
+        let typed = StreamingQueryExportDataSource(query: "SELECT 1", driver: adapter(driver), databaseType: .oracle)
+
+        for try await _ in typed.streamRows(table: "t", databaseName: "") {}
+        for try await _ in typed.streamExportRows(table: "t", databaseName: "") {}
+        for try await _ in adapter(driver).streamRows(query: "SELECT 1") {}
+
+        #expect(driver.contexts.map { $0.isTyped } == [true, true, false])
+    }
+
     @Test("A driver without the mode is never told to enforce it, even at Read-Only")
     func olderDriverIsNotTold() async throws {
         let driver = ContextRecordingDriver(capabilities: .readOnlyStatements)

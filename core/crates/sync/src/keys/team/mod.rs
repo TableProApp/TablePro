@@ -26,7 +26,7 @@ use tablepro_keys::encoding::{AccountId, KeyPurpose, TeamId, Version};
 use tablepro_keys::envelope::EnvelopeId;
 use tablepro_keys::keys::Ed25519Public;
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
-use tablepro_keys::scope_key::KeyRef;
+use tablepro_keys::scope_key::{KeyRef, Start};
 
 pub(crate) use self::apply::{RefusedRotation, TeamJudged};
 use self::book::TeamBook;
@@ -85,6 +85,11 @@ impl TeamFlows for KeyService {
     async fn held_restart(&self, team: TeamId) -> Result<Option<HeldRestart>, SyncError> {
         let _serial = self.serialized().await;
         self.held_team_restart(team).await
+    }
+
+    async fn version_behind_key_change(&self, team: TeamId) -> Result<Option<Start>, SyncError> {
+        let _serial = self.serialized().await;
+        self.held_behind_key_change(team).await
     }
 
     async fn accept_restart(&self, team: TeamId, signer_ik: Ed25519Public) -> Result<(), SyncError> {

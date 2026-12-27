@@ -5140,6 +5140,46 @@
         }
       }
     },
+    "“%1$@” isn't a %2$@ value for %3$@." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %1$@ » n’est pas une valeur %2$@ pour %3$@."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@”은(는) %3$@에 사용할 수 있는 %2$@ 값이 아닙니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@”, %3$@ için bir %2$@ değeri değil."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” không phải giá trị %2$@ cho %3$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@”不是 %3$@ 的 %2$@ 值。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%1$@」不是 %3$@ 的 %2$@ 值。"
+          }
+        }
+      }
+    },
     "“%1$@” isn’t a database %2$@ can open." : {
       "localizations" : {
         "fr" : {
@@ -8793,6 +8833,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 自開啟後在磁碟上已變更。已保留並重新載入較新的檔案。"
+          }
+        }
+      }
+    },
+    "%@ changed since its arguments were entered, so TablePro didn't start it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a changé depuis la saisie de ses arguments, TablePro ne l’a donc pas lancé."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인수를 입력한 후 %@이(가) 변경되어 TablePro가 시작하지 않았습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, bağımsız değişkenleri girildikten sonra değişti, bu yüzden TablePro onu başlatmadı."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ đã thay đổi sau khi nhập đối số, nên TablePro không chạy nó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 在输入参数后已更改，因此 TablePro 没有启动它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 在輸入引數後已變更，因此 TablePro 沒有啟動它。"
           }
         }
       }
@@ -16209,6 +16289,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 查詢"
+          }
+        }
+      }
+    },
+    "%@ ran without stopping at its first line. Its changes were rolled back." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ s’est exécuté sans s’arrêter à sa première ligne. Ses modifications ont été annulées."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@이(가) 첫 번째 줄에서 멈추지 않고 실행되었습니다. 변경 내용은 롤백되었습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ilk satırında durmadan çalıştı. Değişiklikleri geri alındı."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ đã chạy mà không dừng ở dòng đầu tiên. Các thay đổi của nó đã được rollback."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 运行时未在第一行停下。其更改已回滚。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 執行時未在第一行停下。其變更已回復。"
           }
         }
       }
@@ -46625,6 +46745,46 @@
         }
       }
     },
+    "A client certificate needs both the certificate file and its key file. Choose both in the connection's SSL settings." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un certificat client nécessite à la fois le fichier du certificat et celui de sa clé. Choisissez les deux dans les réglages SSL de la connexion."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "클라이언트 인증서에는 인증서 파일과 키 파일이 모두 필요합니다. 연결의 SSL 설정에서 두 파일을 모두 선택하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İstemci sertifikası için hem sertifika dosyası hem de anahtar dosyası gerekir. Bağlantının SSL ayarlarında ikisini de seçin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chứng chỉ máy khách cần cả tệp chứng chỉ và tệp khóa. Hãy chọn cả hai trong cài đặt SSL của kết nối."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "客户端证书同时需要证书文件和密钥文件。请在连接的 SSL 设置中选择这两个文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用戶端憑證同時需要憑證檔案和金鑰檔案。請在連線的 SSL 設定中選擇這兩個檔案。"
+          }
+        }
+      }
+    },
     "A client certificate needs its client key. In the connection's SSL/TLS settings, choose the client key, or clear the client certificate." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -74049,6 +74209,46 @@
         }
       }
     },
+    "Another session holds a lock this statement needs. Run it again once that session has finished." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une autre session détient un verrou dont cette instruction a besoin. Exécutez-la à nouveau une fois cette session terminée."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 문에 필요한 잠금을 다른 세션이 보유하고 있습니다. 해당 세션이 끝난 후 다시 실행하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu ifadenin ihtiyaç duyduğu bir kilidi başka bir oturum tutuyor. O oturumun işi bitince yeniden çalıştırın."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Một phiên khác đang giữ khóa mà câu lệnh này cần. Hãy chạy lại sau khi phiên đó hoàn tất."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一个会话持有此语句所需的锁。请在该会话完成后重新运行。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一個工作階段持有此陳述式所需的鎖定。請在該工作階段完成後重新執行。"
+          }
+        }
+      }
+    },
     "Another source column is mapped to the same destination column." : {
       "localizations" : {
         "fr" : {
@@ -80653,44 +80853,44 @@
         }
       }
     },
-    "Ask the DBA which encryption and checksum algorithms the server requires. The driver supports AES with a SHA-2 checksum." : {
+    "Ask the DBA which encryption and checksum algorithms the server requires. TablePro supports AES with a SHA-2, SHA-1 or MD5 checksum." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Demandez au DBA quels algorithmes de chiffrement et de somme de contrôle le serveur exige. Le pilote prend en charge AES avec une somme de contrôle SHA-2."
+            "value" : "Demandez au DBA quels algorithmes de chiffrement et de somme de contrôle le serveur exige. TablePro prend en charge AES avec une somme de contrôle SHA-2, SHA-1 ou MD5."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DBA에게 서버에 필요한 암호화 및 체크섬 알고리즘을 문의하십시오. 드라이버는 SHA-2 체크섬을 사용하는 AES를 지원합니다."
+            "value" : "DBA에게 서버에 필요한 암호화 및 체크섬 알고리즘을 문의하십시오. TablePro는 SHA-2, SHA-1 또는 MD5 체크섬을 사용하는 AES를 지원합니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DBA'ya sunucunun hangi şifreleme ve sağlama toplamı algoritmalarını gerektirdiğini sorun. Sürücü, SHA-2 sağlama toplamıyla AES'i destekler."
+            "value" : "DBA'ya sunucunun hangi şifreleme ve sağlama toplamı algoritmalarını gerektirdiğini sorun. TablePro, SHA-2, SHA-1 veya MD5 sağlama toplamıyla AES'i destekler."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hãy hỏi DBA máy chủ yêu cầu thuật toán mã hóa và checksum nào. Driver hỗ trợ AES với checksum SHA-2."
+            "value" : "Hãy hỏi DBA máy chủ yêu cầu thuật toán mã hóa và checksum nào. TablePro hỗ trợ AES với checksum SHA-2, SHA-1 hoặc MD5."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请询问 DBA 服务器要求哪些加密和校验和算法。该驱动支持 AES 搭配 SHA-2 校验和。"
+            "value" : "请询问 DBA 服务器要求哪些加密和校验和算法。TablePro 支持 AES 搭配 SHA-2、SHA-1 或 MD5 校验和。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請詢問 DBA，伺服器需要哪些加密和總和檢查演算法。驅動程式支援 AES 搭配 SHA-2 總和檢查。"
+            "value" : "請詢問 DBA，伺服器需要哪些加密和總和檢查演算法。TablePro 支援 AES 搭配 SHA-2、SHA-1 或 MD5 總和檢查。"
           }
         }
       }
@@ -108109,6 +108309,86 @@
         }
       }
     },
+    "Choose Debug Again to start the version the database has now." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez Déboguer à nouveau pour lancer la version que contient maintenant la base de données."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 디버그를 선택하면 데이터베이스에 현재 있는 버전을 시작합니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veritabanındaki güncel sürümü başlatmak için Yeniden Hata Ayıkla'yı seçin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chọn Gỡ lỗi lại để chạy phiên bản hiện có trong cơ sở dữ liệu."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择“再次调试”以启动数据库中的当前版本。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇「再次除錯」以啟動資料庫中的目前版本。"
+          }
+        }
+      }
+    },
+    "Choose Debug Again to try once more." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez Déboguer à nouveau pour réessayer."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 시도하려면 다시 디버그를 선택하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir kez daha denemek için Yeniden Hata Ayıkla'yı seçin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chọn Gỡ lỗi lại để thử lần nữa."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择“再次调试”以重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇「再次除錯」以重試。"
+          }
+        }
+      }
+    },
     "Choose Destination…" : {
       "localizations" : {
         "fr" : {
@@ -118190,6 +118470,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "欄位"
+          }
+        }
+      }
+    },
+    "Column “%@” holds a value TablePro can't read, so a copy of these rows would lose it. Leave the column out, or read it with TO_CHAR in a query." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La colonne « %@ » contient une valeur que TablePro ne peut pas lire, et une copie de ces lignes la perdrait. Excluez la colonne ou lisez-la avec TO_CHAR dans une requête."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 열에 TablePro가 읽을 수 없는 값이 있어 이 행을 복사하면 값이 사라집니다. 열을 제외하거나 쿼리에서 TO_CHAR로 읽으십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” sütununda TablePro'nun okuyamadığı bir değer var; bu satırların kopyasında bu değer kaybolur. Sütunu dışarıda bırakın veya bir sorguda TO_CHAR ile okuyun."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cột “%@” có giá trị TablePro không đọc được, nên bản sao của các dòng này sẽ mất giá trị đó. Hãy bỏ cột này ra, hoặc đọc nó bằng TO_CHAR trong một truy vấn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "列“%@”中有 TablePro 无法读取的值，复制这些行会丢失该值。请排除该列，或在查询中用 TO_CHAR 读取。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "欄位「%@」中有 TablePro 無法讀取的值，複製這些列會遺失該值。請排除該欄位，或在查詢中用 TO_CHAR 讀取。"
           }
         }
       }
@@ -130658,6 +130978,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "一致性：%1$@，序列：%2$@"
+          }
+        }
+      }
+    },
+    "Constraint %@ is not enforced on existing rows. Changing it here would drop it and add it back enforced, so change it in SQL instead." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La contrainte %@ n’est pas appliquée aux lignes existantes. La modifier ici la supprimerait puis la rajouterait en l’appliquant : modifiez-la plutôt en SQL."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "제약 조건 %@은(는) 기존 행에 적용되어 있지 않습니다. 여기에서 변경하면 제약 조건이 삭제된 후 기존 행에도 적용되는 상태로 다시 추가되므로, 대신 SQL에서 변경하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ kısıtlaması mevcut satırlarda uygulanmıyor. Onu burada değiştirmek, kısıtlamayı silip uygulanır halde yeniden eklerdi; bu yüzden bunu SQL ile değiştirin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ràng buộc %@ không được thực thi trên các dòng hiện có. Thay đổi tại đây sẽ xóa nó rồi thêm lại ở trạng thái được thực thi, nên hãy thay đổi bằng SQL."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "约束 %@ 未对现有行强制执行。在此处更改会将其删除并以强制执行的方式重新添加，因此请改用 SQL 更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "條件約束 %@ 並未對現有的列強制執行。在這裡變更會先將它刪除，再以強制執行的方式重新加入，因此請改用 SQL 變更。"
           }
         }
       }
@@ -145221,6 +145581,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法移到垃圾桶"
+          }
+        }
+      }
+    },
+    "Couldn't Open “%@” in the Editor" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’ouvrir « %@ » dans l’éditeur"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "편집기에서 “%@”을(를) 열 수 없음"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” Düzenleyicide Açılamadı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể mở “%@” trong trình soạn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法在编辑器中打开“%@”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法在編輯器中開啟「%@」"
           }
         }
       }
@@ -204428,6 +204828,46 @@
         }
       }
     },
+    "File an issue with your Oracle version." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signalez un problème en indiquant votre version d’Oracle."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 버전을 포함하여 이슈를 등록하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle sürümünüzü belirterek bir sorun bildirin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hãy gửi issue kèm phiên bản Oracle của bạn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请附上您的 Oracle 版本提交问题。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請附上您的 Oracle 版本提交問題。"
+          }
+        }
+      }
+    },
     "File does not exist at %@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -223495,6 +223935,46 @@
         }
       }
     },
+    "How column %@ is calculated cannot be written as SQL." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le mode de calcul de la colonne %@ ne peut pas être écrit en SQL."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "열 %@의 계산 방식을 SQL로 작성할 수 없습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ sütununun hesaplama biçimi SQL olarak yazılamıyor."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể viết cách tính cột %@ dưới dạng SQL."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "列 %@ 的计算方式无法写成 SQL。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "欄位 %@ 的計算方式無法寫成 SQL。"
+          }
+        }
+      }
+    },
     "How filters combine (default and)" : {
       "localizations" : {
         "fr" : {
@@ -225973,6 +226453,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "如果 SSH 伺服器要求驗證碼，TablePro 會在連線時提示你輸入。"
+          }
+        }
+      }
+    },
+    "If the verifier is brand-new (e.g. 23ai), file an issue with the server message below." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si le vérificateur est tout récent (par ex. 23ai), signalez un problème avec le message du serveur ci-dessous."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "검증 형식이 최신인 경우(예: 23ai) 아래의 서버 메시지와 함께 이슈를 등록하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doğrulayıcı çok yeniyse (ör. 23ai), aşağıdaki sunucu iletisiyle birlikte bir sorun bildirin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nếu verifier còn rất mới (ví dụ: 23ai), hãy gửi issue kèm thông báo của máy chủ bên dưới."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果校验器是全新的（例如 23ai），请附上下方的服务器消息提交问题。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果驗證器是全新的（例如 23ai），請附上下方的伺服器訊息提交問題。"
           }
         }
       }
@@ -251389,6 +251909,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在你於團隊頁面比對其新金鑰之前不納入：%@。"
+          }
+        }
+      }
+    },
+    "Left out, because SQL*Plus would run a line of their text as a command: %@" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exclus, car SQL*Plus exécuterait une ligne de leur texte comme une commande : %@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "텍스트의 한 줄을 SQL*Plus가 명령으로 실행하게 되므로 제외됨: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus metinlerindeki bir satırı komut olarak çalıştıracağı için dışarıda bırakıldı: %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bị bỏ ra, vì SQL*Plus sẽ chạy một dòng trong nội dung của chúng như một lệnh: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已排除，因为 SQL*Plus 会将其文本中的一行作为命令运行：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已排除，因為 SQL*Plus 會將其文字中的一行當作命令執行：%@"
           }
         }
       }
@@ -284660,44 +285222,42 @@
         }
       }
     },
-    "No debugger host is set, so the database can't connect back to TablePro. Debugging through DBMS_DEBUG." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false,
+    "No debugger host is set. On an encrypted connection, TablePro leaves it empty because the server's debug connection isn't encrypted." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aucun hôte du débogueur n’est défini : la base de données ne peut donc pas se connecter en retour à TablePro. Débogage via DBMS_DEBUG."
+            "value" : "Aucun hôte du débogueur n’est défini. Sur une connexion chiffrée, TablePro le laisse vide, car la connexion de débogage du serveur n’est pas chiffrée."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "디버거 호스트가 설정되지 않아 데이터베이스가 TablePro에 다시 연결할 수 없습니다. DBMS_DEBUG로 디버깅합니다."
+            "value" : "디버거 호스트가 설정되지 않았습니다. 서버의 디버그 연결은 암호화되지 않으므로 암호화된 연결에서는 TablePro가 이를 비워 둡니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hata ayıklayıcı sunucusu ayarlanmamış, bu nedenle veritabanı TablePro'ya geri bağlanamıyor. DBMS_DEBUG ile hata ayıklanıyor."
+            "value" : "Hata ayıklayıcı sunucusu ayarlanmamış. Sunucunun hata ayıklama bağlantısı şifreli olmadığından, şifreli bağlantılarda TablePro bunu boş bırakır."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chưa đặt máy chủ trình gỡ lỗi, nên cơ sở dữ liệu không thể kết nối ngược lại TablePro. Đang gỡ lỗi qua DBMS_DEBUG."
+            "value" : "Chưa đặt máy chủ trình gỡ lỗi. Với kết nối có mã hóa, TablePro để trống vì kết nối gỡ lỗi của máy chủ không được mã hóa."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未设置调试器主机，因此数据库无法回连到 TablePro。正在通过 DBMS_DEBUG 进行调试。"
+            "value" : "未设置调试器主机。由于服务器的调试连接不加密，TablePro 在加密连接上将其留空。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未設定除錯器主機，因此資料庫無法連回 TablePro。正在透過 DBMS_DEBUG 除錯。"
+            "value" : "未設定除錯器主機。由於伺服器的除錯連線不加密，TablePro 在加密連線上將其留空。"
           }
         }
       }
@@ -314951,6 +315511,166 @@
         }
       }
     },
+    "Oracle cannot make this change to %@." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle ne peut pas effectuer cette modification sur %@."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle에서는 %@에 이 변경을 적용할 수 없습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle bu değişikliği %@ üzerinde yapamaz."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle không thể thực hiện thay đổi này trên %@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 无法对 %@ 进行此更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 無法對 %@ 進行此變更。"
+          }
+        }
+      }
+    },
+    "Oracle doesn't grant %@ to a role. Grant it to each user instead." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle n’accorde pas %@ à un rôle. Accordez-le plutôt à chaque utilisateur."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle은 역할에 %@ 권한을 부여하지 않습니다. 대신 각 사용자에게 부여하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle, %@ ayrıcalığını bir role vermez. Bunun yerine her kullanıcıya ayrı ayrı verin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle không cấp %@ cho vai trò. Hãy cấp cho từng người dùng."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 不能将 %@ 授予角色。请改为授予每个用户。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 不能將 %@ 授予角色。請改為授予每個使用者。"
+          }
+        }
+      }
+    },
+    "Oracle doesn't let a role pass %@ on to others. Grant it to the role without the grant option, or to a user with it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle ne permet pas à un rôle de transmettre %@. Accordez-le au rôle sans l’option d’octroi, ou à un utilisateur avec celle-ci."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle은 역할이 %@ 권한을 다른 사용자에게 부여하도록 허용하지 않습니다. 부여 옵션 없이 역할에 부여하거나, 부여 옵션과 함께 사용자에게 부여하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle, bir rolün %@ ayrıcalığını başkalarına aktarmasına izin vermez. Role verme seçeneği olmadan veya bir kullanıcıya bu seçenekle verin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle không cho vai trò cấp lại %@ cho người khác. Hãy cấp cho vai trò mà không kèm quyền cấp lại, hoặc cấp cho người dùng kèm quyền đó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 不允许角色将 %@ 转授他人。请不带授予选项授予角色，或带授予选项授予用户。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 不允許角色將 %@ 轉授他人。請不帶授予選項授予角色，或帶授予選項授予使用者。"
+          }
+        }
+      }
+    },
+    "Oracle has no TLS fallback. Preferred connects in plain TCP. Use Required for TCPS to Oracle Autonomous Database." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle n’a pas de repli TLS. Le mode Préféré se connecte en TCP non chiffré. Utilisez Requis pour TCPS vers Oracle Autonomous Database."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle에는 TLS 폴백이 없습니다. 선호는 평문 TCP로 연결합니다. Oracle Autonomous Database에 TCPS로 연결하려면 필수를 사용하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle'da TLS geri dönüşü yoktur. Tercih Edilen düz TCP ile bağlanır. Oracle Autonomous Database'e TCPS bağlantısı için Zorunlu kullanın."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle không có cơ chế dự phòng TLS. Preferred kết nối bằng TCP thường. Dùng Required cho TCPS tới Oracle Autonomous Database."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 没有 TLS 回退。“首选”将使用纯 TCP 连接。通过 TCPS 连接 Oracle Autonomous Database 时请使用“必需”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 沒有 TLS 回退。「首選」將使用純 TCP 連線。透過 TCPS 連線 Oracle Autonomous Database 時請使用「必要」。"
+          }
+        }
+      }
+    },
     "Oracle renames a view only in the schema of the user signed in, so this view in %@ cannot be renamed." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -315119,42 +315839,42 @@
         }
       }
     },
-    "OracleNIO has no TLS fallback. Preferred connects in plain TCP. Use Required for TCPS to Oracle Autonomous Database." : {
+    "Oracle takes one statement at a time, and this text holds several. Nothing was run." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OracleNIO n’a pas de repli TLS. Le mode Préféré se connecte en TCP non chiffré. Utilisez Requis pour TCPS vers Oracle Autonomous Database."
+            "value" : "Oracle accepte une instruction à la fois, et ce texte en contient plusieurs. Rien n’a été exécuté."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OracleNIO에는 TLS 폴백이 없습니다. 선호는 평문 TCP로 연결합니다. Oracle Autonomous Database에 TCPS로 연결하려면 필수를 사용하십시오."
+            "value" : "Oracle은 한 번에 하나의 문만 받는데 이 텍스트에는 여러 문이 있습니다. 아무것도 실행되지 않았습니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OracleNIO'da TLS geri dönüşü yoktur. Tercih Edilen düz TCP ile bağlanır. Oracle Autonomous Database'e TCPS bağlantısı için Zorunlu kullanın."
+            "value" : "Oracle bir seferde tek ifade kabul eder, bu metinde ise birden fazla var. Hiçbir şey çalıştırılmadı."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OracleNIO không có cơ chế dự phòng TLS. Preferred kết nối bằng TCP thường. Dùng Required cho TCPS tới Oracle Autonomous Database."
+            "value" : "Oracle chỉ nhận mỗi lần một câu lệnh, còn đoạn này có nhiều câu lệnh. Chưa chạy gì cả."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OracleNIO 没有 TLS 回退。“首选”将使用纯 TCP 连接。通过 TCPS 连接 Oracle Autonomous Database 时请使用“必需”。"
+            "value" : "Oracle 一次只接受一条语句，而此文本包含多条。未运行任何内容。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OracleNIO 沒有 TLS 回退。「首選」將使用純 TCP 連線。透過 TCPS 連線 Oracle Autonomous Database 時請使用「必要」。"
+            "value" : "Oracle 一次只接受一條陳述式，而此文字包含多條。未執行任何內容。"
           }
         }
       }
@@ -369487,6 +370207,46 @@
         }
       }
     },
+    "Running this view's definition drops the triggers on the view, so TablePro doesn't open it in the editor." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exécuter la définition de cette vue supprime les déclencheurs de la vue. TablePro ne l’ouvre donc pas dans l’éditeur."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 뷰의 정의를 실행하면 뷰의 트리거가 삭제되므로 TablePro는 편집기에서 열지 않습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu görünümün tanımını çalıştırmak görünümdeki tetikleyicileri siler, bu yüzden TablePro tanımı düzenleyicide açmaz."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chạy định nghĩa của view này sẽ xóa các trigger trên view, nên TablePro không mở nó trong trình soạn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行此视图的定义会删除视图上的触发器，因此 TablePro 不会在编辑器中打开它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "執行此檢視表的定義會刪除檢視表上的觸發程序，因此 TablePro 不會在編輯器中開啟它。"
+          }
+        }
+      }
+    },
     "Running Threads" : {
       "localizations" : {
         "fr" : {
@@ -385835,6 +386595,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "伺服器主機"
+          }
+        }
+      }
+    },
+    "Server message" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Message du serveur"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서버 메시지"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sunucu iletisi"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thông báo của máy chủ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器消息"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "伺服器訊息"
           }
         }
       }
@@ -408092,6 +408892,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "工作階段提議的 SQL 會在執行前顯示在這裡。"
+          }
+        }
+      }
+    },
+    "SQL*Plus would run a line of %@ as a command, so it is not written to the file" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus exécuterait une ligne de %@ comme une commande, cet objet n’est donc pas écrit dans le fichier"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus가 %@의 한 줄을 명령으로 실행하게 되므로 파일에 쓰지 않습니다"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus %@ içindeki bir satırı komut olarak çalıştıracağı için dosyaya yazılmadı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus sẽ chạy một dòng của %@ như một lệnh, nên nó không được ghi vào tệp"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus 会将 %@ 中的一行作为命令运行，因此未将其写入文件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus 會將 %@ 中的一行當作命令執行，因此未寫入檔案"
+          }
+        }
+      }
+    },
+    "SQL*Plus would run a line of this definition as a command, so TablePro doesn't write it to a file." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus exécuterait une ligne de cette définition comme une commande. TablePro ne l’écrit donc pas dans un fichier."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus가 이 정의의 한 줄을 명령으로 실행하므로, TablePro는 이를 파일에 쓰지 않습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus bu tanımın bir satırını komut olarak çalıştırırdı; bu yüzden TablePro onu dosyaya yazmaz."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus sẽ chạy một dòng của định nghĩa này như một lệnh, nên TablePro không viết nó vào tệp."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus 会将此定义中的一行作为命令运行，因此 TablePro 不会将其写入文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus 會將此定義中的一行當作命令執行，因此 TablePro 不會將其寫入檔案。"
           }
         }
       }
@@ -431735,44 +432617,44 @@
         }
       }
     },
-    "TablePro supports Oracle Database 11.1 and later. This server reports an older release (10g or earlier)." : {
+    "TablePro supports Oracle Database 11.2 and later. This server reports an older release." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro prend en charge Oracle Database 11.1 et ultérieur. Ce serveur indique une version plus ancienne (10g ou antérieure)."
+            "value" : "TablePro prend en charge Oracle Database 11.2 et ultérieur. Ce serveur indique une version plus ancienne."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro는 Oracle Database 11.1 이상을 지원합니다. 이 서버는 더 오래된 릴리스(10g 이하)로 보고합니다."
+            "value" : "TablePro는 Oracle Database 11.2 이상을 지원합니다. 이 서버는 더 오래된 릴리스로 보고합니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro, Oracle Database 11.1 ve sonrasını destekler. Bu sunucu daha eski bir sürüm bildiriyor (10g veya öncesi)."
+            "value" : "TablePro, Oracle Database 11.2 ve sonrasını destekler. Bu sunucu daha eski bir sürüm bildiriyor."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro hỗ trợ Oracle Database 11.1 trở lên. Máy chủ này báo một bản cũ hơn (10g trở về trước)."
+            "value" : "TablePro hỗ trợ Oracle Database 11.2 trở lên. Máy chủ này báo một bản cũ hơn."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro 支持 Oracle Database 11.1 及更高版本。此服务器报告的版本较旧（10g 或更早）。"
+            "value" : "TablePro 支持 Oracle Database 11.2 及更高版本。此服务器报告的版本较旧。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro 支援 Oracle Database 11.1 及以上版本。此伺服器回報的是較舊的版本（10g 或更早）。"
+            "value" : "TablePro 支援 Oracle Database 11.2 及以上版本。此伺服器回報的是較舊的版本。"
           }
         }
       }
@@ -453686,6 +454568,46 @@
         }
       }
     },
+    "The editor would run a line of this definition as a statement of its own, so TablePro doesn't open it there." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’éditeur exécuterait une ligne de cette définition comme une instruction à part. TablePro ne l’y ouvre donc pas."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "편집기가 이 정의의 한 줄을 별도의 문으로 실행하게 되므로 TablePro는 편집기에서 열지 않습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Düzenleyici bu tanımın bir satırını ayrı bir ifade olarak çalıştırırdı, bu yüzden TablePro tanımı orada açmaz."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trình soạn sẽ chạy một dòng của định nghĩa này như một câu lệnh riêng, nên TablePro không mở nó ở đó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑器会将此定义中的某一行作为单独的语句运行，因此 TablePro 不会在编辑器中打开它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編輯器會將此定義中的某一行當作單獨的陳述式執行，因此 TablePro 不會在編輯器中開啟它。"
+          }
+        }
+      }
+    },
     "The edits changed while the save waited for approval. Nothing was saved." : {
       "localizations" : {
         "fr" : {
@@ -455659,6 +456581,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "磁碟上的檔案保持原位。"
+          }
+        }
+      }
+    },
+    "The filter ends the statement, with a “;” or a line holding only “/”. Take it out and apply the filter again." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le filtre termine l’instruction par un « ; » ou une ligne ne contenant que « / ». Retirez-le et appliquez à nouveau le filtre."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "필터에 문을 끝내는 “;” 또는 “/”만 있는 줄이 있습니다. 제거한 후 필터를 다시 적용하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filtre, “;” veya yalnızca “/” içeren bir satırla ifadeyi sonlandırıyor. Bunu kaldırıp filtreyi yeniden uygulayın."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bộ lọc kết thúc câu lệnh bằng dấu “;” hoặc một dòng chỉ có “/”. Hãy bỏ nó đi rồi áp dụng lại bộ lọc."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "筛选条件用“;”或仅含“/”的行结束了语句。请将其删除，然后重新应用筛选条件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "篩選條件用「;」或僅含「/」的一行結束了陳述式。請將其移除，然後重新套用篩選條件。"
           }
         }
       }
@@ -461198,6 +462160,48 @@
         }
       }
     },
+    "The name %@ is longer than this server allows." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le nom %@ est plus long que ce serveur ne le permet."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이름 %@이(가) 이 서버가 허용하는 길이보다 깁니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ adı bu sunucunun izin verdiğinden daha uzun."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tên %@ dài hơn mức máy chủ này cho phép."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名称 %@ 超出了此服务器允许的长度。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名稱 %@ 超過此伺服器允許的長度。"
+          }
+        }
+      }
+    },
     "The name a statement uses for this database, as in name.table." : {
       "localizations" : {
         "fr" : {
@@ -462493,6 +463497,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Oracle 伺服器在登入交握期間關閉了連線。"
+          }
+        }
+      }
+    },
+    "The Oracle server has no room for another session. Close other connections to it, or ask the DBA to raise its limit." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur Oracle ne peut pas accepter une session de plus. Fermez d’autres connexions à ce serveur, ou demandez au DBA d’augmenter sa limite."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 서버가 세션을 더 받을 수 없습니다. 이 서버에 대한 다른 연결을 닫거나 DBA에게 한도를 늘려 달라고 요청하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle sunucusunda yeni bir oturum için yer yok. Sunucuya olan diğer bağlantıları kapatın veya DBA’dan sınırı artırmasını isteyin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Máy chủ Oracle không còn chỗ cho phiên mới. Hãy đóng các kết nối khác tới máy chủ này, hoặc nhờ DBA tăng giới hạn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 服务器无法再容纳新的会话。请关闭与它的其他连接，或让 DBA 提高上限。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 伺服器無法再容納新的工作階段。請關閉與它的其他連線，或要求 DBA 提高上限。"
           }
         }
       }
@@ -464982,6 +466026,46 @@
         }
       }
     },
+    "The query did not finish within the configured timeout, so it was stopped." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La requête ne s’est pas terminée dans le délai configuré et a donc été arrêtée."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "쿼리가 설정된 제한 시간 내에 완료되지 않아 중지되었습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorgu, yapılandırılan zaman aşımı içinde bitmediği için durduruldu."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Truy vấn không hoàn tất trong thời gian chờ đã cấu hình nên đã bị dừng."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查询未在配置的超时时间内完成，因此已停止。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查詢未在設定的逾時內完成，因此已停止。"
+          }
+        }
+      }
+    },
     "The query did not finish within the configured timeout, so the connection was reset. Run the query again." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -467169,6 +468253,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "結果中沒有已儲存的文件"
+          }
+        }
+      }
+    },
+    "The result holds a value the driver could not read (%@)." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le résultat contient une valeur que le pilote n’a pas pu lire (%@)."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "결과에 드라이버가 읽을 수 없는 값이 있습니다(%@)."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonuç, sürücünün okuyamadığı bir değer içeriyor (%@)."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kết quả chứa một giá trị mà driver không đọc được (%@)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结果中包含驱动无法读取的值（%@）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結果中包含驅動程式無法讀取的值（%@）。"
           }
         }
       }
@@ -474246,6 +475370,46 @@
         }
       }
     },
+    "The server's debug connection isn't encrypted, even when the database connection is." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connexion de débogage du serveur n’est pas chiffrée, même si la connexion à la base de données l’est."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "데이터베이스 연결이 암호화되어 있어도 서버의 디버그 연결은 암호화되지 않습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veritabanı bağlantısı şifreli olsa bile sunucunun hata ayıklama bağlantısı şifreli değildir."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kết nối gỡ lỗi của máy chủ không được mã hóa, kể cả khi kết nối cơ sở dữ liệu có mã hóa."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "即使数据库连接已加密，服务器的调试连接也不加密。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "即使資料庫連線已加密，伺服器的除錯連線也不加密。"
+          }
+        }
+      }
+    },
     "The server's socket file on this Mac. SELECT @@socket in the mysql client shows it." : {
       "localizations" : {
         "fr" : {
@@ -476256,6 +477420,46 @@
         }
       }
     },
+    "The SQL editor works in container %1$@, and TablePro lists the objects and users of %2$@. Nothing was read or changed. Run ALTER SESSION SET CONTAINER = %2$@, or connect to %1$@." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’éditeur SQL travaille dans le conteneur %1$@, alors que TablePro affiche les objets et les utilisateurs de %2$@. Rien n’a été lu ni modifié. Exécutez ALTER SESSION SET CONTAINER = %2$@ ou connectez-vous à %1$@."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL 편집기는 컨테이너 %1$@에서 작업하지만 TablePro는 %2$@의 객체와 사용자를 표시합니다. 읽거나 변경한 내용은 없습니다. ALTER SESSION SET CONTAINER = %2$@를 실행하거나 %1$@에 연결하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL düzenleyicisi %1$@ kapsayıcısında çalışıyor, TablePro ise %2$@ kapsayıcısının nesnelerini ve kullanıcılarını listeliyor. Hiçbir şey okunmadı veya değiştirilmedi. ALTER SESSION SET CONTAINER = %2$@ komutunu çalıştırın veya %1$@ kapsayıcısına bağlanın."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trình soạn SQL đang làm việc trong container %1$@, còn TablePro liệt kê đối tượng và người dùng của %2$@. Chưa đọc hay thay đổi gì. Hãy chạy ALTER SESSION SET CONTAINER = %2$@, hoặc kết nối tới %1$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL 编辑器在容器 %1$@ 中工作，而 TablePro 列出的是 %2$@ 的对象和用户。未读取或更改任何内容。请运行 ALTER SESSION SET CONTAINER = %2$@，或连接到 %1$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL 編輯器在容器 %1$@ 中運作，而 TablePro 列出的是 %2$@ 的物件和使用者。未讀取或變更任何內容。請執行 ALTER SESSION SET CONTAINER = %2$@，或連線到 %1$@。"
+          }
+        }
+      }
+    },
     "The SQL editor, the JSON viewer's Text mode and SQL previews. Applies to this Mac." : {
       "localizations" : {
         "fr" : {
@@ -478028,6 +479232,46 @@
         }
       }
     },
+    "The statement did not finish within the configured timeout, and the server didn't confirm that it stopped. It may still finish and commit, so check what it changed before you run it again." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’instruction ne s’est pas terminée dans le délai configuré et le serveur n’a pas confirmé son arrêt. Elle peut encore se terminer et être validée : vérifiez ce qu’elle a modifié avant de la relancer."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "문이 설정된 제한 시간 안에 끝나지 않았고, 서버가 중지되었음을 확인하지 않았습니다. 아직 완료되어 커밋될 수 있으므로 다시 실행하기 전에 변경된 내용을 확인하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İfade yapılandırılan süre içinde bitmedi ve sunucu durduğunu doğrulamadı. Yine de tamamlanıp işlenebilir; yeniden çalıştırmadan önce neyi değiştirdiğini kontrol edin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Câu lệnh không chạy xong trong thời gian chờ đã đặt, và máy chủ không xác nhận là đã dừng. Nó vẫn có thể chạy xong và commit, nên hãy kiểm tra những gì đã thay đổi trước khi chạy lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语句未在配置的超时时间内完成，且服务器未确认它已停止。它仍可能完成并提交，因此请先检查它更改了什么，再重新运行。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "陳述式未在設定的逾時時間內完成，且伺服器未確認它已停止。它仍可能完成並提交，因此請先檢查它變更了什麼，再重新執行。"
+          }
+        }
+      }
+    },
     "The statement does not take the values it was given" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -478230,6 +479474,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "陳述式有 %1$d 個佔位符號，但提供了 %2$d 個值。"
+          }
+        }
+      }
+    },
+    "The statement has a parameter with no value. Give every parameter a value and run it again." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’instruction contient un paramètre sans valeur. Donnez une valeur à chaque paramètre et exécutez-la à nouveau."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "문에 값이 없는 매개변수가 있습니다. 모든 매개변수에 값을 지정한 후 다시 실행하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İfadede değeri olmayan bir parametre var. Her parametreye bir değer verip yeniden çalıştırın."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Câu lệnh có một tham số chưa có giá trị. Hãy nhập giá trị cho mọi tham số rồi chạy lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语句中有未赋值的参数。请为每个参数指定值，然后重新运行。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "陳述式中有未指定值的參數。請為每個參數指定值，然後重新執行。"
           }
         }
       }
@@ -482681,6 +483965,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "觸發器已刪除，新定義失敗，且無法重新建立原本的觸發器。該觸發器已不存在。請複製原始定義以重新建立。錯誤：%@"
+          }
+        }
+      }
+    },
+    "The trigger was saved but not disabled, so it runs now. Error: %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le déclencheur a été enregistré mais pas désactivé : il s’exécute donc maintenant. Erreur : %@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "트리거가 저장되었지만 비활성화되지 않아 지금 실행됩니다. 오류: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tetikleyici kaydedildi ama devre dışı bırakılmadı, yani artık çalışıyor. Hata: %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trigger đã được lưu nhưng chưa bị tắt, nên giờ nó đang hoạt động. Lỗi: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "触发器已保存但未禁用，因此现在会运行。错误：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "觸發程序已儲存但未停用，因此現在會執行。錯誤：%@"
+          }
+        }
+      }
+    },
+    "The trigger was saved, but a statement after it failed. Error: %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le déclencheur a été enregistré, mais une instruction suivante a échoué. Erreur : %@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "트리거가 저장되었지만 그다음 문이 실패했습니다. 오류: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tetikleyici kaydedildi ama ardından gelen bir ifade başarısız oldu. Hata: %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trigger đã được lưu, nhưng một câu lệnh sau nó bị lỗi. Lỗi: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "触发器已保存，但其后的一条语句失败。错误：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "觸發程序已儲存，但其後的一條陳述式失敗。錯誤：%@"
           }
         }
       }
@@ -488077,6 +489441,86 @@
         }
       }
     },
+    "This account's password expires soon. Days left: %lld." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le mot de passe de ce compte expire bientôt. Jours restants : %lld."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 계정의 암호가 곧 만료됩니다. 남은 일수: %lld."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu hesabın parolasının süresi yakında doluyor. Kalan gün: %lld."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mật khẩu của tài khoản này sắp hết hạn. Số ngày còn lại: %lld."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此账户的密码即将过期。剩余天数：%lld。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此帳戶的密碼即將到期。剩餘天數：%lld。"
+          }
+        }
+      }
+    },
+    "This account's password has expired. Change it while the server still lets you sign in." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le mot de passe de ce compte a expiré. Changez-le tant que le serveur vous laisse encore vous connecter."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 계정의 암호가 만료되었습니다. 서버가 아직 로그인을 허용하는 동안 변경하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu hesabın parolasının süresi doldu. Sunucu oturum açmanıza hâlâ izin verirken değiştirin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mật khẩu của tài khoản này đã hết hạn. Hãy đổi mật khẩu khi máy chủ vẫn còn cho đăng nhập."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此账户的密码已过期。请在服务器仍允许登录时更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此帳戶的密碼已到期。請在伺服器仍允許登入時變更。"
+          }
+        }
+      }
+    },
     "This action needs ⌘ or ⌃. Option and Shift can join them, but cannot hold a shortcut on their own." : {
       "localizations" : {
         "fr" : {
@@ -488740,6 +490184,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此 DuckDB 組建不接受關閉持久性 secret"
+          }
+        }
+      }
+    },
+    "This build of TablePro cannot do that on Oracle." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette version de TablePro ne peut pas faire cela sur Oracle."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 TablePro 빌드에서는 Oracle에서 이 작업을 수행할 수 없습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro’nun bu derlemesi bunu Oracle üzerinde yapamaz."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bản dựng TablePro này không thể thực hiện việc đó trên Oracle."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此版本的 TablePro 无法在 Oracle 上执行该操作。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此版本的 TablePro 無法在 Oracle 上執行該操作。"
           }
         }
       }
@@ -491828,6 +493312,46 @@
         }
       }
     },
+    "This connection is still reading the rows of another statement. Wait for it to finish, or stop it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette connexion lit encore les lignes d’une autre instruction. Attendez qu’elle se termine, ou arrêtez-la."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 연결은 아직 다른 문의 행을 읽고 있습니다. 끝날 때까지 기다리거나 중지하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu bağlantı hâlâ başka bir ifadenin satırlarını okuyor. Bitmesini bekleyin veya durdurun."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kết nối này vẫn đang đọc các hàng của một câu lệnh khác. Hãy chờ câu lệnh đó hoàn tất, hoặc dừng nó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此连接仍在读取另一条语句的行。请等待其完成，或将其停止。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此連線仍在讀取另一個陳述式的資料列。請等待其完成，或將其停止。"
+          }
+        }
+      }
+    },
     "This connection keeps SQL from reaching files outside the database, so DuckDB did not open %@. Turn on Allow File Access for the connection to let it." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -492148,6 +493672,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此連線只能存取自己的資料庫，因此無法切換到其他資料庫。"
+          }
+        }
+      }
+    },
+    "This connection requires Native Network Encryption, and the server does not offer it. Ask the DBA to enable it, or use TLS instead by setting an SSL mode." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette connexion exige le chiffrement réseau natif, et le serveur ne le propose pas. Demandez au DBA de l’activer, ou utilisez plutôt TLS en définissant un mode SSL."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 연결에는 네이티브 네트워크 암호화가 필요하지만 서버에서 제공하지 않습니다. DBA에게 활성화를 요청하거나, SSL 모드를 설정하여 TLS를 대신 사용하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu bağlantı yerel ağ şifrelemesi gerektiriyor, ancak sunucu bunu sunmuyor. DBA’dan etkinleştirmesini isteyin veya bir SSL modu ayarlayarak bunun yerine TLS kullanın."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kết nối này bắt buộc mã hóa mạng gốc, nhưng máy chủ không hỗ trợ. Hãy nhờ DBA bật tính năng này, hoặc đặt chế độ SSL để dùng TLS thay thế."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此连接要求使用原生网络加密，但服务器未提供。请让 DBA 启用它，或设置 SSL 模式改用 TLS。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此連線要求使用原生網路加密，但伺服器未提供。請要求 DBA 啟用，或設定 SSL 模式改用 TLS。"
           }
         }
       }
@@ -503300,44 +504864,44 @@
         }
       }
     },
-    "This Oracle server is older than release 11.1, which the database driver does not support." : {
+    "This Oracle server is older than release 11.2, which the database driver does not support." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce serveur Oracle est antérieur à la version 11.1, que le pilote de base de données ne prend pas en charge."
+            "value" : "Ce serveur Oracle est antérieur à la version 11.2, que le pilote de base de données ne prend pas en charge."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 Oracle 서버는 릴리스 11.1보다 이전 버전이며 데이터베이스 드라이버에서 지원하지 않습니다."
+            "value" : "이 Oracle 서버는 릴리스 11.2보다 이전 버전이며 데이터베이스 드라이버에서 지원하지 않습니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu Oracle sunucusu, veritabanı sürücüsünün desteklemediği 11.1 sürümünden daha eski."
+            "value" : "Bu Oracle sunucusu, veritabanı sürücüsünün desteklemediği 11.2 sürümünden daha eski."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Máy chủ Oracle này cũ hơn bản 11.1, phiên bản mà driver cơ sở dữ liệu không hỗ trợ."
+            "value" : "Máy chủ Oracle này cũ hơn bản 11.2, phiên bản mà driver cơ sở dữ liệu không hỗ trợ."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此 Oracle 服务器早于 11.1 版，数据库驱动不支持。"
+            "value" : "此 Oracle 服务器早于 11.2 版，数据库驱动不支持。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此 Oracle 伺服器早於 11.1 版，資料庫驅動程式不支援。"
+            "value" : "此 Oracle 伺服器早於 11.2 版，資料庫驅動程式不支援。"
           }
         }
       }
@@ -508325,6 +509889,46 @@
         }
       }
     },
+    "This table has a key, an index or a comment that this account can't read or a file can't hold, so TablePro doesn't write its definition without it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette table a une clé, un index ou un commentaire que ce compte ne peut pas lire ou qu’un fichier ne peut pas contenir. TablePro n’écrit donc pas sa définition sans cet élément."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 테이블에는 이 계정이 읽을 수 없거나 파일에 담을 수 없는 키, 인덱스 또는 주석이 있어, TablePro는 이를 뺀 정의를 작성하지 않습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu tabloda bu hesabın okuyamadığı veya bir dosyanın tutamadığı bir anahtar, dizin veya yorum var; TablePro tanımı bunlar olmadan yazmaz."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bảng này có khóa, chỉ mục hoặc ghi chú mà tài khoản này không đọc được hoặc tệp không chứa được, nên TablePro không viết định nghĩa thiếu phần đó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此表有此账户无法读取或文件无法容纳的键、索引或注释，因此 TablePro 不会写出缺少它的定义。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此資料表有此帳戶無法讀取或檔案無法容納的鍵、索引或註解，因此 TablePro 不會寫出缺少它的定義。"
+          }
+        }
+      }
+    },
     "This table has no options to change." : {
       "localizations" : {
         "fr" : {
@@ -508483,6 +510087,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此資料表沒有觸發器。當插入、更新或刪除列時，觸發器會自動執行。"
+          }
+        }
+      }
+    },
+    "This table is partitioned, and TablePro can't write its partitions into a definition." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette table est partitionnée, et TablePro ne peut pas écrire ses partitions dans une définition."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 테이블은 파티션되어 있으며, TablePro는 파티션을 정의에 작성할 수 없습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu tablo bölümlenmiş ve TablePro bölümlerini bir tanıma yazamaz."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bảng này được phân vùng, và TablePro không viết được các phân vùng vào định nghĩa."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此表已分区，TablePro 无法将其分区写入定义。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此資料表已分割，TablePro 無法將其分割區寫入定義。"
           }
         }
       }
@@ -526484,44 +528128,44 @@
         }
       }
     },
-    "Upgrade the database to 11.1 or later." : {
+    "Upgrade the database to 11.2 or later." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mettez à niveau la base de données vers la version 11.1 ou ultérieure."
+            "value" : "Mettez à niveau la base de données vers la version 11.2 ou ultérieure."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "데이터베이스를 11.1 이상으로 업그레이드하십시오."
+            "value" : "데이터베이스를 11.2 이상으로 업그레이드하십시오."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Veritabanını 11.1 veya sonrasına yükseltin."
+            "value" : "Veritabanını 11.2 veya sonrasına yükseltin."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hãy nâng cấp cơ sở dữ liệu lên 11.1 trở lên."
+            "value" : "Hãy nâng cấp cơ sở dữ liệu lên 11.2 trở lên."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请将数据库升级到 11.1 或更高版本。"
+            "value" : "请将数据库升级到 11.2 或更高版本。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請將資料庫升級到 11.1 或以上版本。"
+            "value" : "請將資料庫升級到 11.2 或以上版本。"
           }
         }
       }

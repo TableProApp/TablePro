@@ -34,6 +34,8 @@ pub(super) struct TeamView<'a> {
     pub(super) items: &'a [TeamLibraryItem],
     pub(super) bases: &'a [(TeamLibraryKind, BaseRow)],
     pub(super) local: &'a TeamLibraryLocal,
+    // What this device keeps against the team's deletion until the person answers, which the store does not hold.
+    pub(super) asked: Vec<TeamLibraryItem>,
     collided: HashSet<(TeamLibraryKind, String)>,
 }
 
@@ -138,6 +140,7 @@ impl<'a> TeamView<'a> {
             items,
             bases,
             local,
+            asked: Vec::new(),
             collided,
         }
     }
@@ -156,11 +159,22 @@ impl<'a> TeamView<'a> {
             .find(|item| item.kind == kind && library_ids_match(&item.id, id))
     }
 
+    fn asked(&self, kind: TeamLibraryKind, id: &str) -> Option<&TeamLibraryItem> {
+        self.asked
+            .iter()
+            .find(|item| item.kind == kind && library_ids_match(&item.id, id))
+    }
+
     fn base(&self, kind: TeamLibraryKind, id: &str) -> Option<&BaseRow> {
         self.bases
             .iter()
             .find(|(held, base)| *held == kind && library_ids_match(&base.key.record_id, id))
             .map(|(_, base)| base)
+    }
+
+    fn deleted(&self, kind: TeamLibraryKind, id: &str) -> bool {
+        self.base(kind, id)
+            .is_some_and(|base| base.deleted == Some(DeletedReason::User))
     }
 
     // The id the team stores for this entity, live or deleted, else its UUID in lower case (0052, Team scope).
@@ -194,11 +208,8 @@ impl<'a> TeamView<'a> {
 
     fn upsert(&self, kind: TeamLibraryKind, id: String, fields: Value, own: bool) -> Planned {
         let held = self.held(kind, &id);
-        let deleted = self
-            .base(kind, &id)
-            .is_some_and(|base| base.deleted == Some(DeletedReason::User));
         match held {
-            None if deleted => Planned::Ask { kind, id, fields, own },
+            None if self.deleted(kind, &id) => Planned::Ask { kind, id, fields, own },
             _ => Planned::Put {
                 kind,
                 fields: with_unknown_members(kind, held.map(|held| &held.fields), fields),
@@ -309,8 +320,14 @@ pub(super) fn connections(view: &TeamView<'_>, connections: &[TeamConnection]) -
 // The connections whose secrets a publish names, under the id the team stores each, left out where `connections` leaves
 // the connection itself out: an id in other case, or a copy Keep Theirs turned down. A publish that names no secret and
 // leaves the copy going where the team's goes, using the same secrets, changes no envelope. Every kind a publish has no
-// value for keeps the team's envelope, as an edit's kinds it does not name do (0101).
-pub(super) fn secret_targets(view: &TeamView<'_>, connections: &[TeamConnection]) -> Vec<SecretTarget> {
+// value for keeps the team's envelope, as an edit's kinds it does not name do (0101). `shown` is what the person saw as
+// the publish began: a connection the team deleted since still has its secrets sealed for that copy, or for an earlier
+// save still asked about.
+pub(super) fn secret_targets(
+    view: &TeamView<'_>,
+    shown: &[TeamLibraryItem],
+    connections: &[TeamConnection],
+) -> Vec<SecretTarget> {
     connections
         .iter()
         .filter_map(|connection| {
@@ -325,7 +342,17 @@ pub(super) fn secret_targets(view: &TeamView<'_>, connections: &[TeamConnection]
                 TeamSecrets::Set(secrets) => (secrets.clone(), Vec::new()),
                 TeamSecrets::Edit { set, cleared } => (set.clone(), cleared.clone()),
             };
-            let held = view.held(kind, &id).map(|held| held.fields.clone());
+            let here = view.held(kind, &id);
+            let against_deletion = here.is_none() && view.deleted(kind, &id);
+            let held = here
+                .or_else(|| view.asked(kind, &id))
+                .or_else(|| {
+                    shown
+                        .iter()
+                        .find(|item| item.kind == kind && library_ids_match(&item.id, &id))
+                        .filter(|_| against_deletion)
+                })
+                .map(|held| held.fields.clone());
             let moved = held.as_ref().is_some_and(|held| changes_secrets(held, &fields));
             if secrets.is_empty() && cleared.is_empty() && !moved {
                 return None;
@@ -336,6 +363,7 @@ pub(super) fn secret_targets(view: &TeamView<'_>, connections: &[TeamConnection]
                 secrets,
                 cleared,
                 held,
+                against_deletion,
             })
         })
         .collect()
@@ -594,7 +622,7 @@ fn deletions(mut removed: Vec<TeamItemRef>) -> Vec<Planned> {
         .collect()
 }
 
-// The named items the team holds, in the spelling it stores.
+// The named items the team holds, in the spelling it stores, and those still asked about, which answers the question.
 pub(super) fn removals(view: &TeamView<'_>, items: &[TeamItemRef]) -> Vec<Planned> {
     let mut planned: Vec<Planned> = Vec::new();
     for item in items {
@@ -603,6 +631,7 @@ pub(super) fn removals(view: &TeamView<'_>, items: &[TeamItemRef]) -> Vec<Planne
         }
         let Some(held) = view
             .held(item.kind, &item.id)
+            .or_else(|| view.asked(item.kind, &item.id))
             .filter(|held| !view.tangled(held.kind, &held.id, &held.fields))
         else {
             continue;

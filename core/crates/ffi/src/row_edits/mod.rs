@@ -20,7 +20,7 @@ use tablepro_session::{OperationError, Session};
 
 use crate::cancel_token::{CancelToken, token};
 use crate::catalog::TableName;
-use crate::error::{BoxedErrorInfo, CoreError};
+use crate::error::{CoreError, ErrorInfo};
 use crate::results::{ResultSet, ResultStore, ValueKind};
 use crate::runtime::on_runtime;
 use crate::ui_model::ChangeSummaryInfo;
@@ -210,9 +210,9 @@ pub struct SavePreview {
 pub enum RowSaveOutcome {
     Saved { rows: Option<u64> },
     // Nothing was written. `row` is the place of the row the save stopped at, when the engine said.
-    RolledBack { error: BoxedErrorInfo, row: Option<u64> },
+    RolledBack { error: Box<ErrorInfo>, row: Option<u64> },
     // The save may have landed in part or in full; saving again could write it twice.
-    Unknown { error: BoxedErrorInfo, row: Option<u64> },
+    Unknown { error: Box<ErrorInfo>, row: Option<u64> },
 }
 
 // Why the tracker refused a save before anything was sent. The app words it.

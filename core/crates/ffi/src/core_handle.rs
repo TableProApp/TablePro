@@ -485,14 +485,18 @@ impl Core {
     fn build(config: HostConfig, secrets: SystemSecrets, tasks: Tasks) -> Arc<Self> {
         let liveness = LivenessPolicy::DESKTOP;
         let deadlines = Arc::new(DefaultDeadlines::new(liveness));
-        let ssh = Arc::new(InProcessSsh::system());
+        let storage_dir = config.storage_dir.filter(|dir| !dir.trim().is_empty());
+        let ssh = Arc::new(if cfg!(target_os = "android") {
+            InProcessSsh::of_app(storage_dir.as_deref().map(Path::new))
+        } else {
+            InProcessSsh::system()
+        });
         let client_version = config.client_version.clone();
         let services = ConnectServices {
             environment: ConnectEnvironment::new(config.client_version),
             ssh: ssh.clone(),
             liveness,
         };
-        let storage_dir = config.storage_dir.filter(|dir| !dir.trim().is_empty());
         let mcp_tokens = match (&secrets.folder_token, &storage_dir) {
             (Some(folder_token), Some(dir)) => folder_token(dir),
             _ => Arc::new(StoredTokens(secrets.items.clone())) as Arc<dyn TokenVault>,
@@ -987,7 +991,9 @@ fn file_name(path: &Path) -> String {
     )
 }
 
+// Most of them save a connection to PostgreSQL or SQLite.
 #[cfg(test)]
+#[cfg(feature = "engines")]
 mod tests {
     use std::collections::HashMap;
     use std::sync::Mutex;

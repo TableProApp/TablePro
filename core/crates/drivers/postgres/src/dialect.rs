@@ -364,7 +364,7 @@ fn column_binding(column: &ColumnInfo, value: &Value) -> Result<Binding, BindErr
             ..
         } => Binding::plain(ParamType::TimestampTz),
         ColumnKind::Timestamp { .. } => Binding::plain(ParamType::Timestamp),
-        ColumnKind::Interval => Binding::plain(ParamType::Interval),
+        ColumnKind::Interval(_) => Binding::plain(ParamType::Interval),
         ColumnKind::Uuid => Binding::plain(ParamType::Uuid),
         ColumnKind::Json { binary: false } => Binding::plain(ParamType::Json),
         ColumnKind::Json { binary: true } => Binding::plain(ParamType::JsonBinary),

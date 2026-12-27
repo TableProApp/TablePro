@@ -7,7 +7,7 @@ use rustls_pki_types::ServerName;
 use tablepro_core::{TlsConfig, TlsMode};
 
 use crate::tls::pem_check::{read_certificates, read_identity};
-use crate::tls::{FixedNameVerifier, TlsSetupError, UnverifiedServerCertVerifier};
+use crate::tls::{ChainOnlyVerifier, FixedNameVerifier, TlsSetupError, UnverifiedServerCertVerifier, system_trust};
 
 pub fn build_client_config(tls: &TlsConfig) -> Result<Option<Arc<ClientConfig>>, TlsSetupError> {
     build(tls, None)
@@ -55,16 +55,16 @@ fn verifier(
     Ok(Some(match tls.mode {
         TlsMode::Disable => return Ok(None),
         TlsMode::Prefer | TlsMode::Require => Arc::new(UnverifiedServerCertVerifier::new(Arc::clone(provider))),
-        // A connect refuses Verify CA before it gets here; reached anyway, it checks the name too rather than less.
+        TlsMode::VerifyCa if let Some(path) = &tls.ca_file => {
+            Arc::new(ChainOnlyVerifier::new(read_certificates(path)?, Arc::clone(provider))?)
+        }
+        // Verify CA without its authority checks the name too rather than less.
         TlsMode::VerifyCa | TlsMode::VerifyFull | TlsMode::Strict => {
             let extra_roots = match &tls.ca_file {
                 Some(path) => read_certificates(path)?,
                 None => Vec::new(),
             };
-            Arc::new(rustls_platform_verifier::Verifier::new_with_extra_roots(
-                extra_roots,
-                Arc::clone(provider),
-            )?)
+            system_trust::verifier(extra_roots, Arc::clone(provider))?
         }
     }))
 }

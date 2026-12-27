@@ -16,7 +16,7 @@ mod wide_integer;
 pub use bit_string::{BitString, BitStringError};
 pub use decimal::{DecimalParseError, SqlDecimal};
 pub use identity::{ValueIdentity, same_value};
-pub use interval::{IntervalParseError, SqlInterval};
+pub use interval::{IntervalParseError, IntervalText, SqlInterval};
 pub use json_text::{JsonText, JsonTextError};
 pub use offset_timestamp::OffsetTimestamp;
 pub use other::OtherValue;

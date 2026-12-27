@@ -425,6 +425,9 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
     func fetchViewDefinitionForExport(view: String, schema: String?) async throws -> String
     func fetchRoutineDDLForExport(_ routine: PluginRoutineInfo) async throws -> String
     func fetchTriggerDDLForExport(_ trigger: PluginTriggerInfo) async throws -> String
+    // The statements that add the table's foreign keys, each in the state it is in, for after every table's rows. Nil
+    // where `fetchForeignKeys` says all there is.
+    func fetchForeignKeyDDL(table: String, schema: String?) async throws -> [String]?
     // `fetchTableDDL` for the tables of the schema it can answer from one snapshot, keyed by table name, each the text
     // the per-table read gives. A table it leaves out is read alone.
     func fetchAllTableDDL(schema: String?) async throws -> [String: String]
@@ -578,6 +581,8 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
     func generateDropColumnSQL(table: String, schema: String?, columnName: String) -> String?
     func generateAddIndexSQL(table: String, schema: String?, index: PluginIndexDefinition) -> String?
     func generateDropIndexSQL(table: String, schema: String?, indexName: String) -> String?
+    // The index as `fetchIndexes` read it, for a driver whose statement depends on what owns it.
+    func generateDropIndexSQL(table: String, schema: String?, index: PluginIndexDefinition) -> String?
     func generateModifyIndexSQL(table: String, schema: String?, oldIndexName: String, newIndex: PluginIndexDefinition) -> String?
     func generateAddForeignKeySQL(table: String, schema: String?, fk: PluginForeignKeyDefinition) -> String?
     func generateDropForeignKeySQL(table: String, schema: String?, constraintName: String) -> String?
@@ -1522,6 +1527,10 @@ public extension PluginDatabaseDriver {
 
     func generateDropIndexSQL(table: String, schema: String?, indexName: String) -> String? {
         generateDropIndexSQL(table: table, indexName: indexName)
+    }
+
+    func generateDropIndexSQL(table: String, schema: String?, index: PluginIndexDefinition) -> String? {
+        generateDropIndexSQL(table: table, schema: schema, indexName: index.name)
     }
 
     func generateModifyIndexSQL(

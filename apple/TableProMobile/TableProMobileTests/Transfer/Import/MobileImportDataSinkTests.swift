@@ -73,6 +73,20 @@ struct MobileImportDataSinkTests {
         ["id": .text(id), "name": .text(name)]
     }
 
+    @Test("An Oracle file that leaves the listed container runs on, as the file's statements and not the app's")
+    func fileStatementsRunAsTheFiles() async throws {
+        let driver = MockDatabaseDriver()
+        let sink = MobileImportDataSink(driver: driver, databaseType: .oracle)
+        let file = ["ALTER SESSION SET CONTAINER = PDB2", "INSERT INTO people (id) VALUES (1)"]
+        driver.scriptedExecuteResults = file.map { _ in
+            .success(QueryResult(columns: [], rows: [], rowsAffected: 1, executionTime: 0))
+        }
+
+        for statement in file { try await sink.execute(statement: statement) }
+
+        #expect(driver.fileStatements == file)
+    }
+
     @Test("Insert writes every row in a transaction of the import's own and commits it")
     func insertCommitsItsOwnTransaction() async throws {
         let driver = try await people()

@@ -11,12 +11,14 @@ static RUNTIME: OnceLock<Result<Runtime, String>> = OnceLock::new();
 // Built once while any other caller waits, so no spare runtime is ever dropped on a runtime thread.
 pub(crate) fn tasks() -> Result<Tasks, CoreError> {
     let built = RUNTIME.get_or_init(|| {
-        Builder::new_multi_thread()
+        let mut builder = Builder::new_multi_thread();
+        builder
             .worker_threads(worker_count())
             .enable_all()
-            .thread_name("tablepro-core")
-            .build()
-            .map_err(|error| error.to_string())
+            .thread_name("tablepro-core");
+        #[cfg(target_os = "android")]
+        builder.on_thread_start(crate::android::attach_thread);
+        builder.build().map_err(|error| error.to_string())
     });
     match built {
         Ok(runtime) => Ok(Tasks::new(runtime.handle().clone())),
