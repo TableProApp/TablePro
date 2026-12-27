@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import app.tablepro.grid.gridShortcuts
 import app.tablepro.navigation.TableProNavigation
+import app.tablepro.query.queryShortcuts
 import app.tablepro.theme.TableProTheme
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -29,6 +30,7 @@ class MainActivity : ComponentActivity() {
         deviceId: Int,
     ) {
         super.onProvideKeyboardShortcuts(data, menu, deviceId)
+        data += queryShortcuts(resources)
         data += gridShortcuts(resources)
     }
 }

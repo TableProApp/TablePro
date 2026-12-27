@@ -23,6 +23,8 @@
     <string name="query_placeholder">Write a query</string>
     <string name="query_run">Run</string>
     <string name="query_run_options">More ways to run</string>
+    <!-- In the system's list of keyboard shortcuts. -->
+    <string name="query_run_statement">Run the selection or the statement at the cursor</string>
     <string name="query_run_all">Run all</string>
     <string name="query_stop">Stop</string>
     <string name="query_stopping">Stopping</string>
