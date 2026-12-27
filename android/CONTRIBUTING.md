@@ -52,7 +52,11 @@ Start an emulator or connect a phone, then:
 ./gradlew :app:installDebug
 ```
 
-An emulator reaches your computer at `10.0.2.2`. On Android 17, allow the local network when the app asks.
+An emulator reaches your computer at `10.0.2.2`. On Android 17 that needs the local network permission, which you can grant yourself:
+
+```bash
+adb shell pm grant app.tablepro.debug android.permission.ACCESS_LOCAL_NETWORK
+```
 
 Tests that need a phone are in `src/androidTest/`:
 

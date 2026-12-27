@@ -25,7 +25,7 @@ Always pass `--platform android`. The steps run on a Mac or Linux. `android/CONT
 - The first build compiles the core for the phone and for your computer. It takes several minutes and several GB in `target/`.
 - An error that names `app.tablepro.ffi` often means the core's API changed under the Kotlin code.
 - `UnsatisfiedLinkError` in a JVM test means the core for the computer wasn't found. On an emulator it means the APK lacks its kind of processor.
-- A connect that waits and times out on Android 17 can be the local network permission: `android/docs/decisions/0005-local-network.md`.
+- A connect to the local network that times out on Android 17, or fails with `transport.local_network_blocked`, lacks a permission. `android/CONTRIBUTING.md` says how to grant it, and `android/docs/decisions/0005-local-network.md` why it exists.
 - A crash only in the release build is a missing R8 rule. `android/ffi/consumer-rules.pro` has the ones JNA needs.
 
 ## Emulators

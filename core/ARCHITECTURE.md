@@ -59,7 +59,7 @@ core/crates/
 |---|---|
 | `core` | no workspace crate |
 | `net` | `core` |
-| `storage` | `core`; `sqlcipher-sys` on Linux and Windows |
+| `storage` | `core`; `sqlcipher-sys` on Linux, Windows and Android |
 | `process` | no workspace crate |
 | `ssh` | `core`, `process`, and `net` with its `in-process` feature |
 | `foreign-import` | `core`, `storage` |
@@ -67,7 +67,7 @@ core/crates/
 | `drivers/postgres`, `drivers/mysql`, `drivers/mssql`, `drivers/oracle`, `drivers/clickhouse`, `drivers/cassandra`, `drivers/redis`, `drivers/mongodb` | `core`, `net` |
 | `sqlite-dialect` | `core` |
 | `drivers/libsql` | `core`, `net`, `sqlite-dialect` |
-| `drivers/sqlite` | `core`, `sqlite-dialect`; `sqlcipher-sys` on Linux and Windows |
+| `drivers/sqlite` | `core`, `sqlite-dialect`; `sqlcipher-sys` on Linux, Windows and Android |
 | `drivers/duckdb` | `core` |
 | `drivers/hana` | `core`, `process` |
 | `session` | `core`, `net`, `process`, `ssh`, `storage` |
