@@ -131,7 +131,10 @@ fn modification(dialect: &OracleDialect, alteration: &ColumnAlteration) -> Resul
         let column_type = draft.column_type.column_type(dialect, &draft.name)?;
         // Oracle has no way to take a default away, and reads DEFAULT NULL as none.
         parts.push(match default_sql(dialect, &draft.name, &draft.default, &column_type)? {
-            Some(default) => format!("{} {default}", default_keyword(Some(stated(alteration)))),
+            Some(default) => {
+                let keyword = default_keyword(dialect, &draft.name, Some(stated(alteration)))?;
+                format!("{keyword} {default}")
+            }
             None => "DEFAULT NULL".to_owned(),
         });
     }

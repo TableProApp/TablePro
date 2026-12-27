@@ -9,6 +9,7 @@ use tablepro_core::meta::TableRef;
 use crate::dialect::{OracleDialect, quote, string_literal};
 
 const FIRST_WITH_NEWER_COLUMNS: u32 = 12;
+const FIRST_WITH_ON_NULL_FOR_UPDATE: u32 = 23;
 
 pub(super) fn column_definition(dialect: &OracleDialect, column: &DraftColumn) -> Result<String, BuildDdlError> {
     let resolved = column.column_type.resolve(dialect, &column.name)?;
@@ -44,13 +45,10 @@ pub(super) fn column_definition(dialect: &OracleDialect, column: &DraftColumn) -
             });
         }
         // An identity is NOT NULL on its own.
-        parts.push(identity(attributes));
+        parts.push(identity(dialect, &column.name, attributes)?);
         return Ok(parts.join(" "));
     } else if let Some(default) = default {
-        let keyword = default_keyword(attributes);
-        if older && keyword != "DEFAULT" {
-            return Err(refused(DdlOperation::ColumnDefault));
-        }
+        let keyword = default_keyword(dialect, &column.name, attributes)?;
         parts.push(format!("{keyword} {default}"));
     }
     if !column.nullable {
@@ -60,23 +58,43 @@ pub(super) fn column_definition(dialect: &OracleDialect, column: &DraftColumn) -
 }
 
 // The one attribute the catalogue leaves unmodeled is the clause itself, DEFAULT ON NULL.
-pub(super) fn default_keyword(attributes: Option<&ColumnAttributes>) -> &str {
-    attributes
-        .and_then(|attributes| attributes.unmodeled.first())
-        .map_or("DEFAULT", |attribute| attribute.name.as_str())
+pub(super) fn default_keyword<'a>(
+    dialect: &OracleDialect,
+    column: &str,
+    attributes: Option<&'a ColumnAttributes>,
+) -> Result<&'a str, BuildDdlError> {
+    let Some(clause) = attributes.and_then(|attributes| attributes.unmodeled.first()) else {
+        return Ok("DEFAULT");
+    };
+    let first_with_it = match clause.name.ends_with("UPDATE") {
+        true => FIRST_WITH_ON_NULL_FOR_UPDATE,
+        false => FIRST_WITH_NEWER_COLUMNS,
+    };
+    if dialect.major_version() < first_with_it {
+        return Err(BuildDdlError::Refused {
+            column: column.to_owned(),
+            operation: DdlOperation::ColumnDefault,
+            reason: RefusalReason::EngineUnsupported,
+        });
+    }
+    Ok(&clause.name)
 }
 
-fn identity(attributes: Option<&ColumnAttributes>) -> String {
+fn identity(
+    dialect: &OracleDialect,
+    column: &str,
+    attributes: Option<&ColumnAttributes>,
+) -> Result<String, BuildDdlError> {
     let kind = match attributes.map(|attributes| attributes.identity) {
         Some(IdentityStyle::GeneratedAlways) => "ALWAYS".to_owned(),
-        Some(IdentityStyle::GeneratedByDefault) => format!("BY {}", default_keyword(attributes)),
+        Some(IdentityStyle::GeneratedByDefault) => format!("BY {}", default_keyword(dialect, column, attributes)?),
         _ => "BY DEFAULT ON NULL".to_owned(),
     };
     let options = attributes
         .and_then(|attributes| attributes.identity_seed.as_ref())
         .and_then(sequence_options)
         .unwrap_or_default();
-    format!("GENERATED {kind} AS IDENTITY{options}")
+    Ok(format!("GENERATED {kind} AS IDENTITY{options}"))
 }
 
 // Counting up stops at 1 and counting down at -1 unless told otherwise, so a start outside that needs its own limit.
