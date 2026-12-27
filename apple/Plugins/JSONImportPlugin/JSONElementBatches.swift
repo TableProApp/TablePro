@@ -30,7 +30,7 @@ nonisolated struct JSONStreamedElements: JSONElementSequence {
         guard hasMore else { return nil }
         let value = try reader.readValue()
         hasMore = try reader.continueArray()
-        let object: Any = try autoreleasepool { try JSONSerialization.jsonObject(with: value, options: .fragmentsAllowed) }
+        let object: Any = try autoreleasepool { try JSONValueParser.parse(value) }
         return object
     }
 

@@ -18,8 +18,7 @@ nonisolated enum JSONImportParsing {
 
     static func object(fromLine line: Data) throws -> NSDictionary? {
         guard !isBlank(line) else { return nil }
-        let object = try JSONSerialization.jsonObject(with: line)
-        guard let dict = object as? NSDictionary else {
+        guard let dict = try JSONValueParser.parse(line) as? NSDictionary else {
             throw PluginImportError.importFailed("Each line must be a JSON object")
         }
         return dict
@@ -82,7 +81,7 @@ nonisolated enum JSONImportParsing {
             let value = try reader.readValue()
             guard names.insert(name).inserted else { continue }
             try autoreleasepool {
-                try body(name, try JSONSerialization.jsonObject(with: value, options: .fragmentsAllowed))
+                try body(name, try JSONValueParser.parse(value))
             }
         } while try reader.continueObject()
     }
@@ -166,6 +165,8 @@ nonisolated enum JSONImportParsing {
                 return .text(number.boolValue ? "true" : "false")
             }
             return .text(NumberText.text(for: number))
+        case let raw as NumberText.RawNumber:
+            return .text(raw.text)
         case let string as String:
             return .text(string)
         default:
@@ -197,7 +198,7 @@ nonisolated enum JSONImportParsing {
         let rows = try JSONDocumentOutline.rows(in: &reader, targetTable: targetTable) { reader, slot in
             let value = try reader.readValue()
             try autoreleasepool {
-                let object = try JSONSerialization.jsonObject(with: value, options: .fragmentsAllowed)
+                let object = try JSONValueParser.parse(value)
                 guard let slot, let row = object as? NSDictionary else { return }
                 surveys[slot, default: JSONFieldSurvey()].add(row)
             }
