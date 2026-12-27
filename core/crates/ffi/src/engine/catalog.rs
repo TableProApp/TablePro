@@ -145,6 +145,20 @@ impl EngineSession {
         .await
     }
 
+    // One object that is no table, for a file: `after_rows` has its indexes and comments.
+    pub async fn object_script(
+        &self,
+        object: ObjectEntry,
+        cancel: Option<Arc<CancelToken>>,
+    ) -> Result<Option<EngineTableScript>, CoreError> {
+        let object = ObjectInfo::try_from(object)?;
+        self.on_catalog(cancel, |connection, options| async move {
+            let script = connection.fetch_object_script(&object, options).await?;
+            Ok(script.map(EngineTableScript::from))
+        })
+        .await
+    }
+
     pub async fn row_estimate(
         &self,
         table: TableName,

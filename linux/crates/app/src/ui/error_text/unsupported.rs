@@ -72,6 +72,9 @@ pub(super) fn unsupported_message(feature: UnsupportedFeature) -> String {
         UnsupportedFeature::PartitionedTableScript => {
             gettext("This table is partitioned, and its SQL file would make it without its partitions.")
         }
+        UnsupportedFeature::ScriptRunsCommands => gettext(
+            "A line of this object’s SQL file would run as a command of its own, so TablePro does not write it.",
+        ),
         UnsupportedFeature::FileBackup => gettext("This database cannot be backed up to a file."),
         UnsupportedFeature::QueryPlan => gettext("There is no query plan for this statement on this connection."),
     }
@@ -118,6 +121,7 @@ mod tests {
             UnsupportedFeature::SqlDump,
             UnsupportedFeature::IncompleteTableScript,
             UnsupportedFeature::PartitionedTableScript,
+            UnsupportedFeature::ScriptRunsCommands,
             UnsupportedFeature::FileBackup,
             UnsupportedFeature::QueryPlan,
             UnsupportedFeature::CopyFromStdin,

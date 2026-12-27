@@ -12295,6 +12295,9 @@ New fingerprint: {2}</value>
   <data name="Error_unsupported_partitioned_table_script" xml:space="preserve">
     <value>This table is partitioned, and its SQL file would make it without its partitions.</value>
   </data>
+  <data name="Error_unsupported_script_runs_commands" xml:space="preserve">
+    <value>A line of this object's SQL file would run as a command of its own, so TablePro doesn't write it.</value>
+  </data>
   <data name="Error_unsupported_query_plan" xml:space="preserve">
     <value>There's no query plan for this statement on this connection.</value>
   </data>
