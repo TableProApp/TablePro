@@ -26,6 +26,10 @@ use crate::errors::{extended_of, map_error};
 use crate::interrupt::{InterruptFlag, SqliteStop};
 use crate::sqlite_standalone::SqliteStandalone;
 
+/// How long past the grace a stop waits for the copy to go, which on
+/// Windows takes until SQLite has closed it.
+const HELD_UP_LIMIT: Duration = Duration::from_secs(30);
+
 /// The database a backup copies, and how to open it.
 #[derive(Debug)]
 pub(crate) struct BackupSource {
@@ -108,14 +112,18 @@ async fn copy(
     let partial = target.partial.clone();
     let whole = Arc::new(AtomicBool::new(false));
     let copied_whole = whole.clone();
+    let (removed, gone) = tokio::sync::oneshot::channel::<()>();
+    let mut removed = Some(removed);
     let close = async move {
-        // A disk that holds up a write holds up the close too, and the app may quit meanwhile.
+        // A disk that holds up a write holds up the close too, and the app may quit meanwhile. Windows removes no file
+        // SQLite still has open.
         if cfg!(unix) && !whole.load(Ordering::SeqCst) {
             remove(partial.clone()).await;
+            removed = None;
         }
         close.await;
-        // Windows removes no file SQLite still has open.
         drop(partial);
+        drop(removed);
     };
     let flag = InterruptFlag::new();
     let stop = Arc::new(SqliteStop::new(flag.clone()));
@@ -138,6 +146,10 @@ async fn copy(
     let copied = calls
         .run_read_then_close(options.clone(), standalone, stop, work, close)
         .await;
+    // The call answers at the grace, done or not, and nothing removes the copy once the app has quit.
+    if copied.is_err() {
+        let _ = tokio::time::timeout(HELD_UP_LIMIT, gone).await;
+    }
     match copied {
         // A write held up by the disk past the grace. Only the backup's own connection went with it.
         Err(DriverError::ConnectionLost {
@@ -370,6 +382,7 @@ fn is_beside(source: &Path, path: &Path) -> bool {
 mod tests {
     #![allow(clippy::disallowed_methods, reason = "a test makes its FIFO with mkfifo")]
 
+    use sqlx::Connection as _;
     use tablepro_core::{ServerCode, ServerDiagnostics};
     use tempfile::TempDir;
     use tokio_util::sync::CancellationToken;
@@ -474,6 +487,53 @@ mod tests {
         assert_eq!(names_in(&directory), ["shop.db"]);
         // Lets the open end, and the connection with it.
         drop(std::fs::OpenOptions::new().write(true).open(&path).unwrap());
+        calls.shutdown().await;
+    }
+
+    // The grace is over before SQLite has let go of the copy, as when the disk holds up a write.
+    #[tokio::test]
+    async fn a_copy_stopped_with_no_grace_left_is_gone_when_the_stop_answers() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("shop.db");
+        let filled = SqliteConnectOptions::new().filename(&path).create_if_missing(true);
+        let mut filling = SqlxConnection::connect_with(&filled).await.unwrap();
+        for sql in [
+            "CREATE TABLE t (body BLOB)",
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 60000) \
+             INSERT INTO t SELECT randomblob(1000) FROM n",
+        ] {
+            filling.execute(sql).await.unwrap();
+        }
+        filling.close().await.unwrap();
+        let calls = OwnedCalls::new(Duration::from_millis(1));
+        let source = BackupSource {
+            path: path.clone(),
+            options: SqliteConnectOptions::new().filename(&path).read_only(true),
+            access: Access::Plain,
+            lock_timeout: Duration::from_secs(1),
+        };
+        let cancel = CancellationToken::new();
+        let options = CallOptions::new(None, cancel.clone());
+        let written = || {
+            std::fs::read_dir(directory.path())
+                .unwrap()
+                .flatten()
+                .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+                .filter_map(|entry| entry.metadata().ok())
+                .any(|copy| copy.len() > 0)
+        };
+        let stopping = async {
+            while !written() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            cancel.cancel();
+        };
+
+        let destination = directory.path().join("backup.db");
+        let (stopped, ()) = tokio::join!(back_up(&calls, source, &destination, options), stopping);
+
+        assert_eq!(stopped, Err(DriverError::Cancelled));
+        assert_eq!(names_in(&directory), ["shop.db"]);
         calls.shutdown().await;
     }
 
