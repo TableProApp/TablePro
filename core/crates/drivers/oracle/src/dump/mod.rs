@@ -54,7 +54,7 @@ const TABLES_SQL: &str = "SELECT t.owner, t.table_name, t.temporary, t.duration,
         (SELECT MAX('Y') FROM sys.all_external_tables x WHERE x.owner = t.owner AND x.table_name = t.table_name), \
         (SELECT MAX('Y') FROM sys.all_nested_tables n \
             WHERE n.owner = t.owner AND n.parent_table_name = t.table_name), \
-        m.comments \
+        m.comments, t.partitioned \
     FROM sys.all_all_tables t \
     LEFT JOIN sys.all_tab_comments m ON m.owner = t.owner AND m.table_name = t.table_name \
     WHERE t.nested = 'NO' AND t.secondary = 'N' AND (t.iot_type IS NULL OR t.iot_type = 'IOT') \
@@ -167,7 +167,13 @@ pub(crate) fn read_table_script(
     };
     let after = read.tables()?;
     read.catalog.objects.extend(after.in_order());
-    let (created, after): (Vec<_>, Vec<_>) = without_client_commands(read.catalog)
+    let catalog = without_client_commands(read.catalog);
+    if !catalog.tables.is_empty() && !catalog.skipped.is_empty() {
+        return Err(DriverError::Unsupported {
+            feature: UnsupportedFeature::IncompleteTableScript,
+        });
+    }
+    let (created, after): (Vec<_>, Vec<_>) = catalog
         .objects
         .into_iter()
         .partition(|object| object.kind == DumpObjectKind::Table);
@@ -391,6 +397,12 @@ impl CatalogRead<'_> {
             if unsupported {
                 self.skip(DumpObjectKind::Table, &key.0, &key.1, DumpSkipReason::NotSupported);
                 continue;
+            }
+            // Without its partitions a table takes rows the original refuses.
+            if self.table.is_some() && cells.yes(8) {
+                return Err(DriverError::Unsupported {
+                    feature: UnsupportedFeature::PartitionedTableScript,
+                });
             }
             let temporary = cells.yes(2).then(|| match cells.is(3, "SYS$SESSION") {
                 true => Temporary::Session,

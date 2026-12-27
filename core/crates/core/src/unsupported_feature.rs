@@ -72,6 +72,10 @@ pub enum UnsupportedFeature {
     PasswordVerifier,
     /// A whole database written as one SQL file.
     SqlDump,
+    // A table whose own SQL file would leave out a foreign key, an index or a comment.
+    IncompleteTableScript,
+    // A table whose own SQL file would make it without its partitions.
+    PartitionedTableScript,
     /// A consistent copy of the database written straight to a local file.
     FileBackup,
     // A plan this engine does not fetch, or a statement the server returned no plan for.
@@ -112,6 +116,8 @@ impl UnsupportedFeature {
             Self::AuthPlugin => "unsupported.auth_plugin",
             Self::PasswordVerifier => "unsupported.password_verifier",
             Self::SqlDump => "unsupported.sql_dump",
+            Self::IncompleteTableScript => "unsupported.incomplete_table_script",
+            Self::PartitionedTableScript => "unsupported.partitioned_table_script",
             Self::FileBackup => "unsupported.file_backup",
             Self::QueryPlan => "unsupported.query_plan",
         }
@@ -152,6 +158,10 @@ impl fmt::Display for UnsupportedFeature {
             Self::AuthPlugin => f.write_str("this account's authentication plugin"),
             Self::PasswordVerifier => f.write_str("this account's password verifier"),
             Self::SqlDump => f.write_str("a SQL dump"),
+            Self::IncompleteTableScript => {
+                f.write_str("a script of this table with all its keys, indexes and comments")
+            }
+            Self::PartitionedTableScript => f.write_str("a script of a partitioned table"),
             Self::FileBackup => f.write_str("a file backup"),
             Self::QueryPlan => f.write_str("a query plan for this statement"),
         }

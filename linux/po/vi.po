@@ -5835,6 +5835,22 @@ msgid "This database cannot be exported as a SQL file."
 msgstr "Không thể xuất cơ sở dữ liệu này thành tệp SQL."
 
 #: crates/app/src/ui/error_text/unsupported.rs
+msgid ""
+"This table’s SQL file would leave out a foreign key, an index or a comment, "
+"because this account cannot see the other table or the text cannot go in a "
+"file."
+msgstr ""
+"Tệp SQL của bảng này sẽ thiếu một khóa ngoại, một chỉ mục hoặc một chú thích, "
+"vì tài khoản này không thấy bảng kia hoặc nội dung đó không ghi vào tệp được."
+
+#: crates/app/src/ui/error_text/unsupported.rs
+msgid ""
+"This table is partitioned, and its SQL file would make it without its "
+"partitions."
+msgstr ""
+"Bảng này có phân vùng, và tệp SQL của nó sẽ tạo bảng không có phân vùng."
+
+#: crates/app/src/ui/error_text/unsupported.rs
 #: crates/app/src/ui/workspace/database_transfer.rs
 msgid "This database cannot be backed up to a file."
 msgstr "Không thể sao lưu cơ sở dữ liệu này ra tệp."

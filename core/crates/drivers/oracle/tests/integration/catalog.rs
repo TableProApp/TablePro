@@ -1,7 +1,8 @@
 use tablepro_core::ddl::{DdlDialect, DdlPlan, TableDefinition};
-use tablepro_core::meta::{ObjectInfo, ObjectKind};
+use tablepro_core::meta::{EditorRefusal, ObjectInfo, ObjectKind};
 use tablepro_core::{
-    CatalogDetails, Connection, DriverError, TableRef, TriggerScope, TriggerTarget, TriggerTiming, WorkspaceSettings,
+    CatalogDetails, Connection, DriverError, TableRef, TriggerScope, TriggerTarget, TriggerTiming, UnsupportedFeature,
+    WorkspaceSettings,
 };
 
 use crate::support::{
@@ -68,6 +69,63 @@ async fn a_schema_is_read_whole() {
     .await
     .expect("an administrator's connection");
     schemas_are_counted(self::details(admin.as_ref()), "SYS").await;
+    what_a_text_would_lose_is_said(connection, modern).await;
+    let limited = dial(fixture_options_as(
+        &fixture,
+        &fixture.limited_credentials(),
+        WorkspaceSettings::workspace(true),
+    ))
+    .await
+    .expect("a connection");
+    a_script_has_every_key_or_none_is_written(connection, limited.as_ref(), &fixture.limited_credentials().username)
+        .await;
+}
+
+async fn what_a_text_would_lose_is_said(connection: &dyn Connection, modern: bool) {
+    let view = ObjectInfo::new(Some(OWNER.to_owned()), "LOW_SALES", ObjectKind::View);
+    let read = || async {
+        let read = connection.fetch_object_definition(&view, within(CALL)).await;
+        read.expect("a definition").expect("its text")
+    };
+    let with_trigger = read().await;
+    assert_eq!(with_trigger.refusal, Some(EditorRefusal::LosesTriggers));
+    let running = session(connection).await;
+    run_ok(running.as_ref(), &with_trigger.sql).await;
+    assert_eq!(read().await.refusal, None);
+
+    if modern {
+        assert_eq!(
+            connection.fetch_table_script(&owned("SALES"), within(CALL)).await,
+            Err(DriverError::Unsupported {
+                feature: UnsupportedFeature::PartitionedTableScript
+            })
+        );
+    }
+}
+
+async fn a_script_has_every_key_or_none_is_written(owner: &dyn Connection, limited: &dyn Connection, reader: &str) {
+    setup(
+        owner,
+        &[
+            "CREATE TABLE visits (id NUMBER(9), place NUMBER(9) REFERENCES places (id), note CLOB)",
+            &format!("GRANT SELECT ON visits TO {reader}"),
+        ],
+    )
+    .await;
+    let visits = owned("VISITS");
+
+    let whole = owner
+        .fetch_table_script(&visits, within(CALL))
+        .await
+        .expect("a script")
+        .expect("a table");
+    assert_eq!(whole.foreign_keys.len(), 1, "{whole:?}");
+    assert_eq!(
+        limited.fetch_table_script(&visits, within(CALL)).await,
+        Err(DriverError::Unsupported {
+            feature: UnsupportedFeature::IncompleteTableScript
+        })
+    );
 }
 
 async fn tables_are_listed(details: &dyn CatalogDetails, modern: bool) {

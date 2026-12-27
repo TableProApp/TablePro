@@ -66,6 +66,12 @@ pub(super) fn unsupported_message(feature: UnsupportedFeature) -> String {
             "The server keeps this account’s password in a form TablePro cannot use. Ask the server’s administrator to set the password again.",
         ),
         UnsupportedFeature::SqlDump => gettext("This database cannot be exported as a SQL file."),
+        UnsupportedFeature::IncompleteTableScript => gettext(
+            "This table’s SQL file would leave out a foreign key, an index or a comment, because this account cannot see the other table or the text cannot go in a file.",
+        ),
+        UnsupportedFeature::PartitionedTableScript => {
+            gettext("This table is partitioned, and its SQL file would make it without its partitions.")
+        }
         UnsupportedFeature::FileBackup => gettext("This database cannot be backed up to a file."),
         UnsupportedFeature::QueryPlan => gettext("There is no query plan for this statement on this connection."),
     }
@@ -110,6 +116,8 @@ mod tests {
             UnsupportedFeature::EditorCommand { command: "MONITOR" },
             UnsupportedFeature::AuthPlugin,
             UnsupportedFeature::SqlDump,
+            UnsupportedFeature::IncompleteTableScript,
+            UnsupportedFeature::PartitionedTableScript,
             UnsupportedFeature::FileBackup,
             UnsupportedFeature::QueryPlan,
             UnsupportedFeature::CopyFromStdin,

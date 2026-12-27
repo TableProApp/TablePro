@@ -168,7 +168,8 @@ pub trait Connection: Send + Sync {
         })
     }
 
-    // None for what no file can carry: no table of that name, or one of a kind a dump leaves out.
+    // None for what no file can carry: no table of that name, or one of a kind a dump leaves out. A table the script would
+    // change or leave a part of out is an error, so nobody takes it for whole.
     async fn fetch_table_script(
         &self,
         _table: &TableRef,
