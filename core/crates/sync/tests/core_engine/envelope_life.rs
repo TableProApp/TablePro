@@ -47,16 +47,13 @@ async fn remove(device: &Device, world: &World) -> TeamPublish {
 // The team takes the connection's deletion, and the push of its password's is cut.
 async fn half_removed(world: &World) {
     let before = revision(world);
-    let (reached, release) = world.owner.wire.hold_next_push();
+    let (reached, release) = world.owner.wire.hold_next_password_deletion();
     tokio::join!(remove(&world.owner, world), async {
         reached.notified().await;
-        release.notify_one();
-        while revision(world) == before {
-            tokio::task::yield_now().await;
-        }
         world.owner.wire.cut_next_push();
+        release.notify_one();
     });
-    assert!(password_lives(world));
+    assert!(revision(world) > before && password_lives(world));
 }
 
 // The connection beside another item, so the team is never empty.
@@ -139,18 +136,16 @@ async fn a_connection_a_teammate_brings_back_keeps_its_password() {
                 let mut world = shop_world(encrypted).await;
                 back.prepare(&world).await;
                 let before = revision(&world);
-                let (reached, release) = world.owner.wire.hold_next_push();
+                let (reached, release) = world.owner.wire.hold_next_password_deletion();
                 tokio::join!(remove(&world.owner, &world), async {
                     reached.notified().await;
-                    release.notify_one();
-                    while revision(&world) == before {
-                        tokio::task::yield_now().await;
-                    }
+                    assert!(revision(&world) > before && password_lives(&world), "{case}");
                     if answered {
                         world.owner.wire.lose_next_answer();
                     } else {
                         world.owner.wire.cut_next_push();
                     }
+                    release.notify_one();
                 });
                 assert_eq!(password_lives(&world), !answered, "{case}");
                 world.owner = world.owner.restarted().await;
@@ -172,19 +167,13 @@ async fn a_password_deletion_on_its_way_takes_nothing_from_a_connection_that_cam
             let world = shop_world(encrypted).await;
             back.prepare(&world).await;
             let before = revision(&world);
-            let (reached, release) = world.owner.wire.hold_next_push();
+            let (reached, release) = world.owner.wire.hold_next_password_deletion();
             let removing = async {
                 remove(&world.owner, &world).await;
             };
             let keeping = async {
                 reached.notified().await;
-                release.notify_one();
-                while revision(&world) == before {
-                    tokio::task::yield_now().await;
-                }
-                let (reached, release) = world.owner.wire.hold_next_push();
-                reached.notified().await;
-                assert!(password_lives(&world));
+                assert!(revision(&world) > before && password_lives(&world));
                 back.bring(&world).await;
                 release.notify_one();
             };
@@ -270,7 +259,6 @@ async fn adding_a_removed_connection_again_keeps_the_password_the_team_still_has
     for encrypted in [false, true] {
         let world = shop_world(encrypted).await;
         half_removed(&world).await;
-        assert!(password_lives(&world));
 
         world.owner.wire.cut_next_push();
         publish_connection(&world.owner, world.team, connection("Shop", 5432, TeamSecrets::Keep)).await;
