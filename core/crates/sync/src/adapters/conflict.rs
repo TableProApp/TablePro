@@ -17,7 +17,7 @@ use crate::api::control::{ConflictChoice, TeamConflict, conflict_digest};
 use crate::api::error::SyncError;
 use crate::api::ids::RecordKey;
 use crate::api::state::{
-    ApprovalRow, BaseRow, ConflictRow, HeldReason, HeldRow, Row, RowKey, RowRange, StateStore, Table,
+    ApprovalRow, BaseRow, ConflictRow, HeldReason, HeldRow, Row, RowKey, RowRange, Standing, StateStore, Table,
 };
 use crate::api::transport::PulledRecord;
 use crate::engine::{Adapters, Fence};
@@ -124,7 +124,9 @@ pub fn overlay(onto: &Value, from: Option<&Value>, names: &[String]) -> Value {
 }
 
 // What a pull of a record with an open conflict merges: the base it had before the conflict in the contested members,
-// and the device's own values in them, beside the store's copy and the base for the rest.
+// and the device's own values in them, beside the store's copy and the base for the rest. Against a deletion the row
+// alone has the device's side: the store may still show the team's last copy, or nothing. A row with no base stands
+// against one with no members, or a deletion would end the conflict unasked.
 pub fn sides(
     row: &ConflictRow,
     base: Option<&BaseRow>,
@@ -133,10 +135,15 @@ pub fn sides(
     if !over_members(row) {
         let base = base.map(|base| BaseRow {
             deleted: None,
-            fields: row.base.clone(),
+            fields: Some(row.base.clone().unwrap_or_else(|| Value::Object(Default::default()))),
             ..base.clone()
         });
-        return (base, stored.cloned());
+        let mine = row.mine.as_ref().map(|mine| LocalRecord {
+            record_id: row.key.record_id.clone(),
+            fields: mine.clone(),
+            standing: stored.map_or(Standing::Syncs, |stored| stored.standing),
+        });
+        return (base, mine);
     }
     let names = contested(row);
     let base = base.map(|base| BaseRow {

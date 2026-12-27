@@ -2131,6 +2131,113 @@ async fn a_pull_killed_before_its_commit_ends_the_conflicts_it_settled_and_no_ot
     }
 }
 
+async fn delete_users(world: &World) {
+    let item = TeamItemRef {
+        kind: TeamLibraryKind::Query,
+        id: id(FIRST),
+    };
+    world
+        .editor
+        .sync
+        .remove_team_items(world.team, vec![item])
+        .await
+        .unwrap();
+}
+
+// The editor publishes over their own deletion, which asks first.
+async fn bring_users_back(world: &World, text: &str) {
+    edit_users(world, text).await;
+    let conflict = world.editor.sync.conflicts().await.unwrap().remove(0);
+    let mine = ConflictChoice::KeepMine;
+    world
+        .editor
+        .sync
+        .resolve_conflict(conflict.key, conflict.digest, mine)
+        .await
+        .unwrap();
+    world.editor.pass().await;
+    assert_eq!(unsent(&world.editor).await, 0);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Next {
+    Nothing,
+    AnotherDeletion,
+    TheTextBack,
+    AnotherText,
+}
+
+// The deletion meets a conflict whose store shows the team's text, and the pull after it settles the item again.
+#[tokio::test]
+async fn keep_mine_has_the_person_s_text_whatever_follows_a_deletion() {
+    for (sealed, killed) in [(false, false), (false, true), (true, false), (true, true)] {
+        for next in [
+            Next::Nothing,
+            Next::AnotherDeletion,
+            Next::TheTextBack,
+            Next::AnotherText,
+        ] {
+            for typed_since in [false, true] {
+                let at = format!("sealed {sealed} killed {killed} {next:?} typed since {typed_since}");
+                let world = plain_world().await;
+                if sealed {
+                    turn_on(&world).await;
+                    assert_converted(&world).await;
+                }
+                world.owner.pass().await;
+                world.owner.wire.cut_next_push();
+                publish(&world.owner, world.team, vec![query(FIRST, "Users", "select 'mine'")]).await;
+                edit_users(&world, "select 'theirs'").await;
+                world.owner.pass().await;
+                delete_users(&world).await;
+                if killed {
+                    world.owner.kill.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+                assert_eq!(world.owner.try_pass().await.is_err(), killed, "{at}");
+                let mut mine = "select 'mine'";
+                if typed_since {
+                    mine = "select 'newer'";
+                    publish(&world.owner, world.team, vec![query(FIRST, "Users", mine)]).await;
+                }
+                match next {
+                    Next::Nothing => {}
+                    Next::AnotherDeletion => {
+                        bring_users_back(&world, "select 'back'").await;
+                        delete_users(&world).await;
+                    }
+                    Next::TheTextBack => bring_users_back(&world, "select 'theirs'").await,
+                    Next::AnotherText => bring_users_back(&world, "select 'back'").await,
+                }
+                world.owner.pass().await;
+
+                let mut conflicts = world.owner.sync.conflicts().await.unwrap();
+                assert_eq!(conflicts.len(), 1, "{at}");
+                let conflict = conflicts.remove(0);
+                assert_eq!(conflict.mine.as_ref().unwrap()["query"], mine, "{at}");
+                let theirs = conflict.theirs.as_ref().map(|theirs| theirs["query"].clone());
+                let team = match next {
+                    Next::Nothing | Next::AnotherDeletion => None,
+                    Next::TheTextBack => Some(json!("select 'theirs'")),
+                    Next::AnotherText => Some(json!("select 'back'")),
+                };
+                assert_eq!(theirs, team, "{at}");
+                world
+                    .owner
+                    .sync
+                    .resolve_conflict(conflict.key, conflict.digest, ConflictChoice::KeepMine)
+                    .await
+                    .unwrap();
+                world.owner.pass().await;
+                assert_eq!(unsent(&world.owner).await, 0, "{at}");
+                for device in [&world.owner, &world.editor] {
+                    device.pass().await;
+                    assert_eq!(sql(device, world.team, FIRST).as_deref(), Some(mine), "{at}");
+                }
+            }
+        }
+    }
+}
+
 // The owner's clean-up after a restart cannot know what their other computer still holds.
 #[tokio::test]
 async fn a_clean_up_after_a_restart_does_not_delete_what_only_the_other_computer_holds() {
