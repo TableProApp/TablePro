@@ -75,6 +75,12 @@ pub trait SqlDialect: Send + Sync + std::fmt::Debug {
         None
     }
 
+    // True of an empty value that reads as NULL though the server keeps the two apart. None for a type that has none, and
+    // the type is None where the app doesn't know it.
+    fn empty_read_as_null(&self, _column_sql: &str, _column_type: Option<&ColumnType>) -> Option<String> {
+        None
+    }
+
     // The condition of an UPDATE or DELETE that may match rows alike and is to change one of them.
     fn one_row_matching(&self, predicate: String) -> String {
         predicate

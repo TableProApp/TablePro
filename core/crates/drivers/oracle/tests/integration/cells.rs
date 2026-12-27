@@ -1,14 +1,15 @@
 use tablepro_core::app_sql::{
-    AppCellInput, AppColumn, AppParameter, AppRowChange, AppRowEdit, AppRowRefusal, AppValue, fill_placeholders,
-    row_writes,
+    AppCellInput, AppColumn, AppParameter, AppRowChange, AppRowEdit, AppRowRefusal, AppRowWrite, AppValue,
+    fill_placeholders, row_writes,
 };
 use tablepro_core::column::ResultColumn;
+use tablepro_core::dialect::SqlDialect;
 use tablepro_core::edit::{CellInput, EditContext, parse_edit_text};
 use tablepro_core::export::value_text;
 use tablepro_core::{Connection, EditorSession, ResultEvent, RunEnd, RunOptions, TableRef, Value};
 use tokio_util::sync::CancellationToken;
 
-use crate::support::{Events, columns, connect, owned, run_ok, session, setup, start};
+use crate::support::{Events, columns, connect, owned, run_ok, scalar, session, setup, start, text};
 use crate::write_batch::{page, save, update};
 
 struct Cell {
@@ -307,7 +308,7 @@ async fn read(session: &dyn EditorSession, sql: &str) -> Read {
     }
 }
 
-// Finds the row by all it held, and by its key where that can't: the type has no `=`, or an empty LOB reads as NULL.
+// Finds the row by all it held, and by its key where that can't, since the type has no `=`.
 async fn type_over(
     connection: &dyn Connection,
     session: &dyn EditorSession,
@@ -315,7 +316,6 @@ async fn type_over(
     read: &Read,
     row: usize,
     typed: AppValue,
-    keyed: bool,
 ) -> Result<(), String> {
     let change = AppRowChange {
         row: 0,
@@ -330,13 +330,20 @@ async fn type_over(
     let by_key = || writes(&["ID".to_owned()]);
     let writes = match writes(&[]) {
         Err(AppRowRefusal::NotComparable { .. }) => by_key(),
-        _ if keyed => by_key(),
         writes => writes,
     }
     .map_err(|refusal| format!("{refusal:?}"))?;
+    carry_out(dialect.as_ref(), session, writes).await
+}
+
+async fn carry_out(
+    dialect: &dyn SqlDialect,
+    session: &dyn EditorSession,
+    writes: Vec<AppRowWrite>,
+) -> Result<(), String> {
     for write in writes {
         let parameters: Vec<AppParameter> = write.parameters.into_iter().map(AppParameter::untyped).collect();
-        let statement = fill_placeholders(dialect.as_ref(), &write.sql, &parameters).map_err(|e| format!("{e:?}"))?;
+        let statement = fill_placeholders(dialect, &write.sql, &parameters).map_err(|e| format!("{e:?}"))?;
         let events = Events::default();
         let summary = session
             .control()
@@ -422,17 +429,7 @@ async fn a_cell_of_every_type_shows_its_value_and_takes_an_edit() {
         }
         for (row, (sql, expected)) in cell.stored.iter().enumerate() {
             check(sql, &shown(&first.rows[row][1]), &format!("{expected}{ends}"));
-            if let Err(error) = type_over(
-                connection,
-                session,
-                &table,
-                &first,
-                row,
-                typed(cell.typed),
-                sql.starts_with("EMPTY_"),
-            )
-            .await
-            {
+            if let Err(error) = type_over(connection, session, &table, &first, row, typed(cell.typed)).await {
                 check(sql, &error, "an edit");
             }
         }
@@ -450,4 +447,74 @@ async fn a_cell_of_every_type_shows_its_value_and_takes_an_edit() {
     }
 
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_row_without_a_key_is_not_written_where_an_empty_lob_and_a_null_look_alike() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let connection = connection.as_ref();
+    let dialect = connection.dialect();
+    let session = session(connection).await;
+    let session = session.as_ref();
+    let table = owned("ALIKE");
+    // RAW is a parameter, so each place of the condition needs its own.
+    setup(
+        connection,
+        &[
+            "CREATE TABLE alike (n NUMBER, r RAW(4), c CLOB, nc NCLOB, b BLOB)",
+            "INSERT INTO alike VALUES (7, HEXTORAW('CAFE'), NULL, NULL, NULL)",
+            "INSERT INTO alike VALUES (7, HEXTORAW('CAFE'), NULL, NULL, EMPTY_BLOB())",
+            "INSERT INTO alike VALUES (8, HEXTORAW('CAFE'), EMPTY_CLOB(), EMPTY_CLOB(), NULL)",
+            "INSERT INTO alike VALUES (8, HEXTORAW('CAFE'), EMPTY_CLOB(), EMPTY_CLOB(), NULL)",
+            "INSERT INTO alike VALUES (9, HEXTORAW('CAFE'), NULL, NULL, NULL)",
+        ],
+    )
+    .await;
+    let mut found = read(session, "SELECT * FROM alike ORDER BY n").await;
+    let left = async || {
+        text(
+            &scalar(
+                connection,
+                "SELECT LISTAGG(n, ' ') WITHIN GROUP (ORDER BY n) FROM alike",
+            )
+            .await,
+        )
+    };
+
+    for named in [true, false] {
+        if !named {
+            for column in &mut found.columns {
+                column.type_name = None;
+            }
+        }
+        let delete = |row: usize| {
+            let edit = AppRowEdit::Delete {
+                original: Some(found.rows[row].clone()),
+            };
+            row_writes(
+                dialect.as_ref(),
+                &table,
+                &found.columns,
+                &[],
+                &[AppRowChange { row: 0, edit }],
+            )
+            .expect("a write")
+        };
+        for row in [0, 1] {
+            let refused = carry_out(dialect.as_ref(), session, delete(row)).await;
+            assert!(refused.is_err(), "{named} {row}");
+        }
+        assert_eq!(left().await, if named { "7 7 8 8 9" } else { "7 7 8" });
+        let sure = if named { vec![2, 4] } else { vec![3] };
+        for row in sure {
+            assert_eq!(
+                carry_out(dialect.as_ref(), session, delete(row)).await,
+                Ok(()),
+                "{named} {row}"
+            );
+        }
+    }
+    assert_eq!(left().await, "7 7");
 }

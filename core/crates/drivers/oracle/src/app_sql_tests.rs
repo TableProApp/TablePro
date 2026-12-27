@@ -364,6 +364,40 @@ fn a_changed_row_is_found_by_its_key_or_by_all_it_held() {
 }
 
 #[test]
+fn a_null_that_may_be_an_empty_value_finds_a_row_only_where_all_alike_are_the_same() {
+    let delete = AppRowEdit::Delete {
+        original: Some(vec![AppValue::Bytes(vec![7]), AppValue::Null]),
+    };
+    let found = |type_name: Option<&str>| {
+        let body = AppColumn {
+            type_name: type_name.map(str::to_owned),
+            ..column("BODY", "")
+        };
+        let write = writes(&[column("ID", "RAW(4)"), body], &[], vec![delete.clone()])
+            .unwrap()
+            .remove(0);
+        (write.sql, write.parameters.len())
+    };
+    let alike = "\"ID\" = ? AND (\"BODY\" IS NULL OR LENGTH(\"BODY\") = 0)";
+    let guarded = format!(
+        "DELETE FROM \"SHOP\".\"ORDERS\" WHERE ({alike} AND EXISTS (SELECT 1 FROM \"SHOP\".\"ORDERS\" WHERE {alike} \
+         HAVING COUNT(DISTINCT CASE WHEN LENGTH(\"BODY\") = 0 THEN 1 ELSE 0 END) = 1)) AND ROWNUM = 1"
+    );
+
+    for type_name in [Some("CLOB"), Some("NCLOB"), Some("BLOB"), None] {
+        assert_eq!(found(type_name), (guarded.clone(), 2), "{type_name:?}");
+    }
+    for type_name in ["VARCHAR2(9)", "BFILE", "XMLTYPE"] {
+        let (sql, parameters) = found(Some(type_name));
+        assert!(
+            sql.ends_with("WHERE (\"ID\" = ? AND \"BODY\" IS NULL) AND ROWNUM = 1"),
+            "{sql}"
+        );
+        assert_eq!(parameters, 1);
+    }
+}
+
+#[test]
 fn a_change_that_could_reach_the_wrong_row_is_refused() {
     let columns = [column("ID", "NUMBER"), column("NAME", "CLOB")];
     let original = [text("7"), text("a")];

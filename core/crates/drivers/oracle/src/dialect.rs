@@ -279,6 +279,12 @@ impl SqlDialect for OracleDialect {
         Some(format!("REGEXP_LIKE({column_sql}, {pattern_sql}{flags})"))
     }
 
+    fn empty_read_as_null(&self, column_sql: &str, column_type: Option<&ColumnType>) -> Option<String> {
+        column_type
+            .is_none_or(|column_type| matches!(column_type.name.as_str(), "CLOB" | "NCLOB" | "BLOB"))
+            .then(|| format!("LENGTH({column_sql}) = 0"))
+    }
+
     fn one_row_matching(&self, predicate: String) -> String {
         format!("({predicate}) AND ROWNUM = 1")
     }
