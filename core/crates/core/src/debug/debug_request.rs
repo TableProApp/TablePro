@@ -11,6 +11,8 @@ pub struct DebugRequest {
     pub option_values: BTreeMap<String, String>,
     // The schema an unqualified name resolves in while the routine runs. None is the login's own.
     pub schema: Option<String>,
+    // Run on each session the debugger opens, before anything else.
+    pub startup: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

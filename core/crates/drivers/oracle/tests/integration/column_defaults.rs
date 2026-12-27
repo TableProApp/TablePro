@@ -142,7 +142,8 @@ async fn a_default_reads_as_what_it_puts_in_and_is_written_back_the_same() {
         .iter()
         .find(|table| table.table == "SHAPES")
         .expect("the table");
-    assert_eq!(listed.columns, columns(connection, &owned("SHAPES")).await);
+    let infos: Vec<_> = listed.columns.iter().map(|column| column.info.clone()).collect();
+    assert_eq!(infos, columns(connection, &owned("SHAPES")).await);
 
     let dialect = connection.dialect();
     let other = |column: &ColumnDefinition| match (&column.info.default, column.info.column_type.name.as_str()) {

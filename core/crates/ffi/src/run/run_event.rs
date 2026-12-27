@@ -47,6 +47,8 @@ pub enum RunEvent {
         severity: String,
         message: String,
         code: Option<String>,
+        // Set on an error or a warning of the unit the statement compiled.
+        unit: Option<CompiledUnit>,
     },
     /// The run raised more notices than it keeps; `retained` came before
     /// this and the rest are gone.
@@ -59,6 +61,15 @@ pub enum RunEvent {
         outcome: RunOutcome,
         transaction: TransactionStateTag,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CompiledUnit {
+    // None where the statement named none.
+    pub schema: Option<String>,
+    pub name: String,
+    // The server's own word, such as PACKAGE BODY.
+    pub kind: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -151,6 +162,11 @@ impl From<ServerNotice> for RunEvent {
             severity: notice.severity,
             message: notice.message,
             code: notice.code.as_ref().map(ToString::to_string),
+            unit: notice.unit.map(|unit| CompiledUnit {
+                schema: unit.schema,
+                name: unit.name,
+                kind: unit.kind,
+            }),
         }
     }
 }

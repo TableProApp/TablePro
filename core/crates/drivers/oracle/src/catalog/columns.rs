@@ -71,7 +71,7 @@ pub(crate) fn schema_columns(
     let mut tables: Vec<TableColumns> = Vec::new();
     for row in session.rows(&columns_sql(&server.info, ""), &[text(owner)])? {
         let cells = Cells::new(&row, "ALL_TAB_COLS");
-        let (table, column) = (cells.required_text(19)?, column_definition(&cells, owner)?.info);
+        let (table, column) = (cells.required_text(19)?, column_definition(&cells, owner)?);
         match tables.last_mut() {
             Some(last) if last.table == table => last.columns.push(column),
             _ => tables.push(TableColumns {

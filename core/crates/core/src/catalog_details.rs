@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 
 use crate::call_options::CallOptions;
-use crate::column::ColumnInfo;
+use crate::ddl::ColumnDefinition;
 use crate::error::DriverError;
 use crate::foreign_key_info::ForeignKeyInfo;
 use crate::meta::{ObjectKind, TableRef};
@@ -15,6 +15,10 @@ pub trait CatalogDetails: Send + Sync {
     // Tables, views and materialized views. No schema means the one names without one resolve in.
     async fn table_summaries(&self, schemas: &[String], options: CallOptions)
     -> Result<Vec<TableSummary>, DriverError>;
+
+    // With what an identity, a computed column and DEFAULT ON NULL say, which `Connection::fetch_columns` leaves out.
+    async fn table_columns(&self, table: &TableRef, options: CallOptions)
+    -> Result<Vec<ColumnDefinition>, DriverError>;
 
     async fn schema_columns(&self, schema: &str, options: CallOptions) -> Result<Vec<TableColumns>, DriverError>;
 
@@ -52,7 +56,7 @@ pub struct TableSummary {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TableColumns {
     pub table: String,
-    pub columns: Vec<ColumnInfo>,
+    pub columns: Vec<ColumnDefinition>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,6 +119,8 @@ pub struct TriggerSummary {
     pub events: String,
     pub enabled: bool,
     pub condition: Option<String>,
+    // The statement that makes it, and turns it off where it is. `None` where the login may not read it.
+    pub definition: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

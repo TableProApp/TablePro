@@ -139,6 +139,7 @@ impl OracleConnection {
             debugger_host,
             ports,
             schema: request.schema,
+            startup: request.startup,
         })
     }
 }

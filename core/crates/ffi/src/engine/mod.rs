@@ -3,6 +3,7 @@
 
 mod browse;
 mod catalog;
+mod catalog_details;
 mod connect;
 mod debug_error;
 mod debug_session;
@@ -17,6 +18,10 @@ mod value;
 
 pub use browse::{EngineBrowse, EngineColumnKind, EngineFilterOp, EngineFilterRule, EngineScript, EngineSort};
 pub use catalog::{EngineScriptStatement, EngineTableScript};
+pub use catalog_details::{
+    EnginePartition, EngineRoutineSummary, EngineSchemaSummary, EngineTableColumns, EngineTableForeignKeys,
+    EngineTableSummary, EngineTriggerScope, EngineTriggerSummary, EngineTriggerTarget, EngineTriggerTiming,
+};
 pub use connect::{EngineOptions, connect_engine};
 pub use debug_error::{EngineConnectBackFailure, EngineDebugError};
 pub use debug_session::{
@@ -35,6 +40,10 @@ pub use principals::{
     EnginePrivilegeScope, EngineRoleMembership,
 };
 pub use rows::{EngineCell, EngineCellEdit, EngineColumn, EngineRowChange, EngineRowRefusal, EngineRowWrite};
-pub use session::EngineSession;
-pub use structure::{EngineColumnDefinition, EngineIdentity, EnginePlan, EngineTableChange};
+pub use session::{EngineHeldState, EngineSession};
+pub use structure::{
+    EngineColumnDefinition, EngineColumnReorder, EngineDefaultOnNull, EngineIdentity, EnginePlan, EngineProgramKind,
+    EngineRelationKind, EngineTableChange,
+};
+pub use tunnel::{EngineForwardReply, EngineForwarder};
 pub use value::{EngineParameter, EngineValue, EngineValueKind};

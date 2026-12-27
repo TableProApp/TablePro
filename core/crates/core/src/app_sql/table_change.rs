@@ -3,7 +3,7 @@ use crate::ddl::{
     BuildDdlError, ChangedAttributes, ColumnAlteration, ColumnAttributes, ColumnDefinition, ColumnRename, DdlDialect,
     DdlOperation, DdlPlan, DraftColumn, DraftProblem, DraftType, DropTableOptions, GeneratedColumn, GeneratedStorage,
     IdentityStyle, PrimaryKeyConstraint, RefusalReason, SaveBlocker, TableChanges, TableDefinition, TableDraft,
-    TruncateTableOptions,
+    TruncateTableOptions, UnmodeledAttribute,
 };
 use crate::dialect::SqlDialect;
 use crate::foreign_key_info::ForeignKeyInfo;
@@ -18,6 +18,7 @@ pub struct AppColumnDefinition {
     pub identity: Option<AppIdentity>,
     // What follows DEFAULT: a literal with its quotes, or an expression.
     pub default_sql: Option<String>,
+    pub default_on_null: Option<AppDefaultOnNull>,
     // What the server computes the column from.
     pub generated_sql: Option<String>,
     pub comment: Option<String>,
@@ -27,6 +28,30 @@ pub struct AppColumnDefinition {
 pub enum AppIdentity {
     Always,
     ByDefault,
+}
+
+// Where the default takes the place of a NULL that was given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppDefaultOnNull {
+    Insert,
+    InsertAndUpdate,
+}
+
+impl AppDefaultOnNull {
+    const ALL: [Self; 2] = [Self::Insert, Self::InsertAndUpdate];
+
+    // What a column that has it lists as its one attribute with no model.
+    fn clause(self) -> &'static str {
+        match self {
+            Self::Insert => "DEFAULT ON NULL",
+            Self::InsertAndUpdate => "DEFAULT ON NULL FOR INSERT AND UPDATE",
+        }
+    }
+
+    pub fn of(attributes: &ColumnAttributes) -> Option<Self> {
+        let clause = attributes.unmodeled.first()?.name.as_str();
+        Self::ALL.into_iter().find(|on_null| on_null.clause() == clause)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -50,6 +75,7 @@ pub enum AppTableChange {
     Rename(String),
     Drop {
         cascade: bool,
+        if_exists: bool,
     },
     Truncate {
         cascade: bool,
@@ -87,10 +113,10 @@ pub fn plan_table_change(
             indexes,
             foreign_keys,
         } => return create(dialect, ddl, table, columns, key, indexes, foreign_keys),
-        AppTableChange::Drop { cascade } => {
+        AppTableChange::Drop { cascade, if_exists } => {
             let options = DropTableOptions {
                 cascade: *cascade,
-                ..DropTableOptions::default()
+                if_exists: *if_exists,
             };
             return Ok(ddl.plan_drop_table(table, options)?);
         }
@@ -114,7 +140,10 @@ pub fn plan_table_change(
         AppTableChange::ChangeColumn { from, to } => {
             let before = definition(dialect, from);
             let draft = changed_column(dialect, from, to, &before)?;
-            let changed = ChangedAttributes::between(&before, &draft);
+            let mut changed = ChangedAttributes::between(&before, &draft);
+            changed.default |= from.default_on_null != to.default_on_null;
+            // The clause is what keeps NULL out, so the engine settles that too as it takes the clause away.
+            changed.nullability &= from.default_on_null.is_none() || to.default_on_null.is_some();
             if changed.any() {
                 changes.altered_columns.push(ColumnAlteration {
                     original: before.clone(),
@@ -143,6 +172,20 @@ pub fn plan_table_change(
         return Ok(DdlPlan::from_sql([]));
     }
     Ok(ddl.plan_alter_table(&original, &changes)?)
+}
+
+// For a table whose rows came with their own numbers.
+pub fn plan_identity_restart(
+    dialect: &dyn SqlDialect,
+    table: &TableRef,
+    columns: &[AppColumnDefinition],
+) -> Result<DdlPlan, BuildDdlError> {
+    let ddl = dialect
+        .ddl()
+        .ok_or(BuildDdlError::Unsupported(DdlOperation::RestartIdentity))?;
+    let mut table = known_table(table);
+    table.columns = columns.iter().map(|column| definition(dialect, column)).collect();
+    ddl.plan_restart_identity(&table)
 }
 
 // One column as CREATE TABLE writes it, for the person to copy.
@@ -229,6 +272,12 @@ fn changed_column(
     {
         return Err(refused(DdlOperation::AlterAutoIncrement, RefusalReason::IdentityColumn).into());
     }
+    let replaces_null = from.default_on_null != to.default_on_null;
+    if replaces_null && to.identity.is_some() {
+        return Err(refused(DdlOperation::AlterAutoIncrement, RefusalReason::IdentityColumn).into());
+    }
+    let mut original = before.clone();
+    original.attributes.unmodeled = on_null_clause(to);
     let column_type = match from.type_name.trim().eq_ignore_ascii_case(to.type_name.trim()) {
         true => DraftType::Catalog(before.info.column_type.clone()),
         false => DraftType::Typed(to.type_name.clone()),
@@ -238,7 +287,7 @@ fn changed_column(
         false => typed_default(dialect, to)?,
     };
     Ok(DraftColumn {
-        original: Some(before.clone()),
+        original: Some(original),
         nullable: to.nullable,
         auto_increment: to.identity.is_some(),
         default,
@@ -283,9 +332,15 @@ fn definition(dialect: &dyn SqlDialect, column: &AppColumnDefinition) -> ColumnD
                 Some(AppIdentity::Always) => IdentityStyle::GeneratedAlways,
             },
             generated,
+            unmodeled: on_null_clause(column),
             ..ColumnAttributes::default()
         },
     )
+}
+
+fn on_null_clause(column: &AppColumnDefinition) -> Vec<UnmodeledAttribute> {
+    let clause = column.default_on_null.map(AppDefaultOnNull::clause);
+    clause.map(UnmodeledAttribute::new).into_iter().collect()
 }
 
 fn column_info(name: &str, column_type: ColumnType, nullable: bool) -> ColumnInfo {

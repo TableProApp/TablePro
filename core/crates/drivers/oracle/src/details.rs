@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use tablepro_core::ddl::ColumnDefinition;
 use tablepro_core::meta::TableRef;
 use tablepro_core::{
     CallOptions, CatalogDetails, DriverError, PartitionInfo, RoutineSummary, SchemaSummary, TableColumns,
@@ -22,6 +23,18 @@ impl CatalogDetails for OracleConnection {
         let schemas = schemas.to_vec();
         self.read(options, move |session, server| {
             catalog::table_summaries(session, server, &schemas)
+        })
+        .await
+    }
+
+    async fn table_columns(
+        &self,
+        table: &TableRef,
+        options: CallOptions,
+    ) -> Result<Vec<ColumnDefinition>, DriverError> {
+        let table = table.clone();
+        self.read(options, move |session, server| {
+            catalog::column_definitions(session, server, &server.relation(&table))
         })
         .await
     }

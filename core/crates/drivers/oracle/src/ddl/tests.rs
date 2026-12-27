@@ -435,10 +435,13 @@ fn a_default_on_null_stays_one_when_its_value_or_type_changes() {
         defaulting(ColumnDefault::Literal(Value::Text("old".to_owned()))),
         ["ALTER TABLE \"SHOP\".\"ORDERS\" MODIFY (\"STATUS\" DEFAULT ON NULL 'old')"]
     );
+    let dropped = defaulting(ColumnDefault::None);
     assert_eq!(
-        defaulting(ColumnDefault::None),
-        ["ALTER TABLE \"SHOP\".\"ORDERS\" MODIFY (\"STATUS\" DEFAULT NULL)"]
+        dropped[0],
+        "ALTER TABLE \"SHOP\".\"ORDERS\" MODIFY (\"STATUS\" DEFAULT NULL)"
     );
+    // The column took no NULL because of the clause, and the draft still says it takes none.
+    assert!(dropped[1].contains("(\"STATUS\" NOT NULL)"), "{dropped:?}");
 }
 
 #[test]

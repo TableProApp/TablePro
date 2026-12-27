@@ -21,6 +21,7 @@ use super::run::{Run, RunParts};
 use super::support::{self, CALL_END_WAIT};
 use super::unit::{Unit, quoted};
 use crate::endpoint::OracleEndpoint;
+use crate::errors::ends_connection;
 use crate::server_output;
 
 // How long the database gets to connect back.
@@ -36,6 +37,7 @@ pub(super) struct Launch {
     pub(super) debugger_host: String,
     pub(super) ports: RangeInclusive<u16>,
     pub(super) schema: Option<String>,
+    pub(super) startup: Vec<String>,
 }
 
 pub(super) struct Launcher {
@@ -134,7 +136,27 @@ impl Launcher {
 
     async fn open(&self) -> Result<Arc<dyn DebugChannel>, DebugError> {
         let link = self.endpoint.open_workspace(&self.cancel).await?;
-        Ok(Arc::new(LinkChannel::new(link)))
+        let channel = Arc::new(LinkChannel::new(link));
+        tokio::select! {
+            biased;
+            () = self.cancel.cancelled() => return Err(cancelled()),
+            started = self.run_startup(&*channel) => started?,
+        }
+        Ok(channel)
+    }
+
+    // One the server refuses does not keep the person from debugging, as it does not keep them from connecting.
+    async fn run_startup(&self, channel: &dyn DebugChannel) -> Result<(), DebugError> {
+        for statement in &self.launch.startup {
+            if let Err(error) = channel.execute(statement, &[]).await {
+                let error = DebugError::from(error);
+                match &error {
+                    DebugError::Driver(cause) if ends_connection(cause) => return Err(error),
+                    _ => tracing::warn!(%error, "a startup statement failed on a debug session"),
+                }
+            }
+        }
+        Ok(())
     }
 
     async fn open_target(&self) -> Result<Arc<dyn DebugChannel>, DebugError> {

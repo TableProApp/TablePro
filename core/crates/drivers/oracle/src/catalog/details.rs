@@ -6,6 +6,7 @@ use tablepro_core::{
     TriggerTarget, TriggerTiming, Value,
 };
 
+use super::objects::trigger_statement;
 use super::{Cells, relation_rows};
 use crate::encode::{Bind, text};
 use crate::errors::ends_connection;
@@ -32,6 +33,12 @@ const TABLES_SQL: &str = "SELECT x.owner, x.name, x.kind, x.partitioned, \
     LEFT JOIN sys.all_tab_comments m ON m.owner = x.owner AND m.table_name = x.name \
     LEFT JOIN sys.all_mview_comments s ON x.kind = 'MVIEW' AND s.owner = x.owner AND s.mview_name = x.name \
     ORDER BY x.owner, x.name";
+
+// TRIGGER_BODY leaves out when the trigger fires.
+const TRIGGER_SOURCES_SQL: &str = "SELECT s.owner, s.name, s.text FROM sys.all_source s \
+    WHERE s.type = 'TRIGGER' AND (s.owner, s.name) IN \
+        (SELECT g.owner, g.trigger_name FROM sys.all_triggers g WHERE {scope}) \
+    ORDER BY s.owner, s.name, s.line";
 
 // An interval-partitioned table answers the most it may have.
 const PARTITION_COUNTS_SQL: &str = "SELECT p.owner, p.table_name, p.partition_count FROM sys.all_part_tables p \
@@ -192,11 +199,28 @@ pub(crate) fn triggers(
             )
         }
     };
-    session
+    let mut triggers = session
         .rows(&TRIGGERS_SQL.replace("{scope}", condition), &binds)?
         .iter()
         .map(|row| trigger_summary(&Cells::new(row, "ALL_TRIGGERS")))
-        .collect()
+        .collect::<Result<Vec<_>, _>>()?;
+    if triggers.is_empty() {
+        return Ok(triggers);
+    }
+    let mut sources: HashMap<(String, String), String> = HashMap::new();
+    for row in session.rows(&TRIGGER_SOURCES_SQL.replace("{scope}", condition), &binds)? {
+        let cells = Cells::new(&row, "ALL_SOURCE");
+        let source = sources
+            .entry((cells.required_text(0)?, cells.required_text(1)?))
+            .or_default();
+        source.push_str(&cells.text(2).unwrap_or_default());
+    }
+    for trigger in &mut triggers {
+        let source = sources.remove(&(trigger.schema.clone(), trigger.name.clone()));
+        trigger.definition =
+            source.map(|source| trigger_statement(&source, &trigger.schema, &trigger.name, trigger.enabled));
+    }
+    Ok(triggers)
 }
 
 fn trigger_summary(cells: &Cells<'_>) -> Result<TriggerSummary, DriverError> {
@@ -214,6 +238,7 @@ fn trigger_summary(cells: &Cells<'_>) -> Result<TriggerSummary, DriverError> {
         events: cells.text(3).unwrap_or_default().trim().to_owned(),
         enabled: cells.is(7, "ENABLED"),
         condition: cells.text(8).map(|condition| condition.trim().to_owned()),
+        definition: None,
     })
 }
 

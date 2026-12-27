@@ -1,12 +1,22 @@
-use tablepro_core::app_sql::{self, AppChangeRefusal, AppColumnDefinition, AppIdentity, AppTableChange};
-use tablepro_core::ddl::{BuildDdlError, DdlOperation, DdlPlan, DropTableOptions};
+use std::sync::Arc;
+
+use tablepro_core::app_sql::{
+    self, AppChangeRefusal, AppColumnDefinition, AppDefaultOnNull, AppIdentity, AppTableChange,
+};
+use tablepro_core::ddl::{
+    BuildDdlError, ColumnReorder, DdlDialect, DdlOperation, DdlPlan, DropTableOptions, DroppableObject,
+};
+use tablepro_core::dialect::SqlDialect;
+use tablepro_core::meta::ObjectKind;
 
 use super::session::EngineSession;
+use crate::cancel_token::CancelToken;
 use crate::catalog::TableName;
 use crate::catalog_change::DroppableObjectTag;
 use crate::designer::{
     ForeignKeyInput, IndexInput, SaveBlockerTag, blocker_tag, foreign_key_info, index_info, refused_build,
 };
+use crate::error::CoreError;
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct EngineColumnDefinition {
@@ -18,6 +28,8 @@ pub struct EngineColumnDefinition {
     // What follows DEFAULT: a literal with its quotes, or an expression.
     #[uniffi(default = None)]
     pub default_sql: Option<String>,
+    #[uniffi(default = None)]
+    pub default_on_null: Option<EngineDefaultOnNull>,
     // What the server computes the column from.
     #[uniffi(default = None)]
     pub generated_sql: Option<String>,
@@ -29,6 +41,31 @@ pub struct EngineColumnDefinition {
 pub enum EngineIdentity {
     Always,
     ByDefault,
+}
+
+// Where the default takes the place of a NULL that was given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum EngineDefaultOnNull {
+    Insert,
+    InsertAndUpdate,
+}
+
+impl From<AppDefaultOnNull> for EngineDefaultOnNull {
+    fn from(on_null: AppDefaultOnNull) -> Self {
+        match on_null {
+            AppDefaultOnNull::Insert => Self::Insert,
+            AppDefaultOnNull::InsertAndUpdate => Self::InsertAndUpdate,
+        }
+    }
+}
+
+impl From<EngineDefaultOnNull> for AppDefaultOnNull {
+    fn from(on_null: EngineDefaultOnNull) -> Self {
+        match on_null {
+            EngineDefaultOnNull::Insert => Self::Insert,
+            EngineDefaultOnNull::InsertAndUpdate => Self::InsertAndUpdate,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -67,6 +104,7 @@ pub enum EngineTableChange {
     // `cascade` drops the foreign keys that point at the table too.
     Drop {
         cascade: bool,
+        if_exists: bool,
     },
     // `cascade` empties the tables that point at it too.
     Truncate {
@@ -81,7 +119,32 @@ pub struct EnginePlan {
     pub refusal: Option<SaveBlockerTag>,
 }
 
+// `undo` puts back the columns that a reorder stopped halfway left out.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct EngineColumnReorder {
+    pub plan: EnginePlan,
+    pub undo: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum EngineProgramKind {
+    Function,
+    Procedure,
+    Trigger,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum EngineRelationKind {
+    Table,
+    View,
+    MaterializedView,
+}
+
 impl EnginePlan {
+    fn unsupported(operation: DdlOperation) -> Self {
+        Self::refused(BuildDdlError::Unsupported(operation).into())
+    }
+
     pub(super) fn refused(refusal: AppChangeRefusal) -> Self {
         Self {
             statements: Vec::new(),
@@ -95,7 +158,7 @@ impl EnginePlan {
     pub(super) fn of<Refusal: Into<AppChangeRefusal>>(plan: Result<DdlPlan, Refusal>) -> Self {
         match plan {
             Ok(plan) => Self {
-                statements: plan.sql().into_iter().map(str::to_owned).collect(),
+                statements: statements(&plan),
                 refusal: None,
             },
             Err(refusal) => Self::refused(refusal.into()),
@@ -113,8 +176,6 @@ impl EnginePlan {
     }
 }
 
-// Renaming a view, comments, dropping routines and triggers, moving columns and restarting an identity wait for the
-// plans of the same names in `core::ddl`.
 #[uniffi::export]
 impl EngineSession {
     pub fn plan_table_change(&self, table: TableName, change: EngineTableChange) -> EnginePlan {
@@ -123,13 +184,86 @@ impl EngineSession {
     }
 
     // A table is dropped by `plan_table_change`.
-    pub fn plan_object_drop(&self, object: DroppableObjectTag, name: TableName) -> EnginePlan {
+    pub fn plan_object_drop(&self, object: DroppableObjectTag, name: TableName, if_exists: bool) -> EnginePlan {
+        self.planned(DroppableObject::from(object).operation(), |ddl| {
+            let options = DropTableOptions {
+                if_exists,
+                ..DropTableOptions::default()
+            };
+            ddl.plan_drop_object(object.into(), &name.into(), options)
+        })
+    }
+
+    pub fn plan_program_drop(&self, kind: EngineProgramKind, name: TableName, if_exists: bool) -> EnginePlan {
+        self.planned(DdlOperation::DropProgram, |ddl| {
+            ddl.plan_drop_program(kind.into(), &name.into(), if_exists)
+        })
+    }
+
+    // An empty comment takes the one there away. A column's comment goes with `plan_table_change`.
+    pub fn plan_comment(&self, kind: EngineRelationKind, name: TableName, comment: String) -> EnginePlan {
+        self.planned(DdlOperation::SetObjectComment, |ddl| {
+            ddl.plan_comment_on(kind.into(), &name.into(), &comment)
+        })
+    }
+
+    // For a table whose rows came with their own numbers: each identity goes on after the highest. No statements
+    // where no column has one.
+    pub fn plan_identity_restart(&self, table: TableName, columns: Vec<EngineColumnDefinition>) -> EnginePlan {
         let dialect = self.shared.connection.dialect();
-        let plan = match dialect.ddl() {
-            Some(ddl) => ddl.plan_drop_object(object.into(), &name.into(), DropTableOptions::default()),
-            None => Err(BuildDdlError::Unsupported(DdlOperation::DropTable)),
-        };
-        EnginePlan::of(plan)
+        let columns: Vec<AppColumnDefinition> = columns.into_iter().map(Into::into).collect();
+        EnginePlan::of(app_sql::plan_identity_restart(&*dialect, &table.into(), &columns))
+    }
+
+    // Reads the table first. `wanted` names every column that is not hidden, in the order to have.
+    pub async fn plan_column_reorder(
+        &self,
+        table: TableName,
+        wanted: Vec<String>,
+        cancel: Option<Arc<CancelToken>>,
+    ) -> Result<EngineColumnReorder, CoreError> {
+        self.on_catalog(cancel, |connection, options| async move {
+            let table = connection.fetch_table_definition(&table.into(), options).await?;
+            let dialect = connection.dialect();
+            let reorder = ddl_of(&*dialect, DdlOperation::ReorderColumns)
+                .and_then(|ddl| ddl.plan_reorder_columns(&table, &wanted));
+            Ok(match reorder {
+                Ok(ColumnReorder { plan, compensation }) => EngineColumnReorder {
+                    undo: statements(&compensation),
+                    plan: EnginePlan::of::<BuildDdlError>(Ok(plan)),
+                },
+                Err(refusal) => EngineColumnReorder {
+                    plan: EnginePlan::refused(refusal.into()),
+                    undo: Vec::new(),
+                },
+            })
+        })
+        .await
+    }
+
+    // Asks the server first where a rename could reach something else of that name, and refuses then. A table is
+    // renamed by `plan_table_change`.
+    pub async fn plan_view_rename(
+        &self,
+        view: TableName,
+        name: String,
+        cancel: Option<Arc<CancelToken>>,
+    ) -> Result<EnginePlan, CoreError> {
+        self.on_catalog(cancel, |connection, options| async move {
+            let dialect = connection.dialect();
+            let plan = ddl_of(&*dialect, DdlOperation::RenameObject)
+                .and_then(|ddl| ddl.plan_rename_object(ObjectKind::View, &view.into(), &name));
+            if let Ok(DdlPlan {
+                precondition: Some(check),
+                ..
+            }) = &plan
+                && connection.count_rows(&check.probe, options).await? != check.rows
+            {
+                return Ok(EnginePlan::unsupported(DdlOperation::RenameObject));
+            }
+            Ok(EnginePlan::of(plan))
+        })
+        .await
     }
 
     // One column as CREATE TABLE writes it, for the person to copy.
@@ -144,6 +278,44 @@ impl EngineSession {
     }
 }
 
+impl EngineSession {
+    fn planned<Build>(&self, operation: DdlOperation, build: Build) -> EnginePlan
+    where
+        Build: FnOnce(&dyn DdlDialect) -> Result<DdlPlan, BuildDdlError>,
+    {
+        let dialect = self.shared.connection.dialect();
+        EnginePlan::of(ddl_of(&*dialect, operation).and_then(build))
+    }
+}
+
+fn ddl_of(dialect: &dyn SqlDialect, operation: DdlOperation) -> Result<&dyn DdlDialect, BuildDdlError> {
+    dialect.ddl().ok_or(BuildDdlError::Unsupported(operation))
+}
+
+fn statements(plan: &DdlPlan) -> Vec<String> {
+    plan.sql().into_iter().map(str::to_owned).collect()
+}
+
+impl From<EngineProgramKind> for ObjectKind {
+    fn from(kind: EngineProgramKind) -> Self {
+        match kind {
+            EngineProgramKind::Function => Self::Function,
+            EngineProgramKind::Procedure => Self::Procedure,
+            EngineProgramKind::Trigger => Self::Trigger,
+        }
+    }
+}
+
+impl From<EngineRelationKind> for ObjectKind {
+    fn from(kind: EngineRelationKind) -> Self {
+        match kind {
+            EngineRelationKind::Table => Self::Table,
+            EngineRelationKind::View => Self::View,
+            EngineRelationKind::MaterializedView => Self::MaterializedView,
+        }
+    }
+}
+
 impl From<EngineColumnDefinition> for AppColumnDefinition {
     fn from(column: EngineColumnDefinition) -> Self {
         Self {
@@ -155,6 +327,7 @@ impl From<EngineColumnDefinition> for AppColumnDefinition {
                 EngineIdentity::ByDefault => AppIdentity::ByDefault,
             }),
             default_sql: column.default_sql,
+            default_on_null: column.default_on_null.map(Into::into),
             generated_sql: column.generated_sql,
             comment: column.comment,
         }
@@ -186,7 +359,7 @@ impl From<EngineTableChange> for AppTableChange {
             EngineTableChange::AddForeignKey { key } => Self::AddForeignKey(foreign_key_info(key)),
             EngineTableChange::DropForeignKey { name } => Self::DropForeignKey(name),
             EngineTableChange::Rename { name } => Self::Rename(name),
-            EngineTableChange::Drop { cascade } => Self::Drop { cascade },
+            EngineTableChange::Drop { cascade, if_exists } => Self::Drop { cascade, if_exists },
             EngineTableChange::Truncate { cascade } => Self::Truncate { cascade },
         }
     }

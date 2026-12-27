@@ -8,7 +8,7 @@ use tokio::net::TcpListener;
 use crate::support::{as_admin, cell, connect, fixture_options, info, options, password, run, start};
 
 async fn refused(options: EngineOptions) -> CoreError {
-    connect_engine(options, SecretString::from("secret"), None)
+    connect_engine(options, SecretString::from("secret"), None, None)
         .await
         .expect_err("no session")
 }
@@ -73,6 +73,7 @@ async fn a_cancel_ends_a_connect_the_server_does_not_answer() {
     let connecting = connect_engine(
         options("127.0.0.1", port, "XE"),
         SecretString::from("secret"),
+        None,
         Some(cancel.clone()),
     );
     let firing = async {
@@ -100,7 +101,7 @@ async fn a_session_names_its_server_answers_and_closes() {
     session.ping(None).await.unwrap();
     assert!(!session.is_lost());
 
-    let mut wrong = connect_engine(fixture_options(&fixture), SecretString::from("not it"), None)
+    let mut wrong = connect_engine(fixture_options(&fixture), SecretString::from("not it"), None, None)
         .await
         .map(|_| ())
         .map_err(info);
@@ -118,7 +119,7 @@ async fn a_session_names_its_server_answers_and_closes() {
         tunnel_port: Some(fixture.port()),
         ..fixture_options(&fixture)
     };
-    let through = connect_engine(tunnelled, password(&fixture), None).await.unwrap();
+    let through = connect_engine(tunnelled, password(&fixture), None, None).await.unwrap();
     through.ping(None).await.unwrap();
     through.close().await.unwrap();
 

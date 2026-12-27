@@ -60,6 +60,7 @@ fn request(plan: &EngineDebugPlan) -> EngineDebugRequest {
         breakpoints: Vec::new(),
         option_values: HashMap::new(),
         schema: None,
+        startup: Vec::new(),
     }
 }
 
@@ -98,7 +99,7 @@ async fn a_routine_is_debugged_through_the_apps_tunnel() {
         tunnel_port: Some(fixture.port()),
         ..fixture_options(&fixture)
     };
-    let session = connect_engine(tunnelled, password(&fixture), None).await.unwrap();
+    let session = connect_engine(tunnelled, password(&fixture), None, None).await.unwrap();
     run(&session, UNITS).await.completed();
     assert!(session.debugs_routines());
     let named = session
@@ -156,7 +157,7 @@ async fn a_login_without_the_privilege_is_told(fixture: &OracleFixture, admin: &
         username: login.username,
         ..fixture_options(fixture)
     };
-    let limited = connect_engine(options, SecretString::from(login.password), None)
+    let limited = connect_engine(options, SecretString::from(login.password), None, None)
         .await
         .unwrap();
     let mine = limited

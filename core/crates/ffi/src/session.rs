@@ -123,12 +123,18 @@ impl From<DatabaseLayout> for DatabaseLayoutTag {
 pub enum ConnectionWarningTag {
     // The file is not encrypted, so the key given for it protects nothing.
     EncryptionKeyNotUsed,
+    // The server took the connection without TLS, which the mode allows.
+    TlsNotUsed,
+    // None where the server gave no number.
+    PasswordExpires { days: Option<u32> },
 }
 
 impl From<ConnectionWarning> for ConnectionWarningTag {
     fn from(warning: ConnectionWarning) -> Self {
         match warning {
             ConnectionWarning::EncryptionKeyNotUsed => Self::EncryptionKeyNotUsed,
+            ConnectionWarning::TlsNotUsed => Self::TlsNotUsed,
+            ConnectionWarning::PasswordExpires { days } => Self::PasswordExpires { days },
         }
     }
 }

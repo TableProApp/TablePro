@@ -18,6 +18,6 @@ pub use placeholders::fill_placeholders;
 pub use row_writes::{AppCellInput, AppColumn, AppRowChange, AppRowEdit, AppRowWrite, row_writes};
 pub use script::AppScript;
 pub use table_change::{
-    AppChangeRefusal, AppColumnDefinition, AppIdentity, AppTableChange, column_definition_sql,
-    foreign_key_definition_sql, plan_table_change,
+    AppChangeRefusal, AppColumnDefinition, AppDefaultOnNull, AppIdentity, AppTableChange, column_definition_sql,
+    foreign_key_definition_sql, plan_identity_restart, plan_table_change,
 };

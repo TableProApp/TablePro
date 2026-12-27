@@ -309,6 +309,7 @@ fn column(name: &str, type_name: &str) -> EngineColumnDefinition {
         nullable: true,
         identity: None,
         default_sql: None,
+        default_on_null: None,
         generated_sql: None,
         comment: None,
     }
@@ -435,7 +436,10 @@ async fn a_table_is_made_and_changed(session: &EngineSession, major: u32) {
         name: "KEPT".to_owned(),
         ..made
     };
-    let drop = EngineTableChange::Drop { cascade: true };
+    let drop = EngineTableChange::Drop {
+        cascade: true,
+        if_exists: true,
+    };
     run(session, &statements(session.plan_table_change(kept, drop))[0])
         .await
         .completed();
@@ -464,7 +468,7 @@ async fn scripts_run_once_they_are_filled_in(session: &EngineSession) {
     listed.completed();
     assert!(listed.rows(0).iter().any(|row| row[1].as_deref() == Some("THINGS")));
 
-    let drop = session.plan_object_drop(DroppableObjectTag::View, view);
+    let drop = session.plan_object_drop(DroppableObjectTag::View, view, false);
     run(session, &statements(drop)[0]).await.completed();
     let objects = session.objects(ObjectScopeArg::DefaultSchema, None).await.unwrap();
     assert!(objects.iter().all(|object| object.name != "THINGS_VIEW"));

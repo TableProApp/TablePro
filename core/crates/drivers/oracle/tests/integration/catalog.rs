@@ -109,11 +109,14 @@ async fn columns_and_keys_are_those_of_each_table(connection: &dyn Connection) {
     let details = details(connection);
     let columns = details.schema_columns(OWNER, within(CALL)).await.expect("the columns");
     for table in &columns {
-        let alone = connection
-            .fetch_columns(&owned(&table.table), within(CALL))
+        let alone = details
+            .table_columns(&owned(&table.table), within(CALL))
             .await
             .expect("the columns");
         assert_eq!(table.columns, alone, "{}", table.table);
+        let plain = connection.fetch_columns(&owned(&table.table), within(CALL)).await;
+        let infos: Vec<_> = alone.into_iter().map(|column| column.info).collect();
+        assert_eq!(plain.expect("the columns"), infos);
     }
     assert!(columns.iter().any(|table| table.table == "LOW_SALES"));
 
@@ -168,6 +171,10 @@ async fn programs_say_what_they_are(details: &dyn CatalogDetails) {
     let logon = trigger("ON_LOGON");
     assert_eq!((&logon.target, logon.enabled), (&TriggerTarget::Schema, false));
     assert_eq!(logon.events, "LOGON");
+    let made = |name: &str| trigger(name).definition.clone().expect("the trigger's text");
+    assert!(made("SALES_CHECK").starts_with("CREATE OR REPLACE TRIGGER \"TABLEPRO\"."));
+    assert!(!made("SALES_CHECK").contains("DISABLE"));
+    assert!(made("ON_LOGON").ends_with("ALTER TRIGGER \"TABLEPRO\".\"ON_LOGON\" DISABLE;"));
     let of_table = details
         .triggers(&TriggerScope::OnTable(TableRef::unqualified("SALES")), within(CALL))
         .await
