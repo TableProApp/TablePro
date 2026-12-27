@@ -2,12 +2,13 @@
 
 ## What TablePro does
 
-TablePro is a database client. Four apps and the shared core live in this repository:
+TablePro is a database client. Five apps and the shared core live in this repository:
 
 - `apple/`: the Mac and iPhone/iPad apps, in Swift. They need Xcode, so the image cannot build them. A few `apple/Packages/TableProCore` targets compile on Linux and are built (see How to exercise it); everything else is source only.
 - `linux/`: the Linux app, in Rust with GTK 4. The image builds it and its tests.
 - `windows/`: the Windows app, in C# on .NET 10 with WinUI 3, and the C# interop over the core. It needs the Windows SDK, MSVC, .NET and the Windows App SDK, so the image cannot build it.
-- `core/`: the shared Rust core the Linux and Windows apps link, and the Swift app will move to. The image builds its Linux-compatible code through the Linux workspace, including the FFI crate; `#[cfg(windows)]` code and the C# interop are source only.
+- `android/`: the Android app, in Kotlin with Compose. It needs the Android SDK and NDK, so the image cannot build it.
+- `core/`: the shared Rust core the Linux, Windows and Android apps link, and the Swift app will move to. The image builds its Linux-compatible code through the Linux workspace, including the FFI crate; `#[cfg(windows)]` code and the C# interop are source only.
 
 The user is trusted: the SQL they type, the connections they create, the plugins they install by hand.
 
@@ -56,6 +57,19 @@ The Windows app is a full-trust desktop app with no sandbox. Its C# code, the co
 - **Rendering and generated SQL.** `windows/src/TablePro.DataGrid` and `windows/src/TablePro.App/Views/CellValueViewer.cs` draw server text, JSON, images and binary data through DirectWrite, Direct2D and the Windows imaging codecs. SQL comes from the core's quoting and filters (`core/crates/core/src/dml`, `core/crates/core/src/ddl`, `core/crates/core/src/browse`, `core/crates/core/src/filter`, `core/crates/ffi/src/filter.rs`, each driver's `dialect.rs`); C# passes only values and choices. Check image dimensions and decode failures, malformed text, bidirectional controls, huge cells, and quoting or raw predicates in filters, table designer expressions, catalog changes, CSV import plans and `CopyAsInsert`.
 - **SSH and TLS.** `core/crates/ssh/src/in_process/` handles known hosts, the Windows agent pipe, identities, jump hosts and forwarding. `core/crates/net/src/tls/client_config.rs` builds the TLS modes; `core/crates/net/src/tls/unverified.rs` is the unverified mode on purpose. `windows/src/TablePro.Interop/SavedConnection.cs` maps a connection's modes. Check known-host verdicts, who owns the agent pipe, each jump's host check, CA and client identity, SQL Server's SSPI and strict encryption, and that `Prefer` and `Require` stay the documented unverified modes.
 
+## Android surfaces
+
+The Android app is not released, and most of its screens are not written. A surface without code yet is not a finding. Android runs every app as a user of its own, so another app that reads TablePro's private files or drives one of its components is a real break, unlike on Windows. The app is source only here; shared Rust runs in the Linux workspace, and the core's `target_os = "android"` code does not.
+
+- **Exported components.** Another app can start any exported activity, service, receiver or provider. Only the launcher entry, and later the links and files the app opens, are exported. Check `android/app/src/main/AndroidManifest.xml` and what the libraries merge into it, and that a shared file goes out under one grant for that file.
+- **Links and documents.** A web page or an app can send a `tablepro:` link, a database URL or a `content://` document. Check that every link asks before it connects, that no link runs SQL, that a sign-in callback nobody waits for is refused, and that a document's name and size are not trusted while it is copied.
+- **The boundary to the core.** `core/crates/ffi/src/android.rs` has the JNI functions, `core/crates/ffi/src/window_abi.rs` hands the grid buffers and pointers, and `android/interop` reads them. Check length arithmetic, a window read after the next fetch, an object used after it is closed, a callback that throws, and a panic that crosses.
+- **Certificates.** `android/interop` reads the phone's authorities and `core/crates/net/src/tls` checks against them. Check the wrong-host case for each mode and engine, with and without a CA file. No revocation check is a decision ([core 0156](../core/docs/decisions/0156-android-checks-certificates-against-authorities-the-app-hands-over.md)).
+- **SSH.** Trusted hosts are in `ssh/known_hosts` in the app's own storage. Check that a changed key is refused and that a lost file does not read as trust.
+- **Secrets and backup.** One file sealed by a Keystore key ([Android 0006](../android/docs/decisions/0006-secrets.md)). Check that nothing falls back to plain text, that one record can't stand in for another, and that neither cloud backup nor a transfer to a new phone carries secrets, tokens, sync keys or the library.
+- **The screen.** App lock is a gate and not encryption. Check that Recents, a notification, a second window and a link show nothing while it is locked, that an overlay can't cover a destructive prompt, that a copied password is marked sensitive, and that the keyboard doesn't learn from the SQL editor.
+- **Logging.** A release build writes only `public_fields` of the core's log (`core/crates/ffi/src/core_log.rs`). Check that SQL, hosts, paths, server text and secrets stay out of logcat and crash reports. A generated record prints its secrets.
+
 ## How to exercise it
 
 - Linux app: `cd /src/linux && meson devenv -C _build cargo test --locked -p <crate> [filter]`. Cargo runs offline. GTK widget tests need `xvfb-run -a dbus-run-session --` in front. Tests marked `requires docker` need a real database and cannot run here; for a driver bug, stand up a fake server on loopback in Rust or Python and point the driver at it.
@@ -74,6 +88,8 @@ The Windows app is a full-trust desktop app with no sandbox. Its C# code, the co
   - `.claude/skills/fix-issue/scripts/verify.sh --platform windows <build|test|app|ui>` wraps the C# and desktop steps. Its `core` step tests `tablepro-ffi` without the `terminal` feature, so the Rust line above is still needed.
   - Only Windows shows: Native AOT, WinUI and the imaging codecs on x64 and Arm64; the MSIX signature, App Installer association, update and restart; Credential Manager and DPAPI; registry views, Group Policy and `MachineGuid`; ConPTY and OpenConsole loading, handle inheritance, job cleanup and the credential folder's DACL; the MCP and CLI peer checks, a process run as administrator included; packaged and unpackaged activation and the second-launch handoff; Windows OpenSSH, the agent pipe, SQL Server SSPI and strict encryption.
 
+- Android: an emulator or a phone, Android 9 or later. `android/CONTRIBUTING.md` says what to install, and `.claude/skills/fix-issue/scripts/verify.sh --platform android <build|test|lint|device>` runs the build and the tests. A report about the app needs a failing test or exact steps with what was seen.
+
 ## How we rate severity
 
 - **Critical:** code execution, or SQL run in the user's session, triggered by a server, a database value, a file, a link or a web page with no step from the user beyond connecting or opening; saved passwords or tokens read without consent; a plugin or update installed without a valid signature.
@@ -89,6 +105,7 @@ The Windows app is a full-trust desktop app with no sandbox. Its C# code, the co
 - Bugs inside the prebuilt libraries in `apple/Libs` and inside third-party crates belong upstream, unless TablePro's use of them is the bug.
 - Another process running as the same user, except through a path TablePro adds with its own gate (MCP tokens, the AppleScript statement gate, deep link confirmation). On Windows those gates are the loopback peer check, the activation and single-instance handoff, and the terminal's per-run credential folders.
 - The shells, database clients and startup commands the user set up, and a terminal's own escape sequences. A client launch puts connection fields on its command line by design; report it only when a field escapes its argument, or when the launch arrives from a link, an import or sync without its consent prompt.
+- On Android: root, an unlocked bootloader, debug builds and an accessibility service the person turned on.
 - Missing hardening with no exploit path.
 
 ## Reports and patches

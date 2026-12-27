@@ -82,6 +82,7 @@ body:
         - iPhone / iPad (iOS / iPadOS)
         - Linux
         - Windows
+        - Android
     validations:
       required: true
 
@@ -92,7 +93,7 @@ body:
       description: >-
         On Linux, the distribution and its version, and the desktop and session,
         which `echo $XDG_CURRENT_DESKTOP $XDG_SESSION_TYPE` prints.
-      placeholder: "macOS 15.3 / Apple Silicon, or Ubuntu 26.04 / GNOME, wayland"
+      placeholder: "macOS 15.3 / Apple Silicon, Ubuntu 26.04 / GNOME, wayland, or Android 17 / Pixel 9"
     validations:
       required: false
 

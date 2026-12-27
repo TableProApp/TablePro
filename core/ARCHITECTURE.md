@@ -2,7 +2,7 @@
 
 The shared core is the part of TablePro without a UI: the database drivers, connections, storage, sync, the MCP server and the AI client. It's a set of Rust crates in `core/crates`.
 
-Each app builds its own native UI on top. The Linux app uses the crates directly. The Windows app loads them as a DLL through the `ffi` crate. The Apple apps load `ffi` too, and move to the core one part at a time ([0001](docs/decisions/0001-shared-core.md), [0010](docs/decisions/0010-macos-on-the-core.md)).
+Each app builds its own native UI on top. The Linux app uses the crates directly. The Windows and Android apps load them as one library, through the `ffi` crate. The Apple apps load `ffi` too, and move to the core one part at a time ([0001](docs/decisions/0001-shared-core.md), [0010](docs/decisions/0010-macos-on-the-core.md)).
 
 [`linux/ARCHITECTURE.md`](../linux/ARCHITECTURE.md) covers the Linux app. Numbers such as 0001 are decisions in `docs/decisions/`, which say why something is the way it is.
 
@@ -153,7 +153,7 @@ The core has no translations. Every error has a stable `code()`, such as `driver
 
 ## Bindings
 
-`ffi` is the library the Windows and Apple apps load. Most of it is one UniFFI API for C# and Swift ([0002](docs/decisions/0002-uniffi-bindings.md)). The data grid, the editor's highlighting and the terminal read through a small C ABI, in `window_abi.rs` and `terminal_abi.rs`, because they're called for every frame ([0003](docs/decisions/0003-result-windows-for-native-grids.md)). The Apple build leaves out the `engines` feature, since those apps have their own drivers.
+`ffi` is the library the Windows, Android and Apple apps load. Most of it is one UniFFI API for C#, Kotlin and Swift ([0002](docs/decisions/0002-uniffi-bindings.md)). The data grid, the editor's highlighting and the terminal read through a small C ABI, in `window_abi.rs` and `terminal_abi.rs`, because they're called for every frame ([0003](docs/decisions/0003-result-windows-for-native-grids.md)). The Apple build leaves out the `engines` feature, since those apps have their own drivers.
 
 What to keep in mind when you add to it:
 
@@ -168,7 +168,7 @@ A result set keeps its rows as typed columns and turns them into text only for t
 
 The Mac app signs `connections.json`. When the core writes that file on its own, for example after a sync, it keeps a report until the app has signed the new version ([docs/storage.md](docs/storage.md)).
 
-To generate the bindings: [`windows/CONTRIBUTING.md`](../windows/CONTRIBUTING.md) for C#, and `apple/scripts/build-core.sh` for Swift.
+To generate the bindings: [`windows/CONTRIBUTING.md`](../windows/CONTRIBUTING.md) for C#, `apple/scripts/build-core.sh` for Swift, and nothing for Kotlin, which the Android build writes each time ([Android 0003](../android/docs/decisions/0003-interop.md)).
 
 ## Sync
 
