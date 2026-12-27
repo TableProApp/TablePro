@@ -8,7 +8,7 @@ nonisolated extension OracleEngineDriver {
     // MARK: - Names and values
 
     func quoteIdentifier(_ name: String) -> String {
-        engine?.quoted(name: name) ?? "\"\(name.replacingOccurrences(of: "\"", with: "\"\""))\""
+        engine?.quoted(name: name) ?? "\"\(name.replacingOccurrences(of: "\"", with: "\"\"", options: .literal))\""
     }
 
     // MARK: - Browsing

@@ -13,7 +13,10 @@ nonisolated extension OracleEnginePlugin: PluginDiagnosticProvider {
                 message: message,
                 suggestedActions: [
                     String(localized: "Verify the user account exists and the password is correct."),
-                    String(localized: "Ask your DBA to confirm the user has a 10G, 11G or 12C password verifier (SELECT password_versions FROM dba_users WHERE username = '<USER>')."),
+                    String(localized: """
+                        Ask your DBA to confirm the user has a 10G, 11G or 12C password verifier \
+                        (SELECT password_versions FROM dba_users WHERE username = '<USER>').
+                        """),
                     String(localized: "If the verifier is brand-new (e.g. 23ai), file an issue with the server message below.")
                 ],
                 diagnosticInfo: [
