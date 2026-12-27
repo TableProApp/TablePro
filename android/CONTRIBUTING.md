@@ -77,3 +77,20 @@ Tests that need a phone are in `src/androidTest/`:
 ```
 
 Use an image with 16 KB pages, `google_apis_ps16k`, when you change how the core is built or loaded.
+
+## Measure on a phone
+
+`:benchmark` scrolls the data grid of a release build. Connect a real phone, charged and cool, since an emulator's timings say nothing:
+
+```bash
+./gradlew -Ptablepro.abis=arm64-v8a :benchmark:connectedBenchmarkReleaseAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=app.tablepro.benchmark.GridScrollBenchmark
+```
+
+The baseline profile lists the code Android compiles when it installs the app. This writes it to `app/src/release/generated/`, to be committed:
+
+```bash
+./gradlew -Ptablepro.abis=arm64-v8a :app:generateReleaseBaselineProfile
+```
+
+A run on an emulator only shows that the benchmark still works. It needs `-Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.suppressErrors=EMULATOR`.

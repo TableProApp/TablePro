@@ -4,6 +4,7 @@ plugins {
     id("tablepro.core-boundary")
     id("tablepro.hilt")
     id("tablepro.host-core-tests")
+    id("androidx.baselineprofile")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
@@ -33,7 +34,18 @@ android {
     testOptions.unitTests.isIncludeAndroidResources = true
 }
 
+androidComponents {
+    // What :benchmark drives: these two are the release build with a page that no release has.
+    listOf("benchmarkRelease", "nonMinifiedRelease").forEach { name ->
+        onVariants(selector().withName(name)) { variant ->
+            variant.sources.manifests.addStaticManifestFile("src/benchmark/AndroidManifest.xml")
+            variant.sources.kotlin!!.addStaticSourceDirectory("src/benchmark/kotlin")
+        }
+    }
+}
+
 dependencies {
+    baselineProfile(project(":benchmark"))
     implementation(project(":interop"))
     implementation(project(":model"))
     implementation(libs.androidx.activity.compose)
@@ -47,6 +59,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.navigation3)
     implementation(libs.androidx.navigation3.runtime)
     implementation(libs.androidx.navigation3.ui)
+    implementation(libs.androidx.profileinstaller)
     implementation(libs.coroutines.android)
     implementation(libs.serialization.core)
 

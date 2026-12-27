@@ -1,7 +1,9 @@
 package app.tablepro.interop
 
 import app.tablepro.ffi.ColumnSort
+import app.tablepro.ffi.DataModelTag
 import app.tablepro.ffi.DatabaseLayoutTag
+import app.tablepro.ffi.KeyListingInfo
 import app.tablepro.ffi.ObjectEntry
 import app.tablepro.ffi.ObjectKindTag
 import app.tablepro.ffi.ObjectScopeArg
@@ -44,6 +46,7 @@ public interface LiveSession {
  */
 public class DatabaseSession internal constructor(
     session: CoreDatabaseSession,
+    dataModel: DataModelTag,
 ) : LiveSession {
     internal val handle = Handle(session, TableProException::sessionClosed)
 
@@ -56,6 +59,9 @@ public class DatabaseSession internal constructor(
 
     /** Whether another database is another session, a schema of this one, or nothing the engine has. */
     public val databaseLayout: DatabaseLayoutTag = session.databaseLayout()
+
+    /** A key-value store, which has [keys] and neither tables nor views. */
+    public val hasKeys: Boolean = dataModel == DataModelTag.KEY_VALUE
 
     override val health: Flow<SessionHealthTag> =
         flow {
@@ -106,6 +112,10 @@ public class DatabaseSession internal constructor(
     /** Counts every row on the server, which can take long. */
     public suspend fun rowCount(table: TableName): Long =
         handle.borrow { session -> coreCall { cancel -> session.tableRowCount(table, null, cancel).toLong() } }
+
+    /** The keys that hold [search] anywhere, or match it as a glob such as `user:*`. Blank text finds every key. */
+    public suspend fun keys(search: String): KeyListingInfo =
+        handle.borrow { session -> coreCall { cancel -> session.keys(search, cancel) } }
 
     /** Reads one key of a key-value store, a part at a time. */
     public fun openKey(key: String): KeyReader = KeyReader(handle.borrow { it.openKey(key) })

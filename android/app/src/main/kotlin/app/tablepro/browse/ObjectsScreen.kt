@@ -1,6 +1,7 @@
 package app.tablepro.browse
 
 import android.icu.text.NumberFormat
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -16,7 +18,9 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -43,6 +47,7 @@ import app.tablepro.common.ErrorPlaceholder
 import app.tablepro.common.LoadingPlaceholder
 import app.tablepro.common.Placeholder
 import app.tablepro.common.onSecondaryClick
+import app.tablepro.common.rememberIsLate
 import app.tablepro.common.withRoomForButton
 import app.tablepro.ffi.ObjectEntry
 import app.tablepro.grid.rememberCopier
@@ -119,8 +124,8 @@ fun ObjectsScreen(
         },
     ) { insets ->
         val sides = insets.withoutTop()
-        Column(Modifier.padding(top = insets.calculateTopPadding()).consumeWindowInsets(insets)) {
-            PlaceChips(uiState, onChoose = { choosing = it })
+        Column(Modifier.padding(top = insets.calculateTopPadding()).consumeWindowInsets(insets).imePadding()) {
+            PlaceChips(uiState, choosing, onChoose = { choosing = it }, actions)
             when (val list = uiState.list) {
                 ObjectList.Loading -> {
                     LoadingPlaceholder(stringResource(R.string.loading), Modifier.padding(sides))
@@ -141,36 +146,11 @@ fun ObjectsScreen(
 
                 is ObjectList.Loaded -> {
                     PullToRefreshBox(list.isRefreshing, actions.onRefresh) {
-                        Objects(uiState.search, list, current, actions, sides.withRoomForButton())
+                        Objects(uiState, list, current, actions, sides.withRoomForButton())
                     }
                 }
             }
         }
-    }
-    when (choosing) {
-        PlaceKind.Database -> {
-            uiState.databases?.let {
-                PlaceSheet(
-                    stringResource(R.string.objects_choose_database),
-                    it,
-                    onPick = actions.onOpenDatabase,
-                    onClose = { choosing = null },
-                )
-            }
-        }
-
-        PlaceKind.Schema -> {
-            uiState.schemas?.let {
-                PlaceSheet(
-                    stringResource(R.string.objects_choose_schema),
-                    it,
-                    onPick = actions.onOpenSchema,
-                    onClose = { choosing = null },
-                )
-            }
-        }
-
-        null -> {}
     }
 }
 
@@ -178,43 +158,59 @@ fun ObjectsScreen(
 @Composable
 private fun PlaceChips(
     uiState: ObjectsUiState,
-    onChoose: (PlaceKind) -> Unit,
+    choosing: PlaceKind?,
+    onChoose: (PlaceKind?) -> Unit,
+    actions: ObjectsActions,
     modifier: Modifier = Modifier,
 ) {
     if (uiState.databases == null && uiState.schemas == null) return
     FlowRow(modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        uiState.databases?.let {
-            PlaceChip(it, R.string.objects_database, R.string.objects_database_is) { onChoose(PlaceKind.Database) }
+        uiState.databases?.let { places ->
+            PlaceChip(places, R.string.objects_database, R.string.objects_database_is, onChoose, PlaceKind.Database) {
+                if (choosing == PlaceKind.Database) {
+                    val title = stringResource(R.string.objects_choose_database)
+                    PlaceSheet(title, places, actions.onOpenDatabase, onClose = { onChoose(null) })
+                }
+            }
         }
-        uiState.schemas?.let {
-            PlaceChip(it, R.string.objects_schema, R.string.objects_schema_is) { onChoose(PlaceKind.Schema) }
+        uiState.schemas?.let { places ->
+            PlaceChip(places, R.string.objects_schema, R.string.objects_schema_is, onChoose, PlaceKind.Schema) {
+                if (choosing == PlaceKind.Schema) {
+                    val title = stringResource(R.string.objects_choose_schema)
+                    PlaceSheet(title, places, actions.onOpenSchema, onClose = { onChoose(null) })
+                }
+            }
         }
     }
 }
 
+/** [sheet] opens at the chip. */
 @Composable
 private fun PlaceChip(
     places: Places,
-    none: Int,
-    some: Int,
-    onClick: () -> Unit,
+    @StringRes none: Int,
+    @StringRes some: Int,
+    onChoose: (PlaceKind) -> Unit,
+    kind: PlaceKind,
+    sheet: @Composable () -> Unit,
 ) {
     val name = places.current
     val label = if (name == null) stringResource(none) else stringResource(some, name)
-    AssistChip(
-        onClick = onClick,
-        label = {
-            Text(
-                name ?: label,
-                Modifier.semantics { contentDescription = label },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        trailingIcon = {
-            Icon(painterResource(R.drawable.ic_arrow_drop_down), contentDescription = null)
-        },
-    )
+    Box {
+        AssistChip(
+            onClick = { onChoose(kind) },
+            label = {
+                Text(
+                    name ?: label,
+                    Modifier.semantics { contentDescription = label },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            trailingIcon = { Icon(painterResource(R.drawable.ic_arrow_drop_down), contentDescription = null) },
+        )
+        sheet()
+    }
 }
 
 @Composable
@@ -237,22 +233,24 @@ private fun NoPlace(
 
 @Composable
 private fun Objects(
-    search: String,
+    uiState: ObjectsUiState,
     list: ObjectList.Loaded,
     current: ObjectEntry?,
     actions: ObjectsActions,
     insets: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
-    if (list.total == 0) {
+    val hasKeys = uiState.hasKeys
+    if (list.isEmpty) {
         Placeholder(
-            icon = R.drawable.ic_objects,
-            title = stringResource(R.string.objects_empty),
+            icon = if (hasKeys) R.drawable.ic_key else R.drawable.ic_objects,
+            title = stringResource(if (hasKeys) R.string.objects_no_keys else R.string.objects_empty),
             modifier = modifier.padding(insets),
-            body = stringResource(R.string.objects_empty_body),
+            body = if (hasKeys) null else stringResource(R.string.objects_empty_body),
         )
         return
     }
+    val isSlow = list.isSearching && rememberIsLate()
     LazyColumn(modifier.fillMaxSize(), contentPadding = insets) {
         list.refreshError?.let { error ->
             item(key = "error", contentType = "error") {
@@ -267,22 +265,41 @@ private fun Objects(
         }
         item(key = "search", contentType = "search") {
             SearchField(
-                search,
+                uiState.search,
                 actions.onSearch,
-                stringResource(R.string.objects_search),
+                stringResource(if (hasKeys) R.string.objects_search_keys else R.string.objects_search),
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
+            if (isSlow) SearchingLine()
         }
-        if (list.sections.isEmpty()) {
+        if (list.isCut) {
+            item(key = "cut", contentType = "none") {
+                Text(
+                    stringResource(R.string.objects_keys_cut),
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+        if (list.sections.isEmpty() && !list.isSearching) {
             item(key = "none", contentType = "none") {
                 Text(
-                    stringResource(R.string.objects_not_found, search.trim()),
+                    stringResource(R.string.objects_not_found, uiState.search.trim()),
                     Modifier.padding(horizontal = 16.dp, vertical = 24.dp),
                 )
             }
         }
         sections(list, current, actions)
     }
+}
+
+@Composable
+private fun SearchingLine() {
+    val label = stringResource(R.string.objects_searching)
+    LinearProgressIndicator(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).semantics { contentDescription = label },
+    )
 }
 
 private fun LazyListScope.sections(
@@ -299,7 +316,8 @@ private fun LazyListScope.sections(
     // Functions can share a name, so the place in the list is part of the key.
     items(section.objects.size, contentType = { "object" }) { index ->
         val entry = section.objects[index]
-        ObjectItem(entry, isCurrent = entry == current, onOpen = { actions.onOpen(entry) })
+        val keyKind = section.keyKinds?.let { stringResource(it[index].label) }
+        ObjectItem(entry, isCurrent = entry == current, keyKind, onOpen = { actions.onOpen(entry) })
     }
 }
 
@@ -307,12 +325,13 @@ private fun LazyListScope.sections(
 private fun ObjectItem(
     entry: ObjectEntry,
     isCurrent: Boolean,
+    keyKind: String?,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var isMenuOpen by remember { mutableStateOf(false) }
     val copier = rememberCopier()
-    val table = entry.parentTable
+    val details = keyKind ?: entry.parentTable?.let { stringResource(R.string.objects_on_table, it) }
     ListItem(
         selected = isCurrent,
         onClick = onOpen,
@@ -333,7 +352,7 @@ private fun ObjectItem(
             }
         },
         supportingContent =
-            table?.let { { Text(stringResource(R.string.objects_on_table, it), maxLines = 1) } },
+            details?.let { { Text(it, maxLines = 1) } },
         verticalAlignment = Alignment.CenterVertically,
         onLongClick = { isMenuOpen = true },
         onLongClickLabel = stringResource(R.string.grid_more),

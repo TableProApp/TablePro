@@ -151,7 +151,8 @@ fun TableScreen(
             ?.rowCount ?: 0
     val canChange = page != null && page.lock == null
 
-    BackHandler(enabled = selection.isSelecting) { page?.grid?.select { it.clear() } }
+    val isSelecting = selection.isSelecting && tab == TableTab.Rows
+    BackHandler(enabled = isSelecting) { page?.grid?.select { it.clear() } }
     val currentActions by rememberUpdatedState(actions)
     if (tab == TableTab.Structure) LaunchedEffect(Unit) { currentActions.onDescribe() }
 
@@ -159,7 +160,7 @@ fun TableScreen(
         modifier = modifier,
         topBar = {
             Column {
-                if (selection.isSelecting && page != null) {
+                if (isSelecting && page != null) {
                     SelectionBar(page.grid) {
                         if (canChange) {
                             BarButton(R.drawable.ic_delete, stringResource(R.string.table_delete), actions.onDelete)
@@ -168,23 +169,39 @@ fun TableScreen(
                 } else {
                     PageBar(name, place, onBack = actions.onBack) {
                         if (tab == TableTab.Rows) RowLayoutButton(layout, actions.onChooseLayout)
-                        MoreMenu { close ->
-                            MenuAction(stringResource(R.string.objects_refresh), close, actions.onRefresh)
-                            if (tab == TableTab.Rows) {
-                                MenuAction(stringResource(R.string.table_sort), close) { picksSort = true }
+                        Box {
+                            MoreMenu { close ->
+                                MenuAction(stringResource(R.string.objects_refresh), close, actions.onRefresh)
+                                if (tab == TableTab.Rows) {
+                                    MenuAction(stringResource(R.string.table_sort), close) { picksSort = true }
+                                }
+                            }
+                            if (picksSort && page != null) {
+                                SortSheet(
+                                    page.grid,
+                                    uiState.view.sort,
+                                    actions.onSort,
+                                    onClose = { picksSort = false },
+                                )
                             }
                         }
                     }
                 }
                 PrimaryTabRow(selectedTabIndex = tab.ordinal) {
                     TableTab.entries.forEach {
-                        Tab(selected = it == tab, onClick = { tab = it }, text = { Text(stringResource(it.label)) })
+                        Tab(
+                            selected = it == tab,
+                            onClick = { tab = it },
+                            text = { Text(stringResource(it.label)) },
+                            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
         },
         bottomBar = {
-            if (tab == TableTab.Rows && page != null) {
+            // An empty table has no pages, and its message has the button that adds a row.
+            if (tab == TableTab.Rows && page != null && (rowsShown > 0 || page.view.offset > 0)) {
                 PagesBar(
                     view = page.view,
                     rowsShown = rowsShown,
@@ -193,7 +210,17 @@ fun TableScreen(
                     actions = actions.pages,
                     onOptions = { picksPage = true },
                     onAdd = actions.onAddRow.takeIf { canChange },
-                )
+                ) {
+                    if (picksPage) {
+                        PagesSheet(
+                            page.view,
+                            page.canSeek,
+                            uiState.rowCount,
+                            actions.pages,
+                            onClose = { picksPage = false },
+                        )
+                    }
+                }
             }
         },
     ) { insets ->
@@ -206,12 +233,6 @@ fun TableScreen(
     }
 
     DeleteDialog(uiState.delete, name, actions.delete)
-    if (picksPage && page != null) {
-        PagesSheet(page.view, page.canSeek, uiState.rowCount, actions.pages, onClose = { picksPage = false })
-    }
-    if (picksSort && page != null) {
-        SortSheet(page.grid, uiState.view.sort, actions.onSort, onClose = { picksSort = false })
-    }
 }
 
 @Composable

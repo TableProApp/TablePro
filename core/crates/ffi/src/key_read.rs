@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use tablepro_core::keyspace::{KeyCursor, KeyPage, KeyTtl, KeyWindow};
-use tablepro_core::meta::KeyKind;
+use tablepro_core::keyspace::{KeyCursor, KeyListing, KeyPage, KeyScan, KeyTtl, KeyWindow};
+use tablepro_core::meta::{KeyKind, ObjectKind};
 use tablepro_core::{Truncation, Value};
 use tablepro_session::runtime::Tasks;
 use tablepro_session::{OperationKind, Session};
@@ -11,6 +11,7 @@ use crate::cancel_token::{CancelToken, token};
 use crate::error::CoreError;
 use crate::results::{ResultSet, ResultStore};
 use crate::runtime::on_runtime;
+use crate::session::DatabaseSession;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum KeyKindTag {
@@ -22,6 +23,21 @@ pub enum KeyKindTag {
     Stream,
     // A module's type, such as a JSON document, which the engine names but the reader does not read.
     Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct KeyEntry {
+    // What `open_key` takes.
+    pub name: String,
+    pub kind: KeyKindTag,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct KeyListingInfo {
+    // By name.
+    pub keys: Vec<KeyEntry>,
+    // False when the walk stopped at the sidebar's limit or ran too long, so a search finds what this left out.
+    pub complete: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -82,6 +98,27 @@ impl KeyReader {
                 ..ReadState::default()
             })),
         }
+    }
+}
+
+#[uniffi::export]
+impl DatabaseSession {
+    // The keys that hold `search` anywhere, or match it as a glob when it is one. Blank text is every key. An engine
+    // without keys refuses it.
+    pub async fn keys(&self, search: String, cancel: Option<Arc<CancelToken>>) -> Result<KeyListingInfo, CoreError> {
+        let session = self.session().clone();
+        let scan = KeyScan::sidebar(KeyScan::search(&search));
+        let cancel = token(cancel);
+        on_runtime(self.tasks(), async move {
+            let listing = session
+                .run_cancellable(OperationKind::Metadata, &cancel, |lease, options| {
+                    let scan = scan.clone();
+                    async move { Ok(lease.scan_keys(&scan, options).await?) }
+                })
+                .await?;
+            Ok(listing.into())
+        })
+        .await
     }
 }
 
@@ -185,6 +222,27 @@ fn entry_name(value: Option<&Value>) -> Option<Vec<u8>> {
     }
 }
 
+impl From<KeyListing> for KeyListingInfo {
+    fn from(listing: KeyListing) -> Self {
+        let mut keys: Vec<KeyEntry> = listing
+            .keys
+            .into_iter()
+            .map(|key| KeyEntry {
+                name: key.name,
+                kind: match key.kind {
+                    ObjectKind::Key(kind) => kind.into(),
+                    _ => KeyKindTag::Other,
+                },
+            })
+            .collect();
+        keys.sort_by(|a, b| a.name.cmp(&b.name));
+        Self {
+            keys,
+            complete: listing.complete,
+        }
+    }
+}
+
 impl From<KeyKind> for KeyKindTag {
     fn from(kind: KeyKind) -> Self {
         match kind {
@@ -223,10 +281,10 @@ mod tests {
 
     use tablepro_core::QueryResult;
     use tablepro_core::column::{ColumnType, ResultColumn};
+    use tablepro_core::meta::ObjectInfo;
     use tablepro_test_support::{ConnectionScript, FakeReply};
 
     use super::*;
-    use crate::session::DatabaseSession;
     use crate::test_session::started;
 
     fn page(kind: KeyKind, names: &[&str], next: Option<&str>) -> KeyPage {
@@ -240,6 +298,44 @@ mod tests {
             rows: QueryResult::new(columns, rows),
             next: next.map(KeyCursor::new),
         }
+    }
+
+    #[tokio::test]
+    async fn keys_come_by_name_with_their_type_and_say_when_some_were_left_out() {
+        let key = |name: &str, kind| ObjectInfo {
+            schema: None,
+            name: name.to_owned(),
+            kind: ObjectKind::Key(kind),
+            parent_table: None,
+        };
+        let mut script = ConnectionScript::default();
+        script.scan_keys.once(FakeReply::ok(KeyListing {
+            keys: vec![key("user:2", KeyKind::Hash), key("queue", KeyKind::List)],
+            complete: false,
+        }));
+        let (session, tasks) = started(script);
+
+        let listing = DatabaseSession::new(session, tasks)
+            .keys(String::new(), None)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            listing,
+            KeyListingInfo {
+                keys: vec![
+                    KeyEntry {
+                        name: "queue".to_owned(),
+                        kind: KeyKindTag::List
+                    },
+                    KeyEntry {
+                        name: "user:2".to_owned(),
+                        kind: KeyKindTag::Hash
+                    },
+                ],
+                complete: false,
+            }
+        );
     }
 
     #[tokio::test]

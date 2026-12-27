@@ -96,6 +96,7 @@ internal class QueryPages(
             place = connectionName.value,
             connectionName = connectionName.value,
             unsaved = rememberUnsavedChanges(),
+            isBeside = hasPaneBeside(),
             onClose = { backStack.leaveAll(row) },
             viewModel =
                 hiltViewModel<RowViewModel, RowViewModel.Factory> { it.create(row.address(connectionId)) },

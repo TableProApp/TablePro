@@ -115,12 +115,14 @@ private fun RowCard(
         CellText(null, title?.let { cells.cell(it.index) })
     }
     val shapes = ListItemDefaults.segmentedShapes(place, rowCount)
+    val colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     val pickLabel = stringResource(R.string.grid_select_row)
     if (isPicked == null) {
         SegmentedListItem(
             onClick = onOpen,
             shapes = shapes,
             modifier = modifier,
+            colors = colors,
             overlineContent = overline,
             supportingContent = fields,
             onLongClick = onPick,
@@ -133,6 +135,7 @@ private fun RowCard(
             onCheckedChange = { onPick() },
             shapes = shapes,
             modifier = modifier,
+            colors = colors,
             leadingContent = {
                 Icon(
                     painterResource(if (isPicked) R.drawable.ic_check_box else R.drawable.ic_check_box_outline_blank),

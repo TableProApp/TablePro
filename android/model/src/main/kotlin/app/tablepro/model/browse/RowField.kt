@@ -150,7 +150,7 @@ internal suspend fun TableEditor.fields(
                 when {
                     row == null -> info.newRow.toDraft()
                     lock != null -> rows.lockedDraft(row, index)
-                    else -> start.toDraft()
+                    else -> start.toDraft().orToggle(info.kind)
                 },
             lock = lock,
             takesNull = info.nullable,
@@ -187,6 +187,18 @@ private suspend fun ResultSet.lockedDraft(
 
 private fun EditStart?.toDraft(): FieldDraft =
     if (this is EditStart.Editable && !isNull) FieldDraft.Text(text) else FieldDraft.Null
+
+/** Engines without a type for it write a boolean as a number or a letter. */
+private fun FieldDraft.orToggle(kind: ValueKind): FieldDraft =
+    if (kind != ValueKind.BOOL || this !is FieldDraft.Text) {
+        this
+    } else {
+        when (text.lowercase()) {
+            "1", "t", "true" -> FieldDraft.Toggle(true)
+            "0", "f", "false" -> FieldDraft.Toggle(false)
+            else -> this
+        }
+    }
 
 private fun CellEdit.toDraft(): FieldDraft = if (this == CellEdit.Default) FieldDraft.Default else FieldDraft.Null
 

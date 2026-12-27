@@ -32,7 +32,7 @@ public class Sessions internal constructor(
                     core.connectSaved(connectionId, database, secrets.toCore(), keep.toCore(), host, cancel)
                 }
             }
-        return DatabaseSession(session)
+        return session.wrapped()
     }
 
     /** Opens a database file that is not saved as a connection. [path] is absolute. */
@@ -43,7 +43,7 @@ public class Sessions internal constructor(
         key: String? = null,
     ): DatabaseSession {
         val request = FileOpenRequest(path, driverId = null, readOnly, create, key)
-        return DatabaseSession(coreOpen(::disconnect) { cancel -> core.openFile(request, cancel) })
+        return coreOpen(::disconnect) { cancel -> core.openFile(request, cancel) }.wrapped()
     }
 
     /** Logs in with a connection as it stands in a form, and closes it again. */
@@ -75,5 +75,8 @@ public class Sessions internal constructor(
         }
     }
 
-    private suspend fun disconnect(session: CoreDatabaseSession) = DatabaseSession(session).close()
+    private suspend fun disconnect(session: CoreDatabaseSession) = session.wrapped().close()
+
+    private fun CoreDatabaseSession.wrapped(): DatabaseSession =
+        DatabaseSession(this, core.drivers().first { it.id == driverId() }.dataModel)
 }

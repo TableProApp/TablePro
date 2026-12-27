@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <!-- The database's NULL, shown in place of a value. -->
     <string name="grid_null" translatable="false">NULL</string>
     <string name="grid_unreadable">Can’t be read</string>
@@ -50,17 +50,27 @@
 
     <string name="grid_show_cards">Show as cards</string>
     <string name="grid_show_grid">Show as grid</string>
+    <!-- Heads the keys that work in a table of rows, in the system's list of keyboard shortcuts. -->
+    <string name="grid_shortcuts">Rows</string>
+    <string name="grid_go_first_column">Go to the first column</string>
+    <string name="grid_go_last_column">Go to the last column</string>
+    <string name="grid_go_first_row">Go to the first row</string>
+    <string name="grid_go_last_row">Go to the last row</string>
 
     <string name="notice_close">Close</string>
     <string name="cancel_change">Cancel</string>
 
     <!-- Objects -->
     <string name="objects_search">Search objects</string>
+    <string name="objects_search_keys">Search keys</string>
+    <string name="objects_searching">Searching</string>
+    <string name="objects_keys_cut">There are more keys than these. Search to find the others.</string>
     <string name="objects_clear_search">Clear search</string>
     <string name="objects_refresh">Refresh</string>
     <string name="objects_failed">Couldn’t read the objects</string>
     <string name="objects_refresh_failed">Couldn’t refresh the list</string>
     <string name="objects_empty">Nothing here yet</string>
+    <string name="objects_no_keys">No keys in this database</string>
     <string name="objects_empty_body">Tables, views and other objects will appear here.</string>
     <!-- %1$s is what the person searched for. -->
     <string name="objects_not_found">Nothing matches “%1$s”</string>
@@ -102,6 +112,14 @@
     <string name="definition_none_body">The server doesn’t show this one, or your user may not read it.</string>
 
     <!-- A key of a key-value store -->
+    <!-- What a key holds, as Redis names it. -->
+    <string name="key_string">String</string>
+    <string name="key_hash">Hash</string>
+    <string name="key_list">List</string>
+    <string name="key_set">Set</string>
+    <string name="key_sorted_set">Sorted set</string>
+    <string name="key_stream">Stream</string>
+    <string name="key_other">Other type</string>
     <string name="key_failed">Couldn’t read the key</string>
     <string name="key_more_failed">Couldn’t read more</string>
     <string name="key_gone">This key is gone</string>
@@ -140,13 +158,13 @@
     <string name="table_range_of_about">%1$s–%2$s of about %3$s</string>
     <!-- Read out for the button between the arrows. %1$s is the text on it. -->
     <string name="table_page_options">Rows %1$s. Page options</string>
-    <string name="table_pages">Pages</string>
     <string name="table_page_size">Rows on a page</string>
     <string name="table_go_to_page">Go to page</string>
     <!-- Beside the field for a page number. %1$s is how many pages there are. -->
     <string name="table_page_of">of %1$s</string>
     <string name="table_page_of_about">of about %1$s</string>
     <string name="table_go">Go</string>
+    <string name="table_all_rows">Rows in the table</string>
     <plurals name="table_row_count">
         <item quantity="one">%s row</item>
         <item quantity="other">%s rows</item>
@@ -275,7 +293,7 @@
     <string name="edit_invalid_time">Enter a time as HH:MM:SS.</string>
     <string name="edit_time_out_of_range">This time is outside the range the column holds.</string>
     <string name="edit_invalid_timestamp">Enter a date and time as YYYY-MM-DD HH:MM:SS.</string>
-    <string name="edit_invalid_offset_timestamp">Enter a date, time and time zone offset, such as 2024-01-31 09:30:00+00:00.</string>
+    <string name="edit_invalid_offset_timestamp" tools:ignore="TypographyDashes">Enter a date, time and time zone offset, such as 2024-01-31 09:30:00+00:00.</string>
     <string name="edit_offset_required">This column needs a time zone offset.</string>
     <string name="edit_invalid_interval">Enter an interval.</string>
     <string name="edit_invalid_bits">Enter only 0 and 1.</string>

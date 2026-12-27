@@ -227,7 +227,7 @@ class RowScreenTest {
         goBack = { dispatcher?.onBackPressed() }
         val unsaved = rememberUnsavedChanges()
         UnsavedChangesDialog(unsaved)
-        RowScreen(name, "Shop", "Shop", unsaved, onClose = { asked += "close" }, row)
+        RowScreen(name, "Shop", "Shop", unsaved, isBeside = false, onClose = { asked += "close" }, row)
     }
 
     private companion object {

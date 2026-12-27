@@ -127,7 +127,7 @@ fun ResultsScreen(
                         title = if (rows == null) stringResource(R.string.results_title) else rowsText(rows),
                         subtitle = listOfNotNull(results?.elapsed?.text(), place).joinToString(" · "),
                         onBack = actions.onClose,
-                        backIcon = if (isAlone) R.drawable.ic_arrow_back else R.drawable.ic_close,
+                        closes = !isAlone,
                     ) {
                         when {
                             rows != null -> RowLayoutButton(layout, actions.onChooseLayout)

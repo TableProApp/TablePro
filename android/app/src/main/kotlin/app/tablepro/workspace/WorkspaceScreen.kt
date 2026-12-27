@@ -21,6 +21,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldValue.Hidden
@@ -45,6 +46,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.ui.NavDisplay
+import androidx.window.core.layout.WindowSizeClass
 import app.tablepro.R
 import app.tablepro.common.ErrorPlaceholder
 import app.tablepro.common.LoadingPlaceholder
@@ -114,8 +116,15 @@ internal fun WorkspaceScreen(
 ) {
     val shown = sections.pages.getValue(current)
     val isConnected = uiState.status is WorkspaceStatus.Connected
+    val window = currentWindowAdaptiveInfoV2().windowSizeClass
+    // Material puts the sections in a bar when the window is low, such as a phone on its side.
+    val isRail =
+        window.isAtLeastBreakpoint(
+            WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND,
+            WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND,
+        )
     // A page needs the room the bar takes. The rail takes none it needs.
-    val hasBar = isWideWindow() || shown.entries.size == 1 || !isConnected
+    val hasBar = isRail || shown.entries.size == 1 || !isConnected
     val bar = rememberNavigationSuiteScaffoldState(if (hasBar) Visible else Hidden)
     LaunchedEffect(bar, hasBar) { if (hasBar) bar.show() else bar.hide() }
 

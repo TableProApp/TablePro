@@ -4,6 +4,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.tablepro.ffi.DatabaseLayoutTag
+import app.tablepro.ffi.KeyKindTag
+import app.tablepro.ffi.KeyListingInfo
 import app.tablepro.ffi.ObjectEntry
 import app.tablepro.ffi.ObjectKindTag
 import app.tablepro.ffi.ObjectScopeArg
@@ -17,6 +19,7 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +29,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /** The databases or the schemas a person can switch between, those the server keeps for itself last. */
@@ -40,6 +44,8 @@ public data class Places(
 public data class ObjectSection(
     public val kind: ObjectKindTag,
     public val objects: List<ObjectEntry>,
+    /** What each key of a key-value store holds, in the order of [objects]. */
+    public val keyKinds: List<KeyKindTag>? = null,
 )
 
 public sealed interface ObjectList {
@@ -55,8 +61,11 @@ public sealed interface ObjectList {
     public data class Loaded(
         /** What matches the search, by kind. */
         public val sections: List<ObjectSection>,
-        /** With nothing left out, so a search that finds nothing is told from a schema that has nothing. */
-        public val total: Int,
+        /** Nothing is there, with or without the search. */
+        public val isEmpty: Boolean,
+        /** There are more keys than the core lists at once. A search finds the others. */
+        public val isCut: Boolean = false,
+        public val isSearching: Boolean = false,
         public val isRefreshing: Boolean = false,
         /** Why the last refresh failed. The list before it stays. */
         public val refreshError: TableProException? = null,
@@ -69,6 +78,8 @@ public data class ObjectsUiState(
     public val schemas: Places? = null,
     /** The engine's databases are the schemas of one session, as in MySQL. */
     internal val databasesAreSchemas: Boolean = false,
+    /** A key-value store, where the server does the search. */
+    public val hasKeys: Boolean = false,
     public val search: String = "",
     public val list: ObjectList = ObjectList.Loading,
 )
@@ -106,6 +117,10 @@ public class ObjectsViewModel
 
         public fun search(text: String) {
             savedState[SEARCH] = text
+            if (known.value.hasKeys) {
+                known.update { it.copy(list = (it.list as? ObjectList.Loaded)?.copy(isSearching = true) ?: it.list) }
+                wanted.update { it.copy(refresh = false, isTyped = true, revision = it.revision + 1) }
+            }
         }
 
         public fun openDatabase(name: String) {
@@ -135,7 +150,7 @@ public class ObjectsViewModel
                 val list = it.list as? ObjectList.Loaded
                 it.copy(list = list?.copy(isRefreshing = true, refreshError = null) ?: ObjectList.Loading)
             }
-            wanted.update { it.copy(refresh = true, revision = it.revision + 1) }
+            wanted.update { it.copy(refresh = true, isTyped = false, revision = it.revision + 1) }
         }
 
         /** After a failure: a connection the core gave up needs to be dialled again first. */
@@ -161,14 +176,18 @@ public class ObjectsViewModel
         }
 
         private suspend fun load(wanted: Wanted) {
+            if (wanted.isTyped) delay(TYPING_PAUSE)
             try {
                 holdOnly(wanted.database)
                 val session = sessions.connect(connectionId, wanted.database)
                 if (wanted.database == null) savedDatabase = session.database
-                val state = session.places(wanted)
+                val state = if (wanted.isTyped) known.value else session.places(wanted)
                 known.value = state
                 val schema = (state.schemas ?: state.databases.takeIf { state.databasesAreSchemas })?.current
-                if (state.list != ObjectList.NoPlace) {
+                if (state.hasKeys) {
+                    val found = session.keys(search.value).toList(isWhole = search.value.isBlank())
+                    known.update { it.copy(list = found) }
+                } else if (state.list != ObjectList.NoPlace) {
                     val scope = schema?.let(ObjectScopeArg::Schema) ?: ObjectScopeArg.DefaultSchema
                     val objects = session.objects(scope, wanted.refresh)
                     known.update { it.copy(list = objects.toList()) }
@@ -191,6 +210,7 @@ public class ObjectsViewModel
             val schemas = Places(all, current).takeIf { all.isNotEmpty() }
             val list = known.value.list
             val next = ObjectsUiState(list = if (schemas != null && current == null) ObjectList.NoPlace else list)
+            if (hasKeys) return next.copy(databases = Places(databases(), database), hasKeys = true)
             return when (databaseLayout) {
                 DatabaseLayoutTag.AS_SCHEMAS -> {
                     next.copy(databases = schemas, databasesAreSchemas = true)
@@ -216,6 +236,8 @@ public class ObjectsViewModel
             val database: String?,
             val schema: String?,
             val refresh: Boolean = false,
+            /** Only the search changed. */
+            val isTyped: Boolean = false,
             val revision: Int = 0,
         )
 
@@ -223,6 +245,7 @@ public class ObjectsViewModel
             const val DATABASE = "database"
             const val SCHEMA = "schema"
             const val SEARCH = "search"
+            val TYPING_PAUSE = 300.milliseconds
         }
     }
 
@@ -238,14 +261,30 @@ private fun Places(
 private fun List<SchemaEntry>.start() = find { it.isDefault } ?: filterNot { it.isSystem }.singleOrNull()
 
 private fun List<ObjectEntry>.toList(): ObjectList =
-    ObjectList.Loaded(groupBy { it.kind }.toSortedMap().map { (kind, objects) -> ObjectSection(kind, objects) }, size)
+    ObjectList
+        .Loaded(groupBy { it.kind }.toSortedMap().map { (kind, objects) -> ObjectSection(kind, objects) }, isEmpty())
+
+private fun KeyListingInfo.toList(isWhole: Boolean): ObjectList {
+    val entries = keys.map { ObjectEntry(schema = null, it.name, ObjectKindTag.KEY, parentTable = null) }
+    val section = ObjectSection(ObjectKindTag.KEY, entries, keys.map { it.kind })
+    return ObjectList.Loaded(
+        listOf(section).filter { entries.isNotEmpty() },
+        isEmpty = isWhole && entries.isEmpty(),
+        isCut = !complete,
+    )
+}
 
 private fun ObjectList.failed(error: TableProException): ObjectList =
-    if (this is ObjectList.Loaded) copy(isRefreshing = false, refreshError = error) else ObjectList.Failed(error)
+    if (this is ObjectList.Loaded) {
+        copy(isRefreshing = false, isSearching = false, refreshError = error)
+    } else {
+        ObjectList
+            .Failed(error)
+    }
 
 private fun ObjectsUiState.matching(search: String): ObjectsUiState {
     val text = search.trim()
-    if (list !is ObjectList.Loaded || text.isEmpty()) return copy(search = search)
+    if (hasKeys || list !is ObjectList.Loaded || text.isEmpty()) return copy(search = search)
     val found =
         list.sections.mapNotNull { section ->
             val objects = section.objects.filter { it.name.contains(text, ignoreCase = true) }

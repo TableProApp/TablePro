@@ -16,9 +16,10 @@ import androidx.compose.runtime.Composable
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.scene.SceneStrategy
 import androidx.window.core.layout.WindowSizeClass
+import kotlin.math.min
 
-// Which pages share a wide window. Material's scaffold decides how many fit: one below 840 dp, two from there, and
-// three from 1600.
+// Which pages share a wide window: one below 840 dp, two from there, and three from 1600. Material's scaffold lays them
+// out. Left alone it takes three from 1200, where a table between a list and a row is a few columns wide.
 
 internal object Panes {
     /** [nothingOpen] is beside the list until something is opened from it. */
@@ -35,11 +36,17 @@ internal object Panes {
 @Composable
 internal fun rememberPanes(): SceneStrategy<NavKey> {
     val window = currentWindowAdaptiveInfoV2()
-    val directive = calculatePaneScaffoldDirective(window)
+    val material = calculatePaneScaffoldDirective(window)
     val isMedium = window.windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
+    val isRoomy = window.windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXTRA_LARGE_LOWER_BOUND)
     return rememberListDetailSceneStrategy(
-        // A tall phone would get two half pages, one over the other.
-        directive = if (isMedium) directive else directive.copy(maxVerticalPartitions = 1),
+        directive =
+            material.copy(
+                maxHorizontalPartitions =
+                    if (isRoomy) material.maxHorizontalPartitions else min(material.maxHorizontalPartitions, 2),
+                // A tall phone would get two half pages, one over the other.
+                maxVerticalPartitions = if (isMedium) material.maxVerticalPartitions else 1,
+            ),
         adaptStrategies =
             ListDetailPaneScaffoldDefaults.adaptStrategies(
                 extraPaneAdaptStrategy = AdaptStrategy.Reflow(ListDetailPaneScaffoldRole.Detail),
@@ -47,7 +54,7 @@ internal fun rememberPanes(): SceneStrategy<NavKey> {
     )
 }
 
-/** Whether two pages fit beside each other, and the rail beside them. */
+/** Whether two pages fit beside each other. */
 @Composable
 internal fun isWideWindow(): Boolean =
     currentWindowAdaptiveInfoV2()

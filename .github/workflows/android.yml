@@ -105,7 +105,7 @@ jobs:
       - name: Minified release build
         if: ${{ !cancelled() }}
         working-directory: android
-        run: ./gradlew --console=plain $BUILT :app:assembleRelease
+        run: ./gradlew --console=plain $BUILT :app:assembleRelease :app:compileBenchmarkReleaseKotlin :benchmark:compileBenchmarkReleaseKotlin
       - name: Check the 16 KB pages of the APK
         if: ${{ !cancelled() }}
         run: python3 android/ci/check-page-size.py android/app/build/outputs/apk/release/*.apk

@@ -32,7 +32,6 @@ import app.tablepro.model.browse.Places
 import kotlinx.coroutines.launch
 
 /** The databases or the schemas to switch between. A long list can be searched. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PlaceSheet(
     title: String,
@@ -41,26 +40,12 @@ internal fun PlaceSheet(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val sheet = rememberBottomSheetState(SheetValue.Hidden)
-    val scope = rememberCoroutineScope()
     var search by rememberSaveable { mutableStateOf("") }
     val own = places.names.dropLast(places.systemCount).matching(search)
     val system = places.names.takeLast(places.systemCount).matching(search)
-    val pick = { name: String ->
-        scope
-            .launch { sheet.hide() }
-            .invokeOnCompletion {
-                onClose()
-                onPick(name)
-            }
-        Unit
-    }
-    ModalBottomSheet(onDismissRequest = onClose, modifier = modifier, sheetState = sheet) {
-        Text(
-            title,
-            Modifier.padding(horizontal = 24.dp).semantics { heading() },
-            style = MaterialTheme.typography.titleLarge,
-        )
+    OptionsSheet(onClose, modifier) { close ->
+        val pick = { name: String -> close { onPick(name) } }
+        SheetTitle(title)
         if (places.names.size > SEARCHED_FROM) {
             SearchField(
                 search,
@@ -72,7 +57,9 @@ internal fun PlaceSheet(
         LazyColumn(Modifier.padding(top = 8.dp)) {
             places(own, places.current, pick)
             if (system.isNotEmpty()) {
-                item(contentType = "heading") { ListHeading(stringResource(R.string.objects_system_places)) }
+                item(contentType = "heading") {
+                    ListHeading(stringResource(R.string.objects_system_places), Modifier.padding(horizontal = 8.dp))
+                }
                 places(system, places.current, pick)
             }
             if (own.isEmpty() && system.isEmpty()) {

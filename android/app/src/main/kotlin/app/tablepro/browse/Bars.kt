@@ -37,7 +37,10 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import app.tablepro.R
 
-/** [subtitle] says where the page is: the connection, the database and the schema. */
+/**
+ * [subtitle] says where the page is: the connection, the database and the schema. A page that [closes] is a form, or
+ * beside the page it was opened from.
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun PageBar(
@@ -45,18 +48,19 @@ internal fun PageBar(
     subtitle: String,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
-    @DrawableRes backIcon: Int = R.drawable.ic_arrow_back,
+    closes: Boolean = false,
     scrolling: TopAppBarScrollBehavior? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) = TopAppBar(
     title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
     subtitle = {
-        if (subtitle.isNotEmpty()) Text(subtitle, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+        if (subtitle.isNotEmpty()) Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
     },
     modifier = modifier,
     navigationIcon = {
         if (onBack != null) {
-            IconButton(onClick = onBack) { Icon(painterResource(backIcon), stringResource(R.string.back)) }
+            val icon = if (closes) R.drawable.ic_close else R.drawable.ic_arrow_back
+            BarButton(icon, stringResource(if (closes) R.string.notice_close else R.string.back), onBack)
         }
     },
     actions = actions,

@@ -3,6 +3,7 @@ package app.tablepro.browse
 import android.icu.text.MeasureFormat
 import android.icu.util.Measure
 import android.icu.util.MeasureUnit
+import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -31,6 +33,7 @@ import app.tablepro.common.ErrorPlaceholder
 import app.tablepro.common.LoadingPlaceholder
 import app.tablepro.common.Placeholder
 import app.tablepro.common.rememberIsLate
+import app.tablepro.ffi.KeyKindTag
 import app.tablepro.ffi.KeyTtlTag
 import app.tablepro.ffi.KeyWindowInfo
 import app.tablepro.grid.DataRows
@@ -180,9 +183,15 @@ private fun KeyContent(
 private fun KeyFacts(info: KeyWindowInfo) {
     val facts =
         listOfNotNull(
-            info.typeName,
+            if (info.kind == KeyKindTag.OTHER) info.typeName else stringResource(info.kind.label),
             info.length?.toLong()?.let {
-                pluralStringResource(R.plurals.key_length, it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), it.text())
+                // A string's length is its bytes.
+                if (info.kind == KeyKindTag.STRING) {
+                    Formatter.formatShortFileSize(LocalContext.current, it)
+                } else {
+                    val count = it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    pluralStringResource(R.plurals.key_length, count, it.text())
+                }
             },
             when (val ttl = info.ttl) {
                 KeyTtlTag.Persistent -> {
