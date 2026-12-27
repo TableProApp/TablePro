@@ -186,9 +186,6 @@ async fn a_view_made_again_is_of_the_same_kind() {
             "INSERT INTO lane_audit.kept VALUES (7)",
             "CREATE MATERIALIZED VIEW lane_audit.kept ON PREBUILT TABLE REFRESH COMPLETE ON DEMAND \
              AS SELECT x FROM lane_audit.t",
-            "COMMENT ON TABLE lane_audit.ev IS 'by edition'",
-            "COMMENT ON COLUMN lane_audit.ev.x IS 'the key'",
-            "COMMENT ON MATERIALIZED VIEW lane_audit.kept IS 'kept by hand'",
         ],
     )
     .await;
@@ -222,7 +219,14 @@ async fn a_view_made_again_is_of_the_same_kind() {
         let counted = count(admin, &format!("SELECT COUNT(*) FROM lane_audit.{name}")).await;
         assert_eq!(counted, rows, "{first}");
     }
-    // A file of the view alone fills a table of its own, since nothing in the file makes the one it was made on.
+    // Making a view again drops its comments, so they come after that.
+    for comment in [
+        "COMMENT ON TABLE lane_audit.ev IS 'by edition'",
+        "COMMENT ON COLUMN lane_audit.ev.x IS 'the key'",
+        "COMMENT ON MATERIALIZED VIEW lane_audit.kept IS 'kept by hand'",
+    ] {
+        run_ok(running.as_ref(), comment).await;
+    }
     let view = ObjectInfo::new(Some(OTHER.to_owned()), "EV", ObjectKind::View);
     let written = admin.fetch_object_script(&view, within(CALL)).await;
     let written = written.expect("a script").expect("its statements").create;
@@ -234,6 +238,7 @@ async fn a_view_made_again_is_of_the_same_kind() {
     assert!(written.iter().any(|statement| statement.sql.ends_with("IS 'the key'")));
     let kept = ObjectInfo::new(Some(OTHER.to_owned()), "KEPT", ObjectKind::MaterializedView);
     let table = TableRef::new(Some(OTHER.to_owned()), "KEPT");
+    // A file of the view alone fills a table of its own, since nothing in the file makes the one it was made on.
     assert_eq!(admin.fetch_table_script(&table, within(CALL)).await, Ok(None));
     let script = admin.fetch_object_script(&kept, within(CALL)).await;
     let script = script.expect("a script").expect("its statements");
