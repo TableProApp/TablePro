@@ -118,3 +118,25 @@ async fn a_peer_that_floods_events_is_closed() {
     }
     assert_eq!(kept, EVENTS_UNREAD);
 }
+
+// Refused by its length, so none of it is kept.
+#[tokio::test(start_paused = true)]
+async fn an_event_longer_than_any_is_closes_the_connection() {
+    for (length, is_kept) in [(LONGEST_EVENT, true), (LONGEST_EVENT + 1, false)] {
+        let (connection, mut events, peer) = connected(move |_| {
+            Some(Answer {
+                before: vec![vec![0; length]],
+                ..Answer::reply(Vec::new())
+            })
+        })
+        .await;
+
+        assert_eq!(connection.send(requests::RESUME, &[]).await.is_ok(), is_kept);
+
+        if is_kept {
+            connection.close();
+        }
+        peer.closed.cancelled().await;
+        assert_eq!(events.recv().await.is_some(), is_kept);
+    }
+}

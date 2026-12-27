@@ -16,6 +16,9 @@ pub(in crate::debugger) const REPLY_TIMEOUT: Duration = Duration::from_secs(15);
 // Every event suspends the server until it is told to go on, so more than a few unread ones is a peer that floods.
 const EVENTS_UNREAD: usize = 64;
 
+// An event names a class or a place, which takes a few hundred bytes. The unread ones are all kept in memory.
+const LONGEST_EVENT: usize = 64 * 1_024;
+
 type Reply = Result<Vec<u8>, JdwpError>;
 
 // One conversation: replies find their command by its id, and events come out in order, unread, because the first can
@@ -147,6 +150,9 @@ async fn read(
         let mut header = [0; HEADER_LENGTH];
         reader.read_exact(&mut header).await.map_err(|_| JdwpError::Closed)?;
         let header = Header::read(header)?;
+        if matches!(header.kind, PacketKind::Command { .. }) && header.body_length > LONGEST_EVENT {
+            return Err(JdwpError::Malformed);
+        }
         // Grows with what arrives, not with the length the peer claims.
         let mut body = Vec::new();
         let limit = u64::try_from(header.body_length).unwrap_or(u64::MAX);
