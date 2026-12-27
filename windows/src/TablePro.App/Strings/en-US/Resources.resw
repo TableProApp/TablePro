@@ -11269,6 +11269,9 @@ New fingerprint: {2}</value>
     <value>{0:N0} not uploaded</value>
     <comment>{0} is the number of changes.</comment>
   </data>
+  <data name="TeamProblem_EncryptionOff" xml:space="preserve">
+    <value>This server takes items only from encrypted teams. Changes upload once the team's owner turns on encryption.</value>
+  </data>
   <data name="TeamProblem_NotConfirmed" xml:space="preserve">
     <value>An owner or admin needs to confirm you before you can use this team's library.</value>
   </data>

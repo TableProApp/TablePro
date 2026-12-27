@@ -25,15 +25,17 @@ public static class TeamProblems
 
     // The edits stay on this computer until someone acts, so a later pass alone never sends them.
     public static bool Holds(string? code) =>
-        code is NoTeamKey or NotConfirmed or RotationDue or SealingUndone or ServerTooOld or KeyStopped or KeyEnded;
+        code is EncryptionOff or NoTeamKey or NotConfirmed or RotationDue or SealingUndone or ServerTooOld or KeyStopped
+            or KeyEnded;
 
     // The rest of a conversion's failures the core tries again by itself.
     public static bool WaitsForTheOwner(string? code) => code is ConversionStalled or LeftInTheClear;
 
-    // Three of the codes mean something else outside a problem: the passwords a publish left out, or TablePro Sync as a
-    // whole. Null for a code the general wording covers.
+    // Four of the codes mean something else outside a problem: a first publish refused, the passwords a publish left out,
+    // or TablePro Sync as a whole. Null for a code the general wording covers.
     public static string? TextKey(string code) => code switch
     {
+        EncryptionOff => "TeamProblem_EncryptionOff",
         NotConfirmed => "TeamProblem_NotConfirmed",
         RotationDue => "TeamProblem_RotationDue",
         ServerTooOld => "TeamProblem_ServerTooOld",
