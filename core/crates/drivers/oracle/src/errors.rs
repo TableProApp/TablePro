@@ -48,8 +48,16 @@ pub(crate) fn map_error(error: &Error) -> DriverError {
 
 // The statement gives the error its place, which the server counts in bytes of UTF-8.
 pub(crate) fn map_statement_error(error: &Error, sql: &str) -> DriverError {
+    map_error_after("", error, sql)
+}
+
+// `lead` was sent before the statement, and is no part of where the error is.
+pub(crate) fn map_error_after(lead: &str, error: &Error, sql: &str) -> DriverError {
     match error.kind() {
-        ErrorKind::DbError(error) => server_error(error, position(error.offset(), sql)),
+        ErrorKind::DbError(error) => {
+            let offset = error.offset().checked_sub(lead.len());
+            server_error(error, offset.and_then(|offset| position(offset, sql)))
+        }
         _ => map_error(error),
     }
 }

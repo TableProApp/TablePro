@@ -104,6 +104,16 @@ async fn a_script_stops_at_its_first_error_and_places_it() {
     let at = script.find("nope").map(|byte| script[..byte].chars().count() + 1);
     assert_eq!(diagnostics.position.map(|position| position as usize), at);
     assert_eq!(events.rows(), vec![vec![Value::Text("é".to_owned())]]);
+
+    let labelled = "SELECT 1 FROM dual;\n/* é */ <<outer>> BEGIN nope; END;\n/";
+    let (summary, _) = run(session.as_ref(), labelled).await;
+    let RunEnd::Failed(DriverError::Server(diagnostics)) = summary.end else {
+        unreachable!("{summary:?}");
+    };
+    assert_eq!(diagnostics.code, Some(ServerCode::Oracle { number: 6550 }));
+    let at = labelled.find("nope").map(|byte| labelled[..byte].chars().count() + 1);
+    assert_eq!(diagnostics.position.map(|position| position as usize), at);
+    run_ok(session.as_ref(), "<<outer>> BEGIN NULL; END outer;\n/").await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
