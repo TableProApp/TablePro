@@ -78,7 +78,7 @@ nonisolated extension OracleEngineFailure {
                 String(localized: "This account uses a password verifier the database driver does not support."), detail: detail
             )
         case .versionNotSupported:
-            return String(localized: "This Oracle server is older than release 11.1, which the database driver does not support.")
+            return String(localized: "This Oracle server is older than release 11.2, which the database driver does not support.")
         case .nativeEncryptionFailed(let detail):
             let base = String(localized: """
                 Could not complete Oracle native network encryption with this server. It may \

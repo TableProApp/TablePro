@@ -554,6 +554,7 @@ extension PluginMetadataRegistry {
                     supportsRoutines: true,
                     supportsDatabaseTriggerBrowse: true,
                     supportsOpportunisticTLS: false,
+                    verifiesServerWithSystemTrust: true,
                     supportsPrincipalConnectionLimit: false,
                     supportsRoleLogin: false
                 ),

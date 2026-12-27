@@ -431338,44 +431338,44 @@
         }
       }
     },
-    "TablePro supports Oracle Database 11.1 and later. This server reports an older release (10g or earlier)." : {
+    "TablePro supports Oracle Database 11.2 and later. This server reports an older release." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro prend en charge Oracle Database 11.1 et ultérieur. Ce serveur indique une version plus ancienne (10g ou antérieure)."
+            "value" : "TablePro prend en charge Oracle Database 11.2 et ultérieur. Ce serveur indique une version plus ancienne."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro는 Oracle Database 11.1 이상을 지원합니다. 이 서버는 더 오래된 릴리스(10g 이하)로 보고합니다."
+            "value" : "TablePro는 Oracle Database 11.2 이상을 지원합니다. 이 서버는 더 오래된 릴리스로 보고합니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro, Oracle Database 11.1 ve sonrasını destekler. Bu sunucu daha eski bir sürüm bildiriyor (10g veya öncesi)."
+            "value" : "TablePro, Oracle Database 11.2 ve sonrasını destekler. Bu sunucu daha eski bir sürüm bildiriyor."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro hỗ trợ Oracle Database 11.1 trở lên. Máy chủ này báo một bản cũ hơn (10g trở về trước)."
+            "value" : "TablePro hỗ trợ Oracle Database 11.2 trở lên. Máy chủ này báo một bản cũ hơn."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro 支持 Oracle Database 11.1 及更高版本。此服务器报告的版本较旧（10g 或更早）。"
+            "value" : "TablePro 支持 Oracle Database 11.2 及更高版本。此服务器报告的版本较旧。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro 支援 Oracle Database 11.1 及以上版本。此伺服器回報的是較舊的版本（10g 或更早）。"
+            "value" : "TablePro 支援 Oracle Database 11.2 及以上版本。此伺服器回報的是較舊的版本。"
           }
         }
       }
@@ -502816,44 +502816,44 @@
         }
       }
     },
-    "This Oracle server is older than release 11.1, which the database driver does not support." : {
+    "This Oracle server is older than release 11.2, which the database driver does not support." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce serveur Oracle est antérieur à la version 11.1, que le pilote de base de données ne prend pas en charge."
+            "value" : "Ce serveur Oracle est antérieur à la version 11.2, que le pilote de base de données ne prend pas en charge."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 Oracle 서버는 릴리스 11.1보다 이전 버전이며 데이터베이스 드라이버에서 지원하지 않습니다."
+            "value" : "이 Oracle 서버는 릴리스 11.2보다 이전 버전이며 데이터베이스 드라이버에서 지원하지 않습니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu Oracle sunucusu, veritabanı sürücüsünün desteklemediği 11.1 sürümünden daha eski."
+            "value" : "Bu Oracle sunucusu, veritabanı sürücüsünün desteklemediği 11.2 sürümünden daha eski."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Máy chủ Oracle này cũ hơn bản 11.1, phiên bản mà driver cơ sở dữ liệu không hỗ trợ."
+            "value" : "Máy chủ Oracle này cũ hơn bản 11.2, phiên bản mà driver cơ sở dữ liệu không hỗ trợ."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此 Oracle 服务器早于 11.1 版，数据库驱动不支持。"
+            "value" : "此 Oracle 服务器早于 11.2 版，数据库驱动不支持。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此 Oracle 伺服器早於 11.1 版，資料庫驅動程式不支援。"
+            "value" : "此 Oracle 伺服器早於 11.2 版，資料庫驅動程式不支援。"
           }
         }
       }
@@ -525934,44 +525934,44 @@
         }
       }
     },
-    "Upgrade the database to 11.1 or later." : {
+    "Upgrade the database to 11.2 or later." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mettez à niveau la base de données vers la version 11.1 ou ultérieure."
+            "value" : "Mettez à niveau la base de données vers la version 11.2 ou ultérieure."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "데이터베이스를 11.1 이상으로 업그레이드하십시오."
+            "value" : "데이터베이스를 11.2 이상으로 업그레이드하십시오."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Veritabanını 11.1 veya sonrasına yükseltin."
+            "value" : "Veritabanını 11.2 veya sonrasına yükseltin."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hãy nâng cấp cơ sở dữ liệu lên 11.1 trở lên."
+            "value" : "Hãy nâng cấp cơ sở dữ liệu lên 11.2 trở lên."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请将数据库升级到 11.1 或更高版本。"
+            "value" : "请将数据库升级到 11.2 或更高版本。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請將資料庫升級到 11.1 或以上版本。"
+            "value" : "請將資料庫升級到 11.2 或以上版本。"
           }
         }
       }
