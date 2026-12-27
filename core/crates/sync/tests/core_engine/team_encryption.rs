@@ -2514,3 +2514,54 @@ async fn an_unknown_kind_in_the_clear_counts_against_a_team_called_encrypted() {
     world.viewer.pass().await;
     assert_eq!(waiting(&world.viewer).await, 1);
 }
+
+// The oldest build that may open a device's state file, read from a copy since the store holds the file.
+async fn oldest_reader(file: &std::path::Path) -> i64 {
+    let dir = tempfile::tempdir().unwrap();
+    let copy = dir.path().join("state.sqlite");
+    let beside = |path: &std::path::Path| {
+        let mut name = path.as_os_str().to_owned();
+        name.push("-wal");
+        std::path::PathBuf::from(name)
+    };
+    std::fs::copy(file, &copy).unwrap();
+    std::fs::copy(beside(file), beside(&copy)).unwrap();
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(&copy);
+    let pool = sqlx::SqlitePool::connect_with(options).await.unwrap();
+    let reader = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+    reader
+}
+
+// Going back to the version before costs nothing until a team is encrypted: its state file still opens there.
+#[tokio::test]
+async fn only_an_encrypted_team_keeps_the_version_before_out_of_the_state_file() {
+    let world = connection_world().await;
+    let (owner, owner_file) = world.owner.on_disk(world.dir.path()).await;
+    let (editor, editor_file) = world.editor.on_disk(world.dir.path()).await;
+    let (viewer, viewer_file) = world.viewer.on_disk(world.dir.path()).await;
+    let files = [owner_file, editor_file, viewer_file];
+    let world = World {
+        owner,
+        editor,
+        viewer,
+        ..world
+    };
+    publish(&world.editor, world.team, vec![query(FIRST, "Users", "select 2")]).await;
+    settle(&world).await;
+    assert_eq!(sql(&world.viewer, world.team, FIRST).as_deref(), Some("select 2"));
+    for file in &files {
+        assert_eq!(oldest_reader(file).await, 4, "{}", file.display());
+    }
+
+    turn_on(&world).await;
+    settle(&world).await;
+
+    assert_eq!(state(&world), Some(LibraryState::Sealed));
+    for file in &files {
+        assert_eq!(oldest_reader(file).await, 5, "{}", file.display());
+    }
+}

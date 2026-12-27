@@ -19,7 +19,7 @@ use super::integrity::{self, Bound, Seal, Written};
 use super::name::state_path;
 use crate::api::device_store::HostDeviceStore;
 use crate::api::error::StateError;
-use crate::api::ids::{DeviceRowId, FileId};
+use crate::api::ids::{DeviceRowId, FileId, ScopeName};
 use crate::api::state::{
     BindingRow, Committed, KeysSettled, Opened, Provider, Row, RowKey, RowRange, StateFiles, StateIdentity, StateStore,
     StateTxn, Table,
@@ -32,9 +32,14 @@ use crate::api::state::{
 pub const SCHEMA_VERSION: u32 = 5;
 
 // The oldest format whose build may open a file this build writes. Kept in the file's `user_version`, which a build
-// reads before any row (0105). 5, although this format adds no table: a build before a team's sealing would drop the
-// team's floors, its pin among them, and send its items in the clear (0152, On the device).
-pub const OLDEST_READER: u32 = 5;
+// reads before any row (0105). 4: a build before sealing would drop the floors and send personal records in the clear
+// (0114, The floor and the mark).
+pub const OLDEST_READER: u32 = 4;
+
+// The oldest reader once the file took a team's floor or pin: a build before a team's sealing would drop them and send
+// the team's items in the clear. Until then that build opens the file, so the person can go back to it (0152, On the
+// device).
+pub const SEALED_TEAM_READER: u32 = 5;
 
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations/state");
 
@@ -271,10 +276,41 @@ async fn prepare(pool: &SqlitePool) -> Result<bool, StateError> {
     only_known(&unknown)?;
     check_rows(pool, &unknown).await?;
     if !newer {
-        let statement = format!("PRAGMA user_version = {OLDEST_READER}");
-        sqlx::query(AssertSqlSafe(statement)).execute(pool).await.map_err(sql)?;
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.map_err(sql)?;
+        let mut reader = OLDEST_READER;
+        for (key, columns) in integrity::read_table(&mut tx, Table::SealedFloors).await? {
+            // One that does not decode is judged with its file.
+            if let Ok(row) = codec::decode(Table::SealedFloors, &key, &columns) {
+                reader = reader.max(reader_of(&row));
+            }
+        }
+        name_reader(&mut tx, reader).await?;
+        tx.commit().await.map_err(sql)?;
     }
     Ok(newer)
+}
+
+const fn reader_of(row: &Row) -> u32 {
+    match row {
+        Row::SealedFloor(floor) if matches!(floor.key.scope, ScopeName::Team(_)) => SEALED_TEAM_READER,
+        _ => OLDEST_READER,
+    }
+}
+
+// Only ever raised: once a team's floors were in the file, nothing says that no copy or page still holds one.
+async fn name_reader(tx: &mut Transaction<'static, Sqlite>, reader: u32) -> Result<(), StateError> {
+    let named: i64 = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(sql)?;
+    if named < i64::from(reader) {
+        let statement = format!("PRAGMA user_version = {reader}");
+        sqlx::query(AssertSqlSafe(statement))
+            .execute(&mut **tx)
+            .await
+            .map_err(sql)?;
+    }
+    Ok(())
 }
 
 // The file lists a migration this build does not have. sqlx keeps them in `_sqlx_migrations`, its default table.
@@ -686,7 +722,11 @@ pub(super) async fn write(tx: &mut Transaction<'static, Sqlite>, row: &Row) -> R
         .execute(&mut **tx)
         .await
         .map_err(sql)?;
-    Ok(())
+    // In the row's own transaction, so no file holds the row and still admits a build that would lose it.
+    match reader_of(row) {
+        OLDEST_READER => Ok(()),
+        reader => name_reader(tx, reader).await,
+    }
 }
 
 // The least byte string above every string that starts with `prefix`, or None when no string is.

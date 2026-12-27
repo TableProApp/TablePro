@@ -1,6 +1,6 @@
 # 0105: The state file names its oldest reader, and a slow or limited link still syncs
 
-- **Status**: Accepted; amends 0051, 0054 and 0066
+- **Status**: Accepted; amends 0051, 0054 and 0066; a changed meaning that waits for its first row amended by 0152
 - **Date**: 2026-11-30
 
 ## Context
@@ -19,8 +19,8 @@ The R3 review of the engine (2026-11-29) found seven gaps the ADRs left open or 
 
 ### The state file names its oldest reader
 
-- **Two numbers.** The binding's `schema_version` stays the format a file was written in. The file's SQLite `user_version` holds its oldest reader: the oldest format whose build may open it. A build reads it before any row, and writes its own (`OLDEST_READER`) whenever it opens a file in its own format.
-- **Two kinds of change.** A format that only adds sync tables, each in the standard shape (`key BLOB PRIMARY KEY NOT NULL, columns BLOB NOT NULL`, `WITHOUT ROWID`), keeps the oldest reader. Any other change raises it to itself: a new column, an enum value, a changed meaning, a new key table, a new digest.
+- **Two numbers.** The binding's `schema_version` stays the format a file was written in. The file's SQLite `user_version` holds its oldest reader: the oldest format whose build may open it. A build reads it before any row, and writes its own (`OLDEST_READER`) whenever it opens a file in its own format. It never lowers a higher one.
+- **Two kinds of change.** A format that only adds sync tables, each in the standard shape (`key BLOB PRIMARY KEY NOT NULL, columns BLOB NOT NULL`, `WITHOUT ROWID`), keeps the oldest reader. Any other change raises it to itself: a new column, an enum value, a changed meaning, a new key table, a new digest. When only some rows carry the changed meaning, the file names the new reader in the transaction that stores the first of them, and the old one until then (0152).
 - **A newer file this build may read.** When the file lists a migration this build lacks and its oldest reader is this build's format or older, the build opens it: it leaves those migrations and tables as they are, checks that the tables it does not know are plain, and verifies the MAC with them. Its first commit writes the file as its own format again.
 - **Every format has a migration,** one that changes no table too. The migration is what tells an older build that the file is newer; without it that build calls the file damaged and writes its own oldest reader over it.
 - **The digest order.** The digests take the tables of formats 1 and 2 in `Table::SYNC` order, then every later table in name order, known to the build or not, so an older build sums a newer file the way it was sealed. A build leaves out the tables it does not know once the file is in its own format.

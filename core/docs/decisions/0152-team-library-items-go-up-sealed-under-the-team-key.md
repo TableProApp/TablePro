@@ -1,6 +1,6 @@
 # 0152: Team Library items go up sealed under the team key, and turning it on is one way
 
-- **Status**: Accepted; amends 0044, 0051, 0052, 0054, 0056, 0064, 0079, 0100, 0112 and 0114
+- **Status**: Accepted; amends 0044, 0051, 0052, 0054, 0056, 0064, 0079, 0100, 0105, 0112 and 0114
 - **Date**: 2026-12-26
 
 ## Context
@@ -129,7 +129,9 @@ Where this ADR is silent, 0114's rules for a personal record hold for a sealed t
 - **A pull killed between the stores' write and its commit** leaves the store ahead of the base and the floor. The page writes what it is about to agree on first, as `pending_bases` (0064), and the next pull merges against that while the store still holds it.
 - **A store in refill** takes a floor's copy as it takes a served one: a changed destination waits for approval.
 - **When the team comes back,** a copy above or equal to such a floor is taken with its fields, and one below is refused as always. The device cannot write back a copy it has no fields for, so a refused item is missing here until a teammate's device writes it back.
-- **State file format 5,** oldest reader 5, with no new table and a migration that changes none, so a format 4 build sees a newer file. [0105](0105-the-state-file-names-its-oldest-reader-and-a-slow-or-limited-link-still-syncs.md) raises the oldest reader for a changed meaning: a format 4 build would ignore the pin and could send plaintext.
+- **State file format 5,** with no new table and a migration that changes none, so a format 4 build sees a newer file.
+- **The oldest reader** ([0105](0105-the-state-file-names-its-oldest-reader-and-a-slow-or-limited-link-still-syncs.md)) stays 4 until the file holds a row of `sealed_floors` for a team, and is 5 from the transaction that stores the first one. A format 4 build would ignore the pin and could send plaintext. With no such row it has nothing to lose, so going back to the version before keeps syncing.
+- **It never goes back to 4:** not when the row goes, and not for a file a development build named 5 with no such row. A copy of the file carries the number its rows had.
 - `team_library.json` keeps opened items as readable JSON, as today.
 
 ### What the server checks, stores and serves
@@ -392,7 +394,8 @@ The threats are in the [sync threat model](../security/sync-threat-model.md).
   - an edit, a new item and a new connection the server takes only encrypted wait, and go up once the requirement is lifted or the owner turned encryption on, after a restart too and after a refusal an older build stored;
   - a plaintext edit that races the start call comes back `sealed_required` and goes up sealed;
   - a restart with and without a local copy, and during a conversion;
-  - format 5 is refused by a format 4 build with `sync.state.newer_format`, and a format 4 file opens in format 5 with its rows.
+  - a format 4 file opens in format 5 with its rows, and names 4 as its oldest reader until a team's first row in `sealed_floors`, then 5: after a restart, after the row is gone and in a copy put back;
+  - a pass, a publish and every other kind of row leave it at 4.
 - **Server,** in tablepro-cloud:
   - every row of the check table, and that no old key survives a sealed write;
   - each readiness reason, with iOS and Linux devices not counted; only the owner starts and converts; a conversion keeps author and time;
@@ -410,7 +413,7 @@ The threats are in the [sync threat model](../security/sync-threat-model.md).
 | 0051, Keys on the wire, "Team scopes" | Item writes in a sealed team need DPoP, an approved device and an interactive sign-in |
 | 0051, The facade, Retirement | Pulls 410, pushes 503 |
 | 0052, Team scope | The kind `library_state` with the one id `state` |
-| 0054, the state file | Team rows in `sealed_floors`, format 5, oldest reader 5 |
+| 0054, the state file | Team rows in `sealed_floors`, format 5, oldest reader 5 from the first of them |
 | 0056, Teams | `rotation_due` holds items too; a member not confirmed reads none |
 | 0064, A restart is held | "Plaintext team records still sync" is for `off` teams only |
 | 0079 | In a sealed team nothing is published without TK, where a publish left only the secrets out |

@@ -28,6 +28,7 @@ use self::anchor::{
     CHECKPOINT_TABLES, CheckpointRef, Entry, Items, Owed, PART_BYTES, Root, RootItem, checkpoint_bytes,
     checkpoint_ref_of, unsettled,
 };
+pub(crate) use self::digest::read_table;
 use super::codec;
 use super::file::{SCHEMA_VERSION, read, sql, write};
 use super::name::state_name;
