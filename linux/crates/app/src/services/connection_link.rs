@@ -139,12 +139,14 @@ impl LinkTarget {
     }
 
     pub fn matches(&self, saved: &SavedConnection) -> bool {
+        let login = saved.oracle_login();
         saved.driver_id == self.driver_id
             && self.names_host_of(saved)
             && saved.port == self.port
             && saved.database_to_open() == self.database
             && saved.username == self.username
-            && saved.oracle_login() == self.oracle
+            // A link says nothing about the encryption.
+            && (login.names_sid, login.role) == (self.oracle.names_sid, self.oracle.role)
     }
 
     // A URL that writes a SQL Server instance's port is read without the instance's name, so a name saved beside that
@@ -317,10 +319,10 @@ mod tests {
     fn an_oracle_link_matches_the_service_the_mac_keeps_apart() {
         let caps = &FakeDriver::NETWORK_CAPABILITIES;
         let mut orders = saved("oracle", "db.example.com", 1521, "", "ada");
-        orders
-            .details
-            .additional_fields
-            .insert("oracleServiceName".to_owned(), "ORDERS".to_owned());
+        orders.details.additional_fields.extend([
+            ("oracleServiceName".to_owned(), "ORDERS".to_owned()),
+            ("oracleNetworkEncryption".to_owned(), "required".to_owned()),
+        ]);
 
         let link = target("oracle://ada@db.example.com:1521/ORDERS", caps);
 

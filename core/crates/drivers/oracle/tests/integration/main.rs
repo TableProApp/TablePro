@@ -6,6 +6,7 @@
 mod activity;
 mod conformance_engine;
 mod dump;
+mod encryption;
 mod login;
 mod metadata;
 mod query_plan;

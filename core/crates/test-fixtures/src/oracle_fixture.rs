@@ -186,6 +186,19 @@ impl OracleFixture {
         &self.container
     }
 
+    // The server's own names for network encryption and checksum levels and algorithms. Each login after this reads them.
+    pub async fn set_network_encryption(&self, settings: &[(&str, &str)]) -> Result<ExecOutput, FixtureError> {
+        let lines: String = settings
+            .iter()
+            .map(|(name, value)| format!("SQLNET.{name}={value}\n"))
+            .collect();
+        let script = format!(
+            "file=\"$(readlink -f \"$ORACLE_HOME/network/admin/sqlnet.ora\")\" \
+             && sed -i '/^SQLNET\\./d' \"$file\" && printf '\\n%s' '{lines}' >> \"$file\""
+        );
+        self.exec(&["bash", "-c", &script]).await
+    }
+
     pub async fn exec(&self, command: &[&str]) -> Result<ExecOutput, FixtureError> {
         ExecOutput::run(&self.container, command).await
     }

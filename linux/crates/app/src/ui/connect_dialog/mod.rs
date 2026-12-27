@@ -1527,11 +1527,6 @@ fn connect_request(
     if saved.opens_elsewhere() {
         return Err(crate::ui::error_text::config_message(&ConfigError::DuckDbNotAFile));
     }
-    if saved.needs_oracle_encryption() {
-        return Err(crate::ui::error_text::config_message(
-            &ConfigError::OracleNetworkEncryption,
-        ));
-    }
     // Access a sync took away since the form was filled stays off, as the save keeps it.
     let target = match &valid.target {
         RequestTarget::File(endpoint) if endpoint.allows_file_access() && !saved.allows_file_access() => {

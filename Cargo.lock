@@ -8125,8 +8125,11 @@ name = "tablepro-driver-oracle"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "aws-lc-rs",
  "chrono",
  "deadpool",
+ "md-5",
+ "num-bigint 0.4.8",
  "oracledb",
  "rcgen",
  "rustls",
