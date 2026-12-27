@@ -5122,7 +5122,7 @@ checksum = "7c87def4c32ab89d880effc9e097653c8da5d6ef28e6b539d313baaacfbafcbe"
 [[package]]
 name = "oracledb"
 version = "26.0.0-beta.7"
-source = "git+https://github.com/TableProApp/rust-oracledb?rev=29df2f9813039efb4d959f17a174ba499bf1237f#29df2f9813039efb4d959f17a174ba499bf1237f"
+source = "git+https://github.com/TableProApp/rust-oracledb?rev=5776a4b7481b6ff674ac789a2c04ce47fafdfec6#5776a4b7481b6ff674ac789a2c04ce47fafdfec6"
 dependencies = [
  "aes 0.9.4",
  "base16ct",
