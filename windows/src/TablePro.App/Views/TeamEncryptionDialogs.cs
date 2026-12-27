@@ -434,9 +434,10 @@ internal static class TeamEncryptionDialogs
         {
             var box = new TextBox
             {
+                // Before Text, which a box that takes no line break cuts at the first one.
+                AcceptsReturn = true,
                 Text = item.Query,
                 IsReadOnly = true,
-                AcceptsReturn = true,
                 TextWrapping = TextWrapping.Wrap,
                 MaxHeight = 160,
                 FontFamily = Monospace,
