@@ -85,7 +85,7 @@ nonisolated enum OracleDebugMapping {
             }),
             section: .connection,
             visibleWhen: option.shownWhen.map { FieldVisibilityRule(fieldId: $0.option, values: $0.values) }
-        )
+        ).withNote(optionNote(option.id))
     }
 
     private static func optionLabel(_ id: String) -> String {
@@ -103,6 +103,11 @@ nonisolated enum OracleDebugMapping {
         case OracleDebugOptionField.ports: option.defaultValue
         default: ""
         }
+    }
+
+    private static func optionNote(_ id: String) -> String? {
+        guard id == OracleDebugOptionField.host else { return nil }
+        return String(localized: "The server's debug connection isn't encrypted, even when the database connection is.")
     }
 
     private static func choiceLabel(_ value: String) -> String {

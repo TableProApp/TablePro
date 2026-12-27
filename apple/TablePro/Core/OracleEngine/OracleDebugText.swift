@@ -35,6 +35,10 @@ nonisolated enum OracleDebugText {
         String(format: String(localized: "“%@” isn't a port or a range of ports, such as 4000-4999."), text)
     }
 
+    static func planOutdated(_ name: String) -> String {
+        String(format: String(localized: "%@ changed since its arguments were entered, so TablePro didn't start it."), name)
+    }
+
     static func line(for notice: EngineDebugNotice) -> String {
         switch notice {
         case let .connectedBack(host, port):
@@ -44,7 +48,10 @@ nonisolated enum OracleDebugText {
         case .usingServerSessions(.chosen):
             return String(localized: "Debugging through DBMS_DEBUG.")
         case .usingServerSessions(.noDebuggerHost):
-            return String(localized: "No debugger host is set, so the database can't connect back to TablePro. Debugging through DBMS_DEBUG.")
+            return String(localized: """
+                No debugger host is set. On an encrypted connection, TablePro leaves it empty because the server's debug \
+                connection isn't encrypted.
+                """) + " " + fallbackSuffix
         case let .breakpointHasNoCode(unit, line):
             return String(format: String(localized: "Line %1$d of %2$@ has no code to stop at."), Int(line), unit.name)
         case let .breakpointMoved(unit, from, to):
@@ -100,6 +107,16 @@ nonisolated enum OracleDebugText {
             return OracleDebugFailureText(message: unitUnreadable(name))
         case .NoEntryPoints(let name):
             return OracleDebugFailureText(message: noEntryPoints(name))
+        case .PlanOutdated(let name):
+            return OracleDebugFailureText(
+                message: planOutdated(name),
+                detail: String(localized: "Choose Debug Again to start the version the database has now.")
+            )
+        case .EntryMissed(let name):
+            return OracleDebugFailureText(
+                message: String(format: String(localized: "%@ ran without stopping at its first line. Its changes were rolled back."), name),
+                detail: String(localized: "Choose Debug Again to try once more.")
+            )
         case .InvalidPorts(let text):
             return OracleDebugFailureText(message: invalidPorts(text))
         case let .SessionPrivilegeMissing(user, serverMessage):
@@ -124,6 +141,10 @@ nonisolated enum OracleDebugText {
             return OracleDebugFailureText(
                 message: String(format: String(localized: "TablePro can't turn text into a %2$@ value for %1$@."), name, typeName),
                 detail: String(localized: "Pass NULL or leave it at its default.")
+            )
+        case let .ArgumentInvalid(name, typeName, text):
+            return OracleDebugFailureText(
+                message: String(format: String(localized: "“%1$@” isn't a %2$@ value for %3$@."), text, typeName, name)
             )
         case let .ArgumentUndeclarable(name, typeName):
             return OracleDebugFailureText(

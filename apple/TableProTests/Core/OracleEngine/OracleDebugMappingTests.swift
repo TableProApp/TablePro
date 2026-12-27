@@ -29,6 +29,8 @@ struct OracleDebugMappingTests {
         }
         #expect(choices.map(\.value) == ["automatic", "jdwp", "dbmsDebug"])
         #expect(fields[1].visibleWhen?.values == ["automatic", "jdwp"])
+        #expect(fields[1].note?.contains("encrypted") == true)
+        #expect(fields[0].note == nil && fields[2].note == nil)
     }
 
     @Test("Compiling a package for debug says what other sessions lose, and compiling a procedure does not")
@@ -80,6 +82,15 @@ struct OracleDebugMappingTests {
         let fellBack = OracleDebugText.line(for: .fellBack(failure: .timedOut, host: "10.0.0.5", port: 4_000))
         #expect(fellBack.contains("10.0.0.5:4000"))
         #expect(fellBack.hasSuffix(OracleDebugText.fallbackSuffix))
+    }
+
+    @Test("A start that was turned away says what changed, what didn't stop, or which value was wrong")
+    func turnedAway() {
+        #expect(text(.PlanOutdated(name: "PKG"))?.message.contains("PKG") == true)
+        #expect(text(.PlanOutdated(name: "PKG"))?.detail?.contains("Debug Again") == true)
+        #expect(text(.EntryMissed(name: "P"))?.message.contains("rolled back") == true)
+        let invalid = text(.ArgumentInvalid(name: "P_ID", typeName: "NUMBER", text: "abc"))?.message
+        #expect(invalid?.contains("abc") == true && invalid?.contains("NUMBER") == true && invalid?.contains("P_ID") == true)
     }
 
     @Test("A cancelled start is a cancellation, and the core's own errors keep their wording")
