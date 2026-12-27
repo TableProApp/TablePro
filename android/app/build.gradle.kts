@@ -1,0 +1,56 @@
+plugins {
+    id("tablepro.android-application")
+    id("tablepro.compose")
+    id("tablepro.core-boundary")
+    id("tablepro.hilt")
+    id("tablepro.host-core-tests")
+    id("org.jetbrains.kotlin.plugin.serialization")
+}
+
+android {
+    namespace = "app.tablepro"
+    defaultConfig {
+        applicationId = "app.tablepro"
+        targetSdk = 37
+        versionCode = 1
+        versionName = "0.1.0"
+        // JNA also brings libraries for phones the core is not built for, where the app would install and not start.
+        ndk.abiFilters += listOf("arm64-v8a", "x86_64")
+    }
+    buildFeatures.buildConfig = true
+    buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+        }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // Play names the Rust functions in a crash from these.
+            ndk.debugSymbolLevel = "FULL"
+        }
+    }
+    testOptions.unitTests.isIncludeAndroidResources = true
+}
+
+dependencies {
+    implementation(project(":interop"))
+    implementation(project(":model"))
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material3.navigation.suite)
+    implementation(libs.androidx.hilt.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.navigation3)
+    implementation(libs.androidx.navigation3.runtime)
+    implementation(libs.androidx.navigation3.ui)
+    implementation(libs.coroutines.android)
+    implementation(libs.serialization.core)
+
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
+    testImplementation(testFixtures(project(":interop")))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.androidx.test.junit)
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+}

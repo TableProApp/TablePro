@@ -34,8 +34,8 @@ core/crates/
 ├── ghostty-vt-sys/                libghostty-vt built with Zig from sha256-locked sources, and its bindings
 ├── sqlite-dialect/                SQLite's dialect, DDL, dump and catalog reads, for files and for libSQL servers
 ├── sqlcipher-sys/                 SQLCipher compiled on aws-lc: the SQLite of Linux and Windows, empty on Apple targets
-├── ffi/                           the library C# and Swift load: one UniFFI API, the grid's and the terminal's C ABI
-├── bindgen/                       uniffi-bindgen-swift, which writes the Swift bindings from a built ffi
+├── ffi/                           the library C#, Swift and Kotlin load: one UniFFI API, the grid's and the terminal's C ABI
+├── bindgen/                       uniffi's generators, which write the Swift and Kotlin bindings from a built ffi
 ├── test-fixtures/                 dev-only container fixtures with a generated PKI
 ├── test-support/                  dev-only fakes and the conformance suites
 └── drivers/
