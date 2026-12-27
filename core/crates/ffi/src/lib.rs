@@ -155,7 +155,7 @@ pub use engine::{
 };
 pub use error::{
     BoxedErrorInfo, CertificateFileInfo, CoreError, ErrorCategoryTag, ErrorInfo, FileIoErrorTag, HostKeyFailure,
-    NetworkAddress, RecoveryTag, ServerMessage, TlsFailureTag,
+    NetworkAddress, RecoveryTag, ServerMessage, TimeoutPhaseTag, TlsFailureTag,
 };
 pub use export::{
     CsvExportDecimal, CsvExportDelimiter, CsvExportLineBreak, CsvExportOptions, CsvExportQuote, ExportFormatTag,
