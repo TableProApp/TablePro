@@ -10,6 +10,7 @@ using FlaUI.Core.Input;
 using FlaUI.Core.Tools;
 using FlaUI.Core.WindowsAPI;
 using FlaUI.UIA3;
+using Regex = System.Text.RegularExpressions.Regex;
 
 namespace TablePro.App.UITests;
 
@@ -155,6 +156,25 @@ internal sealed class AppSession : IDisposable
 
     public static string LibraryFile(string folder) =>
         Directory.EnumerateFiles(folder, "connections.json", SearchOption.AllDirectories).First();
+
+    // Whether a save from here on put the pattern in the library. Windows refuses to replace a file someone has open,
+    // however it was opened, so the file is read only once a save has changed it, never while waiting for one.
+    public Func<bool> LibrarySaves(string pattern)
+    {
+        var file = LibraryFile(DataFolder);
+        var read = File.GetLastWriteTimeUtc(file);
+        return () =>
+        {
+            var saved = File.GetLastWriteTimeUtc(file);
+            if (saved == read)
+            {
+                return false;
+            }
+
+            read = saved;
+            return Regex.IsMatch(File.ReadAllText(file), pattern);
+        };
+    }
 
     // Steps past the drag threshold, as a person's drag does.
     public void Drag(AutomationElement from, AutomationElement to)

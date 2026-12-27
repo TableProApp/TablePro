@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
 using FlaUI.Core.Input;
@@ -112,15 +111,16 @@ public sealed partial class ShellTests
         app.Find("NameDialogBox").AsTextBox().Text = "Production";
         app.PressDialogButton();
 
-        app.RightClick(app.FindByName("Production", tree));
-        app.Click(app.OpenSubmenu("Color", "Red"), () => app.TryFindMenuItem("Red") is null);
+        app.RightClick(() => app.FindByName("Production", tree), () => app.TryFindMenuItem("Color") is not null);
+        var saved = app.LibrarySaves("\"color\"\\s*:\\s*\"red\"");
+        // The whole menu, not only its submenu: one still closing would pass for the one opened next.
+        app.Click(app.OpenSubmenu("Color", "Red"), () => app.TryFindMenuItem("Color") is null);
 
-        Assert.True(Retry.WhileFalse(
-            () => Regex.IsMatch(File.ReadAllText(AppSession.LibraryFile(app.DataFolder)), "\"color\"\\s*:\\s*\"red\""),
-            AppSession.Wait,
-            throwOnTimeout: false).Success);
+        Assert.True(
+            Retry.WhileFalse(saved, AppSession.Wait, throwOnTimeout: false).Success,
+            "No save gave the group its color.");
         // The menu opened again shows the colour checked, and the folder takes it.
-        app.RightClick(app.FindByName("Production", tree));
+        app.RightClick(() => app.FindByName("Production", tree), () => app.TryFindMenuItem("Color") is not null);
         app.OpenSubmenu("Color", "Red");
         app.Screenshot("124-group-color");
         Keyboard.Type(VirtualKeyShort.ESCAPE, VirtualKeyShort.ESCAPE);
