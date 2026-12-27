@@ -41,6 +41,13 @@ pub(super) struct SecretTarget {
     pub(super) against_deletion: bool,
 }
 
+// What takes the place of an envelope that is only a copy.
+pub(super) enum InPlace {
+    Theirs,
+    // The team's value, for the destination this device's person chose.
+    Sealed(Value),
+}
+
 // What one connection's publish writes of its envelopes, or why this device could not seal them.
 enum TargetWrites {
     Writes {
@@ -68,6 +75,8 @@ pub(super) struct EnvelopeWrites {
     pub(super) removes: Vec<String>,
     // Those of a connection the publish removes, which stay in the store until the team took its deletion.
     pub(super) with_connection: Vec<String>,
+    // Those the person set in this save, which no copy of the team's stands for.
+    pub(super) set: Vec<String>,
     pub(super) left_out: Option<SecretsLeftOut>,
 }
 
@@ -163,7 +172,10 @@ impl ServiceSync {
         })
     }
 
-    pub(super) async fn team_envelopes(&self, scope: ScopeName) -> Result<Vec<TeamLibraryEnvelope>, SyncError> {
+    pub(in crate::service) async fn team_envelopes(
+        &self,
+        scope: ScopeName,
+    ) -> Result<Vec<TeamLibraryEnvelope>, SyncError> {
         let team = scope.wire();
         let held = self.store_read(move |store| store.team_blocking(&team)).await?;
         Ok(held.map(|team| team.envelopes).unwrap_or_default())
@@ -228,6 +240,56 @@ impl ServiceSync {
         }
     }
 
+    // What the store takes in place of `mine`, an envelope that may hold no more than `copy`, the team's before a
+    // removal, once the team has `theirs`. None when it holds a value of the person's own, or cannot be told here. A
+    // connection this device moved keeps the destination the person gave it, with the team's value.
+    pub(super) async fn in_place_of(
+        &self,
+        team: TeamId,
+        copy: &TeamLibraryEnvelope,
+        mine: &TeamLibraryEnvelope,
+        theirs: &TeamLibraryEnvelope,
+    ) -> Result<Option<InPlace>, SyncError> {
+        let Ok(id) = EnvelopeId::parse(&copy.id) else {
+            return Ok(None);
+        };
+        let mut opened = Vec::new();
+        for envelope in [copy, mine, theirs] {
+            self.check_stop()?;
+            match self
+                .keys
+                .open_held_team_envelope(team, id.clone(), envelope.fields.clone())
+                .await
+            {
+                Ok(open) => opened.push(open),
+                Err(error) => {
+                    tracing::debug!(code = error.code(), "a kept team envelope did not open to compare");
+                    return Ok(None);
+                }
+            }
+        }
+        let Ok([copy, mine, theirs]) = <[_; 3]>::try_from(opened) else {
+            return Ok(None);
+        };
+        if copy.secret.expose_secret() != mine.secret.expose_secret() {
+            return Ok(None);
+        }
+        if mine.dest == copy.dest || mine.dest == theirs.dest {
+            return Ok(Some(InPlace::Theirs));
+        }
+        match self
+            .keys
+            .seal_team_envelope(team, id, theirs.secret, mine.dest, Some(theirs.since))
+            .await
+        {
+            Ok(fields) => Ok(Some(InPlace::Sealed(fields))),
+            Err(error) => {
+                tracing::debug!(code = error.code(), "a newer team password waits for keys that seal it");
+                Ok(Some(InPlace::Theirs))
+            }
+        }
+    }
+
     // A removed connection's envelopes go once the team took its deletion. A connection whose secrets the publish names
     // gets one sealed copy per secret it sets, keeps the team's for each other kind it uses and loses the rest, unless the team's or this
     // device's password sync is off or this device cannot seal: then no envelope of a connection it names changes, and
@@ -287,6 +349,13 @@ impl ServiceSync {
         let mut puts = Vec::new();
         let mut removes = Vec::new();
         for target in targets {
+            let set: Vec<String> = target
+                .secrets
+                .iter()
+                .filter_map(|secret| team_envelope_of(&target.id, &secret.kind))
+                .map(|envelope| envelope.to_wire())
+                .collect();
+            writes.set.extend(set);
             match self
                 .target_writes(team, version, info.role, &target, &last_copies(&target))
                 .await?
@@ -300,6 +369,7 @@ impl ServiceSync {
                 }
                 TargetWrites::LeftOut(reason) => {
                     writes.left_out = Some(reason);
+                    writes.set.clear();
                     return Ok(writes);
                 }
             }
@@ -339,7 +409,13 @@ impl ServiceSync {
                 None => Compared::Other,
             };
             let since = match compared {
-                Compared::Same(opened) if opened.kv == version && opened.dest == dest => continue,
+                Compared::Same(opened) if opened.kv == version && opened.dest == dest => {
+                    // Set by the person, so it goes up as theirs and not as a kept copy.
+                    if target.against_deletion && target.secrets.iter().any(|set| set.kind == secret.kind) {
+                        puts.extend(theirs.iter().find(|held| held.id == id).map(|held| (*held).clone()));
+                    }
+                    continue;
+                }
                 Compared::Same(opened) => Some(opened.since),
                 Compared::Unread => Some(Version::FIRST),
                 Compared::Other => None,

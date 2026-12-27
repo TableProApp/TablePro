@@ -223,7 +223,7 @@ impl ServiceSync {
             removed_envelopes: envelopes.removes.clone(),
         };
         let claims = claims_of(planned);
-        let cleared = envelopes.removes.clone();
+        let own: Vec<String> = envelopes.removes.iter().chain(&envelopes.set).cloned().collect();
         let team = scope.wire();
         self.team_commit_check()?;
         self.store_write_holding(Some(read), move |store| {
@@ -231,8 +231,8 @@ impl ServiceSync {
                 drop_kept(&mut local.kept_envelopes, |connection| {
                     !removed.contains(&connection.to_lowercase())
                 });
-                // Keep Mine brings back no secret the person cleared.
-                local.kept_envelopes.retain(|envelope| !cleared.contains(&envelope.id));
+                // Keep Mine brings back no secret the person cleared or set.
+                local.kept_envelopes.retain(|envelope| !own.contains(&envelope.id));
                 for (kind, id, claim) in claims {
                     local
                         .claims
