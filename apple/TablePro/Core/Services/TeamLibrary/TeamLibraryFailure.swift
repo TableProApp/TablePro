@@ -137,14 +137,14 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
         }
     }
 
-    // The edits stay on this Mac and go up by themselves once someone settles the team's keys or its server.
+    // The edits stay on this Mac and go up by themselves once someone settles the team's encryption, its keys or its server.
     var waitsOnTeam: Bool {
         switch self {
-        case .noTeamKey, .keysNotCreated, .notConfirmed, .approvalNeeded, .rotationDue, .keyStopped, .sealingUndone,
-             .serverTooOld:
+        case .encryptionOff, .noTeamKey, .keysNotCreated, .notConfirmed, .approvalNeeded, .rotationDue, .keyStopped,
+             .sealingUndone, .serverTooOld:
             true
         case .offline, .rateLimited, .server, .signedOut, .licenseKeySignIn, .unreadable, .writeForbidden, .licenseExpired,
-             .refused, .deletePending, .stateUnreadable, .encryptionOff, .keyEnded, .unavailable:
+             .refused, .deletePending, .stateUnreadable, .keyEnded, .unavailable:
             false
         }
     }
