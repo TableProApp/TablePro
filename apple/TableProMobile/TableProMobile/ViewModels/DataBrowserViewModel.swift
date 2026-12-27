@@ -3,6 +3,7 @@ import os
 import TableProDatabase
 import TableProModels
 import TableProOracleCore
+import TableProPluginKit
 import TableProQuery
 
 @MainActor
