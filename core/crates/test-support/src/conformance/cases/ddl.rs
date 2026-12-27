@@ -865,7 +865,7 @@ impl Step<'_> {
     ) -> Result<(), ConformanceFailure> {
         let mut child_table = definition(self.connection, child).await?;
         let key = ForeignKeyInfo {
-            name: format!("{}_parent_fk", child.name),
+            name: format!("{}_fk", child.name),
             columns: vec!["parent_id".to_owned()],
             ref_schema: parent.schema.clone(),
             ref_table: parent.name.clone(),

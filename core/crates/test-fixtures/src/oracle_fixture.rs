@@ -113,8 +113,12 @@ impl OracleFixture {
 
     fn files(version: OracleVersion, password: &str) -> Vec<ContainerFile> {
         let service = version.service();
+        let entered = match version.is_container() {
+            true => format!("ALTER SESSION SET CONTAINER = {service};\n"),
+            false => String::new(),
+        };
         let grants = format!(
-            "ALTER SESSION SET CONTAINER = {service};\n\
+            "{entered}\
              GRANT CREATE VIEW, CREATE MATERIALIZED VIEW, CREATE SYNONYM, CREATE SEQUENCE, CREATE TRIGGER, \
              CREATE PROCEDURE, CREATE TYPE TO {OWNER};\n\
              GRANT SELECT ON sys.v_$session TO {OWNER};\n\
@@ -184,6 +188,19 @@ impl OracleFixture {
 
     pub fn container(&self) -> &ContainerAsync<GenericImage> {
         &self.container
+    }
+
+    // The server's own names for network encryption and checksum levels and algorithms. Each login after this reads them.
+    pub async fn set_network_encryption(&self, settings: &[(&str, &str)]) -> Result<ExecOutput, FixtureError> {
+        let lines: String = settings
+            .iter()
+            .map(|(name, value)| format!("SQLNET.{name}={value}\n"))
+            .collect();
+        let script = format!(
+            "file=\"$(readlink -f \"$ORACLE_HOME/network/admin/sqlnet.ora\")\" \
+             && sed -i '/^SQLNET\\./d' \"$file\" && printf '\\n%s' '{lines}' >> \"$file\""
+        );
+        self.exec(&["bash", "-c", &script]).await
     }
 
     pub async fn exec(&self, command: &[&str]) -> Result<ExecOutput, FixtureError> {

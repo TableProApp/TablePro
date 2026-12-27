@@ -2,13 +2,13 @@ use tablepro_core::meta::{EditorRefusal, ObjectDefinition, ObjectInfo, ObjectKin
 use tablepro_core::sql_syntax::{SqlGrammar, holds_client_directive, qualify_created_name};
 use tablepro_core::{DriverError, UnsupportedFeature};
 
-use super::Cells;
+use super::{Cells, dictionary_sql};
 use crate::dialect::quote;
 use crate::encode::text;
 use crate::server::Server;
 use crate::session::Session;
 
-const SCHEMAS_SQL: &str = "SELECT username, oracle_maintained FROM sys.all_users ORDER BY username";
+const SCHEMAS_SQL: &str = "SELECT username, oracle_maintained FROM {users} ORDER BY username";
 
 // A nested table's storage, an index-organized table's overflow and the tables behind an index of another kind belong to
 // the object that made them. So does an identity column's sequence, whose name Oracle generated.
@@ -37,7 +37,7 @@ pub(crate) const SEQUENCE_COLUMNS: &str = "min_value, max_value, increment_by, c
 
 pub(crate) fn schemas(session: &Session<'_>, server: &Server) -> Result<Vec<SchemaInfo>, DriverError> {
     session
-        .rows(SCHEMAS_SQL, &[])?
+        .rows(&dictionary_sql(SCHEMAS_SQL, server.info.major), &[])?
         .iter()
         .map(|row| {
             let cells = Cells::new(row, "ALL_USERS");
@@ -57,14 +57,15 @@ pub(crate) fn objects(
     scope: &ObjectScope,
 ) -> Result<Vec<ObjectInfo>, DriverError> {
     const ONE_SCHEMA: &str = "o.owner = :1";
-    const NOT_ORACLES: &str = "o.owner IN (SELECT username FROM sys.all_users WHERE oracle_maintained = 'N')";
+    const NOT_ORACLES: &str = "o.owner IN (SELECT username FROM {users} WHERE oracle_maintained = 'N')";
     let (condition, binds) = match scope {
         ObjectScope::DefaultSchema => (ONE_SCHEMA, vec![text(&server.schema)]),
         ObjectScope::Schema(schema) => (ONE_SCHEMA, vec![text(schema)]),
         ObjectScope::AllSchemas => (NOT_ORACLES, Vec::new()),
     };
+    let sql = dictionary_sql(&OBJECTS_SQL.replace("{scope}", condition), server.info.major);
     session
-        .rows(&OBJECTS_SQL.replace("{scope}", condition), &binds)?
+        .rows(&sql, &binds)?
         .iter()
         .map(|row| {
             let cells = Cells::new(row, "ALL_OBJECTS");

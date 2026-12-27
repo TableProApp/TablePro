@@ -34,6 +34,9 @@ const ZONED_FORMAT: &str = "SYYYY-MM-DD HH24:MI:SS.FFTZH:TZM";
 // Characters whose longest form fits the 4,000 bytes DBMS_LOB.SUBSTR may return to SQL.
 const SORTED_CHARACTERS: u32 = 1_000;
 
+const FIRST_WITH_ROW_WINDOWS: u32 = 12;
+const ROW_NUMBER: &str = "\"__tablepro_row\"";
+
 const NULL_TESTS: &[FilterOp] = &[FilterOp::IsNull, FilterOp::IsNotNull];
 // Oracle compares none of the large types with `=`.
 const LARGE_TEXT: &[FilterOp] = &[
@@ -191,6 +194,23 @@ impl SqlDialect for OracleDialect {
         format!("{order} OFFSET {offset} ROWS FETCH NEXT {limit} ROWS ONLY")
     }
 
+    // 11.2 has no row window, and ROWNUM counts the rows before they are sorted.
+    fn page_read(&self, read: &str, names: &[String], order_by: Option<&str>, limit: u64, offset: u64) -> String {
+        if self.major_version >= FIRST_WITH_ROW_WINDOWS {
+            return format!("{read}{}", self.row_window(order_by, limit, offset));
+        }
+        let sorted = order_by.map_or_else(|| read.to_owned(), |order| format!("{read} ORDER BY {order}"));
+        let last = offset.saturating_add(limit);
+        if offset == 0 {
+            return format!("SELECT * FROM ({sorted}) WHERE ROWNUM <= {last}");
+        }
+        format!(
+            "SELECT {} FROM (SELECT page.*, ROWNUM AS {ROW_NUMBER} FROM ({sorted}) page WHERE ROWNUM <= {last}) \
+             WHERE {ROW_NUMBER} > {offset}",
+            names.join(", ")
+        )
+    }
+
     // Oracle has no `(a, b) > (:1, :2)`, so it is written out: `a > :1 OR (a = :1 AND b > :2)`.
     fn row_value_after(&self, key_sql: &[String], markers: &[String], direction: KeysetDirection) -> String {
         let comparison = direction.comparison();
@@ -318,9 +338,7 @@ impl SqlDialect for OracleDialect {
     }
 
     fn key_probe(&self, table_sql: &str, predicate_sql: &str) -> String {
-        format!(
-            "SELECT COUNT(*) FROM (SELECT 1 AS one FROM {table_sql} WHERE {predicate_sql} FETCH FIRST 2 ROWS ONLY) probe"
-        )
+        format!("SELECT COUNT(*) FROM (SELECT 1 AS one FROM {table_sql} WHERE ({predicate_sql}) AND ROWNUM <= 2) probe")
     }
 
     fn cell_expressions(&self) -> &'static [CellExpression] {

@@ -806,6 +806,7 @@ pub(crate) fn test_roster(
         members,
         stopped: Vec::new(),
         approved: None,
+        library: None,
     };
     let page = crate::api::transport::PulledPage {
         records: Vec::new(),

@@ -59,8 +59,20 @@ public enum OracleRole
     SysOper,
 }
 
+// Oracle's own network encryption, for a connection without TLS.
+public enum OracleEncryption
+{
+    Accepted,
+    Requested,
+    Required,
+    Rejected,
+}
+
 // NamesSid: the connection's database is a SID, not a service name.
-public sealed record OracleLogin(bool NamesSid, OracleRole Role);
+public sealed record OracleLogin(
+    bool NamesSid,
+    OracleRole Role,
+    OracleEncryption Encryption = OracleEncryption.Accepted);
 
 public sealed record TlsSettings(
     TlsMode Mode,
