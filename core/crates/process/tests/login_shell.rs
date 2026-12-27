@@ -1,5 +1,5 @@
 // Real shells against a temporary HOME: the runner's own dotfiles and environment are never read or changed.
-#![cfg(all(unix, not(target_os = "ios")))]
+#![cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
 #![expect(
     clippy::expect_used,
     reason = "the helpers fail a test the way the test functions themselves do"

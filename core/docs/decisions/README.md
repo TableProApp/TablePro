@@ -159,3 +159,4 @@ The Status line of each page says what later decisions changed.
 | [0153](0153-oracle-11-2-through-a-fork-we-keep.md) | Oracle 11.2 works through a fork of the client that we keep |
 | [0154](0154-the-apple-apps-run-oracle-on-the-core.md) | The Apple apps run Oracle on the core, through one engine session |
 | [0155](0155-a-libsql-connection-opens-the-mac-s-database-url.md) | A libSQL connection opens the Mac's Database URL, and its record keeps what the Mac wrote |
+| [0156](0156-android-checks-certificates-against-authorities-the-app-hands-over.md) | Android checks certificates against authorities the app hands over, without revocation |

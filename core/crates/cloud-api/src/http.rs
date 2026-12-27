@@ -12,7 +12,15 @@ pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
 // The one client every call to a TablePro server goes through. Redirects stay off so a token never follows one to
 // another host. Reads the system's certificates, so it belongs off the UI thread.
 pub fn http_client(app_version: &str, system: &str) -> Result<reqwest::Client, ApiError> {
-    reqwest::Client::builder()
+    let builder = reqwest::Client::builder();
+    // The platform check reqwest starts with panics on Android until an app class sets it up (core ADR 0156).
+    #[cfg(target_os = "android")]
+    let builder = builder.tls_certs_only(
+        tablepro_net::tls::system_certificates()
+            .iter()
+            .filter_map(|authority| reqwest::Certificate::from_der(authority).ok()),
+    );
+    builder
         .redirect(reqwest::redirect::Policy::none())
         .user_agent(format!("TablePro/{app_version} ({system})"))
         .connect_timeout(CONNECT_TIMEOUT)

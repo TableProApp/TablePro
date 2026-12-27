@@ -6,6 +6,8 @@ targets = [
     "aarch64-pc-windows-msvc",
     "x86_64-apple-darwin",
     "aarch64-apple-darwin",
+    "aarch64-linux-android",
+    "x86_64-linux-android",
 ]
 all-features = true
 exclude-dev = false

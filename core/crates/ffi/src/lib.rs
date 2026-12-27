@@ -2,6 +2,8 @@
 
 mod account;
 mod ai;
+#[cfg(target_os = "android")]
+mod android;
 mod app_link;
 pub mod batch_sink;
 mod cancel_token;
