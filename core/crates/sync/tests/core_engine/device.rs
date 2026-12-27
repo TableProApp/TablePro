@@ -25,7 +25,7 @@ use tablepro_sync::api::secrets::{DeviceSecrets, SecretRef};
 use tablepro_sync::api::state::{Row, RowKey, ScopeRow, StateFiles, StateIdentity, StateStore};
 use tablepro_sync::api::team_library::{SignInGuard, TeamLibraryPolicy};
 use tablepro_sync::api::transport::{
-    ChangeOutcome, ClearedKeyDevice, DpopKey, LibraryReadiness, LibrarySeal, Proof, PullRequest, PulledPage,
+    ChangeOp, ChangeOutcome, ClearedKeyDevice, DpopKey, LibraryReadiness, LibrarySeal, Proof, PullRequest, PulledPage,
     PushAnswer, PushBatch, RejectedCode, RowKeyDevice, ServiceTransport, Transport, TransportError,
 };
 use tablepro_sync::engine::{Adapters, EngineHooks, Journal, StopSignal, SystemClock, Wake};
@@ -51,6 +51,7 @@ impl Clock for ServerClock {
 pub struct Wire {
     client: FakeClient,
     held: Mutex<Option<(Arc<Notify>, Arc<Notify>)>>,
+    held_deletion: Mutex<Option<(Arc<Notify>, Arc<Notify>)>>,
     cut: AtomicBool,
     untagged: AtomicBool,
     unanswered: AtomicBool,
@@ -78,6 +79,7 @@ impl Wire {
         Self {
             client,
             held: Mutex::new(None),
+            held_deletion: Mutex::new(None),
             cut: AtomicBool::new(false),
             untagged: AtomicBool::new(false),
             unanswered: AtomicBool::new(false),
@@ -99,6 +101,14 @@ impl Wire {
     pub fn hold_next_push(&self) -> (Arc<Notify>, Arc<Notify>) {
         let (reached, release) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
         *self.held.lock().unwrap() = Some((Arc::clone(&reached), Arc::clone(&release)));
+        (reached, release)
+    }
+
+    // As `hold_next_push`, for the push that deletes a password. While it is held a test can still cut it or lose its
+    // answer.
+    pub fn hold_next_password_deletion(&self) -> (Arc<Notify>, Arc<Notify>) {
+        let (reached, release) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+        *self.held_deletion.lock().unwrap() = Some((Arc::clone(&reached), Arc::clone(&release)));
         (reached, release)
     }
 
@@ -212,6 +222,17 @@ impl Transport for Wire {
 
     async fn push(&self, mut batch: PushBatch) -> Result<PushAnswer, TransportError> {
         self.sent(Call::Push(batch.scope));
+        let deletes_password = batch
+            .changes
+            .iter()
+            .any(|change| change.kind.known() == Some(Kind::SecretEnvelope) && change.op == ChangeOp::Delete);
+        let held = deletes_password
+            .then(|| self.held_deletion.lock().unwrap().take())
+            .flatten();
+        if let Some((reached, release)) = held {
+            reached.notify_one();
+            release.notified().await;
+        }
         if self.cut.swap(false, Ordering::SeqCst) {
             return Err(TransportError::Network {
                 detail: "the link went down".to_owned(),

@@ -3,6 +3,7 @@ import os
 import TableProDatabase
 import TableProModels
 import TableProOracleCore
+import TableProPluginKit
 import TableProQuery
 
 @MainActor
@@ -613,16 +614,55 @@ final class DataBrowserViewModel {
     func deleteRows(_ locators: [RowLocator]) async -> Int {
         var deletedCount = 0
         var reloads = false
-        for locator in locators {
-            let outcome = await deleteOne(locator)
-            reloads = reloads || outcome.reloads
-            guard outcome.deleted else { break }
-            deletedCount += 1
+        if locators.allSatisfy({ $0.keyValues == nil }) {
+            (deletedCount, reloads) = await deleteByEveryColumn(locators)
+        } else {
+            for locator in locators {
+                let outcome = await deleteOne(locator)
+                reloads = reloads || outcome.reloads
+                guard outcome.deleted else { break }
+                deletedCount += 1
+            }
         }
         if reloads {
             await load()
         }
         return deletedCount
+    }
+
+    // The plugin gets the rows together, as on the Mac: rows that hold the same values can only be deleted as one write.
+    private func deleteByEveryColumn(_ locators: [RowLocator]) async -> (deletedCount: Int, reloads: Bool) {
+        guard let table, let first = locators.first, let writer = session?.driver as? any DriverRowWriting else {
+            return (0, false)
+        }
+        var deletedCount = 0
+        do {
+            let writes = try writer.deleteWrites(
+                table: table.name, schema: schema, columns: first.columnNames(of: columns),
+                columnTypes: RowWriteBatch.columnTypes(from: columnDetails), rows: locators
+            )
+            for write in writes {
+                do {
+                    _ = try await writer.run([write])
+                } catch RowChangeRefusal.rowNotFound where write.rowIndices.count == 1 {
+                    // Another client deleted it first.
+                }
+                deletedCount += write.rowIndices.count
+            }
+            return (deletedCount, true)
+        } catch RowChangeRefusal.notApplied {
+            operationError = Self.rowNotDeleted
+            return (deletedCount, true)
+        } catch let refusal as RowChangeRefusal {
+            operationError = SharedRowKey.error(for: refusal)
+            return (deletedCount, deletedCount > 0 || refusal == .rowNotFound)
+        } catch {
+            operationError = ErrorClassifier.classify(
+                error,
+                context: ErrorContext(operation: "deleteRow", databaseType: databaseType, host: host)
+            )
+            return (deletedCount, deletedCount > 0)
+        }
     }
 
     private func deleteOne(_ locator: RowLocator) async -> (deleted: Bool, reloads: Bool) {
@@ -640,14 +680,6 @@ final class DataBrowserViewModel {
             operationError = shared
             return (false, false)
         }
-        let writer = session.driver as? any DriverRowWriting
-        if let writer, let identical = await SharedRowKey.identicalRowsError(
-            writer: writer, table: table.name, schema: schema, locator: locator,
-            columns: locator.columnNames(of: columns), type: databaseType, isUpdate: false
-        ) {
-            operationError = identical
-            return (false, false)
-        }
         do {
             guard let batch = try RowWriteBatch.delete(
                 table: table.name,
@@ -661,31 +693,18 @@ final class DataBrowserViewModel {
             ) else { return (false, false) }
             let deleted = try await batch.run()
             // SQL Server under SET NOCOUNT ON reports 0 for every delete, so a zero is checked against the table.
-            // A ClickHouse mutation reports no count, so the row is looked for by every value it held.
             var isGone = deleted > 0
             if !isGone, let keys = locator.keyValues, !keys.isEmpty {
                 isGone = try await !rowExists(
                     table: table.name, schema: schema, database: database, primaryKey: keys,
                     locator: locator.documentLocator, driver: session.driver
                 )
-            } else if !isGone, let writer {
-                isGone = try await writer.matchingRowCount(
-                    table: table.name, schema: schema, columns: locator.columnNames(of: columns), row: locator.row
-                ) == 0
             }
             guard isGone else {
                 operationError = Self.rowNotDeleted
                 return (false, true)
             }
             return (true, true)
-        } catch RowChangeRefusal.rowNotFound {
-            return (true, true)
-        } catch RowChangeRefusal.notApplied {
-            operationError = Self.rowNotDeleted
-            return (false, true)
-        } catch let refusal as RowChangeRefusal {
-            operationError = SharedRowKey.error(for: refusal)
-            return (false, false)
         } catch {
             operationError = ErrorClassifier.classify(
                 error,

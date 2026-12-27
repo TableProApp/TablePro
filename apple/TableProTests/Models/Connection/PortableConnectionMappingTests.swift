@@ -65,9 +65,9 @@ struct PortableConnectionMappingTests {
         #expect(imported(settings(sslMode: "disable")).sslConfig.mode == .disabled)
     }
 
-    @Test("An SSL mode this build does not know imports as Required")
-    func unknownSSLModeImportsAsRequired() {
-        #expect(imported(settings(sslMode: "someFutureMode")).sslConfig.mode == .required)
+    @Test("An SSL mode this build does not know imports as Verify Identity")
+    func unknownSSLModeImportsAsVerifyIdentity() {
+        #expect(imported(settings(sslMode: "someFutureMode")).sslConfig.mode == .verifyIdentity)
     }
 
     @Test("A connection without SSL settings imports with SSL off")

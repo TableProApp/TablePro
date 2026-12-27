@@ -227,6 +227,7 @@ struct PluginBackedDriverTests {
             table: "events",
             schema: nil,
             columns: ["id", "name", "note"],
+            columnTypes: [:],
             originalRow: ["1", "signup", nil],
             documentLocator: nil,
             changes: [(column: "name", value: "purchase")]

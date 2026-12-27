@@ -355,4 +355,55 @@ struct ClickHouseDMLStatementTests {
             AND (is_in_sorting_key OR is_in_primary_key OR is_in_partition_key)
             """)
     }
+
+    // Issue #5628: `ts = ?` reads the wall-clock text as the first of the two hours it names. The server's index analysis
+    // drops granules for a bare `toString(ts) = ?` there (measured on 24.8, 25.8 and 26.3), which left one match of two.
+    @Test("A DateTime matches both instants its text names, within a day read in the column's own time zone", arguments: [
+        ("DateTime", "DateTime"),
+        ("DateTime('America/New_York')", "DateTime('America/New_York')"),
+        ("DateTime64(3, 'America/New_York')", "DateTime64(3, 'America/New_York')"),
+        ("Nullable(DateTime('America/New_York'))", "DateTime('America/New_York')"),
+    ])
+    func dateTimeMatchesBothInstants(declared: String, read: String) throws {
+        let change = PluginRowChange(
+            rowIndex: 2,
+            type: .update,
+            cellChanges: [(columnIndex: 1, columnName: "hits", oldValue: "7", newValue: "999")],
+            originalRow: ["2024-11-03 01:00:00", "7"]
+        )
+        let write = try #require(try writes(
+            [change], columns: ["ts", "hits"], types: ["ts": declared, "hits": "UInt32"]
+        )?.first)
+
+        let predicate = "`ts` >= toDateTime64(CAST(? AS \(read)), 0) - INTERVAL 86400 SECOND"
+            + " AND `ts` <= toDateTime64(CAST(? AS \(read)), 0) + INTERVAL 86400 SECOND"
+            + " AND concat(toString(`ts`), '') = ? AND `hits` = ?"
+        let bound: [PluginCellValue] = ["2024-11-03 01:00:00", "2024-11-03 01:00:00", "2024-11-03 01:00:00", "7"]
+        #expect(write.statement.contains(" WHERE \(predicate) AND _part IN (?)"))
+        #expect(write.parameters == ["999"] + bound)
+        #expect(write.lookup?.query == "SELECT _part FROM `users` WHERE \(predicate) LIMIT 2")
+        #expect(write.lookup?.parameters == bound)
+        #expect(write.lookup?.check?.contains(" WHERE \(predicate) AND NOT ") == true)
+        #expect(write.lookup?.checkParameters == bound + ["999"])
+    }
+
+    @Test("A LowCardinality DateTime or a type that holds DateTimes matches by text alone, and Date and NULL as before")
+    func otherTimeTypes() throws {
+        let write = try #require(try writes(
+            [delete(row: 0, original: ["['2024-11-03 01:00:00']", "2024-11-03 01:00:00", "2024-11-03", .null, "2024-11-03 01:00:00"])],
+            columns: ["times", "latest", "day", "ts", "low"],
+            deleted: [0],
+            types: [
+                "times": "Array(DateTime('America/New_York'))",
+                "latest": "SimpleAggregateFunction(max, DateTime('America/New_York'))",
+                "day": "Date",
+                "ts": "Nullable(DateTime)",
+                "low": "LowCardinality(DateTime)",
+            ]
+        )?.first)
+
+        #expect(write.lookup?.query == "SELECT _part FROM `users` WHERE concat(toString(`times`), '') = ?"
+            + " AND concat(toString(`latest`), '') = ? AND `day` = ? AND `ts` IS NULL"
+            + " AND concat(toString(`low`), '') = ? LIMIT 2")
+    }
 }

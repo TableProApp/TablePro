@@ -106,10 +106,12 @@ fn row(
         reference: collected.reference.clone(),
         name: settings.name.clone(),
         engine: settings.engine.clone(),
-        // A connection whose TLS could not be read waits for the user, since importing it turns TLS off.
+        // The TLS given to a connection whose own could not be read may be stricter than the server allows.
         selected_by_default: duplicate.is_none()
             && connection.is_some()
-            && !row_notes.contains(&RowNote::TlsSettingsNotRead),
+            && !row_notes
+                .iter()
+                .any(|note| matches!(note, RowNote::TlsSettingsNotRead { .. })),
         connection,
         group_path: group_path(&collected.group_path),
         duplicate,
