@@ -74,6 +74,9 @@ pub struct DeviceOnly {
     // The record's own `database`, where the Mac's field names another file for a DuckDB connection to open.
     #[serde(skip)]
     pub recorded_database: Option<String>,
+    // The record's own server, where its Database URL names the one a libSQL connection opens.
+    #[serde(skip)]
+    pub recorded_server: Option<super::RecordedServer>,
 }
 
 impl DeviceOnly {

@@ -714,6 +714,7 @@ impl Core {
 mod tests {
     use secrecy::ExposeSecret;
     use serde_json::{Value, json};
+    use tablepro_core::TlsMode;
     use tablepro_records::envelope::SecretKind;
     use tablepro_storage::TeamLibraryItem;
     use tablepro_sync::adapters::library::team_connection;
@@ -723,6 +724,7 @@ mod tests {
     use super::*;
     use crate::library::{ConnectionRecord, OracleEncryptionTag, OracleLoginRecord, OracleRoleTag};
     use crate::library_contents::library_connection_form;
+    use crate::library_details::{CloudflareAuthTag, CloudflareTunnelRecord, SocksProxyRecord};
 
     fn wire(n: u128) -> String {
         team_id(TeamId(Uuid::from_u128(n)))
@@ -872,6 +874,96 @@ mod tests {
             edited(|record| "/srv/other.duckdb".clone_into(&mut record.database)),
             settings("Sales", "/srv/other.duckdb", "/srv/other.duckdb")
         );
+    }
+
+    // The team's secrets are sealed for the server the row names, so a rename has to leave each member of it alone.
+    #[test]
+    fn a_shared_libsql_row_keeps_its_server_through_a_rename_and_an_edit_moves_the_url() {
+        let row = |name: &str| {
+            json!({"name": name, "host": "localhost", "port": 0, "database": "", "username": "", "type": "Turso",
+                "additionalFields": {"databaseUrl": "libsql://shop-ada.turso.io"}})
+        };
+        let shared = team_connection(Uuid::from_u128(1), &row("Shop"), DriverNames::Core);
+        let edited = |change: fn(&mut crate::library::ConnectionRecord)| {
+            let mut record = LibraryConnectionRecord::from(&shared);
+            change(&mut record.connection);
+            published(&saved(record).unwrap(), DriverNames::Core, &[]).settings
+        };
+
+        let moved = edited(|record| "db.example.com".clone_into(&mut record.host));
+
+        assert_eq!(edited(|record| "Store".clone_into(&mut record.name)), row("Store"));
+        assert_eq!(
+            moved["additionalFields"],
+            json!({"databaseUrl": "https://db.example.com"})
+        );
+        assert_eq!(moved["type"], json!("Turso"));
+    }
+
+    #[test]
+    fn a_tunnel_on_a_shared_plain_libsql_row_takes_its_url_from_the_team_and_gives_it_back() {
+        let shared = team_connection(
+            Uuid::from_u128(1),
+            &json!({"name": "Shop", "host": "localhost", "port": 0, "database": "", "username": "", "type": "libSQL",
+                "additionalFields": {"databaseUrl": "http://db.example.com:8080"}}),
+            DriverNames::Core,
+        );
+        let tunnelled = team_connection(
+            Uuid::from_u128(2),
+            &json!({"name": "Orders", "host": "db", "port": 5432, "database": "orders", "username": "ro",
+                "type": "PostgreSQL", "sshConfig": {"enabled": true, "host": "bastion", "username": "ops",
+                "authMethod": "Password", "privateKeyPath": "", "agentSocketPath": ""},
+                "tunnelCommand": {"method": "kubectl", "kubernetesResource": "svc/db"}}),
+            DriverNames::Core,
+        );
+        let from = LibraryConnectionRecord::from(&tunnelled);
+        let (ssh, command) = (from.connection.ssh, from.device.tunnel_command);
+        assert!(ssh.is_some() && command.is_some());
+        let turned_on: [&dyn Fn(&mut LibraryConnectionRecord); 4] = [
+            &|record| record.connection.ssh.clone_from(&ssh),
+            &|record| record.device.tunnel_command.clone_from(&command),
+            &|record| {
+                record.device.socks_proxy = Some(SocksProxyRecord {
+                    host: "127.0.0.1".to_owned(),
+                    port: 1080,
+                    username: String::new(),
+                });
+            },
+            &|record| {
+                record.device.cloudflare_tunnel = Some(CloudflareTunnelRecord {
+                    access_hostname: "db.example.com".to_owned(),
+                    local_port: None,
+                    auth_method: CloudflareAuthTag::BrowserSso,
+                    expose_to_lan: false,
+                    binary_path: String::new(),
+                });
+            },
+        ];
+        let settings = |saved: &SavedConnection| published(saved, DriverNames::Core, &[]).settings;
+
+        for (kind, turn_on) in turned_on.into_iter().enumerate() {
+            let mut record = LibraryConnectionRecord::from(&shared);
+            turn_on(&mut record);
+            let on = saved(record).unwrap();
+            let mut record = LibraryConnectionRecord::from(&on);
+            record.connection.ssh = None;
+            record.device.tunnel_command = None;
+            record.device.socks_proxy = None;
+            record.device.cloudflare_tunnel = None;
+            let off = saved(record).unwrap();
+
+            assert_eq!(
+                (on.host.as_str(), on.port, on.tls.mode),
+                ("db.example.com", 8080, TlsMode::Disable),
+                "{kind}"
+            );
+            assert_eq!(settings(&on)["additionalFields"].get("databaseUrl"), None, "{kind}");
+            assert_eq!(
+                settings(&off)["additionalFields"],
+                json!({"databaseUrl": "http://db.example.com:8080"}),
+                "{kind}"
+            );
+        }
     }
 
     // The app gets the core's one list for a shared row: a key-less tunnel's agent and default keys, and a SQLite file.

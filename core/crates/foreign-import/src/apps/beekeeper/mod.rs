@@ -125,6 +125,15 @@ fn record(
     } else {
         ssl_with_ssl_off(row, &engine, &mut additional_fields)
     };
+    let mut database = row.default_database.clone().unwrap_or_default();
+    // Its libSQL form keeps the URL, or the path of a local file, where a database name goes, and shows no host.
+    if engine == "libSQL" {
+        let field = match database.contains("://") || database.is_empty() {
+            true => "databaseUrl",
+            false => "libsqlFilePath",
+        };
+        additional_fields.insert(field.to_owned(), std::mem::take(&mut database));
+    }
     let settings = ForeignConnection {
         name: if row.name.is_empty() {
             "Untitled".to_owned()
@@ -137,7 +146,7 @@ fn record(
             row.host.clone()
         },
         port,
-        database: row.default_database.clone().unwrap_or_default(),
+        database,
         username: row.username.clone().unwrap_or_default(),
         engine,
         ssh: row.ssh_enabled.then(|| ssh(row)),

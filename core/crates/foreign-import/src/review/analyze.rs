@@ -56,7 +56,7 @@ fn row(
     inputs: &ReviewInputs<'_>,
 ) -> ConnectionRow {
     let settings = &collected.settings;
-    let driver = mapping::driver_id(&settings.engine).and_then(|id| inputs.drivers.get(id));
+    let driver = mapping::driver_id(settings).and_then(|id| inputs.drivers.get(id));
     let mapped = driver
         .as_ref()
         .map(|driver| mapping::map(settings, collected.credentials.as_ref(), driver.as_ref(), inputs.dirs));

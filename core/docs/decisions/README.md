@@ -158,3 +158,4 @@ The Status line of each page says what later decisions changed.
 | [0152](0152-team-library-items-go-up-sealed-under-the-team-key.md) | Team Library items go up sealed under the team key, and turning it on is one way |
 | [0153](0153-oracle-11-2-through-a-fork-we-keep.md) | Oracle 11.2 works through a fork of the client that we keep |
 | [0154](0154-the-apple-apps-run-oracle-on-the-core.md) | The Apple apps run Oracle on the core, through one engine session |
+| [0155](0155-a-libsql-connection-opens-the-mac-s-database-url.md) | A libSQL connection opens the Mac's Database URL, and its record keeps what the Mac wrote |

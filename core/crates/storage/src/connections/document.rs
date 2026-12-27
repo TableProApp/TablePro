@@ -59,14 +59,24 @@ impl ConnectionsDocument {
             let mut named = HashSet::with_capacity(connection.tags.len());
             connection.tags.retain(|id| named.insert(*id));
             connection.open_mac_file();
+            connection.settle_libsql_server();
         }
         self.tidy_library();
+    }
+
+    // A document as a file holds it: what its records name is read, never written over by the rest of the entry.
+    pub(super) fn open_recorded(&mut self) {
+        for connection in self.connections.iter_mut() {
+            connection.open_libsql_server();
+        }
+        self.tidy();
     }
 
     pub(super) fn as_recorded(&self) -> Self {
         let mut document = self.clone();
         for connection in document.connections.iter_mut() {
             connection.name_recorded_database();
+            connection.name_recorded_server();
         }
         document
     }
@@ -138,6 +148,7 @@ impl ConnectionsDocument {
         let mut connections = self.connections.without_held();
         for connection in connections.iter_mut() {
             connection.name_recorded_database();
+            connection.name_recorded_server();
             *connection = connection.portable(true);
         }
         Self {
@@ -231,7 +242,7 @@ pub(super) fn decode(path: &Path, bytes: Option<&[u8]>) -> Result<ConnectionsDoc
         return Ok(ConnectionsDocument::default());
     };
     let mut document = crate::document::decode_document::<ConnectionsDocument>(path, bytes)?;
-    document.tidy();
+    document.open_recorded();
     Ok(document)
 }
 

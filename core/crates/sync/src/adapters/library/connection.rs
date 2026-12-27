@@ -387,6 +387,9 @@ pub(super) fn to_wire(
     profile: Option<&SshProfile>,
     names: DriverNames,
 ) -> Value {
+    let mut recorded = saved.clone();
+    recorded.name_recorded_server();
+    let saved = &recorded;
     let details = &saved.details;
     let tunnel_on = saved.ssh.as_ref().is_some_and(|ssh| ssh.enabled);
     let mut out = Object::default();
@@ -472,9 +475,16 @@ pub(super) fn model(id: Uuid, fields: &Value, held: Option<Held<'_>>, names: Dri
     let mut saved = read(id, fields, held.map(|held| held.saved), names);
     let mut favorite = boolean(fields, "is_favorite").unwrap_or(false);
     if let Some(held) = held {
+        let mut recorded = held.saved.clone();
+        recorded.name_recorded_server();
+        let held = Held {
+            saved: &recorded,
+            ..held
+        };
         keep(&mut saved, &mut favorite, fields, held, names);
     }
     saved.open_mac_file();
+    saved.open_libsql_server();
     (saved, favorite)
 }
 
@@ -626,6 +636,7 @@ fn keep(saved: &mut SavedConnection, favorite: &mut bool, fields: &Value, held: 
         tls_mode_unsettled: saved.device.tls_mode_unsettled,
         ssh_profile_unlinked: saved.device.ssh_profile_unlinked,
         recorded_database: None,
+        recorded_server: None,
         ..stored.device.clone()
     };
     saved.last_opened_at = stored.last_opened_at;
