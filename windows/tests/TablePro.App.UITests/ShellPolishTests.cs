@@ -395,7 +395,7 @@ public sealed partial class ShellTests
         app.Drag(
             () => app.FindByNamePrefix("Music,", tree),
             () => app.FindByName("Work", tree),
-            () => Regex.IsMatch(File.ReadAllText(AppSession.LibraryFile(app.DataFolder)), $"\"group_id\"\\s*:\\s*\"{group}\""));
+            app.LibrarySaves($"\"group_id\"\\s*:\\s*\"{group}\""));
         app.FindByNamePrefix("Music,", tree);
         // The group the row went into opens, so the row shows there as well as under Recent.
         AutomationElement[] Music() =>
