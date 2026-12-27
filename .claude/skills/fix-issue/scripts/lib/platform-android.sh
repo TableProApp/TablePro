@@ -38,15 +38,17 @@ catalog_version() {
 }
 
 load_java() {
-    local home
+    local home major
     if [ -z "${JAVA_HOME:-}" ]; then
         home="${JAVA_HOME_21_X64:-}"
         [ -n "$home" ] || home="$(/usr/libexec/java_home -v 21 2> /dev/null)"
         [ -z "$home" ] || export JAVA_HOME="$home"
     fi
-    # macOS has a java command that only says none is installed.
-    "${JAVA_HOME:+$JAVA_HOME/bin/}java" -version > /dev/null 2>&1 \
-        || inconclusive "no JDK here" "install a JDK 21, or name one with JAVA_HOME"
+    # macOS has a java command that only says none is installed. An older JDK fails in the compiler, which reads like a
+    # defect.
+    major="$("${JAVA_HOME:+$JAVA_HOME/bin/}java" -version 2>&1 | sed -n 's/.* version "\([0-9]*\).*/\1/p' | head -1)"
+    [ "${major:-0}" -ge 21 ] \
+        || inconclusive "no JDK 21 here${major:+, only JDK $major}" "install one, or name it with JAVA_HOME"
 }
 
 load_sdk() {
