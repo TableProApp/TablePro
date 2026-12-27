@@ -124,16 +124,38 @@ impl EngineSession {
     }
 }
 
+// The app has no other tab here that would miss the driver's connection.
+fn person_session() -> EditorSessionOptions {
+    EditorSessionOptions {
+        may_share_connection: true,
+        ..EditorSessionOptions::default()
+    }
+}
+
+// Before anything is sent: a session the server closed while it held nothing is opened again. Where it held something, or
+// the server can't be reached, the call itself says that the connection is lost.
+async fn still_there(editor: &dyn EditorSession, cancel: &CancellationToken) -> Result<(), DriverError> {
+    if editor.state() == EditorSessionState::Running {
+        return Ok(());
+    }
+    match editor.reopen(CallOptions::new(None, cancel.clone())).await {
+        Err(DriverError::Cancelled) => Err(DriverError::Cancelled),
+        Err(error) => {
+            tracing::debug!(%error, "the lost session could not be opened again");
+            Ok(())
+        }
+        Ok(_) => Ok(()),
+    }
+}
+
 impl Shared {
     pub(super) async fn editor(&self, cancel: &CancellationToken) -> Result<Arc<dyn EditorSession>, DriverError> {
         self.streams_let_go(cancel).await?;
         let opened = self
             .editor
-            .get_or_try_init(|| {
-                self.connection
-                    .open_editor_session(EditorSessionOptions::default(), cancel.clone())
-            })
+            .get_or_try_init(|| self.connection.open_editor_session(person_session(), cancel.clone()))
             .await?;
+        still_there(&**opened, cancel).await?;
         Ok(opened.clone())
     }
 

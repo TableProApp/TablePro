@@ -2,12 +2,13 @@ use std::time::{Duration, Instant};
 
 use secrecy::SecretString;
 use tablepro_ffi::{
-    CancelToken, ConnectionWarningTag, CoreError, EngineOptions, TlsModeTag, TlsSettings, connect_engine,
+    CancelToken, ConnectionWarningTag, CoreError, EngineOptions, EngineSession, TableName, TlsModeTag, TlsSettings,
+    TransactionStateTag, connect_engine,
 };
 use tablepro_test_fixtures::OracleFixture;
 use tokio::net::TcpListener;
 
-use crate::support::{as_admin, cell, connect, fixture_options, info, options, password, run, start};
+use crate::support::{OWNER, as_admin, cell, connect, fixture_options, info, options, password, run, start};
 
 async fn refused(options: EngineOptions) -> CoreError {
     connect_engine(options, SecretString::from("secret"), None, None)
@@ -142,30 +143,99 @@ async fn a_session_names_its_server_answers_and_closes() {
     session.close().await.unwrap();
     assert!(session.ping(None).await.is_err());
 
-    a_killed_session_is_lost(&fixture).await;
+    a_killed_session_opens_again_only_when_it_held_nothing(&fixture).await;
 }
 
-async fn a_killed_session_is_lost(fixture: &OracleFixture) {
-    let session = connect(fixture).await;
-    let admin = as_admin(fixture).await;
-    let sid = cell(&session, "SELECT SYS_CONTEXT('USERENV', 'SID') FROM dual")
+async fn kill(admin: &EngineSession, session: &EngineSession) {
+    let sid = cell(session, "SELECT SYS_CONTEXT('USERENV', 'SID') FROM dual")
         .await
         .unwrap();
     let serial = cell(
-        &admin,
+        admin,
         &format!("SELECT TO_CHAR(serial#) FROM v$session WHERE sid = {sid}"),
     )
     .await
     .unwrap();
     let kill = format!("ALTER SYSTEM KILL SESSION '{sid},{serial}' IMMEDIATE");
-    run(&admin, &kill).await.completed();
+    run(admin, &kill).await.completed();
+    // The server closes the connection a moment after it answered.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+}
 
-    let ended = run(&session, "SELECT 1 FROM dual").await;
+async fn a_killed_session_opens_again_only_when_it_held_nothing(fixture: &OracleFixture) {
+    let session = connect(fixture).await;
+    let admin = as_admin(fixture).await;
+    run(&admin, &format!("CREATE TABLE {OWNER}.once (id NUMBER)"))
+        .await
+        .completed();
+    cell(&session, "SELECT COUNT(*) FROM once").await.unwrap();
+    kill(&admin, &session).await;
 
-    ended.failure();
+    let counted = cell(&session, "SELECT COUNT(*) FROM once").await;
+
+    assert_eq!(counted.as_deref(), Some("0"));
+    assert!(!session.is_lost());
+
+    run(&session, "ALTER SESSION SET NLS_TERRITORY = 'FRANCE'")
+        .await
+        .completed();
+    kill(&admin, &session).await;
+
+    let lost = run(&session, "INSERT INTO once VALUES (1)").await;
+
+    assert_eq!(lost.failure().code, "driver.connection_lost", "{:?}", lost.failure());
     assert!(session.is_lost());
     assert!(session.ping(None).await.is_err());
-    assert!(session.reopen(None).await.unwrap(), "it held nothing");
-    assert!(!session.is_lost());
-    run(&session, "SELECT 1 FROM dual").await.completed();
+    assert!(!session.reopen(None).await.unwrap(), "its settings are gone");
+    let written = cell(&admin, &format!("SELECT COUNT(*) FROM {OWNER}.once")).await;
+    assert_eq!(written.as_deref(), Some("0"));
+}
+
+#[tokio::test]
+#[ignore = "requires docker"]
+async fn an_account_of_one_session_browses_and_runs_on_it() {
+    let fixture = start().await;
+    let admin = as_admin(&fixture).await;
+    let holder = connect(&fixture).await;
+    run(&holder, "CREATE TABLE ledger (id NUMBER)").await.completed();
+    holder.close().await.unwrap();
+    for limiting in [
+        "ALTER SYSTEM SET RESOURCE_LIMIT = TRUE".to_owned(),
+        "CREATE PROFILE one_session LIMIT SESSIONS_PER_USER 1".to_owned(),
+        format!("ALTER USER {OWNER} PROFILE one_session"),
+    ] {
+        run(&admin, &limiting).await.completed();
+    }
+
+    let session = connect(&fixture).await;
+    let ledger = TableName {
+        schema: Some(OWNER.to_owned()),
+        name: "LEDGER".to_owned(),
+    };
+    session.begin(None).await.unwrap();
+    run(&session, "INSERT INTO ledger VALUES (1)").await.completed();
+    let columns = session.columns(ledger.clone(), None).await.unwrap();
+
+    assert_eq!(columns.len(), 1);
+    assert_eq!(
+        session.transaction_state(None).await.unwrap(),
+        TransactionStateTag::InTransaction
+    );
+    let unsaved = format!("SELECT COUNT(*) FROM {OWNER}.ledger");
+    assert_eq!(cell(&admin, &unsaved).await.as_deref(), Some("0"));
+    session.roll_back(None).await.unwrap();
+    assert_eq!(
+        cell(&session, "SELECT COUNT(*) FROM ledger").await.as_deref(),
+        Some("0")
+    );
+    let sessions = format!("SELECT COUNT(*) FROM v$session WHERE username = '{OWNER}'");
+    assert_eq!(cell(&admin, &sessions).await.as_deref(), Some("1"));
+
+    let second = connect_engine(fixture_options(&fixture), password(&fixture), None, None).await;
+    let error = info(second.map(|_| ()).expect_err("no room for a second"));
+    assert_eq!(
+        error.server.as_ref().and_then(|server| server.code.as_deref()),
+        Some("ORA-02391"),
+        "{error:?}"
+    );
 }
