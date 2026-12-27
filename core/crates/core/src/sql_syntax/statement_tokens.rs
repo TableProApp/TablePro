@@ -17,10 +17,11 @@ pub(crate) enum StatementToken<'a> {
     /// A string as written, quotes and any `E` prefix included.
     StringLiteral(&'a str),
     OpenParen,
+    CloseParen,
     /// Punctuation, and `;` wherever a statement keeps one, as a T-SQL
     /// batch does.
     Punct(char),
-    /// A number or a closing parenthesis.
+    /// A number, or text that never ends.
     Other,
 }
 
@@ -112,9 +113,10 @@ fn push_significant<'a>(
         ScriptTokenKind::DollarQuoted => StatementToken::DollarBody(dollar_body(text)),
         ScriptTokenKind::StringLiteral => StatementToken::StringLiteral(text),
         ScriptTokenKind::OpenParen => StatementToken::OpenParen,
+        ScriptTokenKind::CloseParen => StatementToken::CloseParen,
         ScriptTokenKind::Semicolon => StatementToken::Punct(';'),
         ScriptTokenKind::Punct => text.chars().next().map_or(StatementToken::Other, StatementToken::Punct),
-        ScriptTokenKind::Number | ScriptTokenKind::CloseParen | ScriptTokenKind::Unterminated => StatementToken::Other,
+        ScriptTokenKind::Number | ScriptTokenKind::Unterminated => StatementToken::Other,
     };
     tokens.push(token);
 }
@@ -200,7 +202,7 @@ mod tests {
                 StatementToken::QuotedName("url"),
                 StatementToken::OpenParen,
                 StatementToken::StringLiteral("'http://h/'"),
-                StatementToken::Other,
+                StatementToken::CloseParen,
             ]]
         );
     }

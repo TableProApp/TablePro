@@ -1,1327 +1,577 @@
-use std::ops::{BitAnd, BitAndAssign, BitOr, BitOrAssign, Sub, SubAssign};
+use std::collections::BTreeSet;
 
 use super::SqlGrammar;
-use super::script::lexer::unquoted_name;
-use super::script::{LexicalSettings, ScriptPlan, ScriptTokenKind};
+use super::script::{LexicalSettings, ScriptPlan};
+use super::statement_tokens::{StatementToken, statements_of};
 
-/// The kinds of session state a statement can create or clear on a
-/// connection. Only kinds are tracked; values, object names, and SQL text
-/// are never kept.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub struct SessionStateKinds(u16);
-
-impl SessionStateKinds {
-    pub const NONE: Self = Self(0);
-    pub const TEMPORARY_OBJECTS: Self = Self(1 << 0);
-    pub const SESSION_SETTINGS: Self = Self(1 << 1);
-    pub const USER_VARIABLES: Self = Self(1 << 2);
-    pub const PREPARED_STATEMENTS: Self = Self(1 << 3);
-    pub const HELD_CURSORS: Self = Self(1 << 4);
-    pub const SESSION_LOCKS: Self = Self(1 << 5);
-    pub const LISTENERS: Self = Self(1 << 6);
-
-    pub const ALL: Self = Self(
-        Self::TEMPORARY_OBJECTS.0
-            | Self::SESSION_SETTINGS.0
-            | Self::USER_VARIABLES.0
-            | Self::PREPARED_STATEMENTS.0
-            | Self::HELD_CURSORS.0
-            | Self::SESSION_LOCKS.0
-            | Self::LISTENERS.0,
-    );
-
-    pub const fn bits(self) -> u16 {
-        self.0
-    }
-
-    pub const fn is_empty(self) -> bool {
-        self.0 == 0
-    }
-
-    pub const fn contains(self, other: Self) -> bool {
-        (self.0 & other.0) == other.0
-    }
-
-    pub const fn union(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-
-    pub const fn intersection(self, other: Self) -> Self {
-        Self(self.0 & other.0)
-    }
-
-    pub const fn difference(self, other: Self) -> Self {
-        Self(self.0 & !other.0)
-    }
-
-    pub fn insert(&mut self, other: Self) {
-        self.0 |= other.0;
-    }
+/// What a statement can leave on its session, gone once the connection is. Kinds only: a `SET` can carry a secret, so
+/// no name and no value is kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SessionStateKind {
+    TemporaryObjects,
+    SessionSettings,
+    UserVariables,
+    PreparedStatements,
+    HeldCursors,
+    SessionLocks,
+    Listeners,
 }
 
-impl BitOr for SessionStateKinds {
-    type Output = Self;
+use SessionStateKind::{
+    HeldCursors, Listeners, PreparedStatements, SessionLocks, SessionSettings, TemporaryObjects, UserVariables,
+};
 
-    fn bitor(self, rhs: Self) -> Self {
-        self.union(rhs)
-    }
-}
+type Tokens<'a> = [StatementToken<'a>];
+type Held = BTreeSet<SessionStateKind>;
 
-impl BitOrAssign for SessionStateKinds {
-    fn bitor_assign(&mut self, rhs: Self) {
-        self.0 |= rhs.0;
-    }
-}
+// A longer text is data, such as the rows of an INSERT.
+const READ_BYTES: usize = 64 * 1024;
 
-impl BitAnd for SessionStateKinds {
-    type Output = Self;
-
-    fn bitand(self, rhs: Self) -> Self {
-        self.intersection(rhs)
-    }
-}
-
-impl BitAndAssign for SessionStateKinds {
-    fn bitand_assign(&mut self, rhs: Self) {
-        self.0 &= rhs.0;
-    }
-}
-
-impl Sub for SessionStateKinds {
-    type Output = Self;
-
-    fn sub(self, rhs: Self) -> Self {
-        self.difference(rhs)
-    }
-}
-
-impl SubAssign for SessionStateKinds {
-    fn sub_assign(&mut self, rhs: Self) {
-        self.0 &= !rhs.0;
-    }
-}
-
-/// What a statement or batch creates and clears on its session.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub struct SessionStateEffect {
-    pub creates: SessionStateKinds,
-    pub clears: SessionStateKinds,
-}
-
-impl SessionStateEffect {
-    pub const NONE: Self = Self {
-        creates: SessionStateKinds::NONE,
-        clears: SessionStateKinds::NONE,
-    };
-
-    pub const fn is_empty(self) -> bool {
-        self.creates.is_empty() && self.clears.is_empty()
-    }
-
-    /// Combine this effect with `next` running after it.
-    pub const fn followed_by(self, next: Self) -> Self {
-        Self {
-            creates: self.creates.difference(next.clears).union(next.creates),
-            clears: self.clears.union(next.clears),
-        }
-    }
-
-    /// Apply this effect to the session state currently held.
-    pub const fn apply(self, kinds: SessionStateKinds) -> SessionStateKinds {
-        kinds.difference(self.clears).union(self.creates)
-    }
-}
-
-// Past this length a text is usually data such as an INSERT's VALUES list.
-const CLASSIFIED_PREFIX_BYTES: usize = 65_536;
-const MODIFIER_LOOKAHEAD: usize = 5;
-
-const PG_OBJECT_KINDS: &[&str] = &["TABLE", "VIEW", "SEQUENCE", "FUNCTION", "PROCEDURE", "TYPE"];
-const PG_TX_SCOPED_SETS: &[&str] = &["LOCAL", "TRANSACTION", "CONSTRAINTS"];
-const PG_SESSION_LOCK_FNS: &[&str] = &[
+const PG_SESSION_LOCKS: [&str; 4] = [
     "PG_ADVISORY_LOCK",
     "PG_ADVISORY_LOCK_SHARED",
     "PG_TRY_ADVISORY_LOCK",
     "PG_TRY_ADVISORY_LOCK_SHARED",
-    "SYS_ADVISORY_LOCK",
-    "SYS_ADVISORY_LOCK_SHARED",
-    "SYS_TRY_ADVISORY_LOCK",
-    "SYS_TRY_ADVISORY_LOCK_SHARED",
 ];
-const MYSQL_GLOBAL_SCOPES: &[&str] = &["GLOBAL", "PERSIST", "PERSIST_ONLY"];
-const MYSQL_SESSION_SCOPES: &[&str] = &["SESSION", "LOCAL"];
-const MSSQL_TEMP_KINDS: &[&str] = &["TABLE", "PROC", "PROCEDURE"];
-const MSSQL_STATEMENT_WORDS: &[&str] = &[
-    "SELECT", "WITH", "INSERT", "UPDATE", "DELETE", "MERGE", "DROP", "TRUNCATE", "ALTER", "CREATE", "EXEC", "EXECUTE",
-    "DECLARE", "IF", "WHILE", "BEGIN", "PRINT", "RETURN", "WAITFOR",
-];
-const ORACLE_SESSION_VERBS: &[&str] = &["SET", "ENABLE", "DISABLE", "FORCE"];
-const SQLITE_OBJECT_KINDS: &[&str] = &["TABLE", "VIEW", "TRIGGER", "INDEX"];
-const DUCKDB_OBJECT_KINDS: &[&str] = &["TABLE", "VIEW", "SEQUENCE", "MACRO", "FUNCTION", "TYPE"];
 
-/// Classify what session state `sql` can create or clear under `grammar`.
-///
-/// Reads at most the first 64 KiB of `sql` across every server reading
-/// (including MySQL executable comments). Creates are unioned and clears
-/// are intersected across readings so an uncertain executable comment
-/// never hides state that a server version could set up.
-///
-/// `USE` is intentionally not classified; callers track the current
-/// database separately.
-pub fn session_state_effect(sql: &str, grammar: SqlGrammar) -> SessionStateEffect {
-    if !matches!(
-        grammar,
-        SqlGrammar::PostgreSql
-            | SqlGrammar::MySql
-            | SqlGrammar::MsSql
-            | SqlGrammar::Oracle
-            | SqlGrammar::Sqlite
-            | SqlGrammar::DuckDb
-    ) {
-        return SessionStateEffect::NONE;
-    }
-    let head = classified_prefix(sql);
-    let mut creates = SessionStateKinds::NONE;
-    let mut clears: Option<SessionStateKinds> = None;
-
+/// What a session that held `held` holds after `sql` was sent on it. A statement that did not complete may have set
+/// something up before it ended, but clears nothing. MySQL's executable comments count whichever versions run them.
+pub fn session_state_after(sql: &str, grammar: SqlGrammar, held: &Held, completed: bool) -> Held {
+    let head = &sql[..sql.floor_char_boundary(READ_BYTES)];
+    let after = |plan: &ScriptPlan| {
+        let mut held = held.clone();
+        for statement in &statements_of(head, plan).statements {
+            match grammar {
+                SqlGrammar::PostgreSql => postgres(statement, completed, &mut held),
+                SqlGrammar::MySql => {
+                    mysql(statement, &mut held);
+                    // MySQL gets one statement at a time, so what follows is a routine's body.
+                    if is_any(statement.first(), &["CREATE"]) {
+                        break;
+                    }
+                }
+                SqlGrammar::MsSql => sql_server(statement, &mut held),
+                SqlGrammar::Oracle => oracle(statement, &mut held),
+                SqlGrammar::Sqlite => temporary(statement, |schema| schema.eq_ignore_ascii_case("temp"), &mut held),
+                SqlGrammar::DuckDb => duckdb(statement, &mut held),
+                SqlGrammar::ClickHouse | SqlGrammar::Cql | SqlGrammar::Redis | SqlGrammar::Mongo => {}
+            }
+        }
+        held
+    };
     match ScriptPlan::server_readings(head, grammar) {
-        Some(plans) => {
-            for plan in plans {
-                let reading = plan_effect(head, &plan, grammar);
-                creates |= reading.creates;
-                clears = Some(match clears {
-                    Some(prev) => prev & reading.clears,
-                    None => reading.clears,
-                });
-            }
-        }
-        None => {
-            // Too many executable-comment versions to expand; read as written.
-            let plan = ScriptPlan::build(head, grammar, LexicalSettings::default_for(grammar));
-            let reading = plan_effect(head, &plan, grammar);
-            creates |= reading.creates;
-            clears = Some(reading.clears);
-        }
-    }
-
-    SessionStateEffect {
-        creates,
-        clears: clears.unwrap_or(SessionStateKinds::NONE),
+        Some(plans) => plans.flat_map(|plan| after(&plan)).collect(),
+        None => after(&ScriptPlan::build(head, grammar, LexicalSettings::default_for(grammar))),
     }
 }
 
-fn classified_prefix(sql: &str) -> &str {
-    if sql.len() <= CLASSIFIED_PREFIX_BYTES {
-        return sql;
-    }
-    let mut end = CLASSIFIED_PREFIX_BYTES;
-    while end > 0 && !sql.is_char_boundary(end) {
-        end -= 1;
-    }
-    &sql[..end]
-}
-
-fn plan_effect(sql: &str, plan: &ScriptPlan, grammar: SqlGrammar) -> SessionStateEffect {
-    let mut effect = SessionStateEffect::NONE;
-    let mut current: Vec<Tok<'_>> = Vec::new();
-    let mut depth: usize = 0;
-
-    for token in plan.tokens(0..sql.len()) {
-        let statement = plan.statement_at(token.range.start).map(|stmt| &stmt.range);
-        let ends_statement = match token.kind {
-            ScriptTokenKind::Directive => true,
-            ScriptTokenKind::Semicolon => !statement.is_some_and(|range| range.contains(&token.range.start)),
-            _ => false,
-        };
-        if ends_statement {
-            if !current.is_empty() {
-                effect = effect.followed_by(statement_effect(&current, grammar));
-                current.clear();
-                depth = 0;
-            }
-            continue;
+fn postgres(tokens: &Tokens<'_>, completed: bool, held: &mut Held) {
+    let next = |words: &[&str]| is_any(tokens.get(1), words);
+    let verb = |words: &[&str]| is_any(tokens.first(), words);
+    if verb(&["CREATE"]) {
+        if !spells_anywhere(tokens, &["ON", "COMMIT", "DROP"]) {
+            temporary(tokens, is_pg_temp, held);
         }
-        push_tok(sql, token.kind, token.range, &mut depth, &mut current);
+        return;
     }
-    if !current.is_empty() {
-        effect = effect.followed_by(statement_effect(&current, grammar));
-    }
-    effect
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TokKind<'a> {
-    Word(&'a str),
-    QuotedName(&'a str),
-    OpenParen,
-    CloseParen,
-    Punct(char),
-    Other,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Tok<'a> {
-    kind: TokKind<'a>,
-    depth: usize,
-}
-
-impl<'a> Tok<'a> {
-    fn word(self) -> Option<&'a str> {
-        match self.kind {
-            TokKind::Word(text) => Some(text),
-            _ => None,
+    if verb(&["PREPARE"]) {
+        if !next(&["TRANSACTION"]) {
+            held.insert(PreparedStatements);
         }
+        return;
     }
-
-    fn name(self) -> Option<&'a str> {
-        match self.kind {
-            TokKind::Word(text) | TokKind::QuotedName(text) => Some(text),
-            _ => None,
+    if verb(&["EXPLAIN"]) {
+        return;
+    }
+    if verb(&["SET"]) && !next(&["LOCAL", "TRANSACTION", "CONSTRAINTS"]) {
+        held.insert(SessionSettings);
+    } else if verb(&["LISTEN"]) {
+        held.insert(Listeners);
+    } else if verb(&["DECLARE"]) {
+        let query = tokens.iter().position(|token| token.is_word("FOR"));
+        if spells_anywhere(&tokens[..query.unwrap_or(tokens.len())], &["WITH", "HOLD"]) {
+            held.insert(HeldCursors);
         }
+    } else if verb(&["SELECT", "WITH"]) && selects_into_pg_temp(tokens) {
+        held.insert(TemporaryObjects);
+    }
+    if calls(tokens, &PG_SESSION_LOCKS).next().is_some() {
+        held.insert(SessionLocks);
+    }
+    // `set_config(name, value, true)` lasts until the transaction ends.
+    let lasts = |arguments: &Tokens<'_>| !matches!(at_commas(arguments).get(2), Some([only]) if only.is_word("TRUE"));
+    if calls(tokens, &["SET_CONFIG"]).any(lasts) {
+        held.insert(SessionSettings);
     }
 
-    fn is_word(self, expected: &str) -> bool {
-        self.word().is_some_and(|text| text.eq_ignore_ascii_case(expected))
+    if !completed {
+        return;
     }
-
-    fn is_any_word(self, expected: &[&str]) -> bool {
-        self.word()
-            .is_some_and(|text| expected.iter().any(|item| text.eq_ignore_ascii_case(item)))
-    }
-
-    fn is_punct(self, ch: char) -> bool {
-        self.kind == TokKind::Punct(ch)
+    // RESET ALL is not here: it leaves the role and the session authorization as they were set.
+    if verb(&["DISCARD"]) && next(&["ALL"]) {
+        held.clear();
+    } else if verb(&["DISCARD"]) && next(&["TEMP", "TEMPORARY"]) {
+        held.remove(&TemporaryObjects);
+    } else if verb(&["DEALLOCATE"]) && is_any(tokens.last(), &["ALL"]) {
+        held.remove(&PreparedStatements);
+    } else if verb(&["UNLISTEN"]) && tokens.get(1).is_some_and(|token| token.is_punct('*')) {
+        held.remove(&Listeners);
     }
 }
 
-fn push_tok<'a>(
-    sql: &'a str,
-    kind: ScriptTokenKind,
-    range: std::ops::Range<usize>,
-    depth: &mut usize,
-    out: &mut Vec<Tok<'a>>,
-) {
-    let text = sql.get(range).unwrap_or_default();
-    match kind {
-        ScriptTokenKind::Whitespace
-        | ScriptTokenKind::LineComment
-        | ScriptTokenKind::BlockComment
-        | ScriptTokenKind::Directive
-        | ScriptTokenKind::ExecutableMarker => {}
-        ScriptTokenKind::Word => out.push(Tok {
-            kind: TokKind::Word(text),
-            depth: *depth,
-        }),
-        ScriptTokenKind::QuotedIdentifier => out.push(Tok {
-            kind: TokKind::QuotedName(unquoted_name(text)),
-            depth: *depth,
-        }),
-        ScriptTokenKind::OpenParen => {
-            out.push(Tok {
-                kind: TokKind::OpenParen,
-                depth: *depth,
-            });
-            *depth += 1;
-        }
-        ScriptTokenKind::CloseParen => {
-            *depth = depth.saturating_sub(1);
-            out.push(Tok {
-                kind: TokKind::CloseParen,
-                depth: *depth,
-            });
-        }
-        ScriptTokenKind::Semicolon => out.push(Tok {
-            kind: TokKind::Punct(';'),
-            depth: *depth,
-        }),
-        ScriptTokenKind::Punct => {
-            let tok_kind = text.chars().next().map_or(TokKind::Other, TokKind::Punct);
-            out.push(Tok {
-                kind: tok_kind,
-                depth: *depth,
-            });
-        }
-        ScriptTokenKind::StringLiteral
-        | ScriptTokenKind::DollarQuoted
-        | ScriptTokenKind::Number
-        | ScriptTokenKind::Unterminated => out.push(Tok {
-            kind: TokKind::Other,
-            depth: *depth,
-        }),
-    }
+fn is_pg_temp(schema: &str) -> bool {
+    schema
+        .get(..7)
+        .is_some_and(|start| start.eq_ignore_ascii_case("pg_temp"))
 }
 
-fn statement_effect(tokens: &[Tok<'_>], grammar: SqlGrammar) -> SessionStateEffect {
-    let Some(start) = tokens.iter().position(|tok| tok.kind != TokKind::OpenParen) else {
-        return SessionStateEffect::NONE;
-    };
-    if tokens.get(start).and_then(|tok| tok.word()).is_none() {
-        return SessionStateEffect::NONE;
-    }
-    match grammar {
-        SqlGrammar::PostgreSql => postgres_effect(tokens, start),
-        SqlGrammar::MySql => SessionStateEffect {
-            creates: mysql_kinds(tokens, start),
-            clears: SessionStateKinds::NONE,
-        },
-        SqlGrammar::MsSql => SessionStateEffect {
-            creates: mssql_batch_kinds(tokens),
-            clears: SessionStateKinds::NONE,
-        },
-        SqlGrammar::Oracle => SessionStateEffect {
-            creates: oracle_kinds(tokens, start),
-            clears: SessionStateKinds::NONE,
-        },
-        SqlGrammar::Sqlite => SessionStateEffect {
-            creates: sqlite_kinds(tokens, start),
-            clears: SessionStateKinds::NONE,
-        },
-        SqlGrammar::DuckDb => SessionStateEffect {
-            creates: duckdb_kinds(tokens, start),
-            clears: SessionStateKinds::NONE,
-        },
-        SqlGrammar::ClickHouse | SqlGrammar::Cql | SqlGrammar::Redis | SqlGrammar::Mongo => SessionStateEffect::NONE,
-    }
-}
-
-fn word_at<'a>(tokens: &[Tok<'a>], index: usize) -> Option<&'a str> {
-    tokens.get(index).and_then(|tok| tok.word())
-}
-
-fn name_at<'a>(tokens: &[Tok<'a>], index: usize) -> Option<&'a str> {
-    tokens.get(index).and_then(|tok| tok.name())
-}
-
-fn is_word_at(tokens: &[Tok<'_>], index: usize, expected: &str) -> bool {
-    tokens.get(index).is_some_and(|tok| tok.is_word(expected))
-}
-
-fn is_punct_at(tokens: &[Tok<'_>], index: usize, ch: char) -> bool {
-    tokens.get(index).is_some_and(|tok| tok.is_punct(ch))
-}
-
-fn spells(tokens: &[Tok<'_>], start: usize, words: &[&str]) -> bool {
-    let Some(end) = start.checked_add(words.len()) else {
-        return false;
-    };
-    let Some(slice) = tokens.get(start..end) else {
-        return false;
-    };
-    slice.iter().zip(words).all(|(tok, word)| tok.is_word(word))
-}
-
-fn opens_call(tokens: &[Tok<'_>], index: usize) -> bool {
-    tokens.get(index).and_then(|tok| tok.word()).is_some()
-        && tokens.get(index + 1).is_some_and(|tok| tok.kind == TokKind::OpenParen)
-}
-
-fn creates_temporary(tokens: &[Tok<'_>], start: usize, kinds: &[&str]) -> bool {
-    let end = (start + 1 + MODIFIER_LOOKAHEAD).min(tokens.len());
-    for index in (start + 1)..end {
-        let Some(tok) = tokens.get(index) else {
-            return false;
-        };
-        if tok.word().is_none() {
-            return false;
-        }
-        if tok.is_any_word(&["TEMP", "TEMPORARY"]) {
-            return true;
-        }
-        if tok.is_any_word(kinds) {
-            return false;
-        }
-    }
-    false
-}
-
-fn creates_in_schema(tokens: &[Tok<'_>], start: usize, kinds: &[&str], is_temp_schema: impl Fn(&str) -> bool) -> bool {
-    let end = (start + 1 + MODIFIER_LOOKAHEAD).min(tokens.len());
-    let Some(kind_at) = ((start + 1)..end).find(|&index| tokens.get(index).is_some_and(|tok| tok.is_any_word(kinds)))
-    else {
-        return false;
-    };
-    let mut name_at = kind_at + 1;
-    if spells(tokens, name_at, &["IF", "NOT", "EXISTS"]) {
-        name_at += 3;
-    }
-    let Some(schema) = tokens.get(name_at).and_then(|tok| tok.name()) else {
-        return false;
-    };
-    is_temp_schema(schema) && is_punct_at(tokens, name_at + 1, '.')
-}
-
-// --- PostgreSQL ---
-
-fn is_pg_temp_schema(name: &str) -> bool {
-    name.len() >= 7 && name.as_bytes()[..7].eq_ignore_ascii_case(b"pg_temp")
-}
-
-fn postgres_effect(tokens: &[Tok<'_>], start: usize) -> SessionStateEffect {
-    let Some(keyword) = word_at(tokens, start) else {
-        return SessionStateEffect::NONE;
-    };
-    let next = word_at(tokens, start + 1);
-    // A prepared statement runs what it holds only when executed.
-    let mut creates = if keyword.eq_ignore_ascii_case("PREPARE") {
-        SessionStateKinds::NONE
-    } else {
-        postgres_call_kinds(tokens)
-    };
-    let mut clears = SessionStateKinds::NONE;
-
-    if keyword.eq_ignore_ascii_case("CREATE") {
-        let temporary = creates_temporary(tokens, start, PG_OBJECT_KINDS)
-            || creates_in_schema(tokens, start, PG_OBJECT_KINDS, is_pg_temp_schema);
-        let drops_on_commit = (0..tokens.len()).any(|i| spells(tokens, i, &["ON", "COMMIT", "DROP"]));
-        if temporary && !drops_on_commit {
-            creates.insert(SessionStateKinds::TEMPORARY_OBJECTS);
-        }
-    } else if keyword.eq_ignore_ascii_case("SELECT") || keyword.eq_ignore_ascii_case("WITH") {
-        if selects_into_pg_temp(tokens) {
-            creates.insert(SessionStateKinds::TEMPORARY_OBJECTS);
-        }
-    } else if keyword.eq_ignore_ascii_case("SET") {
-        if let Some(next_word) = next
-            && !PG_TX_SCOPED_SETS
-                .iter()
-                .any(|scoped| next_word.eq_ignore_ascii_case(scoped))
-        {
-            creates.insert(SessionStateKinds::SESSION_SETTINGS);
-        }
-    } else if keyword.eq_ignore_ascii_case("PREPARE") {
-        let is_tx = next.is_some_and(|w| w.eq_ignore_ascii_case("TRANSACTION"));
-        if !is_tx && name_at(tokens, start + 1).is_some() {
-            creates.insert(SessionStateKinds::PREPARED_STATEMENTS);
-        }
-    } else if keyword.eq_ignore_ascii_case("DECLARE") {
-        if declares_held_cursor(tokens, start) {
-            creates.insert(SessionStateKinds::HELD_CURSORS);
-        }
-    } else if keyword.eq_ignore_ascii_case("LISTEN") {
-        creates.insert(SessionStateKinds::LISTENERS);
-    } else if keyword.eq_ignore_ascii_case("DISCARD") {
-        // `RESET ALL` leaves `role` and `session_authorization` alone; only `DISCARD ALL` clears everything.
-        match next {
-            Some(w) if w.eq_ignore_ascii_case("ALL") => clears = SessionStateKinds::ALL,
-            Some(w) if w.eq_ignore_ascii_case("TEMP") || w.eq_ignore_ascii_case("TEMPORARY") => {
-                clears = SessionStateKinds::TEMPORARY_OBJECTS;
-            }
-            _ => {}
-        }
-    } else if keyword.eq_ignore_ascii_case("DEALLOCATE") {
-        let target = if next.is_some_and(|w| w.eq_ignore_ascii_case("PREPARE")) {
-            word_at(tokens, start + 2)
-        } else {
-            next
-        };
-        if target.is_some_and(|w| w.eq_ignore_ascii_case("ALL")) {
-            clears = SessionStateKinds::PREPARED_STATEMENTS;
-        }
-    } else if keyword.eq_ignore_ascii_case("UNLISTEN") && is_punct_at(tokens, start + 1, '*') {
-        clears = SessionStateKinds::LISTENERS;
-    }
-
-    SessionStateEffect { creates, clears }
-}
-
-fn postgres_call_kinds(tokens: &[Tok<'_>]) -> SessionStateKinds {
-    let mut kinds = SessionStateKinds::NONE;
-    for index in 0..tokens.len() {
-        if !opens_call(tokens, index) {
-            continue;
-        }
-        let Some(name) = word_at(tokens, index) else {
-            continue;
-        };
-        if PG_SESSION_LOCK_FNS
-            .iter()
-            .any(|fn_name| name.eq_ignore_ascii_case(fn_name))
-        {
-            kinds.insert(SessionStateKinds::SESSION_LOCKS);
-        } else if name.eq_ignore_ascii_case("SET_CONFIG") && !is_tx_local_set_config(tokens, index + 1) {
-            kinds.insert(SessionStateKinds::SESSION_SETTINGS);
-        }
-    }
-    kinds
-}
-
-// `set_config(name, value, true)` lasts only until the transaction ends.
-fn is_tx_local_set_config(tokens: &[Tok<'_>], open_index: usize) -> bool {
-    let Some(outside_depth) = tokens.get(open_index).map(|tok| tok.depth) else {
-        return false;
-    };
-    let mut argument = 0usize;
-    let mut third_count = 0usize;
-    let mut third_is_true = false;
-    for tok in tokens.iter().skip(open_index + 1) {
-        if tok.kind == TokKind::CloseParen && tok.depth == outside_depth {
-            break;
-        }
-        if tok.is_punct(',') && tok.depth == outside_depth + 1 {
-            argument += 1;
-        } else if argument == 2 {
-            third_count += 1;
-            third_is_true = third_count == 1 && tok.is_word("TRUE");
-        }
-    }
-    third_count == 1 && third_is_true
-}
-
-fn selects_into_pg_temp(tokens: &[Tok<'_>]) -> bool {
-    for index in 0..tokens.len() {
-        if !is_word_at(tokens, index, "INTO") {
-            continue;
-        }
-        let Some(target) = name_at(tokens, index + 1) else {
-            continue;
-        };
-        let is_temp_kw = tokens
-            .get(index + 1)
-            .is_some_and(|tok| tok.is_word("TEMP") || tok.is_word("TEMPORARY"));
-        if is_temp_kw || (is_pg_temp_schema(target) && is_punct_at(tokens, index + 2, '.')) {
-            return true;
-        }
-    }
-    false
-}
-
-fn declares_held_cursor(tokens: &[Tok<'_>], start: usize) -> bool {
-    let end = tokens
-        .iter()
-        .enumerate()
-        .skip(start + 1)
-        .find(|(_, tok)| tok.is_word("FOR"))
-        .map_or(tokens.len(), |(index, _)| index);
-    ((start + 1)..end).any(|index| spells(tokens, index, &["WITH", "HOLD"]))
-}
-
-// --- MySQL and MariaDB ---
-
-fn mysql_kinds(tokens: &[Tok<'_>], start: usize) -> SessionStateKinds {
-    let Some(keyword) = word_at(tokens, start) else {
-        return SessionStateKinds::NONE;
-    };
-    let next = word_at(tokens, start + 1);
-    let mut kinds = SessionStateKinds::NONE;
-
-    if keyword.eq_ignore_ascii_case("CREATE") {
-        if creates_temporary(tokens, start, &["TABLE"]) {
-            kinds.insert(SessionStateKinds::TEMPORARY_OBJECTS);
-        } else if is_mysql_routine_definition(tokens, start) {
-            return SessionStateKinds::NONE;
-        }
-    } else if keyword.eq_ignore_ascii_case("SET") {
-        kinds.insert(mysql_set_kinds(tokens, start + 1));
-    } else if keyword.eq_ignore_ascii_case("PREPARE") {
-        return if name_at(tokens, start + 1).is_some() {
-            SessionStateKinds::PREPARED_STATEMENTS
-        } else {
-            SessionStateKinds::NONE
-        };
-    } else if keyword.eq_ignore_ascii_case("LOCK")
-        && next.is_some_and(|w| w.eq_ignore_ascii_case("TABLE") || w.eq_ignore_ascii_case("TABLES"))
-    {
-        kinds.insert(SessionStateKinds::SESSION_LOCKS);
-    }
-
-    if (0..tokens.len()).any(|i| opens_call(tokens, i) && is_word_at(tokens, i, "GET_LOCK")) {
-        kinds.insert(SessionStateKinds::SESSION_LOCKS);
-    }
-    if assigns_mysql_user_variable(tokens) {
-        kinds.insert(SessionStateKinds::USER_VARIABLES);
-    }
-    kinds
-}
-
-fn is_mysql_routine_definition(tokens: &[Tok<'_>], start: usize) -> bool {
-    let end = (start + 1 + MODIFIER_LOOKAHEAD).min(tokens.len());
-    ((start + 1)..end).any(|i| {
-        tokens
-            .get(i)
-            .is_some_and(|tok| tok.is_any_word(&["PROCEDURE", "FUNCTION", "TRIGGER", "EVENT"]))
+fn selects_into_pg_temp(tokens: &Tokens<'_>) -> bool {
+    tokens.iter().enumerate().any(|(index, token)| {
+        token.is_word("INTO")
+            && (is_any(tokens.get(index + 1), &["TEMP", "TEMPORARY"]) || in_schema(tokens, index + 1, is_pg_temp))
     })
 }
 
-fn mysql_set_kinds(tokens: &[Tok<'_>], first: usize) -> SessionStateKinds {
-    if first >= tokens.len() {
-        return SessionStateKinds::NONE;
+fn mysql(tokens: &Tokens<'_>, held: &mut Held) {
+    let verb = |word: &str| is_any(tokens.first(), &[word]);
+    if verb("CREATE") {
+        temporary(tokens, |_| false, held);
+        return;
     }
-    let next = word_at(tokens, first);
-    let after = word_at(tokens, first + 1);
-    if after.is_some_and(|w| w.eq_ignore_ascii_case("TRANSACTION")) {
-        return match next {
-            Some(w) if MYSQL_SESSION_SCOPES.iter().any(|s| w.eq_ignore_ascii_case(s)) => {
-                SessionStateKinds::SESSION_SETTINGS
-            }
-            _ => SessionStateKinds::NONE,
-        };
+    if verb("PREPARE") {
+        held.insert(PreparedStatements);
+    } else if verb("LOCK") {
+        held.insert(SessionLocks);
+    } else if verb("SET") {
+        mysql_set(&tokens[1..], held);
     }
-    if let Some(w) = next {
-        if w.eq_ignore_ascii_case("PASSWORD")
-            || w.eq_ignore_ascii_case("STATEMENT")
-            || w.eq_ignore_ascii_case("TRANSACTION")
-            || w.eq_ignore_ascii_case("RESOURCE")
-            || (w.eq_ignore_ascii_case("DEFAULT") && after.is_some_and(|a| a.eq_ignore_ascii_case("ROLE")))
-        {
-            return SessionStateKinds::NONE;
-        }
-        if w.eq_ignore_ascii_case("NAMES")
-            || w.eq_ignore_ascii_case("CHARACTER")
-            || w.eq_ignore_ascii_case("CHARSET")
-            || w.eq_ignore_ascii_case("ROLE")
-        {
-            return SessionStateKinds::SESSION_SETTINGS;
-        }
+    if calls(tokens, &["GET_LOCK"]).next().is_some() {
+        held.insert(SessionLocks);
     }
-    mysql_assignment_kinds(tokens, first)
+    let assigns = tokens.iter().enumerate().any(|(index, token)| {
+        is_user_variable(token)
+            && (index.checked_sub(1).is_some_and(|before| tokens[before].is_word("INTO"))
+                || matches!(tokens.get(index + 1..index + 3), Some([colon, equals]) if colon.is_punct(':') && equals.is_punct('=')))
+    });
+    if assigns {
+        held.insert(UserVariables);
+    }
 }
 
-fn mysql_assignment_kinds(tokens: &[Tok<'_>], first: usize) -> SessionStateKinds {
-    let Some(base_depth) = tokens.get(first).map(|tok| tok.depth) else {
-        return SessionStateKinds::NONE;
+// `@@name` lexes as two `@` and a word.
+fn is_user_variable(token: &StatementToken<'_>) -> bool {
+    matches!(token, StatementToken::Word(word) if word.starts_with('@'))
+}
+
+fn mysql_set(assignments: &Tokens<'_>, held: &mut Held) {
+    // An account's password or default role, a setting for one statement, the next transaction only, a thread's group.
+    let elsewhere = ["PASSWORD", "DEFAULT", "STATEMENT", "TRANSACTION", "RESOURCE"];
+    if is_any(assignments.first(), &elsewhere) {
+        return;
+    }
+    // A scope keyword holds for the assignments after it that name none.
+    let mut global = false;
+    for assignment in at_commas(assignments) {
+        let Some(first) = assignment.iter().find(|token| !token.is_punct('@')) else {
+            continue;
+        };
+        let names_global = is_any(Some(first), &["GLOBAL", "PERSIST", "PERSIST_ONLY"]);
+        if is_user_variable(first) {
+            held.insert(UserVariables);
+        } else if assignment[0].is_punct('@') {
+            if !names_global {
+                held.insert(SessionSettings);
+            }
+        } else {
+            global = names_global || global && !is_any(Some(first), &["SESSION", "LOCAL"]);
+            if !global {
+                held.insert(SessionSettings);
+            }
+        }
+    }
+}
+
+// SQL Server is sent whole batches, which need no `;` between their statements.
+fn sql_server(tokens: &Tokens<'_>, held: &mut Held) {
+    let names_temporary = |at: usize| {
+        tokens
+            .get(at)
+            .and_then(StatementToken::name)
+            .is_some_and(|name| name.starts_with('#'))
     };
-    let mut kinds = SessionStateKinds::NONE;
-    let mut session_scope = true;
-    let mut starts_assignment = true;
-
-    for index in first..tokens.len() {
-        let Some(tok) = tokens.get(index) else {
-            break;
-        };
-        if tok.is_punct(',') && tok.depth == base_depth {
-            starts_assignment = true;
-            continue;
+    if let Some(module) = sql_server_module(tokens) {
+        // The module is the batch, and its body runs later.
+        if names_temporary(module + 1) {
+            held.insert(TemporaryObjects);
         }
-        if !starts_assignment {
-            continue;
-        }
-        starts_assignment = false;
-
-        if is_mysql_user_var_at(tokens, index) {
-            kinds.insert(SessionStateKinds::USER_VARIABLES);
-        } else if is_punct_at(tokens, index, '@') && is_punct_at(tokens, index + 1, '@') {
-            let scope = word_at(tokens, index + 2);
-            let is_global = scope.is_some_and(|s| MYSQL_GLOBAL_SCOPES.iter().any(|g| s.eq_ignore_ascii_case(g)))
-                && is_punct_at(tokens, index + 3, '.');
-            if !is_global {
-                kinds.insert(SessionStateKinds::SESSION_SETTINGS);
+        return;
+    }
+    for (index, token) in tokens.iter().enumerate() {
+        let next = tokens.get(index + 1);
+        if (token.is_word("INTO") || spells(tokens, index.saturating_sub(1), &["CREATE", "TABLE"]))
+            && names_temporary(index + 1)
+        {
+            held.insert(TemporaryObjects);
+        } else if token.is_word("SET") && sets_option(tokens, index) {
+            held.insert(SessionSettings);
+        } else if is_any(Some(token), &["EXEC", "EXECUTE"]) && is_any(next, &["AS"]) {
+            if !tokens[index..].iter().any(|token| token.is_word("REVERT")) {
+                held.insert(SessionSettings);
             }
-        } else if let Some(word) = tok.word() {
-            if MYSQL_GLOBAL_SCOPES.iter().any(|g| word.eq_ignore_ascii_case(g)) {
-                session_scope = false;
-            } else if MYSQL_SESSION_SCOPES.iter().any(|s| word.eq_ignore_ascii_case(s)) {
-                session_scope = true;
-                kinds.insert(SessionStateKinds::SESSION_SETTINGS);
-            } else if session_scope {
-                kinds.insert(SessionStateKinds::SESSION_SETTINGS);
+        } else if let Some(name) = token.name() {
+            if name.eq_ignore_ascii_case("sp_set_session_context") || name.eq_ignore_ascii_case("sp_setapprole") {
+                held.insert(SessionSettings);
+            } else if name.eq_ignore_ascii_case("sp_getapplock") {
+                held.insert(SessionLocks);
             }
         }
     }
-    kinds
 }
 
-// MySQL's lexer emits `@foo` as one Word token, and `@'foo'` / `` @`foo` `` as Punct('@') followed by a name/string.
-// `@@foo` is emitted as two Punct('@') tokens.
-fn is_mysql_user_var_at(tokens: &[Tok<'_>], index: usize) -> bool {
-    let Some(tok) = tokens.get(index) else {
+// Where `CREATE OR ALTER PROCEDURE` and its kin say what they define.
+fn sql_server_module(tokens: &Tokens<'_>) -> Option<usize> {
+    if !is_any(tokens.first(), &["CREATE", "ALTER"]) {
+        return None;
+    }
+    let at = if spells(tokens, 1, &["OR", "ALTER"]) { 3 } else { 1 };
+    is_any(tokens.get(at), &["PROC", "PROCEDURE", "FUNCTION", "TRIGGER"]).then_some(at)
+}
+
+// `SET NOCOUNT ON`, and not the SET of an UPDATE, a variable, a foreign key or ALTER DATABASE.
+fn sets_option(tokens: &Tokens<'_>, set: usize) -> bool {
+    let Some(StatementToken::Word(option)) = tokens.get(set + 1) else {
         return false;
     };
-    if tok.word().is_some_and(|w| w.starts_with('@') && !w.starts_with("@@")) {
-        return true;
-    }
-    let prev_at = index.checked_sub(1).is_some_and(|prev| is_punct_at(tokens, prev, '@'));
-    tok.is_punct('@') && !prev_at && !is_punct_at(tokens, index + 1, '@')
+    let is_punct = |at: usize, punct: char| tokens.get(at).is_some_and(|token| token.is_punct(punct));
+    let assigns = is_punct(set + 2, '=') || is_punct(set + 2, '.') || is_punct(set + 3, '=');
+    let alters_database = set.checked_sub(2).is_some_and(|at| tokens[at].is_word("DATABASE"));
+    !(option.starts_with('@') || is_any(tokens.get(set + 1), &["NULL", "DEFAULT"]) || assigns || alters_database)
 }
 
-fn assigns_mysql_user_variable(tokens: &[Tok<'_>]) -> bool {
-    for index in 0..tokens.len() {
-        if !is_mysql_user_var_at(tokens, index) {
-            continue;
-        }
-        if index
-            .checked_sub(1)
-            .is_some_and(|prev| is_word_at(tokens, prev, "INTO"))
-        {
-            return true;
-        }
-        let colon_at = if tokens.get(index).is_some_and(|tok| tok.word().is_some()) {
-            index + 1
-        } else {
-            index + 2
-        };
-        if is_punct_at(tokens, colon_at, ':') && is_punct_at(tokens, colon_at + 1, '=') {
-            return true;
-        }
+fn oracle(tokens: &Tokens<'_>, held: &mut Held) {
+    let alters_session =
+        spells(tokens, 0, &["ALTER", "SESSION"]) && is_any(tokens.get(2), &["SET", "ENABLE", "DISABLE", "FORCE"]);
+    if alters_session || spells(tokens, 0, &["SET", "ROLE"]) {
+        held.insert(SessionSettings);
+    } else if spells(tokens, 0, &["CREATE", "PRIVATE", "TEMPORARY"])
+        && spells_anywhere(tokens, &["PRESERVE", "DEFINITION"])
+    {
+        held.insert(TemporaryObjects);
     }
-    false
 }
 
-// --- SQL Server ---
-
-// A T-SQL batch keeps its semicolons and can also hold multiple statements separated only by newlines.
-fn mssql_batch_kinds(tokens: &[Tok<'_>]) -> SessionStateKinds {
-    let mut kinds = SessionStateKinds::NONE;
-    for piece in tokens.split(|tok| tok.is_punct(';')) {
-        if !piece.is_empty() {
-            kinds.insert(mssql_piece_kinds(piece));
+fn duckdb(tokens: &Tokens<'_>, held: &mut Held) {
+    temporary(tokens, |schema| schema.eq_ignore_ascii_case("temp"), held);
+    if is_any(tokens.first(), &["SET"]) {
+        if is_any(tokens.get(1), &["VARIABLE"]) {
+            held.insert(UserVariables);
+        } else if !is_any(tokens.get(1), &["GLOBAL"]) {
+            held.insert(SessionSettings);
         }
     }
-    kinds
 }
 
-fn mssql_piece_kinds(tokens: &[Tok<'_>]) -> SessionStateKinds {
-    let Some(start) = tokens.iter().position(|tok| tok.kind != TokKind::OpenParen) else {
-        return SessionStateKinds::NONE;
-    };
-    let mut kinds = mssql_head_kinds(tokens, start);
-    let mut update_awaits_set = false;
-
-    for (index, tok) in tokens.iter().enumerate() {
-        if tok.depth != 0 {
-            continue;
-        }
-        let prev_is = |expected: &[&str]| {
-            index
-                .checked_sub(1)
-                .and_then(|p| tokens.get(p))
-                .is_some_and(|t| t.is_any_word(expected))
-        };
-        if tok.is_word("CREATE") {
-            if creates_mssql_temporary(tokens, index) {
-                kinds.insert(SessionStateKinds::TEMPORARY_OBJECTS);
-            }
-            update_awaits_set = false;
-        } else if tok.is_word("INTO") && names_mssql_temporary(tokens, index + 1) && selects_before(tokens, index) {
-            kinds.insert(SessionStateKinds::TEMPORARY_OBJECTS);
-        } else if tok.is_word("UPDATE") && !prev_is(&["ON", "FOR"]) {
-            update_awaits_set = !is_word_at(tokens, index + 1, "STATISTICS")
-                && tokens.get(index + 1).is_none_or(|n| n.kind != TokKind::OpenParen);
-        } else if tok.is_word("SET") {
-            let fk_action =
-                prev_is(&["DELETE", "UPDATE"]) && index.checked_sub(2).is_some_and(|p| is_word_at(tokens, p, "ON"));
-            if !fk_action
-                && !std::mem::take(&mut update_awaits_set)
-                && let Some(next) = word_at(tokens, index + 1)
-                && !next.starts_with('@')
-            {
-                kinds.insert(SessionStateKinds::SESSION_SETTINGS);
-            }
-        } else if tok.is_any_word(&["EXEC", "EXECUTE"]) {
-            kinds.insert(if is_word_at(tokens, index + 1, "AS") {
-                SessionStateKinds::SESSION_SETTINGS
-            } else {
-                mssql_procedure_kinds(tokens, index + 1)
-            });
-            update_awaits_set = false;
-        } else if tok.is_word("DECLARE") {
-            if declares_global_cursor(tokens, index) {
-                kinds.insert(SessionStateKinds::HELD_CURSORS);
-            }
-            update_awaits_set = false;
-        } else if tok.is_any_word(MSSQL_STATEMENT_WORDS) {
-            update_awaits_set = false;
-        }
+// `CREATE TEMP TABLE t`, or `CREATE TABLE temp.t` where `is_temporary` knows the schema.
+fn temporary(tokens: &Tokens<'_>, is_temporary: fn(&str) -> bool, held: &mut Held) {
+    if !is_any(tokens.first(), &["CREATE"]) {
+        return;
     }
-    kinds
-}
-
-fn mssql_head_kinds(tokens: &[Tok<'_>], start: usize) -> SessionStateKinds {
-    if is_word_at(tokens, start, "EXEC") || is_word_at(tokens, start, "EXECUTE") {
-        return if is_word_at(tokens, start + 1, "AS") {
-            SessionStateKinds::SESSION_SETTINGS
-        } else {
-            mssql_procedure_kinds(tokens, start + 1)
-        };
-    }
-    mssql_procedure_kinds(tokens, start)
-}
-
-fn selects_before(tokens: &[Tok<'_>], into_index: usize) -> bool {
-    tokens[..into_index]
+    let modifiers = ["OR", "REPLACE", "LOCAL", "GLOBAL", "TEMP", "TEMPORARY"];
+    let kind = 1 + tokens[1..]
         .iter()
-        .rev()
-        .find(|tok| tok.depth == 0 && tok.is_any_word(&["SELECT", "WITH", "INSERT", "MERGE", "DELETE"]))
-        .is_some_and(|tok| tok.is_any_word(&["SELECT", "WITH"]))
+        .take_while(|token| is_any(Some(token), &modifiers))
+        .count();
+    let says_so = tokens[1..kind]
+        .iter()
+        .any(|token| is_any(Some(token), &["TEMP", "TEMPORARY"]));
+    let name = kind
+        + if spells(tokens, kind + 1, &["IF", "NOT", "EXISTS"]) {
+            4
+        } else {
+            1
+        };
+    if says_so || in_schema(tokens, name, is_temporary) {
+        held.insert(TemporaryObjects);
+    }
 }
 
-fn creates_mssql_temporary(tokens: &[Tok<'_>], start: usize) -> bool {
-    let end = (start + 1 + MODIFIER_LOOKAHEAD).min(tokens.len());
-    let Some(kind_at) =
-        ((start + 1)..end).find(|&i| tokens.get(i).is_some_and(|tok| tok.is_any_word(MSSQL_TEMP_KINDS)))
-    else {
-        return false;
-    };
-    names_mssql_temporary(tokens, kind_at + 1)
+fn in_schema(tokens: &Tokens<'_>, name: usize, is_schema: fn(&str) -> bool) -> bool {
+    tokens.get(name).and_then(StatementToken::name).is_some_and(is_schema)
+        && tokens.get(name + 1).is_some_and(|token| token.is_punct('.'))
 }
 
-fn names_mssql_temporary(tokens: &[Tok<'_>], index: usize) -> bool {
+fn is_any(token: Option<&StatementToken<'_>>, words: &[&str]) -> bool {
+    token.is_some_and(|token| words.iter().any(|word| token.is_word(word)))
+}
+
+fn spells(tokens: &Tokens<'_>, at: usize, words: &[&str]) -> bool {
     tokens
-        .get(index)
-        .and_then(|tok| tok.name())
-        .is_some_and(|name| name.starts_with('#'))
+        .get(at..at + words.len())
+        .is_some_and(|here| here.iter().zip(words).all(|(token, word)| token.is_word(word)))
 }
 
-fn mssql_procedure_kinds(tokens: &[Tok<'_>], start: usize) -> SessionStateKinds {
-    let mut index = start;
-    if word_at(tokens, index).is_some_and(|w| w.starts_with('@')) && is_punct_at(tokens, index + 1, '=') {
-        index += 2;
-    }
-    while is_punct_at(tokens, index + 1, '.') && tokens.get(index + 2).and_then(|tok| tok.name()).is_some() {
-        index += 2;
-    }
-    let Some(name) = tokens.get(index).and_then(|tok| tok.name()) else {
-        return SessionStateKinds::NONE;
-    };
-    if name.eq_ignore_ascii_case("SP_SET_SESSION_CONTEXT") || name.eq_ignore_ascii_case("SP_SETAPPROLE") {
-        SessionStateKinds::SESSION_SETTINGS
-    } else if name.eq_ignore_ascii_case("SP_GETAPPLOCK") {
-        SessionStateKinds::SESSION_LOCKS
-    } else {
-        SessionStateKinds::NONE
-    }
+fn spells_anywhere(tokens: &Tokens<'_>, words: &[&str]) -> bool {
+    (0..tokens.len()).any(|at| spells(tokens, at, words))
 }
 
-fn declares_global_cursor(tokens: &[Tok<'_>], start: usize) -> bool {
-    if name_at(tokens, start + 1).is_none_or(|name| name.starts_with('@')) {
-        return false;
-    }
-    let end = tokens
-        .iter()
-        .enumerate()
-        .skip(start + 1)
-        .find(|(_, tok)| tok.is_word("FOR"))
-        .map_or(tokens.len(), |(index, _)| index);
-    let slice = &tokens[start + 1..end];
-    slice.iter().any(|tok| tok.is_word("CURSOR")) && !slice.iter().any(|tok| tok.is_word("LOCAL"))
+// What follows the `(` of each call of one of `functions`.
+fn calls<'t, 'a>(tokens: &'t Tokens<'a>, functions: &'t [&str]) -> impl Iterator<Item = &'t Tokens<'a>> {
+    (0..tokens.len())
+        .filter(move |at| is_any(tokens.get(*at), functions) && tokens.get(at + 1) == Some(&StatementToken::OpenParen))
+        .map(|at| &tokens[at + 2..])
 }
 
-// --- Oracle, SQLite, and DuckDB ---
-
-fn oracle_kinds(tokens: &[Tok<'_>], start: usize) -> SessionStateKinds {
-    let Some(keyword) = word_at(tokens, start) else {
-        return SessionStateKinds::NONE;
-    };
-    if keyword.eq_ignore_ascii_case("ALTER") {
-        let is_session = is_word_at(tokens, start + 1, "SESSION");
-        let has_verb = tokens
-            .get(start + 2)
-            .is_some_and(|tok| tok.is_any_word(ORACLE_SESSION_VERBS));
-        return if is_session && has_verb {
-            SessionStateKinds::SESSION_SETTINGS
-        } else {
-            SessionStateKinds::NONE
-        };
-    }
-    if keyword.eq_ignore_ascii_case("SET") && is_word_at(tokens, start + 1, "ROLE") {
-        return SessionStateKinds::SESSION_SETTINGS;
-    }
-    if keyword.eq_ignore_ascii_case("CREATE") {
-        let is_private = spells(tokens, start + 1, &["PRIVATE", "TEMPORARY", "TABLE"]);
-        let preserved = (0..tokens.len()).any(|i| spells(tokens, i, &["PRESERVE", "DEFINITION"]));
-        if is_private && preserved {
-            return SessionStateKinds::TEMPORARY_OBJECTS;
+// `tokens` cut at its own commas, up to the `)` that closes what it is inside.
+fn at_commas<'t, 'a>(tokens: &'t Tokens<'a>) -> Vec<&'t Tokens<'a>> {
+    let mut parts = Vec::new();
+    let (mut start, mut depth, mut end) = (0, 0_usize, tokens.len());
+    for (at, token) in tokens.iter().enumerate() {
+        match token {
+            StatementToken::OpenParen => depth += 1,
+            StatementToken::CloseParen if depth == 0 => {
+                end = at;
+                break;
+            }
+            StatementToken::CloseParen => depth -= 1,
+            StatementToken::Punct(',') if depth == 0 => {
+                parts.push(&tokens[start..at]);
+                start = at + 1;
+            }
+            _ => {}
         }
     }
-    SessionStateKinds::NONE
-}
-
-fn sqlite_kinds(tokens: &[Tok<'_>], start: usize) -> SessionStateKinds {
-    if !is_word_at(tokens, start, "CREATE") {
-        return SessionStateKinds::NONE;
-    }
-    let temporary = creates_temporary(tokens, start, SQLITE_OBJECT_KINDS)
-        || creates_in_schema(tokens, start, SQLITE_OBJECT_KINDS, |s| s.eq_ignore_ascii_case("TEMP"));
-    if temporary {
-        SessionStateKinds::TEMPORARY_OBJECTS
-    } else {
-        SessionStateKinds::NONE
-    }
-}
-
-fn duckdb_kinds(tokens: &[Tok<'_>], start: usize) -> SessionStateKinds {
-    let Some(keyword) = word_at(tokens, start) else {
-        return SessionStateKinds::NONE;
-    };
-    if keyword.eq_ignore_ascii_case("CREATE") {
-        let temporary = creates_temporary(tokens, start, DUCKDB_OBJECT_KINDS)
-            || creates_in_schema(tokens, start, DUCKDB_OBJECT_KINDS, |s| s.eq_ignore_ascii_case("TEMP"));
-        return if temporary {
-            SessionStateKinds::TEMPORARY_OBJECTS
-        } else {
-            SessionStateKinds::NONE
-        };
-    }
-    if keyword.eq_ignore_ascii_case("SET") {
-        let Some(next) = word_at(tokens, start + 1) else {
-            return SessionStateKinds::NONE;
-        };
-        if next.eq_ignore_ascii_case("GLOBAL") || next.eq_ignore_ascii_case("LOCAL") {
-            return SessionStateKinds::NONE;
-        }
-        return if next.eq_ignore_ascii_case("VARIABLE") {
-            SessionStateKinds::USER_VARIABLES
-        } else {
-            SessionStateKinds::SESSION_SETTINGS
-        };
-    }
-    SessionStateKinds::NONE
+    parts.push(&tokens[start..end]);
+    parts
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn effect(sql: &str, grammar: SqlGrammar) -> SessionStateEffect {
-        session_state_effect(sql, grammar)
+    fn left_by(sql: &str, grammar: SqlGrammar) -> Vec<SessionStateKind> {
+        session_state_after(sql, grammar, &Held::new(), true)
+            .into_iter()
+            .collect()
     }
 
-    fn creates(sql: &str, grammar: SqlGrammar) -> SessionStateKinds {
-        effect(sql, grammar).creates
-    }
-
-    fn clears(sql: &str, grammar: SqlGrammar) -> SessionStateKinds {
-        effect(sql, grammar).clears
-    }
-
-    #[test]
-    fn effect_algebra_applies_clears_and_creates_in_order() {
-        let create_temp = SessionStateEffect {
-            creates: SessionStateKinds::TEMPORARY_OBJECTS,
-            clears: SessionStateKinds::NONE,
-        };
-        let create_set = SessionStateEffect {
-            creates: SessionStateKinds::SESSION_SETTINGS,
-            clears: SessionStateKinds::NONE,
-        };
-        let discard_all = SessionStateEffect {
-            creates: SessionStateKinds::NONE,
-            clears: SessionStateKinds::ALL,
-        };
-        assert_eq!(
-            create_temp.followed_by(discard_all),
-            SessionStateEffect {
-                creates: SessionStateKinds::NONE,
-                clears: SessionStateKinds::ALL,
-            }
-        );
-        assert_eq!(
-            discard_all
-                .followed_by(create_set)
-                .apply(SessionStateKinds::TEMPORARY_OBJECTS),
-            SessionStateKinds::SESSION_SETTINGS
-        );
+    fn check(grammar: SqlGrammar, cases: &[(&str, &[SessionStateKind])]) {
+        for (sql, kinds) in cases {
+            assert_eq!(left_by(sql, grammar), *kinds, "{grammar:?}: {sql}");
+        }
     }
 
     #[test]
-    fn postgres_session_state_and_exclusions() {
-        let pg = SqlGrammar::PostgreSql;
-        assert_eq!(
-            creates("CREATE TEMP TABLE t (id int)", pg),
-            SessionStateKinds::TEMPORARY_OBJECTS
-        );
-        assert_eq!(
-            creates("CREATE TEMPORARY VIEW v AS SELECT 1", pg),
-            SessionStateKinds::TEMPORARY_OBJECTS
-        );
-        assert_eq!(
-            creates("CREATE TABLE pg_temp.t (id int)", pg),
-            SessionStateKinds::TEMPORARY_OBJECTS
-        );
-        assert_eq!(
-            creates("CREATE TABLE IF NOT EXISTS pg_temp_3.t (id int)", pg),
-            SessionStateKinds::TEMPORARY_OBJECTS
-        );
-        assert_eq!(
-            creates("CREATE TEMP TABLE t (id int) ON COMMIT DROP", pg),
-            SessionStateKinds::NONE
-        );
-        assert_eq!(
-            creates("SELECT id INTO TEMP t FROM orders", pg),
-            SessionStateKinds::TEMPORARY_OBJECTS
-        );
-        assert_eq!(
-            creates(r#"SELECT id INTO "pg_temp".t FROM orders"#, pg),
-            SessionStateKinds::TEMPORARY_OBJECTS
-        );
-        assert_eq!(
-            creates(r#"SELECT id INTO "temp" FROM orders"#, pg),
-            SessionStateKinds::NONE
-        );
-        assert_eq!(
-            creates("SET search_path = staging", pg),
-            SessionStateKinds::SESSION_SETTINGS
-        );
-        assert_eq!(creates("SET LOCAL search_path = staging", pg), SessionStateKinds::NONE);
-        assert_eq!(
-            creates("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE", pg),
-            SessionStateKinds::NONE
-        );
-        assert_eq!(creates("SET CONSTRAINTS ALL DEFERRED", pg), SessionStateKinds::NONE);
-        assert_eq!(
-            creates("SELECT set_config('search_path', 'staging', false)", pg),
-            SessionStateKinds::SESSION_SETTINGS
-        );
-        assert_eq!(
-            creates("SELECT set_config('search_path', 'staging', true)", pg),
-            SessionStateKinds::NONE
-        );
-        assert_eq!(
-            creates("PREPARE p AS SELECT $1", pg),
-            SessionStateKinds::PREPARED_STATEMENTS
-        );
-        assert_eq!(
-            creates(r#"PREPARE "p" AS SELECT $1"#, pg),
-            SessionStateKinds::PREPARED_STATEMENTS
-        );
-        assert_eq!(
-            creates(r#"PREPARE "TRANSACTION" AS SELECT $1"#, pg),
-            SessionStateKinds::PREPARED_STATEMENTS
-        );
-        assert_eq!(creates("PREPARE TRANSACTION 'tx1'", pg), SessionStateKinds::NONE);
-        assert_eq!(
-            creates("DECLARE c CURSOR WITH HOLD FOR SELECT 1", pg),
-            SessionStateKinds::HELD_CURSORS
-        );
-        assert_eq!(creates("DECLARE c CURSOR FOR SELECT 1", pg), SessionStateKinds::NONE);
-        assert_eq!(
-            creates("SELECT pg_advisory_lock(42)", pg),
-            SessionStateKinds::SESSION_LOCKS
-        );
-        assert_eq!(creates("SELECT pg_advisory_xact_lock(42)", pg), SessionStateKinds::NONE);
-        assert_eq!(creates("LISTEN orders_changed", pg), SessionStateKinds::LISTENERS);
-    }
-
-    #[test]
-    fn postgres_clear_rules_and_reset_all() {
-        let pg = SqlGrammar::PostgreSql;
-        assert_eq!(clears("RESET ALL", pg), SessionStateKinds::NONE);
-        assert_eq!(clears("RESET search_path", pg), SessionStateKinds::NONE);
-        assert_eq!(clears("DISCARD ALL", pg), SessionStateKinds::ALL);
-        assert_eq!(clears("DISCARD TEMP", pg), SessionStateKinds::TEMPORARY_OBJECTS);
-        assert_eq!(clears("DISCARD TEMPORARY", pg), SessionStateKinds::TEMPORARY_OBJECTS);
-        assert_eq!(clears("DEALLOCATE ALL", pg), SessionStateKinds::PREPARED_STATEMENTS);
-        assert_eq!(
-            clears("DEALLOCATE PREPARE ALL", pg),
-            SessionStateKinds::PREPARED_STATEMENTS
-        );
-        assert_eq!(clears("UNLISTEN *", pg), SessionStateKinds::LISTENERS);
-        assert_eq!(clears("UNLISTEN orders_changed", pg), SessionStateKinds::NONE);
-        assert_eq!(
-            effect("CREATE TEMP TABLE t (id int); DISCARD TEMP", pg),
-            SessionStateEffect {
-                creates: SessionStateKinds::NONE,
-                clears: SessionStateKinds::TEMPORARY_OBJECTS,
-            }
+    fn postgres_statements_leave_their_state() {
+        check(
+            SqlGrammar::PostgreSql,
+            &[
+                ("CREATE TEMP TABLE t (id int)", &[TemporaryObjects]),
+                ("CREATE OR REPLACE TEMPORARY VIEW v AS SELECT 1", &[TemporaryObjects]),
+                ("CREATE TABLE IF NOT EXISTS pg_temp_3.t (id int)", &[TemporaryObjects]),
+                (
+                    "CREATE FUNCTION pg_temp.f() RETURNS int LANGUAGE sql AS 'SELECT 1'",
+                    &[TemporaryObjects],
+                ),
+                ("CREATE TEMP TABLE t (id int) ON COMMIT DROP", &[]),
+                ("CREATE TABLE temp (id int)", &[]),
+                ("SELECT id INTO TEMP t FROM orders", &[TemporaryObjects]),
+                (r#"SELECT id INTO "pg_temp".t FROM orders"#, &[TemporaryObjects]),
+                (r#"SELECT id INTO "temp" FROM orders"#, &[]),
+                ("SET search_path = staging", &[SessionSettings]),
+                ("SET SESSION AUTHORIZATION reader", &[SessionSettings]),
+                ("SET LOCAL search_path = staging", &[]),
+                ("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE", &[]),
+                ("SET CONSTRAINTS ALL DEFERRED", &[]),
+                (
+                    "CREATE FUNCTION f() RETURNS int LANGUAGE sql SET search_path = x AS 'SELECT 1'",
+                    &[],
+                ),
+                (
+                    "SELECT set_config('search_path', concat('a', ',', 'b'), false)",
+                    &[SessionSettings],
+                ),
+                ("SELECT set_config('search_path', concat('a', ',', 'b'), true)", &[]),
+                ("PREPARE p AS SELECT pg_advisory_lock($1)", &[PreparedStatements]),
+                ("PREPARE TRANSACTION 'tx1'", &[]),
+                ("DECLARE c CURSOR WITH HOLD FOR SELECT 1", &[HeldCursors]),
+                ("DECLARE c CURSOR FOR SELECT 1", &[]),
+                ("SELECT pg_catalog.pg_advisory_lock(42)", &[SessionLocks]),
+                ("SELECT pg_advisory_xact_lock(42)", &[]),
+                ("EXPLAIN SELECT pg_advisory_lock(42)", &[]),
+                ("LISTEN orders_changed", &[Listeners]),
+                ("SELECT 'SET search_path = x' -- SET a = 1", &[]),
+            ],
         );
     }
 
     #[test]
-    fn mysql_session_state_and_executable_comments() {
-        let my = SqlGrammar::MySql;
-        assert_eq!(creates("SET GLOBAL max_connections = 100", my), SessionStateKinds::NONE);
-        assert_eq!(
-            creates("SET PERSIST sort_buffer_size = 1024", my),
-            SessionStateKinds::NONE
-        );
-        assert_eq!(
-            creates("SET PERSIST_ONLY sort_buffer_size = 1024", my),
-            SessionStateKinds::NONE
-        );
-        assert_eq!(creates("SET @@global.sql_mode = ''", my), SessionStateKinds::NONE);
-        assert_eq!(
-            creates("SET SESSION sql_mode = ''", my),
-            SessionStateKinds::SESSION_SETTINGS
-        );
-        assert_eq!(
-            creates("SET LOCAL sql_mode = ''", my),
-            SessionStateKinds::SESSION_SETTINGS
-        );
-        assert_eq!(creates("SET NAMES utf8mb4", my), SessionStateKinds::SESSION_SETTINGS);
-        assert_eq!(creates("SET CHARSET utf8mb4", my), SessionStateKinds::SESSION_SETTINGS);
-        assert_eq!(
-            creates("SET CHARACTER SET utf8mb4", my),
-            SessionStateKinds::SESSION_SETTINGS
-        );
-        assert_eq!(creates("SET ROLE analyst", my), SessionStateKinds::SESSION_SETTINGS);
-        assert_eq!(creates("SET @v = 1", my), SessionStateKinds::USER_VARIABLES);
-        assert_eq!(creates("SELECT @v := 1", my), SessionStateKinds::USER_VARIABLES);
-        assert_eq!(creates("SELECT 1 INTO @v", my), SessionStateKinds::USER_VARIABLES);
-        assert_eq!(creates("SELECT @'v' := 1", my), SessionStateKinds::USER_VARIABLES);
-        assert_eq!(creates("SELECT @v = 1", my), SessionStateKinds::NONE);
-        assert_eq!(
-            creates("SET GLOBAL max_connections = 100, @u = 2", my),
-            SessionStateKinds::USER_VARIABLES
-        );
-        assert_eq!(
-            creates("CREATE TEMPORARY TABLE t (id int)", my),
-            SessionStateKinds::TEMPORARY_OBJECTS
-        );
-        assert_eq!(
-            creates("PREPARE s FROM 'SELECT 1'", my),
-            SessionStateKinds::PREPARED_STATEMENTS
-        );
-        assert_eq!(
-            creates("PREPARE `s` FROM 'SELECT 1'", my),
-            SessionStateKinds::PREPARED_STATEMENTS
-        );
-        assert_eq!(creates("LOCK TABLES t WRITE", my), SessionStateKinds::SESSION_LOCKS);
-        assert_eq!(creates("SELECT GET_LOCK('k', 5)", my), SessionStateKinds::SESSION_LOCKS);
-        // Executable comment counts because some MySQL versions run it.
-        assert_eq!(
-            creates("SELECT 1; /*!50100 SET NAMES utf8mb4 */", my),
-            SessionStateKinds::SESSION_SETTINGS
-        );
-        assert_eq!(
-            creates("CREATE /*!50100 TEMPORARY */ TABLE t (id int)", my),
-            SessionStateKinds::TEMPORARY_OBJECTS
-        );
-        // A regular block comment does not count.
-        assert_eq!(creates("SELECT 1 /* SET NAMES utf8mb4 */", my), SessionStateKinds::NONE);
-    }
-
-    #[test]
-    fn mssql_session_state_and_exclusions() {
-        let ms = SqlGrammar::MsSql;
-        assert_eq!(
-            creates("CREATE TABLE #t (id int)", ms),
-            SessionStateKinds::TEMPORARY_OBJECTS
-        );
-        assert_eq!(
-            creates("CREATE PROC #p AS SELECT 1", ms),
-            SessionStateKinds::TEMPORARY_OBJECTS
-        );
-        assert_eq!(
-            creates("CREATE PROCEDURE [#p] AS SELECT 1", ms),
-            SessionStateKinds::TEMPORARY_OBJECTS
-        );
-        assert_eq!(
-            creates("SELECT * INTO #t FROM orders", ms),
-            SessionStateKinds::TEMPORARY_OBJECTS
-        );
-        assert_eq!(creates("SET NOCOUNT ON", ms), SessionStateKinds::SESSION_SETTINGS);
-        assert_eq!(creates("SET @x = 1", ms), SessionStateKinds::NONE);
-        assert_eq!(creates("UPDATE t SET a = 1 WHERE id = 2", ms), SessionStateKinds::NONE);
-        assert_eq!(
-            creates("EXECUTE AS USER = 'reader'", ms),
-            SessionStateKinds::SESSION_SETTINGS
-        );
-        assert_eq!(
-            creates("EXEC sp_set_session_context @key = N'k', @value = 1", ms),
-            SessionStateKinds::SESSION_SETTINGS
-        );
-        assert_eq!(
-            creates("EXEC sp_setapprole 'app', 'pw'", ms),
-            SessionStateKinds::SESSION_SETTINGS
-        );
-        assert_eq!(
-            creates("EXEC @rc = dbo.sp_getapplock @Resource = 'r'", ms),
-            SessionStateKinds::SESSION_LOCKS
-        );
-        assert_eq!(
-            creates("DECLARE c CURSOR FOR SELECT 1", ms),
-            SessionStateKinds::HELD_CURSORS
-        );
-        assert_eq!(
-            creates("DECLARE [c] CURSOR FOR SELECT 1", ms),
-            SessionStateKinds::HELD_CURSORS
-        );
-        assert_eq!(
-            creates("DECLARE [c] CURSOR LOCAL FOR SELECT 1", ms),
-            SessionStateKinds::NONE
-        );
-        assert_eq!(
-            creates("DECLARE c CURSOR LOCAL FOR SELECT 1", ms),
-            SessionStateKinds::NONE
-        );
-        assert_eq!(creates("DECLARE @c CURSOR", ms), SessionStateKinds::NONE);
-        // Multi-statement batch without semicolons.
-        assert_eq!(
-            creates("SELECT 1\nSET NOCOUNT ON", ms),
-            SessionStateKinds::SESSION_SETTINGS
-        );
-        assert_eq!(
-            creates("SELECT 1\nCREATE TABLE #t (id int)", ms),
-            SessionStateKinds::TEMPORARY_OBJECTS
-        );
-    }
-
-    #[test]
-    fn oracle_sqlite_and_duckdb_rules() {
-        let ora = SqlGrammar::Oracle;
-        assert_eq!(
-            creates("ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY-MM-DD'", ora),
-            SessionStateKinds::SESSION_SETTINGS
-        );
-        assert_eq!(
-            creates("ALTER SESSION ENABLE PARALLEL DML", ora),
-            SessionStateKinds::SESSION_SETTINGS
-        );
-        assert_eq!(creates("SET ROLE analyst", ora), SessionStateKinds::SESSION_SETTINGS);
-        assert_eq!(
-            creates(
-                "CREATE PRIVATE TEMPORARY TABLE ora$ptt_t (id number) ON COMMIT PRESERVE DEFINITION",
-                ora
-            ),
-            SessionStateKinds::TEMPORARY_OBJECTS
-        );
-        assert_eq!(
-            creates(
-                "CREATE PRIVATE TEMPORARY TABLE ora$ptt_t (id number) ON COMMIT DROP DEFINITION",
-                ora
-            ),
-            SessionStateKinds::NONE
-        );
-
-        let sq = SqlGrammar::Sqlite;
-        assert_eq!(
-            creates("CREATE TEMP TABLE t (id int)", sq),
-            SessionStateKinds::TEMPORARY_OBJECTS
-        );
-        assert_eq!(
-            creates("CREATE TABLE temp.t (id int)", sq),
-            SessionStateKinds::TEMPORARY_OBJECTS
-        );
-        assert_eq!(creates("CREATE TABLE t (id int)", sq), SessionStateKinds::NONE);
-
-        let dd = SqlGrammar::DuckDb;
-        assert_eq!(
-            creates("CREATE TEMP TABLE t (id int)", dd),
-            SessionStateKinds::TEMPORARY_OBJECTS
-        );
-        assert_eq!(
-            creates("CREATE TABLE temp.t (id int)", dd),
-            SessionStateKinds::TEMPORARY_OBJECTS
-        );
-        assert_eq!(creates("SET VARIABLE x = 1", dd), SessionStateKinds::USER_VARIABLES);
-        assert_eq!(creates("SET threads = 4", dd), SessionStateKinds::SESSION_SETTINGS);
-        assert_eq!(creates("SET GLOBAL threads = 4", dd), SessionStateKinds::NONE);
-        assert_eq!(creates("SET LOCAL threads = 4", dd), SessionStateKinds::NONE);
-    }
-
-    #[test]
-    fn use_and_unsupported_grammars_return_empty() {
-        for grammar in SqlGrammar::SQL {
+    fn a_statement_clears_only_what_it_names_and_only_once_it_completes() {
+        let all = Held::from([
+            TemporaryObjects,
+            SessionSettings,
+            UserVariables,
+            PreparedStatements,
+            HeldCursors,
+            SessionLocks,
+            Listeners,
+        ]);
+        for (sql, cleared) in [
+            ("DISCARD TEMP", TemporaryObjects),
+            ("DEALLOCATE ALL", PreparedStatements),
+            ("DEALLOCATE PREPARE ALL", PreparedStatements),
+            ("UNLISTEN *", Listeners),
+        ] {
+            let mut left = all.clone();
+            left.remove(&cleared);
             assert_eq!(
-                effect("USE analytics", grammar),
-                SessionStateEffect::NONE,
-                "{grammar:?}"
+                session_state_after(sql, SqlGrammar::PostgreSql, &all, true),
+                left,
+                "{sql}"
             );
         }
-        for grammar in [
-            SqlGrammar::ClickHouse,
-            SqlGrammar::Cql,
-            SqlGrammar::Redis,
-            SqlGrammar::Mongo,
-        ] {
-            assert_eq!(effect("SET x = 1", grammar), SessionStateEffect::NONE, "{grammar:?}");
+        assert!(session_state_after("DISCARD ALL", SqlGrammar::PostgreSql, &all, true).is_empty());
+        for sql in ["RESET ALL", "DEALLOCATE p", "UNLISTEN orders_changed", "DISCARD PLANS"] {
+            assert_eq!(
+                session_state_after(sql, SqlGrammar::PostgreSql, &all, true),
+                all,
+                "{sql}"
+            );
+        }
+        for sql in ["DISCARD ALL", "DISCARD TEMP", "DEALLOCATE ALL", "UNLISTEN *"] {
+            assert_eq!(
+                session_state_after(sql, SqlGrammar::PostgreSql, &all, false),
+                all,
+                "{sql} did not complete"
+            );
         }
     }
 
     #[test]
-    fn prefix_cap_ignores_statements_past_64k() {
-        let padding = "SELECT 1; ".repeat(7_000);
-        assert!(padding.len() > CLASSIFIED_PREFIX_BYTES);
-        let sql = format!("{padding}SET search_path = staging");
-        assert_eq!(creates(&sql, SqlGrammar::PostgreSql), SessionStateKinds::NONE);
+    fn mysql_statements_leave_their_state() {
+        check(
+            SqlGrammar::MySql,
+            &[
+                ("SET sql_mode = ''", &[SessionSettings]),
+                ("SET NAMES utf8mb4", &[SessionSettings]),
+                ("SET @@session.sql_mode = ''", &[SessionSettings]),
+                (
+                    "SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED",
+                    &[SessionSettings],
+                ),
+                ("SET TRANSACTION ISOLATION LEVEL READ COMMITTED", &[]),
+                ("SET GLOBAL max_connections = 100, wait_timeout = 5", &[]),
+                (
+                    "SET GLOBAL max_connections = 100, SESSION wait_timeout = 5",
+                    &[SessionSettings],
+                ),
+                ("SET @@global.max_connections = 100, sql_mode = ''", &[SessionSettings]),
+                ("SET PERSIST sort_buffer_size = 1024", &[]),
+                ("SET PASSWORD = 'x'", &[]),
+                ("SET DEFAULT ROLE ALL TO 'a'@'%'", &[]),
+                ("SET @v = CONCAT('a', 'b')", &[UserVariables]),
+                ("SET GLOBAL max_connections = 100, @v = 2", &[UserVariables]),
+                ("SELECT @v := 1", &[UserVariables]),
+                ("SELECT 1 INTO @v", &[UserVariables]),
+                ("SELECT @v = 1, @@sql_mode", &[]),
+                ("CREATE TEMPORARY TABLE t (id int)", &[TemporaryObjects]),
+                ("PREPARE s FROM 'SELECT 1'", &[PreparedStatements]),
+                ("LOCK TABLES t WRITE", &[SessionLocks]),
+                ("SELECT GET_LOCK('k', 5)", &[SessionLocks]),
+                ("SELECT 1; /*!50100 SET NAMES utf8mb4 */", &[SessionSettings]),
+                ("SELECT 1 /* SET NAMES utf8mb4 */", &[]),
+                (
+                    "CREATE DEFINER=`root`@`localhost` PROCEDURE p() BEGIN SET @v = 1; SELECT GET_LOCK('k', 5) INTO @v; END",
+                    &[],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn sql_server_batches_leave_their_state() {
+        check(
+            SqlGrammar::MsSql,
+            &[
+                ("SELECT 1\nCREATE TABLE #t (id int)", &[TemporaryObjects]),
+                ("CREATE PROCEDURE [#p] AS SELECT 1", &[TemporaryObjects]),
+                ("SELECT * INTO #t FROM orders", &[TemporaryObjects]),
+                ("SELECT * INTO archive FROM orders", &[]),
+                ("SELECT 1\nSET NOCOUNT ON", &[SessionSettings]),
+                ("SET LOCK_TIMEOUT -1; SELECT 1", &[SessionSettings]),
+                ("SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED", &[SessionSettings]),
+                ("DECLARE @x int; SET @x = 1", &[]),
+                ("UPDATE t SET a = 1, b = 2 WHERE id = 2", &[]),
+                ("UPDATE t SET a += 1", &[]),
+                (
+                    "MERGE t USING s ON t.id = s.id WHEN MATCHED THEN UPDATE SET t.a = s.a;",
+                    &[],
+                ),
+                (
+                    "CREATE TABLE c (p int REFERENCES p (id) ON DELETE SET NULL ON UPDATE SET DEFAULT)",
+                    &[],
+                ),
+                ("ALTER DATABASE shop SET RECOVERY SIMPLE", &[]),
+                (
+                    "CREATE OR ALTER PROCEDURE dbo.p AS BEGIN SET NOCOUNT ON; SELECT * INTO #t FROM orders; END",
+                    &[],
+                ),
+                ("EXECUTE AS USER = 'reader'", &[SessionSettings]),
+                ("EXECUTE AS USER = 'reader'; SELECT 1; REVERT", &[]),
+                (
+                    "EXEC sp_set_session_context @key = N'k', @value = 1",
+                    &[SessionSettings],
+                ),
+                ("EXEC @rc = [dbo].[sp_getapplock] @Resource = 'r'", &[SessionLocks]),
+            ],
+        );
+    }
+
+    #[test]
+    fn oracle_sqlite_and_duckdb_statements_leave_their_state() {
+        check(
+            SqlGrammar::Oracle,
+            &[
+                ("ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY-MM-DD'", &[SessionSettings]),
+                ("ALTER SESSION CLOSE DATABASE LINK l", &[]),
+                ("SET ROLE analyst", &[SessionSettings]),
+                (
+                    "CREATE PRIVATE TEMPORARY TABLE ora$ptt_t (id number) ON COMMIT PRESERVE DEFINITION",
+                    &[TemporaryObjects],
+                ),
+                (
+                    "CREATE PRIVATE TEMPORARY TABLE ora$ptt_t (id number) ON COMMIT DROP DEFINITION",
+                    &[],
+                ),
+                (
+                    "CREATE GLOBAL TEMPORARY TABLE t (id number) ON COMMIT PRESERVE ROWS",
+                    &[],
+                ),
+            ],
+        );
+        for grammar in [SqlGrammar::Sqlite, SqlGrammar::DuckDb] {
+            check(
+                grammar,
+                &[
+                    ("CREATE TEMP TABLE t (id int)", &[TemporaryObjects]),
+                    ("CREATE TABLE temp.t (id int)", &[TemporaryObjects]),
+                    ("CREATE TABLE temperature (id int)", &[]),
+                ],
+            );
+        }
+        check(
+            SqlGrammar::DuckDb,
+            &[
+                ("SET VARIABLE x = 1", &[UserVariables]),
+                ("SET threads = 4", &[SessionSettings]),
+                ("SET GLOBAL threads = 4", &[]),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_use_leaves_nothing_in_any_grammar() {
+        for grammar in SqlGrammar::SQL {
+            assert_eq!(left_by("USE analytics", grammar), [], "{grammar:?}");
+        }
     }
 }

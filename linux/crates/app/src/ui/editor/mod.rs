@@ -559,6 +559,7 @@ impl SqlEditor {
         let run = ScriptRun {
             batches,
             policy,
+            grammar,
             statement_timeout: session
                 .workspace_settings()
                 .editor_timeout
