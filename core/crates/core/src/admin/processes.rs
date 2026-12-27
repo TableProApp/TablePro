@@ -182,13 +182,14 @@ pub trait ActivityDialect: Send + Sync + fmt::Debug {
         false
     }
 
-    /// One read that names its columns by `LockColumn::alias`, returning waiting locks and their blocking roots.
-    fn locks_sql(&self) -> Option<String> {
+    /// One read of the sessions waiting for a lock, the longest wait first, with a column for each field of `LockWait`
+    /// in its order: the blockers' ids joined by commas, and NULL for what the engine does not keep.
+    fn lock_waits_sql(&self) -> Option<String> {
         None
     }
 
-    /// One read that returns a single row with an `uptime_seconds` integer column.
-    fn server_uptime_sql(&self) -> Option<String> {
+    /// One read of a single value, the whole seconds since the server started.
+    fn uptime_sql(&self) -> Option<&'static str> {
         None
     }
 }

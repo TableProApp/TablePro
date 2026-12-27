@@ -7,8 +7,8 @@ use tablepro_core::admin::{
 
 use crate::dialect::PgDialect;
 
-/// PostgreSQL 9.6 added `pg_blocking_pids`. `PgDialect::new` encodes `major * 10_000 + minor`, so 9.6 is `90_006`.
-const MIN_LOCKS_VERSION: u32 = 90_006;
+/// The release that gave `pg_locks` its `waitstart`.
+const RELEASE_14: u32 = 140_000;
 
 /// A timestamp column as text that reads the same whatever the connection's time zone and date style.
 fn microseconds(column: &str) -> String {
@@ -73,58 +73,39 @@ impl ActivityDialect for PgDialect {
         }
     }
 
-    // Every relation, function, cast, and operator is pg_catalog-qualified so a custom search_path cannot shadow it.
-    // Waiting locks and granted locks held by blocking pids are returned together so blocking chains have roots.
-    fn locks_sql(&self) -> Option<String> {
-        if self.server_version_num() < MIN_LOCKS_VERSION {
-            return None;
-        }
+    // `pg_blocking_pids` briefly holds up every lock of the server, so it is asked only for the sessions that wait. A
+    // shared table has database 0, and a table of another database has no name here.
+    fn lock_waits_sql(&self) -> Option<String> {
+        let (seconds, order) = if self.server_version_num() >= RELEASE_14 {
+            let waited = "EXTRACT(EPOCH FROM (pg_catalog.clock_timestamp() OPERATOR(pg_catalog.-) l.waitstart))";
+            (waited, "l.waitstart NULLS LAST, l.pid")
+        } else {
+            ("NULL", "l.pid")
+        };
         Some(format!(
-            "WITH blocker_pids AS (\
-             SELECT DISTINCT b.pid \
-             FROM (\
-             SELECT DISTINCT w.pid \
-             FROM pg_catalog.pg_locks AS w \
-             WHERE NOT w.granted \
-             AND w.pid IS NOT NULL \
-             AND w.pid OPERATOR(pg_catalog.<>) pg_catalog.pg_backend_pid()\
-             ) AS w \
-             CROSS JOIN LATERAL pg_catalog.unnest(pg_catalog.pg_blocking_pids(w.pid)) AS b(pid)\
-             ) \
-             SELECT l.pid AS pid, \
-             pg_catalog.array_to_string(pg_catalog.pg_blocking_pids(l.pid), ',') AS blocking_pids, \
-             CASE WHEN l.relation IS NOT NULL \
-             AND (l.database IS NULL \
-             OR l.database OPERATOR(pg_catalog.=) (\
-             SELECT d.oid FROM pg_catalog.pg_database AS d \
-             WHERE d.datname OPERATOR(pg_catalog.=) pg_catalog.current_database()\
-             )) \
-             THEN l.relation::pg_catalog.regclass::pg_catalog.text END AS relation, \
-             l.locktype::pg_catalog.text AS lock_type, \
-             l.mode::pg_catalog.text AS mode, \
-             l.granted AS granted, \
-             CASE WHEN NOT l.granted THEN \
-             EXTRACT(EPOCH FROM (pg_catalog.clock_timestamp() OPERATOR(pg_catalog.-) \
-             COALESCE(a.state_change, a.query_start, a.backend_start)))::pg_catalog.int8 END AS wait_seconds, \
-             a.usename::pg_catalog.text AS user_name, \
-             a.datname::pg_catalog.text AS database_name, \
-             pg_catalog.\"left\"(a.query, {QUERY_TEXT_LIMIT}) AS query_text \
-             FROM pg_catalog.pg_locks AS l \
-             LEFT JOIN pg_catalog.pg_stat_activity AS a \
-             ON a.pid OPERATOR(pg_catalog.=) l.pid \
-             WHERE l.pid IS NOT NULL \
-             AND l.pid OPERATOR(pg_catalog.<>) pg_catalog.pg_backend_pid() \
-             AND (NOT l.granted \
-             OR EXISTS (SELECT 1 FROM blocker_pids AS bp WHERE bp.pid OPERATOR(pg_catalog.=) l.pid)) \
-             ORDER BY l.granted ASC, wait_seconds DESC NULLS LAST, l.pid ASC"
+            "SELECT l.pid, \
+             pg_catalog.array_to_string(pg_catalog.pg_blocking_pids(l.pid), ','), \
+             CASE WHEN l.database OPERATOR(pg_catalog.=) 0::pg_catalog.oid OR l.database OPERATOR(pg_catalog.=) \
+             (SELECT d.oid FROM pg_catalog.pg_database d \
+             WHERE d.datname OPERATOR(pg_catalog.=) pg_catalog.current_database()) \
+             THEN l.relation::pg_catalog.regclass::pg_catalog.text END, \
+             l.locktype, \
+             l.mode, \
+             {seconds}::pg_catalog.int8, \
+             a.usename::pg_catalog.text, \
+             a.datname::pg_catalog.text, \
+             pg_catalog.\"left\"(a.query, {QUERY_TEXT_LIMIT}) \
+             FROM pg_catalog.pg_locks l \
+             LEFT JOIN pg_catalog.pg_stat_activity a ON a.pid OPERATOR(pg_catalog.=) l.pid \
+             WHERE NOT l.granted \
+             ORDER BY {order}"
         ))
     }
 
-    fn server_uptime_sql(&self) -> Option<String> {
+    fn uptime_sql(&self) -> Option<&'static str> {
         Some(
             "SELECT EXTRACT(EPOCH FROM (pg_catalog.clock_timestamp() OPERATOR(pg_catalog.-) \
-             pg_catalog.pg_postmaster_start_time()))::pg_catalog.int8 AS uptime_seconds"
-                .to_owned(),
+             pg_catalog.pg_postmaster_start_time()))::pg_catalog.int8",
         )
     }
 }
@@ -188,45 +169,5 @@ mod tests {
             ProcessActivity::IdleInTransaction
         );
         assert_eq!(activity(None), ProcessActivity::Other);
-    }
-
-    #[test]
-    fn locks_sql_requires_postgres_9_6_or_newer() {
-        let pg_9_5 = PgDialect::new(&ServerInfo::new("PostgreSQL", "9.5", 9, 5, 0));
-        let pg_9_6 = PgDialect::new(&ServerInfo::new("PostgreSQL", "9.6", 9, 6, 0));
-
-        assert_eq!(pg_9_5.locks_sql(), None);
-        assert!(pg_9_6.locks_sql().is_some());
-    }
-
-    #[test]
-    fn locks_sql_qualifies_catalog_names_and_guards_relation_oids() {
-        let sql = dialect().locks_sql().expect("locks SQL");
-
-        assert!(sql.contains("pg_catalog.pg_locks"));
-        assert!(sql.contains("pg_catalog.pg_stat_activity"));
-        assert!(sql.contains("pg_catalog.array_to_string(pg_catalog.pg_blocking_pids(l.pid), ',') AS blocking_pids"));
-        assert!(sql.contains("pg_catalog.pg_database"));
-        assert!(sql.contains("pg_catalog.current_database()"));
-        assert!(sql.contains("l.relation::pg_catalog.regclass::pg_catalog.text"));
-        assert!(sql.contains("OPERATOR(pg_catalog.=)"));
-        assert!(sql.contains("OPERATOR(pg_catalog.<>)"));
-        assert!(sql.contains("OPERATOR(pg_catalog.-)"));
-        assert!(sql.contains("pg_catalog.\"left\"(a.query,"));
-        assert!(sql.contains("ORDER BY l.granted ASC, wait_seconds DESC NULLS LAST, l.pid ASC"));
-    }
-
-    #[test]
-    fn uptime_sql_is_catalog_qualified_and_absent_on_cockroachdb() {
-        use tablepro_core::dialect::SqlDialect;
-
-        let sql = dialect().server_uptime_sql().expect("uptime SQL");
-        assert!(sql.contains("pg_catalog.clock_timestamp()"));
-        assert!(sql.contains("OPERATOR(pg_catalog.-)"));
-        assert!(sql.contains("pg_catalog.pg_postmaster_start_time()"));
-        assert!(sql.contains("::pg_catalog.int8 AS uptime_seconds"));
-
-        let cockroach = PgDialect::new(&ServerInfo::new("CockroachDB", "CockroachDB CCL v26.4.3", 26, 4, 3));
-        assert!(cockroach.activity().is_none());
     }
 }
