@@ -98,7 +98,8 @@ internal enum TeamLibrarySyncDescription {
         case .offline, .rateLimited, .server:
             return String(format: String(localized: "%@ TablePro tries again shortly."), TeamLibraryPublishing.failureText(failure))
         case .signedOut, .licenseKeySignIn, .unreadable, .writeForbidden, .licenseExpired, .refused, .deletePending,
-             .stateUnreadable, .unavailable:
+             .stateUnreadable, .encryptionOff, .noTeamKey, .keysNotCreated, .notConfirmed, .approvalNeeded, .rotationDue,
+             .sealingUndone, .serverTooOld, .unavailable:
             return TeamLibraryPublishing.failureText(failure)
         }
     }

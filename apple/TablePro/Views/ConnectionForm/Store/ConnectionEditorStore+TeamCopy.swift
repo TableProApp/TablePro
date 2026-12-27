@@ -131,7 +131,7 @@ extension ConnectionEditorStore {
                     to: target.destination
                 ))
             } catch {
-                outcome = .failed(error)
+                outcome = .ended(by: error)
             }
             await finishTeamPublish(outcome, published: saving)
             return outcome
