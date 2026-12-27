@@ -35,6 +35,8 @@ impl ServiceSync {
     ) -> Result<TeamPublish, SyncError> {
         let scope = ScopeName::Team(team);
         self.signed_in()?;
+        let _publishing = self.publishing(scope, secrets);
+        let shown = self.team_items(scope).await?;
         let first = self.run_pass(PassReason::Person).await;
         self.signed_in()?;
         let session = self.session.lock().await;
@@ -45,7 +47,7 @@ impl ServiceSync {
         let bases = self.team_bases(scope).await?;
         let local = self.team_local(scope).await?;
         let view = TeamView::new(&items, &bases, &local);
-        let targets = secret_targets(&view, secrets);
+        let targets = secret_targets(&view, &shown, secrets);
         let planned = plan(&view);
         let removed: Vec<String> = planned
             .iter()
