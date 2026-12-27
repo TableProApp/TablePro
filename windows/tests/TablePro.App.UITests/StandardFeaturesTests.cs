@@ -113,7 +113,8 @@ public sealed partial class ShellTests
         app.PressDialogButton();
 
         app.RightClick(() => app.FindByName("Production", tree), () => app.TryFindMenuItem("Color") is not null);
-        app.Click(app.OpenSubmenu("Color", "Red"), () => app.TryFindMenuItem("Red") is null);
+        // The whole menu, not only its submenu: one still closing would pass for the one opened next.
+        app.Click(app.OpenSubmenu("Color", "Red"), () => app.TryFindMenuItem("Color") is null);
 
         Assert.True(Retry.WhileFalse(
             () => Regex.IsMatch(File.ReadAllText(AppSession.LibraryFile(app.DataFolder)), "\"color\"\\s*:\\s*\"red\""),
