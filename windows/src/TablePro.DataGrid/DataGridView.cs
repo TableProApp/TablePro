@@ -638,11 +638,19 @@ public sealed partial class DataGridView : UserControl, IGridWindow
             _cache?.RowsChanged();
         }
         _items.Grow(count);
-        UpdateRowNumberWidth();
+        var widened = UpdateRowNumberWidth();
         UpdateExtent();
         if (!_sizedToRows && SizeToContent())
         {
             ColumnsChanged();
+        }
+        else if (widened)
+        {
+            // Not ColumnsChanged: no column's own width changed, so a wrapped row keeps the height it was measured at.
+            SizeFrozenPane();
+            UpdateSelectionBoxes();
+            UpdateFocusBox();
+            InvalidateRows();
         }
         Follow(_viewX, _viewY);
         if (moved)
@@ -900,11 +908,8 @@ public sealed partial class DataGridView : UserControl, IGridWindow
         CloseRefusal();
         _layoutVersion++;
         _content.Width = _columns.ScrollWidth;
-        _frozenContent.Width = _columns.FrozenWidth;
-        _corner.Width = _columns.FrozenWidth;
-        _corner.Height = HeaderHeight;
         _header.Height = HeaderHeight;
-        RebuildCorner();
+        SizeFrozenPane();
         // A wrapped row's height follows its columns' widths.
         var moved = RemeasureRows(held);
         UpdateExtent();
@@ -917,6 +922,14 @@ public sealed partial class DataGridView : UserControl, IGridWindow
         {
             SyncScroller();
         }
+    }
+
+    private void SizeFrozenPane()
+    {
+        _frozenContent.Width = _columns.FrozenWidth;
+        _corner.Width = _columns.FrozenWidth;
+        _corner.Height = HeaderHeight;
+        RebuildCorner();
     }
 
     private void UpdateExtent()
@@ -972,18 +985,21 @@ public sealed partial class DataGridView : UserControl, IGridWindow
         }
     }
 
-    private void UpdateRowNumberWidth()
+    // True when the row numbers take another width.
+    private bool UpdateRowNumberWidth()
     {
         var digits = Math.Max(3, RowCount.ToString(System.Globalization.CultureInfo.InvariantCulture).Length);
         if (digits == _rowNumberDigits && _painter is not null)
         {
-            return;
+            return false;
         }
         _rowNumberDigits = digits;
         Span<char> zeros = stackalloc char[digits];
         zeros.Fill('0');
+        var before = _columns.RowHeaderWidth;
         _columns.RowHeaderWidth = Math.Ceiling(Painter.Measure(zeros)) + (CellPainter.RowNumberPadding * 2) + 1;
         _layoutVersion++;
+        return _columns.RowHeaderWidth != before;
     }
 
     // Measured, because how ScrollViewer's headers share its viewport is not documented.

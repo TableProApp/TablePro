@@ -313,6 +313,10 @@ impl TeamFlows for FakeKeyFlows {
         ))
     }
 
+    async fn team_opens(&self, id: TeamId) -> Result<bool, SyncError> {
+        Ok(team(&mut self.lock(), id)?.holder)
+    }
+
     async fn open_team_envelope(
         &self,
         id: TeamId,

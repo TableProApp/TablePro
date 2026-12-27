@@ -9,16 +9,28 @@ import TableProFFI
 // Settings > Account > Teams > a team: its end-to-end keys (core ADR 0056, Teams).
 internal struct TeamKeysPage: View {
     @StateObject private var model: TeamKeysModel
+    @StateObject private var encryption: TeamEncryptionModel
     @ObservedObject private var featureAccess = FeatureAccess.shared
     private let manage: URL?
     private let openPortal: (URL) -> Void
 
     init(team: TeamKeysTeam, manage: URL?, openPortal: @escaping (URL) -> Void) {
-        self.init(model: TeamKeysModel(team: team), manage: manage, openPortal: openPortal)
+        self.init(
+            model: TeamKeysModel(team: team),
+            encryption: TeamEncryptionModel(team: team),
+            manage: manage,
+            openPortal: openPortal
+        )
     }
 
-    init(model: @autoclosure @escaping () -> TeamKeysModel, manage: URL?, openPortal: @escaping (URL) -> Void) {
+    init(
+        model: @autoclosure @escaping () -> TeamKeysModel,
+        encryption: @autoclosure @escaping () -> TeamEncryptionModel,
+        manage: URL?,
+        openPortal: @escaping (URL) -> Void
+    ) {
         _model = StateObject(wrappedValue: model())
+        _encryption = StateObject(wrappedValue: encryption())
         self.manage = manage
         self.openPortal = openPortal
     }
@@ -48,28 +60,28 @@ internal struct TeamKeysPage: View {
         .task(id: signedInWithLicenseKey) {
             guard !signedInWithLicenseKey else { return }
             await model.refresh()
+            await encryption.refresh()
         }
         .sheet(item: $model.sheet) { sheet in
             switch sheet {
             case .confirm(let member):
-                TeamMemberConfirmSheet(model: model, member: member)
+                TeamMemberConfirmSheet(model: model, member: member, opensLibrary: encryption.status.isOn)
             case .keyChange(let member):
-                TeamKeyChangeSheet(model: model, member: member)
+                TeamKeyChangeSheet(model: model, member: member, opensLibrary: encryption.status.isOn)
             case .heldRestart:
                 TeamRestartHeldSheet(model: model)
             case .restart:
-                TeamRestartSheet(model: model)
+                TeamRestartSheet(model: model, encryption: encryption)
             case .ownWords:
                 TeamOwnWordsSheet(model: model)
             }
         }
+        .modifier(TeamEncryptionPresentations(model: encryption, openSeats: manage.map { url in { openPortal(url) } }))
         .errorAlert($model.failure) { $0.presentation }
         .messageAlert(isPresented: $model.asksRotation) { [model] in
             .command(
                 String(localized: "Rotate the Team Key?"),
-                message: String(
-                    localized: "Every confirmed member gets the new key. New passwords for this team can be saved again once it is done."
-                ),
+                message: TeamKeysPresentation.rotationMessage(encrypted: encryption.status.isOn),
                 verb: String(localized: "Rotate")
             ) {
                 Task { await model.rotate() }
@@ -111,7 +123,9 @@ internal struct TeamKeysPage: View {
 
     @ViewBuilder
     private var teamKeys: some View {
-        TeamKeyStatusSection(model: model)
+        TeamEncryptionSection(model: encryption)
+
+        TeamKeyStatusSection(model: model, encrypted: encryption.status.isOn)
 
         if !model.notices.isEmpty {
             TeamKeyNoticesSection(model: model)
@@ -137,6 +151,8 @@ internal struct TeamKeysPage: View {
 
 private struct TeamKeyStatusSection: View {
     @ObservedObject var model: TeamKeysModel
+    // Its library waits on the team key too, not only its passwords.
+    let encrypted: Bool
 
     var body: some View {
         Section(String(localized: "Team Key")) {
@@ -193,7 +209,9 @@ private struct TeamKeyStatusSection: View {
         case .noKeys(let canCreate):
             if canCreate {
                 actionRow(
-                    Text("This team has no keys yet. Create them to share passwords with the team end-to-end.")
+                    Text(verbatim: encrypted
+                        ? String(localized: "This team has no keys yet. Create them to share connections and queries with the team.")
+                        : String(localized: "This team has no keys yet. Create them to share passwords with the team end-to-end."))
                         .fixedSize(horizontal: false, vertical: true),
                     title: String(localized: "Create Team Keys")
                 ) { Task { await model.createKeys() } }
@@ -209,7 +227,9 @@ private struct TeamKeyStatusSection: View {
         case .noHolderLeft(let canRestart):
             if canRestart {
                 actionRow(
-                    NoticeLabel(String(localized: "No one on this team holds the current team key. Start it over to share passwords with the team again.")),
+                    NoticeLabel(encrypted
+                        ? String(localized: "No one on this team holds the current team key, so no one can open its library. Start it over to use it again.")
+                        : String(localized: "No one on this team holds the current team key. Start it over to share passwords with the team again.")),
                     title: String(localized: "Start Over…")
                 ) { model.sheet = .restart }
             } else {
@@ -231,7 +251,9 @@ private struct TeamKeyStatusSection: View {
             ) { model.sheet = .ownWords }
         case .rotationDue:
             actionRow(
-                NoticeLabel(String(localized: "A team key rotation is due. New passwords for this team wait until the key is rotated.")),
+                NoticeLabel(encrypted
+                    ? String(localized: "A team key change is due. Changes to this team's library go up once a computer that holds the key finishes it.")
+                    : String(localized: "A team key rotation is due. New passwords for this team wait until the key is rotated.")),
                 title: String(localized: "Rotate Team Key…")
             ) { model.asksRotation = true }
         case .holder(let version):
@@ -240,7 +262,9 @@ private struct TeamKeyStatusSection: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
-            Text("This Mac holds the team key and can share passwords with the team.")
+            Text(verbatim: encrypted
+                ? String(localized: "This Mac holds the team key and can open this team's library.")
+                : String(localized: "This Mac holds the team key and can share passwords with the team."))
                 .foregroundStyle(.secondary)
         }
     }

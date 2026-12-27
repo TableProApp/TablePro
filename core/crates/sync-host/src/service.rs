@@ -413,12 +413,15 @@ impl SyncHost {
                 && engine.sync.plan_new_identity().await.is_ok()
             {
                 engine.sync.choose_for_new_identity(choice, account).await?;
-                // Chosen: the last sign-in's file has told what it held and goes, as iCloud's does. A restored file
-                // can hold a wait under the sign-in the app kept, whose file is this engine's own and stays.
+                // Chosen: the last sign-in's file has told what it held and goes, as iCloud's does, but for what pins its
+                // encrypted teams. A restored file can hold a wait under the sign-in the app kept, whose file is this
+                // engine's own and stays.
                 if let (Some(files), Some(previous)) = last
                     && previous != *engine.sync.identity()
                 {
-                    files.delete(previous).await.map_err(SyncError::from)?;
+                    tablepro_sync::service::keep_team_pins(files.as_ref(), previous)
+                        .await
+                        .map_err(SyncError::from)?;
                 }
                 return Ok(());
             }
