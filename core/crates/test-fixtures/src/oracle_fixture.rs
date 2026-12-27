@@ -196,9 +196,18 @@ impl OracleFixture {
             .iter()
             .map(|(name, value)| format!("SQLNET.{name}={value}\n"))
             .collect();
+        self.edit_network_file(&format!(
+            "sed -i '/^SQLNET\\./d' \"$file\" && printf '\\n%s' '{lines}' >> \"$file\""
+        ))
+        .await
+    }
+
+    // Runs `edit` with `$file` naming the server's sqlnet.ora, which 21c keeps outside its home.
+    pub async fn edit_network_file(&self, edit: &str) -> Result<ExecOutput, FixtureError> {
         let script = format!(
-            "file=\"$(readlink -f \"$ORACLE_HOME/network/admin/sqlnet.ora\")\" \
-             && sed -i '/^SQLNET\\./d' \"$file\" && printf '\\n%s' '{lines}' >> \"$file\""
+            "for home in \"$ORACLE_HOME\" \"$ORACLE_BASE_HOME\"; do \
+             file=\"$(readlink -f \"$home/network/admin/sqlnet.ora\")\"; [ -f \"$file\" ] && break; done; \
+             [ -f \"$file\" ] && {edit}"
         );
         self.exec(&["bash", "-c", &script]).await
     }
