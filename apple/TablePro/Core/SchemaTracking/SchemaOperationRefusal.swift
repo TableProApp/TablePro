@@ -20,11 +20,11 @@ internal enum SchemaOperationRefusal {
         case .addIndex(let index):
             return driver.schemaOperationRefusal(.addIndex(index.toPlugin()))
         case .modifyIndex(let old, let new):
-            return driver.schemaOperationRefusal(.dropIndex(old.toPlugin()))
-                ?? driver.schemaOperationRefusal(.modifyIndex(old: old.toPlugin(), new: new.toPlugin()))
+            return driver.schemaOperationRefusal(.dropIndex(old.toPlugin(asRead: true)))
+                ?? driver.schemaOperationRefusal(.modifyIndex(old: old.toPlugin(asRead: true), new: new.toPlugin()))
                 ?? driver.schemaOperationRefusal(.addIndex(new.toPlugin()))
         case .deleteIndex(let index):
-            return driver.schemaOperationRefusal(.dropIndex(index.toPlugin()))
+            return driver.schemaOperationRefusal(.dropIndex(index.toPlugin(asRead: true)))
         case .modifyCheckConstraint(let old, let new):
             if let refusal = driver.checkConstraintRefusal { return refusal }
             guard old.expression == new.expression else { return old.isValidated ? nil : unenforcedCheck(old.name) }
@@ -67,9 +67,9 @@ internal enum SchemaOperationRefusal {
         case .addIndex(let index):
             return [.addIndex(index.toPlugin())]
         case .modifyIndex(let old, let new):
-            return [.modifyIndex(old: old.toPlugin(), new: new.toPlugin())]
+            return [.modifyIndex(old: old.toPlugin(asRead: true), new: new.toPlugin())]
         case .deleteIndex(let index):
-            return [.dropIndex(index.toPlugin())]
+            return [.dropIndex(index.toPlugin(asRead: true))]
         case .modifyCheckConstraint(let old, let new):
             guard old.expression == new.expression, old.name != new.name else { return [] }
             return [.renameCheckConstraint(from: old.name, to: new.name)]

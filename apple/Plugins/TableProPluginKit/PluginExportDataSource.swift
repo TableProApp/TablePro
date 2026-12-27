@@ -40,6 +40,9 @@ public protocol PluginExportDataSource: AnyObject, Sendable {
     /// statements this table needs that `fetchTableDDL` does not already declare.
     func fetchIndexDDL(table: String, databaseName: String) async throws -> [String]
 
+    // `PluginDatabaseDriver.fetchForeignKeyDDL` for the export side.
+    func fetchForeignKeyDDL(table: String, databaseName: String) async throws -> [String]?
+
     /// Mirrors `PluginDatabaseDriver.fetchCommentDDL` for the export side: the `COMMENT` statements
     /// that reattach this relation's comment and its column comments, which `fetchTableDDL` does not
     /// declare.
@@ -141,6 +144,8 @@ public extension PluginExportDataSource {
     }
 
     func fetchIndexDDL(table: String, databaseName: String) async throws -> [String] { [] }
+
+    func fetchForeignKeyDDL(table: String, databaseName: String) async throws -> [String]? { nil }
 
     func fetchCommentDDL(table: String, databaseName: String) async throws -> [String] { [] }
 

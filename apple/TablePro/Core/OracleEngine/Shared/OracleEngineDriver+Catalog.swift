@@ -152,14 +152,32 @@ nonisolated extension OracleEngineDriver {
     // The keys, indexes and comments, for after the rows. The host writes foreign keys itself, last of all.
     func fetchIndexDDL(table: String, schema: String?) async throws -> [String] {
         if let script = try await tableScript(table, schema: schema) { return script.afterRows.map(\.sql) }
-        let view = tableName(table, schema: schema)
-        return try await call { try await $0.indexes(table: view, cancel: $1) }
-            .filter { !$0.name.hasPrefix(Self.materializedViewIndex) && !$0.isConstraint }
-            .compactMap { addIndexStatement($0, table: table, schema: schema) }
+        return try await fileScript(of: table, kind: .materializedView, schema: schema)?.afterRows.map(\.sql) ?? []
     }
 
-    // The one the server makes with the view.
-    private static let materializedViewIndex = "I_SNAP$_"
+    func fetchForeignKeyDDL(table: String, schema: String?) async throws -> [String]? {
+        try await tableScript(table, schema: schema)?.foreignKeys.map(\.sql)
+    }
+
+    // The object as a file takes it, which its text for the editor is not: SQL*Plus runs some lines of it as commands.
+    private func fileScript(
+        of name: String,
+        kind: ObjectKindTag,
+        schema: String?,
+        table: String? = nil
+    ) async throws -> EngineTableScript? {
+        let object = ObjectEntry(schema: effectiveSchema(schema), name: name, kind: kind, parentTable: table)
+        do {
+            return try await call { try await $0.objectScript(object: object, cancel: $1) }
+        } catch let error as OracleEngineError where error.failure == .scriptRunsCommands {
+            throw PluginObjectSourceError.notForScript(name)
+        }
+    }
+
+    // A block ends on a line that is only `/`. The export ends the last statement.
+    static func fileText(_ statements: [EngineScriptStatement]) -> String {
+        statements.dropLast().map { $0.sql + ($0.isBlock ? "\n/\n" : ";\n") }.joined() + (statements.last?.sql ?? "")
+    }
 
     func definition(
         of name: String,
@@ -177,9 +195,7 @@ nonisolated extension OracleEngineDriver {
         for kind in [ObjectKindTag.view, .materializedView] {
             if let source = try await definition(of: view, kind: kind, schema: schema) { return source }
         }
-        throw OracleEngineError(.queryFailed(
-            String(format: String(localized: "Oracle returned no definition for view “%@”."), view)
-        ))
+        throw Self.noDefinition(of: view)
     }
 
     func fetchViewDefinition(view: String, schema: String?) async throws -> String {
@@ -187,7 +203,16 @@ nonisolated extension OracleEngineDriver {
     }
 
     func fetchViewDefinitionForExport(view: String, schema: String?) async throws -> String {
-        try await viewSource(view, schema: schema).sql
+        for kind in [ObjectKindTag.view, .materializedView] {
+            if let script = try await fileScript(of: view, kind: kind, schema: schema) { return Self.fileText(script.create) }
+        }
+        throw Self.noDefinition(of: view)
+    }
+
+    private static func noDefinition(of view: String) -> OracleEngineError {
+        OracleEngineError(.queryFailed(
+            String(format: String(localized: "Oracle returned no definition for view “%@”."), view)
+        ))
     }
 
     static func editorText(_ source: ObjectSource) throws -> String {
@@ -229,6 +254,23 @@ nonisolated extension OracleEngineDriver {
             throw PluginObjectSourceError.insufficientPrivilege(routine.name)
         }
         return source.sql
+    }
+
+    func fetchRoutineDDLForExport(_ routine: PluginRoutineInfo) async throws -> String {
+        let kind: ObjectKindTag = routine.kind == .procedure ? .procedure : .function
+        guard let script = try await fileScript(of: routine.name, kind: kind, schema: named(routine.schema)) else {
+            throw PluginObjectSourceError.insufficientPrivilege(routine.name)
+        }
+        return Self.fileText(script.create)
+    }
+
+    func fetchTriggerDDLForExport(_ trigger: PluginTriggerInfo) async throws -> String {
+        guard let script = try await fileScript(
+            of: trigger.name, kind: .trigger, schema: named(trigger.schema), table: trigger.table
+        ) else {
+            throw PluginObjectSourceError.insufficientPrivilege(trigger.name)
+        }
+        return Self.fileText(script.create)
     }
 
     func fetchTriggerDDL(_ trigger: PluginTriggerInfo) async throws -> String {

@@ -5922,6 +5922,14 @@ msgstr ""
 "Bảng này có phân vùng, và tệp SQL của nó sẽ tạo bảng không có phân vùng."
 
 #: crates/app/src/ui/error_text/unsupported.rs
+msgid ""
+"A line of this object’s SQL file would run as a command of its own, so "
+"TablePro does not write it."
+msgstr ""
+"Một dòng trong tệp SQL của đối tượng này sẽ chạy như một lệnh riêng, nên "
+"TablePro không ghi tệp đó."
+
+#: crates/app/src/ui/error_text/unsupported.rs
 #: crates/app/src/ui/workspace/database_transfer.rs
 msgid "This database cannot be backed up to a file."
 msgstr "Không thể sao lưu cơ sở dữ liệu này ra tệp."

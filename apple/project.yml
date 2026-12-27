@@ -808,7 +808,7 @@ targets:
       principalClass: SQLExportPlugin
     dependencies:
       - package: TableProCore
-        products: [TableProGzip, TableProMSSQLCore]
+        products: [TableProGzip, TableProMSSQLCore, TableProSQLQuoting]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.TablePro.SQLExportPlugin
@@ -915,7 +915,7 @@ targets:
       - TablePro/Core/RemoteSQLite/RemoteSQLiteWire.swift
     dependencies:
       - package: TableProCore
-        products: [TableProGzip, TableProMSSQLCore, TableProSQLGrammar, TableProTestSupport]
+        products: [TableProGzip, TableProMSSQLCore, TableProSQLGrammar, TableProSQLQuoting, TableProTestSupport]
 
   # Also holds the tests of the HTTP code the registry-only drivers share, since those have no test target.
   ClickHouseDriverTests:
@@ -979,7 +979,7 @@ targets:
     dependencies:
       - target: TableProPluginKit
       - package: TableProCore
-        products: [TableProJavaScriptText, TableProGzip, TableProMSSQLCore, TableProNumberFormatting, TableProTabularIO]
+        products: [TableProJavaScriptText, TableProGzip, TableProMSSQLCore, TableProNumberFormatting, TableProSQLQuoting, TableProTabularIO]
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

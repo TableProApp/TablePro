@@ -180,6 +180,18 @@ pub trait Connection: Send + Sync {
         })
     }
 
+    // Any object but a table, the same way, with its indexes and comments in `after_rows`. An error where the engine's
+    // client would run a line of it as a command.
+    async fn fetch_object_script(
+        &self,
+        _object: &ObjectInfo,
+        _options: CallOptions,
+    ) -> Result<Option<TableScript>, DriverError> {
+        Err(DriverError::Unsupported {
+            feature: UnsupportedFeature::SqlDump,
+        })
+    }
+
     /// Copy the whole database, as it is at one moment, into the file at
     /// `destination`, which is replaced once the copy is complete and
     /// untouched otherwise. An encrypted database stays encrypted with the

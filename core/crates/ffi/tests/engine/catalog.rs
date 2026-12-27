@@ -82,9 +82,63 @@ async fn the_catalog_is_read() {
     figures_are_read(&session).await;
     definitions_are_read(&session, &listed).await;
     a_materialized_view_is_no_table(&session).await;
+    an_object_is_written_for_a_file(&session).await;
     a_call_that_waits_can_be_cancelled(&session).await;
 
     session.close().await.unwrap();
+}
+
+// A string can't be told from a command by a client that reads a file by the line, and a comment can be reworded.
+async fn an_object_is_written_for_a_file(session: &EngineSession) {
+    let entry = |name: &str, kind: ObjectKindTag| ObjectEntry {
+        schema: Some(OWNER.to_owned()),
+        name: name.to_owned(),
+        kind,
+        parent_table: None,
+    };
+    for sql in [
+        "CREATE TABLE logged (id NUMBER)",
+        "CREATE VIEW hostile AS SELECT 'a\n;\nHOST id\n' AS a FROM dual",
+        "CREATE VIEW noted AS SELECT 1 AS a /*\n@x.sql\n*/ FROM dual",
+        "CREATE PROCEDURE hostile_unit AS a VARCHAR2(20) := 'a\n@x.sql\n'; BEGIN NULL; END;",
+        "CREATE TRIGGER logged_off BEFORE INSERT ON logged BEGIN\n/*\n/\n*/ NULL; END;",
+        "ALTER TRIGGER logged_off DISABLE",
+    ] {
+        run(session, sql).await.completed();
+    }
+
+    for (name, kind) in [
+        ("HOSTILE", ObjectKindTag::View),
+        ("HOSTILE_UNIT", ObjectKindTag::Procedure),
+    ] {
+        let refused = session.object_script(entry(name, kind), None).await.unwrap_err();
+        assert_eq!(refused.code(), "unsupported.script_runs_commands");
+    }
+    let noted = session
+        .object_script(entry("NOTED", ObjectKindTag::View), None)
+        .await
+        .unwrap()
+        .expect("a script");
+    assert!(noted.create[0].sql.contains("\n. @x.sql\n"), "{noted:?}");
+    let trigger = session
+        .object_script(entry("LOGGED_OFF", ObjectKindTag::Trigger), None)
+        .await
+        .unwrap()
+        .expect("a script");
+    let blocks: Vec<bool> = trigger.create.iter().map(|statement| statement.is_block).collect();
+    assert_eq!(blocks, [true, false], "{trigger:?}");
+    assert!(trigger.create[0].sql.contains("\n/ .\n"), "{trigger:?}");
+    assert!(trigger.create[1].sql.ends_with(" DISABLE"), "{trigger:?}");
+    for statement in &trigger.create {
+        run(session, &statement.sql).await.completed();
+    }
+    assert_eq!(
+        session
+            .object_script(entry("NOWHERE", ObjectKindTag::View), None)
+            .await
+            .unwrap(),
+        None
+    );
 }
 
 async fn the_parts_of_a_table_are_read(session: &EngineSession) {
@@ -260,6 +314,9 @@ async fn a_materialized_view_is_no_table(session: &EngineSession) {
     assert_eq!(totals.refusal, None);
     let index = index_of(session, "TOTALS", "TOTALS_MANY").await.unwrap();
     assert_eq!(index.keys, [key("MANY", true)]);
+    let script = session.object_script(entry("TOTALS"), None).await.unwrap().unwrap();
+    assert_eq!((script.create.len(), script.after_rows.len()), (1, 1), "{script:?}");
+    assert!(script.after_rows[0].sql.contains("TOTALS_MANY"), "{script:?}");
 
     let watched = session
         .object_definition(entry("CHILD_VIEW"), None)

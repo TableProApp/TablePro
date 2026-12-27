@@ -24,6 +24,7 @@ use crate::fragment::one_expression;
 use crate::server::{Relation, Server};
 use crate::session::Session;
 
+pub(crate) use client_text::read_object_script;
 use client_text::safe_for_client;
 use dump_statements::{
     Build, ColumnFacts, Constraint, MaterializedView, References, Rule, Temporary, View, ViewColumn, comment_on,

@@ -329,6 +329,18 @@ impl Connection for OracleConnection {
         .await
     }
 
+    async fn fetch_object_script(
+        &self,
+        object: &ObjectInfo,
+        options: CallOptions,
+    ) -> Result<Option<TableScript>, DriverError> {
+        let object = object.clone();
+        self.read(options, move |session, server| {
+            dump::read_object_script(session, server, &object)
+        })
+        .await
+    }
+
     async fn fetch_columns(&self, table: &TableRef, options: CallOptions) -> Result<Vec<ColumnInfo>, DriverError> {
         let relation = self.server.relation(table);
         self.read(options, move |session, server| {

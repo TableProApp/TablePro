@@ -99,7 +99,7 @@ nonisolated extension OracleEnginePlugin: PluginDiagnosticProvider {
                 ],
                 supportURL: issuesURL
             )
-        case .queryTimedOut:
+        case .queryTimedOut, .queryTimedOutUnconfirmed:
             return PluginDiagnostic(
                 title: String(localized: "Query Timed Out"),
                 message: message,
@@ -130,7 +130,7 @@ nonisolated extension OracleEnginePlugin: PluginDiagnosticProvider {
         case .notConnected, .connectionFailed, .connectionRefused, .listenerRefused, .connectTimedOut,
              .certificateAuthorityRequired, .clientIdentityIncomplete, .queryFailed, .lockWaitTimedOut,
              .sessionLimitReached, .sessionBusy, .valueUnreadable, .valueNotExported, .transactionLost, .unfilledParameters,
-             .containersDiffer, .tableScriptIncomplete, .tableScriptPartitioned, .severalStatements, .conditionEndsStatement,
+             .containersDiffer, .tableScriptIncomplete, .tableScriptPartitioned, .scriptRunsCommands, .severalStatements, .conditionEndsStatement,
              .unavailable:
             return nil
         }

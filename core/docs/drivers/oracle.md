@@ -141,6 +141,8 @@ A dump writes a partitioned table as an ordinary one with all its rows, and name
 
 `fetch_table_script` has nowhere to name what it skipped, so it fails instead: with `IncompleteTableScript` when a key, an index or a comment can't go in, as when the login can't see the table a foreign key points at, and with `PartitionedTableScript` for a partitioned table.
 
+`fetch_object_script` gives any other object the same way: each statement as `client_text.rs` leaves it for SQL*Plus, with a materialized view's indexes in `after_rows`. It fails with `ScriptRunsCommands` where a line of a string or a name would run as a command. `fetch_object_definition` keeps the server's own text, for the editor.
+
 `CREATE OR REPLACE VIEW` drops the triggers on the view. So the definition of a view with triggers comes with `EditorRefusal::LosesTriggers`, and the apps show it without opening it in the editor. A login sees another user's triggers only where it may, so this isn't certain for a view it doesn't own.
 
 ## Oracle 11.2

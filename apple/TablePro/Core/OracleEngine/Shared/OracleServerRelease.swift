@@ -19,6 +19,9 @@ nonisolated struct OracleServerRelease: Sendable, Equatable {
     // 12.1 brought identity and invisible columns.
     var hasIdentityColumns: Bool { major >= 12 }
 
+    // 12.1 brought pluggable databases.
+    var hasContainers: Bool { major >= 12 }
+
     // 12.1 brought `OFFSET n ROWS` and `FETCH FIRST n ROWS ONLY`. 11g answers ORA-00933.
     var hasRowLimitingClause: Bool { major >= 12 }
 

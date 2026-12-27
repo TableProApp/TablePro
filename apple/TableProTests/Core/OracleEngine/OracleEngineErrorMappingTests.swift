@@ -132,6 +132,7 @@ struct OracleEngineErrorMappingTests {
         ("unsupported.editor_command", .unfilledParameters),
         ("unsupported.incomplete_table_script", .tableScriptIncomplete),
         ("unsupported.partitioned_table_script", .tableScriptPartitioned),
+        ("unsupported.script_runs_commands", .scriptRunsCommands),
         ("app_sql.several_statements", .severalStatements),
         ("app_sql.condition_ends_statement", .conditionEndsStatement),
         ("unsupported.object_definitions", .unavailable),
@@ -158,8 +159,8 @@ struct OracleEngineErrorMappingTests {
 
     @Test("Every failure has a sentence, and none shows the core's log text or a client library's name", arguments: [
         OracleEngineFailure.notConnected, .loginDropped, .loginTimedOut, .versionNotSupported, .nativeEncryptionRequired,
-        .certificateAuthorityRequired, .clientIdentityIncomplete, .queryTimedOut, .lockWaitTimedOut, .sessionLimitReached,
-        .sessionBusy,         .connectionClosed, .transactionLost, .protocolError, .unfilledParameters, .unavailable,
+        .certificateAuthorityRequired, .clientIdentityIncomplete, .queryTimedOut, .queryTimedOutUnconfirmed, .lockWaitTimedOut,
+        .sessionLimitReached, .sessionBusy, .connectionClosed, .transactionLost, .protocolError, .unfilledParameters, .unavailable,
         .listenerRedirectFailed(.throughTunnel, target: "node2:1521"), .listenerRedirectFailed(.throughTunnel, target: nil),
         .listenerRedirectFailed(.tooManyRedirects, target: nil), .connectionFailed(""), .queryFailed(""),
     ])

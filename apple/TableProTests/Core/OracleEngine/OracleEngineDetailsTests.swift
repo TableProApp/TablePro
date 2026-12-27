@@ -157,6 +157,24 @@ struct OracleEngineDetailsTests {
         #expect(held.state.isEmpty)
     }
 
+    @Test("Rows added to a table the startup commands filled are lost with the session")
+    func heldRowsAddedLater() {
+        let startup = TableName(schema: "HR", name: "STARTUP")
+        var held = OracleHeldRows()
+        held.note(.writesRows)
+        held.answer([startup], at: .now)
+        held.startupCommandsFinished()
+
+        held.note([])
+        held.answer([startup], at: .now)
+        #expect(held.state.isEmpty)
+        held.note(.writesRows)
+        held.answer([startup], at: .now)
+        #expect(held.state == .temporaryTableRows)
+        held.answer([], at: .now)
+        #expect(held.state.isEmpty)
+    }
+
     @Test("Each startup command and statement of the person's is asked about, and a file's only now and then")
     func heldRowsPace() {
         let now = ContinuousClock.now

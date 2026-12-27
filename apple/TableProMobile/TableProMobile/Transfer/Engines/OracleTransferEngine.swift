@@ -95,6 +95,10 @@ nonisolated struct OracleMobileExportCatalog: MobileExportCatalog {
         try await driver.fetchIndexDDL(table: table, schema: schema(databaseName))
     }
 
+    func fetchForeignKeyDDL(table: String, databaseName: String) async throws -> [String]? {
+        try await driver.fetchForeignKeyDDL(table: table, schema: schema(databaseName))
+    }
+
     func fetchObjectDDL(_ object: PluginExportTable) async throws -> String {
         let schema = schema(object.databaseName)
         switch object.kind {
@@ -104,10 +108,10 @@ nonisolated struct OracleMobileExportCatalog: MobileExportCatalog {
             return try await driver.fetchViewDefinitionForExport(view: object.name, schema: schema)
         case .routine:
             let routine = try ExportCatalogItems.routine(matching: object, in: try await cachedRoutines(schema))
-            return try await driver.fetchRoutineDDL(routine)
+            return try await driver.fetchRoutineDDLForExport(routine)
         case .trigger:
             let trigger = try ExportCatalogItems.trigger(matching: object, in: try await cachedTriggers(schema))
-            return try await driver.fetchTriggerDDL(trigger)
+            return try await driver.fetchTriggerDDLForExport(trigger)
         default:
             throw PluginObjectSourceError.unsupported(object.name)
         }
@@ -129,7 +133,7 @@ nonisolated struct OracleMobileExportCatalog: MobileExportCatalog {
     }
 
     func fetchGrantStatements(principal: String, host: String?) async throws -> [String] {
-        try await driver.grantStatements(for: PluginPrincipalRef(name: principal, host: host))
+        try await driver.fetchGrantStatementsForExport(for: PluginPrincipalRef(name: principal, host: host))
     }
 }
 

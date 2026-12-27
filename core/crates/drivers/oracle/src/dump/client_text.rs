@@ -1,6 +1,68 @@
-use tablepro_core::dump::DumpStatement;
+use tablepro_core::dump::{DumpStatement, TableScript};
+use tablepro_core::meta::{ObjectInfo, ObjectKind};
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan, ScriptTokenKind};
+use tablepro_core::{DriverError, UnsupportedFeature};
+
+use super::{MATERIALIZED_VIEW_INDEX, qualified};
+use crate::catalog::{indexes, object_definition};
+use crate::server::{Relation, Server};
+use crate::session::Session;
+
+// One object that is no table, with the indexes of a materialized view after it.
+pub(crate) fn read_object_script(
+    session: &Session<'_>,
+    server: &Server,
+    object: &ObjectInfo,
+) -> Result<Option<TableScript>, DriverError> {
+    let Some(definition) = object_definition(session, server, object)? else {
+        return Ok(None);
+    };
+    let relation = Relation {
+        owner: server.owner(object.schema.as_deref()),
+        name: object.name.clone(),
+    };
+    let create = statements(object.kind, definition.sql, &relation);
+    let mut after = Vec::new();
+    if object.kind == ObjectKind::MaterializedView {
+        for index in indexes(session, &relation)? {
+            match index.definition {
+                _ if index.name.starts_with(MATERIALIZED_VIEW_INDEX) => {}
+                Some(create) => after.push(DumpStatement::new(create)),
+                None if index.constraint.is_some() => {}
+                None => return Err(unsupported(UnsupportedFeature::IncompleteTableScript)),
+            }
+        }
+    }
+    let safe = |statements: &[DumpStatement]| {
+        let safe = statements.iter().map(safe_for_client).collect::<Option<Vec<_>>>();
+        safe.ok_or_else(|| unsupported(UnsupportedFeature::ScriptRunsCommands))
+    };
+    Ok(Some(TableScript {
+        create: safe(&create)?,
+        after_rows: safe(&after)?,
+        foreign_keys: Vec::new(),
+    }))
+}
+
+fn unsupported(feature: UnsupportedFeature) -> DriverError {
+    DriverError::Unsupported { feature }
+}
+
+// A definition is one text, with a disabled trigger's ALTER after a line of its own.
+fn statements(kind: ObjectKind, sql: String, object: &Relation) -> Vec<DumpStatement> {
+    match kind {
+        ObjectKind::Function | ObjectKind::Procedure => vec![DumpStatement::body(sql)],
+        ObjectKind::Trigger => {
+            let disable = format!("ALTER TRIGGER {} DISABLE", qualified(&object.owner, &object.name));
+            match sql.strip_suffix(&format!("\n/\n{disable};")) {
+                Some(create) => vec![DumpStatement::body(create), DumpStatement::new(disable)],
+                None => vec![DumpStatement::body(sql)],
+            }
+        }
+        _ => vec![DumpStatement::new(sql.strip_suffix(';').unwrap_or(&sql))],
+    }
+}
 
 // SQL*Plus reads a file by the line, a line of a string or a comment too. One that is only `/` or `.` ends the
 // statement, and so does a blank line or a closing `;` outside a program; what follows is then a command, and HOST is
@@ -82,6 +144,29 @@ mod tests {
 
     fn program(text: &str) -> Option<String> {
         safe_for_client(&DumpStatement::body(text)).map(|statement| statement.sql)
+    }
+
+    #[test]
+    fn a_disabled_trigger_is_two_statements_and_a_view_has_no_semicolon() {
+        let object = Relation {
+            owner: "SHOP".to_owned(),
+            name: "T".to_owned(),
+        };
+        let trigger = "CREATE OR REPLACE TRIGGER t BEFORE INSERT ON o\nBEGIN NULL; END;";
+        let disable = "ALTER TRIGGER \"SHOP\".\"T\" DISABLE";
+
+        assert_eq!(
+            statements(ObjectKind::Trigger, format!("{trigger}\n/\n{disable};"), &object),
+            [DumpStatement::body(trigger), DumpStatement::new(disable)]
+        );
+        assert_eq!(
+            statements(ObjectKind::Trigger, trigger.to_owned(), &object),
+            [DumpStatement::body(trigger)]
+        );
+        assert_eq!(
+            statements(ObjectKind::Sequence, "CREATE SEQUENCE s;".to_owned(), &object),
+            [DumpStatement::new("CREATE SEQUENCE s")]
+        );
     }
 
     #[test]

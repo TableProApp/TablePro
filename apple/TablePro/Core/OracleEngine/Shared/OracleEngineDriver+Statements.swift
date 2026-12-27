@@ -18,7 +18,7 @@ nonisolated extension OracleEngineDriver {
         var columnTypeNames: [String] { self.set?.columns().map(\.typeName) ?? [] }
 
         func result() throws -> PluginQueryResult {
-            PluginQueryResult(
+            var result = PluginQueryResult(
                 columns: columns,
                 columnTypeNames: columnTypeNames,
                 rows: try set.map { try $0.pluginRows(0..<$0.rowCount()) } ?? [],
@@ -27,6 +27,8 @@ nonisolated extension OracleEngineDriver {
                 isTruncated: report.isTruncated,
                 columnMeta: OracleColumnClass.resultMeta(columns: columns, typeNames: columnTypeNames)
             )
+            result.unreadableColumn = set?.undecodableColumn().map { columns[Int($0)] }
+            return result
         }
 
         var shape: PluginSinkedResult {
@@ -50,12 +52,13 @@ nonisolated extension OracleEngineDriver {
         isPersonsStatement: Bool = false
     ) async throws -> FinishedRun {
         let engine = try openEngine()
-        return try await follow(isPersonsStatement: isPersonsStatement) {
+        return try await follow(statement: sql, isPersonsStatement: isPersonsStatement) {
             engine.run(sql: sql, parameters: parameters, settings: limits.settings, listener: $0)
         }
     }
 
     func follow(
+        statement: String,
         isPersonsStatement: Bool = false,
         start: (RunListener) -> QueryRun
     ) async throws -> FinishedRun {
@@ -74,6 +77,7 @@ nonisolated extension OracleEngineDriver {
             }
         }
         settle(report, heldTransaction: heldTransaction)
+        note(.of(statement))
         let total = (clock.now - started).seconds
         await noteHeldRows(after: report, isPersonsStatement: isPersonsStatement)
         try report.check(heldTransaction: heldTransaction)
@@ -109,7 +113,10 @@ nonisolated extension OracleEngineDriver {
         #if !os(iOS)
         state.withLockUnchecked { if $0.isStarting { $0.startupCommands.append(query) } }
         #endif
-        guard context.isHostCleanup else { return try await follow(query).result() }
+        guard context.isHostCleanup else {
+            if context.usesListedObjects { try await requireOneContainer() }
+            return try await follow(query).result()
+        }
         // Cleanup reaches the server whatever a Stop did to this task.
         return try await Task { try await self.follow(query).result() }.value
     }
@@ -147,6 +154,7 @@ nonisolated extension OracleEngineDriver {
         context: PluginStatementContext
     ) async throws -> PluginQueryResult {
         guard !parameters.isEmpty else { return try await execute(query: query, context: context) }
+        if context.usesListedObjects { try await requireOneContainer() }
         return try await follow(
             query, parameters: OracleEngineParameters.parameters(parameters, context: context)
         ).result()
@@ -200,7 +208,8 @@ nonisolated extension OracleEngineDriver {
     }
 
     func executeBoundedQuery(query: String, rowCap: Int) async throws -> PluginQueryResult? {
-        try await follow(Self.readable(query, on: serverRelease), limits: .capped(max(rowCap, 1))).result()
+        try await follow(Self.readable(query, on: serverRelease), limits: .capped(max(rowCap, 1)), isPersonsStatement: true)
+            .result()
     }
 
     func fetchServerOutput() async throws -> PluginServerOutput {
@@ -211,12 +220,16 @@ nonisolated extension OracleEngineDriver {
 
     // For a file or another table, where an empty cell would pass for the value.
     func streamRows(query: String) -> AsyncThrowingStream<PluginStreamElement, Error> {
-        rowStream(query: query, rowsPerBatch: 1_000, rowBudget: nil, refusesUnreadable: true)
+        rowStream(
+            query: query, rowsPerBatch: 1_000, rowBudget: nil, refusesUnreadable: true, usesListedObjects: true
+        )
     }
 
     // Each row on its own, for the iOS grid, which cuts every value for display as it arrives.
     func streamEachRow(query: String, rowBudget: Int?) -> AsyncThrowingStream<PluginStreamElement, Error> {
-        rowStream(query: query, rowsPerBatch: 1, rowBudget: rowBudget, refusesUnreadable: false)
+        rowStream(
+            query: query, rowsPerBatch: 1, rowBudget: rowBudget, refusesUnreadable: false, usesListedObjects: false
+        )
     }
 
     // The server waits while the reader does, so a table of any size passes through without being held.
@@ -224,7 +237,8 @@ nonisolated extension OracleEngineDriver {
         query: String,
         rowsPerBatch: UInt64,
         rowBudget: Int?,
-        refusesUnreadable: Bool
+        refusesUnreadable: Bool,
+        usesListedObjects: Bool
     ) -> AsyncThrowingStream<PluginStreamElement, Error> {
         PluginRowStream.makeBounded { continuation, abort in
             let reading = Task {
@@ -232,6 +246,7 @@ nonisolated extension OracleEngineDriver {
                     var delivery = OracleRowDelivery(rowsPerBatch: rowsPerBatch, refusesUnreadable: refusesUnreadable) {
                         _ = await PluginRowStream.deliver($0, to: continuation)
                     }
+                    if usesListedObjects { try await self.requireOneContainer() }
                     try await self.read(query, rowBudget: rowBudget, into: &delivery)
                     continuation.finish()
                 } catch {
@@ -267,10 +282,16 @@ nonisolated extension OracleEngineDriver {
             rows.cancel()
         }
         settle(report, heldTransaction: heldTransaction)
+        note(.of(query))
         await noteHeldRows(after: report, isPersonsStatement: false)
         if let failure { throw failure }
         try report.check(heldTransaction: heldTransaction)
     }
+}
+
+nonisolated private extension PluginStatementContext {
+    // Written by the app, unlike a statement of the person's, an agent's or a file's.
+    var usesListedObjects: Bool { !isTyped && origin == .app && allowsServerCode }
 }
 
 // Hands the first result set on. A cursor's columns can get their types after the set began, so the header waits for the

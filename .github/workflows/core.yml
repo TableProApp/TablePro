@@ -44,7 +44,7 @@ jobs:
             features: tablepro-driver-mssql/kerberos
             # The Apple build links one engine (apple/scripts/build-core.sh); the Windows app links them all.
             ffi-no-default-features: true
-            ffi-features: ,tablepro-ffi/debugger
+            ffi-features: ",tablepro-ffi/debugger"
             swift: true
     runs-on: ${{ matrix.runner }}
     # DuckDB's C++ takes most of it, and MSVC builds it slowly.

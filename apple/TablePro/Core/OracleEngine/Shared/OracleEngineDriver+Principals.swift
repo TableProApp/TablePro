@@ -34,8 +34,7 @@ nonisolated extension OracleEngineDriver: PluginPrincipalManagement {
         return try await call { try await $0.grants(principal: principal, cancel: $1) }.map(OracleEnginePrincipals.grant)
     }
 
-    // The GRANT statements an export writes for one principal.
-    func grantStatements(for principal: PluginPrincipalRef) async throws -> [String] {
+    func fetchGrantStatementsForExport(for principal: PluginPrincipalRef) async throws -> [String] {
         let principal = engineRef(principal)
         return try await call { try await $0.grantStatements(of: .principal(principal: principal), cancel: $1) }
     }
@@ -57,7 +56,7 @@ nonisolated extension OracleEngineDriver: PluginPrincipalManagement {
     }
 
     func principalDatabase() async throws -> String? {
-        try OracleEnginePrincipals.database(try await call { try await $0.principalDatabase(cancel: $1) })
+        try await call { try await $0.principalDatabase(cancel: $1) }.listed
     }
 
     func privilegeCascades(from ancestor: PluginPrivilegeScope, to descendant: PluginPrivilegeScope) -> Bool {
@@ -126,15 +125,6 @@ nonisolated extension OracleEngineDriver: PluginPrincipalManagement {
 }
 
 nonisolated enum OracleEnginePrincipals {
-    // The lists come from the catalog's session and the changes run on the person's own, which ALTER SESSION SET
-    // CONTAINER moves alone.
-    static func database(_ database: EnginePrincipalDatabase) throws -> String? {
-        guard let listed = database.listed, let changed = database.changed, listed != changed else {
-            return database.listed
-        }
-        throw OracleEngineError(.containersDiffer(listed: listed, editor: changed))
-    }
-
     static func sentence(for refusal: EnginePrincipalRefusal) -> String? {
         switch (refusal.code, refusal.subject) {
         case ("principal.role_privilege", let privilege?):

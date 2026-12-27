@@ -240,6 +240,7 @@ extension QueryExecutionCoordinator {
                     unloadedCells: fetchResult.unloadedCells,
                     columnOrigins: fetchResult.columnOrigins,
                     valueTypes: fetchResult.valueTypes,
+                    unreadableColumn: fetchResult.unreadableColumn,
                     store: fetchResult.store,
                     prepared: prepared,
                     trigger: trigger

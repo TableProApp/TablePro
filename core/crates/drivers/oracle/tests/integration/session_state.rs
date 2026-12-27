@@ -251,8 +251,9 @@ async fn a_server_is_named_by_its_own_banner_and_whole_release() {
     let server = connection.server_info();
 
     assert!(server.version.starts_with("Oracle "), "{}", server.version);
+    // 21c leaves the update out of its banner: 21.0.0.0.0 for 21.3.0.0.0.
     assert!(
-        server.version.contains(&format!("Release {}", server.release)),
+        server.version.contains(&format!("Release {}.", server.major)),
         "{} in {}",
         server.release,
         server.version

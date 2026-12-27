@@ -43,4 +43,6 @@ public extension PluginDatabaseDriver {
     func fetchTriggerDDLForExport(_ trigger: PluginTriggerInfo) async throws -> String {
         try await fetchTriggerDDL(trigger)
     }
+
+    func fetchForeignKeyDDL(table: String, schema: String?) async throws -> [String]? { nil }
 }

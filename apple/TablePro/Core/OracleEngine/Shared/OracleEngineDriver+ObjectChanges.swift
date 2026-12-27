@@ -51,6 +51,7 @@ nonisolated extension OracleEngineDriver {
 
     func renameTable(name: String, schema: String?, to newName: String, objectType: String) async throws {
         guard objectType != "VIEW" else { return try await renameView(name: name, schema: schema, to: newName) }
+        try await requireOneContainer()
         let table = tableName(name, schema: schema)
         let plan = try openEngine().planTableChange(table: table, change: .rename(name: newName))
         try await run(plan) { OracleEngineStructure.sentence(for: $0, column: name) }
