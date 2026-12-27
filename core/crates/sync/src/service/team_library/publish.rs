@@ -288,17 +288,40 @@ impl ServiceSync {
         Ok(())
     }
 
-    // Before anything reads the team scopes. A sign-in that ended finishes nothing: the save waits for the same
-    // account.
+    // Before anything reads the team scopes. A file that does not read says nothing of the personal scope, which syncs on.
+    pub(in crate::service) async fn finish_saves_before_pass(&self) -> Result<(), SyncError> {
+        match self.unfinished_saves().await {
+            Ok(scopes) => self.ask_saved_in(scopes).await,
+            Err(error) => {
+                tracing::warn!(
+                    code = error.code(),
+                    "a save's questions wait for a team library that reads"
+                );
+                Ok(())
+            }
+        }
+    }
+
     pub(in crate::service) async fn finish_saves(&self) -> Result<(), SyncError> {
+        let scopes = self.unfinished_saves().await?;
+        self.ask_saved_in(scopes).await
+    }
+
+    // A sign-in that ended finishes nothing: the save waits for the same account.
+    async fn unfinished_saves(&self) -> Result<Vec<ScopeName>, SyncError> {
         if self.signed_in().is_err() {
-            return Ok(());
+            return Ok(Vec::new());
         }
         let locals = self.store_read(TeamLibraryStore::locals_blocking).await?;
-        for local in locals.iter().filter(|local| !local.questions.is_empty()) {
-            if let Ok(scope) = ScopeName::parse(&local.team_id) {
-                self.ask_saved(scope, None).await?;
-            }
+        let asking = locals.iter().filter(|local| !local.questions.is_empty());
+        Ok(asking
+            .filter_map(|local| ScopeName::parse(&local.team_id).ok())
+            .collect())
+    }
+
+    async fn ask_saved_in(&self, scopes: Vec<ScopeName>) -> Result<(), SyncError> {
+        for scope in scopes {
+            self.ask_saved(scope, None).await?;
         }
         Ok(())
     }
