@@ -283,7 +283,8 @@ async fn a_backup_stopped_in_the_middle_is_removed() {
             .unwrap()
             .flatten()
             .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
-            .filter_map(|entry| entry.metadata().ok())
+            // Windows leaves an open file's size in its directory entry out of date.
+            .filter_map(|entry| std::fs::metadata(entry.path()).ok())
             .any(|copy| copy.len() > 0)
     };
     while !written() && !copying.is_finished() {
