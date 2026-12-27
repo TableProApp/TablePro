@@ -38,6 +38,12 @@
 *.sh text eol=lf
 # Swift source - force LF
 *.swift text eol=lf
+# Kotlin and Gradle. The wrapper scripts run on the system they are for.
+*.kt text eol=lf diff=kotlin
+*.kts text eol=lf diff=kotlin
+gradlew text eol=lf
+*.bat text eol=crlf
+*.jar binary
 # Configuration files
 *.json text eol=lf
 *.yml text eol=lf
@@ -68,3 +74,6 @@ core/crates/foreign-import/tests/fixtures/** -text
 
 # The Windows interop bindings, written by uniffi-bindgen-cs and csbindgen (windows/CONTRIBUTING.md, Change the core's API)
 windows/src/TablePro.Interop/Generated/** linguist-generated eol=lf
+
+# The checksums of every library the Android app downloads, written by Gradle
+android/gradle/verification-metadata.xml linguist-generated
