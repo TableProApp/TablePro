@@ -83,7 +83,9 @@ impl ServiceSync {
             self.apply_imports(session, *scope).await?;
             self.settle_ownership(*scope).await?;
         }
-        self.set_problems(skipped);
+        let mut problems = report.team_problems.clone();
+        problems.extend(skipped);
+        self.set_problems(problems);
         self.drop_unreached(session, &teams).await
     }
 

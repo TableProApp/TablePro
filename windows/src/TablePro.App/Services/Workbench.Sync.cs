@@ -66,7 +66,7 @@ internal sealed partial class Workbench
 
     private TeamLibraryModel OpenTeamLibrary()
     {
-        var library = new TeamLibraryModel(() => Sync.GetTeamCallsAsync(), () => SignInSession);
+        var library = new TeamLibraryModel(() => Sync.GetTeamCallsAsync(), () => SignInSession, StepUp);
         library.Changed += (_, _) =>
         {
             if (library.Owner is not null)

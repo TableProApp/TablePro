@@ -96,8 +96,7 @@ pub enum ConfigError {
     #[error("a DuckDB connection to a server or to MotherDuck cannot be opened from this app")]
     DuckDbNotAFile,
 
-    // Only the macOS and iOS apps speak it.
-    #[error("this connection requires Oracle network encryption, which this app does not support, and has TLS off")]
+    #[error("this connection requires Oracle network encryption, and the server offers none")]
     OracleNetworkEncryption,
 }
 

@@ -70,3 +70,4 @@ The Status line of each page says what later decisions changed.
 | [0060](0060-settings-has-pages-with-their-own-list.md) | Settings has pages with their own list |
 | [0061](0061-the-store-updates-a-store-install.md) | The Microsoft Store updates a Store install |
 | [0062](0062-usage-data.md) | Usage data through PostHog, on by default |
+| [0063](0063-team-library-encryption-screens.md) | Team Library encryption screens |

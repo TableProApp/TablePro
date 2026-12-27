@@ -14,14 +14,22 @@ namespace TablePro.App.Views;
 public sealed partial class TeamKeysView : UserControl
 {
     private readonly Workbench _workbench;
+    private readonly IShell _shell;
     private readonly Dictionary<string, TeamKeysModel> _models = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, TeamEncryptionModel> _encryption = new(StringComparer.Ordinal);
+
+    // Each team's encryption row on screen, with what the page showed beside it.
+    private readonly Dictionary<string, (TeamEncryptionCard Card, object Beside)> _cards = new(StringComparer.Ordinal);
     private string? _session;
     private SharedKeysPass _pass;
     private bool _busy;
+    private string? _shown;
+    private CoreError? _signInFailure;
 
-    internal TeamKeysView(Workbench workbench)
+    internal TeamKeysView(Workbench workbench, IShell shell)
     {
         _workbench = workbench;
+        _shell = shell;
         InitializeComponent();
         _session = workbench.SignInSession;
         _pass = new SharedKeysPass(CallsFor(_session));
@@ -49,6 +57,11 @@ public sealed partial class TeamKeysView : UserControl
         foreach (var model in _models.Values)
         {
             _ = model.RefreshAsync();
+        }
+
+        foreach (var model in _encryption.Values)
+        {
+            _ = model.OpenAsync();
         }
 
         _workbench.RefreshTeamLibrary();
@@ -87,7 +100,13 @@ public sealed partial class TeamKeysView : UserControl
             model.Changed -= OnModelChanged;
         }
 
+        foreach (var model in _encryption.Values)
+        {
+            model.Changed -= OnEncryptionChanged;
+        }
+
         _models.Clear();
+        _encryption.Clear();
         Render();
     }
 
@@ -100,10 +119,13 @@ public sealed partial class TeamKeysView : UserControl
         {
             _models[gone].Changed -= OnModelChanged;
             _models.Remove(gone);
+            _encryption[gone].Changed -= OnEncryptionChanged;
+            _encryption.Remove(gone);
         }
 
         foreach (var team in teams)
         {
+            FollowEncryption(team);
             var keysTeam = KeysTeam.Of(team);
             if (_models.TryGetValue(team.TeamId, out var shown))
             {
@@ -121,7 +143,48 @@ public sealed partial class TeamKeysView : UserControl
             _ = model.RefreshAsync();
         }
 
-        Render();
+        // A conversion reports each batch: a page drawn again each time would take the keyboard focus off its buttons.
+        if (Shown() != _shown)
+        {
+            Render();
+        }
+    }
+
+    private void FollowEncryption(TeamView team)
+    {
+        if (_encryption.TryGetValue(team.TeamId, out var shown))
+        {
+            shown.Follow(team);
+        }
+        else
+        {
+            shown = new TeamEncryptionModel(team, CallsFor(_session), _workbench.StepUp);
+            shown.Changed += OnEncryptionChanged;
+            _encryption[team.TeamId] = shown;
+        }
+
+        _ = shown.LoadAsync();
+    }
+
+    // All the page draws from the library itself; the models raise their own changes.
+    private string Shown()
+    {
+        var library = _workbench.TeamLibrary;
+        return string.Join('\n',
+        [
+            _workbench.TeamLibraryAvailable.ToString(),
+            library.LoadFailure?.Code ?? string.Empty,
+            .. library.Teams.Select(team => string.Join(
+                '\t',
+                team.TeamId,
+                team.Name,
+                team.Role,
+                team.Encryption,
+                team.UnreadableItems,
+                TeamLibraryNotices.Of(team))),
+            .. _models.Values.SelectMany(model =>
+                model.ToRotate.Select(credential => TeamCopyName(model.Team.Id, credential) ?? string.Empty)),
+        ]);
     }
 
     // A call made under a sign-in that ended reads as the change it was.
@@ -131,8 +194,25 @@ public sealed partial class TeamKeysView : UserControl
 
     private void OnModelChanged(object? sender, EventArgs e) => Render();
 
+    private void OnEncryptionChanged(object? sender, EventArgs e)
+    {
+        if (sender is TeamEncryptionModel { Row: not null } model
+            && _cards.TryGetValue(model.View.TeamId, out var shown) && shown.Beside.Equals(Beside(model)))
+        {
+            shown.Card.Show();
+            return;
+        }
+
+        Render();
+    }
+
+    private static object Beside(TeamEncryptionModel model) =>
+        (model.SendAgain.Count, model.Unreadable, model.Failure, model.SentAgain);
+
     private void Render()
     {
+        _shown = Shown();
+        _cards.Clear();
         TeamsHost.Children.Clear();
         var library = _workbench.TeamLibrary;
         if (!_workbench.TeamLibraryAvailable)
@@ -155,6 +235,11 @@ public sealed partial class TeamKeysView : UserControl
                     }))
                 : Card("TeamKeysEmpty", Strings.Get("TeamKeysNoTeams"), null, null));
             return;
+        }
+
+        if (_signInFailure is { } signIn)
+        {
+            TeamsHost.Children.Add(EncryptionBar(InfoBarSeverity.Error, string.Empty, Strings.Error(signIn)));
         }
 
         foreach (var team in library.Teams)
@@ -183,7 +268,18 @@ public sealed partial class TeamKeysView : UserControl
             TeamsHost.Children.Add(bar);
         }
 
-        var card = new SettingsExpander { Header = name, Description = Describe(model), IsExpanded = true };
+        var encryption = _encryption.GetValueOrDefault(model.Team.Id);
+        if (encryption is not null)
+        {
+            AddEncryptionBars(encryption, name);
+        }
+
+        var card = new SettingsExpander
+        {
+            Header = name,
+            Description = Strings.Sentences(Describe(model), TeamEncryptionText.KeyHoldsEdits(encryption?.View.Access)),
+            IsExpanded = true,
+        };
         if (model.Work is not null)
         {
             card.Content = Ring();
@@ -195,6 +291,11 @@ public sealed partial class TeamKeysView : UserControl
 
         AutomationProperties.SetAutomationId(card, "TeamKeysCard");
         AutomationProperties.SetName(card, name);
+        if (encryption is not null)
+        {
+            AddEncryption(card, encryption);
+        }
+
         foreach (var notice in model.Notices)
         {
             card.Items.Add(NoticeCard(model, notice));
@@ -229,6 +330,118 @@ public sealed partial class TeamKeysView : UserControl
         TeamsHost.Children.Add(card);
     }
 
+    private void AddEncryptionBars(TeamEncryptionModel model, string name)
+    {
+        if (model.Failure is { } failure)
+        {
+            TeamsHost.Children.Add(EncryptionBar(
+                InfoBarSeverity.Error,
+                Strings.Format("TeamEncryptionFailedTitle", name),
+                TeamText.Failure(failure)));
+        }
+
+        if (model.SentAgain is { } outcome)
+        {
+            TeamsHost.Children.Add(EncryptionBar(InfoBarSeverity.Warning, name, TeamText.Outcome(outcome)));
+        }
+    }
+
+    private static InfoBar EncryptionBar(InfoBarSeverity severity, string title, string message)
+    {
+        var bar = new InfoBar { Title = title, Message = message, Severity = severity, IsClosable = false, IsOpen = true };
+        AutomationProperties.SetAutomationId(bar, "TeamEncryptionBar");
+        return bar;
+    }
+
+    private void AddEncryption(SettingsExpander expander, TeamEncryptionModel model)
+    {
+        // The key's own status words every other notice.
+        if (TeamLibraryNotices.Of(model.View) is { } notice)
+        {
+            var act = TeamLibraryNotices.ActionOf(notice);
+            if (act is TeamLibraryNoticeAction.SignIn or TeamLibraryNoticeAction.OpenAccountKeys)
+            {
+                expander.Items.Add(Card(
+                    "TeamLibraryNotice",
+                    TeamEncryptionText.Notice(notice, model.View.WaitingItems),
+                    null,
+                    ActionButton("TeamLibraryNoticeAction", "TeamLibraryNoticeAction_" + act, () => RunNoticeAsync(act))));
+            }
+        }
+
+        if (model.Row is null)
+        {
+            return;
+        }
+
+        var row = new TeamEncryptionCard(model, action => RunEncryptionAsync(model, action));
+        _cards[model.View.TeamId] = (row, Beside(model));
+        expander.Items.Add(row.Element);
+        if (model.SendAgain.Count > 0)
+        {
+            expander.Items.Add(Card(
+                "TeamSendAgain",
+                Strings.Plural("TeamSendAgainHeader", model.SendAgain.Count, model.SendAgain.Count),
+                Strings.Get("TeamSendAgainExplain"),
+                ActionButton(
+                    "TeamSendAgainOpen",
+                    "TeamSendAgainEllipsis",
+                    () => TeamEncryptionDialogs.SendAgainAsync(this, _workbench, model))));
+        }
+
+        if (model.Unreadable > 0)
+        {
+            expander.Items.Add(Card(
+                "TeamUnreadable",
+                Strings.Plural("TeamUnreadableHeader", model.Unreadable, model.Unreadable),
+                Strings.Get("TeamUnreadableExplain"),
+                ActionButton(
+                    "TeamUnreadableOpen",
+                    "TeamUnreadableEllipsis",
+                    () => TeamEncryptionDialogs.RemoveUnreadableAsync(this, _workbench, model))));
+        }
+    }
+
+    private async Task RunNoticeAsync(TeamLibraryNoticeAction action)
+    {
+        if (action == TeamLibraryNoticeAction.OpenAccountKeys)
+        {
+            _shell.ShowAccountKeys();
+            return;
+        }
+
+        _signInFailure = null;
+        try
+        {
+            await _workbench.SignInAsync().ConfigureAwait(true);
+        }
+        catch (TableProException exception)
+        {
+            _signInFailure = exception.Error;
+        }
+
+        Render();
+    }
+
+    private async Task RunEncryptionAsync(TeamEncryptionModel model, TeamEncryptionAction action)
+    {
+        switch (action)
+        {
+            case TeamEncryptionAction.TurnOn or TeamEncryptionAction.TurnOnAgain:
+                await TeamEncryptionDialogs.TurnOnAsync(this, _workbench, model.View).ConfigureAwait(true);
+                break;
+            case TeamEncryptionAction.Pause:
+                await model.PauseAsync().ConfigureAwait(true);
+                break;
+            case TeamEncryptionAction.Review:
+                await TeamEncryptionDialogs.ReviewItemsAsync(this, _workbench, model).ConfigureAwait(true);
+                break;
+            default:
+                await model.ResumeAsync().ConfigureAwait(true);
+                break;
+        }
+    }
+
     // A team's copy is named by that team's library, which this computer never saves; another team's copy of the same
     // connection keeps its id and may carry another name.
     private string? TeamCopyName(string team, CredentialToRotate credential) => _workbench.TeamLibrary.Connections
@@ -247,6 +460,7 @@ public sealed partial class TeamKeysView : UserControl
         {
             TeamKeyStatus.NoKeys when model.Team.IsOwner => Strings.Get("TeamKeyStatus_NoKeysCreate"),
             TeamKeyStatus.NoHolderLeft when model.Team.IsOwner => Strings.Get("TeamKeyStatus_NoHolderLeftRestart"),
+            TeamKeyStatus.Ended when model.Team.IsOwner => Strings.Get("TeamKeyStatus_EndedOwner"),
             // The pass that reads the team failed, as offline.
             TeamKeyStatus.ReadingKeys when model.LoadFailure is { } failure => Strings.Error(failure),
             TeamKeyStatus.Holder => Strings.Format("TeamKeyStatus_Holder", snapshot.Version ?? 0),
@@ -272,7 +486,11 @@ public sealed partial class TeamKeysView : UserControl
             TeamKeyStatus.NoKeys when model.Team.IsOwner =>
                 ActionButton("TeamKeysCreate", "TeamCreateKeys", model.CreateKeysAsync),
             TeamKeyStatus.NoHolderLeft when model.Team.IsOwner =>
-                ActionButton("TeamKeysRestart", "TeamStartOver", () => TeamDialogs.RestartAsync(this, _workbench, model)),
+                ActionButton("TeamKeysRestart", "TeamStartOver", () => TeamDialogs.RestartAsync(
+                    this,
+                    _workbench,
+                    model,
+                    _encryption.GetValueOrDefault(model.Team.Id))),
             TeamKeyStatus.AwaitingConfirmation or TeamKeyStatus.AwaitingAnotherAdmin =>
                 ActionButton("TeamKeysShowWords", "TeamShowMyWordsButton", () => TeamDialogs.OwnWordsAsync(this, _workbench)),
             TeamKeyStatus.RotationDue when model.Team.ManagesKeys =>

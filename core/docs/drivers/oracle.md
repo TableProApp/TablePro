@@ -1,15 +1,14 @@
 # Oracle Database
 
-Driver id `oracle`, crate `core/crates/drivers/oracle`. It runs on Oracle's own `oracledb` crate, pinned to `=26.0.0-beta.7`: pure Rust, the thin protocol, and no Instant Client to install. The contract it implements is in [adding-drivers.md](../adding-drivers.md).
+Driver id `oracle`, crate `core/crates/drivers/oracle`. It runs on Oracle's own `oracledb` crate, from [our fork](https://github.com/TableProApp/rust-oracledb) of `26.0.0-beta.7`: pure Rust, the thin protocol, and no Instant Client to install. The contract it implements is in [adding-drivers.md](../adding-drivers.md).
 
-The driver needs Oracle Database 12.1 or later.
+The driver needs Oracle Database 11.2 or later. The fork is what adds 11.2 ([ADR 0153](../decisions/0153-oracle-11-2-through-a-fork-we-keep.md)).
 
 ## Signing in
 
 A connection names a service or a SID, and signs in as itself, as `SYSDBA` or as `SYSOPER`. The Mac keeps these in fields of its own, and `core/crates/storage/src/connections/oracle.rs` reads and writes the same ones, so the connection syncs whole.
 
-- **Native Network Encryption is not supported.** A server that requires it refuses the login. TLS works. A connection from the Mac that requires it is refused as `ConfigError::OracleNetworkEncryption` while its TLS is off, since the server could let it in unencrypted.
-- **An account whose password has only a 10G verifier can't sign in.**
+- An account whose password has only a 10G verifier signs in through the fork too. The server compares that password in capitals.
 - A name with a parenthesis, a quote, `=`, `\`, `#` or a space in it is refused before the login, because it goes into a connect descriptor.
 
 ## TLS
@@ -17,6 +16,20 @@ A connection names a service or a SID, and signs in as itself, as `SYSDBA` or as
 A new connection starts with TLS off, as Oracle's own clients do on port 1521, and on `VerifyFull` on port 2484. There is no `Prefer`. `Require` and `VerifyFull` take a client certificate beside the password. `VerifyFull` also takes a CA file and another server name, on every route.
 
 A port that takes only TLS closes on a login in the clear without a word. The driver then tries a TLS handshake on that port, and reports `ServerRequiresTls` when it works.
+
+## Network encryption
+
+Oracle's own encryption, which a server can require in `sqlnet.ora` with no certificate. The client library refuses it, so the relay speaks it (`network_encryption/`) and shows the library a server that asked for nothing.
+
+`OracleLogin::encryption` has the four levels of `SQLNET.ENCRYPTION_CLIENT`, for encryption and checksums alike. `Accepted` is the default: encrypted only when the server asks. With `Required`, a server that offers none is `ConfigError::OracleNetworkEncryption`, before anything of the login goes out. With TLS on, `Required` counts as `Accepted`, since the connection is encrypted already.
+
+- The ciphers are AES with 256, 192 and 128 bits. The checksums are SHA-512, SHA-384, SHA-256, SHA-1 and MD5, and a server before 12.1 knows only the last two. The server picks. DES, 3DES and RC4 are never offered.
+- A server with no level or algorithm in common refuses with ORA-12660 or ORA-12650, as `LoginRefused`.
+- **A server with `SQLNET.ALLOW_WEAK_CRYPTO_CLIENTS=FALSE` refuses the login with ORA-12269.** It wants the newer exchange of Oracle's 2021 security patch, which the driver doesn't speak. TLS works there.
+- **It doesn't prove who the server is.** The keys come from a Diffie-Hellman exchange nobody signs, so it stops someone who listens, not someone in between. Only TLS with `VerifyFull` does both.
+- A packet gets longer when it is sealed, so a full one goes out as two.
+- The checksums of each direction follow a stream of masks, which starts again at a reset marker. A packet that fails its check ends the connection, and so does one that came unsealed, other than a marker, a control packet or one with no data.
+- A server takes the login in one packet (23ai) only in the clear, so the relay hides that offer from the library once it has negotiated.
 
 ## Connections
 
@@ -37,7 +50,7 @@ The crate's calls block, so each runs on Tokio's blocking pool.
 The crate opens a TCP address by itself and has no way to stop a running call. So each connection dials a small relay on `127.0.0.1` inside the app (`relay.rs`), and the relay talks to the server:
 
 - It opens the stream through the target's transport, so an SSH tunnel works.
-- It does the TLS, with rustls. The certificate is checked against the server name, never the relay's address.
+- It does the TLS, with rustls, and the [network encryption](#network-encryption). The certificate is checked against the server name, never the relay's address.
 - It follows a listener's redirect through the same transport, and runs the TLS handshake again when the listener hands the socket to a server process.
 - It writes Oracle's break marker between two packets, which is how Stop works.
 
@@ -90,6 +103,14 @@ The driver doesn't use `SET TRANSACTION READ ONLY`: a table read right after a s
 SQL\*Plus looks for commands on every line, inside a string or a quoted name too. A line that is only `/` in a view's text ends the statement, and a `HOST` on the next line then runs on the machine of whoever loads the file. So `dump/client_text.rs` checks each statement. It rewords a comment that would split, and skips an object whose strings or names would (`DumpSkipReason::SplitsApart`). A value never spans lines, in a dump or in an export of rows.
 
 External tables, tables of objects and tables with a nested table are skipped too. The export names everything it skipped.
+
+## Oracle 11.2
+
+- **The dictionary.** Nothing marks Oracle's own accounts there, so `catalog/dictionary.rs` lists them. It also says what stands in for each column and view 12.1 added.
+- **Paging** wraps the sorted read in two queries that count with `ROWNUM` (`OracleDialect::page_read`).
+- **No identity columns.** A new table with one is refused before anything is sent, and the editor's `ctab` snippet has one.
+- **Stop from the sessions list** ends a session. `ALTER SYSTEM CANCEL SQL` came with 18.
+- **Checksums** are SHA-1 and MD5 only.
 
 ## Values
 

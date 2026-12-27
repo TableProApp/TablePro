@@ -8,11 +8,22 @@ use tablepro_core::meta::TableRef;
 
 use crate::dialect::{OracleDialect, quote, string_literal};
 
+const FIRST_WITH_NEWER_COLUMNS: u32 = 12;
+
 pub(super) fn column_definition(dialect: &OracleDialect, column: &DraftColumn) -> Result<String, BuildDdlError> {
     let resolved = column.column_type.resolve(dialect, &column.name)?;
     let attributes = column.original.as_ref().map(|original| &original.attributes);
+    let older = dialect.major_version() < FIRST_WITH_NEWER_COLUMNS;
+    let refused = |operation| BuildDdlError::Refused {
+        column: column.name.clone(),
+        operation,
+        reason: RefusalReason::EngineUnsupported,
+    };
     let mut parts = vec![quote(&column.name), resolved.sql.clone()];
     if attributes.is_some_and(|attributes| attributes.visibility == ColumnVisibility::Invisible) {
+        if older {
+            return Err(refused(DdlOperation::AddColumn));
+        }
         parts.push("INVISIBLE".to_owned());
     }
     let default = default_sql(dialect, &column.name, &column.default, &resolved.column_type)?;
@@ -22,6 +33,9 @@ pub(super) fn column_definition(dialect: &OracleDialect, column: &DraftColumn) -
             generated.expression.as_sql()
         ));
     } else if column.auto_increment {
+        if older {
+            return Err(BuildDdlError::Unsupported(DdlOperation::AlterAutoIncrement));
+        }
         if default.is_some() {
             return Err(BuildDdlError::Refused {
                 column: column.name.clone(),
@@ -33,7 +47,11 @@ pub(super) fn column_definition(dialect: &OracleDialect, column: &DraftColumn) -
         parts.push(identity(attributes));
         return Ok(parts.join(" "));
     } else if let Some(default) = default {
-        parts.push(format!("{} {default}", default_keyword(attributes)));
+        let keyword = default_keyword(attributes);
+        if older && keyword != "DEFAULT" {
+            return Err(refused(DdlOperation::ColumnDefault));
+        }
+        parts.push(format!("{keyword} {default}"));
     }
     if !column.nullable {
         parts.push("NOT NULL".to_owned());
