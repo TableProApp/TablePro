@@ -10,6 +10,7 @@ import android.system.Os
 import java.security.KeyStore
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
+import kotlin.concurrent.thread
 
 /** The native library, and what Android has to give it before the first call (`core/crates/ffi/src/android.rs`). */
 internal object CoreLibrary {
@@ -25,6 +26,8 @@ internal object CoreLibrary {
         application.registerReceiver(TrustStoreReceiver, changed)
     }
 
+    // One at a time, so the last to finish is the last that read the store.
+    @Synchronized
     fun handOverAuthorities() {
         val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
         factory.init(null as KeyStore?)
@@ -47,5 +50,15 @@ private object TrustStoreReceiver : BroadcastReceiver() {
     override fun onReceive(
         context: Context,
         intent: Intent,
-    ) = CoreLibrary.handOverAuthorities()
+    ) {
+        val broadcast = goAsync()
+        // It is called on the main thread, and the phone's store is over a hundred files.
+        thread {
+            try {
+                CoreLibrary.handOverAuthorities()
+            } finally {
+                broadcast.finish()
+            }
+        }
+    }
 }
