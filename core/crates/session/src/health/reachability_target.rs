@@ -56,6 +56,27 @@ impl ReachabilityTarget {
         matches!(self, Self::Local)
     }
 
+    /// Whether the servers come from a DNS seed list or a host list with
+    /// one off this device. No check of a host answers for those, so their
+    /// target is `Local`, but a device without a network reaches none.
+    pub(crate) fn is_remote_list(target: &RequestTarget) -> bool {
+        let RequestTarget::Network {
+            endpoint,
+            ssh: None,
+            options,
+            ..
+        } = target
+        else {
+            return false;
+        };
+        let more = options.more_hosts(endpoint.port()).unwrap_or_default();
+        options.dns_seed_list
+            || options.uses_host_list()
+                && std::iter::once(endpoint)
+                    .chain(&more)
+                    .any(|server| !is_local_host(server.host()))
+    }
+
     fn for_endpoint(endpoint: &NetworkEndpoint) -> Self {
         if is_local_host(endpoint.host()) {
             Self::Local

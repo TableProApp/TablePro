@@ -22,6 +22,16 @@ insert_final_newline = false
 indent_size = 4
 max_line_length = 120
 
+# Kotlin, checked by ktlint
+[*.{kt,kts}]
+max_line_length = 120
+ktlint_code_style = ktlint_official
+ktlint_function_naming_ignore_when_annotated_with = Composable
+
+# Build scripts read as lists of settings, so a short call stays on the line of its value.
+[android/**/*.gradle.kts]
+ktlint_standard_multiline-expression-wrapping = disabled
+
 # Markdown files
 [*.md]
 trim_trailing_whitespace = false

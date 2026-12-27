@@ -21,7 +21,7 @@ Errors are typed enums, built with `thiserror` wherever they cross a crate bound
 
 | Variant | Meaning |
 |---|---|
-| `Transport(TransportError)` | The route failed: name resolution, refused, unreachable, a connect or SSH timeout, or an `SshFailure`. |
+| `Transport(TransportError)` | The route failed: name resolution, refused, unreachable, blocked by the system (`LocalNetworkBlocked`, on Android 17), a connect or SSH timeout, or an `SshFailure`. |
 | `Auth { diagnostics }` | The server refused the credentials, with its own explanation when it gave one. |
 | `LoginRefused(ServerDiagnostics)` | The server turned the login away for a reason other than the password, such as PostgreSQL's pg_hba.conf rules. The app offers no new password for it. |
 | `IntegratedAuth(String)` | An integrated login failed before the server saw it: GSSAPI on Linux and macOS, SSPI on Windows. |
@@ -59,7 +59,7 @@ Rules:
 | Category | Variants | What the app does |
 |---|---|---|
 | `Configuration` | `Config`, `Unsupported`, `DatabaseNotFound`; SSH setup failures | Names the setting to change. The session stops retrying until the user changes something. |
-| `Network` | `Transport` (resolution, refused, unreachable); an SSH forward that was rejected or could not open, or an SSH master that exited | Names the host and port. A session retries on a backoff. |
+| `Network` | `Transport` (resolution, refused, unreachable, blocked by the system); an SSH forward that was rejected or could not open, or an SSH master that exited | Names the host and port. A session retries on a backoff. |
 | `Tls` | `Tls` | One sentence per `TlsFailure`, with a remedy button where one exists. The session stops retrying. |
 | `Authentication` | `Auth`, `LoginRefused`, `IntegratedAuth`; SSH auth and host-key failures, and a cancelled SSH prompt | Says the login or the host key was refused, with the server's reason. Never echoes what was typed. The session stops retrying. |
 | `ReadOnly` | `ReadOnly` | Says who refused: this connection's setting, or the server. |

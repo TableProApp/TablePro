@@ -12,6 +12,16 @@
 # Local Windows build artifacts
 /windows/_build/
 
+# Gradle, the Kotlin compiler and Android Studio
+/android/**/build/
+/android/**/.gradle/
+/android/**/.kotlin/
+/android/**/.cxx/
+/android/local.properties
+/android/captures/
+*.jks
+*.keystore
+
 # Claude Code worktrees and per-session state
 .claude/worktrees/
 

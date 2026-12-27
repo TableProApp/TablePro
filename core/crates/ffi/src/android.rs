@@ -1,16 +1,18 @@
-// What Android gives an app and native code cannot reach by itself. The app calls `start`, then `trust_authorities`,
-// before it makes a `Core`.
+// What Android gives an app and native code cannot reach by itself. The app calls `start`, then `trustAuthorities`,
+// before it makes a `Core`. Both are JNI functions of `app.tablepro.interop.CoreLibrary`: the UniFFI API stays the same
+// on every platform, so Android's bindings also load a library built for the computer the tests run on.
 
 use std::ffi::c_void;
 use std::sync::OnceLock;
 
 use jni::errors::ThrowRuntimeExAndDefault;
-use jni::objects::{JClass, JObject};
+use jni::objects::{JByteArray, JClass, JObject, JObjectArray};
+use jni::sys::jint;
 use jni::{EnvUnowned, JavaVM};
 
 static JAVA_VM: OnceLock<JavaVM> = OnceLock::new();
 
-// `app.tablepro.interop.CoreLibrary.start(Context)`. JNA loads the library without a call to `JNI_OnLoad`, and the DNS
+// `CoreLibrary.start(Context)`. JNA loads the library without a call to `JNI_OnLoad`, and the DNS
 // resolver behind mongodb+srv reads the network's servers through the application's Context.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_tablepro_interop_CoreLibrary_start<'caller>(
@@ -46,9 +48,21 @@ pub(crate) fn attach_thread() {
     }
 }
 
-/// The phone's certificate authorities, each as DER, which every later connection is checked against. The app calls it
-/// again when the phone's store changes. Answers how many could be read.
-#[uniffi::export]
-fn trust_authorities(certificates: Vec<Vec<u8>>) -> u32 {
-    u32::try_from(tablepro_net::tls::trust_authorities(certificates)).unwrap_or(u32::MAX)
+// `CoreLibrary.trustAuthorities(byte[][])`: the phone's certificate authorities, each as DER, which every later
+// connection is checked against. The app calls it again when the phone's store changes. Answers how many could be read.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_tablepro_interop_CoreLibrary_trustAuthorities<'caller>(
+    mut env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    certificates: JObjectArray<'caller, JByteArray<'caller>>,
+) -> jint {
+    env.with_env(|env| -> jni::errors::Result<jint> {
+        let mut read = Vec::new();
+        for index in 0..certificates.len(env)? {
+            let certificate = certificates.get_element(env, index)?;
+            read.push(env.convert_byte_array(&certificate)?);
+        }
+        Ok(jint::try_from(tablepro_net::tls::trust_authorities(read)).unwrap_or(jint::MAX))
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
 }

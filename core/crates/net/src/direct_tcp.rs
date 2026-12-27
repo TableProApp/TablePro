@@ -9,6 +9,7 @@ use tablepro_core::{
 use tokio::time::Instant;
 
 use crate::dial::dial_addresses;
+use crate::local_network;
 
 #[derive(Debug, Clone)]
 pub struct DirectTcpTransport {
@@ -90,6 +91,10 @@ impl Transport for DirectTcpTransport {
 
     async fn explain_closed_stream(&self) -> Option<TransportError> {
         None
+    }
+
+    async fn held_back(&self, endpoints: &[NetworkEndpoint]) -> TransportError {
+        local_network::held_back(endpoints, local_network::block_check()).await
     }
 }
 
