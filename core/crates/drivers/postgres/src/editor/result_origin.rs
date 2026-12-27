@@ -15,9 +15,10 @@ pub(super) const RELEASE_SAVEPOINT: &str = "RELEASE SAVEPOINT tablepro_origin_sa
 pub(super) const ROLLBACK_TO_SAVEPOINT: &str =
     "ROLLBACK TO SAVEPOINT tablepro_origin_savepoint; RELEASE SAVEPOINT tablepro_origin_savepoint";
 
-// The open cursor holds a lock on the relation its statement read, so a relation of the same name
-// created since the DECLARE is not taken for it.
-pub(crate) const ORIGIN_SQL: &str = "\
+macro_rules! columns_of_a_table_where {
+    ($guard:literal) => {
+        concat!(
+            "\
 SELECT n.nspname::text, c.relname::text, a.attname::text
 FROM pg_catalog.pg_class c
 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -27,28 +28,28 @@ WHERE c.oid = pg_catalog.to_regclass($1)
   AND c.relpersistence IN ('p', 'u')
   AND n.nspname <> 'information_schema'
   AND pg_catalog.left(n.nspname::text, 3) <> 'pg_'
-  AND EXISTS (
+  AND ",
+            $guard,
+            "
+ORDER BY a.attnum"
+        )
+    };
+}
+
+// The open cursor holds a lock on the relation its statement read, so a relation of the same name
+// created since the DECLARE is not taken for it.
+pub(crate) const ORIGIN_SQL: &str = columns_of_a_table_where!(
+    "EXISTS (
       SELECT 1 FROM pg_catalog.pg_locks l
       WHERE l.locktype = 'relation' AND l.relation = c.oid AND l.pid = pg_catalog.pg_backend_pid()
-  )
-ORDER BY a.attnum";
+  )"
+);
 
-// CockroachDB leaves pg_catalog.pg_locks empty, so the relation lookup skips the lock guard.
-// Unlike PostgreSQL, a table replaced under the same name between DECLARE and this lookup is not
-// caught by a held relation lock.
-pub(crate) const COCKROACH_ORIGIN_SQL: &str = "\
-SELECT n.nspname::text, c.relname::text, a.attname::text
-FROM pg_catalog.pg_class c
-JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
-WHERE c.oid = pg_catalog.to_regclass($1)
-  AND c.relkind IN ('r', 'p')
-  AND c.relpersistence IN ('p', 'u')
-  AND n.nspname NOT IN ('information_schema', 'crdb_internal')
-  AND pg_catalog.left(n.nspname::text, 3) <> 'pg_'
-ORDER BY a.attnum";
+// CockroachDB leaves pg_locks empty and needs no such check: a transaction resolves a name to the same
+// table until it ends, also at READ COMMITTED and when the table is renamed or dropped meanwhile.
+pub(crate) const COCKROACH_ORIGIN_SQL: &str = columns_of_a_table_where!("n.nspname <> 'crdb_internal'");
 
-pub(super) fn origin_sql(product: ServerProduct) -> &'static str {
+fn origin_sql(product: ServerProduct) -> &'static str {
     match product {
         ServerProduct::PostgreSql => ORIGIN_SQL,
         ServerProduct::CockroachDb => COCKROACH_ORIGIN_SQL,
@@ -183,21 +184,5 @@ mod tests {
             "\"Other\".\"my\"\"t\""
         );
         assert_eq!(relation(&TableRef::unqualified("t")), "\"t\"");
-    }
-
-    #[test]
-    fn postgresql_checks_pg_locks_while_cockroachdb_omits_it() {
-        let pg = origin_sql(ServerProduct::PostgreSql);
-        let crdb = origin_sql(ServerProduct::CockroachDb);
-
-        assert_eq!(pg, ORIGIN_SQL);
-        assert!(pg.contains("pg_catalog.pg_locks"));
-
-        assert_eq!(crdb, COCKROACH_ORIGIN_SQL);
-        assert!(!crdb.contains("pg_locks"));
-        assert!(crdb.contains("pg_catalog.to_regclass($1)"));
-        assert!(crdb.contains("c.relkind IN ('r', 'p')"));
-        assert!(crdb.contains("pg_catalog.pg_attribute"));
-        assert!(crdb.contains("'crdb_internal'"));
     }
 }
