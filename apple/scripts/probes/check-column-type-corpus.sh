@@ -17,7 +17,7 @@
 # Usage:
 #   scripts/probes/check-column-type-corpus.sh <engine> [--only <type>] [--keep]
 #
-#   engine: postgresql, mysql, mariadb, clickhouse, duckdb, mssql, oracle, sqlite
+#   engine: postgresql, mysql, mariadb, clickhouse, duckdb, mssql, sqlite
 #   --only  run the columns whose declared type contains <type>
 #   --keep  leave the tables behind for a look
 #
@@ -61,7 +61,6 @@ IMAGE=""
 PORT_IN=""
 USER_DEFAULT=""
 DATABASE_DEFAULT=""
-FIELDS=""
 DOCKER_ENV=()
 READY=()
 case "$ENGINE" in
@@ -105,20 +104,12 @@ case "$ENGINE" in
         READY=(/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$PASSWORD_DEFAULT"
             -Q "IF DB_ID('tp_corpus') IS NULL CREATE DATABASE tp_corpus")
         ;;
-    oracle)
-        FOLDER=OracleDriverPlugin CLASS=OraclePlugin
-        # Not a slim image: those leave out Spatial, so SDO_GEOMETRY does not exist.
-        IMAGE=gvenzl/oracle-free:23-faststart PORT_IN=1521 PORT=15421 USER_DEFAULT=probe DATABASE_DEFAULT=FREEPDB1
-        DOCKER_ENV=(-e "ORACLE_PASSWORD=$PASSWORD_DEFAULT" -e APP_USER=probe -e "APP_USER_PASSWORD=$PASSWORD_DEFAULT")
-        READY=(healthcheck.sh)
-        FIELDS="oracleServiceName=FREEPDB1"
-        ;;
     sqlite)
         FOLDER=SQLiteDriverPlugin CLASS=SQLitePlugin
         LINK="$ROOT/Libs/libsqlite3_vendored.a -framework Security"
         ;;
     *)
-        echo "usage: $0 <postgresql|mysql|mariadb|clickhouse|duckdb|mssql|oracle|sqlite> [--only <type>] [--keep]" >&2
+        echo "usage: $0 <postgresql|mysql|mariadb|clickhouse|duckdb|mssql|sqlite> [--only <type>] [--keep]" >&2
         exit 3
         ;;
 esac
@@ -303,8 +294,8 @@ import TableProPluginKit
 enum Probe {
     static func main() async {
         let arguments = CommandLine.arguments
-        guard arguments.count >= 10 else {
-            print("usage: Probe <corpus> <host> <port> <user> <password> <database> <fields> <only> <keep>")
+        guard arguments.count >= 9 else {
+            print("usage: Probe <corpus> <host> <port> <user> <password> <database> <only> <keep>")
             exit(3)
         }
         let corpus: ColumnTypeCorpus
@@ -315,10 +306,6 @@ enum Probe {
             exit(3)
         }
         var fields: [String: String] = [:]
-        for pair in arguments[7].split(separator: ";") {
-            let parts = pair.split(separator: "=", maxSplits: 1).map(String.init)
-            if parts.count == 2 { fields[parts[0]] = parts[1] }
-        }
         if let variant = EnginePlugin.driverVariant(for: corpus.databaseTypeId) {
             fields["driverVariant"] = variant
         }
@@ -352,7 +339,7 @@ enum Probe {
         try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: work) }
 
-        let only = arguments[8]
+        let only = arguments[7]
         var runner = ColumnTypeCorpusRunner(
             corpus: corpus,
             driver: driver,
@@ -363,7 +350,7 @@ enum Probe {
             workDirectory: work
         )
         runner.tablePrefix = "tpc\(getpid() % 10_000)_"
-        runner.keepTables = arguments[9] == "1"
+        runner.keepTables = arguments[8] == "1"
         if !only.isEmpty {
             runner.includes = { $0.type.localizedCaseInsensitiveContains(only) }
         }
@@ -425,5 +412,5 @@ esac
 
 # A session takes the client's zone for TIMESTAMP WITH LOCAL TIME ZONE and the like, so the cells read the same on
 # every Mac. libpq sends PGTZ as the session's TimeZone, over whatever the server defaults to.
-TZ=UTC PGTZ=UTC "$WORK/.build/debug/Probe" "$CORPUS" "$HOST" "$PORT" "$USER_NAME" "$PASSWORD" "$DATABASE" "$FIELDS" \
+TZ=UTC PGTZ=UTC "$WORK/.build/debug/Probe" "$CORPUS" "$HOST" "$PORT" "$USER_NAME" "$PASSWORD" "$DATABASE" \
     "$ONLY" "$KEEP"

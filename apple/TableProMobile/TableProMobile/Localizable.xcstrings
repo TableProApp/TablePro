@@ -44839,34 +44839,6 @@
         }
       }
     },
-    "OracleNIO has no TLS fallback. Preferred connects in plain TCP. Use Required for TCPS to Oracle Autonomous Database." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OracleNIO에는 TLS 폴백이 없습니다. 선호는 평문 TCP로 연결합니다. Oracle Autonomous Database에 TCPS로 연결하려면 필수를 사용하십시오."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OracleNIO không có cơ chế dự phòng TLS. Preferred kết nối bằng TCP thường. Dùng Required cho TCPS tới Oracle Autonomous Database."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OracleNIO 没有 TLS 回退。“首选”将使用纯 TCP 连接。通过 TCPS 连接 Oracle Autonomous Database 时请使用“必需”。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OracleNIO 沒有 TLS 回退。「首選」將使用純 TCP 連線。透過 TCPS 連線 Oracle Autonomous Database 時請使用「必要」。"
-          }
-        }
-      }
-    },
     "Orange" : {
       "localizations" : {
         "ko" : {

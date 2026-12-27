@@ -1,16 +1,5 @@
 [
   {
-    "id": "bigint",
-    "name": "BigInt",
-    "version": "5.7.0",
-    "spdx": "MIT",
-    "copyrights": [
-      "Copyright (c) 2016-2017 Karoly Lorentey"
-    ],
-    "homepageURL": "https://github.com/attaswift/BigInt",
-    "textFile": "texts/bigint.txt"
-  },
-  {
     "id": "chinook",
     "name": "Chinook Database",
     "version": "vendored at ac32dbc3d, 2025-10-04",
@@ -114,17 +103,6 @@
     "textFile": "texts/openssl.txt"
   },
   {
-    "id": "oracle-nio",
-    "name": "OracleNIO",
-    "version": "rev:458421af20cd2c809898054d34048145c1a99e34",
-    "spdx": "Apache-2.0",
-    "copyrights": [
-      "Copyright (c) 2023 Timo Zacherl"
-    ],
-    "homepageURL": "https://github.com/TableProApp/oracle-nio",
-    "textFile": "texts/oracle-nio.txt"
-  },
-  {
     "id": "postgresql-libpq",
     "name": "PostgreSQL (libpq client library)",
     "version": "17.4",
@@ -173,140 +151,6 @@
     "copyrights": [],
     "homepageURL": "https://sqlite.org",
     "textFile": "texts/sqlite.txt"
-  },
-  {
-    "id": "swift-asn1",
-    "name": "swift-asn1",
-    "version": "1.7.1",
-    "spdx": "Apache-2.0",
-    "copyrights": [
-      "Copyright 2022 The SwiftASN1 Project",
-      "Copyright (c) 2019-2020 Apple Inc. and the SwiftASN1 project authors"
-    ],
-    "homepageURL": "https://github.com/apple/swift-asn1",
-    "textFile": "texts/swift-asn1.txt"
-  },
-  {
-    "id": "swift-async-algorithms",
-    "name": "swift-async-algorithms",
-    "version": "1.1.5",
-    "spdx": "Apache-2.0 WITH Swift-exception",
-    "copyrights": [
-      "Copyright (c) 2022 Apple Inc. and the Swift project authors"
-    ],
-    "homepageURL": "https://github.com/apple/swift-async-algorithms",
-    "textFile": "texts/swift-async-algorithms.txt"
-  },
-  {
-    "id": "swift-atomics",
-    "name": "swift-atomics",
-    "version": "1.3.1",
-    "spdx": "Apache-2.0 WITH Swift-exception",
-    "copyrights": [
-      "Copyright (c) 2020 - 2025 Apple Inc. and the Swift project authors"
-    ],
-    "homepageURL": "https://github.com/apple/swift-atomics",
-    "textFile": "texts/swift-atomics.txt"
-  },
-  {
-    "id": "swift-collections",
-    "name": "swift-collections",
-    "version": "1.6.0",
-    "spdx": "Apache-2.0 WITH Swift-exception",
-    "copyrights": [
-      "Copyright (c) 2021 - 2026 Apple Inc. and the Swift project authors"
-    ],
-    "homepageURL": "https://github.com/apple/swift-collections",
-    "textFile": "texts/swift-collections.txt"
-  },
-  {
-    "id": "swift-crypto",
-    "name": "swift-crypto",
-    "version": "4.5.1",
-    "spdx": "Apache-2.0",
-    "copyrights": [
-      "Copyright 2019 The SwiftCrypto Project",
-      "Copyright (c) 2019-2020 Apple Inc. and the SwiftCrypto project authors"
-    ],
-    "homepageURL": "https://github.com/apple/swift-crypto",
-    "textFile": "texts/swift-crypto.txt"
-  },
-  {
-    "id": "swift-distributed-tracing",
-    "name": "swift-distributed-tracing",
-    "version": "1.4.1",
-    "spdx": "Apache-2.0",
-    "copyrights": [
-      "Copyright (c) 2020-2023 Apple Inc. and the Swift Distributed Tracing project authors"
-    ],
-    "homepageURL": "https://github.com/apple/swift-distributed-tracing",
-    "textFile": "texts/swift-distributed-tracing.txt"
-  },
-  {
-    "id": "swift-log",
-    "name": "swift-log",
-    "version": "1.15.0",
-    "spdx": "Apache-2.0",
-    "copyrights": [
-      "Copyright 2018, 2019 The SwiftLog Project"
-    ],
-    "homepageURL": "https://github.com/apple/swift-log",
-    "textFile": "texts/swift-log.txt"
-  },
-  {
-    "id": "swift-nio-transport-services",
-    "name": "swift-nio-transport-services",
-    "version": "1.28.0",
-    "spdx": "Apache-2.0",
-    "copyrights": [
-      "Copyright (c) 2017-2021 Apple Inc. and the SwiftNIO project authors"
-    ],
-    "homepageURL": "https://github.com/apple/swift-nio-transport-services",
-    "textFile": "texts/swift-nio-transport-services.txt"
-  },
-  {
-    "id": "swift-service-context",
-    "name": "swift-service-context",
-    "version": "1.3.0",
-    "spdx": "Apache-2.0",
-    "copyrights": [
-      "Copyright 2024 The Swift Service Context Project"
-    ],
-    "homepageURL": "https://github.com/apple/swift-service-context",
-    "textFile": "texts/swift-service-context.txt"
-  },
-  {
-    "id": "swift-service-lifecycle",
-    "name": "swift-service-lifecycle",
-    "version": "2.11.0",
-    "spdx": "Apache-2.0",
-    "copyrights": [
-      "Copyright 2019-2023 The ServiceLifecycle Project"
-    ],
-    "homepageURL": "https://github.com/swift-server/swift-service-lifecycle",
-    "textFile": "texts/swift-service-lifecycle.txt"
-  },
-  {
-    "id": "swift-nio",
-    "name": "SwiftNIO",
-    "version": "2.101.3",
-    "spdx": "Apache-2.0",
-    "copyrights": [
-      "Copyright 2017, 2018 The SwiftNIO Project"
-    ],
-    "homepageURL": "https://github.com/apple/swift-nio",
-    "textFile": "texts/swift-nio.txt"
-  },
-  {
-    "id": "swift-nio-ssl",
-    "name": "SwiftNIOSSL",
-    "version": "2.37.2",
-    "spdx": "Apache-2.0",
-    "copyrights": [
-      "Copyright 2017, 2018 The SwiftNIO Project"
-    ],
-    "homepageURL": "https://github.com/apple/swift-nio-ssl",
-    "textFile": "texts/swift-nio-ssl.txt"
   },
   {
     "id": "tablepro-core-crates",

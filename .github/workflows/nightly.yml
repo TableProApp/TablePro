@@ -43,8 +43,6 @@ jobs:
 
   ios:
     uses: ./.github/workflows/ios-tests.yml
-    with:
-      oracle: true
 
   core:
     uses: ./.github/workflows/core.yml

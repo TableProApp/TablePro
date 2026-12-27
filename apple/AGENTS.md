@@ -8,7 +8,7 @@ Build with what AppKit, SwiftUI and the system offer, used the way Apple documen
 
 - `TablePro/`: the Mac app.
 - `Plugins/`: drivers and import and export formats, and `TableProPluginKit`, which they're built on. Edit PluginKit here. `TableProCore` only links to it.
-- `Packages/`: `TableProCore` is shared with iOS, and `TableProMacCore`, `TableProOracle`, `TableProEditor` and `TableProGrammars` are for the Mac. `TableProFFI` is the Rust core. If you rename a `TableProCore` target, change it in `.oss-scanner/swift/Package.swift` too.
+- `Packages/`: `TableProCore` is shared with iOS, and `TableProMacCore`, `TableProEditor` and `TableProGrammars` are for the Mac. `TableProFFI` is the Rust core. If you rename a `TableProCore` target, change it in `.oss-scanner/swift/Package.swift` too.
 - `Native/`: the Rust and Go bridges. `Libs/`: downloaded libraries, not in git.
 - `docs/storage.md`: where the apps keep every piece of data.
 - XcodeGen writes both `.xcodeproj` files from `project.yml`. Don't edit them by hand. Your signing settings go in `Configs/Secrets.xcconfig`.

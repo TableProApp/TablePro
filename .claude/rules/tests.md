@@ -21,7 +21,6 @@ Take the first row that fits. A target without the app is faster and steadier th
 | Code | Target | Runs in |
 | --- | --- | --- |
 | A TableProCore module, or logic a plugin shares with iOS | that module's `<Module>Tests` | `swift test` |
-| Oracle wire logic | `TableProOracleCoreTests` | `swift test` |
 | A TableProMacCore module, the editor, the grammars | that package's `<Module>Tests` | Unit plan |
 | A bundled driver, or an import or export format | `<Engine>DriverTests`, `FormatPluginTests` | Unit plan |
 | App code that needs the app running | `TableProTests` | Unit plan |
