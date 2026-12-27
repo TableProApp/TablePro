@@ -112,7 +112,7 @@ public sealed partial class ShellTests
         app.Find("NameDialogBox").AsTextBox().Text = "Production";
         app.PressDialogButton();
 
-        app.RightClick(app.FindByName("Production", tree));
+        app.RightClick(() => app.FindByName("Production", tree), () => app.TryFindMenuItem("Color") is not null);
         app.Click(app.OpenSubmenu("Color", "Red"), () => app.TryFindMenuItem("Red") is null);
 
         Assert.True(Retry.WhileFalse(
@@ -120,7 +120,7 @@ public sealed partial class ShellTests
             AppSession.Wait,
             throwOnTimeout: false).Success);
         // The menu opened again shows the colour checked, and the folder takes it.
-        app.RightClick(app.FindByName("Production", tree));
+        app.RightClick(() => app.FindByName("Production", tree), () => app.TryFindMenuItem("Color") is not null);
         app.OpenSubmenu("Color", "Red");
         app.Screenshot("124-group-color");
         Keyboard.Type(VirtualKeyShort.ESCAPE, VirtualKeyShort.ESCAPE);
