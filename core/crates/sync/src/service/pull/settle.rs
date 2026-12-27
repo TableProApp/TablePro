@@ -24,7 +24,7 @@ use crate::api::state::{
     RowRange, Standing, Table,
 };
 use crate::api::transport::{DeletedReason, PulledRecord};
-use crate::engine::{Judgement, base_of, settle, settle_moved};
+use crate::engine::{Judgement, base_of, last_fields, settle, settle_moved};
 
 #[derive(Debug, Default)]
 struct SettleInputs {
@@ -517,7 +517,7 @@ impl ServiceSync {
             .map(|row| row.field.clone())
             .collect();
         let mine_side = mine.as_ref().map(|mine| mine.fields.clone());
-        let base_fields = base_view.as_ref().and_then(|base| base.fields.as_ref());
+        let base_fields = live_fields(base_view.as_ref());
         let mine = mine.map(|mine| LocalRecord {
             fields: local_view(kind, pull.scope, &mine.fields, base_fields, &held_members),
             ..mine
@@ -610,7 +610,7 @@ impl ServiceSync {
         if open.is_some() && settled.base.is_some() && settled.conflict.is_none() {
             writes.resolved.push(key.clone());
         }
-        writes.bases.extend(settled.base);
+        writes.bases.extend(with_last_fields(kind, settled.base, base));
         writes.conflicts.extend(settled.conflict);
         writes.unheld.push(key);
     }
@@ -686,6 +686,21 @@ impl ServiceSync {
         }
         Ok(inputs)
     }
+}
+
+fn live_fields(base: Option<&BaseRow>) -> Option<&serde_json::Value> {
+    base.filter(|base| base.deleted.is_none())
+        .and_then(|base| base.fields.as_ref())
+}
+
+fn with_last_fields(kind: Kind, next: Option<BaseRow>, base: Option<&BaseRow>) -> Option<BaseRow> {
+    next.map(|next| match next.deleted {
+        Some(_) => BaseRow {
+            fields: last_fields(kind, base),
+            ..next
+        },
+        None => next,
+    })
 }
 
 // A record held whole until the person decides is new to the device: a later copy merges as a create, never against a base

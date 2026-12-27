@@ -107,7 +107,7 @@ Where this ADR is silent, 0114's rules for a personal record hold for a sealed t
 - The server still never merges. It takes a write on the matching tag or answers `conflict` with no fields.
 - The merge is 0044's team rule on the opened plaintext, with the floor's copy as the common copy. A field one side changed merges, a field both changed waits for Keep Mine or Keep Theirs.
 - An edit against a sealed deletion is a conflict too, as against a tombstone today. 0114's silent revival is for personal records only. Keep Mine writes the live record at the next revision.
-- **The question stays open when a teammate adds the item back.** The team's copy then waits whole for the review, sealed or not, and until the answer only the conflict has this device's side. Each later copy or deletion merges against that side. One that differs from it in no member both have ends the question, and this device's edit goes up.
+- **The question stays open when a teammate adds the item back.** The team's copy then waits whole for the review, sealed or not, and until the answer only the conflict has this device's side. Each later copy or deletion merges against that side. One that differs from it in no member both have ends the question, and this device's edit goes up. Keep Theirs takes back a refusal of the waiting copy: the review asks again, since the item lands only whole.
 - Approval of a changed destination ([0082](0082-a-team-conflict-decides-the-members-it-contests.md), [0085](0085-the-device-s-own-value-outlives-a-review-a-deletion-it-keeps-and-a-group-a-pull-deletes.md)) stays, and so does an envelope's wait for its connection's conflict ([0080](0080-team-secrets-follow-their-connection-s-conflict-and-an-edit-names-what-it-changes.md)).
 
 ### Keys over time

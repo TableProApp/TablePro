@@ -339,8 +339,12 @@ fn outcome(
                     Contest::None
                 }
             };
-            let split = split_under(kind, key, stored, &fields, rows, &contest);
+            let mut split = split_under(kind, key, stored, &fields, rows, &contest);
             if split.hold {
+                // Taking the team's side takes back a refusal of it, or the record would stay out with nothing asking.
+                if shown {
+                    approval::ask_again(&mut split, rows);
+                }
                 Outcome::Hold(split, fields)
             } else {
                 Outcome::Put(split.fields.clone(), Some(split))

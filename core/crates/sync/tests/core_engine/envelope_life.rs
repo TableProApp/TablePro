@@ -1401,3 +1401,97 @@ async fn a_tunnel_a_teammate_adds_with_the_connection_waits_beside_the_edit() {
         );
     }
 }
+
+async fn refuse_all(device: &Device) {
+    for one in device.sync.approvals().await.unwrap() {
+        device
+            .sync
+            .decide_record_approval(one.key, one.digest, false)
+            .await
+            .unwrap();
+    }
+}
+
+// The person refused the review of a connection a teammate added back, then took the teammate's side of the question
+// about it. The review asks again, or the connection would stay out with nothing left to answer.
+#[tokio::test]
+async fn keep_theirs_after_a_refusal_asks_about_the_connection_again() {
+    for encrypted in [false, true] {
+        for (saved, moves) in [(SAVED_PORT, true), (SAVED_PORT, false), (5432, false)] {
+            let case = format!("encrypted {encrypted}, saved {saved}, moves {moves}");
+            let world = shop_world(encrypted).await;
+            remove(&world.owner, &world).await;
+            publish_connection(&world.editor, world.team, connection("Mine", saved, setting("own"))).await;
+            added_back(&world, connection("Shop", 5432, setting("newer"))).await;
+            asked_and_unsent(&world, &case).await;
+            refuse_all(&world.editor).await;
+            let mut theirs = connection("Shop", 5432, setting("newer"));
+            if moves {
+                theirs = connection("Shop", 7777, setting("newest"));
+                theirs.settings["host"] = json!("moved.internal");
+                publish_connection(&world.owner, world.team, theirs.clone()).await;
+                asked_and_unsent(&world, &case).await;
+                refuse_all(&world.editor).await;
+            }
+
+            answer(&world.editor, ConflictChoice::KeepTheirs).await;
+            world.editor.pass().await;
+            assert_eq!(world.editor.sync.approvals().await.unwrap().len(), 1, "{case}");
+            assert_eq!(held_here(&world.editor, &world), None, "{case}");
+            everyone_catches_up(&world).await;
+
+            let (port, value) = if moves { (7777, "newest") } else { (5432, "newer") };
+            everyone_has(&world, "Shop", port, value, &case).await;
+            for device in [&world.owner, &world.editor, &world.viewer] {
+                let held = held_here(device, &world).unwrap();
+                assert_eq!(held["host"], theirs.settings["host"], "{case}, {:?}", device.row);
+            }
+        }
+    }
+}
+
+// An unencrypted team's server keeps a removed item's fields and writes one added back over them, so a tunnel or a
+// driver's field it no longer has must not come back for the others. A member a newer build wrote stays (0152, Writing).
+#[tokio::test]
+async fn a_connection_added_back_brings_nothing_of_the_removed_one() {
+    let tunnel = json!({"enabled": true, "host": "bastion.internal", "port": 22, "username": "ops",
+        "authMethod": "Password", "remoteFilePath": "/srv/shop.db", "newer": 1});
+    let bare = json!({"enabled": true, "host": "bastion.internal", "port": 22, "username": "ops",
+        "authMethod": "Password"});
+    for encrypted in [false, true] {
+        for kept_tunnel in [None, Some(&bare)] {
+            for by_teammate in [false, true] {
+                let case = format!("encrypted {encrypted}, {kept_tunnel:?}, by a teammate {by_teammate}");
+                let world = shop_world(encrypted).await;
+                let mut old = connection("Old", 5432, setting("old"));
+                old.settings["sshConfig"] = tunnel.clone();
+                old.settings["additionalFields"] = json!({"region": "eu", "schema": "old"});
+                old.settings["newer"] = json!({"a": 1});
+                publish_connection(&world.owner, world.team, old).await;
+                everyone_catches_up(&world).await;
+                remove(&world.owner, &world).await;
+                let mut back = connection("Shop", 5432, setting("new"));
+                back.settings["additionalFields"] = json!({"schema": "new"});
+                if let Some(kept) = kept_tunnel {
+                    back.settings["sshConfig"] = kept.clone();
+                }
+                let sharer = if by_teammate { &world.editor } else { &world.owner };
+                sharer.pass().await;
+                publish_connection(sharer, world.team, back.clone()).await;
+                answer(sharer, ConflictChoice::KeepMine).await;
+                everyone_catches_up(&world).await;
+
+                for device in [&world.owner, &world.editor, &world.viewer] {
+                    let held = held_here(device, &world).unwrap();
+                    let mut team_s = back.settings.clone();
+                    // The sharer's own copy never had it.
+                    if device.row != sharer.row || !held["newer"].is_null() {
+                        team_s["newer"] = json!({"a": 1});
+                    }
+                    assert_eq!(held, team_s, "{case}, {:?}", device.row);
+                }
+                everyone_has(&world, "Shop", 5432, "new", &case).await;
+            }
+        }
+    }
+}
