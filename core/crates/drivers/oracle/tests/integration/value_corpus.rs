@@ -4,7 +4,11 @@ use crate::conformance_engine::OracleEngine;
 
 impl ValueCorpusEngine for OracleEngine {
     fn value_corpus(&self) -> ValueCorpus {
-        ValueCorpus::Oracle
+        if self.indents_xml() {
+            ValueCorpus::Oracle21
+        } else {
+            ValueCorpus::Oracle
+        }
     }
 }
 
