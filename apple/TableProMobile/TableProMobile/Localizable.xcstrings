@@ -4822,7 +4822,32 @@
       }
     },
     "A client certificate needs both the certificate file and its key file. Choose both in the connection's SSL settings." : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "클라이언트 인증서에는 인증서 파일과 키 파일이 모두 필요합니다. 연결의 SSL 설정에서 두 파일을 모두 선택하십시오."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chứng chỉ máy khách cần cả tệp chứng chỉ và tệp khóa. Hãy chọn cả hai trong cài đặt SSL của kết nối."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "客户端证书同时需要证书文件和密钥文件。请在连接的 SSL 设置中选择这两个文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用戶端憑證同時需要憑證檔案和金鑰檔案。請在連線的 SSL 設定中選擇這兩個檔案。"
+          }
+        }
+      }
     },
     "A client certificate needs its client key. In the connection's SSL/TLS settings, choose the client key, or clear the client certificate." : {
       "localizations" : {
@@ -8902,7 +8927,32 @@
       }
     },
     "Another session holds a lock this statement needs. Run it again once that session has finished." : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 문에 필요한 잠금을 다른 세션이 보유하고 있습니다. 해당 세션이 끝난 후 다시 실행하십시오."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Một phiên khác đang giữ khóa mà câu lệnh này cần. Hãy chạy lại sau khi phiên đó hoàn tất."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一个会话持有此语句所需的锁。请在该会话完成后重新运行。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一個工作階段持有此陳述式所需的鎖定。請在該工作階段完成後重新執行。"
+          }
+        }
+      }
     },
     "Another task needs this connection alone. Try again when it ends." : {
       "extractionState" : "manual",
@@ -44720,7 +44770,32 @@
       }
     },
     "Oracle cannot make this change to %@." : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle에서는 %@에 이 변경을 적용할 수 없습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle không thể thực hiện thay đổi này trên %@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 无法对 %@ 进行此更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 無法對 %@ 進行此變更。"
+          }
+        }
+      }
     },
     "Oracle has no TLS fallback. Preferred connects in plain TCP. Use Required for TCPS to Oracle Autonomous Database." : {
 
@@ -67643,7 +67718,32 @@
       }
     },
     "The Oracle server has no room for another session. Close other connections to it, or ask the DBA to raise its limit." : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 서버가 세션을 더 받을 수 없습니다. 이 서버에 대한 다른 연결을 닫거나 DBA에게 한도를 늘려 달라고 요청하십시오."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Máy chủ Oracle không còn chỗ cho phiên mới. Hãy đóng các kết nối khác tới máy chủ này, hoặc nhờ DBA tăng giới hạn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 服务器无法再容纳新的会话。请关闭与它的其他连接，或让 DBA 提高上限。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oracle 伺服器無法再容納新的工作階段。請關閉與它的其他連線，或要求 DBA 提高上限。"
+          }
+        }
+      }
     },
     "The Oracle server stopped answering during the %@ step of the login." : {
       "extractionState" : "manual",
@@ -67998,7 +68098,32 @@
       }
     },
     "The query did not finish within the configured timeout, so it was stopped." : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "쿼리가 설정된 제한 시간 내에 완료되지 않아 중지되었습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Truy vấn không hoàn tất trong thời gian chờ đã cấu hình nên đã bị dừng."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查询未在配置的超时时间内完成，因此已停止。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查詢未在設定的逾時內完成，因此已停止。"
+          }
+        }
+      }
     },
     "The query did not finish within the configured timeout, so the connection was reset. Run the query again." : {
       "extractionState" : "manual",
@@ -68509,7 +68634,32 @@
       }
     },
     "The result holds a value the driver could not read (%@)." : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "결과에 드라이버가 읽을 수 없는 값이 있습니다(%@)."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kết quả chứa một giá trị mà driver không đọc được (%@)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结果中包含驱动无法读取的值（%@）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結果中包含驅動程式無法讀取的值（%@）。"
+          }
+        }
+      }
     },
     "The row filter on %@ was not a single expression, so every row was exported." : {
       "localizations" : {
@@ -71104,7 +71254,32 @@
       }
     },
     "The statement has a parameter with no value. Give every parameter a value and run it again." : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "문에 값이 없는 매개변수가 있습니다. 모든 매개변수에 값을 지정한 후 다시 실행하십시오."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Câu lệnh có một tham số chưa có giá trị. Hãy nhập giá trị cho mọi tham số rồi chạy lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语句中有未赋值的参数。请为每个参数指定值，然后重新运行。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "陳述式中有未指定值的參數。請為每個參數指定值，然後重新執行。"
+          }
+        }
+      }
     },
     "The statement was stopped, and the server rolled back the transaction it ran in. Every change since that transaction began is undone." : {
       "extractionState" : "manual",
@@ -72971,7 +73146,32 @@
       }
     },
     "This build of TablePro cannot do that on Oracle." : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 TablePro 빌드에서는 Oracle에서 이 작업을 수행할 수 없습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bản dựng TablePro này không thể thực hiện việc đó trên Oracle."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此版本的 TablePro 无法在 Oracle 上执行该操作。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此版本的 TablePro 無法在 Oracle 上執行該操作。"
+          }
+        }
+      }
     },
     "This can't be undone." : {
       "localizations" : {
@@ -73765,6 +73965,34 @@
         }
       }
     },
+    "This connection is still reading the rows of another statement. Wait for it to finish, or stop it." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 연결은 아직 다른 문의 행을 읽고 있습니다. 끝날 때까지 기다리거나 중지하십시오."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kết nối này vẫn đang đọc các hàng của một câu lệnh khác. Hãy chờ câu lệnh đó hoàn tất, hoặc dừng nó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此连接仍在读取另一条语句的行。请等待其完成，或将其停止。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此連線仍在讀取另一個陳述式的資料列。請等待其完成，或將其停止。"
+          }
+        }
+      }
+    },
     "This connection keeps SQL from reaching files outside the database, so DuckDB did not open %@. Turn on Allow File Access for the connection to let it." : {
       "localizations" : {
         "ko" : {
@@ -73878,7 +74106,32 @@
       }
     },
     "This connection requires Native Network Encryption, and the server does not offer it. Ask the DBA to enable it, or use TLS instead by setting an SSL mode." : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 연결에는 네이티브 네트워크 암호화가 필요하지만 서버에서 제공하지 않습니다. DBA에게 활성화를 요청하거나, SSL 모드를 설정하여 TLS를 대신 사용하십시오."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kết nối này bắt buộc mã hóa mạng gốc, nhưng máy chủ không hỗ trợ. Hãy nhờ DBA bật tính năng này, hoặc đặt chế độ SSL để dùng TLS thay thế."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此连接要求使用原生网络加密，但服务器未提供。请让 DBA 启用它，或设置 SSL 模式改用 TLS。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此連線要求使用原生網路加密，但伺服器未提供。請要求 DBA 啟用，或設定 SSL 模式改用 TLS。"
+          }
+        }
+      }
     },
     "This connection signs in with a Google Cloud service account, and this device does not have its key." : {
       "localizations" : {
