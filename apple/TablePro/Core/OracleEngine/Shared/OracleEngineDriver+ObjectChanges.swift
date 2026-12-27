@@ -65,7 +65,6 @@ nonisolated extension OracleEngineDriver {
                 return String(format: String(localized: "%@ is no longer a view, so it was not renamed."), name)
             }
             return String(
-                // swiftlint:disable:next line_length
                 format: String(localized: "Oracle renames a view only in the schema of the user signed in, so this view in %@ cannot be renamed."),
                 effectiveSchema(schema)
             )
