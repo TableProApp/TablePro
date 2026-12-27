@@ -592,6 +592,46 @@ async fn a_run_reports_the_transaction_it_leaves_open() {
 }
 
 #[tokio::test]
+async fn a_check_of_a_live_session_leaves_its_open_transaction() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session, editor) = fixture(dir.path()).await;
+    run(&editor, "BEGIN", RunSettings::default()).await;
+    run(
+        &editor,
+        "INSERT INTO people (name) VALUES ('Linus')",
+        RunSettings::default(),
+    )
+    .await;
+
+    session.check_connection();
+    session.reachability(false);
+    let changed = tokio::time::timeout(
+        Duration::from_secs(1),
+        session.health_change(SessionHealthTag::Online, None),
+    )
+    .await;
+    let (_, kept, _) = run(
+        &editor,
+        "DELETE FROM people WHERE name = 'Linus'",
+        RunSettings::default(),
+    )
+    .await;
+
+    assert!(changed.is_err(), "the session did not stay online: {changed:?}");
+    assert!(editor.loss().is_none());
+    assert!(
+        matches!(
+            kept.last(),
+            Some(RunEvent::Finished {
+                transaction: TransactionStateTag::InTransaction,
+                ..
+            })
+        ),
+        "{kept:?}"
+    );
+}
+
+#[tokio::test]
 async fn an_open_file_is_online_and_a_cancel_ends_the_wait_for_a_change() {
     let dir = tempfile::tempdir().unwrap();
     let (_core, session, _editor) = fixture(dir.path()).await;

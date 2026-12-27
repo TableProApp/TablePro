@@ -311,7 +311,8 @@ A `Session` is one open connection. It checks the server every 30 seconds, excep
 
 - **Some failures wait for the person**: a wrong password, a TLS problem, wrong settings or an SSH host key to review.
 - **A read that lost its connection runs once more** after the reconnect. A save never does, since it may have reached the server.
-- **The app reports network changes and sleep.** A session whose server can't be reached waits, and reconnects when it can.
+- **The app reports network changes and sleep.** A session whose server can't be reached waits, and reconnects when it can. Through the FFI that is `DatabaseSession::reachability`.
+- **An app that comes back asks for a check, not a reconnect.** `check_connection` leaves a connection that answers alone, with its open transaction, and dials again only one that is gone. `reconnect` always dials.
 - **A changed SSH host key is never accepted without asking.** After the person agrees, ssh itself checks and saves the key.
 
 `SchemaCatalog` holds the schemas, tables and columns the window has read. Views that ask for the same thing share one read, and a failed refresh keeps the old list.

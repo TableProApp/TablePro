@@ -30,7 +30,9 @@ pub use connect::{
     ConnectionMetadata, Connector, CredentialSource, DriverConnector, NoStoredCredentials, PendingSave, PendingSession,
     PersistReport, RefreshedRequest, RequestTarget, persist_pending_save, resolve_saved,
 };
-pub use health::{FailureCause, LinkGeneration, MonitorSignal, ReachabilityTarget, ReviewedHostKey, SessionHealth};
+pub use health::{
+    FailureCause, LinkGeneration, MonitorSignal, Reachability, ReachabilityTarget, ReviewedHostKey, SessionHealth,
+};
 pub use link::{CloseReport, ConnectionLease, EstablishedConnection};
 pub use operation::{DeadlinePolicy, DefaultDeadlines, OperationError, OperationKind, OperationRunner};
 pub use registry::{ClaimError, RegistryEvent, SessionClaim, SessionKey, SessionRegistry};

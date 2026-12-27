@@ -16,7 +16,9 @@ use tablepro_core::{
 };
 use tablepro_session::completion::read_catalog;
 use tablepro_session::runtime::{Tasks, catch_panic};
-use tablepro_session::{FailureCause, MonitorSignal, OperationError, OperationKind, Session, SessionHealth};
+use tablepro_session::{
+    FailureCause, MonitorSignal, OperationError, OperationKind, Reachability, Session, SessionHealth,
+};
 use tablepro_storage::SavedQueries;
 use tablepro_storage::saved_queries::{SavedQuery, offered_snippets};
 use tokio_util::sync::CancellationToken;
@@ -577,9 +579,25 @@ impl DatabaseSession {
         .await
     }
 
-    // Connects again now, which is also the only way out of a failed health.
+    // Connects again now, which is also the only way out of a failed health. An open transaction is lost.
     pub fn reconnect(&self) {
         self.session.signal(MonitorSignal::RetryNow);
+    }
+
+    // For an app that comes back or changes networks: a connection that answers is left alone with its open
+    // transaction, and one that is gone is dialled again. What it finds comes through `health_change`.
+    pub fn check_connection(&self) {
+        self.session.check_connection();
+    }
+
+    // Whether the device has a network. Without one a lost session waits instead of dialling, and dials at once when
+    // it is back; one still up stays up. A server on this device is never offline.
+    pub fn reachability(&self, reachable: bool) {
+        self.session.report_reachability(if reachable {
+            Reachability::Reachable
+        } else {
+            Reachability::Unreachable
+        });
     }
 
     // None when the statement cannot run again or the engine can order by neither name nor position.
