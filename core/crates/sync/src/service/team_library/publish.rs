@@ -2,7 +2,7 @@
 // the store under the session lock, then a pass that pushes it. What a publish wrote of this device's own items
 // becomes this device's to remove once the team holds it as sent.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -13,6 +13,7 @@ use tablepro_storage::{TeamLibraryCopy, TeamLibraryKind, TeamLibraryRef};
 use super::super::library_seal::{CAPABILITY, pinned};
 use super::super::{ServiceSync, Session, begin};
 use super::plan::{Planned, TeamView, kind_of, same_item, secret_targets};
+use super::secrets::drop_kept;
 use super::unsent::{Unsent, settled};
 use super::writes;
 use crate::adapters::approval::{self, Contest, split_under};
@@ -46,11 +47,9 @@ impl ServiceSync {
         let items = self.team_items(scope).await?;
         let bases = self.team_bases(scope).await?;
         let local = self.team_local(scope).await?;
-        let view = TeamView::new(&items, &bases, &local);
-        // An earlier save still asked about is what its secrets are sealed for, and the store does not have it.
-        let mut copies = self.asked_about(scope).await?;
-        copies.extend(shown);
-        let targets = secret_targets(&view, &copies, secrets);
+        let mut view = TeamView::new(&items, &bases, &local);
+        view.asked = self.asked_about(scope).await?;
+        let targets = secret_targets(&view, &shown, secrets);
         let planned = plan(&view);
         let removed: Vec<String> = planned
             .iter()
@@ -212,8 +211,18 @@ impl ServiceSync {
             }
         }
         let claims = claims_of(planned);
+        let removed: HashSet<String> = planned
+            .iter()
+            .filter(|planned| matches!(planned, Planned::Delete { .. }))
+            .map(Planned::item)
+            .filter(|item| item.kind == TeamLibraryKind::Connection)
+            .map(|item| item.id.to_lowercase())
+            .collect();
         self.team_commit_check()?;
         self.update_local_holding(scope, Some(read), move |local| {
+            drop_kept(&mut local.kept_envelopes, |connection| {
+                !removed.contains(&connection.to_lowercase())
+            });
             for (kind, id, claim) in claims {
                 local
                     .claims

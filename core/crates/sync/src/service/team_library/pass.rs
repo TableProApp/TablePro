@@ -6,7 +6,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::Value;
-use tablepro_records::Kind;
 use tablepro_records::record_id::library_ids_match;
 use tablepro_storage::{TeamLibraryCopy, TeamLibraryItem, TeamLibraryKind};
 
@@ -16,7 +15,7 @@ use super::{against_deletion, library_kind, team_of};
 use crate::adapters::conflict::settled;
 use crate::api::control::{ConflictChoice, conflict_digest};
 use crate::api::error::SyncError;
-use crate::api::ids::{KindName, RecordKey, ScopeName};
+use crate::api::ids::{RecordKey, ScopeName};
 use crate::api::state::{ConflictRow, Row, RowKey, RowRange, Table};
 
 impl ServiceSync {
@@ -121,15 +120,17 @@ impl ServiceSync {
     // The connections this device keeps against a teammate's deletion, while the choice waits.
     async fn contested_against_deletion(&self, scope: ScopeName) -> Result<Vec<String>, SyncError> {
         let asked = self.asked_about(scope).await?;
-        Ok(asked.into_iter().map(|item| item.id).collect())
+        let connections = asked
+            .into_iter()
+            .filter(|item| item.kind == TeamLibraryKind::Connection);
+        Ok(connections.map(|item| item.id).collect())
     }
 
-    // The connections this device keeps against the team's deletion, as it would send each.
+    // The items this device keeps against the team's deletion, as it would send each.
     pub(super) async fn asked_about(&self, scope: ScopeName) -> Result<Vec<TeamLibraryItem>, SyncError> {
-        let connections = RowRange::ScopeKind(Table::Conflicts, scope, KindName::of(Kind::LibraryConnection));
         Ok(begin(&self.state)
             .await?
-            .scan(&connections)
+            .scan(&RowRange::Scope(Table::Conflicts, scope))
             .await?
             .into_iter()
             .filter_map(|row| match row {
@@ -139,7 +140,7 @@ impl ServiceSync {
                     theirs: None,
                     ..
                 }) => Some(TeamLibraryItem {
-                    kind: TeamLibraryKind::Connection,
+                    kind: key.kind.known().and_then(library_kind)?,
                     id: key.record_id,
                     fields,
                 }),

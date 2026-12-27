@@ -34,6 +34,8 @@ pub(super) struct TeamView<'a> {
     pub(super) items: &'a [TeamLibraryItem],
     pub(super) bases: &'a [(TeamLibraryKind, BaseRow)],
     pub(super) local: &'a TeamLibraryLocal,
+    // What this device keeps against the team's deletion until the person answers, which the store does not hold.
+    pub(super) asked: Vec<TeamLibraryItem>,
     collided: HashSet<(TeamLibraryKind, String)>,
 }
 
@@ -138,6 +140,7 @@ impl<'a> TeamView<'a> {
             items,
             bases,
             local,
+            asked: Vec::new(),
             collided,
         }
     }
@@ -152,6 +155,12 @@ impl<'a> TeamView<'a> {
 
     fn held(&self, kind: TeamLibraryKind, id: &str) -> Option<&TeamLibraryItem> {
         self.items
+            .iter()
+            .find(|item| item.kind == kind && library_ids_match(&item.id, id))
+    }
+
+    fn asked(&self, kind: TeamLibraryKind, id: &str) -> Option<&TeamLibraryItem> {
+        self.asked
             .iter()
             .find(|item| item.kind == kind && library_ids_match(&item.id, id))
     }
@@ -312,7 +321,8 @@ pub(super) fn connections(view: &TeamView<'_>, connections: &[TeamConnection]) -
 // the connection itself out: an id in other case, or a copy Keep Theirs turned down. A publish that names no secret and
 // leaves the copy going where the team's goes, using the same secrets, changes no envelope. Every kind a publish has no
 // value for keeps the team's envelope, as an edit's kinds it does not name do (0101). `shown` is what the person saw as
-// the publish began: a connection the team deleted since still has its secrets sealed for that copy.
+// the publish began: a connection the team deleted since still has its secrets sealed for that copy, or for an earlier
+// save still asked about.
 pub(super) fn secret_targets(
     view: &TeamView<'_>,
     shown: &[TeamLibraryItem],
@@ -335,6 +345,7 @@ pub(super) fn secret_targets(
             let here = view.held(kind, &id);
             let against_deletion = here.is_none() && view.deleted(kind, &id);
             let held = here
+                .or_else(|| view.asked(kind, &id))
                 .or_else(|| {
                     shown
                         .iter()
@@ -611,7 +622,7 @@ fn deletions(mut removed: Vec<TeamItemRef>) -> Vec<Planned> {
         .collect()
 }
 
-// The named items the team holds, in the spelling it stores.
+// The named items the team holds, in the spelling it stores, and those still asked about, which answers the question.
 pub(super) fn removals(view: &TeamView<'_>, items: &[TeamItemRef]) -> Vec<Planned> {
     let mut planned: Vec<Planned> = Vec::new();
     for item in items {
@@ -620,6 +631,7 @@ pub(super) fn removals(view: &TeamView<'_>, items: &[TeamItemRef]) -> Vec<Planne
         }
         let Some(held) = view
             .held(item.kind, &item.id)
+            .or_else(|| view.asked(item.kind, &item.id))
             .filter(|held| !view.tangled(held.kind, &held.id, &held.fields))
         else {
             continue;

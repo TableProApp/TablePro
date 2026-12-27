@@ -617,3 +617,64 @@ async fn a_connection_saved_over_an_ended_removal_follows_the_answer() {
         }
     }
 }
+
+// The remover's app never returns, so this device alone ends what it left half sent.
+#[tokio::test]
+async fn removing_a_connection_still_asked_about_takes_its_password_too() {
+    for encrypted in [false, true] {
+        for ended in [false, true] {
+            for (port, secrets) in [(5432, TeamSecrets::Keep), (6000, untouched()), (6000, password())] {
+                let case = format!("encrypted {encrypted}, ended {ended}, {port}");
+                let mut world = shop_world(encrypted).await;
+                if ended {
+                    remove(&world.owner, &world).await;
+                } else {
+                    killed_removing(&mut world, Killed::Answered).await;
+                }
+                publish_connection(&world.editor, world.team, connection("Shop 2", port, secrets)).await;
+                assert_eq!(world.editor.sync.conflicts().await.unwrap().len(), 1, "{case}");
+
+                let removed = remove(&world.editor, &world).await;
+
+                assert_eq!((removed.unsent, removed.problem), (0, None), "{case}");
+                assert!(world.editor.sync.conflicts().await.unwrap().is_empty(), "{case}");
+                assert!(!password_lives(&world), "{case}");
+                assert_eq!(copies_here(&world.editor, &world), 0, "{case}");
+                for device in [&world.viewer, &world.editor] {
+                    device.pass().await;
+                    assert_eq!(copies_here(device, &world), 0, "{case}, {:?}", device.row);
+                }
+                publish_connection(&world.editor, world.team, connection("Shop 3", 5432, untouched())).await;
+                assert_eq!(copies_here(&world.editor, &world), 0, "no password comes back: {case}");
+            }
+        }
+    }
+}
+
+// No pass has ended since the removal, so nothing but the removal itself has dropped the kept copy.
+#[tokio::test]
+async fn a_connection_removed_and_added_again_offline_brings_no_password_back() {
+    for encrypted in [false, true] {
+        let world = shop_world(encrypted).await;
+        remove(&world.owner, &world).await;
+        publish_connection(&world.editor, world.team, connection("Shop 2", 5432, untouched())).await;
+        assert_eq!(copies_here(&world.editor, &world), 1, "it waits for the answer");
+
+        world.editor.wire.set_offline(true);
+        remove(&world.editor, &world).await;
+        publish_connection(&world.editor, world.team, connection("Shop 3", 5432, untouched())).await;
+        world.editor.wire.set_offline(false);
+        keep_mine(&world.editor).await;
+        everyone_catches_up(&world).await;
+
+        assert!(!password_lives(&world), "encrypted {encrypted}");
+        for device in [&world.owner, &world.editor, &world.viewer] {
+            assert_eq!(
+                copies_here(device, &world),
+                0,
+                "encrypted {encrypted}, {:?}",
+                device.row
+            );
+        }
+    }
+}
