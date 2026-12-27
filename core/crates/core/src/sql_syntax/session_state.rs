@@ -54,7 +54,8 @@ pub fn session_state_after(sql: &str, grammar: SqlGrammar, held: &Held, complete
                 SqlGrammar::Oracle => oracle(statement, &mut held),
                 SqlGrammar::Sqlite => temporary(statement, |schema| schema.eq_ignore_ascii_case("temp"), &mut held),
                 SqlGrammar::DuckDb => duckdb(statement, &mut held),
-                SqlGrammar::ClickHouse | SqlGrammar::Cql | SqlGrammar::Redis | SqlGrammar::Mongo => {}
+                SqlGrammar::ClickHouse => clickhouse(statement, &mut held),
+                SqlGrammar::Cql | SqlGrammar::Redis | SqlGrammar::Mongo => {}
             }
         }
         held
@@ -268,6 +269,15 @@ fn duckdb(tokens: &Tokens<'_>, held: &mut Held) {
         } else if !is_any(tokens.get(1), &["GLOBAL"]) {
             held.insert(SessionSettings);
         }
+    }
+}
+
+// ClickHouse keeps temp tables, settings, query parameters and active roles on the session;
+// `SET DEFAULT ROLE` changes account defaults, and `temp` is a normal database.
+fn clickhouse(tokens: &Tokens<'_>, held: &mut Held) {
+    temporary(tokens, |_| false, held);
+    if is_any(tokens.first(), &["SET"]) && tokens.get(1).is_some() && !spells(tokens, 1, &["DEFAULT", "ROLE"]) {
+        held.insert(SessionSettings);
     }
 }
 
@@ -565,6 +575,39 @@ mod tests {
                 ("SET threads = 4", &[SessionSettings]),
                 ("SET GLOBAL threads = 4", &[]),
             ],
+        );
+    }
+
+    #[test]
+    fn clickhouse_statements_leave_their_state() {
+        check(
+            SqlGrammar::ClickHouse,
+            &[
+                ("CREATE TEMPORARY TABLE t (id Int32)", &[TemporaryObjects]),
+                ("CREATE TEMP TABLE t (id Int32)", &[TemporaryObjects]),
+                ("CREATE OR REPLACE TEMPORARY TABLE t (id Int32)", &[TemporaryObjects]),
+                ("CREATE TEMPORARY TABLE IF NOT EXISTS t (id Int32)", &[TemporaryObjects]),
+                ("CREATE TABLE temp.t (id Int32)", &[]),
+                ("CREATE TABLE t (id Int32)", &[]),
+                ("SET max_threads = 4", &[SessionSettings]),
+                ("SET ROLE reader", &[SessionSettings]),
+                ("SET ROLE DEFAULT", &[SessionSettings]),
+                ("SET DEFAULT ROLE reader TO alice", &[]),
+                ("SET param_x = '1'", &[SessionSettings]),
+                ("SET PARAM x = '1'", &[SessionSettings]),
+                ("SET readonly", &[SessionSettings]),
+                ("SET", &[]),
+                ("USE analytics", &[]),
+                ("ALTER TABLE t UPDATE a = 1 WHERE id = 2", &[]),
+                ("SELECT 1", &[]),
+                ("SELECT 1 SETTINGS max_threads = 4", &[]),
+                ("SELECT 'SET max_threads = 4' // SET a = 1", &[]),
+            ],
+        );
+        let held = Held::from([TemporaryObjects, SessionSettings]);
+        assert_eq!(
+            session_state_after("DISCARD ALL", SqlGrammar::ClickHouse, &held, true),
+            held
         );
     }
 
