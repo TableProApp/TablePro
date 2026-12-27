@@ -4170,7 +4170,7 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     sbyte uniffi_tablepro_ffi_fn_method_queryeditor_is_lost(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+     RustBuffer uniffi_tablepro_ffi_fn_method_queryeditor_loss(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -13652,7 +13652,7 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     ushort uniffi_tablepro_ffi_checksum_method_queryeditor_is_lost(
+     ushort uniffi_tablepro_ffi_checksum_method_queryeditor_loss(
     );
 
     #if NET8_0_OR_GREATER
@@ -20316,9 +20316,9 @@ static class _UniFFILib {
             }
         }
         {
-            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_queryeditor_is_lost();
-            if (checksum != 58388) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_queryeditor_is_lost` checksum `58388`, library returned `{checksum}`");
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_queryeditor_loss();
+            if (checksum != 11698) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_queryeditor_loss` checksum `11698`, library returned `{checksum}`");
             }
         }
         {
@@ -32472,11 +32472,11 @@ internal interface IQueryEditor {
     string? Database();
     QueryRun Explain(string @variantId, string @statement, RunSettings @settings, RunListener @listener);
     /// <summary>
-    /// The editor's connection is gone. It is never opened again by
-    /// itself, since its transaction would not come back with it, so the
-    /// tab opens a new editor.
+    /// What went with the editor's connection, as the runs before the loss left it. `None` while the connection is
+    /// there. It is never opened again by itself, since none of this would come back with it, so the tab opens a new
+    /// editor.
     /// </summary>
-    bool IsLost();
+    SessionLoss? Loss();
     /// <summary>
     /// Starts `sql` and returns at once. `listener` hears when events
     /// are waiting; the run ends with a `Finished` event.
@@ -32624,14 +32624,14 @@ internal class QueryEditor : IQueryEditor, IDisposable {
     
     
     /// <summary>
-    /// The editor's connection is gone. It is never opened again by
-    /// itself, since its transaction would not come back with it, so the
-    /// tab opens a new editor.
+    /// What went with the editor's connection, as the runs before the loss left it. `None` while the connection is
+    /// there. It is never opened again by itself, since none of this would come back with it, so the tab opens a new
+    /// editor.
     /// </summary>
-    public bool IsLost() {
-        return CallWithPointer(thisPtr => FfiConverterBoolean.INSTANCE.Lift(
+    public SessionLoss? Loss() {
+        return CallWithPointer(thisPtr => FfiConverterOptionalTypeSessionLoss.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
-    _UniFFILib.uniffi_tablepro_ffi_fn_method_queryeditor_is_lost(thisPtr,  ref _status)
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_queryeditor_loss(thisPtr,  ref _status)
 )));
     }
     
@@ -48748,7 +48748,7 @@ class FfiConverterTypeScriptPlanInfo: FfiConverterRustBuffer<ScriptPlanInfo> {
 internal record ScriptRunSummary (
     TransactionStateTag Transaction, 
     bool Lost, 
-    bool RolledBack
+    bool LossTold
 ) {
 }
 
@@ -48759,7 +48759,7 @@ class FfiConverterTypeScriptRunSummary: FfiConverterRustBuffer<ScriptRunSummary>
         return new ScriptRunSummary(
             Transaction: FfiConverterTypeTransactionStateTag.INSTANCE.Read(stream),
             Lost: FfiConverterBoolean.INSTANCE.Read(stream),
-            RolledBack: FfiConverterBoolean.INSTANCE.Read(stream)
+            LossTold: FfiConverterBoolean.INSTANCE.Read(stream)
         );
     }
 
@@ -48767,13 +48767,13 @@ class FfiConverterTypeScriptRunSummary: FfiConverterRustBuffer<ScriptRunSummary>
         return 0
             + FfiConverterTypeTransactionStateTag.INSTANCE.AllocationSize(value.Transaction)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.Lost)
-            + FfiConverterBoolean.INSTANCE.AllocationSize(value.RolledBack);
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.LossTold);
     }
 
     public override void Write(ScriptRunSummary value, BigEndianStream stream) {
             FfiConverterTypeTransactionStateTag.INSTANCE.Write(value.Transaction, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Lost, stream);
-            FfiConverterBoolean.INSTANCE.Write(value.RolledBack, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.LossTold, stream);
     }
 }
 
@@ -49256,6 +49256,45 @@ class FfiConverterTypeServerSettingsSupport: FfiConverterRustBuffer<ServerSettin
     public override void Write(ServerSettingsSupport value, BigEndianStream stream) {
             FfiConverterBoolean.INSTANCE.Write(value.Variables, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Status, stream);
+    }
+}
+
+
+
+/// <summary>
+/// What an editor's connection held when it went. Kinds only: no name, no value and no SQL crosses.
+/// </summary>
+/// <param name="InTransaction">
+/// The server rolled back a transaction that was open.
+/// </param>
+internal record SessionLoss (
+    /// <summary>
+    /// The server rolled back a transaction that was open.
+    /// </summary>
+    bool InTransaction, 
+    SessionStateTag[] Kinds
+) {
+}
+
+class FfiConverterTypeSessionLoss: FfiConverterRustBuffer<SessionLoss> {
+    public static FfiConverterTypeSessionLoss INSTANCE = new FfiConverterTypeSessionLoss();
+
+    public override SessionLoss Read(BigEndianStream stream) {
+        return new SessionLoss(
+            InTransaction: FfiConverterBoolean.INSTANCE.Read(stream),
+            Kinds: FfiConverterSequenceTypeSessionStateTag.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(SessionLoss value) {
+        return 0
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.InTransaction)
+            + FfiConverterSequenceTypeSessionStateTag.INSTANCE.AllocationSize(value.Kinds);
+    }
+
+    public override void Write(SessionLoss value, BigEndianStream stream) {
+            FfiConverterBoolean.INSTANCE.Write(value.InTransaction, stream);
+            FfiConverterSequenceTypeSessionStateTag.INSTANCE.Write(value.Kinds, stream);
     }
 }
 
@@ -65000,7 +65039,8 @@ internal record ScriptEntryInfo {
         BoxedErrorInfo Info,
         ulong? ErrorChar,
         bool Lost,
-        bool InTransaction
+        bool InTransaction,
+        SessionStateTag[] SessionState
     ) : ScriptEntryInfo {}
     
     public record Cancelled: ScriptEntryInfo {}
@@ -65048,7 +65088,8 @@ class FfiConverterTypeScriptEntryInfo : FfiConverterRustBuffer<ScriptEntryInfo>{
                     FfiConverterTypeBoxedErrorInfo.INSTANCE.Read(stream),
                     FfiConverterOptionalUInt64.INSTANCE.Read(stream),
                     FfiConverterBoolean.INSTANCE.Read(stream),
-                    FfiConverterBoolean.INSTANCE.Read(stream)
+                    FfiConverterBoolean.INSTANCE.Read(stream),
+                    FfiConverterSequenceTypeSessionStateTag.INSTANCE.Read(stream)
                 );
             case 6:
                 return new ScriptEntryInfo.Cancelled(
@@ -65088,7 +65129,8 @@ class FfiConverterTypeScriptEntryInfo : FfiConverterRustBuffer<ScriptEntryInfo>{
                     + FfiConverterTypeBoxedErrorInfo.INSTANCE.AllocationSize(variant_value.Info)
                     + FfiConverterOptionalUInt64.INSTANCE.AllocationSize(variant_value.ErrorChar)
                     + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.Lost)
-                    + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.InTransaction);
+                    + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.InTransaction)
+                    + FfiConverterSequenceTypeSessionStateTag.INSTANCE.AllocationSize(variant_value.SessionState);
             case ScriptEntryInfo.Cancelled variant_value:
                 return 4;
             case ScriptEntryInfo.TimedOut variant_value:
@@ -65130,6 +65172,7 @@ class FfiConverterTypeScriptEntryInfo : FfiConverterRustBuffer<ScriptEntryInfo>{
                 FfiConverterOptionalUInt64.INSTANCE.Write(variant_value.ErrorChar, stream);
                 FfiConverterBoolean.INSTANCE.Write(variant_value.Lost, stream);
                 FfiConverterBoolean.INSTANCE.Write(variant_value.InTransaction, stream);
+                FfiConverterSequenceTypeSessionStateTag.INSTANCE.Write(variant_value.SessionState, stream);
                 break;
             case ScriptEntryInfo.Cancelled variant_value:
                 stream.WriteInt(6);
@@ -65168,7 +65211,7 @@ internal record ScriptRunEvent {
     public record Finished (
         TransactionStateTag Transaction,
         bool Lost,
-        bool RolledBack
+        bool LossTold
     ) : ScriptRunEvent {}
     
 
@@ -65215,7 +65258,7 @@ class FfiConverterTypeScriptRunEvent : FfiConverterRustBuffer<ScriptRunEvent>{
                 return 4
                     + FfiConverterTypeTransactionStateTag.INSTANCE.AllocationSize(variant_value.Transaction)
                     + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.Lost)
-                    + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.RolledBack);
+                    + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.LossTold);
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeScriptRunEvent.AllocationSize()", value));
         }
@@ -65236,7 +65279,7 @@ class FfiConverterTypeScriptRunEvent : FfiConverterRustBuffer<ScriptRunEvent>{
                 stream.WriteInt(2);
                 FfiConverterTypeTransactionStateTag.INSTANCE.Write(variant_value.Transaction, stream);
                 FfiConverterBoolean.INSTANCE.Write(variant_value.Lost, stream);
-                FfiConverterBoolean.INSTANCE.Write(variant_value.RolledBack, stream);
+                FfiConverterBoolean.INSTANCE.Write(variant_value.LossTold, stream);
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeScriptRunEvent.Write()", value));
@@ -66053,6 +66096,57 @@ class FfiConverterTypeSessionRoleTag: FfiConverterRustBuffer<SessionRoleTag> {
             case SessionRoleTag.NewDevice: stream.WriteInt(1); break;
             case SessionRoleTag.Approver: stream.WriteInt(2); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSessionRoleTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum SessionStateTag: int {
+    TemporaryObjects,
+    SessionSettings,
+    UserVariables,
+    PreparedStatements,
+    HeldCursors,
+    SessionLocks,
+    Listeners
+}
+
+class FfiConverterTypeSessionStateTag: FfiConverterRustBuffer<SessionStateTag> {
+    public static FfiConverterTypeSessionStateTag INSTANCE = new FfiConverterTypeSessionStateTag();
+
+    public override SessionStateTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return SessionStateTag.TemporaryObjects;
+            case 2: return SessionStateTag.SessionSettings;
+            case 3: return SessionStateTag.UserVariables;
+            case 4: return SessionStateTag.PreparedStatements;
+            case 5: return SessionStateTag.HeldCursors;
+            case 6: return SessionStateTag.SessionLocks;
+            case 7: return SessionStateTag.Listeners;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSessionStateTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(SessionStateTag value) {
+        return 4;
+    }
+
+    public override void Write(SessionStateTag value, BigEndianStream stream) {
+        switch (value) {
+            case SessionStateTag.TemporaryObjects: stream.WriteInt(1); break;
+            case SessionStateTag.SessionSettings: stream.WriteInt(2); break;
+            case SessionStateTag.UserVariables: stream.WriteInt(3); break;
+            case SessionStateTag.PreparedStatements: stream.WriteInt(4); break;
+            case SessionStateTag.HeldCursors: stream.WriteInt(5); break;
+            case SessionStateTag.SessionLocks: stream.WriteInt(6); break;
+            case SessionStateTag.Listeners: stream.WriteInt(7); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSessionStateTag.Write()", value));
         }
     }
 }
@@ -74913,6 +75007,37 @@ class FfiConverterOptionalTypeServerMessage: FfiConverterRustBuffer<ServerMessag
         } else {
             stream.WriteByte(1);
             FfiConverterTypeServerMessage.INSTANCE.Write((ServerMessage)value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterOptionalTypeSessionLoss: FfiConverterRustBuffer<SessionLoss?> {
+    public static FfiConverterOptionalTypeSessionLoss INSTANCE = new FfiConverterOptionalTypeSessionLoss();
+
+    public override SessionLoss? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeSessionLoss.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(SessionLoss? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeSessionLoss.INSTANCE.AllocationSize((SessionLoss)value);
+        }
+    }
+
+    public override void Write(SessionLoss? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeSessionLoss.INSTANCE.Write((SessionLoss)value, stream);
         }
     }
 }
@@ -86194,6 +86319,52 @@ class FfiConverterSequenceTypeScriptRunEvent: FfiConverterRustBuffer<ScriptRunEv
 
         stream.WriteInt(value.Length);
         var writerFn = FfiConverterTypeScriptRunEvent.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeSessionStateTag: FfiConverterRustBuffer<SessionStateTag[]> {
+    public static FfiConverterSequenceTypeSessionStateTag INSTANCE = new FfiConverterSequenceTypeSessionStateTag();
+
+    public override SessionStateTag[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new SessionStateTag[length];
+        var readFn = FfiConverterTypeSessionStateTag.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(SessionStateTag[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeSessionStateTag.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(SessionStateTag[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeSessionStateTag.INSTANCE.Write;
         value.ForEach(item => writerFn(item, stream));
     }
 }

@@ -59,12 +59,27 @@ internal static partial class Mapping
             batch.Lost,
             TimeSpan.FromMilliseconds(batch.ElapsedMs)),
         Native.ScriptRunEvent.Finished finished =>
-            new ScriptEvent.Finished(Transaction(finished.Transaction), finished.Lost, finished.RolledBack),
+            new ScriptEvent.Finished(Transaction(finished.Transaction), finished.Lost, finished.LossTold),
         _ => throw new InvalidOperationException($"The core sent a script event this build does not know: {nativeEvent}"),
     };
 
     public static ScriptSummary ScriptSummary(Native.ScriptRunSummary summary) =>
-        new(Transaction(summary.Transaction), summary.Lost, summary.RolledBack);
+        new(Transaction(summary.Transaction), summary.Lost, summary.LossTold);
+
+    public static SessionLoss SessionLoss(bool inTransaction, IEnumerable<Native.SessionStateTag> kinds) =>
+        new(inTransaction, [.. kinds.Select(StateKind)]);
+
+    private static SessionStateKind StateKind(Native.SessionStateTag kind) => kind switch
+    {
+        Native.SessionStateTag.TemporaryObjects => SessionStateKind.TemporaryObjects,
+        Native.SessionStateTag.SessionSettings => SessionStateKind.SessionSettings,
+        Native.SessionStateTag.UserVariables => SessionStateKind.UserVariables,
+        Native.SessionStateTag.PreparedStatements => SessionStateKind.PreparedStatements,
+        Native.SessionStateTag.HeldCursors => SessionStateKind.HeldCursors,
+        Native.SessionStateTag.SessionLocks => SessionStateKind.SessionLocks,
+        Native.SessionStateTag.Listeners => SessionStateKind.Listeners,
+        _ => throw new InvalidOperationException($"The core sent a session state this build does not know: {kind}"),
+    };
 
     private static ScriptEntry Entry(Native.ScriptEntryInfo entry) => entry switch
     {
@@ -82,8 +97,7 @@ internal static partial class Mapping
         Native.ScriptEntryInfo.Failed failed => new ScriptEntry.Failed(
             Error(failed.Info),
             failed.ErrorChar is { } position ? Count(position) : null,
-            failed.Lost,
-            failed.InTransaction),
+            failed.Lost ? SessionLoss(failed.InTransaction, failed.SessionState) : null),
         Native.ScriptEntryInfo.TimedOut timedOut => new ScriptEntry.TimedOut(timedOut.ServerCancelled),
         Native.ScriptEntryInfo.Cancelled => new ScriptEntry.Cancelled(),
         _ => throw new InvalidOperationException($"The core sent a script entry this build does not know: {entry}"),

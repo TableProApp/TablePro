@@ -185,7 +185,7 @@ public sealed class QueryTabScriptTests
         _session.Scripted = (_, _) => new FakeScriptRun(
         [
             FakeScriptRun.Batch(0, BatchVerdict.Completed, FakeScriptRun.Rows(0, 1)),
-            FakeScriptRun.Batch(1, BatchVerdict.Failed, new ScriptEntry.Failed(error, ErrorChar: 17, false, false)),
+            FakeScriptRun.Batch(1, BatchVerdict.Failed, new ScriptEntry.Failed(error, ErrorChar: 17)),
             FakeScriptRun.Finished(),
         ]);
 
@@ -201,6 +201,37 @@ public sealed class QueryTabScriptTests
         var run = Assert.Single(_history.Runs);
         Assert.Equal(Script, run.Sql);
         Assert.Equal(new HistoryOutcome.Failed("worded query.syntax"), run.Outcome);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AScriptThatLostTheConnectionStopsTheNextRunOnlyWhenItsLinesDidNotSaySo(bool told)
+    {
+        var loss = new SessionLoss(true, [SessionStateKind.UserVariables]);
+        var reading = new Gate();
+        ScriptEntry entry = told
+            ? new ScriptEntry.Failed(Errors.Of("driver.connection_lost"), null, loss)
+            : new ScriptEntry.TimedOut(false);
+        _session.Scripted = (_, _) => new FakeScriptRun(
+        [
+            FakeScriptRun.Batch(0, told ? BatchVerdict.Failed : BatchVerdict.Stopped, entry),
+            new ScriptEvent.Finished(TransactionState.Unknown, Lost: true, LossTold: told),
+        ])
+        {
+            Reading = reading,
+        };
+        var running = _tab.RunAsync();
+        await reading.Reached;
+        Assert.Single(_session.Editors).Loss = loss;
+        reading.Open();
+        await running;
+        _session.Scripted = (_, _) => FakeScriptRun.Commands(3);
+
+        await _tab.RunAsync();
+
+        Assert.Equal(told ? 2 : 1, _session.Editors.Count);
+        Assert.Equal(!told, _view.Shown.Contains("stopped, lost transaction UserVariables"));
     }
 
     [Fact]

@@ -186,8 +186,8 @@ public interface ITableKeys : IDisposable
 // A tab's own connection, so a transaction holds from one run to the next.
 public interface ITabEditor : IAsyncDisposable
 {
-    // Never opened again by itself, since its transaction would not come back with it.
-    bool IsLost { get; }
+    // What went with the lost connection, null while it is there; it is never opened again by itself.
+    SessionLoss? Loss { get; }
 
     ITabRun Run(string sql, QueryOptions options, CancellationToken cancellationToken);
 
@@ -514,7 +514,7 @@ internal sealed class CorePageResume(PageResume resume) : IPageResume
 
 internal sealed class CoreTabEditor(QueryEditor editor) : ITabEditor
 {
-    public bool IsLost => editor.IsLost;
+    public SessionLoss? Loss => editor.Loss;
 
     public string? Database => editor.Database;
 

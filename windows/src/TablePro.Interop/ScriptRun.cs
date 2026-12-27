@@ -66,7 +66,8 @@ public abstract record ScriptEntry
     public sealed record NoticeLimitReached(long Retained) : ScriptEntry;
 
     // ErrorChar: where the server says the error is, in characters from the start of the text planned.
-    public sealed record Failed(CoreError Error, long? ErrorChar, bool Lost, bool InTransaction) : ScriptEntry;
+    // Loss: what went with the connection, null while it is still there.
+    public sealed record Failed(CoreError Error, long? ErrorChar, SessionLoss? Loss = null) : ScriptEntry;
 
     public sealed record Cancelled : ScriptEntry;
 
@@ -89,11 +90,11 @@ public abstract record ScriptEvent
         bool Lost,
         TimeSpan Elapsed) : ScriptEvent;
 
-    // RolledBack: the connection went with a transaction open, which the batch reports already said.
-    public sealed record Finished(TransactionState Transaction, bool Lost, bool RolledBack) : ScriptEvent;
+    // LossTold: the connection went, and the batch reports already said what went with it.
+    public sealed record Finished(TransactionState Transaction, bool Lost, bool LossTold) : ScriptEvent;
 }
 
-public sealed record ScriptSummary(TransactionState Transaction, bool Lost, bool RolledBack);
+public sealed record ScriptSummary(TransactionState Transaction, bool Lost, bool LossTold);
 
 // Disposing it stops the run, and its events end where they were read to.
 public sealed class ScriptRun : IDisposable
@@ -224,7 +225,7 @@ public sealed class ScriptRun : IDisposable
     private async Task<ScriptSummary> SummaryAsync() =>
         StartSummary() is { } summary
             ? Mapping.ScriptSummary(await summary.ConfigureAwait(false))
-            : new ScriptSummary(TransactionState.Unknown, Lost: false, RolledBack: false);
+            : new ScriptSummary(TransactionState.Unknown, Lost: false, LossTold: false);
 
     private Task<Native.ScriptRunSummary>? StartSummary()
     {

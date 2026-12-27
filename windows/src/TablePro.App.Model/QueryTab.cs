@@ -36,7 +36,11 @@ public interface IQueryTabView
 
     void ShowRefused();
 
-    void ShowTransactionLost();
+    // The run was not sent, since what the tab had set up went with its connection.
+    void ShowSessionLost(SessionLoss loss);
+
+    // The run's own error, and what went with the connection it lost.
+    void ShowRunLost(CoreError failure, SessionLoss loss);
 
     void ShowSortedHeld(long rows);
 
@@ -114,6 +118,9 @@ public sealed partial class QueryTab : IWorkspaceTab
     private readonly IResultEditView? _resultView;
     private readonly TabWork _work = new();
     private ITabEditor? _editor;
+
+    // What went with a lost connection and no run has said, which stops the next one.
+    private SessionLoss? _untold;
     private Task? _closing;
     private ITabRun? _run;
     private ITabScriptRun? _scriptRun;
@@ -817,7 +824,13 @@ public sealed partial class QueryTab : IWorkspaceTab
                 .ConfigureAwait(true);
             if (!_work.IsClosed)
             {
-                // Before AfterRunAsync, whose lost-transaction error would take the bar the offer sits on.
+                var lossTold = false;
+                if (editor.Loss is { } loss && _results.Outcome is QueryOutcome.Failed dropped)
+                {
+                    _view.ShowRunLost(dropped.Error, loss);
+                    lossTold = true;
+                }
+
                 if (origin is { } start
                     && _results.Outcome is QueryOutcome.Failed { Error.Server.Position: { } position }
                     && ErrorOffset(start, sql, position) is { } offset)
@@ -834,7 +847,7 @@ public sealed partial class QueryTab : IWorkspaceTab
                         : null;
                 }
 
-                await AfterRunAsync().ConfigureAwait(true);
+                await AfterRunAsync(lossTold).ConfigureAwait(true);
                 await BindResultAsync(sql, cancellationToken).ConfigureAwait(true);
             }
         }
@@ -872,12 +885,19 @@ public sealed partial class QueryTab : IWorkspaceTab
         }
     }
 
-    // Null when the run must not go ahead: the connection went with a transaction, or the tab closed.
+    // Null when the run must not go ahead: the connection went with what the tab had set up, or the tab closed.
     private async Task<ITabEditor?> ReadyEditorAsync(CancellationToken cancellationToken)
     {
-        var held = WorkspaceNotices.Holds(Transaction);
-        if ((await ReleaseLostEditorAsync().ConfigureAwait(true) && held) || _work.IsClosed)
+        await ReleaseLostEditorAsync().ConfigureAwait(true);
+        if (_work.IsClosed)
         {
+            return null;
+        }
+
+        if (_untold is { } loss)
+        {
+            _untold = null;
+            _view.ShowSessionLost(loss);
             return null;
         }
 
@@ -970,7 +990,7 @@ public sealed partial class QueryTab : IWorkspaceTab
                     && log.Statement(batch) is { } statement
                     ? new RunFailure(statement, _view.WordError(failed.Error))
                     : null;
-                await AfterRunAsync().ConfigureAwait(true);
+                await AfterRunAsync(log.LossTold).ConfigureAwait(true);
                 if (_resultView is not null && !_work.IsClosed && _results.ResultSetCount > 0)
                 {
                     ReleaseResult(ResultEditBlock.Script);
@@ -1054,9 +1074,9 @@ public sealed partial class QueryTab : IWorkspaceTab
         settings.RowLimit,
         settings.QueryTimeoutSeconds > 0 ? TimeSpan.FromSeconds(settings.QueryTimeoutSeconds) : null);
 
-    private async Task AfterRunAsync()
+    private async Task AfterRunAsync(bool lossTold)
     {
-        if (await ReleaseLostEditorAsync().ConfigureAwait(true))
+        if (await ReleaseLostEditorAsync(lossTold).ConfigureAwait(true))
         {
             return;
         }
@@ -1071,21 +1091,21 @@ public sealed partial class QueryTab : IWorkspaceTab
         ShowTransaction(WorkspaceNotices.Holds(state) ? state : TransactionState.Idle);
     }
 
-    // A new user run may open an idle editor, but must never continue a transaction whose connection was lost.
-    private async Task<bool> ReleaseLostEditorAsync()
+    // The next run may open a new connection, but not before the tab said what went with this one.
+    private async Task<bool> ReleaseLostEditorAsync(bool told = false)
     {
-        if (_editor is not { IsLost: true } lost)
+        if (_editor is not { Loss: { } loss } lost)
         {
             return false;
         }
 
         _editor = null;
-        await lost.DisposeAsync().ConfigureAwait(true);
-        // A tab that closed meanwhile says nothing more.
-        if (WorkspaceNotices.Holds(Transaction) && !_work.IsClosed)
+        if (!told && !loss.HeldNothing)
         {
-            _view.ShowTransactionLost();
+            _untold = loss;
         }
+
+        await lost.DisposeAsync().ConfigureAwait(true);
 
         ShowTransaction(TransactionState.Idle);
         return true;

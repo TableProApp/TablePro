@@ -66,7 +66,7 @@ public sealed class SqlServerTests : SqlEngineTests
 
         Assert.IsType<ExplainOutcome.Failed>(outcome);
         Assert.Equal("42", set!.GetCellText(0, 0));
-        Assert.False(editor.IsLost);
+        Assert.Null(editor.Loss);
     }
 
     protected override async Task<DatabaseSession> OpenAsync(TableProCore core, string directory, CancellationToken cancellationToken)

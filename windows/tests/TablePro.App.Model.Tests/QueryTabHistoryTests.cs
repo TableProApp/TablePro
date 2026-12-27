@@ -195,13 +195,13 @@ public sealed class QueryTabHistoryTests
     {
         _session.Script = _ => FakeRun.Rows(1, TransactionState.InTransaction);
         await _tab.RunAsync();
-        Assert.Single(_session.Editors).IsLost = true;
+        Assert.Single(_session.Editors).Loss = new SessionLoss(true, []);
 
         await _tab.RunAsync();
         _view.WholeText = "   ";
         await _tab.RunAsync();
 
-        Assert.Contains("transaction lost", _view.Shown);
+        Assert.Contains("stopped, lost transaction", _view.Shown);
         Assert.Single(_history.Runs);
     }
 

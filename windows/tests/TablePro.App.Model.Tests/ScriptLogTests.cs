@@ -17,7 +17,7 @@ public sealed class ScriptLogTests
     public void ABatchTheRunNeverReachedIsListedAsNotRunOnceItFinishes()
     {
         var log = new ScriptLog(Text, Batches, []);
-        var failure = new ScriptEntry.Failed(Errors.Of("query.syntax"), ErrorChar: 13, Lost: false, InTransaction: false);
+        var failure = new ScriptEntry.Failed(Errors.Of("query.syntax"), ErrorChar: 13);
 
         log.Apply(FakeScriptRun.Batch(0, BatchVerdict.Completed, FakeScriptRun.Rows(0, 1)), out _);
         log.Apply(FakeScriptRun.Batch(1, BatchVerdict.Failed, failure), out _);
