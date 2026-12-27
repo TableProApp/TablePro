@@ -28,8 +28,6 @@ configFiles:
 packages:
   TableProCore:
     path: ../Packages/TableProCore
-  TableProOracle:
-    path: ../Packages/TableProOracle
   # The shared Rust core, for the TablePro account (core ADR 0047). ../scripts/build-core.sh ios-simulator, or ios for a
   # device, builds its binary target first: SwiftPM resolves nothing here without it.
   TableProFFI:
@@ -135,15 +133,8 @@ targets:
           - Info.plist
           - MongoDBPlugin.swift
           - CLibMongoc/**
-      # The Oracle plugin driver runs whole behind PluginBackedDriver. The routine debugger and the connection diagnostics
-      # are Mac UI, so they stay on the Mac.
-      - path: ../Plugins/OracleDriverPlugin
-        excludes:
-          - Info.plist
-          - OraclePlugin+Diagnostics.swift
-          - OraclePluginDriver+Debugging.swift
-          - OracleRoutineDebugSession.swift
-          - OracleDebugText.swift
+      # Oracle on the shared core. The routine debugger and the connection diagnostics are Mac UI, so they stay there.
+      - ../TablePro/Core/OracleEngine/Shared
       # The column default reading both apps show and the version floor that says which catalog
       # quotes its defaults.
       - ../Plugins/MySQLDriverPlugin/MySQLCatalogDefault.swift
@@ -309,8 +300,6 @@ targets:
           - TableProTLSClientIdentity
           - TableProUIModels
           - TableProWireIO
-      - package: TableProOracle
-        product: TableProOracleCore
       - package: TableProFFI
       - package: PostHog
       - framework: ../Libs/ios/DuckDB.xcframework

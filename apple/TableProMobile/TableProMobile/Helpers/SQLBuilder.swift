@@ -2,7 +2,6 @@ import Foundation
 import TableProDatabase
 import TableProModels
 import TableProMSSQLCore
-import TableProOracleCore
 import TableProPluginKit
 import TableProQuery
 import TableProSQLGrammar

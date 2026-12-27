@@ -1,7 +1,6 @@
 import Foundation
 import TableProDatabase
 import TableProModels
-import TableProOracleCore
 import TableProPluginKit
 import TableProSQLGrammar
 @testable import TableProMobile

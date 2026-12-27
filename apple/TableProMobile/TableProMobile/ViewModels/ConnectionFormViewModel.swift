@@ -5,7 +5,6 @@ import TableProDatabase
 import TableProDuckDBCore
 import TableProLogRedaction
 import TableProModels
-import TableProOracleCore
 import TableProPluginKit
 import TableProSSHTransport
 
@@ -395,7 +394,7 @@ final class ConnectionFormViewModel {
     }
 
     static let oraclePreferredPlaintextMessage = String(
-        localized: "OracleNIO has no TLS fallback. Preferred connects in plain TCP. Use Required for TCPS to Oracle Autonomous Database."
+        localized: "Oracle has no TLS fallback. Preferred connects in plain TCP. Use Required for TCPS to Oracle Autonomous Database."
     )
 
     var mssqlSSLModeNote: String? {
