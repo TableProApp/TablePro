@@ -9,7 +9,7 @@ use tablepro_records::envelope::SecretKind;
 use tablepro_storage::{TeamLibraryEnvelope, TeamLibraryKind};
 use tablepro_sync::api::control::{ConflictChoice, SyncControl};
 use tablepro_sync::api::ids::ScopeName;
-use tablepro_sync::api::scopes::LibraryState;
+use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::team_library::{TeamItemRef, TeamLibraryControl, TeamPublish, TeamSecrets};
 use tablepro_sync::api::transport::RejectedCode;
 
@@ -574,10 +574,6 @@ fn copies_here(device: &Device, world: &World) -> usize {
 // The teammate's computer has not heard of the removal, so it holds the last copy of the password.
 #[tokio::test]
 async fn a_connection_saved_over_an_ended_removal_follows_the_answer() {
-    let cleared = TeamSecrets::Edit {
-        set: Vec::new(),
-        cleared: vec![SecretKind::Password],
-    };
     let clears = |secrets: &TeamSecrets| matches!(secrets, TeamSecrets::Edit { cleared, .. } if !cleared.is_empty());
     for encrypted in [false, true] {
         for cut in [false, true] {
@@ -585,7 +581,7 @@ async fn a_connection_saved_over_an_ended_removal_follows_the_answer() {
                 (5432, TeamSecrets::Keep),
                 (5432, untouched()),
                 (6000, untouched()),
-                (5432, cleared.clone()),
+                (5432, clearing()),
             ] {
                 for choice in [ConflictChoice::KeepMine, ConflictChoice::KeepTheirs] {
                     let case = format!("encrypted {encrypted}, cut {cut}, {port}, {secrets:?}, {choice:?}");
@@ -676,5 +672,112 @@ async fn a_connection_removed_and_added_again_offline_brings_no_password_back() 
                 device.row
             );
         }
+    }
+}
+
+fn clearing() -> TeamSecrets {
+    TeamSecrets::Edit {
+        set: Vec::new(),
+        cleared: vec![SecretKind::Password],
+    }
+}
+
+// The teammate cleared the password first, so the removal took none and Keep Mine has none to send back.
+#[tokio::test]
+async fn keep_mine_brings_back_no_password_a_teammate_cleared_before_the_removal() {
+    for encrypted in [false, true] {
+        for saved_between in [false, true] {
+            let case = format!("encrypted {encrypted}, saved between {saved_between}");
+            let world = shop_world(encrypted).await;
+            publish_connection(&world.owner, world.team, connection("Shop", 5432, clearing())).await;
+            if saved_between {
+                world.editor.wire.cut_next_push();
+                publish(&world.editor, world.team, vec![query(SECOND, "Orders", "select 7")]).await;
+                world.editor.wire.cut_next_push();
+                publish_connection(&world.editor, world.team, connection("Shop", 5432, untouched())).await;
+                assert_eq!(copies_here(&world.editor, &world), 0, "{case}");
+            }
+            remove(&world.owner, &world).await;
+
+            publish_connection(&world.editor, world.team, connection("Shop 2", 5432, untouched())).await;
+            keep_mine(&world.editor).await;
+            everyone_catches_up(&world).await;
+
+            assert!(!password_lives(&world), "{case}");
+            assert!(nobody_reads_it(&world).await, "{case}");
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Unasked {
+    TurnedDownBefore,
+    NoLongerWrites,
+    LeftTheTeam,
+}
+
+#[tokio::test]
+async fn a_save_that_asks_nothing_keeps_no_copy_of_the_password() {
+    for encrypted in [false, true] {
+        for why in [Unasked::TurnedDownBefore, Unasked::NoLongerWrites, Unasked::LeftTheTeam] {
+            let case = format!("encrypted {encrypted}, {why:?}");
+            let world = shop_world(encrypted).await;
+            let mine = || connection("Mine", 5432, TeamSecrets::Keep);
+            if why == Unasked::TurnedDownBefore {
+                world.editor.wire.cut_next_push();
+                publish_connection(&world.editor, world.team, mine()).await;
+                publish_connection(&world.owner, world.team, connection("Theirs", 5432, TeamSecrets::Keep)).await;
+                world.editor.pass().await;
+                answer(&world.editor, ConflictChoice::KeepTheirs).await;
+                everyone_catches_up(&world).await;
+            }
+            remove(&world.owner, &world).await;
+            let editor = world.editor.account;
+            match why {
+                Unasked::TurnedDownBefore => {}
+                Unasked::NoLongerWrites => world.server.set_role(world.team, editor, Some(Role::Member)),
+                Unasked::LeftTheTeam => world.server.set_role(world.team, editor, None),
+            }
+
+            let saved = world
+                .editor
+                .sync
+                .publish_team_connections(world.team, vec![mine()])
+                .await;
+
+            assert_eq!(saved.is_ok(), why == Unasked::TurnedDownBefore, "{case}");
+            assert!(world.editor.sync.conflicts().await.unwrap().is_empty(), "{case}");
+            assert_eq!(copies_here(&world.editor, &world), 0, "{case}");
+        }
+    }
+}
+
+// The first save died before it could ask, and the team has had another password since.
+#[tokio::test]
+async fn a_save_uses_no_copy_an_unfinished_one_left() {
+    for encrypted in [false, true] {
+        let world = shop_world(encrypted).await;
+        world.editor.wire.cut_next_push();
+        publish(&world.editor, world.team, vec![query(SECOND, "Orders", "select 7")]).await;
+        remove(&world.owner, &world).await;
+        let (reached, _) = world.editor.wire.hold_next_push();
+        tokio::select! {
+            _ = publish_connection(&world.editor, world.team, connection("Shop 2", 5432, untouched())) => {
+                panic!("the save ended")
+            }
+            () = reached.notified() => {}
+        }
+        assert_eq!(copies_here(&world.editor, &world), 1, "encrypted {encrypted}");
+        publish_connection(&world.owner, world.team, connection("Shop 3", 5432, password())).await;
+        keep_mine(&world.owner).await;
+        assert!(password_lives(&world), "encrypted {encrypted}");
+        remove(&world.owner, &world).await;
+
+        publish_connection(&world.editor, world.team, connection("Shop 2", 5432, untouched())).await;
+        keep_mine(&world.editor).await;
+        everyone_catches_up(&world).await;
+
+        assert!(!password_lives(&world), "encrypted {encrypted}");
+        assert!(nobody_reads_it(&world).await, "encrypted {encrypted}");
     }
 }

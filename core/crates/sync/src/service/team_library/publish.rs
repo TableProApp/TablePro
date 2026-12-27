@@ -36,7 +36,29 @@ impl ServiceSync {
     ) -> Result<TeamPublish, SyncError> {
         let scope = ScopeName::Team(team);
         self.signed_in()?;
-        let _publishing = self.publishing(scope, secrets);
+        // What an earlier publish that never ended left is not this one's to bring back.
+        self.drop_kept_unasked(scope).await?;
+        let publishing = self.publishing(scope, secrets);
+        let published = self.publish_named(scope, plan, secrets).await;
+        drop(publishing);
+        if let Err(error) = self.drop_kept_unasked(scope).await {
+            tracing::warn!(code = error.code(), "copies a publish kept wait for the next pass");
+        }
+        published
+    }
+
+    async fn drop_kept_unasked(&self, scope: ScopeName) -> Result<(), SyncError> {
+        let _session = self.session.lock().await;
+        self.signed_in()?;
+        self.drop_uncontested(scope).await
+    }
+
+    async fn publish_named(
+        &self,
+        scope: ScopeName,
+        plan: impl FnOnce(&TeamView<'_>) -> Vec<Planned> + Send,
+        secrets: &[TeamConnection],
+    ) -> Result<TeamPublish, SyncError> {
         let shown = self.team_items(scope).await?;
         let first = self.run_pass(PassReason::Person).await;
         self.signed_in()?;

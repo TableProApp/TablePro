@@ -71,15 +71,9 @@ impl ServiceSync {
             .collect();
         let now = self.clock.now_ms();
         for scope in teams.iter().filter(|scope| !skipped.contains_key(scope)) {
-            let mut contested = self.contested_against_deletion(*scope).await?;
-            contested.extend(self.about_to_ask(*scope).await?);
-            self.update_local(*scope, move |local| {
-                local.synced_at_ms = Some(now);
-                drop_kept(&mut local.kept_envelopes, |connection| {
-                    contested.iter().any(|id| library_ids_match(id, connection))
-                });
-            })
-            .await?;
+            self.update_local(*scope, move |local| local.synced_at_ms = Some(now))
+                .await?;
+            self.drop_uncontested(*scope).await?;
             self.apply_imports(session, *scope).await?;
             self.settle_ownership(*scope).await?;
         }
@@ -115,6 +109,21 @@ impl ServiceSync {
         self.check_stop()?;
         txn.commit().await?;
         Ok(())
+    }
+
+    // A kept copy waits only for the question over its connection, or for the publish about to ask it.
+    pub(super) async fn drop_uncontested(&self, scope: ScopeName) -> Result<(), SyncError> {
+        if self.team_local(scope).await?.kept_envelopes.is_empty() {
+            return Ok(());
+        }
+        let mut contested = self.contested_against_deletion(scope).await?;
+        contested.extend(self.about_to_ask(scope).await?);
+        self.update_local(scope, move |local| {
+            drop_kept(&mut local.kept_envelopes, |connection| {
+                contested.iter().any(|id| library_ids_match(id, connection))
+            });
+        })
+        .await
     }
 
     // The connections this device keeps against a teammate's deletion, while the choice waits.
