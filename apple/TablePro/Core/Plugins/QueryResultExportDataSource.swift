@@ -20,6 +20,8 @@ final class QueryResultExportDataSource: PluginExportDataSource, @unchecked Send
     // Row index to the row, for rows holding values the page left on the server.
     private let unloadedRows: [Int: UnloadedRow]
     private let fillUnloaded: UnloadedValueFill?
+    // A column whose empty cells are values the driver could not read.
+    private let unreadableColumn: String?
     private let unreadableText: UnreadableTextTally
 
     private static let filledChunkSize = 50
@@ -39,6 +41,7 @@ final class QueryResultExportDataSource: PluginExportDataSource, @unchecked Send
         valueTypes: [[Int: String]] = [],
         unloadedRows: [Int: UnloadedRow] = [:],
         fillUnloaded: UnloadedValueFill? = nil,
+        unreadableColumn: String?,
         unreadableText: UnreadableTextTally = UnreadableTextTally(holdsUnreadableText: nil),
         databaseTypeId: String,
         quoteIdentifier: @escaping (String) -> String,
@@ -54,6 +57,7 @@ final class QueryResultExportDataSource: PluginExportDataSource, @unchecked Send
         self.valueTypes = valueTypes.contains { !$0.isEmpty } ? valueTypes : []
         self.unloadedRows = unloadedRows
         self.fillUnloaded = fillUnloaded
+        self.unreadableColumn = unreadableColumn
         self.quoteIdentifierFn = quoteIdentifier
         self.escapeStringFn = escapeStringLiteral
         self.lexicalFeatures = lexicalFeatures
@@ -90,6 +94,7 @@ final class QueryResultExportDataSource: PluginExportDataSource, @unchecked Send
             valueTypes: valueTypes,
             unloadedRows: unloadedRows,
             fillUnloaded: fillUnloaded.map { Self.masking($0, by: tableRows.masks) },
+            unreadableColumn: tableRows.unreadableColumn ?? tableRows.store?.unreadableColumn,
             unreadableText: UnreadableTextTally(databaseType: databaseType),
             databaseTypeId: databaseType.rawValue,
             quoteIdentifier: quoting.quoteIdentifier,
@@ -114,6 +119,7 @@ final class QueryResultExportDataSource: PluginExportDataSource, @unchecked Send
             columnTypeNames: Self.columnTypeNames(of: tableRows),
             rows: rows,
             exportDocuments: selected.map { tableRows.exportDocument(of: $0.id) },
+            unreadableColumn: tableRows.unreadableColumn ?? tableRows.store?.unreadableColumn,
             databaseTypeId: databaseTypeId,
             quoteIdentifier: SQLEscaping.quoteIdentifier,
             escapeStringLiteral: SQLEscaping.escapeStringLiteral
@@ -187,6 +193,11 @@ final class QueryResultExportDataSource: PluginExportDataSource, @unchecked Send
         let columns = self.columns
         let columnTypeNames = self.columnTypeNames
         let snapshot = self.rows
+        if let unreadableColumn {
+            return AsyncThrowingStream {
+                $0.finish(throwing: OracleEngineError(.valueNotExported(column: unreadableColumn)))
+            }
+        }
         if !unloadedRows.isEmpty {
             guard let fillUnloaded else {
                 return AsyncThrowingStream { $0.finish(throwing: UnloadedValueError.rowsNotFound) }

@@ -159,7 +159,11 @@ extension QueryExecutionCoordinator {
             valueTypes: result.valueTypes,
             shape: shape
         )
-        return TableRows.from(prepared: prepared, columnTypes: result.columnTypes, columnOrigins: result.columnOrigins)
+        var rows = TableRows.from(
+            prepared: prepared, columnTypes: result.columnTypes, columnOrigins: result.columnOrigins
+        )
+        rows.unreadableColumn = result.unreadableColumn
+        return rows
     }
 
     // A nil sql is a result no statement names, which reads no table. A nil entry builds nothing.

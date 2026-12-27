@@ -18,7 +18,7 @@ nonisolated extension OracleEngineDriver {
         var columnTypeNames: [String] { self.set?.columns().map(\.typeName) ?? [] }
 
         func result() throws -> PluginQueryResult {
-            PluginQueryResult(
+            var result = PluginQueryResult(
                 columns: columns,
                 columnTypeNames: columnTypeNames,
                 rows: try set.map { try $0.pluginRows(0..<$0.rowCount()) } ?? [],
@@ -27,6 +27,8 @@ nonisolated extension OracleEngineDriver {
                 isTruncated: report.isTruncated,
                 columnMeta: OracleColumnClass.resultMeta(columns: columns, typeNames: columnTypeNames)
             )
+            result.unreadableColumn = set?.undecodableColumn().map { columns[Int($0)] }
+            return result
         }
 
         var shape: PluginSinkedResult {
