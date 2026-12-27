@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -77,6 +78,35 @@ public class WorkspaceViewModel
         /** Tries again after the core gave the connection up. */
         public fun reconnect(): Unit = sessions.reconnect(connectionId)
 
+        /**
+         * Drops the key the SSH server used to have, once the person said the new one is right, and connects again. The
+         * core then asks about the new key like about any it does not know.
+         */
+        public fun forgetHostKey() {
+            val state = sessions.state(connectionId).value
+            val refusal =
+                when (state) {
+                    is SessionState.Failed -> state.error.info
+                    is SessionState.Open -> (state.health as? SessionHealthTag.Failed)?.reason
+                    else -> null
+                }
+            val hostKey = refusal?.hostKey ?: return
+            viewModelScope.launch {
+                try {
+                    val core = core.await()
+                    val connections =
+                        core.library.snapshots
+                            .first()
+                            .connections
+                    val record = connections.find { it.id == connectionId } ?: return@launch
+                    core.sessions.forgetHostKey(record, hostKey)
+                } catch (_: TableProException) {
+                    // The key is still refused then, so connecting shows why again.
+                }
+                if (state is SessionState.Open) reconnect() else connect()
+            }
+        }
+
         private fun name(): Flow<String?> =
             flow {
                 emit(null)
@@ -96,8 +126,26 @@ public class WorkspaceViewModel
 
 private fun SessionState<DatabaseSession>.toStatus(): WorkspaceStatus =
     when (this) {
-        SessionState.Closed -> WorkspaceStatus.Disconnected
-        SessionState.Connecting -> WorkspaceStatus.Connecting
-        is SessionState.Open -> WorkspaceStatus.Connected(health)
-        is SessionState.Failed -> WorkspaceStatus.Failed(error)
+        SessionState.Closed -> {
+            WorkspaceStatus.Disconnected
+        }
+
+        SessionState.Connecting -> {
+            WorkspaceStatus.Connecting
+        }
+
+        is SessionState.Open -> {
+            WorkspaceStatus.Connected(health)
+        }
+
+        is SessionState.Failed -> {
+            // Whoever dismisses a question has decided not to connect.
+            if (error.code ==
+                TableProException.CANCELLED
+            ) {
+                WorkspaceStatus.Disconnected
+            } else {
+                WorkspaceStatus.Failed(error)
+            }
+        }
     }

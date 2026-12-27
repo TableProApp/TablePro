@@ -244,6 +244,23 @@ class SessionStoreTest {
             assertNotSame(session, store.connect("a"))
         }
 
+    @Test
+    fun `what the platform says reaches every open session, and one that opens later`() =
+        runTest {
+            val store = store()
+            val early = store.connect("a")
+
+            store.checkConnections()
+            store.reachability(false)
+            val late = store.connect("b")
+            assertEquals(1, early.checks)
+            assertEquals(listOf(false), early.networks)
+            assertEquals(listOf(false), late.networks)
+
+            store.reachability(true)
+            assertEquals(listOf(false, true), late.networks)
+        }
+
     private fun TestScope.store(givesUpAfter: Duration = Duration.ZERO) =
         SessionStore(backgroundScope, GRACE) {
             try {
@@ -286,6 +303,8 @@ private class FakeSession : LiveSession {
     val reported = MutableStateFlow<SessionHealthTag>(SessionHealthTag.Online)
     var isClosed = false
     var reconnects = 0
+    var checks = 0
+    val networks = mutableListOf<Boolean>()
 
     /** How long the core takes to give up a question about the health. */
     var letsGoAfter = Duration.ZERO
@@ -298,6 +317,14 @@ private class FakeSession : LiveSession {
 
     override fun reconnect() {
         reconnects += 1
+    }
+
+    override fun checkConnection() {
+        checks += 1
+    }
+
+    override fun reachability(reachable: Boolean) {
+        networks += reachable
     }
 
     override suspend fun close() {

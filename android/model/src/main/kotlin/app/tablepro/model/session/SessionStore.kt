@@ -52,11 +52,22 @@ public class SessionStore<S : LiveSession>(
     // A dial that fails must not end the others.
     private val scope = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext.job))
     private val entries = mutableMapOf<String, Entry<S>>()
+    private var hasNetwork = true
 
     public fun state(connectionId: String): StateFlow<SessionState<S>> =
         locked { entry(connectionId).state.asStateFlow() }
 
-    /** Tells every open session what the platform said. [signal] must not wait: no session can close until it returns. */
+    /** The app came back, or its network changed. A connection that died meanwhile is dialled again at once. */
+    public fun checkConnections(): Unit = forEachOpen { it.checkConnection() }
+
+    /** Whether the device has a network. A session that opens later hears it too. */
+    public fun reachability(reachable: Boolean): Unit =
+        locked {
+            hasNetwork = reachable
+            forEachOpen { it.reachability(reachable) }
+        }
+
+    /** Tells every open session something. [signal] must not wait: no session can close until it returns. */
     public fun forEachOpen(signal: (S) -> Unit): Unit =
         locked { entries.values.mapNotNull { it.session }.forEach(signal) }
 
@@ -148,6 +159,8 @@ public class SessionStore<S : LiveSession>(
     ): Boolean =
         locked {
             if (!dial.isActive) return false
+            // The core takes it that there is a network.
+            if (!hasNetwork) session.reachability(false)
             entry.session = session
             entry.state.value = SessionState.Open(session, SessionHealthTag.Online)
             entry.health = scope.launch { watch(entry, session) }
