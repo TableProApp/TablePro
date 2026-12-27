@@ -92,8 +92,8 @@ public class ConnectionsViewModel
         ): Unit =
             run(ConnectionCommand.Duplicate, connection.name) {
                 val library = core.await().library
-                library.duplicate(connection.id, freeName(name, library.connections.first().map { it.record.name }))
-                null
+                val taken = library.connections.first().map { it.record.name }
+                CommandOutcome.Duplicated(library.duplicate(connection.id, freeName(name, taken)).name)
             }
 
         /** Closes the connections and deletes them, with their passwords and the files the app kept for them. */

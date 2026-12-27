@@ -50,6 +50,11 @@ public data class ConnectionItem(
 
 /** What came of a command on a connection. It stays until the screen says it was shown. */
 public sealed interface CommandOutcome {
+    /** [name] is the new connection's. It goes to the end of the list, where nobody may see it. */
+    public data class Duplicated(
+        public val name: String,
+    ) : CommandOutcome
+
     public data class CopySaved(
         public val name: String,
     ) : CommandOutcome

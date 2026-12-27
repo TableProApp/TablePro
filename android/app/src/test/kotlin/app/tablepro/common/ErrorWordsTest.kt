@@ -40,17 +40,21 @@ class ErrorWordsTest {
     }
 
     @Test
-    fun `a cause without words leaves them to what it was a part of`() {
+    fun `a cause without words says what it was a part of, and shows its code`() {
         show(failure("transport.ssh", "ssh.something_new"))
 
-        compose.onNodeWithText("The SSH tunnel couldn’t be opened.").assertIsDisplayed()
+        compose
+            .onNodeWithText("The SSH tunnel couldn’t be opened.\n\nError code: ssh.something_new")
+            .assertIsDisplayed()
     }
 
     @Test
     fun `an unknown error shows its code`() {
         show(failure("driver.something_new"))
 
-        compose.onNodeWithText("Error code: driver.something_new").assertIsDisplayed()
+        compose
+            .onNodeWithText("Something went wrong.\n\nError code: driver.something_new")
+            .assertIsDisplayed()
     }
 
     @Test

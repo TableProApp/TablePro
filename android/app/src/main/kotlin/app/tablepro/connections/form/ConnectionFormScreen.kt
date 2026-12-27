@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -234,7 +236,7 @@ private fun Fields(
             Modifier.widthIn(max = 640.dp).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(28.dp),
         ) {
-            if (form.lostSecrets) FormNote(stringResource(R.string.form_lost_secrets), icon = R.drawable.ic_warning)
+            if (form.lostSecrets) LostSecretsNote()
             FormTextField(
                 R.string.field_name,
                 draft.name,
@@ -263,4 +265,20 @@ private fun Fields(
             }
         }
     }
+}
+
+// The form comes back scrolled to where it was, which can be below this.
+@Composable
+private fun LostSecretsNote() {
+    val place = remember { BringIntoViewRequester() }
+    var isSeen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!isSeen) place.bringIntoView()
+        isSeen = true
+    }
+    FormNote(
+        stringResource(R.string.form_lost_secrets),
+        Modifier.bringIntoViewRequester(place),
+        icon = R.drawable.ic_warning,
+    )
 }

@@ -45,6 +45,7 @@ internal val ERROR_WORDS: Map<String, Int> =
         "ssh.too_many_authentication_failures" to R.string.error_ssh_too_many,
         "ssh.channel_open_failed" to R.string.error_ssh_channel,
         "ssh.forward_rejected" to R.string.error_ssh_channel,
+        "ssh.protocol" to R.string.error_ssh_protocol,
         "ssh.no_common_algorithm" to R.string.error_ssh_algorithm,
         "ssh.host_key_unknown" to R.string.error_ssh_host_key_unknown,
         "ssh.host_key_changed" to R.string.error_ssh_host_key_changed,
@@ -76,19 +77,21 @@ fun errorWords(info: ErrorInfo): String {
     return stringResource(info.tlsFailure?.words ?: info.words ?: R.string.error_fallback)
 }
 
-/** The app's words, then the server's own. An error this app has no words for shows its code, for a report. */
+/** The app's words, then the server's own. A cause this app has no words for shows its code, for a report. */
 @Composable
 fun errorDetails(error: Exception): String {
     val info = (error as? TableProException)?.info ?: return errorWords(error)
     val said = info.server?.message
-    if (!info.hasWords) return listOfNotNull(said, stringResource(R.string.error_code, info.code)).joinToString("\n\n")
-    return listOfNotNull(errorWords(info), said).joinToString("\n\n")
+    val code = stringResource(R.string.error_code, info.code).takeUnless { info.hasOwnWords }
+    val words = errorWords(info).takeIf { info.hasOwnWords || info.words != null || said == null }
+    return listOfNotNull(words, said, code).joinToString("\n\n")
 }
 
 internal val NetworkAddress.text: String
     get() = if (':' in host) "[$host]:$port" else "$host:$port"
 
-private val ErrorInfo.hasWords: Boolean get() = blocked != null || tlsFailure?.words != null || words != null
+private val ErrorInfo.hasOwnWords: Boolean
+    get() = blocked != null || tlsFailure?.words != null || code in ERROR_WORDS
 
 // The last code is the cause, and the ones before it say what it was a part of.
 private val ErrorInfo.words: Int?

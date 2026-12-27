@@ -29,6 +29,7 @@
     <string name="error_tls_ca_file">The CA certificate couldn’t be read. Choose it again.</string>
 
     <string name="error_ssh">The SSH tunnel couldn’t be opened.</string>
+    <string name="error_ssh_protocol">The SSH server ended the connection. It may have waited too long for an answer. Try again.</string>
     <string name="error_ssh_login">The SSH server refused the login. Check the SSH user and the password or key.</string>
     <string name="error_ssh_too_many">The SSH server refused the login after too many tries. Wait a little, then try again.</string>
     <string name="error_ssh_channel">The SSH server couldn’t reach the database. Check the database’s host and port as the SSH server sees them.</string>

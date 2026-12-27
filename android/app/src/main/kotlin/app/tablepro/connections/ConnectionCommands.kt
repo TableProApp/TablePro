@@ -121,27 +121,38 @@ fun rememberConnectionCommands(
 }
 
 @Composable
+private fun Said(
+    text: String,
+    messages: Messages,
+    onShow: () -> Unit,
+) {
+    val currentOnShow by rememberUpdatedState(onShow)
+    LaunchedEffect(text) {
+        messages.show(text)
+        currentOnShow()
+    }
+}
+
+@Composable
 internal fun CommandResult(
     result: CommandOutcome?,
     messages: Messages,
     onShow: () -> Unit,
     onReplace: (ConnectionItem) -> Unit,
 ) {
-    val resources = LocalResources.current
     when (result) {
         null -> {}
 
-        is CommandOutcome.CopySaved, is CommandOutcome.SavedBack -> {
-            val currentOnShow by rememberUpdatedState(onShow)
-            LaunchedEffect(result) {
-                val message =
-                    when (result) {
-                        is CommandOutcome.CopySaved -> resources.getString(R.string.copy_saved, result.name)
-                        else -> resources.getString(R.string.saved_back, (result as CommandOutcome.SavedBack).name)
-                    }
-                messages.show(message)
-                currentOnShow()
-            }
+        is CommandOutcome.Duplicated -> {
+            Said(stringResource(R.string.connection_saved, result.name), messages, onShow)
+        }
+
+        is CommandOutcome.CopySaved -> {
+            Said(stringResource(R.string.copy_saved, result.name), messages, onShow)
+        }
+
+        is CommandOutcome.SavedBack -> {
+            Said(stringResource(R.string.saved_back, result.name), messages, onShow)
         }
 
         is CommandOutcome.OriginalChanged -> {
@@ -161,7 +172,11 @@ internal fun CommandResult(
                 onDismissRequest = onShow,
                 icon = { Icon(painterResource(R.drawable.ic_error), contentDescription = null) },
                 title = { Text(stringResource(result.command.failure, result.name)) },
-                text = { Text(errorDetails(result.cause), Modifier.verticalScroll(rememberScrollState())) },
+                text = {
+                    val hint = R.string.save_back_instead.takeIf { result.command == ConnectionCommand.SaveBack }
+                    val text = listOfNotNull(errorDetails(result.cause), hint?.let { stringResource(it) })
+                    Text(text.joinToString("\n\n"), Modifier.verticalScroll(rememberScrollState()))
+                },
                 confirmButton = {
                     TextButton(onClick = onShow) { Text(stringResource(R.string.close)) }
                 },

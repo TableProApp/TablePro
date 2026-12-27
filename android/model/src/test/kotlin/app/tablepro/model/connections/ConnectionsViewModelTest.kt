@@ -147,6 +147,8 @@ class ConnectionsViewModelTest {
             connections.duplicate(connections.reach { it.connections.size == 1 }.connections.single(), "People")
             val both = connections.reach { it.connections.size == 2 }.connections
             assertEquals(setOf("People", "People 2"), both.map { it.name }.toSet())
+            withTimeout(10.seconds) { connections.outcome.first { it == CommandOutcome.Duplicated("People 2") } }
+            connections.outcomeShown()
 
             connections.toggleSelected(record.id)
             connections.reach { it.selected == setOf(record.id) }

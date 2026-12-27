@@ -53,6 +53,7 @@
 
     <!-- What came of a command. %1$s is the connection's name. -->
     <string name="copy_saved">Copy of “%1$s” saved</string>
+    <string name="save_back_instead">Nothing in this app is lost. You can save a copy to another file.</string>
     <string name="saved_back">“%1$s” saved back to the original file</string>
     <string name="saving_file">Saving the file</string>
     <string name="duplicate_failed">Couldn’t duplicate “%1$s”</string>
@@ -100,7 +101,7 @@
     <string name="form_gone">This connection was deleted</string>
     <string name="form_save">Save</string>
     <string name="form_save_failed">Couldn’t save the connection</string>
-    <string name="form_lost_secrets">Android closed TablePro in the background. Enter the passwords again, and choose the SSH key again.</string>
+    <string name="form_lost_secrets">Android closed TablePro in the background. Passwords and keys you entered weren’t kept, so enter them again.</string>
     <string name="form_discard_title">Discard your changes?</string>
     <string name="form_discard_body">What you entered here isn’t saved.</string>
     <string name="form_discard">Discard</string>

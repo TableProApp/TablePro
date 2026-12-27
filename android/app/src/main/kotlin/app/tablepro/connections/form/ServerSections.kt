@@ -2,6 +2,7 @@ package app.tablepro.connections.form
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -101,7 +102,11 @@ fun EncryptionSection(
             hint = draft.tlsMode.note?.let { stringResource(it) },
         )
         if (draft.verifiesCertificate) {
-            ChosenFile(R.string.ca_certificate, draft.caFile?.name ?: stringResource(R.string.ca_system))
+            ChosenFile(
+                R.string.ca_certificate,
+                draft.caFile?.name ?: stringResource(R.string.ca_system),
+                icon = R.drawable.ic_shield,
+            )
             FileButtons(
                 paste = R.string.ca_paste,
                 onPick = actions.pickCaFile,
@@ -268,11 +273,12 @@ private fun ChosenFile(
     @StringRes label: Int,
     name: String,
     detail: String? = null,
+    @DrawableRes icon: Int = R.drawable.ic_key,
 ) {
     ListItem(
         modifier = Modifier.clip(MaterialTheme.shapes.medium),
         overlineContent = { Text(stringResource(label)) },
-        leadingContent = { Icon(painterResource(R.drawable.ic_key), contentDescription = null) },
+        leadingContent = { Icon(painterResource(icon), contentDescription = null) },
         supportingContent = detail?.let { { Text(it, fontFamily = FontFamily.Monospace) } },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) { Text(name) }

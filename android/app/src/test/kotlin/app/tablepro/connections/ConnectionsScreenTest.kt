@@ -130,7 +130,7 @@ class ConnectionsScreenTest {
     fun `a failure shows its code and can be tried again`() {
         show(ConnectionsUiState.Failed(TableProException.cancelled()))
 
-        compose.onNodeWithText("Error code: cancelled").assertIsDisplayed()
+        compose.onNodeWithText("Error code: cancelled", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Try again").performClick()
 
         assertEquals(listOf("retry"), done)
