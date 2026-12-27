@@ -35,19 +35,6 @@ pub fn browse_sql(dialect: &dyn SqlDialect, browse: &AppBrowse) -> Result<String
         })
         .collect();
     let order = (!order.is_empty()).then(|| order.join(", "));
-    if browse.offset > 0
-        && browse.columns.is_empty()
-        && dialect.later_pages_need_names()
-        && let Some(page) = dialect.page_by_row_address(
-            &table,
-            condition.as_deref(),
-            order.as_deref(),
-            browse.limit,
-            browse.offset,
-        )
-    {
-        return Ok(page);
-    }
     let filter = condition
         .map(|condition| format!(" WHERE {condition}"))
         .unwrap_or_default();

@@ -123,21 +123,9 @@ pub trait SqlDialect: Send + Sync + std::fmt::Debug {
         format!("{read}{}", self.row_window(order_by, limit, offset))
     }
 
-    // Whether a page after the first can only be read by naming its columns.
+    // Whether a page after the first says more than the read did, unless its columns are named.
     fn later_pages_need_names(&self) -> bool {
         false
-    }
-
-    // Such a page of a table whose columns nobody could read.
-    fn page_by_row_address(
-        &self,
-        _table_sql: &str,
-        _condition: Option<&str>,
-        _order_by: Option<&str>,
-        _limit: u64,
-        _offset: u64,
-    ) -> Option<String> {
-        None
     }
 
     /// The comparison that reads the page after (or before) a row,

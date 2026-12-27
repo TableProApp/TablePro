@@ -12,6 +12,7 @@ use crate::catalog::column_type;
 use crate::column_type::{lob_name, result_column};
 use crate::decode::{RegionNames, Zones, decode_row};
 use crate::describe::{Described, Description, load_object_types};
+use crate::dialect::ROW_NUMBER;
 use crate::encode::{Bind, as_binds, encode_params};
 use crate::errors::{ends_connection, map_error, map_statement_error};
 use crate::server::Version;
@@ -268,6 +269,7 @@ impl<'a> Session<'a> {
         events: &Events,
     ) -> Result<Streamed, DriverError> {
         let columns = read.columns();
+        let shown = columns.len();
         let fetch = u64::from(read.fetch);
         let cursor = &mut read.cursor;
         let mut batch = ResultBatch::new(columns.len());
@@ -278,7 +280,8 @@ impl<'a> Session<'a> {
         let keep = limit.map_or(u64::MAX, RowLimit::get);
         let mut truncation = Truncation::Complete;
         let zones = self.zones();
-        while let Some(row) = self.next(cursor, &zones)? {
+        while let Some(mut row) = self.next(cursor, &zones)? {
+            row.truncate(shown);
             if rows >= keep {
                 truncation = Truncation::ReadPastLimit;
                 break;
@@ -355,8 +358,12 @@ pub(crate) struct OpenRead {
 
 impl OpenRead {
     fn columns(&self) -> Arc<[ResultColumn]> {
-        self.cursor
-            .columns()
+        let columns = self.cursor.columns();
+        let shown = match columns {
+            [shown @ .., last] if !shown.is_empty() && last.name() == ROW_NUMBER => shown,
+            all => all,
+        };
+        shown
             .iter()
             .enumerate()
             .map(|(index, column)| {

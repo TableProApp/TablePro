@@ -105,17 +105,16 @@ fn a_page_reads_the_table_as_it_is_and_an_old_server_counts_the_rows() {
 }
 
 #[test]
-fn an_old_server_finds_a_later_page_of_unknown_columns_by_address() {
+fn an_old_server_numbers_a_later_page_of_unknown_columns() {
     let unknown = AppBrowse {
         columns: Vec::new(),
         ..browse(100)
     };
 
-    let sql = browse_sql(&OLD, &unknown).unwrap();
-
-    assert!(
-        sql.contains("source.ROWID = page.address AND page.\"__tablepro_row\" > 100"),
-        "{sql}"
+    assert_eq!(
+        browse_sql(&OLD, &unknown).unwrap(),
+        "SELECT * FROM (SELECT page.*, ROWNUM AS \"__tablepro_row\" FROM (SELECT * FROM \"SHOP\".\"ORDERS\") page \
+         WHERE ROWNUM <= 200) WHERE \"__tablepro_row\" > 100 ORDER BY \"__tablepro_row\""
     );
     assert_eq!(window_statement(&OLD, "SELECT 1 FROM t", &[], 10, 10), None);
     assert!(window_statement(&NEW, "SELECT 1 FROM t", &[], 10, 10).is_some());

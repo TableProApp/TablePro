@@ -15,6 +15,7 @@ INSERT INTO things (id, name, made) SELECT LEVEL, 'Name ' || LEVEL, DATE '2024-0
 UPDATE things SET name = '50% off' WHERE id = 30;
 CREATE TABLE alike (a NUMBER, b VARCHAR2(9));
 INSERT INTO alike SELECT 1, NULL FROM dual CONNECT BY LEVEL <= 3;
+CREATE VIEW sums AS SELECT MOD(id, 3) AS id, COUNT(*) AS n FROM things GROUP BY MOD(id, 3);
 COMMIT";
 
 fn things() -> TableName {
@@ -91,6 +92,19 @@ async fn pages_follow_each_other(session: &EngineSession, major: u32) {
         ids(session, at(20, Vec::new())).await,
         (21..=30).map(|id| id.to_string()).collect::<Vec<_>>()
     );
+
+    // Its rows have no address.
+    let sums = EngineBrowse {
+        table: TableName {
+            schema: Some(OWNER.to_owned()),
+            name: "SUMS".to_owned(),
+        },
+        limit: 1,
+        ..at(1, Vec::new())
+    };
+    let read = run(session, &session.browse_sql(sums).unwrap()).await;
+    read.completed();
+    assert_eq!(read.rows(0), [[Some("1".to_owned()), Some("10".to_owned())]]);
 
     let own = "SELECT id, name FROM things ORDER BY id -- mine".to_owned();
     let page = session.window_statement(own.clone(), named(), 5, 5).unwrap();
