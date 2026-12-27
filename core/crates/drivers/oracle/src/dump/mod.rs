@@ -26,8 +26,8 @@ use crate::session::Session;
 
 use client_text::safe_for_client;
 use dump_statements::{
-    ColumnFacts, Constraint, MaterializedView, References, Rule, Temporary, View, ViewColumn, comment_on, create_table,
-    generated_always, qualified, split_alterations,
+    Build, ColumnFacts, Constraint, MaterializedView, References, Rule, Temporary, View, ViewColumn, comment_on,
+    create_table, generated_always, qualified, split_alterations,
 };
 pub(crate) use oracle_dump::OracleDump;
 
@@ -50,8 +50,8 @@ const UNNAMED_IDENTITIES: &str = "(SELECT c.owner, c.table_name, c.column_name, 
     FROM sys.all_tab_identity_cols c \
     JOIN sys.all_objects o ON o.owner = c.owner AND o.object_name = c.table_name AND o.object_type = 'TABLE')";
 
-// What another object makes is left out: a materialized view's own table and its logs, a nested table's storage, an
-// index-organized table's overflow and the tables behind an index of another kind.
+// What another object makes is left out: the table a materialized view made for itself and its logs, a nested table's
+// storage, an index-organized table's overflow and the tables behind an index of another kind.
 const TABLES_SQL: &str = "SELECT t.owner, t.table_name, t.temporary, t.duration, t.table_type, \
         (SELECT MAX('Y') FROM sys.all_external_tables x WHERE x.owner = t.owner AND x.table_name = t.table_name), \
         (SELECT MAX('Y') FROM sys.all_nested_tables n \
@@ -61,7 +61,7 @@ const TABLES_SQL: &str = "SELECT t.owner, t.table_name, t.temporary, t.duration,
     LEFT JOIN sys.all_tab_comments m ON m.owner = t.owner AND m.table_name = t.table_name \
     WHERE t.nested = 'NO' AND t.secondary = 'N' AND (t.iot_type IS NULL OR t.iot_type = 'IOT') \
         AND (t.owner, t.table_name) NOT IN ( \
-            SELECT v.owner, v.container_name FROM sys.all_mviews v \
+            SELECT v.owner, v.container_name FROM sys.all_mviews v WHERE v.build_mode <> 'PREBUILT' \
             UNION ALL SELECT l.log_owner, l.log_table FROM sys.all_mview_logs l \
             UNION ALL SELECT l.log_owner, 'RUPD$_' || SUBSTR(l.log_table, 7) FROM sys.all_mview_logs l) \
         AND t.owner {owner} AND t.table_name {table} \
@@ -93,7 +93,8 @@ const VIEWS_SQL: &str = "SELECT v.owner, v.view_name, {bequeath}, {unsupported},
     WHERE v.owner {owner} ORDER BY v.owner, v.view_name";
 
 const MATERIALIZED_VIEWS_SQL: &str = "SELECT v.owner, v.mview_name, v.container_name, v.refresh_mode, \
-        v.refresh_method, v.rewrite_enabled, s.refresh_method, s.next, m.comments, v.query \
+        v.refresh_method, v.rewrite_enabled, s.refresh_method, s.next, m.comments, v.build_mode, v.last_refresh_date, \
+        v.query \
     FROM sys.all_mviews v \
     LEFT JOIN sys.all_snapshots s ON s.owner = v.owner AND s.name = v.mview_name \
     LEFT JOIN sys.all_mview_comments m ON m.owner = v.owner AND m.mview_name = v.mview_name \
@@ -622,7 +623,7 @@ impl CatalogRead<'_> {
                 cells.required_text(1)?,
                 cells.required_text(2)?,
             );
-            let Some(query) = cells.text(9) else {
+            let Some(query) = cells.text(11) else {
                 self.skip(
                     DumpObjectKind::MaterializedView,
                     &owner,
@@ -646,9 +647,11 @@ impl CatalogRead<'_> {
                 owner: owner.clone(),
                 name: container,
             };
+            // The table it was made on is in the file with its rows, indexes and comments.
+            let prebuilt = view.build == Build::Prebuilt;
             let mut beside = Vec::new();
             for index in table_indexes(self.session, &relation)? {
-                if index.constraint.is_some() || index.name.starts_with(MATERIALIZED_VIEW_INDEX) {
+                if prebuilt || index.constraint.is_some() || index.name.starts_with(MATERIALIZED_VIEW_INDEX) {
                     continue;
                 }
                 match index_statement(&index, &relation) {
@@ -660,20 +663,30 @@ impl CatalogRead<'_> {
                 .text(8)
                 .filter(|comment| !comment.starts_with(MATERIALIZED_VIEW_COMMENT));
             beside.extend(comment.map(|comment| comment_on(&format!("MATERIALIZED VIEW {target}"), &comment)));
-            beside.extend(column_comments(&target, &view.columns));
-            let whole = |with_rows: bool| {
-                let mut statements = vec![DumpStatement::new(view.create(with_rows))];
+            if !prebuilt {
+                beside.extend(column_comments(&target, &view.columns));
+            }
+            let built = |build: Build| {
+                let view = MaterializedView { build, ..view.clone() };
+                let mut statements = vec![DumpStatement::new(view.create())];
                 statements.extend(beside.iter().cloned());
                 statements
+            };
+            // One made to wait has its rows once it was refreshed.
+            let refreshed = !cells.is_null(10);
+            let (with_rows, without_rows) = match view.build {
+                Build::Prebuilt => (Build::Prebuilt, Build::Prebuilt),
+                Build::Deferred if !refreshed => (Build::Deferred, Build::Deferred),
+                _ => (Build::Immediate, Build::Deferred),
             };
             let mut object = DumpObject::new(
                 DumpObjectKind::MaterializedView,
                 DumpSection::Programs,
                 Some(owner),
                 name,
-                whole(true),
+                built(with_rows),
             );
-            object.without_rows = Some(whole(false));
+            object.without_rows = Some(built(without_rows));
             self.catalog.objects.push(object);
         }
         Ok(())
@@ -776,11 +789,11 @@ pub(crate) fn view_definition(
     };
     if materialized {
         let cells = Cells::new(row, "ALL_MVIEWS");
-        let Some(query) = cells.text(9) else {
+        let Some(query) = cells.text(11) else {
             return Ok(None);
         };
         let columns = columns(&cells.required_text(2)?)?;
-        return Ok(materialized_view(&cells, target, columns, query).map(|view| view.create(true)));
+        return Ok(materialized_view(&cells, target, columns, query).map(|view| view.create()));
     }
     let cells = Cells::new(row, "ALL_VIEWS");
     // Its text says nothing of the objects or documents it gives.
@@ -828,6 +841,11 @@ fn materialized_view(
     Some(MaterializedView {
         name,
         columns,
+        build: match cells.text(9).as_deref() {
+            Some("DEFERRED") => Build::Deferred,
+            Some("PREBUILT") => Build::Prebuilt,
+            _ => Build::Immediate,
+        },
         mode: cells.text(3).unwrap_or_default(),
         method: cells.text(4).unwrap_or_default(),
         rewrites: cells.yes(5),

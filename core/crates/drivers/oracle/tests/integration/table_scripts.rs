@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
 use tablepro_core::ddl::{TableChanges, TableDefinition};
+use tablepro_core::meta::{ObjectInfo, ObjectKind};
 use tablepro_core::{Connection, TableRef, WorkspaceSettings, WriteKind};
 use tablepro_test_fixtures::OracleFixture;
 
 use crate::support::{
-    CALL, OWNER, apply, connect, dial, fixture_options_as, owned, scalar, setup, start, text, within,
+    CALL, OWNER, apply, connect, dial, fixture_options_as, owned, run_ok, scalar, session, setup, start, text, within,
 };
 
 const OTHER: &str = "LANE_AUDIT";
@@ -151,4 +152,62 @@ async fn a_table_made_again_from_its_script_refuses_what_it_refused() {
             assert!(outcome.is_err(), "{insert}: {statements:#?}");
         }
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_view_made_again_is_of_the_same_kind() {
+    let fixture = start().await;
+    let admin = administrator(&fixture).await;
+    let admin = admin.as_ref();
+    setup(
+        admin,
+        &[
+            "CREATE USER lane_audit IDENTIFIED BY \"Not_used1\" DEFAULT TABLESPACE users QUOTA UNLIMITED ON users",
+            "ALTER USER lane_audit ENABLE EDITIONS",
+            "GRANT CREATE TABLE, CREATE MATERIALIZED VIEW TO lane_audit",
+            "CREATE TABLE lane_audit.t (x NUMBER PRIMARY KEY)",
+            "INSERT INTO lane_audit.t VALUES (1)",
+            "CREATE EDITIONING VIEW lane_audit.ev AS SELECT x FROM lane_audit.t",
+            "CREATE MATERIALIZED VIEW lane_audit.waits BUILD DEFERRED REFRESH COMPLETE ON DEMAND \
+             AS SELECT x FROM lane_audit.t",
+            "CREATE TABLE lane_audit.kept (x NUMBER)",
+            "INSERT INTO lane_audit.kept VALUES (7)",
+            "CREATE MATERIALIZED VIEW lane_audit.kept ON PREBUILT TABLE REFRESH COMPLETE ON DEMAND \
+             AS SELECT x FROM lane_audit.t",
+        ],
+    )
+    .await;
+    let running = session(admin).await;
+    for (name, kind, drop, rows) in [
+        ("EV", ObjectKind::View, None, "1"),
+        (
+            "WAITS",
+            ObjectKind::MaterializedView,
+            Some("DROP MATERIALIZED VIEW lane_audit.waits"),
+            "0",
+        ),
+        (
+            "KEPT",
+            ObjectKind::MaterializedView,
+            Some("DROP MATERIALIZED VIEW lane_audit.kept"),
+            "1",
+        ),
+    ] {
+        let object = ObjectInfo::new(Some(OTHER.to_owned()), name, kind);
+        let read = || async {
+            let read = admin.fetch_object_definition(&object, within(CALL)).await;
+            read.expect("a definition").expect("its text").sql
+        };
+        let first = read().await;
+        if let Some(drop) = drop {
+            run_ok(running.as_ref(), drop).await;
+        }
+        run_ok(running.as_ref(), &first).await;
+        assert_eq!(read().await, first);
+        let counted = count(admin, &format!("SELECT COUNT(*) FROM lane_audit.{name}")).await;
+        assert_eq!(counted, rows, "{first}");
+    }
+    let editioning = "SELECT editioning_view FROM all_views WHERE owner = 'LANE_AUDIT' AND view_name = 'EV'";
+    assert_eq!(count(admin, editioning).await, "Y");
 }

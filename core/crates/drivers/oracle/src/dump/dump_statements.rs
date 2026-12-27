@@ -269,10 +269,20 @@ fn column_names(columns: &[ViewColumn]) -> String {
     }
 }
 
+// Where a materialized view had its rows from as it was made.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Build {
+    #[default]
+    Immediate,
+    Deferred,
+    Prebuilt,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct MaterializedView {
     pub(super) name: String,
     pub(super) columns: Vec<ViewColumn>,
+    pub(super) build: Build,
     pub(super) mode: String,
     pub(super) method: String,
     pub(super) by_rowid: bool,
@@ -282,11 +292,15 @@ pub(super) struct MaterializedView {
 }
 
 impl MaterializedView {
-    pub(super) fn create(&self, with_rows: bool) -> String {
-        let build = if with_rows { "IMMEDIATE" } else { "DEFERRED" };
+    pub(super) fn create(&self) -> String {
+        let build = match self.build {
+            Build::Immediate => "BUILD IMMEDIATE",
+            Build::Deferred => "BUILD DEFERRED",
+            Build::Prebuilt => "ON PREBUILT TABLE",
+        };
         let rewrite = if self.rewrites { " ENABLE QUERY REWRITE" } else { "" };
         format!(
-            "CREATE MATERIALIZED VIEW {}{}\nBUILD {build}\n{}{rewrite}\nAS\n{}",
+            "CREATE MATERIALIZED VIEW {}{}\n{build}\n{}{rewrite}\nAS\n{}",
             self.name,
             column_names(&self.columns),
             self.refresh(),
@@ -628,18 +642,24 @@ mod tests {
         };
 
         assert_eq!(
-            view.create(true),
+            view.create(),
             "CREATE MATERIALIZED VIEW m\nBUILD IMMEDIATE\nREFRESH FORCE ON COMMIT WITH ROWID ENABLE QUERY REWRITE\nAS\n\
              select 1 a from dual"
         );
-        assert!(view.create(false).contains("BUILD DEFERRED"));
+        for (build, clause) in [
+            (Build::Deferred, "\nBUILD DEFERRED\n"),
+            (Build::Prebuilt, "\nON PREBUILT TABLE\n"),
+        ] {
+            let sql = MaterializedView { build, ..view.clone() }.create();
+            assert!(sql.contains(clause), "{sql}");
+        }
 
         let scheduled = MaterializedView {
             method: "COMPLETE".to_owned(),
             next: Some("sysdate+1".to_owned()),
             ..MaterializedView::default()
         };
-        assert!(scheduled.create(true).contains("REFRESH COMPLETE NEXT sysdate+1\n"));
+        assert!(scheduled.create().contains("REFRESH COMPLETE NEXT sysdate+1\n"));
     }
 
     #[test]

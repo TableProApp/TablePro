@@ -146,6 +146,16 @@ const HELD: [&str; 6] = [
     "CREATE UNIQUE INDEX held_key ON held (b)",
     "ALTER TABLE held ADD CONSTRAINT held_off UNIQUE (c) DISABLE VALIDATE",
 ];
+// Materialized views that were not filled as they were made.
+const NOT_FILLED: [&str; 6] = [
+    "CREATE MATERIALIZED VIEW waiting BUILD DEFERRED REFRESH COMPLETE ON DEMAND AS SELECT id, label FROM child",
+    "CREATE TABLE made_before (id NUMBER, label VARCHAR2(50))",
+    "INSERT INTO made_before VALUES (99, 'older')",
+    "CREATE INDEX ix_made_before ON made_before (label)",
+    "COMMENT ON COLUMN made_before.label IS 'as it was'",
+    "CREATE MATERIALIZED VIEW made_before ON PREBUILT TABLE REFRESH FORCE ON DEMAND AS SELECT id, label FROM child",
+];
+
 const PARTED: [&str; 2] = [
     "CREATE TABLE parted (id NUMBER) \
      PARTITION BY RANGE (id) (PARTITION low VALUES LESS THAN (10), PARTITION high VALUES LESS THAN (MAXVALUE))",
@@ -247,6 +257,7 @@ END;",
         .chain([EVERY_KIND])
         .chain(KINDS)
         .chain(HELD)
+        .chain(NOT_FILLED)
         .chain(DOCUMENTS.into_iter().filter(|_| self.has_json()))
         .chain(PARTED.into_iter().filter(|_| self.has_partitions()))
         .chain(NEW_KINDS.into_iter().filter(|_| self.has_booleans()));
