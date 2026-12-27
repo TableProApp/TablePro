@@ -137,6 +137,8 @@ async fn a_routine_is_debugged_through_the_apps_tunnel() {
 
     a_session_let_go_of_ends(&session, &admin, &plan).await;
 
+    startup_statements_reach_the_routine(&session, &plan).await;
+
     let unknown = EngineDebugRequest {
         entry_point: "nothing".to_owned(),
         ..request(&plan)
@@ -267,6 +269,30 @@ async fn runs_to_its_end(session: &EngineSession, plan: &EngineDebugPlan, double
         "{notices:?}"
     );
     assert_eq!(cell(session, LOGGED).await.as_deref(), Some("1"));
+}
+
+// The number is written with the separator the session was started with, and what the server refuses is left out.
+async fn startup_statements_reach_the_routine(session: &EngineSession, plan: &EngineDebugPlan) {
+    let started = EngineDebugRequest {
+        startup: vec![
+            "ALTER SESSION SET no_such_setting = 1".to_owned(),
+            "ALTER SESSION SET NLS_NUMERIC_CHARACTERS = ',.'".to_owned(),
+        ],
+        arguments: vec![EngineDebugArgument {
+            parameter: "P_N".to_owned(),
+            value: EngineDebugArgumentValue::Text {
+                text: "1,25".to_owned(),
+            },
+        }],
+        ..request(plan)
+    };
+    let debug = session.start_debug(started, None).await.unwrap();
+    paused(debug.first_stop().await);
+    let finished = debug.perform(EngineDebugCommand::Continue).await.unwrap();
+    let EngineDebugStop::Finished { values } = finished else {
+        panic!("{finished:?}");
+    };
+    assert_eq!(values[0].value.as_deref(), Some("abc2,5"));
 }
 
 async fn stops_and_rolls_back(session: &EngineSession, plan: &EngineDebugPlan) {

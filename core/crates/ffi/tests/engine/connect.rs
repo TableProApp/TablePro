@@ -96,7 +96,8 @@ async fn a_session_names_its_server_answers_and_closes() {
     let server = session.server();
     let major = fixture.version().major().to_string();
     let version = server.version.unwrap_or_default();
-    assert!(version.contains(&major), "{version}");
+    assert!(version.starts_with(&major), "{version}");
+    assert_eq!(version.split('.').count(), 5, "{version}");
     assert!(session.warnings().is_empty(), "{:?}", session.warnings());
     session.ping(None).await.unwrap();
     assert!(!session.is_lost());
@@ -149,4 +150,7 @@ async fn a_killed_session_is_lost(fixture: &OracleFixture) {
     ended.failure();
     assert!(session.is_lost());
     assert!(session.ping(None).await.is_err());
+    assert!(session.reopen(None).await.unwrap(), "it held nothing");
+    assert!(!session.is_lost());
+    run(&session, "SELECT 1 FROM dual").await.completed();
 }
