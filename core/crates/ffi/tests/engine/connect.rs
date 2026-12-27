@@ -1,7 +1,9 @@
 use std::time::{Duration, Instant};
 
 use secrecy::SecretString;
-use tablepro_ffi::{CancelToken, CoreError, EngineOptions, connect_engine};
+use tablepro_ffi::{
+    CancelToken, ConnectionWarningTag, CoreError, EngineOptions, TlsModeTag, TlsSettings, connect_engine,
+};
 use tablepro_test_fixtures::OracleFixture;
 use tokio::net::TcpListener;
 
@@ -123,6 +125,19 @@ async fn a_session_names_its_server_answers_and_closes() {
     let through = connect_engine(tunnelled, password(&fixture), None, None).await.unwrap();
     through.ping(None).await.unwrap();
     through.close().await.unwrap();
+
+    let unencrypted = EngineOptions {
+        tls: TlsSettings {
+            mode: TlsModeTag::Prefer,
+            ..fixture_options(&fixture).tls
+        },
+        ..fixture_options(&fixture)
+    };
+    let preferring = connect_engine(unencrypted, password(&fixture), None, None)
+        .await
+        .unwrap();
+    assert_eq!(preferring.warnings(), [ConnectionWarningTag::TlsNotUsed]);
+    preferring.close().await.unwrap();
 
     session.close().await.unwrap();
     assert!(session.ping(None).await.is_err());
