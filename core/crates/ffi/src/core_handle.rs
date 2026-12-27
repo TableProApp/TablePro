@@ -22,7 +22,8 @@ use tablepro_session::{
 };
 use tablepro_ssh::{InProcessSsh, SshAuth};
 use tablepro_storage::{
-    ConnectionStore, CredentialDemand, KeyringCredentials, SavedConnection, StorageError, StoragePaths, StoreIdentity,
+    ConnectionStore, CredentialDemand, DraftStore, KeyringCredentials, SavedConnection, StorageError, StoragePaths,
+    StoreIdentity,
 };
 use tokio::sync::OnceCell;
 use tokio_util::sync::CancellationToken;
@@ -31,6 +32,7 @@ use uuid::Uuid;
 use crate::ai::AiAssistant;
 use crate::cancel_token::{CancelToken, token};
 use crate::drivers::{self, DriverInfo};
+use crate::editor_drafts::EditorDraftStore;
 use crate::error::CoreError;
 use crate::history::QueryHistoryStore;
 use crate::host::{HostConfig, HostRefreshTokens, HostSecretStore, HostSecrets, SecretDeleter};
@@ -64,6 +66,7 @@ pub struct Core {
     // Opened on first use, so a core that never shows history never migrates or prunes it.
     history: Arc<OnceCell<Arc<QueryHistoryStore>>>,
     saved_queries: Arc<OnceCell<Arc<SavedQueryDatabaseStore>>>,
+    drafts: Option<Arc<EditorDraftStore>>,
     pub(crate) tasks: Tasks,
     pub(crate) ssh: Arc<InProcessSsh>,
     client_version: String,
@@ -195,6 +198,11 @@ impl Core {
                 .cloned()
         })
         .await
+    }
+
+    // Every caller shares one store.
+    pub fn editor_drafts(&self) -> Result<Arc<EditorDraftStore>, CoreError> {
+        self.drafts.clone().ok_or_else(no_storage)
     }
 
     // Where the stores are, whether or not they are open yet.
@@ -503,6 +511,9 @@ impl Core {
         };
         let paths = storage_dir.map(|dir| storage_paths(Path::new(&dir)));
         let store = paths.as_ref().map(ConnectionStore::new);
+        let drafts = paths
+            .as_ref()
+            .map(|paths| EditorDraftStore::new(DraftStore::new(paths.drafts_dir()), tasks.clone()));
         let ai_catalog = paths.as_ref().map_or_else(ModelCatalog::bundled, |paths| {
             ModelCatalog::new(paths.cache.join("ai-models"))
         });
@@ -519,6 +530,7 @@ impl Core {
             writes: LibraryWrites::default(),
             history: Arc::default(),
             saved_queries: Arc::default(),
+            drafts,
             tasks,
             ssh,
             client_version,

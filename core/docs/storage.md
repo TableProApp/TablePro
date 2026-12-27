@@ -102,6 +102,12 @@ Everything private goes through `tablepro_storage::fs`:
   creates its database, WAL and SHM with the umask mode, so pre-creating
   the database is what keeps all three off world-readable.
 
+An editor tab's text is one such file, `drafts/<scope>/<draft id>.sql`, so a
+long script never rewrites the tabs beside it. The tab's own record holds only
+the draft's id. Linux uses `DraftStore` itself, and the FFI hands it out as
+`EditorDraftStore`, which also lets a newer write of a draft win over an older
+one still running.
+
 These calls block on `fsync`, so async callers run them through
 `Tasks::spawn_blocking_task`, never on the GTK thread.
 
