@@ -30,7 +30,7 @@ nonisolated enum JSONDocumentError: LocalizedError, Equatable {
 nonisolated struct JSONDocumentReader {
     static let defaultChunkSize = 1 << 20
 
-    private static let quote: UInt8 = 0x22
+    static let quote: UInt8 = 0x22
     private static let backslash: UInt8 = 0x5C
     private static let comma: UInt8 = 0x2C
     private static let colon: UInt8 = 0x3A
@@ -39,7 +39,7 @@ nonisolated struct JSONDocumentReader {
     static let openBrace: UInt8 = 0x7B
     private static let closeBrace: UInt8 = 0x7D
 
-    private let handle: FileHandle
+    private let handle: FileHandle?
     private let chunkSize: Int
     private let checkCancellation: () throws -> Void
     private var buffer: [UInt8] = []
@@ -63,6 +63,15 @@ nonisolated struct JSONDocumentReader {
         self.checkCancellation = checkCancellation
     }
 
+    // A value already in memory, read by the same rules as a file.
+    init(text: Data) {
+        handle = nil
+        chunkSize = Self.defaultChunkSize
+        checkCancellation = {}
+        buffer = Array(text)
+        reachedEnd = true
+    }
+
     var offset: Int { bufferStart + position }
 
     var fileOffset: Int { fileOffset(atBufferIndex: position) }
@@ -70,7 +79,7 @@ nonisolated struct JSONDocumentReader {
     var heldByteCount: Int { buffer.count }
 
     func close() {
-        try? handle.close()
+        try? handle?.close()
     }
 
     // Steps over a byte order mark and, for UTF-16 or UTF-32 text, decodes what was read so far.
@@ -95,6 +104,10 @@ nonisolated struct JSONDocumentReader {
     // `offset` is one `self.offset` gave. Decoded text has no file position for it, so the text is
     // decoded again from its start up to there.
     mutating func seek(to offset: Int) throws {
+        guard let handle else {
+            position = offset - bufferStart
+            return
+        }
         buffer.removeAll(keepingCapacity: true)
         position = 0
         valueStart = nil
@@ -151,12 +164,9 @@ nonisolated struct JSONDocumentReader {
     mutating func memberName() throws -> String {
         guard let byte = try nextSignificantByte() else { throw JSONDocumentError.endsEarly }
         guard byte == Self.quote else { throw JSONDocumentError.unexpectedCharacter(byteOffset: fileOffset) }
-        let name = try readValue()
-        guard let decoded = try JSONSerialization.jsonObject(with: name, options: .fragmentsAllowed) as? String else {
-            throw JSONDocumentError.unexpectedCharacter(byteOffset: fileOffset(atBufferIndex: position - name.count))
-        }
+        let name = try readString()
         try consume(Self.colon)
-        return decoded
+        return name
     }
 
     mutating func expectEnd() throws {
@@ -204,6 +214,17 @@ nonisolated struct JSONDocumentReader {
         try passValue()
         guard let start = valueStart else { return Data() }
         return Data(buffer[start..<position])
+    }
+
+    // `JSONSerialization` decodes the escapes, and refuses the control characters.
+    mutating func readString() throws -> String {
+        let text = try readValue()
+        let isPlain = text.allSatisfy { $0 >= 0x20 && $0 != Self.backslash }
+        if isPlain, let string = String(bytes: text.dropFirst().dropLast(), encoding: .utf8) { return string }
+        guard let string = try JSONSerialization.jsonObject(with: text, options: .fragmentsAllowed) as? String else {
+            throw JSONDocumentError.unexpectedCharacter(byteOffset: fileOffset(atBufferIndex: position - text.count))
+        }
+        return string
     }
 
     mutating func skipValue() throws {
@@ -317,7 +338,7 @@ nonisolated struct JSONDocumentReader {
 
     // Drops what was read before the value in progress, then appends the next chunk.
     private mutating func refill() throws -> Bool {
-        guard !reachedEnd else { return false }
+        guard !reachedEnd, let handle else { return false }
         try checkCancellation()
         let keep = valueStart ?? position
         if keep > 0 {

@@ -229,6 +229,7 @@ mod tests {
             ("primary key", PRIMARY_KEY_NAME_SQL),
             ("columns", COLUMNS_SQL),
             ("result origin", crate::editor::ORIGIN_SQL),
+            ("cockroach result origin", crate::editor::COCKROACH_ORIGIN_SQL),
             ("dump schemas", dump::SCHEMAS_SQL),
             ("dump extensions", dump::EXTENSIONS_SQL),
             ("dump collations", dump::COLLATIONS_SQL),

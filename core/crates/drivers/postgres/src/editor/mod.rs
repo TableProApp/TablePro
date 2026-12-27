@@ -10,7 +10,7 @@ mod editor_session;
 mod notice_queue;
 mod result_origin;
 #[cfg(test)]
-pub(crate) use result_origin::ORIGIN_SQL;
+pub(crate) use result_origin::{COCKROACH_ORIGIN_SQL, ORIGIN_SQL};
 mod run;
 mod running_statement;
 mod session_core;

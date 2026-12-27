@@ -7,15 +7,15 @@ use std::time::Duration;
 use secrecy::SecretString;
 use tablepro_core::column::ColumnOrigin;
 use tablepro_core::{
-    Credentials, DriverError, EditorSessionState, ResultEvent, RowLimit, RunEnd, RunOptions, TableRef, TlsConfig,
+    Credentials, DriverError, EditorSessionState, ResultEvent, RowLimit, RunEnd, RunOptions, TlsConfig,
     TransactionState, Truncation, Value, WorkspaceSettings,
 };
 use tablepro_test_support::conformance::test_liveness;
 use tokio_util::sync::CancellationToken;
 
 use crate::support::{
-    CALL, EventSink, Events, connect, connect_with, direct, options_over, run, run_ok, run_with, scalar, session,
-    setup, start, text, within,
+    CALL, EventSink, Events, connect, connect_with, direct, options_over, origin, origins, run, run_ok, run_with,
+    scalar, session, setup, start, text, within,
 };
 
 fn limited(rows: u64) -> RunOptions {
@@ -712,23 +712,6 @@ const TRACED_TABLES: &[&str] = &[
     "CREATE TABLE other.w (id int PRIMARY KEY, label text)",
     "CREATE TABLE \"MixedCase\" (\"Id\" int PRIMARY KEY)",
 ];
-
-fn origins(events: &Events) -> Vec<Option<ColumnOrigin>> {
-    events
-        .all()
-        .into_iter()
-        .find_map(|event| match event {
-            ResultEvent::ResultSetStarted { columns } => {
-                Some(columns.iter().map(|column| column.origin.clone()).collect())
-            }
-            _ => None,
-        })
-        .expect("a result set")
-}
-
-fn origin(schema: &str, table: &str, column: &str) -> Option<ColumnOrigin> {
-    Some(ColumnOrigin::new(TableRef::new(Some(schema.to_owned()), table), column))
-}
 
 fn of_t(columns: &[&str]) -> Vec<Option<ColumnOrigin>> {
     columns.iter().map(|column| origin("public", "t", column)).collect()

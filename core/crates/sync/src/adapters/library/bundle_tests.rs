@@ -311,7 +311,7 @@ fn a_published_copy_carries_no_key_agent_tls_file_driver_file_or_profile() {
     assert_eq!(team_bundle(&saved, None, DriverNames::Mac), full_without_device_paths());
 }
 
-// `DatabaseConnection(importing:)`: a blank host is localhost, a mode no build names checks as Required, a legacy
+// `DatabaseConnection(importing:)`: a blank host is localhost, a mode no build names checks the certificate, a legacy
 // timeout in the fields moves to its member, and one out of range is dropped.
 #[test]
 fn a_bundle_reads_as_the_mac_imports_one() {
@@ -329,7 +329,7 @@ fn a_bundle_reads_as_the_mac_imports_one() {
     assert_eq!(saved.tls.mode, tablepro_core::TlsMode::VerifyFull);
     assert_eq!(saved.query_timeout_secs, Some(45));
     assert!(saved.details.additional_fields.is_empty());
-    assert_eq!(read(&unknown_mode).tls.mode, tablepro_core::TlsMode::Require);
+    assert_eq!(read(&unknown_mode).tls.mode, tablepro_core::TlsMode::VerifyFull);
 }
 
 // A driver field this build does not know as one a file may carry neither goes out nor comes in: it may be a secret

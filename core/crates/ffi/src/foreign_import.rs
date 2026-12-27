@@ -257,7 +257,7 @@ pub enum RowNoteInfo {
     ClientCertificateMissing { path: String },
     ClientKeyMissing { path: String },
     TlsModeChanged { from: ForeignSslModeTag, to: TlsModeTag },
-    TlsSettingsNotRead,
+    TlsSettingsNotRead { mode: TlsModeTag },
     TlsFromDriverDefault { mode: ForeignSslModeTag },
     TlsNotKept { from: ForeignSslModeTag },
     CaFileNotKept { path: String, reason: TlsFileReasonTag },
@@ -284,7 +284,7 @@ impl From<&RowNote> for RowNoteInfo {
                 from: from.into(),
                 to: to.into(),
             },
-            RowNote::TlsSettingsNotRead => Self::TlsSettingsNotRead,
+            RowNote::TlsSettingsNotRead { mode } => Self::TlsSettingsNotRead { mode: mode.into() },
             RowNote::TlsFromDriverDefault { mode } => Self::TlsFromDriverDefault { mode: mode.into() },
             RowNote::TlsNotKept { from } => Self::TlsNotKept { from: from.into() },
             RowNote::CaFileNotKept { path, reason } => Self::CaFileNotKept {
