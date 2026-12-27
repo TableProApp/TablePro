@@ -897,7 +897,7 @@ internal static class KeyDialogs
         AddFailure(body, Strings.Sentences(Strings.Error(failure), after));
     }
 
-    private static void AddFailure(StackPanel body, string message)
+    internal static void AddFailure(StackPanel body, string message)
     {
         var bar = new InfoBar
         {

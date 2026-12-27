@@ -71,12 +71,13 @@ pub enum ExternalAccessTag {
     ReadWrite,
 }
 
-// How an Oracle connection names its database, and what it signs in as.
+// How an Oracle connection names its database, what it signs in as and how it is encrypted without TLS.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct OracleLoginRecord {
     // The database is a SID, not a service name.
     pub names_sid: bool,
     pub role: OracleRoleTag,
+    pub encryption: OracleEncryptionTag,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -84,6 +85,15 @@ pub enum OracleRoleTag {
     Normal,
     SysDba,
     SysOper,
+}
+
+// Oracle's own network encryption, in the levels SQLNET.ENCRYPTION_CLIENT has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum OracleEncryptionTag {
+    Accepted,
+    Requested,
+    Required,
+    Rejected,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]

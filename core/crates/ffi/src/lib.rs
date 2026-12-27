@@ -190,10 +190,10 @@ pub use keymap::{
 };
 pub use library::{
     AiPolicyTag, ConnectionLibrary, ConnectionRecord, ConnectionSecrets, ExternalAccessTag, GroupRecord, ImportSummary,
-    LibraryIconRecord, LibrarySnapshot, OracleLoginRecord, OracleRoleTag, ProjectRecord, RemoteFileAccessTag,
-    SafeModeTag, SshAuthTag, SshJumpAuthTag, SshJumpHostRecord, SshOptionsRecord, SshSettings, SshTotpAlgorithmTag,
-    SshTotpModeTag, SshTotpRecord, TagRecord, TlsModeTag, TlsSettings, check_jump_hosts, jump_hosts_text,
-    parse_jump_hosts,
+    LibraryIconRecord, LibrarySnapshot, OracleEncryptionTag, OracleLoginRecord, OracleRoleTag, ProjectRecord,
+    RemoteFileAccessTag, SafeModeTag, SshAuthTag, SshJumpAuthTag, SshJumpHostRecord, SshOptionsRecord, SshSettings,
+    SshTotpAlgorithmTag, SshTotpModeTag, SshTotpRecord, TagRecord, TlsModeTag, TlsSettings, check_jump_hosts,
+    jump_hosts_text, parse_jump_hosts,
 };
 pub use library_contents::{
     LibraryConnectionRecord, LibraryContents, LibraryWriteRecord, library_connection_form, library_icon_for_symbol,
@@ -277,6 +277,12 @@ pub use sync::{
     LocalUseInfo, TeamDeclinedArg, TeamFolderArg, TeamImportedEditArg, TeamLibraryImportArg, TeamLibraryItemInfo,
     TeamLibraryItemRef, TeamLibraryKindTag, TeamLibraryOwnerArg, TeamLibraryTeamInfo, TeamPublishInfo, TeamQueryArg,
     TeamScopeStatusInfo, UnsentTeamEditInfo, UnsentTeamEditTag,
+};
+pub use sync::{
+    TeamAccessTag, TeamConnectionShownInfo, TeamConversionInfo, TeamConversionPhaseTag, TeamEncryptionBlockerTag,
+    TeamEncryptionReadinessInfo, TeamEncryptionTag, TeamItemDecisionArg, TeamMemberShownInfo, TeamNamedItemInfo,
+    TeamPersonAtRiskInfo, TeamRestartPreviewInfo, TeamRiskDeviceInfo, TeamRiskReasonTag, TeamUndecidedItemInfo,
+    TeamUndecidedReasonTag,
 };
 pub use syntax::SqlGrammarTag;
 pub use table_folders::{TableFolderItemRecord, TableFolderRecord, TableFolderStore, TableRefRecord};

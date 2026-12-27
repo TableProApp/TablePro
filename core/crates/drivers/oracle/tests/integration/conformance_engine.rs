@@ -25,6 +25,11 @@ impl OracleEngine {
         self.fixture.version().major() >= 21
     }
 
+    // 12.1 brought identity columns, and defaults that ask a sequence.
+    pub fn has_identities(&self) -> bool {
+        self.fixture.version().major() >= 12
+    }
+
     pub fn admin_options(&self) -> ConnectOptions {
         fixture_options_as(
             &self.fixture,
@@ -88,6 +93,13 @@ impl ConformanceEngine for OracleEngine {
              (SELECT 1 FROM dual CONNECT BY LEVEL <= {}) b WHERE ROWNUM <= {rows}",
             rows.div_ceil(1000)
         )
+    }
+
+    fn snippet_sql(&self, written: String) -> String {
+        match self.has_identities() {
+            true => written,
+            false => written.replace("GENERATED ALWAYS AS IDENTITY", "DEFAULT 1"),
+        }
     }
 
     fn trivial_read_sql(&self) -> String {
@@ -167,7 +179,7 @@ impl TypedConformanceEngine for OracleEngine {
 impl BoundedDdlEngine for OracleEngine {
     fn schema_change_exceeding_sql(&self, table: &TableRef, duration: Duration) -> String {
         format!(
-            "BEGIN DBMS_SESSION.SLEEP({}); EXECUTE IMMEDIATE 'CREATE TABLE {} (id NUMBER)'; END;",
+            "DECLARE done NUMBER; BEGIN done := work_for({}); EXECUTE IMMEDIATE 'CREATE TABLE {} (id NUMBER)'; END;",
             duration.as_secs_f64(),
             sql_name(table)
         )

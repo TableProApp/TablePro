@@ -27,13 +27,14 @@ use crate::api::state::{
 
 // 2 since 0066: `stores_kinds`, `refused`, `moves` and `left_behind` (0073), a scope's `push_wait`, a key object's
 // `served` and a replace point per replaced IK. 3 since 0086: `zone_deletions`. 4 since 0114: `sealed_floors`,
-// `sealed_ids` and `sealed_marks`. An open reads a schema 1, 2 or 3 file and upgrades it (`integrity::upgrade`).
-pub const SCHEMA_VERSION: u32 = 4;
+// `sealed_ids` and `sealed_marks`. 5 since 0152: a team's floors, in the same tables. An open reads an older file and
+// upgrades it (`integrity::upgrade`).
+pub const SCHEMA_VERSION: u32 = 5;
 
 // The oldest format whose build may open a file this build writes. Kept in the file's `user_version`, which a build
-// reads before any row (0105). 4, although standard-shape tables alone would keep 2: a build before sealing would drop
-// the floors and send personal records in the clear (0114, The floor and the mark).
-pub const OLDEST_READER: u32 = 4;
+// reads before any row (0105). 5, although this format adds no table: a build before a team's sealing would drop the
+// team's floors, its pin among them, and send its items in the clear (0152, On the device).
+pub const OLDEST_READER: u32 = 5;
 
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations/state");
 
