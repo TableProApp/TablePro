@@ -39,7 +39,7 @@ Each crosses as tags and numbers, never text the app shows:
 The Mac's Swift models stay until the slice that holds each moves to the core (0010). It now reads two things through the core, where the core's reading is the Mac's or better:
 
 - `parse_app_link` reads `tablepro://connect`, `tablepro://settings` and `tablepro://integrations/start-mcp`. `AppLink::OpenSettings` gains the page a second segment names, which the Mac's Settings opens. Import, share and pairing links stay the Mac's: the core reads none of them.
-- `parse_query_plan` reads PostgreSQL's, MySQL's and SQLite's plans. Their JSON nests up to 512 deep, as Foundation read it, where serde_json alone stops at 128. The Mac's other plan formats stay Swift until the core has them.
+- `parse_query_plan` reads PostgreSQL's, MySQL's, SQLite's and CockroachDB's plans. Their JSON nests up to 512 deep, as Foundation read it, where serde_json alone stops at 128. The Mac's other plan formats stay Swift until the core has them.
 
 It keeps its own connection URL parser and SQL formatter. The Mac's parser reads SSH routes, MongoDB host lists, a table and filter to open, a Safe Mode level and an environment from a URL, where `parse_connection_url` refuses those. The Mac's formatter takes eleven settings, where `format_sql` takes none.
 
