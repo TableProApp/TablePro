@@ -107,6 +107,7 @@ async fn filters_find_their_rows(session: &EngineSession) {
         (rule("ID", Number, EngineFilterOp::Between, "5,6"), vec!["5", "6"]),
         (rule("NAME", Text, EngineFilterOp::Contains, "0%"), vec!["30"]),
         (rule("NAME", Text, EngineFilterOp::Equal, "Name 7"), vec!["7"]),
+        (rule("NAME", Text, EngineFilterOp::Equal, " Name 7"), vec![]),
         (rule("NAME", Text, EngineFilterOp::Regex, "^Name [89]$"), vec!["8", "9"]),
         (rule("MADE", Other, EngineFilterOp::Equal, "2024-01-03"), vec!["2"]),
         (

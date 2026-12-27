@@ -159,6 +159,12 @@ fn a_value_is_written_for_the_kind_of_its_column() {
         (Some(Other), "02-JAN-24", "'02-JAN-24'"),
         (Some(Boolean), "yes", "TRUE"),
         (Some(Text), "it's", "'it''s'"),
+        (Some(Text), " ABC\t", "' ABC\t'"),
+        (None, " ABC", "' ABC'"),
+        (None, " 007", "' 007'"),
+        (None, " 42 ", "42"),
+        (Some(Number), " 42 ", "42"),
+        (Some(Other), " 2024-01-02 ", "DATE '2024-01-02'"),
     ] {
         assert_eq!(
             condition(vec![rule(AppFilterOp::Equal, kind, value)]),
@@ -197,7 +203,10 @@ fn each_operator_has_its_sql() {
         ),
         (folded(AppFilterOp::Equal, text, "a"), "LOWER(\"C\") = LOWER('a')"),
         (folded(AppFilterOp::Equal, number, "1"), "\"C\" = 1"),
+        (rule(AppFilterOp::In, text, " a, b ,, c"), "\"C\" IN ('a', 'b', 'c')"),
+        (rule(AppFilterOp::Less, text, " a"), "\"C\" < ' a'"),
         (rule(AppFilterOp::Between, number, "1,5"), "\"C\" BETWEEN 1 AND 5"),
+        (rule(AppFilterOp::Between, text, "a, b"), "\"C\" BETWEEN 'a' AND 'b'"),
         (rule(AppFilterOp::Regex, text, "^a"), "REGEXP_LIKE(\"C\", '^a')"),
         (folded(AppFilterOp::Regex, text, "^a"), "REGEXP_LIKE(\"C\", '^a', 'i')"),
         (rule(AppFilterOp::In, number, ""), ""),
@@ -205,6 +214,20 @@ fn each_operator_has_its_sql() {
     ] {
         assert_eq!(condition(vec![rule.clone()]), sql, "{rule:?}");
     }
+}
+
+#[test]
+fn bounds_given_apart_keep_their_spaces() {
+    let between = AppFilterRule::Column {
+        column: "C".to_owned(),
+        kind: Some(AppColumnKind::Text),
+        op: AppFilterOp::Between,
+        value: " a".to_owned(),
+        second_value: Some("b ".to_owned()),
+        ignores_case: false,
+    };
+
+    assert_eq!(condition(vec![between]), "\"C\" BETWEEN ' a' AND 'b '");
 }
 
 fn column(name: &str, type_name: &str) -> AppColumn {

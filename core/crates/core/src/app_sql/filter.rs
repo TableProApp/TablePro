@@ -107,7 +107,7 @@ impl AppFilterRule {
                 *ignores_case,
             ),
         };
-        let operand = |text: &str| operand(dialect, text.trim(), kind);
+        let operand = |text: &str| operand(dialect, text, kind);
         // Case is a matter of text: LOWER of a number or a moment depends on how the session writes one.
         let folds = ignores_case && matches!(kind, None | Some(AppColumnKind::Text));
         let compared = |operands: &[Operand]| match folds && operands.iter().all(|operand| operand.is_text) {
@@ -146,6 +146,7 @@ impl AppFilterRule {
         let list = |keyword: &str| -> Result<Option<String>, AppSqlError> {
             let operands = value
                 .split(',')
+                .map(str::trim)
                 .filter(|part| !part.is_empty())
                 .map(&operand)
                 .collect::<Result<Vec<_>, _>>()?;
@@ -174,11 +175,7 @@ impl AppFilterRule {
             AppFilterOp::In => return list("IN"),
             AppFilterOp::NotIn => return list("NOT IN"),
             AppFilterOp::Between => {
-                let bounds = match second_value {
-                    Some(high) => Some((value, high)),
-                    None => value.split_once(','),
-                };
-                let Some((low, high)) = bounds.filter(|(low, high)| !low.is_empty() && !high.is_empty()) else {
+                let Some((low, high)) = bounds(value, second_value) else {
                     return Ok(None);
                 };
                 format!("{column} BETWEEN {} AND {}", operand(low)?.sql, operand(high)?.sql)
@@ -190,12 +187,23 @@ impl AppFilterRule {
     }
 }
 
+// None while one of them is missing.
+fn bounds<'v>(value: &'v str, second_value: Option<&'v str>) -> Option<(&'v str, &'v str)> {
+    let (low, high) = match second_value {
+        Some(high) => (value, high),
+        None => value.split_once(',').map(|(low, high)| (low.trim(), high.trim()))?,
+    };
+    (!low.is_empty() && !high.is_empty()).then_some((low, high))
+}
+
 struct Operand {
     sql: String,
     is_text: bool,
 }
 
-fn operand(dialect: &dyn SqlDialect, text: &str, kind: Option<AppColumnKind>) -> Result<Operand, AppSqlError> {
+// A space around text is part of it, and around anything else it isn't.
+fn operand(dialect: &dyn SqlDialect, written: &str, kind: Option<AppColumnKind>) -> Result<Operand, AppSqlError> {
+    let text = written.trim();
     if kind != Some(AppColumnKind::Text) && text.eq_ignore_ascii_case("NULL") {
         return Ok(Operand {
             sql: "NULL".to_owned(),
@@ -210,6 +218,10 @@ fn operand(dialect: &dyn SqlDialect, text: &str, kind: Option<AppColumnKind>) ->
         Some(AppColumnKind::Number) => said_text(text, Some(AppValueKind::Number), dialect),
         Some(AppColumnKind::Boolean) => said_text(text, Some(AppValueKind::Boolean), dialect),
         None => said_text(text, None, dialect),
+    };
+    let value = match value {
+        Value::Text(_) if matches!(kind, None | Some(AppColumnKind::Text)) => Value::Text(written.to_owned()),
+        value => value,
     };
     Ok(Operand {
         sql: dialect.literal(&value, &column)?,
