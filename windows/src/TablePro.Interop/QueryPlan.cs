@@ -63,16 +63,9 @@ public abstract record ExplainOutcome
     public sealed record TimedOut(bool ServerCancelled) : ExplainOutcome;
 }
 
-// The query-plan boundary: the EXPLAIN options an engine offers, and running one into a parsed plan.
+// The query-plan boundary: running one of DatabaseSession.ExplainVariants into a parsed plan.
 public static class QueryPlans
 {
-    // The EXPLAIN options the engine offers, in menu order. Empty for an engine without query-plan support.
-    public static IReadOnlyList<ExplainVariant> VariantsFor(string engine)
-    {
-        ArgumentNullException.ThrowIfNull(engine);
-        return [.. Native.CoreMethods.ExplainVariants(engine).Select(Variant)];
-    }
-
     // Parse an engine's EXPLAIN output, keyed by the variant's format. Null when the format has no parser or the text
     // does not parse, so the caller shows the raw text instead.
     public static QueryPlan? Parse(string format, string rawText)
@@ -144,7 +137,7 @@ public static class QueryPlans
         return builder.ToString();
     }
 
-    private static ExplainVariant Variant(Native.ExplainVariantInfo variant) =>
+    internal static ExplainVariant Variant(Native.ExplainVariantInfo variant) =>
         new(variant.Id, variant.Label, variant.SqlPrefix, variant.Format, variant.IsSqlPrefix, variant.RunsStatement);
 
     private static QueryPlan Plan(Native.QueryPlanInfo plan) =>

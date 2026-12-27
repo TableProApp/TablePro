@@ -90,6 +90,6 @@ mod tests {
     #[test]
     fn the_format_picks_the_parser() {
         assert!(parse(ExplainPlanFormat::SQLITE_QUERY_PLAN.as_str(), "2\t0\t0\tSCAN TABLE t").is_some());
-        assert!(parse(ExplainPlanFormat::COCKROACH_TEXT.as_str(), "• scan\n  table: t@t_pkey").is_some());
+        assert!(parse(ExplainPlanFormat::COCKROACH_TEXT.as_str(), "• values").is_some());
     }
 }

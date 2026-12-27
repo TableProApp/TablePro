@@ -917,29 +917,28 @@ mod tests {
     }
 
     #[test]
-    fn cockroach_dialect_supplies_text_explain_variants() {
+    fn cockroachdb_gives_its_plans_as_text_under_the_drivers_ids() {
+        use tablepro_core::DatabaseDriver;
+        use tablepro_core::plan::ExplainPlanFormat;
+
         let cockroach = PgDialect::new(&crate::server_product::cockroach_info(
             "CockroachDB CCL v26.4.3 (aarch64-unknown-linux-gnu)",
         ));
-        let variants = cockroach
-            .explain_variants()
-            .expect("cockroach overrides explain variants");
-        assert_eq!(variants.len(), 2);
-        assert_eq!(variants[0].id, "explain");
-        assert_eq!(variants[0].sql_prefix, "EXPLAIN");
-        assert_eq!(
-            variants[0].format,
-            tablepro_core::plan::ExplainPlanFormat::COCKROACH_TEXT
-        );
-        assert!(!variants[0].runs_statement());
-        assert_eq!(variants[1].id, "analyze");
-        assert_eq!(variants[1].sql_prefix, "EXPLAIN ANALYZE");
-        assert_eq!(
-            variants[1].format,
-            tablepro_core::plan::ExplainPlanFormat::COCKROACH_TEXT
-        );
-        assert!(variants[1].runs_statement());
+        let variants = cockroach.explain_variants().expect("its own plans");
+        let own = crate::PgDriver.explain_variants();
 
+        assert!(
+            variants
+                .iter()
+                .all(|variant| variant.format == ExplainPlanFormat::COCKROACH_TEXT)
+        );
+        let ids = |variants: &[ExplainVariant]| -> Vec<(&str, bool)> {
+            variants
+                .iter()
+                .map(|variant| (variant.id, variant.runs_statement()))
+                .collect()
+        };
+        assert_eq!(ids(variants), ids(own));
         assert!(dialect().explain_variants().is_none());
     }
 }

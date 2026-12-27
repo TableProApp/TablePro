@@ -354,9 +354,8 @@ pub trait SqlDialect: Send + Sync + std::fmt::Debug {
         false
     }
 
-    /// The EXPLAIN options this server offers when they differ from the
-    /// driver's default (for example, CockroachDB behind PostgreSQL).
-    /// `None` uses the driver's own list.
+    /// The plans this server gives where they differ from the driver's
+    /// own `DatabaseDriver::explain_variants`, as CockroachDB's do.
     fn explain_variants(&self) -> Option<&'static [ExplainVariant]> {
         None
     }

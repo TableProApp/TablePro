@@ -145,7 +145,7 @@ public abstract class SqlEngineTests : IAsyncDisposable
         var table = await PeopleAsync(session, editor, cancellationToken);
         var sql = $"SELECT * FROM {Qualified(table.Name)}";
 
-        var variants = QueryPlans.VariantsFor(session.EngineId);
+        var variants = session.ExplainVariants();
         if (variants.Count == 0)
         {
             // A skip would fail CI's --fail-skips, so an engine with no variant passes instead.

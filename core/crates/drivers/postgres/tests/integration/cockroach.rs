@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use tablepro_core::ddl::{TableDraft, diff_table};
 use tablepro_core::meta::{IndexInfo, IndexKey, ObjectScope, RowCountEstimate, TableInfo};
+use tablepro_core::plan::parse;
 use tablepro_core::statement::GuardedStatement;
 use tablepro_core::{
     Connection, Credentials, DriverError, EditorSession, ErrorCategory, NetworkEndpoint, ReadStatement, RunEnd,
@@ -420,6 +421,48 @@ async fn indexes_and_the_row_estimate_come_from_the_servers_own_answers() {
     }
     again.indexes.clone_from(&definition.indexes);
     assert_eq!(again, definition);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn both_plans_read_as_a_tree() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    setup(
+        connection.as_ref(),
+        &[
+            "CREATE TABLE orders (id int PRIMARY KEY, person int)",
+            "INSERT INTO orders VALUES (1, 7), (2, 7)",
+        ],
+    )
+    .await;
+    let editor = session(connection.as_ref()).await;
+    let variants = connection
+        .dialect()
+        .explain_variants()
+        .expect("CockroachDB's own plans");
+
+    for variant in variants {
+        let sent = variant.sent_text("SELECT person, count(*) FROM orders GROUP BY person");
+        let lines: Vec<String> = run_ok(editor.as_ref(), &sent)
+            .await
+            .rows()
+            .iter()
+            .flatten()
+            .map(text)
+            .collect();
+        let raw = lines.join("\n");
+        let plan = parse(variant.format.as_str(), &raw).unwrap_or_else(|| panic!("no plan: {raw}"));
+
+        let mut step = &plan.root;
+        while let Some(child) = step.children.first() {
+            step = child;
+        }
+        assert_eq!(step.operation, "scan", "{raw}");
+        assert_eq!(step.relation.as_deref(), Some("orders"), "{raw}");
+        assert_eq!(plan.execution_time.is_some(), variant.runs_statement(), "{raw}");
+        assert_eq!(step.actual_rows, variant.runs_statement().then_some(2), "{raw}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -7,6 +7,7 @@ use tablepro_core::credentials::CredentialInteraction;
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::dump::SqlTransfer;
 use tablepro_core::meta::{ObjectInfo, ObjectScope, SchemaInfo, TableStorage};
+use tablepro_core::plan::ExplainVariant;
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::{
     CallOptions, ColumnInfo, ConnectionWarning, DatabaseDriver, DriverError, EditorSession, EditorSessionOptions,
@@ -204,6 +205,13 @@ impl Session {
     /// The driver the connection was opened with.
     pub fn driver(&self) -> &dyn DatabaseDriver {
         self.origin.request.driver.as_ref()
+    }
+
+    /// The plans the connected server gives, in menu order.
+    pub fn explain_variants(&self) -> &'static [ExplainVariant] {
+        self.current_dialect()
+            .and_then(|dialect| dialect.explain_variants())
+            .unwrap_or_else(|| self.driver().explain_variants())
     }
 
     /// Copy the whole database into the file at `destination`

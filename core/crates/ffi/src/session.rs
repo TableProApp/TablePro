@@ -30,6 +30,7 @@ use crate::error::{BoxedErrorInfo, CoreError};
 use crate::filter::{self, FilterChoices, TableFilterArg};
 use crate::key_read::KeyReader;
 use crate::library::SafeModeTag;
+use crate::plan::ExplainVariantInfo;
 use crate::results::{GridCopy, ResultSet, copy_as_insert, copy_as_values, copy_in_clause};
 use crate::row_edits::TableEditor;
 use crate::run::{QueryRun, RunListener, RunOutcome, RunSink, RunState, TransactionStateTag};
@@ -596,13 +597,19 @@ impl DatabaseSession {
         safe_mode_gate::gate(&sql, self.session.grammar(), self.session.safe_mode())
     }
 
+    /// The plans the connected server gives, in menu order. Empty for an
+    /// engine without query-plan support.
+    pub fn explain_variants(&self) -> Vec<ExplainVariantInfo> {
+        self.session
+            .explain_variants()
+            .iter()
+            .map(ExplainVariantInfo::from)
+            .collect()
+    }
+
     // What Safe Mode does to the plan `QueryEditor::explain` makes of `statement` with the engine's variant `variant_id`.
     pub fn gate_explain(&self, statement: String, variant_id: String) -> RunGate {
-        let dialect_variants = self
-            .session
-            .current_dialect()
-            .and_then(|dialect| dialect.explain_variants());
-        let variant = crate::editor::explain_variant(&self.session.metadata().driver_id, dialect_variants, &variant_id);
+        let variant = crate::editor::variant_of(self.session.explain_variants(), &variant_id);
         let grammar = self.session.grammar();
         let statement = crate::editor::explained_text(&statement, variant, grammar);
         safe_mode_gate::gate_explain(statement, variant, grammar, self.session.safe_mode())
@@ -751,15 +758,8 @@ impl DatabaseSession {
         let cancel = token(cancel);
         on_runtime(&self.tasks, async move {
             let editor = editor_in(&session, database, &cancel).await?;
-            let engine = session.metadata().driver_id.clone();
-            let dialect_variants = session.current_dialect().and_then(|dialect| dialect.explain_variants());
-            Ok(Arc::new(QueryEditor::new(
-                editor,
-                tasks,
-                engine,
-                dialect_variants,
-                session.grammar(),
-            )))
+            let variants = session.explain_variants();
+            Ok(Arc::new(QueryEditor::new(editor, tasks, variants, session.grammar())))
         })
         .await
     }

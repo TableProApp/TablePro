@@ -22,10 +22,7 @@ use crate::script::{BatchErrorPolicyTag, ScriptBatch, ScriptRun, run_script};
 pub struct QueryEditor {
     editor: Arc<dyn EditorSession>,
     tasks: Tasks,
-    // The engine's id, whose EXPLAIN variants `explain` runs when no dialect overrides them.
-    engine: String,
-    // The connected server's EXPLAIN variants, when its dialect overrides the driver default.
-    dialect_variants: Option<&'static [ExplainVariant]>,
+    variants: &'static [ExplainVariant],
     grammar: SqlGrammar,
 }
 
@@ -43,15 +40,13 @@ impl QueryEditor {
     pub(crate) fn new(
         editor: Arc<dyn EditorSession>,
         tasks: Tasks,
-        engine: String,
-        dialect_variants: Option<&'static [ExplainVariant]>,
+        variants: &'static [ExplainVariant],
         grammar: SqlGrammar,
     ) -> Self {
         Self {
             editor,
             tasks,
-            engine,
-            dialect_variants,
+            variants,
             grammar,
         }
     }
@@ -88,15 +83,7 @@ impl QueryEditor {
     }
 }
 
-pub(crate) fn explain_variant(
-    engine: &str,
-    dialect_variants: Option<&'static [ExplainVariant]>,
-    id: &str,
-) -> Option<&'static ExplainVariant> {
-    let variants = match dialect_variants {
-        Some(variants) => variants,
-        None => crate::drivers::registry().get(engine)?.explain_variants(),
-    };
+pub(crate) fn variant_of(variants: &'static [ExplainVariant], id: &str) -> Option<&'static ExplainVariant> {
     variants.iter().find(|variant| variant.id == id)
 }
 
@@ -130,7 +117,7 @@ impl QueryEditor {
         settings: RunSettings,
         listener: Box<dyn RunListener>,
     ) -> Arc<QueryRun> {
-        let variant = explain_variant(&self.engine, self.dialect_variants, &variant_id);
+        let variant = variant_of(self.variants, &variant_id);
         let statement = explained_text(&statement, variant, self.grammar).to_owned();
         self.start(settings, listener, move |editor, options, sink| async move {
             match variant {
@@ -228,19 +215,5 @@ mod tests {
         );
         assert_eq!(explained_text(script, Some(&driver), SqlGrammar::MsSql), script);
         assert_eq!(explained_text(script, None, SqlGrammar::PostgreSql), script);
-    }
-
-    #[test]
-    fn explain_variant_prefers_dialect_variants_over_registry() {
-        const DIALECT: &[ExplainVariant] = &[ExplainVariant::prefix(
-            "explain",
-            "EXPLAIN",
-            "EXPLAIN",
-            ExplainPlanFormat::COCKROACH_TEXT,
-        )];
-        let picked = explain_variant("postgres", Some(DIALECT), "explain").expect("dialect variant");
-        assert_eq!(picked.sql_prefix, "EXPLAIN");
-        assert_eq!(picked.format, ExplainPlanFormat::COCKROACH_TEXT);
-        assert!(explain_variant("postgres", Some(DIALECT), "missing").is_none());
     }
 }

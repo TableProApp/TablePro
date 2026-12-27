@@ -3665,9 +3665,8 @@ fn share_result_shares_the_rows_and_the_statement_in_front() {
 }
 
 fn postgres_explain_variant() -> &'static ExplainVariant {
-    let mut drivers = tablepro_core::DriverRegistry::new();
-    drivers.register(Arc::new(tablepro_driver_postgres::PgDriver));
-    query_plan::explain_variant(&drivers, "postgres", None).expect("PostgreSQL has a way to explain")
+    let variants = tablepro_core::DatabaseDriver::explain_variants(&tablepro_driver_postgres::PgDriver);
+    query_plan::explain_variant("postgres", variants).expect("PostgreSQL has a way to explain")
 }
 
 fn explaining(runs: Replies<FakeRun>, text: &str) -> Harness {
