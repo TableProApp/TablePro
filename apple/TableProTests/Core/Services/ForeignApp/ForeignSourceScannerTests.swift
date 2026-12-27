@@ -182,10 +182,14 @@ struct ForeignSourceScannerTests {
 
         let rows = await ForeignSourceScanner.scan(importers())
 
-        #expect(rows.map { $0.id } == ["tableplus", "sequelace", "dbeaver", "datagrip", "beekeeperstudio", "navicat"])
-        #expect(rows.map { $0.availability } == [.available, .notFound, .available, .notFound, .notFound, .available])
-        #expect(rows.map { $0.inventory.connections } == [2, 0, 3, 0, 0, 0])
-        #expect(rows.map { $0.picksFile } == [false, false, false, false, false, true])
+        #expect(rows.map { $0.id } == [
+            "tableplus", "sequelace", "dbeaver", "datagrip", "beekeeperstudio", "navicat", "mysqlworkbench",
+        ])
+        #expect(rows.map { $0.availability } == [
+            .available, .notFound, .available, .notFound, .notFound, .available, .notFound,
+        ])
+        #expect(rows.map { $0.inventory.connections } == [2, 0, 3, 0, 0, 0, 0])
+        #expect(rows.map { $0.picksFile } == [false, false, false, false, false, true, false])
         #expect(ForeignSourceRule.preselected(rows.map { $0.summary }) == "dbeaver")
         #expect(ForeignSourceRule.ticked(rows.map { $0.summary }) == ["tableplus", "dbeaver"])
     }

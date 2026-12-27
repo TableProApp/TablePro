@@ -3,6 +3,7 @@
 // answer written to the bases in one commit with the outbox cleared.
 
 mod seal;
+mod team;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -13,9 +14,10 @@ use tablepro_records::Kind;
 use tablepro_records::record_id::{library_ids_match, parse_envelope_id, parse_uuid};
 use uuid::Uuid;
 
+use super::library_seal::{self, TeamPush, is_marker, is_team_data};
 use super::scopes::kind_off;
 use super::sealed::{Sealing, SentPlain};
-use super::team_library::{colliding_ids, library_kind};
+use super::team_library::{colliding_ids, library_kind, writes};
 use super::{PassCtx, ServiceSync, begin};
 use crate::adapters::categories::DeviceCategories;
 use crate::adapters::{approval, envelopes, local_view};
@@ -27,6 +29,7 @@ use crate::api::scopes::ScopeInfo;
 use crate::api::state::{
     BaseRow, DeletedHistoryRow, OutboxRow, RefusedRow, Row, RowKey, RowRange, ScopeRow, Standing, StandingRow, Table,
 };
+use crate::api::team_library::TeamLibraryError;
 use crate::api::transport::{
     Change, ChangeOp, ChangeOutcome, DeletedReason, Proof, PushBatch, RejectedCode, TransportError,
 };
@@ -35,8 +38,12 @@ use crate::engine::{
     hold_left_behind, kept_off_connections, split,
 };
 
+pub(super) use seal::{next_rv, sent_floor};
+pub(super) use team::{asks_again, waits_since};
+
 enum Sent {
-    Answered { conflicts: bool },
+    // `again` when a change was refused for what the team or its keys were as the push was built.
+    Answered { conflicts: bool, again: bool },
     EpochChanged,
 }
 
@@ -104,26 +111,30 @@ impl Refusals {
     }
 }
 
-// What a scope needs after its push: nothing, a pull for the stored copies of its conflicts, or a new scopes body and
-// a refill, since the server is in another epoch.
+// What a scope needs after its push: nothing, a pull for the stored copies of its conflicts, a new scopes body and a
+// pull since a team's encryption or keys moved on, or a new scopes body and a refill, since the server is in another
+// epoch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum AfterPush {
     Done,
     Pull,
+    Scopes,
     NewEpoch,
 }
 
 // A `policy` refusal stands only while the switch that refused it is off: once the scopes body says it is on again,
 // the change goes up again, as a device pushes its copies back when an admin turns a switch on (0051, Policies). A
 // `rotation_due` refusal stands only while the team is due a rotation, so a team envelope held meanwhile goes up once
-// the next team version applies (0056, Teams). The refusals that lapsed come back apart, for the pass to forget.
+// the next team version applies (0056, Teams). One that only says a team's item waits never stands. The refusals that lapsed come back apart, for the pass to forget.
 fn standing_refusals(
     refused: HashMap<RecordKey, RefusedRow>,
     row: &ScopeRow,
 ) -> (HashMap<RecordKey, RefusedRow>, Vec<RecordKey>) {
     let (standing, lapsed): (HashMap<RecordKey, RefusedRow>, HashMap<RecordKey, RefusedRow>) =
         refused.into_iter().partition(|(key, refusal)| {
-            if refusal.code == RejectedCode::Policy.as_str() {
+            if waits_since(refusal) {
+                false
+            } else if refusal.code == RejectedCode::Policy.as_str() {
                 key.kind
                     .known()
                     .is_none_or(|kind| kind_off(row.policies, row.scope, kind))
@@ -162,6 +173,10 @@ fn hash_change(hasher: &mut Sha256, change: &Change) {
         ChangeOp::Write { patch, .. } => {
             framed(hasher, b"patch");
             framed(hasher, patch.to_string().as_bytes());
+        }
+        ChangeOp::Convert { fields } => {
+            framed(hasher, b"convert");
+            framed(hasher, fields.to_string().as_bytes());
         }
         ChangeOp::Delete => framed(hasher, b"delete"),
     }
@@ -255,7 +270,12 @@ fn hold_colliding(diffed: &mut Diffed, kind: Kind, local: &LocalRecords, bases: 
             .records
             .iter()
             .map(|record| (library, record.record_id.as_str()))
-            .chain(bases.iter().map(|base| (library, base.key.record_id.as_str()))),
+            .chain(
+                bases
+                    .iter()
+                    .filter(|base| base.deleted.is_none())
+                    .map(|base| (library, base.key.record_id.as_str())),
+            ),
     );
     if !collided.is_empty() {
         diffed
@@ -309,7 +329,7 @@ fn refused_as_too_large(error: &SyncError) -> bool {
 
 // A team scope's deletions go after its writes, the parts before the whole: a query moved out of a folder lands
 // before the folder goes, so the server never deletes it with the folder, a folder before the connection its queries
-// named (0052, Team scope), and a connection's envelopes before the connection.
+// named (0052, Team scope).
 fn deletes_last(pending: &mut [Pending]) {
     let rank = |pending: &Pending| match (&pending.op, pending.key.kind.known()) {
         (PendingOp::Write { .. }, _) => 0,
@@ -366,6 +386,29 @@ impl ServiceSync {
         if row.refill || !row.caught_up {
             return Ok(AfterPush::Done);
         }
+        ctx.report.team_problems.remove(&scope);
+        let mode = self.team_push(ctx, info).await?;
+        match mode {
+            // The body this pass polled can be older than the marker it pulled.
+            TeamPush::Undone(_) if ctx.newly_pinned.remove(&scope) && ctx.asked_again.insert(scope) => {
+                return Ok(AfterPush::Scopes);
+            }
+            TeamPush::Undone(code) => return self.team_waits(ctx, scope, code, true).await,
+            // What is left of a connection the team removed waits for nothing its items wait for.
+            TeamPush::Waits(code) => {
+                self.team_waits(ctx, scope, code, false).await?;
+                if !writes(info.role) {
+                    return Ok(AfterPush::Done);
+                }
+            }
+            // The scopes read again still say the team is not encrypted, so the same items would be refused again.
+            TeamPush::Plain if ctx.refused_plain.contains(&scope) => {
+                let code = team::asks_again_problem(&RejectedCode::SealedRequired).to_owned();
+                ctx.report.team_problems.insert(scope, code);
+                return Ok(AfterPush::Done);
+            }
+            TeamPush::Plain | TeamPush::Sealed(_) => {}
+        }
         // Past grace or after a lapse only key-object writes are taken (0051, Gates).
         if !info.writable {
             ctx.report.pull_only = true;
@@ -375,21 +418,19 @@ impl ServiceSync {
         if !matches!(scope, ScopeName::Team(_)) && (info.approved != Some(true) || self.hooks.locked().is_some()) {
             return Ok(AfterPush::Done);
         }
-        if matches!(scope, ScopeName::Team(_))
-            && self.seals(ctx, &row)
-            && !kind_off(row.policies, scope, Kind::SecretEnvelope)
-        {
+        if self.team_envelopes_go_up(ctx, &row) {
+            self.drop_removed_envelopes(scope).await?;
             self.reseal_unsent_envelopes(scope).await?;
         }
-        let mut pending = self.pending(ctx, &row).await?;
-        let mut waiting = false;
-        if matches!(scope, ScopeName::Team(_)) {
-            waiting = envelopes_after_connections(&mut pending);
-            deletes_last(&mut pending);
-        }
+        let Some((pending, waiting)) = self.ordered(ctx, &row, info, mode).await? else {
+            return self
+                .team_waits(ctx, scope, TeamLibraryError::NotConfirmed.code(), false)
+                .await;
+        };
         ctx.report.queued += pending.len();
         *ctx.report.queued_in.entry(scope).or_default() += pending.len();
-        if pending.is_empty() && !waiting {
+        // A push from before the team waited may still be open.
+        if pending.is_empty() && !waiting && !matches!(mode, TeamPush::Waits(_)) {
             self.clear_outbox(scope).await?;
         }
         // The pull after this push shows whether the team took each connection, and holds a conflicted one's envelopes
@@ -424,12 +465,60 @@ impl ServiceSync {
                 }
             };
             match sent {
-                Sent::Answered { conflicts: true } => after = AfterPush::Pull,
-                Sent::Answered { conflicts: false } => {}
+                Sent::Answered { again: true, .. } if ctx.asked_again.insert(scope) => {
+                    if mode == TeamPush::Plain {
+                        ctx.refused_plain.insert(scope);
+                    }
+                    after = AfterPush::Scopes;
+                }
+                Sent::Answered { conflicts: true, .. } if after == AfterPush::Done => after = AfterPush::Pull,
+                Sent::Answered { .. } => {}
                 Sent::EpochChanged => return Ok(AfterPush::NewEpoch),
             }
         }
         Ok(after)
+    }
+
+    // The scope's changes in the order they go up, sealed where they go sealed, and whether a team connection's envelopes
+    // wait for it. None when the keys cannot seal a team's items.
+    async fn ordered(
+        &self,
+        ctx: &mut PassCtx,
+        row: &ScopeRow,
+        info: &ScopeInfo,
+        mode: TeamPush,
+    ) -> Result<Option<(Vec<Pending>, bool)>, SyncError> {
+        let ScopeName::Team(team) = row.scope else {
+            return Ok(Some((self.pending(ctx, row, mode, Vec::new()).await?, false)));
+        };
+        let connections = self.team_connections(row.scope).await?;
+        let mut removed = Vec::new();
+        if writes(info.role) {
+            removed = self.envelopes_of_removed(row.scope, &connections).await?;
+        }
+        let mut pending = self.pending(ctx, row, mode, removed).await?;
+        if matches!(mode, TeamPush::Waits(_)) {
+            pending.retain(|pending| pending.op == PendingOp::Delete && connections.lets(pending));
+            return Ok(Some((pending, false)));
+        }
+        let mut marker = None;
+        if let TeamPush::Sealed(kv) = mode {
+            let (due, items) = self.team_pending(ctx, row, info, kv).await?;
+            marker = due;
+            pending.extend(items);
+        }
+        let waiting = envelopes_after_connections(&mut pending) | self.leaves_envelopes(row.scope, &pending).await?;
+        pending.retain(|pending| connections.lets(pending));
+        deletes_last(&mut pending);
+        // Ordered as plaintext, since a sealed deletion is a write on the wire.
+        if let TeamPush::Sealed(kv) = mode {
+            pending.splice(0..0, marker);
+            let Some(sealed) = self.seal_items(ctx, team, kv, pending).await? else {
+                return Ok(None);
+            };
+            pending = sealed;
+        }
+        Ok(Some((pending, waiting)))
     }
 
     // What the held, contested and refused records leave of each kind's diff.
@@ -437,7 +526,13 @@ impl ServiceSync {
         clippy::too_many_lines,
         reason = "each kind's diff with the rules that leave changes out, in one pass"
     )]
-    async fn pending(&self, ctx: &mut PassCtx, row: &ScopeRow) -> Result<Vec<Pending>, SyncError> {
+    async fn pending(
+        &self,
+        ctx: &mut PassCtx,
+        row: &ScopeRow,
+        mode: TeamPush,
+        mut removed: Vec<Pending>,
+    ) -> Result<Vec<Pending>, SyncError> {
         let scope = row.scope;
         let skip = self.skipped(scope).await?;
         let held = approval::held_members(begin(&self.state).await?.as_mut(), scope).await?;
@@ -468,6 +563,8 @@ impl ServiceSync {
                 || !categories.syncs(kind)
                 || (kind == Kind::SecretEnvelope && !self.seals(ctx, row))
                 || (sealed && (ctx.sealing.is_none() || writing.is_none()))
+                // `team_pending` reads an encrypted team's items, and one that waits sends none.
+                || (matches!(mode, TeamPush::Sealed(_) | TeamPush::Waits(_)) && library_kind(kind).is_some())
             {
                 continue;
             }
@@ -516,6 +613,12 @@ impl ServiceSync {
             let kept_back = hold_kept_off(&mut diffed, kind, &kept_off);
             left_drops.extend(hold_left_behind(&mut diffed, &bases, &left));
             hold_colliding(&mut diffed, kind, &local, &bases);
+            if kind == Kind::SecretEnvelope {
+                diffed
+                    .pending
+                    .retain(|pending| !removed.iter().any(|removed| removed.key == pending.key));
+                diffed.pending.append(&mut removed);
+            }
             // The marker goes on before a refusal is looked up, so the change a refusal names is the one sent.
             if let Some(arrival) = ctx.arrival.as_deref().filter(|_| scope == ScopeName::Personal) {
                 arrival.mark(&mut diffed.pending);
@@ -740,6 +843,12 @@ impl ServiceSync {
             && !self.hooks.holds_secrets(scope)
     }
 
+    fn team_envelopes_go_up(&self, ctx: &PassCtx, row: &ScopeRow) -> bool {
+        matches!(row.scope, ScopeName::Team(_))
+            && self.seals(ctx, row)
+            && !kind_off(row.policies, row.scope, Kind::SecretEnvelope)
+    }
+
     // The personal scope's connections that keep their records on the device; a store that cannot be read keeps all.
     // The state file records each one a base names, so once the store no longer holds it, its deletion and its
     // records' stay here too (0054, Rules for both providers). One that syncs again loses its row.
@@ -829,6 +938,7 @@ impl ServiceSync {
             for table in [Table::Held, Table::Conflicts] {
                 for row in txn.scan(&RowRange::Scope(table, scope)).await? {
                     let key = match row {
+                        Row::Held(row) if !library_seal::holds_back(txn.as_mut(), &row).await? => continue,
                         Row::Held(row) => row.key,
                         Row::Conflict(row) => row.key,
                         _ => continue,
@@ -916,15 +1026,10 @@ impl ServiceSync {
         Ok(bases)
     }
 
-    // Team plaintext carries no proof; personal and history calls, and team envelope or key writes, do (0051, DPoP).
-    // The key is read for each push, since an approval or a recovery in this pass changes which DSK proves.
-    async fn push_proof(&self, scope: ScopeName, changes: &[Change]) -> Result<Proof, SyncError> {
-        let keyed = changes
-            .iter()
-            .any(|change| change.kind.is_key() || change.kind.known() == Some(Kind::SecretEnvelope));
-        if matches!(scope, ScopeName::Team(_)) && !keyed {
-            return Ok(Proof::None);
-        }
+    // Every call carries one when the device holds a key (0051, DPoP), a team's plaintext too: the server judges a push
+    // that meets the start of the team's encryption by it (0152). The key is read for each push, since an approval or a
+    // recovery in this pass changes which DSK proves.
+    async fn push_proof(&self) -> Result<Proof, SyncError> {
         Ok(self.keys.dpop_key().await?.map_or(Proof::None, Proof::Dpop))
     }
 
@@ -936,7 +1041,7 @@ impl ServiceSync {
         batch: &[Pending],
     ) -> Result<Sent, SyncError> {
         let changes: Vec<Change> = batch.iter().map(Pending::change).collect();
-        let proof = self.push_proof(scope, &changes).await?;
+        let proof = self.push_proof().await?;
         let digest = request_digest(epoch, &changes);
         let retention_ms = i64::try_from(ctx.body.idempotency_retention_secs.saturating_mul(1_000)).unwrap_or(i64::MAX);
         let sent: Vec<(RecordKey, SentPlain)> = batch
@@ -1014,7 +1119,7 @@ impl ServiceSync {
         for (record, plain) in sent {
             let held = super::sealed::floor(txn.as_mut(), record).await?;
             txn.put(Row::SealedFloor(seal::sent_floor(record, held, plain))).await?;
-            if let Some(sealing) = sealing {
+            if let Some(sealing) = sealing.filter(|_| scope == ScopeName::Personal) {
                 txn.put(Row::SealedId(sealing.id_row(record, &plain.wire_id))).await?;
             }
         }
@@ -1035,7 +1140,7 @@ impl ServiceSync {
         Ok(())
     }
 
-    async fn epoch_changed(&self, scope: ScopeName) -> Result<(), SyncError> {
+    pub(super) async fn epoch_changed(&self, scope: ScopeName) -> Result<(), SyncError> {
         self.check_stop()?;
         let mut txn = begin(&self.state).await?;
         if let Some(Row::Scope(mut row)) = txn.get(&RowKey::Scope(scope)).await? {
@@ -1063,7 +1168,7 @@ impl ServiceSync {
         let mut puts = Vec::new();
         let mut drops = Vec::new();
         let mut refusals = Refusals::default();
-        let mut conflicts = false;
+        let (mut conflicts, mut again) = (false, false);
         let mut tombstones: HashMap<Kind, Vec<String>> = HashMap::new();
         let mut sealed = Vec::new();
         let applied: Vec<bool> = outcomes
@@ -1125,6 +1230,17 @@ impl ServiceSync {
                         ctx.awaiting_copies.insert(pending.key.clone());
                     }
                 }
+                // Another device's marker landed first, which the next pull brings.
+                ChangeOutcome::Rejected {
+                    code: RejectedCode::Role,
+                } if is_marker(scope, &pending.key.kind) => again = true,
+                ChangeOutcome::Rejected { code }
+                    if is_team_data(scope, &pending.key.kind) && team::asks_again(&code) =>
+                {
+                    again = true;
+                    let code = team::asks_again_problem(&code).to_owned();
+                    ctx.report.team_problems.insert(scope, code);
+                }
                 ChangeOutcome::Rejected { code } => {
                     let code = code.as_str().to_owned();
                     ctx.report.refused.push((pending.key.clone(), code.clone()));
@@ -1182,7 +1298,14 @@ impl ServiceSync {
         )
         .await?;
         self.tombstones_pushed(scope, tombstones).await?;
-        Ok(Sent::Answered { conflicts })
+        if matches!(scope, ScopeName::Team(_))
+            && batch
+                .iter()
+                .any(|pending| pending.key.kind.known() == Some(Kind::SecretEnvelope))
+        {
+            self.drop_removed_envelopes(scope).await?;
+        }
+        Ok(Sent::Answered { conflicts, again })
     }
 
     async fn commit_answer(&self, scope: ScopeName, answer: Answer) -> Result<(), SyncError> {

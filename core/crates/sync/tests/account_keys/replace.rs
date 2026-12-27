@@ -944,6 +944,55 @@ async fn a_queued_replace_applies_on_the_next_pass_with_a_notice_even_once_its_d
     );
 }
 
+// The server's answer to a build that cannot see a sealed team: a 4xx here would lose the key the person just saved
+// (0152, Key rotations from an old app).
+#[tokio::test]
+async fn a_replace_refused_with_a_503_for_a_sealed_team_waits_and_sends_the_same_objects_again() {
+    let (_server, b, _c, text) = approved_pair().await;
+    b.pull().await;
+    let library_sealed = || tablepro_sync::api::transport::TransportError::Server {
+        status: 503,
+        code: "library_sealed".to_owned(),
+        retry_after_ms: None,
+    };
+    let certificate = RowKey::KeyObject(
+        ScopeName::Personal,
+        tablepro_sync::api::ids::KindName::parse("key.account").unwrap(),
+        tablepro_keys::record_id::KeyRecordId::Account {
+            account: b.account,
+            av: av(2),
+        }
+        .to_wire(),
+    );
+    let draft = b.service.begin_replace(text).await.unwrap();
+    b.transport.fail_next_push(library_sealed());
+    let queued = b
+        .service
+        .finish_replace(draft.recovery.draft, typed_back(&draft.recovery), Vec::new())
+        .await
+        .unwrap();
+    b.service.drafts().remove(draft.recovery.draft);
+    let fields = |row: Option<Row>| match row {
+        Some(Row::KeyObject(row)) => row.fields,
+        other => panic!("the replace's certificate, not {other:?}"),
+    };
+    let held = fields(b.get(certificate.clone()).await);
+
+    b.transport.fail_next_push(library_sealed());
+    let again = b.service.resume_rotation(av(2)).await.unwrap_err();
+    let still = fields(b.get(certificate.clone()).await);
+    b.service.resume_rotation(av(2)).await.unwrap();
+
+    assert_eq!(queued, FinishOutcome::Queued);
+    assert_eq!(again.code(), "sync.server");
+    assert_eq!((&still, &fields(b.get(certificate).await)), (&held, &held));
+    let shown = RecoveryKey::parse(draft.recovery.text.expose_secret()).unwrap();
+    assert_eq!(
+        b.pin(b.account).await.unwrap().ik,
+        shown.identity_seed(&origin(), b.account).unwrap().public().unwrap()
+    );
+}
+
 // A replace that applies while its sheet is open raises no notice: the sheet says it.
 #[tokio::test]
 async fn a_replace_that_applies_at_once_raises_no_replaced_notice() {

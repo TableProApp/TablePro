@@ -48,6 +48,7 @@ static CAPABILITIES: DdlCapabilities = DdlCapabilities {
     table_options: false,
 };
 
+const FIRST_WITH_TRUNCATE_CASCADE: u32 = 12;
 const REFERENTIAL_ACTIONS: &[ReferentialAction] = &[
     ReferentialAction::NoAction,
     ReferentialAction::Cascade,
@@ -204,7 +205,7 @@ impl DdlDialect for OracleDialect {
         CatalogCapabilities {
             truncate_table: true,
             // The server empties the other tables only through keys declared ON DELETE CASCADE (ORA-14705).
-            truncate_cascade: true,
+            truncate_cascade: self.major_version() >= FIRST_WITH_TRUNCATE_CASCADE,
             drop_view: true,
             drop_materialized_view: true,
             drop_sequence: true,

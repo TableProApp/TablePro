@@ -601,7 +601,8 @@ fn pushed_certificates(device: &Device) -> Vec<tablepro_keys::keys::Ed25519Publi
                     _ => None,
                 }
             }
-            tablepro_sync::api::transport::ChangeOp::Delete => None,
+            tablepro_sync::api::transport::ChangeOp::Convert { .. }
+            | tablepro_sync::api::transport::ChangeOp::Delete => None,
         })
         .collect()
 }

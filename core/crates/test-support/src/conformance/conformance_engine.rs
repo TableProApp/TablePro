@@ -44,6 +44,11 @@ pub trait ConformanceEngine: Send + Sync + Sized + 'static {
     /// A read of `rows` rows.
     fn row_source_sql(&self, rows: u64) -> String;
 
+    /// A built-in snippet as this release of the server takes it.
+    fn snippet_sql(&self, written: String) -> String {
+        written
+    }
+
     /// A read of one row that every connection can answer at once, to
     /// prove a connection still works.
     fn trivial_read_sql(&self) -> String {

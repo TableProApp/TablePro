@@ -37,6 +37,14 @@ pub(super) struct TeamView<'a> {
     collided: HashSet<(TeamLibraryKind, String)>,
 }
 
+// The ids of the bases the team still has: an item that was deleted collides with nothing.
+pub(super) fn live_ids(bases: &[(TeamLibraryKind, BaseRow)]) -> impl Iterator<Item = (TeamLibraryKind, &str)> {
+    bases
+        .iter()
+        .filter(|(_, base)| base.deleted.is_none())
+        .map(|(kind, base)| (*kind, base.key.record_id.as_str()))
+}
+
 // The ids two records of one kind share once lower-cased, tombstones included. Neither record is planned, removed or
 // referred to, since picking one would let an edit or a tombstone land on the other (0052, Team scope).
 pub(super) fn collisions<'a>(
@@ -124,7 +132,7 @@ impl<'a> TeamView<'a> {
             items
                 .iter()
                 .map(|item| (item.kind, item.id.as_str()))
-                .chain(bases.iter().map(|(kind, base)| (*kind, base.key.record_id.as_str()))),
+                .chain(live_ids(bases)),
         );
         Self {
             items,
@@ -202,7 +210,7 @@ impl<'a> TeamView<'a> {
 }
 
 // The members of the team's copy this build has no place for stay, as the facade keeps every key it does not carry.
-pub(super) fn with_unknown_members(kind: TeamLibraryKind, held: Option<&Value>, fields: Value) -> Value {
+pub(in crate::service) fn with_unknown_members(kind: TeamLibraryKind, held: Option<&Value>, fields: Value) -> Value {
     let (Some(Value::Object(held)), Value::Object(mut fields)) = (held, fields.clone()) else {
         return fields;
     };

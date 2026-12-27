@@ -1,4 +1,4 @@
-use tablepro_core::{OracleLogin, OracleRole, TlsMode};
+use tablepro_core::{OracleEncryption, OracleLogin, OracleRole};
 
 use super::SavedConnection;
 
@@ -23,6 +23,12 @@ impl SavedConnection {
                 Some("sysdba") => OracleRole::SysDba,
                 Some("sysoper") => OracleRole::SysOper,
                 _ => OracleRole::Normal,
+            },
+            encryption: match field(ENCRYPTION_FIELD) {
+                Some("rejected") => OracleEncryption::Rejected,
+                Some("requested") => OracleEncryption::Requested,
+                Some("required") => OracleEncryption::Required,
+                _ => OracleEncryption::Accepted,
             },
         }
     }
@@ -57,22 +63,18 @@ impl SavedConnection {
             OracleRole::SysDba => "sysdba",
             OracleRole::SysOper => "sysoper",
         };
+        let encryption = match login.encryption {
+            OracleEncryption::Accepted => "accepted",
+            OracleEncryption::Requested => "requested",
+            OracleEncryption::Required => "required",
+            OracleEncryption::Rejected => "rejected",
+        };
         let fields = &mut self.details.additional_fields;
+        fields.insert(ENCRYPTION_FIELD.to_owned(), encryption.to_owned());
         fields.insert(TYPE_FIELD.to_owned(), kind.to_owned());
         fields.insert(ROLE_FIELD.to_owned(), role.to_owned());
         // The other name stays, as the Mac keeps both for its form.
         fields.insert(named.to_owned(), self.database.clone());
-    }
-
-    // Only the Mac and iOS speak Oracle's own network encryption, and a server may let the others in unencrypted.
-    pub fn needs_oracle_encryption(&self) -> bool {
-        self.driver_id == ORACLE
-            && self.tls.mode == TlsMode::Disable
-            && self
-                .details
-                .additional_fields
-                .get(ENCRYPTION_FIELD)
-                .is_some_and(|encryption| encryption == "required")
     }
 }
 
@@ -114,7 +116,12 @@ mod tests {
         let service = oracle("", &[(SERVICE_FIELD, "orders.example.com"), (SID_FIELD, "OLD")]);
         let sid = oracle(
             "ignored",
-            &[(TYPE_FIELD, "sid"), (SID_FIELD, "ORCL"), (ROLE_FIELD, "sysdba")],
+            &[
+                (TYPE_FIELD, "sid"),
+                (SID_FIELD, "ORCL"),
+                (ROLE_FIELD, "sysdba"),
+                (ENCRYPTION_FIELD, "required"),
+            ],
         );
         let bare = oracle("FREEPDB1", &[(SERVICE_FIELD, " ")]);
 
@@ -125,7 +132,8 @@ mod tests {
             sid.oracle_login(),
             OracleLogin {
                 names_sid: true,
-                role: OracleRole::SysDba
+                role: OracleRole::SysDba,
+                encryption: OracleEncryption::Required,
             }
         );
         assert_eq!(bare.database_to_open(), "FREEPDB1");
@@ -133,12 +141,16 @@ mod tests {
 
     #[test]
     fn a_login_written_here_reads_back_and_syncs_whole() {
+        let login = |encryption| OracleLogin {
+            names_sid: true,
+            role: OracleRole::SysOper,
+            encryption,
+        };
         for login in [
             OracleLogin::default(),
-            OracleLogin {
-                names_sid: true,
-                role: OracleRole::SysOper,
-            },
+            login(OracleEncryption::Requested),
+            login(OracleEncryption::Required),
+            login(OracleEncryption::Rejected),
         ] {
             let mut saved = oracle("NEW", &[(SERVICE_FIELD, "old"), (SID_FIELD, "OLD")]);
 
@@ -155,11 +167,12 @@ mod tests {
 
     #[test]
     fn a_saved_form_changes_the_login_and_keeps_the_other_fields() {
-        let encryption = ("oracleNetworkEncryption", "required");
-        let stored = oracle("OLD", &[(TYPE_FIELD, "sid"), (SID_FIELD, "OLD"), encryption]);
+        let other = ("oraclePDB", "SALES");
+        let stored = oracle("OLD", &[(TYPE_FIELD, "sid"), (SID_FIELD, "OLD"), other]);
         let login = OracleLogin {
             names_sid: false,
             role: OracleRole::SysDba,
+            encryption: OracleEncryption::Requested,
         };
         let mut form = oracle("orders.example.com", &[]);
         form.set_oracle_login(login);
@@ -173,22 +186,9 @@ mod tests {
             Some("OLD")
         );
         assert_eq!(
-            saved.details.additional_fields.get(encryption.0).map(String::as_str),
-            Some(encryption.1)
+            saved.details.additional_fields.get(other.0).map(String::as_str),
+            Some(other.1)
         );
-    }
-
-    #[test]
-    fn required_encryption_is_missing_only_without_tls() {
-        let asks = |encryption: &str, tls: tablepro_core::TlsConfig| {
-            let mut saved = oracle("ORDERS", &[(ENCRYPTION_FIELD, encryption)]);
-            saved.tls = tls;
-            saved.needs_oracle_encryption()
-        };
-
-        assert!(asks("required", tablepro_core::TlsConfig::disabled()));
-        assert!(!asks("required", tablepro_core::TlsConfig::verify_full()));
-        assert!(!asks("requested", tablepro_core::TlsConfig::disabled()));
     }
 
     #[test]
@@ -200,6 +200,7 @@ mod tests {
         saved.set_oracle_login(OracleLogin {
             names_sid: true,
             role: OracleRole::SysDba,
+            encryption: OracleEncryption::Required,
         });
 
         assert_eq!(saved, before);

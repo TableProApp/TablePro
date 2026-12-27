@@ -17,6 +17,7 @@ mod endpoint;
 mod errors;
 mod explain;
 mod link;
+mod network_encryption;
 mod pool;
 mod read_only_guard;
 mod relay;

@@ -5,11 +5,13 @@ use std::sync::Arc;
 
 use tablepro_records::Kind;
 
+use super::super::library_seal::{is_sealed_body, is_team_data};
 use super::super::sealed::is_sealed;
 use super::super::{PassCtx, ServiceSync, begin};
 use super::Pull;
 use super::commit::PageWrites;
-use super::settle::LocalIndex;
+use super::opened::reads_floors;
+use super::settle::{LocalIndex, local_indexes};
 use crate::adapters::categories::DeviceCategories;
 use crate::api::adapter::RecordAdapter;
 use crate::api::error::SyncError;
@@ -39,12 +41,25 @@ fn held_under_wire_id(pull: &Pull, row: &HeldRow) -> bool {
         && (pull.sealing.is_none() || tablepro_keys::record::is_wire_id(&row.key.record_id))
 }
 
+// A team item the keys or its floor refused waits for the server to serve another, and one held unsealed is never taken
+// once the team is pinned. A sealed copy only its store refused goes again.
+fn rests(pull: &Pull, row: &HeldRow) -> bool {
+    if !is_team_data(pull.scope, &row.key.kind) || row.record.deleted.is_some() {
+        return false;
+    }
+    if row.record.fields.as_ref().is_some_and(is_sealed_body) {
+        row.reason == HeldReason::Unreadable
+    } else {
+        pull.team.pinned
+    }
+}
+
 // A floor's copy a store in refill refused for a record no copy was served for: held under its local id with nothing
 // to retry with, so the floor's copy goes again on each pull until the store takes it (0114, A store in refill).
 fn refused_unserved(pull: &Pull, row: &HeldRow) -> bool {
     row.reason == HeldReason::RefusedInRefill
-        && is_sealed(pull.scope, &row.key.kind)
-        && !tablepro_keys::record::is_wire_id(&row.key.record_id)
+        && ((is_sealed(pull.scope, &row.key.kind) && !tablepro_keys::record::is_wire_id(&row.key.record_id))
+            || is_team_data(pull.scope, &row.key.kind))
         && row.record.fields.is_none()
         && row.record.fields_json.is_none()
         && row.record.deleted.is_none()
@@ -100,7 +115,7 @@ impl ServiceSync {
         let unserved: Vec<RecordKey> = rows
             .iter()
             .filter_map(|row| match row {
-                Row::Held(row) if pull.sealing.is_some() && refused_unserved(pull, row) => Some(row.key.clone()),
+                Row::Held(row) if reads_floors(pull) && refused_unserved(pull, row) => Some(row.key.clone()),
                 _ => None,
             })
             .collect();
@@ -114,9 +129,13 @@ impl ServiceSync {
                 self.commit_page(writes, None).await?;
             }
         }
+        let freed = self.freed(pull, adapters, &rows).await?;
         let held: Vec<HeldRow> = rows
             .into_iter()
             .filter_map(|row| match row {
+                Row::Held(row) if row.reason == HeldReason::Collides => {
+                    (freed.contains(&row.key) && !rests(pull, &row)).then_some(row)
+                }
                 Row::Held(row)
                     if matches!(
                         row.reason,
@@ -130,7 +149,8 @@ impl ServiceSync {
                                 || !matches!(kind, Kind::SecretEnvelope | Kind::HistoryEntry))
                                 && adapters.iter().any(|adapter| adapter.kind() == kind)
                         })
-                        && !held_under_wire_id(pull, &row) =>
+                        && !held_under_wire_id(pull, &row)
+                        && !rests(pull, &row) =>
                 {
                     Some(row)
                 }
@@ -155,7 +175,9 @@ impl ServiceSync {
             let (taken, records): (Vec<&HeldRow>, Vec<&HeldRow>) = batch.iter().partition(|row| taken_by_keys(row));
             let records = records.into_iter().map(|row| row.record.clone()).collect();
             let taken = taken.into_iter().map(|row| row.record.clone()).collect();
+            pull.team.again = true;
             let taken = self.take_again(pull, adapters, records, taken).await;
+            pull.team.again = false;
             pull.pull_wins = wins;
             let mut writes = taken?;
             ctx.report.store_refused.extend(writes.refused.iter().cloned());
@@ -166,6 +188,33 @@ impl ServiceSync {
             }
         }
         Ok(())
+    }
+
+    // The team items held for their id whose other spelling is gone since.
+    async fn freed(
+        &self,
+        pull: &Pull,
+        adapters: &[Arc<dyn RecordAdapter>],
+        rows: &[Row],
+    ) -> Result<HashSet<RecordKey>, SyncError> {
+        let waits: Vec<&HeldRow> = rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::Held(row) if row.reason == HeldReason::Collides && row.record.deleted.is_none() => Some(row),
+                _ => None,
+            })
+            .collect();
+        if waits.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let records: Vec<PulledRecord> = waits.iter().map(|row| row.record.clone()).collect();
+        let locals = local_indexes(pull.scope, adapters, &records, &[]).await?;
+        let collided = self.colliding(pull.scope, adapters, &records, &locals).await?;
+        Ok(waits
+            .into_iter()
+            .map(|row| row.key.clone())
+            .filter(|key| !collided.contains(key))
+            .collect())
     }
 
     async fn take_again(
@@ -193,8 +242,8 @@ impl ServiceSync {
             .collect())
     }
 
-    // Envelopes, in the history scope entries, and with `records` the sealed personal records, kept until the keys
-    // could open them. A kind turned off waits for nothing.
+    // Envelopes, in the history scope entries, in a team its sealed items, and with `records` the sealed personal
+    // records, kept until the keys could open them. A kind turned off waits for nothing.
     pub(super) async fn waiting_envelopes(
         &self,
         scope: ScopeName,
@@ -218,6 +267,7 @@ impl ServiceSync {
             .filter(|key| {
                 (key.kind == KindName::of(sealed) && categories.syncs_record(sealed, &key.record_id))
                     || (records && is_sealed(scope, &key.kind))
+                    || is_team_data(scope, &key.kind)
             })
             .collect())
     }

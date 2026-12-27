@@ -11,6 +11,8 @@ internal struct TeamLibraryTeam: Equatable, Identifiable, Sendable {
     let name: String
     // False when the team's policy turns password sync off (core ADR 0051, Policies).
     var syncsPasswords = true
+    // Encrypted with no team key yet, and this account owns it: the first publish creates the keys.
+    var createsKeys = false
 }
 
 internal struct TeamLibraryConnection: Equatable, Identifiable, Sendable {

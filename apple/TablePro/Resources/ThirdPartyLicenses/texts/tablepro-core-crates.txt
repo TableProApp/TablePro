@@ -3308,7 +3308,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License
 
 Used by:
-  uuid 1.26.1
+  uuid 1.30.0
 
 Copyright (c) 2014 The Rust Project Developers
 Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
@@ -3790,7 +3790,7 @@ MIT License
 Used by:
   hyper-rustls 0.27.9
   rustls-native-certs 0.8.4
-  rustls 0.23.46
+  rustls 0.23.49
 
 Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
 
@@ -4139,7 +4139,7 @@ MIT License
 
 Used by:
   sha1 0.11.0
-  sha2 0.11.0
+  sha2 0.11.3
 
 Copyright (c) 2016-2026 The RustCrypto Project Developers
 Copyright (c) 2016 Artyom Pavlov
@@ -6677,7 +6677,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 MIT License
 
 Used by:
-  rand 0.10.2
+  rand 0.10.5
   rand 0.8.8
   rand_chacha 0.3.1
   rand_core 0.6.4

@@ -12,13 +12,13 @@ extension WelcomeViewModel {
 
         let library = TeamLibrary.shared
         let destination = library.destination(teamID)
-        let syncsPasswords = library.writableTeams.first { $0.id == teamID }?.syncsPasswords ?? true
+        let team = library.writableTeams.first { $0.id == teamID }
         Task { @MainActor in
             let outcome = await Self.publishConnections(
                 connectionsToPublish,
                 to: destination,
                 through: library,
-                confirm: { await Self.confirmPublishToTeamLibrary($0, syncsPasswords: syncsPasswords) }
+                confirm: { await Self.confirmPublishToTeamLibrary($0, team: team) }
             )
             await TeamLibraryPublishing.present(outcome) {
                 self.activeSheet = .teamLibraryConflicts
@@ -59,7 +59,7 @@ extension WelcomeViewModel {
         do throws(TeamLibraryPublishError) {
             return .finished(try await library.publishConnections(connections, to: destination))
         } catch {
-            return .failed(error)
+            return .ended(by: error)
         }
     }
 
@@ -88,10 +88,13 @@ extension WelcomeViewModel {
         )
     }
 
-    private static func confirmPublishToTeamLibrary(_ connections: [DatabaseConnection], syncsPasswords: Bool) async -> Bool {
+    private static func confirmPublishToTeamLibrary(_ connections: [DatabaseConnection], team: TeamLibraryTeam?) async -> Bool {
         await AlertHelper.confirm(
             title: teamLibraryPublishConfirmationTitle(for: connections),
-            message: teamLibraryPublishConfirmationMessage(syncsPasswords: syncsPasswords),
+            message: TeamLibraryPublishing.confirmation(
+                teamLibraryPublishConfirmationMessage(syncsPasswords: team?.syncsPasswords ?? true),
+                createsKeys: team?.createsKeys ?? false
+            ),
             confirmButton: String(localized: "Publish")
         )
     }

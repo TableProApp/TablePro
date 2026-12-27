@@ -210,6 +210,35 @@ internal enum TeamKeysPresentation {
         }
     }
 
+    static func rotationMessage(encrypted: Bool) -> String {
+        encrypted
+            ? String(localized: "Every confirmed member gets the new key. Changes to this team's library go up again once it is done.")
+            : String(localized: "Every confirmed member gets the new key. New passwords for this team can be saved again once it is done.")
+    }
+
+    // What someone standing in for the member would get. `sharesKey` is false on a Mac that only pins the keys.
+    static func uncomparedWarning(_ member: TeamMemberKeys, team: String, sharesKey: Bool, opensLibrary: Bool) -> String {
+        guard sharesKey else {
+            return String(
+                format: String(localized: "If someone is standing in for %@, this Mac trusts that person's keys from now on."),
+                member.displayName
+            )
+        }
+        return String(
+            format: opensLibrary
+                ? String(localized: """
+                    If someone is standing in for %1$@, that person can open the whole library of “%2$@”: every connection, query and \
+                    saved password. Only comparing the six words shows it.
+                    """)
+                : String(localized: """
+                    If someone is standing in for %1$@, that person can open every password saved for “%2$@”. Only comparing the six \
+                    words shows it.
+                    """),
+            member.displayName,
+            team
+        )
+    }
+
     static func restartHeldText(signer: TeamMemberKeys?) -> String {
         guard let signer else {
             return String(

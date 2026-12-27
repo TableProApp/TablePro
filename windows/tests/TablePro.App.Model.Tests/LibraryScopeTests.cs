@@ -48,6 +48,13 @@ public sealed class LibraryScopeTests
     }
 
     [Fact]
+    public void AMemberWithNoConnectionsOfTheirOwnStillSeesTheTeam()
+    {
+        Assert.Equal(LibraryEmptiness.NotEmpty, LibraryScope.Emptiness(Snapshot(null), hasTeamRows: true));
+        Assert.Equal(LibraryEmptiness.Project, LibraryScope.Emptiness(Snapshot(Acme.Id), hasTeamRows: true));
+    }
+
+    [Fact]
     public void OnlyUngroupedConnectionsAndTopLevelGroupsMoveToAProject()
     {
         var top = new ConnectionGroup(Guid.NewGuid(), "Work", null, 0, null);
