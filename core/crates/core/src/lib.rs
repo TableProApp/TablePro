@@ -186,7 +186,7 @@ pub use meta::{IndexInfo, TableRef};
 pub use network_endpoint::NetworkEndpoint;
 pub use network_options::{NetworkOption, NetworkOptions};
 pub use network_target::NetworkTarget;
-pub use oracle_login::{OracleLogin, OracleRole};
+pub use oracle_login::{OracleEncryption, OracleLogin, OracleRole};
 pub use owned_calls::OwnedCalls;
 pub use query_result::{QueryResult, QueryResultSink, send_query_result};
 pub use query_timeout::QueryTimeout;

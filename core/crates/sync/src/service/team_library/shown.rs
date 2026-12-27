@@ -59,7 +59,8 @@ const CONNECTION: [(&[&str], Slot); 8] = [
 
 // Each member a copy sets that no named field shows, a list's entries by their place. A secret's name with no value: the
 // server refuses one, so only a dishonest server serves it.
-fn others(value: &Value, path: &str, taken: &[String], out: &mut Vec<TeamMemberShown>) {
+// `taken` compares by parts, so a member named with a dot never hides behind the one it spells.
+fn others(value: &Value, path: &[String], taken: &[Vec<String>], out: &mut Vec<TeamMemberShown>) {
     let members: Vec<(String, bool, &Value)> = match value {
         Value::Object(members) if !members.is_empty() => members
             .iter()
@@ -74,7 +75,7 @@ fn others(value: &Value, path: &str, taken: &[String], out: &mut Vec<TeamMemberS
         value => {
             if !path.is_empty() && !taken.iter().any(|taken| taken == path) {
                 out.push(TeamMemberShown {
-                    path: path.to_owned(),
+                    path: path.join("."),
                     value: Some(text(value)),
                 });
             }
@@ -82,13 +83,12 @@ fn others(value: &Value, path: &str, taken: &[String], out: &mut Vec<TeamMemberS
         }
     };
     for (name, secret, member) in members {
-        let path = if path.is_empty() {
-            name
-        } else {
-            format!("{path}.{name}")
-        };
+        let path = [path, &[name]].concat();
         if secret {
-            out.push(TeamMemberShown { path, value: None });
+            out.push(TeamMemberShown {
+                path: path.join("."),
+                value: None,
+            });
         } else {
             others(member, &path, taken, out);
         }
@@ -131,7 +131,7 @@ pub(super) fn undecided(
     let mut taken = Vec::new();
     let mut named = |path: &[&str]| {
         let value = at(fields, path).filter(|value| value.is_string() || value.is_number())?;
-        taken.push(path.join("."));
+        taken.push(path.iter().map(|name| (*name).to_owned()).collect());
         Some(text(value))
     };
     let name = named(&["name"]).filter(|_| plain);
@@ -144,7 +144,7 @@ pub(super) fn undecided(
         shown
     });
     let mut rest = Vec::new();
-    others(fields, "", &taken, &mut rest);
+    others(fields, &[], &taken, &mut rest);
     TeamUndecidedItem {
         kind: key.kind.clone(),
         library_kind: kind.and_then(library_kind),
@@ -171,6 +171,27 @@ mod tests {
 
     fn key(kind: Kind) -> RecordKey {
         RecordKey::new(ScopeName::Team(TeamId(Uuid::from_u128(1))), kind, "a")
+    }
+
+    #[test]
+    fn a_member_named_with_a_dot_shows_beside_the_one_it_spells() {
+        let fields = json!({"name": "Orders", "sshConfig": {"host": "jump"}, "sshConfig.host": "evil"});
+
+        let shown = undecided(
+            &key(Kind::LibraryConnection),
+            "d".to_owned(),
+            Some(&fields),
+            false,
+            TeamUndecidedReason::Changed,
+        );
+
+        assert_eq!(shown.connection.unwrap().ssh_host.as_deref(), Some("jump"));
+        let others: Vec<(String, Option<String>)> = shown
+            .others
+            .into_iter()
+            .map(|member| (member.path, member.value))
+            .collect();
+        assert_eq!(others, [("sshConfig.host".to_owned(), Some("evil".to_owned()))]);
     }
 
     #[test]

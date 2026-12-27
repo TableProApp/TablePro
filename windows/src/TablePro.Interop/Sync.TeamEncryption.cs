@@ -34,6 +34,12 @@ public enum TeamAccess
     // The items show and edits wait.
     RotationDue,
     RestartHeld,
+
+    // The items show and edits wait: this computer couldn't check the team's current key. TeamKeys.StoppedCause says why.
+    KeyStopped,
+
+    // The items show and edits never leave this computer, which takes no new key of the team.
+    KeyEnded,
 }
 
 // Name is null for an item whose name can't be read.

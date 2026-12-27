@@ -67,6 +67,12 @@ pub enum TeamAccessTag {
     RotationDue,
     // A team key restart waits for its word comparison.
     RestartHeld,
+    // The items show and edits wait: this computer could not check the team's current key. The owner or an admin settles
+    // it from their Team keys.
+    KeyStopped,
+    // The items show and edits stay here: this computer takes no new key of the team. The owner creates a new team and
+    // shares the items there.
+    KeyEnded,
 }
 
 impl From<TeamAccess> for TeamAccessTag {
@@ -80,6 +86,8 @@ impl From<TeamAccess> for TeamAccessTag {
             TeamAccess::ApprovalNeeded => Self::ApprovalNeeded,
             TeamAccess::RotationDue => Self::RotationDue,
             TeamAccess::RestartHeld => Self::RestartHeld,
+            TeamAccess::KeyStopped => Self::KeyStopped,
+            TeamAccess::KeyEnded => Self::KeyEnded,
         }
     }
 }

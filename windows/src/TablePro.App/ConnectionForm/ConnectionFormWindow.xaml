@@ -149,6 +149,13 @@
                         <RadioButton x:Uid="OracleTypeSid" />
                     </RadioButtons>
                     <TextBox x:Uid="DatabaseBox" x:Name="DatabaseBox" AutomationProperties.AutomationId="DatabaseBox" />
+                    <!-- In OracleEncryption's order. -->
+                    <ComboBox x:Uid="OracleEncryptionBox" x:Name="OracleEncryptionBox" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="OracleEncryptionBox" Visibility="Collapsed">
+                        <ComboBoxItem x:Uid="OracleEncryptionAccepted" />
+                        <ComboBoxItem x:Uid="OracleEncryptionRequested" />
+                        <ComboBoxItem x:Uid="OracleEncryptionRequired" />
+                        <ComboBoxItem x:Uid="OracleEncryptionRejected" />
+                    </ComboBox>
                 </StackPanel>
 
                 <Grid x:Name="FileFields" ColumnSpacing="8">

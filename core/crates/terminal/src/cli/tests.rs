@@ -2,7 +2,8 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 
 use tablepro_core::{
-    ClientIdentity, Credentials, FileEndpoint, NetworkEndpoint, NetworkOptions, OracleLogin, OracleRole,
+    ClientIdentity, Credentials, FileEndpoint, NetworkEndpoint, NetworkOptions, OracleEncryption, OracleLogin,
+    OracleRole,
 };
 use tablepro_process::ProgramError;
 
@@ -1507,6 +1508,7 @@ pub(super) static NO_OPTIONS: NetworkOptions = NetworkOptions {
     oracle: OracleLogin {
         names_sid: false,
         role: OracleRole::Normal,
+        encryption: OracleEncryption::Accepted,
     },
 };
 
@@ -1803,7 +1805,7 @@ fn a_request_that_requires_channel_binding_carries_it_to_psql() {
 }
 
 #[test]
-fn an_oracle_request_gives_its_sid_and_its_role() {
+fn an_oracle_request_gives_its_whole_login() {
     let endpoint = NetworkEndpoint::new("db.example.com", 1521).unwrap();
     let login = password("sys");
     let tls = TlsConfig::disabled();
@@ -1811,6 +1813,7 @@ fn an_oracle_request_gives_its_sid_and_its_role() {
         oracle: OracleLogin {
             names_sid: true,
             role: OracleRole::SysDba,
+            encryption: OracleEncryption::Required,
         },
         ..NetworkOptions::default()
     };
@@ -1839,6 +1842,7 @@ fn an_oracle_request_gives_its_sid_and_its_role() {
     assert_eq!((target.engine, target.database.as_str()), (CliEngine::Oracle, "ORCL"));
     assert!(target.oracle.sid);
     assert_eq!(target.oracle.role, CliOracleRole::SysDba);
+    assert_eq!(target.oracle.encryption, CliOracleEncryption::Required);
     assert_eq!(route, CliRoute::Direct);
 }
 

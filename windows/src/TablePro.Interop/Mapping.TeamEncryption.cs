@@ -25,6 +25,8 @@ internal static partial class Mapping
         Native.TeamAccessTag.ApprovalNeeded => TeamAccess.ApprovalNeeded,
         Native.TeamAccessTag.RotationDue => TeamAccess.RotationDue,
         Native.TeamAccessTag.RestartHeld => TeamAccess.RestartHeld,
+        Native.TeamAccessTag.KeyStopped => TeamAccess.KeyStopped,
+        Native.TeamAccessTag.KeyEnded => TeamAccess.KeyEnded,
         _ => null,
     };
 

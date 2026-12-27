@@ -721,7 +721,7 @@ mod tests {
     use tablepro_sync_host::team_library::published;
 
     use super::*;
-    use crate::library::{ConnectionRecord, OracleLoginRecord, OracleRoleTag};
+    use crate::library::{ConnectionRecord, OracleEncryptionTag, OracleLoginRecord, OracleRoleTag};
     use crate::library_contents::library_connection_form;
 
     fn wire(n: u128) -> String {
@@ -814,6 +814,7 @@ mod tests {
                 oracle: Some(OracleLoginRecord {
                     names_sid: true,
                     role: OracleRoleTag::SysDba,
+                    encryption: OracleEncryptionTag::Rejected,
                 }),
                 ..form.clone()
             },
@@ -829,7 +830,8 @@ mod tests {
             form.oracle,
             Some(OracleLoginRecord {
                 names_sid: false,
-                role: OracleRoleTag::Normal
+                role: OracleRoleTag::Normal,
+                encryption: OracleEncryptionTag::Required,
             })
         );
         assert_eq!(
@@ -837,7 +839,7 @@ mod tests {
             settings(
                 "ORCL",
                 json!({"oracleConnectionType": "sid", "oracleSID": "ORCL", "oracleServiceName": "ORDERS",
-                    "oracleRole": "sysdba", "oracleNetworkEncryption": "required"})
+                    "oracleRole": "sysdba", "oracleNetworkEncryption": "rejected"})
             )
         );
     }

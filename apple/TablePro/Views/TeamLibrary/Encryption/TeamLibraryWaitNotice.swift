@@ -102,11 +102,39 @@ internal struct TeamLibraryWaitPresentation: Equatable {
                 date.formatted(date: .long, time: .omitted)
             )
             action = team
+        case .keyStopped(let stop):
+            severity = .warning
+            title = Self.format(String(localized: "Changes to “%@” are waiting"), wait)
+            detail = Self.detail(of: stop)
+            action = team
+        case .keyEnded:
+            severity = .warning
+            title = Self.format(String(localized: "This Mac can't change “%@” anymore"), wait)
+            detail = wait.role == .owner
+                ? String(localized: "The team key ended on this Mac. Create a new team and share the items there.")
+                : String(localized: "The team key ended on this Mac. Ask the owner to create a new team and share the items there.")
+            action = team
+        case .itemsInTheClear(let count):
+            severity = .info
+            title = Self.format(String(localized: "“%@” isn't fully encrypted"), wait)
+            detail = TeamEncryptionText.itemsInTheClear(count)
+            action = team
         case .itemsWaiting(let count):
             severity = .info
             title = Self.format(String(localized: "“%@” isn't complete on this Mac"), wait)
             detail = TeamEncryptionText.waitingItems(count, isOwner: wait.role == .owner)
             action = team
+        }
+    }
+
+    private static func detail(of stop: TeamKeyStop) -> String {
+        switch stop {
+        case .restored:
+            String(localized: "The server was restored from a backup. Your changes go up once the computer that made the team's key opens TablePro online.")
+        case .needsConfirmation:
+            String(localized: "This Mac couldn't check a newer team key. An owner or admin who held the key this Mac stopped at confirms it again.")
+        case .unknown:
+            String(localized: "This Mac can't use the team key right now.")
         }
     }
 
@@ -135,6 +163,7 @@ internal struct TeamLibraryWaitNoticeRow: View {
             message: notice.title,
             detail: notice.detail,
             actions: [PaneAction(notice.action.title, identifier: "team-library-wait-action") { notice.action.perform() }],
+            messageLineLimit: 3,
             detailLineLimit: 6,
             stacksActions: true
         )

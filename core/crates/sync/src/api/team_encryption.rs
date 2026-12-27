@@ -34,6 +34,11 @@ pub enum TeamAccess {
     // The items show and edits wait.
     RotationDue,
     RestartHeld,
+    // The items show and edits wait: this device could not check the team's current key, and a device of its owner or an
+    // admin has to put it back or confirm this one again.
+    KeyStopped,
+    // As above for good: this device takes no new key of the team (0056, After a restore).
+    KeyEnded,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

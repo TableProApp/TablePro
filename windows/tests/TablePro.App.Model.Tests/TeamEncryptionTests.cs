@@ -49,10 +49,11 @@ public sealed class TeamEncryptionTests
         TeamEncryptionState? state,
         TeamRole role = TeamRole.Owner,
         TeamConversion? conversion = null,
-        DateTimeOffset? requiredAfter = null)
+        DateTimeOffset? requiredAfter = null,
+        int waiting = 0)
     {
-        var view = View(state, role, requiredAfter: requiredAfter);
-        return TeamEncryptionRow.Of(view.Encryption, KeysTeam.Of(view), conversion, Now);
+        var view = View(state, role, requiredAfter: requiredAfter, waiting: waiting);
+        return TeamEncryptionRow.Of(view.Encryption, KeysTeam.Of(view), conversion, Now, view.WaitingItems);
     }
 
     [Theory]
@@ -137,14 +138,60 @@ public sealed class TeamEncryptionTests
     }
 
     [Fact]
-    public void AFinishedConversionReadsAsEncryptedBeforeTheNextPass()
+    public void AFinishedConversionWaitsForTheServerBeforeItReadsAsEncrypted()
     {
         var row = Row(TeamEncryptionState.Sealing, conversion: new TeamConversion(TeamConversionPhase.Done, 3, 3, []));
 
-        Assert.Equal(TeamEncryptionLine.Encrypted, row?.Line);
+        Assert.Equal(TeamEncryptionLine.Finishing, row?.Line);
         Assert.Empty(row!.Actions);
         Assert.Null(row.Progress);
     }
+
+    [Theory]
+    [InlineData(TeamRole.Owner, true)]
+    [InlineData(TeamRole.Admin, false)]
+    [InlineData(TeamRole.Member, false)]
+    public void ASealedTeamWithItemsInTheClearIsNotCalledEncrypted(TeamRole role, bool offered)
+    {
+        var row = Row(TeamEncryptionState.Sealed, role, waiting: 2);
+
+        Assert.Equal(TeamEncryptionLine.NotFullyEncrypted, row?.Line);
+        Assert.Equal(2, row!.WaitingItems);
+        Assert.Equal(offered ? [TeamEncryptionAction.TryAgain] : [], row.Actions);
+        Assert.False(row.Warns);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void AServerThatKeepsItemsInTheClearIsWarnedAbout(int waiting)
+    {
+        var failed = new TeamConversion(TeamConversionPhase.Failed, 3, 3, [], TeamProblems.LeftInTheClear);
+
+        var row = Row(TeamEncryptionState.Sealed, conversion: failed, waiting: waiting);
+
+        Assert.Equal(TeamEncryptionLine.NotFullyEncrypted, row?.Line);
+        Assert.Equal(TeamProblems.LeftInTheClear, row!.Code);
+        Assert.Equal([TeamEncryptionAction.TryAgain], row.Actions);
+        Assert.True(row.Warns);
+        Assert.True(TeamProblems.WaitsForTheOwner(row.Code));
+    }
+
+    [Fact]
+    public async Task TryAgainOnASealedTeamTurnsEncryptionOnAgain()
+    {
+        await Model(View(TeamEncryptionState.Sealed, waiting: 2)).ResumeAsync();
+        await Model(View(TeamEncryptionState.Sealing)).ResumeAsync();
+
+        Assert.Contains($"turn-on {Team} ", _calls.Calls);
+        Assert.Single(_calls.Calls, call => call.StartsWith("turn-on", StringComparison.Ordinal));
+        Assert.Single(_calls.Calls, call => call.StartsWith("resume", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(TeamProblems.KeyStopped)]
+    [InlineData(TeamProblems.KeyEnded)]
+    public void AStoppedOrEndedKeyHoldsTheEditsHere(string code) => Assert.True(TeamProblems.Holds(code));
 
     [Theory]
     [InlineData(TeamAccess.Ready, TeamRole.Owner, null, TeamLibraryNoticeAction.None)]
@@ -158,6 +205,10 @@ public sealed class TeamEncryptionTests
     [InlineData(null, TeamRole.Member, null, TeamLibraryNoticeAction.None)]
     [InlineData(TeamAccess.RotationDue, TeamRole.Editor, TeamLibraryNotice.RotationDue, TeamLibraryNoticeAction.None)]
     [InlineData(TeamAccess.RestartHeld, TeamRole.Member, TeamLibraryNotice.RestartHeld, TeamLibraryNoticeAction.OpenTeamKeys)]
+    [InlineData(TeamAccess.KeyStopped, TeamRole.Member, TeamLibraryNotice.KeyStopped, TeamLibraryNoticeAction.OpenTeamKeys)]
+    [InlineData(TeamAccess.KeyStopped, TeamRole.Owner, TeamLibraryNotice.KeyStopped, TeamLibraryNoticeAction.OpenTeamKeys)]
+    [InlineData(TeamAccess.KeyEnded, TeamRole.Admin, TeamLibraryNotice.KeyEnded, TeamLibraryNoticeAction.None)]
+    [InlineData(TeamAccess.KeyEnded, TeamRole.Owner, TeamLibraryNotice.KeyEndedOwner, TeamLibraryNoticeAction.None)]
     public void EachAccessSaysWhyTheItemsAreMissingAndWhatThePersonCanDo(
         TeamAccess? access,
         TeamRole role,
@@ -177,6 +228,8 @@ public sealed class TeamEncryptionTests
     [InlineData(TeamEncryptionState.Undone, TeamAccess.ApprovalNeeded, true)]
     [InlineData(TeamEncryptionState.Sealed, TeamAccess.Ready, false)]
     [InlineData(TeamEncryptionState.Sealed, TeamAccess.RotationDue, false)]
+    [InlineData(TeamEncryptionState.Sealed, TeamAccess.KeyStopped, true)]
+    [InlineData(TeamEncryptionState.Sealed, TeamAccess.KeyEnded, true)]
     [InlineData(TeamEncryptionState.Sealing, TeamAccess.Ready, false)]
     [InlineData(TeamEncryptionState.Sealing, TeamAccess.Ready, true, 2)]
     [InlineData(TeamEncryptionState.Sealed, TeamAccess.Ready, true, 1)]
