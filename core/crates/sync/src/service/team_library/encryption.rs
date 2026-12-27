@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 
 use tablepro_keys::encoding::TeamId;
+use tablepro_keys::scope_key::Start;
 use tablepro_storage::{TeamLibraryItem, TeamLibraryKind};
 
 use super::super::library_seal::{CAPABILITY, ROTATION_DUE, is_marker, is_sealed_body, is_team_data, pinned};
@@ -147,11 +148,15 @@ impl ServiceSync {
         ) {
             return Ok(TeamAccess::Ready);
         }
+        // The server takes nothing under a version older than one this device holds back, so the team's edits wait too.
+        let behind_key_change = self.keys.version_behind_key_change(team).await?;
         if self.keys.team_opens(team).await? {
             return Ok(match self.team_key_wait(team).await? {
                 Some(TeamLibraryError::KeyEnded) => TeamAccess::KeyEnded,
                 Some(TeamLibraryError::KeyStopped) => TeamAccess::KeyStopped,
                 Some(_) => TeamAccess::RestartHeld,
+                None if behind_key_change == Some(Start::Over) => TeamAccess::RestartHeld,
+                None if behind_key_change == Some(Start::Next) => TeamAccess::KeyStopped,
                 None if rotation_due => TeamAccess::RotationDue,
                 None => TeamAccess::Ready,
             });
@@ -164,7 +169,7 @@ impl ServiceSync {
             }
             KeyState::Unknown | KeyState::Approved { .. } => {}
         }
-        if matches!(self.keys.held_restart(team).await, Ok(Some(_))) {
+        if behind_key_change == Some(Start::Over) || matches!(self.keys.held_restart(team).await, Ok(Some(_))) {
             return Ok(TeamAccess::RestartHeld);
         }
         Ok(if self.team_has_no_key(team).await? {

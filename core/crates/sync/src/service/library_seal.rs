@@ -13,10 +13,7 @@ use std::collections::HashSet;
 use std::sync::PoisonError;
 
 use serde_json::{Map, Value};
-use tablepro_keys::body::KeyObject;
 use tablepro_keys::encoding::{KeyPurpose, TeamId, Version};
-use tablepro_keys::record_id::KeyRecordId;
-use tablepro_keys::scope_key::KeyRef;
 use tablepro_records::Kind;
 use tablepro_records::record_id::LIBRARY_STATE_ID;
 
@@ -239,40 +236,6 @@ pub(super) fn no_common_copy(key: &RecordKey, copies: [Option<&Value>; 2]) -> Ba
     }
 }
 
-// A next key version held by `TeamBook::step` while its signer's key-change alert is open leaves the row `ok`, so check
-// that held object before reporting the team ready (0064).
-async fn next_version_waits_on_alert(txn: &mut dyn StateTxn, team: TeamId, held: Version) -> Result<bool, SyncError> {
-    let Ok(next) = held.next() else {
-        return Ok(false);
-    };
-    let scope = ScopeName::Team(team);
-    let key = KeyRef {
-        owner: team.0,
-        purpose: KeyPurpose::Team,
-        version: next,
-    };
-    let record_id = KeyRecordId::Version(key).to_wire();
-    let Some(Row::KeyObject(object)) = txn
-        .get(&RowKey::KeyObject(scope, KindName::of(Kind::KeyVersion), record_id))
-        .await?
-    else {
-        return Ok(false);
-    };
-    if !object.applied {
-        return Ok(false);
-    }
-    let Ok(parsed) = KeyObject::parse(object.kind.as_str(), &object.record_id, object.fields.as_bytes()) else {
-        return Ok(false);
-    };
-    let Some(record) = parsed.version_record() else {
-        return Ok(false);
-    };
-    Ok(matches!(
-        txn.get(&RowKey::KeyPin(record.signer)).await?,
-        Some(Row::KeyPin(pin)) if pin.alert
-    ))
-}
-
 impl ServiceSync {
     pub(super) async fn team_push(&self, ctx: &PassCtx, info: &ScopeInfo) -> Result<TeamPush, SyncError> {
         let ScopeName::Team(team) = info.scope else {
@@ -326,17 +289,14 @@ impl ServiceSync {
 
     // Why this device writes nothing under a team key it holds; None while the key is in order.
     pub(super) async fn team_key_wait(&self, team: TeamId) -> Result<Option<TeamLibraryError>, SyncError> {
-        let mut txn = begin(&self.state).await?;
-        let row = txn
+        let row = begin(&self.state)
+            .await?
             .get(&RowKey::KeyVersion(ScopeName::Team(team), KeyPurpose::Team))
             .await?;
         let Some(Row::KeyVersion(row)) = row else {
             return Ok(None);
         };
         Ok(match (row.state, row.stopped_cause) {
-            (KeyVersionState::Ok, _) if next_version_waits_on_alert(txn.as_mut(), team, row.version).await? => {
-                Some(TeamLibraryError::NotConfirmed)
-            }
             (KeyVersionState::Ok, _) => None,
             (KeyVersionState::Ended, _) => Some(TeamLibraryError::KeyEnded),
             (KeyVersionState::Stopped, Some(StoppedCause::RestartHeld)) => Some(TeamLibraryError::NotConfirmed),
