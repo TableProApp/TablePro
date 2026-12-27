@@ -300,6 +300,52 @@ async fn a_confirmation_by_a_member_the_rotation_made_a_holder_counts_whatever_o
     assert!(!holders.contains(&t.me.holder(1)));
 }
 
+// The row stays as it is until the person accepts the signer's changed key, so only the next version says what waits.
+#[tokio::test]
+async fn a_next_version_behind_its_signers_open_key_change_says_how_it_starts() {
+    let mut t = five();
+    let mut owner = Account::generated(5, 1);
+    t.facts.know(&owner, 1);
+    owner.change_ik(2, false);
+    t.facts.alert(&owner, 2);
+    let forger = Account::generated(5, 2);
+    let stranger = Account::generated(11, 1);
+    let (over, next) = (Start::Over, Start::Next);
+    let cases = [
+        ("a restart", 6, over, (&owner, 2), Some(over)),
+        ("a restart under the owner's old key", 6, over, (&owner, 1), Some(over)),
+        ("an ordinary version", 6, next, (&owner, 2), Some(next)),
+        ("two versions ahead", 7, over, (&owner, 2), None),
+        ("one the owner did not sign", 6, over, (&forger, 2), None),
+        ("another owner's restart", 6, over, (&t.a, 1), None),
+        ("another owner's ordinary version", 6, next, (&t.a, 1), None),
+        (
+            "one whose signer's certificate has not come",
+            6,
+            over,
+            (&stranger, 1),
+            None,
+        ),
+        ("this account's own restart", 6, over, (&t.me, 1), None),
+    ];
+    for (case, number, start, by, expected) in cases {
+        let below = key();
+        let below = (start == Start::Next).then_some(&below);
+        let mut team = book(&t.me, Some(row(5, &[t.a.holder(1)], KeyVersionState::Ok)));
+        insert_all(&mut team, &version(number, start, &key(), below, by, &[(&t.me, 1)]));
+
+        let told = team.held_behind_key_change(&mut t.facts).await.unwrap();
+        let progress = team.advance(&mut t.facts).await.unwrap();
+
+        assert_eq!(told, expected, "{case}");
+        if expected.is_some() {
+            assert!(progress.events.is_empty() && progress.refused.is_empty(), "{case}");
+            let held = team.row().unwrap();
+            assert_eq!((held.version, held.state), (v(5), KeyVersionState::Ok), "{case}");
+        }
+    }
+}
+
 // 0064: a device that held a version holds another account's restart until the person compares words, rather than
 // taking it on first use.
 #[tokio::test]
