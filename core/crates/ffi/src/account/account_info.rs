@@ -123,6 +123,7 @@ pub struct DeviceInfo {
 }
 
 // Which app the account is for: its OAuth client, its device platform and how the sign-in comes back.
+// No Android yet: the account server knows neither a `tablepro-android` client nor an `android` device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum AppClientTag {
     Linux,

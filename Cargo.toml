@@ -328,3 +328,10 @@ debug = false
 [profile.release]
 lto = "fat"
 codegen-units = 1
+
+# The Android app's release build. The APK carries the library, so its size is what a phone downloads, and the packager
+# strips the symbols after it has kept them for the crash reports.
+[profile.android]
+inherits = "release"
+opt-level = "s"
+debug = "line-tables-only"

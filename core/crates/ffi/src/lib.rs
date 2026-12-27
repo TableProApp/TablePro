@@ -25,6 +25,7 @@ mod diagram;
 mod drivers;
 mod dump;
 mod editor;
+mod editor_drafts;
 mod engine;
 mod error;
 mod export;
@@ -137,6 +138,7 @@ pub use dump::{
     DumpSkipRecord,
 };
 pub use editor::{QueryEditor, RunSettings};
+pub use editor_drafts::EditorDraftStore;
 pub use engine::{
     EngineBrowse, EngineCell, EngineCellEdit, EngineColumn, EngineColumnDefinition, EngineColumnKind,
     EngineColumnReorder, EngineConnectBackFailure, EngineDebugArgument, EngineDebugArgumentValue,

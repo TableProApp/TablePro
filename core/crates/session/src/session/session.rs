@@ -24,8 +24,8 @@ use super::{ObjectListSnapshot, SchemaCatalog, SessionDeps};
 use crate::client_relay::{ClientRelay, ClientRelayError, RelayPeer};
 use crate::connect::{ConnectError, ConnectRequest, ConnectionMetadata, PendingSession, RequestTarget};
 use crate::health::{
-    LatestRequest, LinkGeneration, MonitorContext, MonitorMailbox, MonitorSignal, ReachabilityTarget, ReconnectPlan,
-    ReviewedHostKey, SessionHealth, run_monitor,
+    LatestRequest, LinkGeneration, MonitorContext, MonitorMailbox, MonitorSignal, Reachability, ReachabilityTarget,
+    ReconnectPlan, ReviewedHostKey, SessionHealth, run_monitor,
 };
 use crate::link::{CloseReport, ConnectionLease, ConnectionLink};
 use crate::operation::{OperationError, OperationKind, OperationRunner};
@@ -347,6 +347,28 @@ impl Session {
         self.mailbox.post(signal);
     }
 
+    /// Ask the server now whether it is still there, for an app that was
+    /// away or changed networks. An answer changes nothing, so an open
+    /// transaction stays; a connection that is gone is dialled again. A
+    /// server that suspends when idle is left asleep and checked at its
+    /// next use, and a session already reconnecting keeps its own pace.
+    pub fn check_connection(&self) {
+        if self.origin.request.target.suspends_when_idle() {
+            return;
+        }
+        self.signal(MonitorSignal::ProbeRequested {
+            generation: self.link.generation(),
+        });
+    }
+
+    /// Whether the device has a network that could reach the server. A
+    /// session that needs none is never told it is offline.
+    pub fn report_reachability(&self, reachability: Reachability) {
+        if !self.reachability().is_local() || ReachabilityTarget::is_remote_list(&self.origin.request.target) {
+            self.signal(MonitorSignal::Reachability(reachability));
+        }
+    }
+
     /// Why the last reconnect was refused, kept until one succeeds. A
     /// parked session's banner reads it to say what the user can do.
     pub fn last_rejection(&self) -> Option<Arc<ConnectError>> {
@@ -615,8 +637,8 @@ mod tests {
     use tablepro_core::credentials::{PromptReply, SecretError, SecretKind, SecretVault};
     use tablepro_core::value::Value;
     use tablepro_core::{
-        AiPolicy, AuthMode, ByteLimit, Credentials, DriverError, ExternalAccess, LivenessPolicy, ResultBatch,
-        ResultEvent, ResultSink, RunEnd, RunOptions, SinkFlow, TlsConfig, Truncation, UserSql,
+        AiPolicy, AuthMode, ByteLimit, Credentials, DriverError, ExternalAccess, LivenessPolicy, NetworkOptions,
+        ResultBatch, ResultEvent, ResultSink, RunEnd, RunOptions, SinkFlow, TlsConfig, Truncation, UserSql,
     };
     use tablepro_storage::{KeyringCredentials, SavedConnection};
     use tablepro_test_support::{
@@ -645,6 +667,181 @@ mod tests {
             Session::start(pending, deps(Arc::new(FakeCredentialSource::new()))),
             connection,
         )
+    }
+
+    async fn settle() {
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+    }
+
+    fn start_at(
+        host: &str,
+        probe: Result<(), DriverError>,
+        replies: impl IntoIterator<Item = FakeEstablish>,
+    ) -> (Arc<Session>, Arc<FakeConnection>, Arc<FakeConnector>) {
+        let request = FakeConnector::network_request(host, 5432).unwrap();
+        start_request(request, probe, replies)
+    }
+
+    fn start_request(
+        request: ConnectRequest,
+        probe: Result<(), DriverError>,
+        replies: impl IntoIterator<Item = FakeEstablish>,
+    ) -> (Arc<Session>, Arc<FakeConnection>, Arc<FakeConnector>) {
+        let mut script = ConnectionScript::default();
+        script.probe.always(match probe {
+            Ok(()) => FakeReply::ok(()),
+            Err(error) => FakeReply::err(error),
+        });
+        let (pending, connection) = FakeConnector::pending_session(request, script);
+        let connector = Arc::new(FakeConnector::new(replies));
+        let session = Session::start(
+            pending,
+            SessionDeps {
+                connector: connector.clone(),
+                ..deps(Arc::new(FakeCredentialSource::new()))
+            },
+        );
+        (session, connection, connector)
+    }
+
+    fn lost() -> DriverError {
+        DriverError::ConnectionLost {
+            during: tablepro_core::LossPhase::Idle,
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_checked_connection_that_answers_is_left_as_it_is() {
+        let (session, connection, connector) = start_at("db.example.com", Ok(()), []);
+
+        session.check_connection();
+        settle().await;
+
+        assert_eq!(CallCounters::get(&connection.counters().probe), 1, "nothing was asked");
+        assert!(connector.calls().is_empty(), "a healthy session was dialled again");
+        assert_eq!(session.link_generation(), LinkGeneration::FIRST);
+        assert_eq!(*session.health().borrow(), SessionHealth::Online);
+        assert!(!connection.is_closed());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_checked_connection_that_is_gone_is_dialled_again_before_the_next_probe() {
+        let (session, _, connector) = start_at(
+            "db.example.com",
+            Err(lost()),
+            [FakeEstablish::Connect(ConnectionScript::default())],
+        );
+        let checked_at = tokio::time::Instant::now();
+
+        session.check_connection();
+        session
+            .link_changes()
+            .wait_for(|generation| *generation != LinkGeneration::FIRST)
+            .await
+            .unwrap();
+
+        assert_eq!(connector.calls().len(), 1);
+        assert!(checked_at.elapsed() < crate::health::HealthPolicy::PROBE_INTERVAL);
+        assert_eq!(*session.health().borrow(), SessionHealth::Online);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_check_does_not_wake_a_server_that_suspends() {
+        let (session, connection, connector) = start_at("ep-cool.us-east-2.aws.neon.tech", Ok(()), []);
+
+        session.check_connection();
+        settle().await;
+
+        assert_eq!(CallCounters::get(&connection.counters().probe), 0);
+        assert!(connector.calls().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_lost_session_waits_while_the_network_is_away_and_dials_once_it_is_back() {
+        let (session, _, connector) = start_at(
+            "db.example.com",
+            Ok(()),
+            [FakeEstablish::Connect(ConnectionScript::default())],
+        );
+
+        session.report_reachability(Reachability::Unreachable);
+        settle().await;
+        assert_eq!(
+            *session.health().borrow(),
+            SessionHealth::Online,
+            "a live session was dropped"
+        );
+        session.signal(MonitorSignal::ConnectionLost {
+            generation: session.link_generation(),
+        });
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        assert_eq!(*session.health().borrow(), SessionHealth::Offline);
+        assert!(connector.calls().is_empty(), "dialled with no network");
+
+        let back_at = tokio::time::Instant::now();
+        session.report_reachability(Reachability::Reachable);
+        settle().await;
+
+        let dialled: Vec<_> = connector.calls().iter().map(|call| call.at).collect();
+        assert_eq!(dialled, [back_at], "waited for its own recheck");
+        assert_eq!(*session.health().borrow(), SessionHealth::Online);
+    }
+
+    // No check of one host answers for these, but a device without a network reaches none of their servers.
+    #[tokio::test(start_paused = true)]
+    async fn a_seed_list_and_a_replica_set_wait_for_the_network_too() {
+        let seed_list = NetworkOptions {
+            dns_seed_list: true,
+            ..NetworkOptions::default()
+        };
+        let replica_set = NetworkOptions {
+            replica_set: Some("rs0".to_owned()),
+            ..NetworkOptions::default()
+        };
+        let further_member = NetworkOptions {
+            more_hosts: vec!["mongo2.example.com:27018".to_owned()],
+            ..NetworkOptions::default()
+        };
+        let cases = [
+            ("cluster0.example.mongodb.net", seed_list, SessionHealth::Offline),
+            ("mongo1.example.com", replica_set.clone(), SessionHealth::Offline),
+            ("localhost", further_member, SessionHealth::Offline),
+            ("localhost", replica_set, SessionHealth::Online),
+        ];
+
+        for (host, given, waited) in cases {
+            let mut request = FakeConnector::network_request(host, 27017).unwrap();
+            let RequestTarget::Network { options, .. } = &mut request.target else {
+                panic!("a network target");
+            };
+            *options = given;
+            let case = format!("{host} {options:?}");
+            let (session, _, _) = start_request(request, Ok(()), [FakeEstablish::Connect(ConnectionScript::default())]);
+
+            session.report_reachability(Reachability::Unreachable);
+            session.signal(MonitorSignal::ConnectionLost {
+                generation: session.link_generation(),
+            });
+            settle().await;
+
+            assert_eq!(*session.health().borrow(), waited, "{case}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_session_that_needs_no_network_is_never_told_it_is_offline() {
+        let (session, _) = start(ConnectionScript::default());
+        assert!(session.reachability().is_local());
+
+        session.report_reachability(Reachability::Unreachable);
+        session.signal(MonitorSignal::ConnectionLost {
+            generation: session.link_generation(),
+        });
+        settle().await;
+
+        assert_ne!(*session.health().borrow(), SessionHealth::Offline);
     }
 
     #[tokio::test(start_paused = true)]
