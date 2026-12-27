@@ -9,18 +9,25 @@ nonisolated struct OracleHeldRows: Sendable {
     static let pause: Duration = .seconds(1)
 
     private var tables: Set<TableName> = []
-    // The startup commands put these rows there, and do so again on the next session.
+    // The startup commands put rows there, and do so again on the next session.
     private var atStartup: Set<TableName> = []
+    // The server names the tables and not their rows, so any write since could have added to one of them.
+    private var wroteSinceStartup = false
     private var isStarting = true
     private var askedAt: ContinuousClock.Instant?
 
     var state: PluginSessionHeldState {
-        tables.isSubset(of: atStartup) ? [] : .temporaryTableRows
+        tables.isEmpty || (!wroteSinceStartup && tables.isSubset(of: atStartup)) ? [] : .temporaryTableRows
     }
 
     mutating func startupCommandsFinished() {
         isStarting = false
         atStartup = tables
+    }
+
+    mutating func note(_ effect: OracleStatementEffect) {
+        guard !isStarting, effect.contains(.writesRows) else { return }
+        wroteSinceStartup = true
     }
 
     func isWorthAsking(afterPersonsStatement: Bool, at now: ContinuousClock.Instant) -> Bool {
@@ -34,7 +41,45 @@ nonisolated struct OracleHeldRows: Sendable {
     }
 }
 
+// ALTER SESSION SET CONTAINER moves the session the person's statements run on, and not the one that lists the objects.
+nonisolated enum OracleContainers: Sendable, Equatable {
+    case same
+    case differ(listed: String, editor: String)
+    // Something ran that can have moved it.
+    case unasked
+
+    init(_ database: EnginePrincipalDatabase) {
+        guard let listed = database.listed, let editor = database.changed, listed != editor else {
+            self = .same
+            return
+        }
+        self = .differ(listed: listed, editor: editor)
+    }
+}
+
 nonisolated extension OracleEngineDriver {
+    // MARK: - Containers
+
+    func requireOneContainer() async throws {
+        guard serverRelease?.hasContainers != false else { return }
+        // The startup commands follow each other into another container.
+        guard !state.withLockUnchecked({ $0.isStarting }) else { return }
+        var containers = state.withLockUnchecked { $0.containers }
+        if containers == .unasked {
+            containers = OracleContainers(try await callSession { try await $0.principalDatabase(cancel: $1) })
+            state.withLockUnchecked { $0.containers = containers }
+        }
+        guard case .differ(let listed, let editor) = containers else { return }
+        throw OracleEngineError(.containersDiffer(listed: listed, editor: editor))
+    }
+
+    func note(_ effect: OracleStatementEffect) {
+        state.withLockUnchecked { state in
+            state.heldRows.note(effect)
+            if effect.contains(.movesContainer) { state.containers = .unasked }
+        }
+    }
+
     // MARK: - Schema
 
     // A statement can move it, so the session is asked first. It knows nothing before its first statement.
@@ -44,7 +89,7 @@ nonisolated extension OracleEngineDriver {
     }
 
     func switchSchema(to schema: String) async throws {
-        try await call { try await $0.useSchema(schema: schema, cancel: $1) }
+        try await callSession { try await $0.useSchema(schema: schema, cancel: $1) }
     }
 
     // Oracle has no database apart from its schemas, so tab restore's database switch is a schema switch.

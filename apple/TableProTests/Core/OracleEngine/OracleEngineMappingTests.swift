@@ -1,4 +1,5 @@
 import Foundation
+import os
 @testable import TablePro
 import TableProFFI
 import TableProPluginKit
@@ -107,7 +108,6 @@ struct OracleEngineMappingTests {
         #expect(error?.errorDescription == reason)
     }
 
-    @Test("A key over two columns is one row for each")
     @Test("A disabled trigger goes to a file as its block, a slash and the statement that turns it off")
     func fileText() {
         let block = EngineScriptStatement(sql: "CREATE TRIGGER t BEGIN NULL; END;", isBlock: true)
@@ -116,6 +116,7 @@ struct OracleEngineMappingTests {
         #expect(OracleEngineDriver.fileText([block, disable]) == "\(block.sql)\n/\n\(disable.sql)")
     }
 
+    @Test("A key over two columns is one row for each")
     func foreignKeys() {
         let keys = OracleEngineDriver.foreignKeyInfo(StructureForeignKey(
             name: "FK", columns: ["A", "B"], refSchema: "HR", refTable: "P", refColumns: ["X", "Y"],
@@ -267,16 +268,79 @@ struct OracleEngineMappingTests {
 
     // MARK: - Principals
 
-    @Test("Users read in one container are not changed in another")
-    func containers() throws {
-        func database(_ listed: String?, _ changed: String?) throws -> String? {
-            try OracleEnginePrincipals.database(EnginePrincipalDatabase(listed: listed, changed: changed))
+    @Test("What one container lists is not changed in another")
+    func containers() {
+        func containers(_ listed: String?, _ changed: String?) -> OracleContainers {
+            OracleContainers(EnginePrincipalDatabase(listed: listed, changed: changed))
         }
-        #expect(try database("SALES", "SALES") == "SALES")
-        #expect(try database("SALES", nil) == "SALES")
-        #expect(try database(nil, nil) == nil)
-        let error = #expect(throws: OracleEngineError.self) { try database("SALES", "HR") }
-        #expect(error?.failure == .containersDiffer(listed: "SALES", editor: "HR"))
+        #expect(containers("SALES", "SALES") == .same)
+        #expect(containers("SALES", nil) == .same)
+        #expect(containers(nil, nil) == .same)
+        #expect(containers("SALES", "HR") == .differ(listed: "SALES", editor: "HR"))
+    }
+
+    @Test("Catalog reads, saves, exports and the debugger are refused in another container, and the person's SQL is not")
+    func otherContainer() async throws {
+        let driver = OracleEngineDriver(config: DriverConnectionConfig(
+            host: "", port: 0, username: "SCOTT", password: "", database: ""
+        ))
+        driver.startupCommandsFinished()
+        driver.state.withLockUnchecked { $0.containers = .differ(listed: "SALES", editor: "HR") }
+
+        func failure(_ body: () async throws -> Void) async -> OracleEngineFailure? {
+            do {
+                try await body()
+                return nil
+            } catch {
+                return (error as? OracleEngineError)?.failure
+            }
+        }
+        let refused = OracleEngineFailure.containersDiffer(listed: "SALES", editor: "HR")
+        let cell: [PluginCellValue] = [.text("1")]
+
+        #expect(await failure { _ = try await driver.fetchColumns(table: "T", schema: "APP") } == refused)
+        #expect(await failure { _ = try await driver.fetchSchemas() } == refused)
+        #expect(await failure { _ = try await driver.principalDatabase() } == refused)
+        #expect(await failure { _ = try await driver.execute(query: "ALTER TABLE T DROP COLUMN A") } == refused)
+        #expect(await failure {
+            _ = try await driver.executeParameterized(query: "DELETE FROM T WHERE ID = ?", parameters: cell)
+        } == refused)
+        // The adapter marks every bound statement as one a Stop can hold back, a save's too.
+        var stoppable = PluginStatementContext()
+        stoppable.isUserStatement = true
+        let save = stoppable
+        #expect(await failure {
+            _ = try await driver.executeParameterized(query: "DELETE FROM T WHERE ID = ?", parameters: cell, context: save)
+        } == refused)
+        #expect(await failure {
+            try await driver.renameTable(name: "T", schema: "APP", to: "U", objectType: "TABLE")
+        } == refused)
+        #expect(await failure { for try await _ in driver.streamRows(query: "SELECT * FROM T") {} } == refused)
+
+        var typed = PluginStatementContext()
+        typed.isTyped = true
+        let context = typed
+        #expect(await failure {
+            _ = try await driver.execute(query: "ALTER SESSION SET CONTAINER = SALES", context: context)
+        } == .notConnected)
+        #expect(await failure {
+            _ = try await driver.executeUserQuery(query: "SELECT * FROM T", rowCap: 1, parameters: nil)
+        } == .notConnected)
+    }
+
+    @Test("Only what can move the session asks again which container it is in", arguments: [
+        ("SELECT * FROM T", OracleStatementEffect()),
+        ("  -- note\n/* INSERT */ select 1 from dual", []),
+        ("ALTER TABLE T ADD A NUMBER", []),
+        ("(SELECT 1 FROM DUAL)", []),
+        ("alter session set container = HR", .movesContainer),
+        ("INSERT INTO T VALUES (1)", .writesRows),
+        ("BEGIN P; END;", [.writesRows, .movesContainer]),
+        ("CALL P()", [.writesRows, .movesContainer]),
+        ("<<l>> BEGIN NULL; END;", [.writesRows, .movesContainer]),
+    ] as [(String, OracleStatementEffect)])
+    func statementEffects(sql: String, effect: OracleStatementEffect) {
+        #expect(OracleStatementEffect.of(sql) == effect)
     }
 
     @Test("A privilege a role can't have is named")

@@ -177,7 +177,7 @@ nonisolated extension OracleEngineDriver {
 
     private func plan(of statement: String, _ variant: OracleExplainVariant) async throws -> PluginQueryResult {
         let engine = try openEngine()
-        return try await follow {
+        return try await follow(statement: statement) {
             engine.explain(
                 variantId: variant.rawValue, statement: statement, settings: OracleRunLimits().settings, listener: $0
             )

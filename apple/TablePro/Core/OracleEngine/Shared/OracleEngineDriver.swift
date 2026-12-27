@@ -19,7 +19,14 @@ nonisolated final class OracleEngineDriver: PluginDatabaseDriver, @unchecked Sen
         var heldRows = OracleHeldRows()
         // The debugger's own sessions run these too.
         var startupCommands: [String] = []
+        // iOS runs no startup commands.
+        #if os(iOS)
+        var isStarting = false
+        #else
         var isStarting = true
+        #endif
+        // The editor's session starts in the container the catalog's is in.
+        var containers = OracleContainers.same
     }
 
     let config: DriverConnectionConfig
@@ -61,7 +68,15 @@ nonisolated final class OracleEngineDriver: PluginDatabaseDriver, @unchecked Sen
         .statement(heldTransaction: state.withLockUnchecked { $0.holdsTransaction })
     }
 
+    // For what the catalog's session says about objects, which the person then changes on their own.
     func call<Value: Sendable>(_ body: (EngineSession, CancelToken) async throws -> Value) async throws -> Value {
+        try await requireOneContainer()
+        return try await callSession(body)
+    }
+
+    func callSession<Value: Sendable>(
+        _ body: (EngineSession, CancelToken) async throws -> Value
+    ) async throws -> Value {
         let engine = try openEngine()
         return try await OracleEngineCall.run(statementStage) { cancel in
             try await stoppable(by: { cancel.cancel() }) { try await body(engine, cancel) }
@@ -129,7 +144,7 @@ nonisolated final class OracleEngineDriver: PluginDatabaseDriver, @unchecked Sen
     }
 
     func ping() async throws {
-        try await call { try await $0.ping(cancel: $1) }
+        try await callSession { try await $0.ping(cancel: $1) }
     }
 
     func applyQueryTimeout(_ seconds: Int) async throws {
@@ -158,7 +173,7 @@ nonisolated final class OracleEngineDriver: PluginDatabaseDriver, @unchecked Sen
     // MARK: - Transactions
 
     func beginTransaction() async throws {
-        try await call { try await $0.begin(cancel: $1) }
+        try await callSession { try await $0.begin(cancel: $1) }
         state.withLockUnchecked { $0.holdsTransaction = true }
     }
 

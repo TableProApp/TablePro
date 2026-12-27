@@ -54,6 +54,7 @@ nonisolated extension OracleEngineDriver: PluginRoutineDebugging {
         host: String? = nil,
         _ body: (EngineSession, CancelToken) async throws -> Value
     ) async throws -> Value {
+        try await requireOneContainer()
         let engine = try openEngine()
         let token = CancelToken()
         do {
