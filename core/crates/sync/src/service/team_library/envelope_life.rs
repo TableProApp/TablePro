@@ -105,17 +105,32 @@ impl ServiceSync {
         Publishing { slot, named }
     }
 
+    pub(in crate::service) fn in_publish(&self, scope: ScopeName) -> HashSet<String> {
+        self.team_library
+            .publishing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|(of, _)| *of == scope)
+            .map(|(_, id)| id.clone())
+            .collect()
+    }
+
+    // The connections a publish under way names that the team deleted, which the person is asked about next.
+    pub(super) async fn about_to_ask(&self, scope: ScopeName) -> Result<Vec<String>, SyncError> {
+        let publishing = self.in_publish(scope);
+        if publishing.is_empty() {
+            return Ok(Vec::new());
+        }
+        let connections = self.team_connections(scope).await?;
+        Ok(publishing.into_iter().filter(|id| connections.ended(id)).collect())
+    }
+
     pub(in crate::service) async fn team_connections(&self, scope: ScopeName) -> Result<TeamConnections, SyncError> {
-        let mut out = TeamConnections::default();
-        out.publishing.extend(
-            self.team_library
-                .publishing
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .iter()
-                .filter(|(of, _)| *of == scope)
-                .map(|(_, id)| id.clone()),
-        );
+        let mut out = TeamConnections {
+            publishing: self.in_publish(scope),
+            ..TeamConnections::default()
+        };
         for base in self.bases_in(scope, Kind::LibraryConnection).await? {
             let id = base.key.record_id.to_lowercase();
             match base.deleted {

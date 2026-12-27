@@ -342,6 +342,7 @@ impl ServiceSync {
 
     // A pulled deletion of the envelopes of a team connection this device keeps against a teammate's deletion: the store
     // lets them go as the team did, and their copies wait in the Team Library's own record for Keep Mine to send back.
+    // A connection a publish names may be asked about next, so its copies wait too.
     // Only the store's copies go up, so a teammate's later copy is never overwritten by one this device kept (0085).
     async fn keep_envelopes_against_deletion(
         &self,
@@ -379,10 +380,12 @@ impl ServiceSync {
         for row in &writes.conflicts {
             open.insert(row.key.clone(), row.clone());
         }
+        let publishing = self.in_publish(scope);
         let contested: Vec<&str> = open
             .values()
             .filter(|row| row.key.kind == KindName::of(Kind::LibraryConnection) && against_deletion(row))
             .map(|row| row.key.record_id.as_str())
+            .chain(publishing.iter().map(String::as_str))
             .collect();
         let kept: Vec<TeamLibraryEnvelope> = deleted
             .into_iter()

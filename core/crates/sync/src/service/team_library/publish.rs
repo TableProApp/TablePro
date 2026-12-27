@@ -47,7 +47,10 @@ impl ServiceSync {
         let bases = self.team_bases(scope).await?;
         let local = self.team_local(scope).await?;
         let view = TeamView::new(&items, &bases, &local);
-        let targets = secret_targets(&view, &shown, secrets);
+        // An earlier save still asked about is what its secrets are sealed for, and the store does not have it.
+        let mut copies = self.asked_about(scope).await?;
+        copies.extend(shown);
+        let targets = secret_targets(&view, &copies, secrets);
         let planned = plan(&view);
         let removed: Vec<String> = planned
             .iter()

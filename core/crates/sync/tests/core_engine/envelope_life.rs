@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use serde_json::json;
 use tablepro_records::Kind;
+use tablepro_records::envelope::SecretKind;
 use tablepro_storage::{TeamLibraryEnvelope, TeamLibraryKind};
 use tablepro_sync::api::control::{ConflictChoice, SyncControl};
 use tablepro_sync::api::ids::ScopeName;
@@ -523,6 +524,96 @@ async fn a_password_that_went_with_the_removal_is_asked_for_and_can_be_saved_aga
             everyone_catches_up(&world).await;
 
             assert_everyone_reads_it(&world, &format!("encrypted {encrypted}, {killed:?}")).await;
+        }
+    }
+}
+
+// The first save has sealed the password for its own server, which only the open question knows.
+#[tokio::test]
+async fn a_connection_saved_again_before_the_answer_keeps_the_password() {
+    for encrypted in [false, true] {
+        for secrets in [untouched(), TeamSecrets::Set(Vec::new())] {
+            for (first, second) in [(5432, 6000), (6000, 6000), (6000, 7000)] {
+                for at_once in [false, true] {
+                    let case = format!("encrypted {encrypted}, {secrets:?}, {first} then {second}, at once {at_once}");
+                    let mut world = shop_world(encrypted).await;
+                    killed_removing(&mut world, Killed::Answered).await;
+                    world.owner = world.owner.restarted().await;
+                    let save = |port| {
+                        let change = connection("Shop 2", port, secrets.clone());
+                        publish_connection(&world.editor, world.team, change)
+                    };
+                    if at_once {
+                        tokio::join!(save(first), save(second));
+                    } else {
+                        save(first).await;
+                        save(second).await;
+                    }
+                    keep_mine(&world.editor).await;
+                    everyone_catches_up(&world).await;
+                    answer(&world.owner, ConflictChoice::KeepTheirs).await;
+                    everyone_catches_up(&world).await;
+
+                    assert_everyone_reads_it(&world, &case).await;
+                }
+            }
+        }
+    }
+}
+
+fn copies_here(device: &Device, world: &World) -> usize {
+    let scope = ScopeName::Team(world.team).wire();
+    let store = device.store.as_ref().unwrap();
+    let held = store
+        .team_blocking(&scope)
+        .unwrap()
+        .map_or(0, |team| team.envelopes.len());
+    held + store.local_blocking(&scope).unwrap().kept_envelopes.len()
+}
+
+// The teammate's computer has not heard of the removal, so it holds the last copy of the password.
+#[tokio::test]
+async fn a_connection_saved_over_an_ended_removal_follows_the_answer() {
+    let cleared = TeamSecrets::Edit {
+        set: Vec::new(),
+        cleared: vec![SecretKind::Password],
+    };
+    let clears = |secrets: &TeamSecrets| matches!(secrets, TeamSecrets::Edit { cleared, .. } if !cleared.is_empty());
+    for encrypted in [false, true] {
+        for cut in [false, true] {
+            for (port, secrets) in [
+                (5432, TeamSecrets::Keep),
+                (5432, untouched()),
+                (6000, untouched()),
+                (5432, cleared.clone()),
+            ] {
+                for choice in [ConflictChoice::KeepMine, ConflictChoice::KeepTheirs] {
+                    let case = format!("encrypted {encrypted}, cut {cut}, {port}, {secrets:?}, {choice:?}");
+                    let mut world = shop_world(encrypted).await;
+                    if cut {
+                        killed_removing(&mut world, Killed::Answered).await;
+                        world.owner = world.owner.restarted().await;
+                        world.owner.pass().await;
+                    } else {
+                        remove(&world.owner, &world).await;
+                    }
+                    assert!(!password_lives(&world), "{case}");
+                    let change = connection("Shop 2", port, secrets.clone());
+                    publish_connection(&world.editor, world.team, change).await;
+                    assert!(!password_lives(&world), "nothing goes up before the answer: {case}");
+                    answer(&world.editor, choice).await;
+                    everyone_catches_up(&world).await;
+
+                    if choice == ConflictChoice::KeepMine && !clears(&secrets) {
+                        assert_everyone_reads_it(&world, &case).await;
+                    } else {
+                        assert!(!password_lives(&world), "{case}");
+                        for device in [&world.owner, &world.editor, &world.viewer] {
+                            assert_eq!(copies_here(device, &world), 0, "{case}, {:?}", device.row);
+                        }
+                    }
+                }
+            }
         }
     }
 }

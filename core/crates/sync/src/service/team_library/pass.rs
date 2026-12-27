@@ -8,7 +8,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use tablepro_records::Kind;
 use tablepro_records::record_id::library_ids_match;
-use tablepro_storage::{TeamLibraryCopy, TeamLibraryKind};
+use tablepro_storage::{TeamLibraryCopy, TeamLibraryItem, TeamLibraryKind};
 
 use super::super::{PassReport, ServiceSync, Session, begin};
 use super::secrets::drop_kept;
@@ -17,7 +17,7 @@ use crate::adapters::conflict::settled;
 use crate::api::control::{ConflictChoice, conflict_digest};
 use crate::api::error::SyncError;
 use crate::api::ids::{KindName, RecordKey, ScopeName};
-use crate::api::state::{Row, RowKey, RowRange, Table};
+use crate::api::state::{ConflictRow, Row, RowKey, RowRange, Table};
 
 impl ServiceSync {
     // A delete left unfinished is finished before anything reads the team scopes; until it is, they stay out. One that
@@ -72,7 +72,8 @@ impl ServiceSync {
             .collect();
         let now = self.clock.now_ms();
         for scope in teams.iter().filter(|scope| !skipped.contains_key(scope)) {
-            let contested = self.contested_against_deletion(*scope).await?;
+            let mut contested = self.contested_against_deletion(*scope).await?;
+            contested.extend(self.about_to_ask(*scope).await?);
             self.update_local(*scope, move |local| {
                 local.synced_at_ms = Some(now);
                 drop_kept(&mut local.kept_envelopes, |connection| {
@@ -119,6 +120,12 @@ impl ServiceSync {
 
     // The connections this device keeps against a teammate's deletion, while the choice waits.
     async fn contested_against_deletion(&self, scope: ScopeName) -> Result<Vec<String>, SyncError> {
+        let asked = self.asked_about(scope).await?;
+        Ok(asked.into_iter().map(|item| item.id).collect())
+    }
+
+    // The connections this device keeps against the team's deletion, as it would send each.
+    pub(super) async fn asked_about(&self, scope: ScopeName) -> Result<Vec<TeamLibraryItem>, SyncError> {
         let connections = RowRange::ScopeKind(Table::Conflicts, scope, KindName::of(Kind::LibraryConnection));
         Ok(begin(&self.state)
             .await?
@@ -126,7 +133,16 @@ impl ServiceSync {
             .await?
             .into_iter()
             .filter_map(|row| match row {
-                Row::Conflict(row) if against_deletion(&row) => Some(row.key.record_id),
+                Row::Conflict(ConflictRow {
+                    key,
+                    mine: Some(fields),
+                    theirs: None,
+                    ..
+                }) => Some(TeamLibraryItem {
+                    kind: TeamLibraryKind::Connection,
+                    id: key.record_id,
+                    fields,
+                }),
                 _ => None,
             })
             .collect())

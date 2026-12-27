@@ -332,13 +332,14 @@ pub(super) fn secret_targets(
                 TeamSecrets::Set(secrets) => (secrets.clone(), Vec::new()),
                 TeamSecrets::Edit { set, cleared } => (set.clone(), cleared.clone()),
             };
-            let held = view
-                .held(kind, &id)
+            let here = view.held(kind, &id);
+            let against_deletion = here.is_none() && view.deleted(kind, &id);
+            let held = here
                 .or_else(|| {
                     shown
                         .iter()
                         .find(|item| item.kind == kind && library_ids_match(&item.id, &id))
-                        .filter(|_| view.deleted(kind, &id))
+                        .filter(|_| against_deletion)
                 })
                 .map(|held| held.fields.clone());
             let moved = held.as_ref().is_some_and(|held| changes_secrets(held, &fields));
@@ -351,6 +352,7 @@ pub(super) fn secret_targets(
                 secrets,
                 cleared,
                 held,
+                against_deletion,
             })
         })
         .collect()
