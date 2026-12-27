@@ -73,13 +73,13 @@ pub(crate) fn type_sql(dialect: &OracleDialect, column: &str, declared: &str) ->
 }
 
 pub(crate) fn expression_sql<'a>(column: &str, expression: &'a SqlExpression) -> Result<Cow<'a, str>, BuildDdlError> {
-    one_expression(expression.as_sql()).ok_or_else(|| unreadable(column))
+    one_expression(expression.as_sql()).ok_or_else(|| unreadable(column, DdlOperation::GeneratedColumn))
 }
 
-fn unreadable(column: &str) -> BuildDdlError {
+fn unreadable(column: &str, operation: DdlOperation) -> BuildDdlError {
     BuildDdlError::Refused {
         column: column.to_owned(),
-        operation: DdlOperation::ColumnDefault,
+        operation,
         reason: RefusalReason::UnreadableDefinition,
     }
 }
@@ -93,7 +93,7 @@ pub(crate) fn default_sql(
     match default {
         ColumnDefault::Expression(expression) => match one_default(expression.as_sql()) {
             Some(sql) => Ok(Some(sql.into_owned())),
-            None => Err(unreadable(column)),
+            None => Err(unreadable(column, DdlOperation::ColumnDefault)),
         },
         _ => ddl_sql::default_sql(dialect, column, default, column_type),
     }

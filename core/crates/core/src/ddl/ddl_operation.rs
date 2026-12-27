@@ -40,6 +40,8 @@ pub enum DdlOperation {
     DropForeignKey,
     /// A default on a column, on an engine with no column defaults.
     ColumnDefault,
+    /// The expression a column is computed from.
+    GeneratedColumn,
     /// NOT NULL on a column outside the primary key, on an engine with
     /// no such constraint.
     RequiredColumn,
@@ -118,6 +120,7 @@ impl DdlOperation {
             Self::AddForeignKey => "add_foreign_key",
             Self::DropForeignKey => "drop_foreign_key",
             Self::ColumnDefault => "column_default",
+            Self::GeneratedColumn => "generated_column",
             Self::RequiredColumn => "required_column",
             Self::TruncateTable => "truncate_table",
             Self::TruncateTableCascade => "truncate_table_cascade",
@@ -180,6 +183,7 @@ impl fmt::Display for DdlOperation {
             Self::AddForeignKey => "adding a foreign key",
             Self::DropForeignKey => "dropping a foreign key",
             Self::ColumnDefault => "a column default",
+            Self::GeneratedColumn => "a generated column",
             Self::RequiredColumn => "a column that refuses NULL outside the primary key",
             Self::TruncateTable => "emptying a table",
             Self::TruncateTableCascade => "emptying a table with the tables that reference it",

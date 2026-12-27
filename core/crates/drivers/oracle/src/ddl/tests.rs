@@ -315,8 +315,11 @@ fn an_expression_of_another_server_stays_inside_its_brackets() {
         column
     };
 
-    for column in [computed("C", injected), defaulting(injected)] {
-        assert!(refused(created(&column)));
+    for (column, subject) in [
+        (computed("C", injected), DdlOperation::GeneratedColumn),
+        (defaulting(injected), DdlOperation::ColumnDefault),
+    ] {
+        assert!(matches!(created(&column), Err(BuildDdlError::Refused { operation, .. }) if operation == subject));
         assert!(refused(added(&column)));
         assert!(refused(
             dialect()

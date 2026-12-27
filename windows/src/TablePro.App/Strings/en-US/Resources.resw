@@ -11094,6 +11094,9 @@ New fingerprint: {2}</value>
   <data name="DesignOperation_column_default" xml:space="preserve">
     <value>give a column a default</value>
   </data>
+  <data name="DesignOperation_generated_column" xml:space="preserve">
+    <value>compute a column from an expression</value>
+  </data>
   <data name="DesignOperation_required_column" xml:space="preserve">
     <value>make a column outside the primary key refuse NULL</value>
   </data>
@@ -12066,6 +12069,10 @@ New fingerprint: {2}</value>
   </data>
   <data name="DumpSkipVersioningNotCarried" xml:space="preserve">
     <value>{0} loads as an ordinary table with its rows' period times: the file has no system versioning.</value>
+    <comment>{0} is the table.</comment>
+  </data>
+  <data name="DumpSkipPartitioningNotCarried" xml:space="preserve">
+    <value>{0} loads as an ordinary table with all its rows: the file has no partitions.</value>
     <comment>{0} is the table.</comment>
   </data>
   <data name="DumpSkipSequencePosition" xml:space="preserve">
