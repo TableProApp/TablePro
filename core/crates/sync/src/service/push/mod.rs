@@ -17,7 +17,7 @@ use uuid::Uuid;
 use super::library_seal::{self, TeamPush, is_marker, is_team_data};
 use super::scopes::kind_off;
 use super::sealed::{Sealing, SentPlain};
-use super::team_library::{colliding_ids, library_kind};
+use super::team_library::{colliding_ids, library_kind, writes};
 use super::{PassCtx, ServiceSync, begin};
 use crate::adapters::categories::DeviceCategories;
 use crate::adapters::{approval, envelopes, local_view};
@@ -39,7 +39,7 @@ use crate::engine::{
 };
 
 pub(super) use seal::{next_rv, sent_floor};
-pub(super) use team::asks_again;
+pub(super) use team::{asks_again, waits_since};
 
 enum Sent {
     // `again` when a change was refused for what the team or its keys were as the push was built.
@@ -125,14 +125,16 @@ pub(super) enum AfterPush {
 // A `policy` refusal stands only while the switch that refused it is off: once the scopes body says it is on again,
 // the change goes up again, as a device pushes its copies back when an admin turns a switch on (0051, Policies). A
 // `rotation_due` refusal stands only while the team is due a rotation, so a team envelope held meanwhile goes up once
-// the next team version applies (0056, Teams). The refusals that lapsed come back apart, for the pass to forget.
+// the next team version applies (0056, Teams). One that only says a team's item waits never stands. The refusals that lapsed come back apart, for the pass to forget.
 fn standing_refusals(
     refused: HashMap<RecordKey, RefusedRow>,
     row: &ScopeRow,
 ) -> (HashMap<RecordKey, RefusedRow>, Vec<RecordKey>) {
     let (standing, lapsed): (HashMap<RecordKey, RefusedRow>, HashMap<RecordKey, RefusedRow>) =
         refused.into_iter().partition(|(key, refusal)| {
-            if refusal.code == RejectedCode::Policy.as_str() {
+            if waits_since(refusal) {
+                false
+            } else if refusal.code == RejectedCode::Policy.as_str() {
                 key.kind
                     .known()
                     .is_none_or(|kind| kind_off(row.policies, row.scope, kind))
@@ -268,7 +270,12 @@ fn hold_colliding(diffed: &mut Diffed, kind: Kind, local: &LocalRecords, bases: 
             .records
             .iter()
             .map(|record| (library, record.record_id.as_str()))
-            .chain(bases.iter().map(|base| (library, base.key.record_id.as_str()))),
+            .chain(
+                bases
+                    .iter()
+                    .filter(|base| base.deleted.is_none())
+                    .map(|base| (library, base.key.record_id.as_str())),
+            ),
     );
     if !collided.is_empty() {
         diffed
@@ -322,7 +329,7 @@ fn refused_as_too_large(error: &SyncError) -> bool {
 
 // A team scope's deletions go after its writes, the parts before the whole: a query moved out of a folder lands
 // before the folder goes, so the server never deletes it with the folder, a folder before the connection its queries
-// named (0052, Team scope), and a connection's envelopes before the connection.
+// named (0052, Team scope).
 fn deletes_last(pending: &mut [Pending]) {
     let rank = |pending: &Pending| match (&pending.op, pending.key.kind.known()) {
         (PendingOp::Write { .. }, _) => 0,
@@ -387,10 +394,16 @@ impl ServiceSync {
                 return Ok(AfterPush::Scopes);
             }
             TeamPush::Undone(code) => return self.team_waits(ctx, scope, code, true).await,
-            TeamPush::Waits(code) => return self.team_waits(ctx, scope, code, false).await,
+            // What is left of a connection the team removed waits for nothing its items wait for.
+            TeamPush::Waits(code) => {
+                self.team_waits(ctx, scope, code, false).await?;
+                if !writes(info.role) {
+                    return Ok(AfterPush::Done);
+                }
+            }
             // The scopes read again still say the team is not encrypted, so the same items would be refused again.
             TeamPush::Plain if ctx.refused_plain.contains(&scope) => {
-                let code = RejectedCode::SealedRequired.as_str().to_owned();
+                let code = team::asks_again_problem(&RejectedCode::SealedRequired).to_owned();
                 ctx.report.team_problems.insert(scope, code);
                 return Ok(AfterPush::Done);
             }
@@ -405,10 +418,8 @@ impl ServiceSync {
         if !matches!(scope, ScopeName::Team(_)) && (info.approved != Some(true) || self.hooks.locked().is_some()) {
             return Ok(AfterPush::Done);
         }
-        if matches!(scope, ScopeName::Team(_))
-            && self.seals(ctx, &row)
-            && !kind_off(row.policies, scope, Kind::SecretEnvelope)
-        {
+        if self.team_envelopes_go_up(ctx, &row) {
+            self.drop_removed_envelopes(scope).await?;
             self.reseal_unsent_envelopes(scope).await?;
         }
         let Some((pending, waiting)) = self.ordered(ctx, &row, info, mode).await? else {
@@ -418,7 +429,8 @@ impl ServiceSync {
         };
         ctx.report.queued += pending.len();
         *ctx.report.queued_in.entry(scope).or_default() += pending.len();
-        if pending.is_empty() && !waiting {
+        // A push from before the team waited may still be open.
+        if pending.is_empty() && !waiting && !matches!(mode, TeamPush::Waits(_)) {
             self.clear_outbox(scope).await?;
         }
         // The pull after this push shows whether the team took each connection, and holds a conflicted one's envelopes
@@ -476,17 +488,27 @@ impl ServiceSync {
         info: &ScopeInfo,
         mode: TeamPush,
     ) -> Result<Option<(Vec<Pending>, bool)>, SyncError> {
-        let mut pending = self.pending(ctx, row, mode).await?;
         let ScopeName::Team(team) = row.scope else {
-            return Ok(Some((pending, false)));
+            return Ok(Some((self.pending(ctx, row, mode, Vec::new()).await?, false)));
         };
+        let connections = self.team_connections(row.scope).await?;
+        let mut removed = Vec::new();
+        if writes(info.role) {
+            removed = self.envelopes_of_removed(row.scope, &connections).await?;
+        }
+        let mut pending = self.pending(ctx, row, mode, removed).await?;
+        if matches!(mode, TeamPush::Waits(_)) {
+            pending.retain(|pending| pending.op == PendingOp::Delete && connections.lets(pending));
+            return Ok(Some((pending, false)));
+        }
         let mut marker = None;
         if let TeamPush::Sealed(kv) = mode {
             let (due, items) = self.team_pending(ctx, row, info, kv).await?;
             marker = due;
             pending.extend(items);
         }
-        let waiting = envelopes_after_connections(&mut pending);
+        let waiting = envelopes_after_connections(&mut pending) | self.leaves_envelopes(row.scope, &pending).await?;
+        pending.retain(|pending| connections.lets(pending));
         deletes_last(&mut pending);
         // Ordered as plaintext, since a sealed deletion is a write on the wire.
         if let TeamPush::Sealed(kv) = mode {
@@ -504,7 +526,13 @@ impl ServiceSync {
         clippy::too_many_lines,
         reason = "each kind's diff with the rules that leave changes out, in one pass"
     )]
-    async fn pending(&self, ctx: &mut PassCtx, row: &ScopeRow, mode: TeamPush) -> Result<Vec<Pending>, SyncError> {
+    async fn pending(
+        &self,
+        ctx: &mut PassCtx,
+        row: &ScopeRow,
+        mode: TeamPush,
+        mut removed: Vec<Pending>,
+    ) -> Result<Vec<Pending>, SyncError> {
         let scope = row.scope;
         let skip = self.skipped(scope).await?;
         let held = approval::held_members(begin(&self.state).await?.as_mut(), scope).await?;
@@ -535,8 +563,8 @@ impl ServiceSync {
                 || !categories.syncs(kind)
                 || (kind == Kind::SecretEnvelope && !self.seals(ctx, row))
                 || (sealed && (ctx.sealing.is_none() || writing.is_none()))
-                // `team_pending` reads an encrypted team's items.
-                || (matches!(mode, TeamPush::Sealed(_)) && library_kind(kind).is_some())
+                // `team_pending` reads an encrypted team's items, and one that waits sends none.
+                || (matches!(mode, TeamPush::Sealed(_) | TeamPush::Waits(_)) && library_kind(kind).is_some())
             {
                 continue;
             }
@@ -585,6 +613,12 @@ impl ServiceSync {
             let kept_back = hold_kept_off(&mut diffed, kind, &kept_off);
             left_drops.extend(hold_left_behind(&mut diffed, &bases, &left));
             hold_colliding(&mut diffed, kind, &local, &bases);
+            if kind == Kind::SecretEnvelope {
+                diffed
+                    .pending
+                    .retain(|pending| !removed.iter().any(|removed| removed.key == pending.key));
+                diffed.pending.append(&mut removed);
+            }
             // The marker goes on before a refusal is looked up, so the change a refusal names is the one sent.
             if let Some(arrival) = ctx.arrival.as_deref().filter(|_| scope == ScopeName::Personal) {
                 arrival.mark(&mut diffed.pending);
@@ -807,6 +841,12 @@ impl ServiceSync {
             && ctx.keys_ready
             && !rotation_due
             && !self.hooks.holds_secrets(scope)
+    }
+
+    fn team_envelopes_go_up(&self, ctx: &PassCtx, row: &ScopeRow) -> bool {
+        matches!(row.scope, ScopeName::Team(_))
+            && self.seals(ctx, row)
+            && !kind_off(row.policies, row.scope, Kind::SecretEnvelope)
     }
 
     // The personal scope's connections that keep their records on the device; a store that cannot be read keeps all.
@@ -1198,12 +1238,8 @@ impl ServiceSync {
                     if is_team_data(scope, &pending.key.kind) && team::asks_again(&code) =>
                 {
                     again = true;
-                    let code = if code == RejectedCode::RotationDue {
-                        library_seal::ROTATION_DUE
-                    } else {
-                        code.as_str()
-                    };
-                    ctx.report.team_problems.insert(scope, code.to_owned());
+                    let code = team::asks_again_problem(&code).to_owned();
+                    ctx.report.team_problems.insert(scope, code);
                 }
                 ChangeOutcome::Rejected { code } => {
                     let code = code.as_str().to_owned();
@@ -1262,6 +1298,13 @@ impl ServiceSync {
         )
         .await?;
         self.tombstones_pushed(scope, tombstones).await?;
+        if matches!(scope, ScopeName::Team(_))
+            && batch
+                .iter()
+                .any(|pending| pending.key.kind.known() == Some(Kind::SecretEnvelope))
+        {
+            self.drop_removed_envelopes(scope).await?;
+        }
         Ok(Sent::Answered { conflicts, again })
     }
 

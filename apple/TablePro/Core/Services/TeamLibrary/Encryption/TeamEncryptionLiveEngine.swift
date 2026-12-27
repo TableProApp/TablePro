@@ -17,6 +17,14 @@ extension SyncService: TeamEncryptionEngine {
         )
     }
 
+    nonisolated func keyStop(team: String) async throws -> TeamKeyStop {
+        switch try await teamKeys(team: team).stoppedCause {
+        case .restoreWait: .restored
+        case .catchUp: .needsConfirmation
+        case .restartHeld, nil: .unknown
+        }
+    }
+
     nonisolated func checkEncryption(owner: TeamLibraryOwnerArg, team: String) async throws -> TeamEncryptionCheck {
         TeamEncryptionCheck(try await teamEncryptionReadiness(expectedOwner: owner, teamId: team))
     }
@@ -112,6 +120,8 @@ private extension TeamLibraryAccess {
         case .approvalNeeded: .approvalNeeded
         case .rotationDue: .rotationDue
         case .restartHeld: .restartHeld
+        case .keyStopped: .keyStopped(.unknown)
+        case .keyEnded: .keyEnded
         }
     }
 }

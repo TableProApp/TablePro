@@ -60,6 +60,37 @@ internal enum TeamEncryptionText {
         }
     }
 
+    static func name(of status: TeamEncryptionStatus) -> String? {
+        status.hasItemsInTheClear ? String(localized: "Not fully encrypted") : status.state.map { name(of: $0) }
+    }
+
+    static func line(for status: TeamEncryptionStatus, state: TeamEncryptionState, isOwner: Bool) -> TeamEncryptionStateLine {
+        guard status.hasItemsInTheClear else {
+            let line = line(for: state, isOwner: isOwner)
+            if state == .sealing, !isOwner, status.access != .ready {
+                return TeamEncryptionStateLine(
+                    symbol: line.symbol,
+                    isWarning: line.isWarning,
+                    title: line.title,
+                    message: String(localized: "The owner is encrypting this library.")
+                )
+            }
+            guard status.waitingItems > 0 else { return line }
+            return TeamEncryptionStateLine(
+                symbol: line.symbol,
+                isWarning: line.isWarning,
+                title: line.title,
+                message: line.message + " " + waitingItems(status.waitingItems, isOwner: isOwner)
+            )
+        }
+        return TeamEncryptionStateLine(
+            symbol: NoticeSeverity.warning.symbolName,
+            isWarning: true,
+            title: String(localized: "Not fully encrypted"),
+            message: itemsInTheClear(status.waitingItems)
+        )
+    }
+
     static func line(for state: TeamEncryptionState, isOwner: Bool) -> TeamEncryptionStateLine {
         let title = name(of: state)
         switch state {
@@ -92,7 +123,7 @@ internal enum TeamEncryptionText {
                 isWarning: false,
                 title: title,
                 message: isOwner
-                    ? String(localized: "Teammates can keep working meanwhile.")
+                    ? String(localized: "Teammates with access can keep working meanwhile.")
                     : String(localized: "The owner is encrypting this library. You can keep working.")
             )
         case .sealed:
@@ -119,6 +150,12 @@ internal enum TeamEncryptionText {
                 message: String(localized: "This server is too old for this encrypted team. Your changes stay on this Mac.")
             )
         }
+    }
+
+    nonisolated static func itemsInTheClear(_ count: Int) -> String {
+        count == 1
+            ? String(localized: "1 item on the server isn't encrypted.")
+            : String(format: String(localized: "%lld items on the server aren't encrypted."), Int64(count))
     }
 
     nonisolated static func waitingItems(_ count: Int, isOwner: Bool) -> String {
@@ -408,6 +445,8 @@ internal enum TeamEncryptionText {
             String(localized: "Something changed on the team, so this can't start yet. Try again in a moment.")
         case "sync.team_library.conversion_stalled":
             String(localized: "The server keeps asking for items that are already encrypted. Ask your server's admin, then resume.")
+        case "sync.team_library.left_in_the_clear":
+            String(localized: "The server says this library is encrypted, but still holds items that aren't. Ask your server's admin, then try again.")
         case "sync.seat_required":
             String(localized: "You need a seat on this team to turn on its encryption. Assign yourself one on the web, then try again.")
         case "sync.unimplemented":
@@ -420,8 +459,8 @@ internal enum TeamEncryptionText {
     private static func libraryText(_ code: String) -> String? {
         let failure = TeamLibraryFailure(code: code)
         switch failure {
-        case .encryptionOff, .noTeamKey, .notConfirmed, .rotationDue, .sealingUndone, .serverTooOld, .writeForbidden,
-             .licenseExpired, .unreadable:
+        case .encryptionOff, .noTeamKey, .notConfirmed, .rotationDue, .keyStopped, .keyEnded, .sealingUndone,
+             .serverTooOld, .writeForbidden, .licenseExpired, .unreadable:
             return TeamLibraryPublishing.failureText(failure)
         case .signedOut where code.hasPrefix("sync.team_library."):
             return TeamLibraryPublishing.failureText(failure)

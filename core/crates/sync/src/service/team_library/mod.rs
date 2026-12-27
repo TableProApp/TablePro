@@ -7,6 +7,7 @@ mod again;
 mod convert;
 mod delete;
 mod encryption;
+mod envelope_life;
 mod import;
 mod pass;
 mod plan;
@@ -410,7 +411,7 @@ fn with_writers(
         items
             .iter()
             .map(|item| (item.kind, item.id.as_str()))
-            .chain(bases.iter().map(|(kind, base)| (*kind, base.key.record_id.as_str()))),
+            .chain(plan::live_ids(bases)),
     );
     items
         .into_iter()
@@ -476,9 +477,8 @@ impl TeamLibraryControl for ServiceSync {
                 None => None,
             };
             let waiting_items = match encryption {
-                Some(TeamEncryption::Sealing | TeamEncryption::Sealed) if !hidden => {
-                    self.waiting_items(scope, &items).await?
-                }
+                Some(TeamEncryption::Sealing) if !hidden => self.waiting_items(scope, &items).await?,
+                Some(TeamEncryption::Sealed) if !hidden => self.items_in_the_clear(scope, &bases).await?,
                 _ => 0,
             };
             teams.push(TeamLibraryTeam {

@@ -34,6 +34,10 @@ impl OracleEngine {
         self.fixture.version().major() >= 12
     }
 
+    pub fn indents_xml(&self) -> bool {
+        self.fixture.version().major() == 21
+    }
+
     pub fn admin_options(&self) -> ConnectOptions {
         fixture_options_as(
             &self.fixture,

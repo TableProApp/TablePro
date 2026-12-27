@@ -175,10 +175,20 @@
       ]
     },
     {
+      "only": "oracle",
       "column": "\"v\" XMLTYPE",
       "values": [
         { "sql": "XMLTYPE('<a>1</a>')", "shows": "<a>1</a>" },
         { "sql": "XMLTYPE('<a><b>1</b><c/></a>')", "shows": "<a><b>1</b><c/></a>" }
+      ]
+    },
+    {
+      "why": "21c indents a stored document even when it is asked not to.",
+      "only": "oracle-21",
+      "column": "\"v\" XMLTYPE",
+      "values": [
+        { "sql": "XMLTYPE('<a>1</a>')", "shows": "<a>1</a>\n" },
+        { "sql": "XMLTYPE('<a><b>1</b><c/></a>')", "shows": "<a>\n  <b>1</b>\n  <c/>\n</a>\n" }
       ]
     }
   ]

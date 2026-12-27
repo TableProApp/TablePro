@@ -14,7 +14,11 @@ public enum TeamEncryptionLine
     NeedsAnswers,
     WaitingForNetwork,
     Stopped,
+    Finishing,
     Encrypted,
+
+    // The server calls the team encrypted, and some of the items it served aren't.
+    NotFullyEncrypted,
     UndoneOwner,
     Undone,
     ServerTooOld,
@@ -44,14 +48,18 @@ public sealed record TeamEncryptionRow(TeamEncryptionLine Line, IReadOnlyList<Te
 
     public bool Overdue { get; init; }
 
-    public bool Warns => Overdue || Line is TeamEncryptionLine.NeedsAnswers or TeamEncryptionLine.Stopped
+    public int WaitingItems { get; init; }
+
+    // Some items can wait for a moment, until this computer reads the encrypted ones.
+    public bool Warns => Overdue || (Line == TeamEncryptionLine.NotFullyEncrypted && Code is not null) || Line is TeamEncryptionLine.NeedsAnswers or TeamEncryptionLine.Stopped
         or TeamEncryptionLine.UndoneOwner or TeamEncryptionLine.Undone or TeamEncryptionLine.ServerTooOld;
 
     public static TeamEncryptionRow? Of(
         TeamEncryption? encryption,
         KeysTeam team,
         TeamConversion? conversion,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        int waitingItems = 0)
     {
         ArgumentNullException.ThrowIfNull(team);
         return encryption switch
@@ -66,12 +74,33 @@ public sealed record TeamEncryptionRow(TeamEncryptionLine Line, IReadOnlyList<Te
             },
             { State: TeamEncryptionState.Sealing } when !team.IsOwner => new(TeamEncryptionLine.Encrypting, []),
             { State: TeamEncryptionState.Sealing } => OfConversion(conversion),
-            { State: TeamEncryptionState.Sealed } => new(TeamEncryptionLine.Encrypted, []),
+            { State: TeamEncryptionState.Sealed } => OfSealed(team, conversion, waitingItems),
             { State: TeamEncryptionState.Undone } when team.IsOwner =>
                 new(TeamEncryptionLine.UndoneOwner, [TeamEncryptionAction.TurnOnAgain]),
             { State: TeamEncryptionState.Undone } => new(TeamEncryptionLine.Undone, []),
             { State: TeamEncryptionState.ServerTooOld } => new(TeamEncryptionLine.ServerTooOld, []),
             _ => new(TeamEncryptionLine.ServerCannot, []),
+        };
+    }
+
+    private static TeamEncryptionRow OfSealed(KeysTeam team, TeamConversion? conversion, int waitingItems)
+    {
+        var code = conversion is { Phase: TeamConversionPhase.Failed } failed ? failed.Code : null;
+        if (waitingItems == 0 && code != TeamProblems.LeftInTheClear)
+        {
+            return new(TeamEncryptionLine.Encrypted, []);
+        }
+
+        if (team.IsOwner && conversion?.Phase
+            is TeamConversionPhase.Converting or TeamConversionPhase.WaitingForDecisions or TeamConversionPhase.WaitingForNetwork)
+        {
+            return OfConversion(conversion);
+        }
+
+        return new(TeamEncryptionLine.NotFullyEncrypted, team.IsOwner ? [TeamEncryptionAction.TryAgain] : [])
+        {
+            WaitingItems = waitingItems,
+            Code = code,
         };
     }
 
@@ -92,7 +121,7 @@ public sealed record TeamEncryptionRow(TeamEncryptionLine Line, IReadOnlyList<Te
             TeamConversionPhase.Failed => (TeamEncryptionLine.Stopped, TeamEncryptionAction.TryAgain),
             TeamConversionPhase.WaitingForDecisions => (TeamEncryptionLine.NeedsAnswers, null),
             // The team reads as sealed from the next pass on.
-            _ => (TeamEncryptionLine.Encrypted, null),
+            _ => (TeamEncryptionLine.Finishing, null),
         };
         if (conversion.Phase == TeamConversionPhase.Done)
         {
@@ -185,9 +214,12 @@ public sealed class TeamEncryptionModel
 
     public bool IsEncrypted => TeamEncryptions.IsEncrypted(View.Encryption);
 
-    public TeamEncryptionRow? Row => TeamEncryptionRow.Of(View.Encryption, Team, Conversion, _now());
+    public TeamEncryptionRow? Row => TeamEncryptionRow.Of(View.Encryption, Team, Conversion, _now(), View.WaitingItems);
 
-    private bool ReadsConversion => Team.IsOwner && View.Encryption?.State == TeamEncryptionState.Sealing;
+    private bool IsSealed => View.Encryption?.State == TeamEncryptionState.Sealed;
+
+    private bool ReadsConversion => Team.IsOwner
+        && (View.Encryption?.State == TeamEncryptionState.Sealing || (IsSealed && View.WaitingItems > 0));
 
     private bool ReadsSendAgain => Team.ManagesKeys && View.Access == TeamAccess.Ready
         && View.Encryption?.State is TeamEncryptionState.Sealing or TeamEncryptionState.Sealed;
@@ -285,8 +317,11 @@ public sealed class TeamEncryptionModel
     public Task<bool> PauseAsync() => PerformAsync(TeamEncryptionWork.Pausing, (calls, owner) =>
         calls.PauseTeamConversionAsync(owner, View.TeamId));
 
+    // Once the server calls the team encrypted, the core resumes nothing and takes a new turn on instead.
     public Task<bool> ResumeAsync() => PerformAsync(TeamEncryptionWork.Resuming, async (calls, owner) =>
-        Conversion = await calls.ResumeTeamConversionAsync(owner, View.TeamId).ConfigureAwait(true));
+        Conversion = IsSealed
+            ? await calls.TurnOnTeamEncryptionAsync(owner, View.TeamId, []).ConfigureAwait(true)
+            : await calls.ResumeTeamConversionAsync(owner, View.TeamId).ConfigureAwait(true));
 
     public Task<bool> DecideAsync(IReadOnlyList<TeamItemDecision> decisions)
     {

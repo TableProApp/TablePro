@@ -404,6 +404,13 @@ impl FakeServer {
         }
     }
 
+    // The install's admin takes the requirement back.
+    pub fn stop_requiring_sealed(&self, team: TeamId) {
+        if let Some(data) = self.lock().teams.get_mut(&team) {
+            data.sealed_required = false;
+        }
+    }
+
     pub fn set_listed(&self, team: TeamId, listed: bool) {
         if let Some(data) = self.lock().teams.get_mut(&team) {
             data.unlisted = !listed;

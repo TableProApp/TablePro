@@ -18,7 +18,7 @@ use super::unsent::name_of;
 use crate::api::control::PassReason;
 use crate::api::error::SyncError;
 use crate::api::ids::{KindName, ScopeName};
-use crate::api::key_flows::{MemberKeyStatus, RecordBody, RecordToSeal};
+use crate::api::key_flows::{MemberKeyStatus, MemberKeys, RecordBody, RecordToSeal};
 use crate::api::scopes::{LibraryState, Role, ScopeInfo, ScopesBody};
 use crate::api::state::Row;
 use crate::api::team_encryption::{
@@ -73,6 +73,25 @@ fn at_risk(person: LibraryPerson) -> TeamPersonAtRisk {
     }
 }
 
+// Those this device knows to wait for a confirmation, whom the server's list leaves out.
+fn add_unconfirmed(people: &mut Vec<TeamPersonAtRisk>, members: &[MemberKeys]) {
+    let reason = TeamRiskReason::NotConfirmed;
+    for member in members {
+        if member.status != MemberKeyStatus::AwaitingConfirmation {
+            continue;
+        }
+        match people.iter_mut().find(|person| person.account == member.account) {
+            Some(person) if person.reasons.contains(&reason) => {}
+            Some(person) => person.reasons.push(reason.clone()),
+            None => people.push(TeamPersonAtRisk {
+                account: member.account,
+                reasons: vec![reason.clone()],
+                devices: Vec::new(),
+            }),
+        }
+    }
+}
+
 // The paths answer 404 to the owner only while turning on is closed, or by a server without them.
 fn refused(error: SyncError) -> SyncError {
     match error {
@@ -118,28 +137,30 @@ impl ServiceSync {
         if !matches!(state, TeamEncryption::Sealing | TeamEncryption::Sealed) {
             blockers.extend(self.own_blockers(&body, scope, state).await?);
         }
-        let holders = match self.keys.team_keys(team).await {
-            Ok(keys) => keys
-                .members
-                .iter()
-                .filter(|member| member.status == MemberKeyStatus::Holder)
-                .count(),
+        let members = match self.keys.team_keys(team).await {
+            Ok(keys) => keys.members,
             Err(error) => {
                 tracing::debug!(code = error.code(), "the team's holders are not known");
-                0
+                Vec::new()
             }
         };
+        let holders = members
+            .iter()
+            .filter(|member| member.status == MemberKeyStatus::Holder)
+            .count();
+        let mut people: Vec<TeamPersonAtRisk> = said.people.into_iter().map(at_risk).collect();
+        add_unconfirmed(&mut people, &members);
         Ok(TeamEncryptionReadiness {
             state,
             unsealed: u32::try_from(said.unsealed).unwrap_or(u32::MAX),
             blockers,
-            people: said.people.into_iter().map(at_risk).collect(),
+            people,
             sole_holder: holders == 1,
         })
     }
 
-    // What only this device knows. A team whose encryption was taken back holds its edits until it is on again, so they
-    // are no reason to wait.
+    // What only this device knows. Edits that wait for the encryption itself are no reason to wait: a team whose
+    // encryption was taken back holds them until it is on again, and so does one the server takes only encrypted.
     async fn own_blockers(
         &self,
         body: &ScopesBody,
@@ -153,7 +174,9 @@ impl ServiceSync {
             .filter(|unsent| unsent.state == UnsentState::Conflict)
             .count();
         let waiting = unsent.len() - conflicts + self.team_local(scope).await?.imports.len();
-        if waiting > 0 && state != TeamEncryption::Undone {
+        let waits_for_this = state == TeamEncryption::Undone
+            || self.problem(scope).as_deref() == Some(TeamLibraryError::EncryptionOff.code());
+        if waiting > 0 && !waits_for_this {
             out.push(TeamEncryptionBlocker::UnsentEdits { count: count(waiting) });
         }
         if conflicts > 0 {
@@ -198,10 +221,8 @@ impl ServiceSync {
                 return self.resume_conversion(team).await;
             }
             Some(TeamEncryption::Sealed) => {
-                return Ok(self.job(team, |job| {
-                    job.finish();
-                    job.view()
-                }));
+                self.finish_conversion(team, &body.limits).await?;
+                return Ok(self.job(team, |job| job.view()));
             }
             Some(TeamEncryption::Off { .. } | TeamEncryption::Undone) => {}
             Some(TeamEncryption::Unavailable | TeamEncryption::ServerTooOld) | None => {
@@ -230,16 +251,18 @@ impl ServiceSync {
         if let Some(body) = session.body.clone() {
             *self.scopes_seen.lock().unwrap_or_else(PoisonError::into_inner) = body.scopes;
         }
-        drop(session);
-        let view = self.job(team, |job| {
+        self.job(team, |job| {
             *job = Job::paused();
-            if said.state == LibraryState::Sealed {
-                job.finish();
-            } else {
-                job.resume();
-            }
-            job.view()
+            job.resume();
         });
+        // The start landed, so a check cut off here is the next pass's.
+        if said.state == LibraryState::Sealed
+            && let Err(error) = self.finish_conversion(team, &body.limits).await
+        {
+            tracing::debug!(code = error.code(), "the team's rows are checked in the next pass");
+        }
+        drop(session);
+        let view = self.job(team, |job| job.view());
         self.journal.pass_soon(PassReason::Person);
         Ok(view)
     }
@@ -308,8 +331,7 @@ impl ServiceSync {
             SyncError::Rejected {
                 code: RejectedCode::RotationDue,
             } => TeamLibraryError::RotationDue.into(),
-            SyncError::NotAllowed { .. } if self.team_has_no_key(team).await? => TeamLibraryError::NoTeamKey.into(),
-            SyncError::NotAllowed { .. } => TeamLibraryError::NotConfirmed.into(),
+            SyncError::NotAllowed { .. } => self.no_key_error(team).await?.into(),
             error => error,
         })
     }
@@ -404,6 +426,45 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn someone_this_device_did_not_confirm_is_at_risk_whatever_the_server_lists() {
+        let account = |n| AccountId(uuid::Uuid::from_u128(n));
+        let member = |n, status| MemberKeys {
+            account: account(n),
+            role: Role::Editor,
+            status,
+        };
+        let person = |n, reasons: &[TeamRiskReason]| TeamPersonAtRisk {
+            account: account(n),
+            reasons: reasons.to_vec(),
+            devices: Vec::new(),
+        };
+        let mut people = vec![
+            person(1, &[TeamRiskReason::OldApp]),
+            person(2, &[TeamRiskReason::NotConfirmed]),
+        ];
+        let waits = MemberKeyStatus::AwaitingConfirmation;
+
+        add_unconfirmed(
+            &mut people,
+            &[
+                member(1, waits),
+                member(2, waits),
+                member(3, waits),
+                member(4, MemberKeyStatus::Holder),
+            ],
+        );
+
+        assert_eq!(
+            people,
+            [
+                person(1, &[TeamRiskReason::OldApp, TeamRiskReason::NotConfirmed]),
+                person(2, &[TeamRiskReason::NotConfirmed]),
+                person(3, &[TeamRiskReason::NotConfirmed]),
+            ]
+        );
+    }
 
     #[test]
     fn the_sealed_size_is_never_below_what_a_seal_makes() {

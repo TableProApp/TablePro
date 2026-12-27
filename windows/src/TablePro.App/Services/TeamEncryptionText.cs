@@ -16,11 +16,15 @@ internal static class TeamEncryptionText
             TeamEncryptionLine.Stopped when row.Code == TeamProblems.RotationDue => Strings.Sentences(
                 Strings.Get("TeamEncryption_Stopped"),
                 Strings.Get("TeamEncryptionStoppedForKeyChange")),
-            // The core tries every other failure again by itself.
             TeamEncryptionLine.Stopped => Strings.Sentences(
                 Strings.Get("TeamEncryption_Stopped"),
                 row.Code is { } code ? TeamText.Problem(code) : null,
-                row.Code == TeamProblems.ConversionStalled ? null : Strings.Get("TeamEncryptionTriesAgain")),
+                TeamProblems.WaitsForTheOwner(row.Code) ? null : Strings.Get("TeamEncryptionTriesAgain")),
+            TeamEncryptionLine.NotFullyEncrypted => Strings.Sentences(
+                Strings.Get("TeamEncryption_NotFullyEncrypted"),
+                row.Code is { } code
+                    ? TeamText.Problem(code)
+                    : Strings.Plural("TeamEncryptionNotFully", row.WaitingItems, row.WaitingItems)),
             _ => Strings.Get("TeamEncryption_" + row.Line),
         };
         var asks = row.Undecided > 0 && row.Line != TeamEncryptionLine.NeedsAnswers
@@ -38,8 +42,25 @@ internal static class TeamEncryptionText
     public static string Action(TeamEncryptionAction action) => Strings.Get("TeamEncryptionAction_" + action);
 
     // Beside a team's name in the lists; empty until the server said anything.
-    public static string Short(TeamEncryption? encryption) =>
-        encryption is null ? string.Empty : Strings.Get("TeamEncryptionShort_" + encryption.State);
+    public static string Short(TeamView team)
+    {
+        ArgumentNullException.ThrowIfNull(team);
+        return team switch
+        {
+            { Encryption: null } => string.Empty,
+            { Encryption.State: TeamEncryptionState.Sealed, WaitingItems: > 0 } =>
+                Strings.Get("TeamEncryptionShortNotFully"),
+            _ => Strings.Get("TeamEncryptionShort_" + team.Encryption.State),
+        };
+    }
+
+    // What a stopped or ended key means for the edits to an encrypted library, after the key's own status.
+    public static string? KeyHoldsEdits(TeamAccess? access) => access switch
+    {
+        TeamAccess.KeyStopped => Strings.Get("TeamKeyHoldsEdits"),
+        TeamAccess.KeyEnded => Strings.Get("TeamKeyEndedEdits"),
+        _ => null,
+    };
 
     public static string Notice(TeamLibraryNotice notice, int waitingItems) => notice switch
     {

@@ -4163,6 +4163,9 @@
     "“%@” isn't complete on this Mac" : {
 
     },
+    "“%@” isn't fully encrypted" : {
+
+    },
     "“%@” May Still Be Running" : {
       "localizations" : {
         "fr" : {
@@ -34992,6 +34995,9 @@
         }
       }
     },
+    "%lld items on the server aren't encrypted." : {
+
+    },
     "%lld items show once the owner's computer has encrypted them." : {
 
     },
@@ -42237,6 +42243,9 @@
       }
     },
     "1 item is only on the server, and no one can open it. You can remove it afterwards." : {
+
+    },
+    "1 item on the server isn't encrypted." : {
 
     },
     "1 item shows once the owner's computer has encrypted it." : {
@@ -100740,6 +100749,9 @@
     "Changes go up once the key change is finished. A computer that holds the key finishes it the next time it syncs." : {
 
     },
+    "Changes go up once this Mac can use the team key again. Settings > Account > Teams says what it needs." : {
+
+    },
     "changes kept" : {
       "localizations" : {
         "fr" : {
@@ -143814,6 +143826,9 @@
           }
         }
       }
+    },
+    "Couldn't Finish Encryption" : {
+
     },
     "Couldn't Finish the Reset" : {
       "localizations" : {
@@ -297768,6 +297783,9 @@
         }
       }
     },
+    "Not fully encrypted" : {
+
+    },
     "Not generated" : {
       "localizations" : {
         "fr" : {
@@ -435461,9 +435479,6 @@
         }
       }
     },
-    "Teammates can keep working meanwhile." : {
-
-    },
     "Teammates see that your keys changed. An owner or admin of each team confirms you again before you get its passwords." : {
       "localizations" : {
         "fr" : {
@@ -435503,6 +435518,9 @@
           }
         }
       }
+    },
+    "Teammates with access can keep working meanwhile." : {
+
     },
     "Teams" : {
       "localizations" : {
@@ -462825,6 +462843,9 @@
         }
       }
     },
+    "The owner is encrypting this library." : {
+
+    },
     "The owner is encrypting this library. You can keep working." : {
 
     },
@@ -473501,6 +473522,9 @@
         }
       }
     },
+    "The server says this library is encrypted, but still holds items that aren't. Ask your server's admin, then try again." : {
+
+    },
     "The server says this team is no longer encrypted. TablePro sends nothing." : {
 
     },
@@ -473898,6 +473922,9 @@
           }
         }
       }
+    },
+    "The server was restored from a backup. Your changes go up once the computer that made the team's key opens TablePro online." : {
+
     },
     "The server writes the file, so it lands where the server can reach, not on this Mac." : {
       "extractionState" : "stale",
@@ -480755,6 +480782,15 @@
           }
         }
       }
+    },
+    "The team key ended on this Mac, so your changes stay on this Mac. The owner needs to create a new team and share the items there." : {
+
+    },
+    "The team key ended on this Mac. Ask the owner to create a new team and share the items there." : {
+
+    },
+    "The team key ended on this Mac. Create a new team and share the items there." : {
+
     },
     "The team key needs to be rotated first." : {
       "localizations" : {
@@ -500472,6 +500508,9 @@
         }
       }
     },
+    "This Mac can't change “%@” anymore" : {
+
+    },
     "This Mac can't do that right now." : {
       "localizations" : {
         "fr" : {
@@ -500792,6 +500831,9 @@
         }
       }
     },
+    "This Mac can't use the team key right now." : {
+
+    },
     "This Mac cannot read your account's keys. Approve it from another device, or use your recovery key." : {
       "localizations" : {
         "fr" : {
@@ -500831,6 +500873,9 @@
           }
         }
       }
+    },
+    "This Mac couldn't check a newer team key. An owner or admin who held the key this Mac stopped at confirms it again." : {
+
     },
     "This Mac couldn't reach the server. Your new recovery key takes effect once it does, and the current one stops working then." : {
       "localizations" : {
@@ -517570,6 +517615,9 @@
           }
         }
       }
+    },
+    "Try to finish encryption again" : {
+
     },
     "TSV with Headers" : {
       "localizations" : {
@@ -545721,7 +545769,7 @@
         }
       }
     },
-    "You can close this. It goes on while TablePro is open, and teammates can keep working." : {
+    "You can close this. It goes on while TablePro is open, and teammates with access can keep working." : {
 
     },
     "You can put it back from the Trash." : {

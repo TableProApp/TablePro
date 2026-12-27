@@ -52,6 +52,7 @@ struct NoticeBar: View {
     private let content: NoticeBarContent
     private let showsProgress: Bool
     private let systemImage: String?
+    private let messageLineLimit: Int
     private let detailLineLimit: Int
     private let detailIdentifier: String?
     private let stacksActions: Bool
@@ -65,6 +66,7 @@ struct NoticeBar: View {
         actions: [PaneAction] = [],
         showsProgress: Bool = false,
         systemImage: String? = nil,
+        messageLineLimit: Int = 1,
         detailLineLimit: Int = 2,
         detailIdentifier: String? = nil,
         stacksActions: Bool = false,
@@ -73,6 +75,7 @@ struct NoticeBar: View {
         content = NoticeBarContent(severity: severity, message: message, detail: detail, note: note, actions: actions)
         self.showsProgress = showsProgress
         self.systemImage = systemImage
+        self.messageLineLimit = messageLineLimit
         self.detailLineLimit = detailLineLimit
         self.detailIdentifier = detailIdentifier
         self.stacksActions = stacksActions
@@ -169,8 +172,9 @@ struct NoticeBar: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(content.message)
                 .font(.body.weight(.semibold))
-                .lineLimit(stacksActions ? 3 : 1)
+                .lineLimit(messageLineLimit)
                 .truncationMode(.middle)
+                .fixedSize(horizontal: false, vertical: true)
             if let detail = content.detail {
                 Text(detail)
                     .foregroundStyle(.secondary)

@@ -845,6 +845,25 @@ mod tests {
     }
 
     #[test]
+    fn parse_type_takes_a_datetime_with_a_time_zone() {
+        let zoned = dialect().parse_type("DateTime('UTC')").expect("a type").kind;
+        let plain = dialect().parse_type("DateTime").expect("a type").kind;
+
+        assert!(
+            matches!(
+                zoned,
+                ColumnKind::Timestamp {
+                    fractional_digits: Some(0),
+                    ..
+                }
+            ),
+            "{zoned:?}"
+        );
+        assert_ne!(zoned, plain, "the time zone reaches the column kind");
+        assert!(dialect().parse_type("Nullable(DateTime('Asia/Ho_Chi_Minh'))").is_ok());
+    }
+
+    #[test]
     fn history_withholds_statements_that_carry_credentials() {
         for sql in [
             "CREATE USER u IDENTIFIED WITH sha256_password BY 'p'",
