@@ -139,7 +139,7 @@ struct OracleEngineDetailsTests {
         #expect(OracleEngineDriver.warning(for: []) == nil)
         #expect(OracleEngineDriver.warning(for: [.tlsNotUsed]) == nil)
         #expect(OracleEngineDriver.warning(for: [.passwordExpires(days: 6)])?.contains("6") == true)
-        #expect(OracleEngineDriver.warning(for: [.tlsNotUsed, .passwordExpires(days: nil)]) != nil)
+        #expect(OracleEngineDriver.warning(for: [.tlsNotUsed, .passwordExpires(days: nil)])?.contains("has expired") == true)
     }
 
     @Test("Rows the startup commands left are not lost with the session, and rows after them are")
