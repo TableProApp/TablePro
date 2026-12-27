@@ -222,3 +222,45 @@ fn tls_plan(target: &NetworkTarget) -> Result<Option<TlsPlan>, DriverError> {
         name_is_given: target.tls.server_name.is_some(),
     }))
 }
+
+#[cfg(test)]
+#[cfg(feature = "debugger")]
+mod tests {
+    use tablepro_core::{NetworkEndpoint, NetworkOptions, TlsConfig};
+    use tablepro_net::DirectTcpTransport;
+    use tablepro_test_support::conformance::test_liveness;
+
+    use super::*;
+
+    fn endpoint(tls: TlsConfig, encryption: OracleEncryption) -> OracleEndpoint {
+        let liveness = test_liveness();
+        let address = NetworkEndpoint::new("db.example.com", 1521).unwrap();
+        let mut options = NetworkOptions::default();
+        options.oracle.encryption = encryption;
+        let target = NetworkTarget {
+            transport: Arc::new(DirectTcpTransport::new(address, &liveness)),
+            credentials: Credentials::Password {
+                username: "probe".to_owned(),
+                password: SecretString::from("secret"),
+            },
+            database: Some("XE".to_owned()),
+            tls,
+            options,
+        };
+        let settings = WorkspaceSettings::workspace(false);
+        OracleEndpoint::new(&target, liveness, &settings, &ConnectEnvironment::new("test")).unwrap()
+    }
+
+    #[test]
+    fn tls_or_a_required_encryption_is_known_before_the_server_says_anything() {
+        use OracleEncryption::{Accepted, Requested, Required};
+        for (tls, encryption, expected) in [
+            (TlsConfig::disabled(), Accepted, false),
+            (TlsConfig::disabled(), Requested, false),
+            (TlsConfig::disabled(), Required, true),
+            (TlsConfig::verify_full(), Accepted, true),
+        ] {
+            assert_eq!(endpoint(tls, encryption).always_encrypts(), expected, "{encryption:?}");
+        }
+    }
+}
