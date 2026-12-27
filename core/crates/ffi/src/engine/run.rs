@@ -12,7 +12,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use super::row_stream::{EngineRowStream, EngineStreamPart, RunClock, StreamSink, finished};
-use super::session::{EngineSession, Shared};
+use super::session::{EngineSession, Shared, Streaming};
 use super::value::EngineParameter;
 use crate::cancel_token::{CancelToken, token};
 use crate::editor::{RunSettings, explain_variant, explained_text, start_run};
@@ -59,7 +59,13 @@ impl EngineSession {
             .with_byte_limit(settings.byte_limit.and_then(ByteLimit::new).unwrap_or(UNBOUNDED));
         let limit = settings.timeout_ms.map(Duration::from_millis);
         let shared = self.shared.clone();
+        let ended = CancellationToken::new();
+        shared.starts_streaming(Streaming {
+            cancel: cancel.clone(),
+            ended: ended.clone(),
+        });
         drop(self.tasks.spawn_task(async move {
+            let ended = ended.drop_guard();
             let clock = Arc::new(RunClock::new());
             let running = shared.stream(sql, parameters, options, &sender, limit, &clock);
             let (outcome, transaction) = match catch_panic(running).await {
@@ -69,6 +75,8 @@ impl EngineSession {
                     TransactionStateTag::Unknown,
                 ),
             };
+            // The app may never take the last part, and the session is free by now.
+            drop(ended);
             let _ = sender.send(finished(clock.outcome(outcome), transaction)).await;
         }));
         Arc::new(EngineRowStream::new(receiver, cancel, self.tasks.clone()))
@@ -126,6 +134,7 @@ impl EngineSession {
         let shared = self.shared.clone();
         let cancel = token(cancel);
         on_runtime(&self.tasks, async move {
+            shared.streams_let_go(&cancel).await?;
             let state = match shared.opened_editor() {
                 Some(editor) => editor.transaction_state(shared.call(cancel)).await?,
                 None => TransactionState::Idle,
@@ -145,6 +154,7 @@ impl EngineSession {
             let Some(editor) = shared.opened_editor() else {
                 return Ok(());
             };
+            shared.streams_let_go(&cancel).await?;
             let options = shared.call(cancel);
             let control = control(&**editor)?;
             match end {

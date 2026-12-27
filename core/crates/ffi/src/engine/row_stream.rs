@@ -27,8 +27,8 @@ pub enum EngineStreamPart {
     Event { event: RunEvent },
 }
 
-// The rows of one run, each handed over once. The server waits while nobody asks for the next ones, and so does every
-// other statement of the session. Letting go of it stops the run.
+// The rows of one run, each handed over once. The server waits while nobody asks for the next ones, and the session
+// takes no other statement meanwhile: `driver.editor_session_busy`. Letting go of it stops the run.
 #[derive(uniffi::Object)]
 pub struct EngineRowStream {
     parts: Arc<tokio::sync::Mutex<mpsc::Receiver<EngineStreamPart>>>,
@@ -44,7 +44,7 @@ impl EngineRowStream {
         on_runtime(&self.tasks, async move { Ok(parts.lock().await.recv().await) }).await
     }
 
-    // The run still ends with `Finished`, and the session takes another statement only then.
+    // The run still ends with `Finished`. A statement asked for before that waits for it.
     pub fn cancel(&self) {
         self.cancel.cancel();
     }

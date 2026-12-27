@@ -36,6 +36,26 @@ pub(super) struct Shared {
     // The pool would open more for calls that overlap, and a server counts its sessions.
     catalog: Semaphore,
     statement_timeout: Mutex<Option<Duration>>,
+    streams: Mutex<Vec<Streaming>>,
+}
+
+// A stream of rows. One that was stopped or let go of holds the session until its statement has ended.
+#[derive(Clone)]
+pub(super) struct Streaming {
+    pub(super) cancel: CancellationToken,
+    pub(super) ended: CancellationToken,
+}
+
+impl Streaming {
+    pub(super) async fn let_go(&self, cancel: &CancellationToken) -> Result<(), DriverError> {
+        if !self.cancel.is_cancelled() {
+            return Ok(());
+        }
+        cancel
+            .run_until_cancelled(self.ended.cancelled())
+            .await
+            .ok_or(DriverError::Cancelled)
+    }
 }
 
 impl EngineSession {
@@ -52,6 +72,7 @@ impl EngineSession {
                 editor: OnceCell::new(),
                 catalog: Semaphore::new(1),
                 statement_timeout: Mutex::new(statement_timeout),
+                streams: Mutex::new(Vec::new()),
             }),
             tasks,
         }
@@ -101,6 +122,7 @@ impl EngineSession {
 
 impl Shared {
     pub(super) async fn editor(&self, cancel: &CancellationToken) -> Result<Arc<dyn EditorSession>, DriverError> {
+        self.streams_let_go(cancel).await?;
         let opened = self
             .editor
             .get_or_try_init(|| {
@@ -109,6 +131,20 @@ impl Shared {
             })
             .await?;
         Ok(opened.clone())
+    }
+
+    pub(super) async fn streams_let_go(&self, cancel: &CancellationToken) -> Result<(), DriverError> {
+        let streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        for stream in streams {
+            stream.let_go(cancel).await?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn starts_streaming(&self, stream: Streaming) {
+        let mut streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
+        streams.retain(|stream| !stream.ended.is_cancelled());
+        streams.push(stream);
     }
 
     pub(super) fn opened_editor(&self) -> Option<&Arc<dyn EditorSession>> {
