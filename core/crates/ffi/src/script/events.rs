@@ -169,6 +169,7 @@ impl ScriptEntryInfo {
                 error_char,
                 lost,
                 in_transaction,
+                ..
             } => Self::Failed {
                 info: CoreError::from(error).into_info(),
                 error_char: error_char.map(|position| position as u64),

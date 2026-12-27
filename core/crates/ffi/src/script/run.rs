@@ -6,8 +6,9 @@ use std::time::Duration;
 use tablepro_core::column::ResultColumn;
 use tablepro_core::script_run::{
     BatchReporter, RUN_ROW_LIMIT, ReportFlow, RunBatch, ScriptBatchReport, ScriptResultStore,
-    ScriptRun as CoreScriptRun, run_batches,
+    ScriptRun as CoreScriptRun, SessionHold, run_batches,
 };
+use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::value::Value;
 use tablepro_core::{ByteLimit, EditorSession, EditorSessionState, RowLimit};
 use tablepro_session::runtime::{Tasks, catch_panic};
@@ -129,7 +130,12 @@ impl ScriptResultStore for ScriptStore {
     }
 }
 
-fn build_run(batches: Vec<ScriptBatch>, policy: BatchErrorPolicyTag, settings: &RunSettings) -> CoreScriptRun {
+fn build_run(
+    batches: Vec<ScriptBatch>,
+    policy: BatchErrorPolicyTag,
+    grammar: SqlGrammar,
+    settings: &RunSettings,
+) -> CoreScriptRun {
     CoreScriptRun {
         batches: batches
             .into_iter()
@@ -141,6 +147,7 @@ fn build_run(batches: Vec<ScriptBatch>, policy: BatchErrorPolicyTag, settings: &
             })
             .collect(),
         policy: policy.into(),
+        grammar,
         statement_timeout: settings.timeout_ms.map(Duration::from_millis),
         row_limit: settings
             .row_limit
@@ -160,11 +167,12 @@ pub(crate) fn run_script(
     tasks: Tasks,
     batches: Vec<ScriptBatch>,
     policy: BatchErrorPolicyTag,
+    grammar: SqlGrammar,
     settings: RunSettings,
     listener: Box<dyn RunListener>,
 ) -> Arc<ScriptRun> {
     let state = Arc::new(ScriptState::new(listener));
-    let run = build_run(batches, policy, &settings);
+    let run = build_run(batches, policy, grammar, &settings);
     let task_state = state.clone();
     drop(tasks.spawn_task(async move {
         let store: Arc<dyn ScriptResultStore> = Arc::new(ScriptStore {
@@ -179,23 +187,24 @@ pub(crate) fn run_script(
             &task_state.cancel,
             &store,
             &mut reporter,
-            None,
+            SessionHold::default(),
         ))
         .await;
         let (summary, finished) = match ran {
             Ok(after) => {
                 let lost = editor.state() == EditorSessionState::Lost;
-                let transaction = transaction_tag(after.transaction);
+                let transaction = transaction_tag(after.held.transaction);
+                let rolled_back = after.loss_told && after.held.in_transaction();
                 (
                     ScriptRunSummary {
                         transaction,
                         lost,
-                        rolled_back: after.rollback_told,
+                        rolled_back,
                     },
                     ScriptRunEvent::Finished {
                         transaction,
                         lost,
-                        rolled_back: after.rollback_told,
+                        rolled_back,
                     },
                 )
             }

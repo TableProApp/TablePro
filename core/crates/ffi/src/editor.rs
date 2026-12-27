@@ -150,6 +150,7 @@ impl QueryEditor {
             self.tasks.clone(),
             batches,
             policy,
+            self.grammar,
             settings,
             listener,
         )
