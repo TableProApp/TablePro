@@ -17361,6 +17361,34 @@
         }
       }
     },
+    "Constraint %@ is not enforced on existing rows. Changing it here would drop it and add it back enforced, so change it in SQL instead." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "제약 조건 %@은(는) 기존 행에 적용되어 있지 않습니다. 여기에서 변경하면 제약 조건이 삭제된 후 기존 행에도 적용되는 상태로 다시 추가되므로, 대신 SQL에서 변경하십시오."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ràng buộc %@ không được thực thi trên các dòng hiện có. Thay đổi tại đây sẽ xóa nó rồi thêm lại ở trạng thái được thực thi, nên hãy thay đổi bằng SQL."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "约束 %@ 未对现有行强制执行。在此处更改会将其删除并以强制执行的方式重新添加，因此请改用 SQL 更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "條件約束 %@ 並未對現有的列強制執行。在這裡變更會先將它刪除，再以強制執行的方式重新加入，因此請改用 SQL 變更。"
+          }
+        }
+      }
+    },
     "contains" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -35985,6 +36013,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "帳本"
+          }
+        }
+      }
+    },
+    "Left out, because SQL*Plus would run a line of their text as a command: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus가 텍스트의 한 줄을 명령으로 실행하므로 제외됨: %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã bỏ qua, vì SQL*Plus sẽ chạy một dòng trong nội dung của chúng như một lệnh: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已跳过，因为 SQL*Plus 会将其文本中的一行作为命令运行：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已略過，因為 SQL*Plus 會將其文字中的一行當作命令執行：%@"
           }
         }
       }
@@ -57891,6 +57947,64 @@
         }
       }
     },
+    "SQL*Plus would run a line of %@ as a command, so it is not written to the file" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus가 %@의 한 줄을 명령으로 실행하므로 파일에 쓰지 않습니다"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus sẽ chạy một dòng của %@ như một lệnh, nên không ghi nó vào tệp"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus 会将 %@ 中的一行作为命令运行，因此不会将其写入文件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus 會將 %@ 中的一行當作命令執行，因此不會將其寫入檔案"
+          }
+        }
+      }
+    },
+    "SQL*Plus would run a line of this definition as a command, so TablePro doesn't write it to a file." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus가 이 정의의 한 줄을 명령으로 실행하므로, TablePro는 이를 파일에 쓰지 않습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus sẽ chạy một dòng của định nghĩa này như một lệnh, nên TablePro không viết nó vào tệp."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus 会将此定义中的一行作为命令运行，因此 TablePro 不会将其写入文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL*Plus 會將此定義中的一行當作命令執行，因此 TablePro 不會將其寫入檔案。"
+          }
+        }
+      }
+    },
     "SQLite did not allow extension loading on this connection." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -70846,30 +70960,30 @@
         }
       }
     },
-    "The SQL editor works in container %1$@, and the users and roles listed here are those of %2$@. Nothing was changed. Run ALTER SESSION SET CONTAINER = %2$@, or connect to %1$@." : {
+    "The SQL editor works in container %1$@, and TablePro lists the objects and users of %2$@. Nothing was read or changed. Run ALTER SESSION SET CONTAINER = %2$@, or connect to %1$@." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "SQL 편집기는 컨테이너 %1$@에서 작업하지만 여기에 표시된 사용자와 역할은 %2$@의 것입니다. 변경된 내용은 없습니다. ALTER SESSION SET CONTAINER = %2$@를 실행하거나 %1$@에 연결하십시오."
+            "value" : "SQL 편집기는 컨테이너 %1$@에서 작업하지만 TablePro는 %2$@의 객체와 사용자를 표시합니다. 읽거나 변경한 내용은 없습니다. ALTER SESSION SET CONTAINER = %2$@를 실행하거나 %1$@에 연결하십시오."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trình soạn SQL đang làm việc trong container %1$@, còn người dùng và vai trò liệt kê ở đây là của %2$@. Chưa có gì thay đổi. Hãy chạy ALTER SESSION SET CONTAINER = %2$@, hoặc kết nối tới %1$@."
+            "value" : "Trình soạn SQL đang làm việc trong container %1$@, còn TablePro liệt kê đối tượng và người dùng của %2$@. Chưa đọc hay thay đổi gì. Hãy chạy ALTER SESSION SET CONTAINER = %2$@, hoặc kết nối tới %1$@."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "SQL 编辑器在容器 %1$@ 中工作，而此处列出的用户和角色属于 %2$@。未做任何更改。请运行 ALTER SESSION SET CONTAINER = %2$@，或连接到 %1$@。"
+            "value" : "SQL 编辑器在容器 %1$@ 中工作，而 TablePro 列出的是 %2$@ 的对象和用户。未读取或更改任何内容。请运行 ALTER SESSION SET CONTAINER = %2$@，或连接到 %1$@。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "SQL 編輯器在容器 %1$@ 中運作，而此處列出的使用者和角色屬於 %2$@。未做任何變更。請執行 ALTER SESSION SET CONTAINER = %2$@，或連線到 %1$@。"
+            "value" : "SQL 編輯器在容器 %1$@ 中運作，而 TablePro 列出的是 %2$@ 的物件和使用者。未讀取或變更任何內容。請執行 ALTER SESSION SET CONTAINER = %2$@，或連線到 %1$@。"
           }
         }
       }
@@ -71498,6 +71612,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在它之前的陳述式會保持套用。"
+          }
+        }
+      }
+    },
+    "The statement did not finish within the configured timeout, and the server didn't confirm that it stopped. It may still finish and commit, so check what it changed before you run it again." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "문이 설정된 제한 시간 안에 끝나지 않았고, 서버가 중지되었음을 확인하지 않았습니다. 아직 완료되어 커밋될 수 있으므로 다시 실행하기 전에 변경된 내용을 확인하십시오."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Câu lệnh không chạy xong trong thời gian chờ đã đặt, và máy chủ không xác nhận là đã dừng. Nó vẫn có thể chạy xong và commit, nên hãy kiểm tra những gì đã thay đổi trước khi chạy lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语句未在配置的超时时间内完成，且服务器未确认它已停止。它仍可能完成并提交，因此请先检查它更改了什么，再重新运行。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "陳述式未在設定的逾時時間內完成，且伺服器未確認它已停止。它仍可能完成並提交，因此請先檢查它變更了什麼，再重新執行。"
           }
         }
       }
@@ -77388,30 +77530,30 @@
         }
       }
     },
-    "This table has a key, an index or a comment this account can't read, so TablePro doesn't write its definition without it." : {
+    "This table has a key, an index or a comment that this account can't read or a file can't hold, so TablePro doesn't write its definition without it." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 테이블에는 이 계정이 읽을 수 없는 키, 인덱스 또는 주석이 있어, TablePro는 이를 뺀 정의를 작성하지 않습니다."
+            "value" : "이 테이블에는 이 계정이 읽을 수 없거나 파일에 담을 수 없는 키, 인덱스 또는 주석이 있어, TablePro는 이를 뺀 정의를 작성하지 않습니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bảng này có khóa, chỉ mục hoặc ghi chú mà tài khoản này không đọc được, nên TablePro không viết định nghĩa thiếu phần đó."
+            "value" : "Bảng này có khóa, chỉ mục hoặc ghi chú mà tài khoản này không đọc được hoặc tệp không chứa được, nên TablePro không viết định nghĩa thiếu phần đó."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此表有此账户无法读取的键、索引或注释，因此 TablePro 不会写出缺少它的定义。"
+            "value" : "此表有此账户无法读取或文件无法容纳的键、索引或注释，因此 TablePro 不会写出缺少它的定义。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此資料表有此帳戶無法讀取的鍵、索引或註解，因此 TablePro 不會寫出缺少它的定義。"
+            "value" : "此資料表有此帳戶無法讀取或檔案無法容納的鍵、索引或註解，因此 TablePro 不會寫出缺少它的定義。"
           }
         }
       }
