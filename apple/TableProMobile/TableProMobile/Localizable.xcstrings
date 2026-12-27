@@ -76088,32 +76088,32 @@
         }
       }
     },
-    "This Oracle server is older than release 11.1, which the database driver does not support." : {
+    "This Oracle server is older than release 11.2, which the database driver does not support." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 Oracle 서버는 릴리스 11.1보다 이전 버전이며 데이터베이스 드라이버에서 지원하지 않습니다."
+            "value" : "이 Oracle 서버는 릴리스 11.2보다 이전 버전이며 데이터베이스 드라이버에서 지원하지 않습니다."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Máy chủ Oracle này cũ hơn bản 11.1, phiên bản mà driver cơ sở dữ liệu không hỗ trợ."
+            "value" : "Máy chủ Oracle này cũ hơn bản 11.2, phiên bản mà driver cơ sở dữ liệu không hỗ trợ."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此 Oracle 服务器早于 11.1 版，数据库驱动不支持。"
+            "value" : "此 Oracle 服务器早于 11.2 版，数据库驱动不支持。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此 Oracle 伺服器早於 11.1 版，資料庫驅動程式不支援。"
+            "value" : "此 Oracle 伺服器早於 11.2 版，資料庫驅動程式不支援。"
           }
         }
       }

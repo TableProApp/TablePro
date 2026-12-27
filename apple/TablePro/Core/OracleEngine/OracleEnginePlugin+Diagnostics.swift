@@ -40,8 +40,8 @@ nonisolated extension OracleEnginePlugin: PluginDiagnosticProvider {
                 title: String(localized: "Server Version Not Supported"),
                 message: message,
                 suggestedActions: [
-                    String(localized: "TablePro supports Oracle Database 11.1 and later. This server reports an older release (10g or earlier)."),
-                    String(localized: "Upgrade the database to 11.1 or later.")
+                    String(localized: "TablePro supports Oracle Database 11.2 and later. This server reports an older release."),
+                    String(localized: "Upgrade the database to 11.2 or later.")
                 ],
                 supportURL: issuesURL
             )
