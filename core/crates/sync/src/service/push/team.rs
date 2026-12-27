@@ -48,6 +48,15 @@ impl ItemDiff {
         }
     }
 
+    // An edit of an item the team has in the clear, with a value of the server's that the person did not take: sealed
+    // whole, it would carry that value under this device's name. The conversion asks the owner first (0152, Writing).
+    fn asks_first(&self, pending: &Pending, held: &approval::Held) -> bool {
+        let id = pending.key.record_id.as_str();
+        matches!(pending.op, PendingOp::Write { .. })
+            && self.floors.get(id).is_none_or(|floor| floor.copy.is_none())
+            && held.refused(&pending.key.kind, id).is_some()
+    }
+
     fn write_backs(&self, info: &ScopeInfo, newest: Version, skipped: &HashSet<String>) -> Vec<Pending> {
         let changed: HashSet<&str> = self
             .diffed
@@ -323,6 +332,13 @@ impl ServiceSync {
                 standing.insert(key.clone());
                 refusals.keep(&refused, key, [0; 32], code);
             }
+            pending.retain(|pending| {
+                let asks = items.asks_first(pending, &held);
+                if asks {
+                    standing.insert(pending.key.clone());
+                }
+                !asks
+            });
             pending.retain(|pending| {
                 let print = fingerprint(&pending.change());
                 let held = refused.get(&pending.key).is_some_and(|held| held.digest == print);

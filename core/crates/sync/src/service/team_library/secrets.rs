@@ -64,16 +64,18 @@ enum Compared {
 pub(super) struct EnvelopeWrites {
     pub(super) puts: Vec<TeamLibraryEnvelope>,
     pub(super) removes: Vec<String>,
+    // Those of a connection the publish removes, which stay in the store until the team took its deletion.
+    pub(super) with_connection: Vec<String>,
     pub(super) left_out: Option<SecretsLeftOut>,
 }
 
 impl EnvelopeWrites {
     pub(super) fn is_empty(&self) -> bool {
-        self.puts.is_empty() && self.removes.is_empty()
+        self.count() == 0
     }
 
     pub(super) fn count(&self) -> usize {
-        self.puts.len() + self.removes.len()
+        self.puts.len() + self.removes.len() + self.with_connection.len()
     }
 }
 
@@ -116,7 +118,7 @@ fn parent_of(envelope: &TeamLibraryEnvelope) -> Option<(&str, SecretKind)> {
     connection_of(&envelope.id)
 }
 
-fn connection_of(envelope: &str) -> Option<(&str, SecretKind)> {
+pub(super) fn connection_of(envelope: &str) -> Option<(&str, SecretKind)> {
     match parse_envelope_id(envelope) {
         Some((Kind::LibraryConnection, parent, kind)) => Some((parent, kind)),
         _ => None,
@@ -159,7 +161,7 @@ impl ServiceSync {
         })
     }
 
-    async fn team_envelopes(&self, scope: ScopeName) -> Result<Vec<TeamLibraryEnvelope>, SyncError> {
+    pub(super) async fn team_envelopes(&self, scope: ScopeName) -> Result<Vec<TeamLibraryEnvelope>, SyncError> {
         let team = scope.wire();
         let held = self.store_read(move |store| store.team_blocking(&team)).await?;
         Ok(held.map(|team| team.envelopes).unwrap_or_default())
@@ -224,8 +226,8 @@ impl ServiceSync {
         }
     }
 
-    // A removed connection's envelopes go with it. A connection whose secrets the publish names gets one sealed copy
-    // per secret it sets, keeps the team's for each other kind it uses and loses the rest, unless the team's or this
+    // A removed connection's envelopes go once the team took its deletion. A connection whose secrets the publish names
+    // gets one sealed copy per secret it sets, keeps the team's for each other kind it uses and loses the rest, unless the team's or this
     // device's password sync is off or this device cannot seal: then no envelope of a connection it names changes, and
     // the publish says why.
     pub(super) async fn envelope_writes(
@@ -250,7 +252,7 @@ impl ServiceSync {
         let mut writes = EnvelopeWrites::default();
         for connection in removed {
             writes
-                .removes
+                .with_connection
                 .extend(of(connection).into_iter().map(|envelope| envelope.id.clone()));
         }
         if targets.is_empty() {
@@ -288,7 +290,7 @@ impl ServiceSync {
             }
         }
         writes.puts = puts;
-        writes.removes.extend(removes);
+        writes.removes = removes;
         Ok(writes)
     }
 
@@ -440,13 +442,16 @@ impl ServiceSync {
             .iter()
             .filter(|put| live.get(&put.id) != Some(&put.fields))
             .count();
-        let removes = writes.removes.iter().filter(|id| live.contains_key(*id)).count();
+        let removes = writes.removes.iter().chain(&writes.with_connection);
+        let removes = removes.filter(|id| live.contains_key(*id)).count();
         Ok(puts + removes)
     }
 
     // An envelope written here that has not gone up yet is sealed again once the team key moved on, as after a rotation
     // between a publish and its push: the server takes a team envelope only under the current version, and a device
     // never writes under one below the highest it took (0056, Writing). One the keys cannot seal now waits as it is.
+    // The envelopes of a connection that comes back over its deletion are sealed again too, so another device's deletion of
+    // the old ones finds a newer copy.
     pub(in crate::service) async fn reseal_unsent_envelopes(&self, scope: ScopeName) -> Result<(), SyncError> {
         let ScopeName::Team(team) = scope else {
             return Ok(());
@@ -465,9 +470,13 @@ impl ServiceSync {
             .filter(|base| base.deleted.is_none())
             .filter_map(|base| base.fields.map(|fields| (base.key.record_id, fields)))
             .collect();
+        let connections = self.team_connections(scope).await?;
+        let back = |envelope: &TeamLibraryEnvelope| {
+            live.get(&envelope.id) == Some(&envelope.fields) && connections.brings_envelope_back(&envelope.id)
+        };
         let unsent: Vec<&TeamLibraryEnvelope> = held
             .iter()
-            .filter(|envelope| live.get(&envelope.id) != Some(&envelope.fields))
+            .filter(|envelope| live.get(&envelope.id) != Some(&envelope.fields) || back(envelope))
             .collect();
         if unsent.is_empty() {
             return Ok(());
@@ -485,7 +494,7 @@ impl ServiceSync {
             let Ok(id) = EnvelopeId::parse(&envelope.id) else {
                 continue;
             };
-            if !behind {
+            if !behind && !back(envelope) {
                 continue;
             }
             self.check_stop()?;
@@ -522,8 +531,7 @@ impl ServiceSync {
             scope,
             &EnvelopeWrites {
                 puts,
-                removes: Vec::new(),
-                left_out: None,
+                ..EnvelopeWrites::default()
             },
             None,
         )
@@ -540,7 +548,7 @@ impl ServiceSync {
             .puts
             .iter()
             .map(|put| put.id.as_str())
-            .chain(writes.removes.iter().map(String::as_str))
+            .chain(writes.removes.iter().chain(&writes.with_connection).map(String::as_str))
             .collect();
         Ok(self
             .refused_in(scope)
@@ -591,7 +599,7 @@ impl ServiceSync {
             &EnvelopeWrites {
                 puts,
                 removes,
-                left_out: None,
+                ..EnvelopeWrites::default()
             },
             read,
         )
@@ -672,8 +680,7 @@ impl ServiceSync {
             scope,
             &EnvelopeWrites {
                 puts,
-                removes: Vec::new(),
-                left_out: None,
+                ..EnvelopeWrites::default()
             },
             read,
         )

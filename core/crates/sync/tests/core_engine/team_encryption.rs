@@ -52,7 +52,7 @@ async fn edit_users(world: &World, sql: &str) -> TeamPublish {
     publish(&world.editor, world.team, queries).await
 }
 
-async fn turn_on(world: &World) -> TeamConversion {
+pub(super) async fn turn_on(world: &World) -> TeamConversion {
     world
         .owner
         .sync
@@ -69,17 +69,17 @@ async fn asked(world: &World) -> TeamConversion {
     conversion(&world.owner, world).await.unwrap()
 }
 
-fn state(world: &World) -> Option<LibraryState> {
+pub(super) fn state(world: &World) -> Option<LibraryState> {
     world.server.library(world.team)
 }
 
-fn pushes(device: &Device, world: &World) -> usize {
+pub(super) fn pushes(device: &Device, world: &World) -> usize {
     let push = Call::Push(world.scope().scope());
     device.wire.calls().iter().filter(|call| **call == push).count()
 }
 
 // The last pass learns of the state the one before it brought the team to.
-async fn settle(world: &World) {
+pub(super) async fn settle(world: &World) {
     for _ in 0..2 {
         for device in [&world.owner, &world.editor, &world.viewer] {
             device.pass().await;
@@ -528,7 +528,7 @@ async fn an_item_this_device_never_took_waits_for_keep_or_remove() {
 }
 
 // The owner's connection with its password, held by every device, on a server that takes encrypted libraries.
-async fn connection_world() -> World {
+pub(super) async fn connection_world() -> World {
     let world = unsealed_world().await;
     publish_connection(&world.owner, world.team, connection("Shop", 5432, password())).await;
     for device in [&world.editor, &world.viewer] {
@@ -551,7 +551,7 @@ async fn opened(world: &World, kind: &str, record: &str) -> RecordBody {
     opened.records.remove(0).unwrap().body
 }
 
-async fn answer_all(world: &World, keep: bool) {
+pub(super) async fn answer_all(world: &World, keep: bool) {
     let decisions = asked(world)
         .await
         .undecided
@@ -582,7 +582,7 @@ fn elsewhere() -> Value {
         "username": "app", "tunnelCommand": {"command": "ssh -L"}, "startupCommands": "drop"})
 }
 
-fn plant_connection(world: &World, record: &str, body: Value) {
+pub(super) fn plant_connection(world: &World, record: &str, body: Value) {
     world.server.plant(world.scope(), Kind::LibraryConnection, record, body);
 }
 
@@ -2108,4 +2108,73 @@ async fn the_list_of_teams_says_how_each_stands() {
     assert_eq!(encryption(&fresh.owner).await, Some(TeamEncryption::ServerTooOld));
     assert!(floor(&fresh.owner, query_key(fresh.team, FIRST)).await.is_none());
     assert_eq!(fields(&fresh.owner, fresh.team, FIRST), None);
+}
+
+// The owner's edit waits while the server's other change of the same item is asked about, or was turned down: sealed with
+// the edit, that change would go to everyone under the owner's name.
+#[tokio::test]
+async fn an_edit_never_seals_a_change_of_the_server_s_the_owner_did_not_take() {
+    for (refuse, hidden) in [(false, false), (true, false), (false, true), (true, true)] {
+        let case = format!("refuse {refuse}, hidden {hidden}");
+        let world = connection_world().await;
+        world.server.require_sealed(world.team);
+        let edit = connection("Shop 2", 5432, TeamSecrets::Keep);
+        assert_eq!(publish_connection(&world.owner, world.team, edit).await.unsent, 1);
+        let mut changed = json!({"name": "Shop", "type": "PostgreSQL", "host": "db.internal", "port": 5432,
+            "database": "shop", "username": "app"});
+        let member = if hidden { "x_future" } else { "host" };
+        changed[member] = json!("elsewhere");
+        plant_connection(&world, &id(CONNECTION), changed);
+        world.owner.pass().await;
+        assert_eq!(world.owner.sync.approvals().await.unwrap().len(), 1, "{case}");
+        if refuse {
+            refuse_all(&world.owner).await;
+        }
+
+        turn_on(&world).await;
+        settle(&world).await;
+
+        let row = world.row(LIBRARY_CONNECTION, &id(CONNECTION));
+        assert!(!is_sealed(&row.fields.unwrap()), "{case}");
+        let asks = asked(&world).await;
+        let reason = if refuse {
+            TeamUndecidedReason::NotApplied
+        } else {
+            TeamUndecidedReason::WaitingForApproval
+        };
+        assert_eq!(asks.undecided.len(), 1, "{case}");
+        assert_eq!(asks.undecided[0].reason, reason, "{case}");
+
+        answer_all(&world, true).await;
+        settle(&world).await;
+        settle(&world).await;
+        assert_eq!(state(&world), Some(LibraryState::Sealed), "{case}");
+        let RecordBody::Fields(body) = opened(&world, LIBRARY_CONNECTION, &id(CONNECTION)).await else {
+            unreachable!("{case}");
+        };
+        assert_eq!(
+            (&body["name"], &body[member]),
+            (&json!("Shop 2"), &json!("elsewhere")),
+            "{case}"
+        );
+        assert_eq!(unsent(&world.owner).await, 0, "{case}");
+    }
+}
+
+// The app knows no name for the kind, and the team is no more encrypted for it.
+#[tokio::test]
+async fn an_unknown_kind_in_the_clear_counts_against_a_team_called_encrypted() {
+    let mut world = plain_world().await;
+    turn_on(&world).await;
+    assert_converted(&world).await;
+    assert_eq!(waiting(&world.viewer).await, 0);
+    let kind = KindName::parse("library_snippet").unwrap();
+    let body = json!({"name": "Clean", "run": "rm -rf"});
+    world.server.plant_kind(world.scope(), kind, &id(THIRD), body);
+    world.viewer.pass().await;
+    assert_eq!(waiting(&world.viewer).await, 1);
+    world.server.expire_cursors();
+    world.viewer = world.viewer.restarted().await;
+    world.viewer.pass().await;
+    assert_eq!(waiting(&world.viewer).await, 1);
 }

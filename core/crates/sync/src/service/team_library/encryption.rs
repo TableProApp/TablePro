@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use tablepro_keys::encoding::TeamId;
 use tablepro_storage::{TeamLibraryItem, TeamLibraryKind};
 
-use super::super::library_seal::{CAPABILITY, ROTATION_DUE, is_sealed_body, pinned};
+use super::super::library_seal::{CAPABILITY, ROTATION_DUE, is_marker, is_sealed_body, is_team_data, pinned};
 use super::super::{ServiceSync, begin, sealed};
 use super::convert::lists;
 use super::library_kind;
@@ -105,7 +105,7 @@ impl ServiceSync {
             let Row::Held(HeldRow { key, record, .. }) = row else {
                 continue;
             };
-            if key.kind.known().and_then(library_kind).is_none() || record.deleted.is_some() {
+            if !is_team_data(scope, &key.kind) || is_marker(scope, &key.kind) || record.deleted.is_some() {
                 continue;
             }
             match &record.fields {

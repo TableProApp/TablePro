@@ -7,6 +7,7 @@ mod again;
 mod convert;
 mod delete;
 mod encryption;
+mod envelope_life;
 mod import;
 mod pass;
 mod plan;

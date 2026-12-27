@@ -37,8 +37,6 @@ pub(super) struct TeamView<'a> {
     collided: HashSet<(TeamLibraryKind, String)>,
 }
 
-// The ids two records of one kind share once lower-cased, tombstones included. Neither record is planned, removed or
-// referred to, since picking one would let an edit or a tombstone land on the other (0052, Team scope).
 // The ids of the bases the team still has: an item that was deleted collides with nothing.
 pub(super) fn live_ids(bases: &[(TeamLibraryKind, BaseRow)]) -> impl Iterator<Item = (TeamLibraryKind, &str)> {
     bases
@@ -47,6 +45,8 @@ pub(super) fn live_ids(bases: &[(TeamLibraryKind, BaseRow)]) -> impl Iterator<It
         .map(|(kind, base)| (*kind, base.key.record_id.as_str()))
 }
 
+// The ids two records of one kind share once lower-cased, tombstones included. Neither record is planned, removed or
+// referred to, since picking one would let an edit or a tombstone land on the other (0052, Team scope).
 pub(super) fn collisions<'a>(
     ids: impl IntoIterator<Item = (TeamLibraryKind, &'a str)>,
 ) -> HashSet<(TeamLibraryKind, String)> {

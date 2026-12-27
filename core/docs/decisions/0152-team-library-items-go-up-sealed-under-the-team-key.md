@@ -68,7 +68,13 @@ Where this ADR is silent, 0114's rules for a personal record hold for a sealed t
 - An item is sealed at push time under the newest TK version the device holds. An edit made offline waits as today and is sealed when it goes up.
 - `rv` is the floor's plus one under the floor's `kv`, and 1 under a newer version or with no floor.
 - Every write sends the whole record: `patch` is the sealed body, on the stored `base_tag`, or with none for a create.
-- A deletion is the sealed deletion at the next revision. A connection's envelopes are deleted once the team took its deletion, sealed or not, so one the team refuses or contests keeps its passwords. While a rotation is due both wait.
+- A deletion is the sealed deletion at the next revision.
+- **A connection's envelopes** live as long as the team has the connection.
+  - Any device that writes the library deletes them once the team took the connection's deletion, sealed or not. That deletion is the only evidence: a connection that is held, contested or only missing on the device proves nothing. So one whose deletion the team refuses or contests keeps its passwords, and what a cut push, a lost answer or a kill left over goes with the next push of any such device.
+  - The only other deletion is the person's clear of one secret, on a connection the device has.
+  - A connection that comes back ends the deletions a device still owed its envelopes. The device that brings it back seals them again, so a deletion another device already sent meets a newer copy.
+  - They need no encryption, so they also go up while an empty team waits for its owner to turn encryption on. While a rotation is due they wait, as every envelope write does.
+- **An edit of an item the team still has in the clear** waits while the review asks about a value the server changed in it, or after the person refused one. Sealed with the edit, that value would go to everyone in the person's name. The conversion asks the owner about the item first.
 - Push order stays 0075's: live writes first, then deletions of queries, folders and connections.
 - Nothing goes up from a device that does not hold the current TK, or while the team is `rotation_due`. The edits stay on the device.
 - `key_version_stale`: pull, merge, seal again. A lost answer is settled by the digest in the floor's `sent` (0114, Writing).
@@ -355,9 +361,12 @@ The threats are in the [sync threat model](../security/sync-threat-model.md).
   - a device with no pin takes no new unsealed item once the scopes body says `sealing` or `sealed`;
   - turning on again after a restore: pinned devices take the marker, floors go up, other rows wait for the owner;
   - turning on again asks about an item edited in the clear after the restore, and an item whose case twin the owner removed goes on everywhere;
-  - a `sealed` team with items in the clear says so on every device, after a restart too;
+  - a `sealed` team with items in the clear, of an unknown kind too, says so on every device, after a restart too;
   - a restore in the middle of a conversion sends its rows again, and a team called `sealed` with a row in the clear is not done;
   - a connection's envelopes stay while its deletion is refused, by the owner's Remove and by an ordinary one;
+  - they go once it is taken, whatever is cut, lost or killed in between, though the remover never returns, and with the last item of a team that is not encrypted;
+  - a connection a teammate adds again or keeps has its password on every device, also with the password's deletion on its way;
+  - an edit never seals a value of the server's that the owner refused or was not asked about yet;
   - a removal after a restart is a conflict on the owner's other computer that holds the item;
   - a pull killed before its commit opens no conflict with the next edit;
   - Send Again after a restore that follows a rotation;
