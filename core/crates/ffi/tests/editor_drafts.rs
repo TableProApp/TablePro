@@ -108,6 +108,27 @@ async fn drafts_no_tab_holds_are_removed() {
 }
 
 #[tokio::test]
+async fn a_list_reads_the_writes_made_before_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let drafts = started(Some(dir.path())).editor_drafts().unwrap();
+    let before = drafts.list(text("shop")).await.unwrap();
+
+    let (written, listed) = tokio::join!(
+        drafts.write(text("shop"), text(FIRST), text("SELECT 'é☃'")),
+        drafts.list(text("shop")),
+    );
+    written.unwrap();
+
+    assert_eq!(before, []);
+    let listed = listed.unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, FIRST);
+    assert_eq!(listed[0].head, "SELECT 'é☃'");
+    assert!(listed[0].edited_at_ms > 0);
+    assert_eq!(drafts.list(text("other")).await.unwrap(), []);
+}
+
+#[tokio::test]
 async fn calls_take_effect_in_the_order_they_were_made() {
     let dir = tempfile::tempdir().unwrap();
     let drafts = started(Some(dir.path())).editor_drafts().unwrap();
