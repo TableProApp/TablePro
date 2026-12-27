@@ -91,8 +91,8 @@ nonisolated struct OracleRunReport: Sendable {
             throw OracleEngineErrorMapping(stage: .statement(heldTransaction: heldTransaction)).error(for: info)
         case .cancelled:
             throw CancellationError()
-        case .timedOut:
-            throw OracleEngineError(.queryTimedOut)
+        case .timedOut(let serverCancelled):
+            throw OracleEngineError(serverCancelled ? .queryTimedOut : .queryTimedOutUnconfirmed)
         case nil:
             throw OracleEngineError(.connectionClosed)
         }

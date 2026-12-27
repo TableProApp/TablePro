@@ -55,6 +55,10 @@ struct OracleEngineRunTests {
         #expect(throws: OracleEngineError(.queryTimedOut)) {
             try report([.finished(outcome: .timedOut(serverCancelled: true), transaction: .idle)]).check(heldTransaction: false)
         }
+        #expect(throws: OracleEngineError(.queryTimedOutUnconfirmed)) {
+            try report([.finished(outcome: .timedOut(serverCancelled: false), transaction: .unknown)])
+                .check(heldTransaction: false)
+        }
         #expect(throws: OracleEngineError(.connectionClosed)) {
             try report([]).check(heldTransaction: false)
         }

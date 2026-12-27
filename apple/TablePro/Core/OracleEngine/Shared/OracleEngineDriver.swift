@@ -175,7 +175,12 @@ nonisolated final class OracleEngineDriver: PluginDatabaseDriver, @unchecked Sen
     // A stop meant for a statement must not leave its transaction half settled.
     private func settleTransaction(_ body: (EngineSession, CancelToken) async throws -> Void) async throws {
         let engine = try openEngine()
-        try await OracleEngineCall.run(statementStage) { try await body(engine, $0) }
+        do {
+            try await OracleEngineCall.run(statementStage) { try await body(engine, $0) }
+        } catch let error as OracleEngineError where error.failure == .queryTimedOut {
+            // The server can have committed and only the answer be missing.
+            throw OracleEngineError(.queryTimedOutUnconfirmed)
+        }
     }
 
     func sessionTransactionState() async -> PluginSessionTransactionState {
