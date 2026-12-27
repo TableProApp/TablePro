@@ -25,7 +25,7 @@ use crate::api::ids::{KindName, ScopeName};
 use crate::api::key_flows::{HeldEnvelope, OpenedEnvelope};
 use crate::api::scopes::{Role, ScopeInfo};
 use crate::api::state::{Row, RowKey, RowRange, Table};
-use crate::api::team_library::{SecretsLeftOut, TeamSecret};
+use crate::api::team_library::{SecretsLeftOut, TeamSecret, UnsentState};
 use crate::api::transport::RejectedCode;
 
 // A connection a publish carries secrets for: the id the team stores it under, the fields it goes up with, the secrets
@@ -274,7 +274,7 @@ impl ServiceSync {
         if copy.secret.expose_secret() != mine.secret.expose_secret() {
             return Ok(None);
         }
-        if mine.dest == copy.dest || mine.dest == theirs.dest {
+        if mine.dest == theirs.dest {
             return Ok(Some(InPlace::Theirs));
         }
         match self
@@ -559,6 +559,7 @@ impl ServiceSync {
         if self.readable().is_err() {
             return Ok(());
         }
+        self.drop_outdated_envelopes(scope).await?;
         let held = self.team_envelopes(scope).await?;
         if held.is_empty() {
             return Ok(());
@@ -842,6 +843,46 @@ impl ServiceSync {
             return Ok(());
         }
         self.revert_envelopes(scope, Some(&reverting), read).await
+    }
+
+    // An envelope still to go up that was sealed for a place the team's connection no longer names, as when a teammate
+    // moved it after this device's push was cut. It gives way to the team's own that fits. A move that waits for the
+    // person's approval is already the team's.
+    async fn drop_outdated_envelopes(&self, scope: ScopeName) -> Result<(), SyncError> {
+        let held = self.team_envelopes(scope).await?;
+        let waiting: BTreeSet<String> = self
+            .bases_in(scope, Kind::SecretEnvelope)
+            .await?
+            .iter()
+            .filter(|base| base.deleted.is_none())
+            .filter(|base| {
+                held.iter()
+                    .any(|envelope| envelope.id == base.key.record_id && Some(&envelope.fields) != base.fields.as_ref())
+            })
+            .filter_map(|base| Some(connection_of(&base.key.record_id)?.0.to_owned()))
+            .collect();
+        if waiting.is_empty() {
+            return Ok(());
+        }
+        let unsent = self.team_diff(scope).await?;
+        let bases = self.bases_in(scope, Kind::LibraryConnection).await?;
+        for connection in waiting {
+            let edit = unsent.iter().find(|unsent| {
+                unsent.kind == TeamLibraryKind::Connection && library_ids_match(&unsent.key.record_id, &connection)
+            });
+            let copy = match edit {
+                // Its envelopes wait for the answer.
+                Some(edit) if edit.state == UnsentState::Conflict => continue,
+                Some(edit) => edit.fields.as_ref(),
+                None => bases
+                    .iter()
+                    .find(|base| base.deleted.is_none() && library_ids_match(&base.key.record_id, &connection))
+                    .and_then(|base| base.fields.as_ref()),
+            };
+            self.settle_envelopes(scope, &connection, false, copy, ConflictChoice::KeepMine, None)
+                .await?;
+        }
+        Ok(())
     }
 
     // Whether a sealed copy opens here for the copy a choice leaves. A deletion fits nothing.

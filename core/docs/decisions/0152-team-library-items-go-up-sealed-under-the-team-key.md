@@ -77,6 +77,7 @@ Where this ADR is silent, 0114's rules for a personal record hold for a sealed t
   - A publish that moves a connection the team deleted since the person saw it seals the secrets again for the new destination, from the copy the device showed, or from the earlier save the person is still asked about.
   - A device drops its copy of the password when it pulls the end of a removal. While its person is saving that connection, or is asked about it, the copy waits beside the store: Keep Mine sends it back, and Keep Theirs or a clear drops it. A password a teammate cleared before the removal leaves no copy, and a save that asks nothing drops its copies as it ends.
   - The copy also tells a password this device only brought back from one the person set. If the team got a newer password after the removal, a password that is only the old one gives way to it. When this device's person moved the connection, the newer password is sealed for the server they chose. The copy stays until the team has the connection again.
+  - A password still to go up gives way to the team's when it was sealed for a place the team's connection no longer names and the team's fits. A move that waits for approval here counts as the team's.
   - A connection's removal drops every copy of its password on each device that pulls it, one a policy deleted earlier included.
   - A save writes its items, their sealed passwords and the questions it raises to the Team Library's file in one write. The questions go to the state file after it, and the next pass or answer writes those an app that died left there. A password is never sealed again afterwards from what is left of a save.
   - Removing a connection the person is still asked about answers the question as Keep Theirs does. That device then ends the removal itself, its kept copies included.
@@ -379,6 +380,7 @@ The threats are in the [sync threat model](../security/sync-threat-model.md).
   - one saved again before the first save's question is answered has it too, two saves at once included;
   - one saved before the teammate's computer heard that the removal had ended has it when they pick Keep Mine, and no computer has a copy after Keep Theirs or a clear;
   - one a teammate set after the removal stays when this device picks Keep Mine, unless the person set one in that save;
+  - one a cut push left behind goes over none a teammate set for a later move;
   - no device has a copy after a removal made while password sync was off;
   - one whose app died in a save that moved the connection opens for the new server, whether the save asked anything or not;
   - a password a teammate cleared before the removal does not come back with Keep Mine, and a save that asks nothing leaves no copy;

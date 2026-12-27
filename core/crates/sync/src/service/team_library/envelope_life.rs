@@ -249,14 +249,16 @@ impl ServiceSync {
             .filter(|record| record.kind.known() == Some(Kind::SecretEnvelope) && record.deleted.is_none())
         {
             let id = &record.record_id;
-            let (Some(copy), Some(mine), Some(service), Some((connection, _))) = (
+            let here = held.iter().find(|held| held.id == *id);
+            let (Some(copy), Some(service), Some((connection, _))) = (
                 kept.iter().find(|kept| kept.id == *id),
-                held.iter().find(|held| held.id == *id),
                 record.service.as_ref(),
                 connection_of(id),
             ) else {
                 continue;
             };
+            // A save that changed neither the place nor the password wrote no envelope: the kept copy is what it has.
+            let mine = here.unwrap_or(copy);
             let since_the_removal = removals.iter().any(|base| {
                 library_ids_match(&base.key.record_id, connection) && Some(service.revision) > base.revision
             });
@@ -273,6 +275,7 @@ impl ServiceSync {
             };
             match self.in_place_of(team, copy, mine, &theirs).await? {
                 None => {}
+                Some(InPlace::Theirs) if here.is_none() => {}
                 Some(InPlace::Sealed(fields)) => {
                     writes.puts.push(TeamLibraryEnvelope { id: id.clone(), fields });
                     copies.push(theirs);
