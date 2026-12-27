@@ -1,11 +1,17 @@
 package app.tablepro.interop
 
 import app.tablepro.ffi.ColumnSort
+import app.tablepro.ffi.DatabaseLayoutTag
 import app.tablepro.ffi.ObjectEntry
+import app.tablepro.ffi.ObjectKindTag
 import app.tablepro.ffi.ObjectScopeArg
+import app.tablepro.ffi.ObjectSource
+import app.tablepro.ffi.RowEstimate
+import app.tablepro.ffi.SchemaEntry
 import app.tablepro.ffi.SessionHealthTag
 import app.tablepro.ffi.TableFilterArg
 import app.tablepro.ffi.TableName
+import app.tablepro.ffi.TableStructure
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -42,6 +48,12 @@ public class DatabaseSession internal constructor(
     public val driverId: String = session.driverId()
     public val isReadOnly: Boolean = session.readOnly()
 
+    /** The database this session opened. Null for an engine without databases. */
+    public val database: String? = session.database()
+
+    /** Whether another database is another session, a schema of this one, or nothing the engine has. */
+    public val databaseLayout: DatabaseLayoutTag = session.databaseLayout()
+
     override val health: Flow<SessionHealthTag> =
         flow {
             var seen = handle.borrow { it.health() }
@@ -64,19 +76,61 @@ public class DatabaseSession internal constructor(
             }
         }
 
-    /** Reads [limit] rows from [offset] on a connection of the core's pool. */
+    /** The server's databases. Another one is opened with a session of its own. */
+    public suspend fun databases(): List<SchemaEntry> =
+        handle.borrow { session -> coreCall { cancel -> session.databases(cancel) } }
+
+    /** The schemas of this database, or the server's databases where they are its schemas. */
+    public suspend fun schemas(refresh: Boolean = false): List<SchemaEntry> =
+        handle.borrow { session ->
+            coreCall { cancel -> if (refresh) session.refreshSchemas(cancel) else session.schemas(cancel) }
+        }
+
+    /** What makes an object that is not a table. Null when the server does not say. */
+    public suspend fun definition(entry: ObjectEntry): ObjectSource? =
+        handle.borrow { session -> coreCall { cancel -> session.objectDefinition(entry, cancel) } }
+
+    /** The columns, indexes and foreign keys of a table or a view. [kind] is the one its [ObjectEntry] has. */
+    public suspend fun structure(
+        table: TableName,
+        kind: ObjectKindTag,
+    ): TableStructure = handle.borrow { session -> coreCall { cancel -> session.tableStructure(table, kind, cancel) } }
+
+    /** What the server keeps count of, without reading the table. */
+    public suspend fun rowEstimate(table: TableName): RowEstimate =
+        handle.borrow { session -> coreCall { cancel -> session.tableRowEstimate(table, cancel) } }
+
+    /** Counts every row on the server, which can take long. */
+    public suspend fun rowCount(table: TableName): Long =
+        handle.borrow { session -> coreCall { cancel -> session.tableRowCount(table, null, cancel).toLong() } }
+
+    /** Reads one key of a key-value store, a part at a time. */
+    public fun openKey(key: String): KeyReader = KeyReader(handle.borrow { it.openKey(key) })
+
+    /**
+     * Reads [limit] rows on a connection of the core's pool: those after [after], a page that has ended, or those from
+     * [offset].
+     */
     public suspend fun readTablePage(
         table: TableName,
         limit: Int,
         offset: Long = 0,
         sort: ColumnSort? = null,
         filter: TableFilterArg? = null,
+        after: TablePage? = null,
     ): TablePage {
         val pending = PendingEvents()
+        val from = offset.toULong()
         val read =
             handle.borrow { session ->
                 coreOpen { cancel ->
-                    session.readTablePage(table, sort, filter, limit.toULong(), offset.toULong(), null, pending, cancel)
+                    // The page before must stay open for the call: the core gets the resume as an argument.
+                    val resume = after?.resume()
+                    try {
+                        session.readTablePage(table, sort, filter, limit.toULong(), from, resume, pending, cancel)
+                    } finally {
+                        resume?.close()
+                    }
                 }
             }
         return TablePage(read, pending)

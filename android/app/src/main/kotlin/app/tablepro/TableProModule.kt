@@ -47,7 +47,10 @@ object TableProModule {
         process: CoroutineScope,
         core: Deferred<TableProCore>,
         prompter: Prompter,
-    ): SessionStore<DatabaseSession> = SessionStore(process) { core.await().sessions.connect(it, prompter) }
+    ): SessionStore<DatabaseSession> =
+        SessionStore(process) { connectionId, database ->
+            core.await().sessions.connect(connectionId, prompter, database)
+        }
 
     /** What this device alone remembers. Everything else is in the core. */
     @Provides

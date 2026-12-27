@@ -42,7 +42,7 @@ class WorkspaceViewModelTest {
     @Before
     fun start() {
         core = hostCore(folder.newFolder())
-        sessions = SessionStore(process) { core.sessions.connect(it, noQuestions) }
+        sessions = SessionStore(process) { id, database -> core.sessions.connect(id, noQuestions, database) }
         file = File(folder.root, "people.sqlite")
     }
 

@@ -45,21 +45,6 @@ public data class GridUiState(
     public val cells: GridCells = GridCells.Empty,
 )
 
-public sealed interface GridCopied {
-    /** [rows] is null when it is one cell's value. */
-    public data class Text(
-        public val text: String,
-        public val rows: Int?,
-    ) : GridCopied
-
-    /** More than Android passes from one app to another. */
-    public data object TooLarge : GridCopied
-
-    public data class Failed(
-        public val error: TableProException,
-    ) : GridCopied
-}
-
 /**
  * The rows of one [ResultSet] for a grid or a list of cards, read in blocks off the main thread. It knows nothing of
  * where the rows came from, so a table and a query's result use the same one.
@@ -115,24 +100,14 @@ public class GridModel(
     }
 
     public suspend fun copyCell(cell: GridCell): GridCopied =
-        copied { GridCopied.Text(rows.cellText(cell.row.toLong(), cell.column).orEmpty(), rows = null) }
+        copied { rows.cellText(cell.row.toLong(), cell.column).orEmpty() }
 
     public suspend fun copyRows(
         places: List<Int>,
         format: GridCopyFormat,
-    ): GridCopied =
-        copied {
-            GridCopied.Text(rows.copy(places, uiState.value.columns.map(GridColumn::index), format).text, places.size)
-        }
+    ): GridCopied = copied { rows.copy(places, uiState.value.columns.map(GridColumn::index), format).text }
 
     override fun close(): Unit = reading.cancel()
-
-    private inline fun copied(copy: () -> GridCopied.Text): GridCopied =
-        try {
-            copy().let { if (it.text.length > MAX_COPIED_CHARS) GridCopied.TooLarge else it }
-        } catch (error: TableProException) {
-            GridCopied.Failed(error)
-        }
 
     private suspend fun read() {
         val cache = BlockCache()
@@ -212,9 +187,6 @@ public class GridModel(
     private companion object {
         /** Past what the widest column can show. */
         const val MAX_CELL_CHARS = 128
-
-        /** Two bytes each. A transaction between apps carries 1 MB, and others use the same room. */
-        const val MAX_COPIED_CHARS = 250_000
     }
 }
 
