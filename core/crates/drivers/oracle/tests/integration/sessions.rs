@@ -524,6 +524,10 @@ async fn a_login_without_the_packages_still_reads_and_lets_go_of_its_locks() {
 #[ignore = "requires docker"]
 async fn a_private_temporary_table_leaves_the_transaction_open() {
     let fixture = start().await;
+    // Private temporary tables came with 18.
+    if fixture.version().major() < 18 {
+        return;
+    }
     let connection = connect(&fixture, false).await;
     let session = session(connection.as_ref()).await;
     run_ok(session.as_ref(), "CREATE TABLE kept (id NUMBER(5))").await;

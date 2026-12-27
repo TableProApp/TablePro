@@ -94,16 +94,33 @@ async fn a_break_waits_for_the_packet_the_client_is_sending() {
     client.write_all(&call[..9]).await.unwrap();
     tokio::task::yield_now().await;
     breaks.send(()).unwrap();
-    expect(&mut server, &BREAK).await;
+    expect(&mut server, &break_packet(Lengths::Wide)).await;
     client.write_all(&call[9..]).await.unwrap();
     expect(&mut server, &call).await;
     breaks.send(()).unwrap();
-    expect(&mut server, &BREAK).await;
+    expect(&mut server, &break_packet(Lengths::Wide)).await;
 
     server.write_all(b"any answer").await.unwrap();
     expect(&mut client, b"any answer").await;
     drop(client);
     assert_eq!(running.await.unwrap(), Ok(true));
+}
+
+#[tokio::test]
+async fn a_break_has_the_short_length_an_older_server_reads() {
+    let (mut client, relayed) = tokio::io::duplex(1024);
+    let (mut server, upstream) = tokio::io::duplex(1024);
+    let (mut exchange, breaks) = exchange();
+    let transport = Prepared::new([upstream]);
+    let _running = tokio::spawn(async move { exchange.run(relayed, &transport).await.is_ok() });
+    // 11.2 answers with 314.
+    let accept = narrow(ACCEPT, 0, &314_u16.to_be_bytes());
+    server.write_all(&accept).await.unwrap();
+    expect(&mut client, &accept).await;
+
+    breaks.send(()).unwrap();
+
+    expect(&mut server, &narrow(12, 0, &[1, 0, 3])).await;
 }
 
 #[tokio::test]
