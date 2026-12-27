@@ -251,7 +251,9 @@ public sealed partial class HomeView : UserControl
             return;
         }
 
-        var emptiness = LibraryScope.Emptiness(_snapshot);
+        var teamRows = TeamConnectionRows();
+        _shownTeamNotices = TeamNotices();
+        var emptiness = LibraryScope.Emptiness(_snapshot, teamRows.Count > 0 || _shownTeamNotices.Count > 0);
         var empty = emptiness != LibraryEmptiness.NotEmpty;
         var firstRun = emptiness == LibraryEmptiness.Library;
         GetStarted.Visibility = firstRun ? Visibility.Visible : Visibility.Collapsed;
@@ -289,8 +291,7 @@ public sealed partial class HomeView : UserControl
         var rebuild = ++_rebuild;
         _renaming = null;
         Items.Clear();
-        var roots = LibraryTree.Build(
-            _snapshot, query, _workbench.EngineName, TeamConnectionRows(), _shownTeamNotices = TeamNotices());
+        var roots = LibraryTree.Build(_snapshot, query, _workbench.EngineName, teamRows, _shownTeamNotices);
         foreach (var node in roots)
         {
             Items.Add(ToItem(node, searching));

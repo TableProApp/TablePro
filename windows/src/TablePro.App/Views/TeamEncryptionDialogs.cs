@@ -68,7 +68,7 @@ internal static class TeamEncryptionDialogs
                     flow.Step == TeamTurnOnStep.Checking ? "TeamTurnOnChecking" : "TeamTurnOnWorking")));
             }
 
-            dialog.Content = new ScrollViewer { Content = body, MaxHeight = 520 };
+            dialog.Content = Scrolls(body, 520);
             ShowTurnOnButtons(dialog, flow);
         }
 
@@ -313,7 +313,7 @@ internal static class TeamEncryptionDialogs
                 body.Children.Add(Caption(Strings.Plural("TeamDecisionLater", decisions.Later, decisions.Later)));
             }
 
-            dialog.Content = new ScrollViewer { Content = body, MaxHeight = 520 };
+            dialog.Content = Scrolls(body, 520);
             ShowButtons();
         }
 
@@ -388,7 +388,7 @@ internal static class TeamEncryptionDialogs
             Content = new TextBlock
             {
                 Text = Strings.Get("TeamDecisionRemove"),
-                Style = (Style)Application.Current.Resources["CriticalTextBlockStyle"],
+                Style = ThemedStyles.CriticalText,
             },
         };
         AutomationProperties.SetName(remove, Strings.Format("TeamDecisionRemoveName", name));
@@ -471,6 +471,13 @@ internal static class TeamEncryptionDialogs
         row.Children.Add(expander);
     }
 
+    // The scroll bar draws over the content, so the text ends before it.
+    private static ScrollViewer Scrolls(StackPanel body, double maxHeight)
+    {
+        body.Padding = new Thickness(0, 0, 16, 0);
+        return new ScrollViewer { Content = body, MaxHeight = maxHeight };
+    }
+
     private static TextBlock Fact(string text) => new()
     {
         Text = text,
@@ -517,7 +524,7 @@ internal static class TeamEncryptionDialogs
             body.Children.Add(box);
         }
 
-        dialog.Content = new ScrollViewer { Content = body, MaxHeight = 480 };
+        dialog.Content = Scrolls(body, 480);
         using (new KeyDialogs.SessionGuard(workbench, dialog))
         {
             if (await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true) != ContentDialogResult.Primary)

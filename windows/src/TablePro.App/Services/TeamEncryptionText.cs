@@ -13,6 +13,9 @@ internal static class TeamEncryptionText
         var line = row.Line switch
         {
             TeamEncryptionLine.NeedsAnswers => Strings.Plural("TeamEncryptionNeedsAnswers", row.Undecided, row.Undecided),
+            TeamEncryptionLine.Stopped when row.Code == TeamProblems.RotationDue => Strings.Sentences(
+                Strings.Get("TeamEncryption_Stopped"),
+                Strings.Get("TeamEncryptionStoppedForKeyChange")),
             // The core tries every other failure again by itself.
             TeamEncryptionLine.Stopped => Strings.Sentences(
                 Strings.Get("TeamEncryption_Stopped"),

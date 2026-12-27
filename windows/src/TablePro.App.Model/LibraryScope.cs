@@ -6,7 +6,7 @@ public enum LibraryEmptiness
 {
     NotEmpty,
 
-    // No connection and no group anywhere it shows: the first-run page.
+    // No connection, no group and nothing of a team anywhere it shows: the first-run page.
     Library,
 
     // The active project holds nothing yet; other projects may.
@@ -32,7 +32,8 @@ public static class LibraryScope
         return active is { } id && projects.Any(project => project.Id == id) ? id : null;
     }
 
-    public static LibraryEmptiness Emptiness(LibrarySnapshot snapshot)
+    // A team's rows show with no connection of one's own, as for a new member. An empty project still says it is empty.
+    public static LibraryEmptiness Emptiness(LibrarySnapshot snapshot, bool hasTeamRows = false)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         if (snapshot.Connections.Count > 0 || snapshot.Groups.Count > 0)
@@ -40,7 +41,12 @@ public static class LibraryScope
             return LibraryEmptiness.NotEmpty;
         }
 
-        return Active(snapshot) is null ? LibraryEmptiness.Library : LibraryEmptiness.Project;
+        if (Active(snapshot) is not null)
+        {
+            return LibraryEmptiness.Project;
+        }
+
+        return hasTeamRows ? LibraryEmptiness.NotEmpty : LibraryEmptiness.Library;
     }
 
     // A grouped connection follows its top-level group, so the core moves only ungrouped ones.
