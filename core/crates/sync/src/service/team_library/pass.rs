@@ -74,6 +74,8 @@ impl ServiceSync {
             self.update_local(*scope, move |local| local.synced_at_ms = Some(now))
                 .await?;
             self.drop_uncontested(*scope).await?;
+            // An envelope a policy deleted stays here (0051), and nothing more is sent of it once its connection goes.
+            self.drop_removed_envelopes(*scope).await?;
             self.apply_imports(session, *scope).await?;
             self.settle_ownership(*scope).await?;
         }
@@ -111,16 +113,18 @@ impl ServiceSync {
         Ok(())
     }
 
-    // A kept copy waits only for the question over its connection, or for the publish about to ask it.
+    // A kept copy waits for the question over its connection, or for the publish about to ask it. After Keep Mine it
+    // stays until the team has the connection again, and says which envelope is only a copy.
     pub(super) async fn drop_uncontested(&self, scope: ScopeName) -> Result<(), SyncError> {
         if self.team_local(scope).await?.kept_envelopes.is_empty() {
             return Ok(());
         }
         let mut contested = self.contested_against_deletion(scope).await?;
         contested.extend(self.about_to_ask(scope).await?);
+        let connections = self.team_connections(scope).await?;
         self.update_local(scope, move |local| {
             drop_kept(&mut local.kept_envelopes, |connection| {
-                contested.iter().any(|id| library_ids_match(id, connection))
+                connections.comes_back(connection) || contested.iter().any(|id| library_ids_match(id, connection))
             });
         })
         .await
@@ -222,7 +226,7 @@ impl ServiceSync {
         let id = key.record_id.clone();
         self.update_local_holding(key.scope, read, move |local| {
             let named = |held_kind, held_id: &str| held_kind == kind && library_ids_match(held_id, &id);
-            if kind == TeamLibraryKind::Connection {
+            if kind == TeamLibraryKind::Connection && keep == ConflictChoice::KeepTheirs {
                 drop_kept(&mut local.kept_envelopes, |connection| {
                     !library_ids_match(connection, &id)
                 });

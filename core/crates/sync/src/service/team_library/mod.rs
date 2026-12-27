@@ -229,6 +229,10 @@ impl ServiceSync {
             })
     }
 
+    pub(super) fn has_team_library(&self) -> bool {
+        self.team_library.attached.get().is_some()
+    }
+
     // True with no Team Library attached, as the engine's own tests run.
     pub(super) fn team_sign_in_holds(&self) -> bool {
         self.team_library

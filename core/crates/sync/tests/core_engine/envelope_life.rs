@@ -15,7 +15,7 @@ use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::state::{Row, RowRange, Table};
 use tablepro_sync::api::team_library::{TeamItemRef, TeamLibraryControl, TeamPublish, TeamSecret, TeamSecrets};
 use tablepro_sync::api::transport::RejectedCode;
-use tablepro_sync_testing::service::FakeServer;
+use tablepro_sync_testing::service::{FakeServer, Policies};
 
 use super::device::Device;
 use super::harness::new_account;
@@ -40,6 +40,15 @@ fn revision(world: &World) -> u64 {
 async fn reads_password(device: &Device, world: &World) -> bool {
     let secrets = device.sync.team_connection_secrets(world.team, id(CONNECTION)).await;
     secrets.unwrap().len() == 1
+}
+
+async fn passwords(device: &Device, world: &World) -> Vec<String> {
+    let secrets = device.sync.team_connection_secrets(world.team, id(CONNECTION)).await;
+    let secrets = secrets.unwrap();
+    secrets
+        .iter()
+        .map(|secret| secret.value.expose_secret().to_owned())
+        .collect()
 }
 
 async fn remove(device: &Device, world: &World) -> TeamPublish {
@@ -904,16 +913,186 @@ async fn a_save_the_app_died_in_leaves_a_password_everyone_reads() {
                         .items;
                     assert!(items.iter().any(|item| item.fields["port"] == SAVED_PORT), "{case}");
                     for device in [&world.owner, &world.editor, &world.viewer] {
-                        let read = device
-                            .sync
-                            .team_connection_secrets(world.team, id(CONNECTION))
-                            .await
-                            .unwrap();
-                        let read: Vec<&str> = read.iter().map(|secret| secret.value.expose_secret()).collect();
-                        assert_eq!(read, [value], "{case}, {:?}", device.row);
+                        assert_eq!(passwords(device, &world).await, [value], "{case}, {:?}", device.row);
                     }
                 }
             }
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_connection_removed_while_password_sync_was_off_leaves_no_copy_of_its_password() {
+    for encrypted in [false, true] {
+        let world = shop_world(encrypted).await;
+        world.server.set_policies(Policies {
+            password_sync: false,
+            ..Policies::default()
+        });
+        remove(&world.owner, &world).await;
+        everyone_catches_up(&world).await;
+        world.server.set_policies(Policies::default());
+        everyone_catches_up(&world).await;
+
+        for device in [&world.owner, &world.editor, &world.viewer] {
+            let case = format!("encrypted {encrypted}, {:?}", device.row);
+            assert_eq!(copies_here(device, &world), 0, "{case}");
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Change {
+    WaitedForTheRemoval,
+    SavedOverIt,
+    SavedOverItTwice,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Heard {
+    BeforeTheAnswer,
+    AfterTheAnswer,
+    // The server turned the connection down in between, so a whole pass ended with it still to send.
+    AfterARefusal,
+}
+
+// The teammate removes the connection and adds it back with a new password, and this computer picks Keep Mine.
+async fn keep_mine_meets_a_newer_password(encrypted: bool, change: Change, ended: bool, heard: Heard, there: u16) {
+    for (port, secrets, value) in [
+        (5432, untouched(), "newer"),
+        (SAVED_PORT, untouched(), "newer"),
+        (SAVED_PORT, setting("mine"), "mine"),
+        (SAVED_PORT, password(), "s3cret"),
+    ] {
+        // Retyping the old password into an edit that waited reads as no change of it.
+        if change == Change::WaitedForTheRemoval && value == "s3cret" {
+            continue;
+        }
+        let case = format!("encrypted {encrypted}, {change:?}, ended {ended}, {heard:?}, {there}, {port}, {value}");
+        let mut world = shop_world(encrypted).await;
+        let save = connection("Shop 2", port, secrets);
+        if change == Change::WaitedForTheRemoval {
+            world.editor.wire.cut_next_push();
+            publish_connection(&world.editor, world.team, save.clone()).await;
+        }
+        if ended {
+            remove(&world.owner, &world).await;
+        } else {
+            killed_removing(&mut world, Killed::Answered).await;
+            world.owner = world.owner.restarted().await;
+        }
+        if change == Change::SavedOverItTwice {
+            publish_connection(&world.editor, world.team, connection("Shop 2", 5999, untouched())).await;
+        }
+        if change == Change::WaitedForTheRemoval {
+            world.editor.pass().await;
+        } else {
+            publish_connection(&world.editor, world.team, save).await;
+        }
+        if heard == Heard::AfterARefusal {
+            world.editor.wire.refuse_items(Some(RejectedCode::QuotaExceeded));
+            keep_mine(&world.editor).await;
+            world.editor.wire.refuse_items(None);
+        }
+        let theirs = connection("Shop", there, setting("newer"));
+        publish_connection(&world.owner, world.team, theirs).await;
+        keep_mine(&world.owner).await;
+        if heard == Heard::BeforeTheAnswer {
+            world.editor.pass().await;
+        }
+        for _ in 0..2 {
+            answer(&world.editor, ConflictChoice::KeepMine).await;
+            everyone_catches_up(&world).await;
+        }
+
+        for device in [&world.owner, &world.editor, &world.viewer] {
+            assert_eq!(passwords(device, &world).await, [value], "{case}, {:?}", device.row);
+            assert_eq!(copies_here(device, &world), 1, "{case}, {:?}", device.row);
+        }
+    }
+}
+
+#[tokio::test]
+async fn keep_mine_puts_no_old_password_over_one_the_team_set_since() {
+    for encrypted in [false, true] {
+        for change in [Change::WaitedForTheRemoval, Change::SavedOverIt] {
+            for ended in [false, true] {
+                for heard in [Heard::BeforeTheAnswer, Heard::AfterTheAnswer] {
+                    keep_mine_meets_a_newer_password(encrypted, change, ended, heard, 5432).await;
+                }
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn keep_mine_puts_no_old_password_over_a_newer_one_after_a_second_save_or_a_refusal() {
+    for encrypted in [false, true] {
+        for (change, heard) in [
+            (Change::SavedOverItTwice, Heard::BeforeTheAnswer),
+            (Change::SavedOverItTwice, Heard::AfterTheAnswer),
+            (Change::SavedOverIt, Heard::AfterARefusal),
+        ] {
+            keep_mine_meets_a_newer_password(encrypted, change, true, heard, 5432).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn keep_mine_over_a_connection_added_back_elsewhere_leaves_a_password_for_the_place_kept() {
+    for encrypted in [false, true] {
+        for change in [Change::WaitedForTheRemoval, Change::SavedOverIt] {
+            for heard in [Heard::BeforeTheAnswer, Heard::AfterTheAnswer] {
+                keep_mine_meets_a_newer_password(encrypted, change, true, heard, 8888).await;
+            }
+        }
+    }
+}
+
+// The team takes the editor's new port, and the push of its password is cut. A teammate moves the connection on.
+#[tokio::test]
+async fn a_password_left_behind_by_a_cut_push_goes_over_none_set_for_a_later_move() {
+    for (encrypted, secrets, approves) in [
+        (false, setting("mine"), true),
+        (false, setting("mine"), false),
+        (false, untouched(), true),
+        (true, setting("mine"), true),
+        (true, setting("mine"), false),
+        (true, untouched(), true),
+    ] {
+        let case = format!("encrypted {encrypted}, {secrets:?}, approves {approves}");
+        let world = shop_world(encrypted).await;
+        let before = revision(&world);
+        let sealed = world.row("secret_envelope", &envelope()).revision;
+        let (reached, release) = world.editor.wire.hold_next_push();
+        let mine = vec![connection("Shop", SAVED_PORT, secrets)];
+        tokio::join!(
+            async { world.editor.sync.publish_team_connections(world.team, mine).await.ok() },
+            async {
+                reached.notified().await;
+                release.notify_one();
+                while revision(&world) == before {
+                    tokio::task::yield_now().await;
+                }
+                world.editor.wire.cut_next_push();
+            }
+        );
+        assert_eq!(world.row("secret_envelope", &envelope()).revision, sealed, "{case}");
+
+        world.owner.pass().await;
+        approve_all(&world.owner).await;
+        publish_connection(&world.owner, world.team, connection("Shop", 8888, setting("newer"))).await;
+        world.editor.pass().await;
+        if approves {
+            everyone_catches_up(&world).await;
+        }
+        for device in [&world.owner, &world.viewer] {
+            device.pass().await;
+            approve_all(device).await;
+            assert_eq!(passwords(device, &world).await, ["newer"], "{case}, {:?}", device.row);
+        }
+        if approves {
+            assert_eq!(passwords(&world.editor, &world).await, ["newer"], "{case}");
         }
     }
 }
