@@ -10,6 +10,7 @@ use tablepro_session::runtime::Tasks;
 use tokio::sync::{OnceCell, Semaphore};
 use tokio_util::sync::CancellationToken;
 
+use super::turns::{CLOSED, Turn, Turns};
 use crate::cancel_token::{CancelToken, token};
 use crate::catalog::TableName;
 use crate::error::CoreError;
@@ -36,26 +37,7 @@ pub(super) struct Shared {
     // The pool would open more for calls that overlap, and a server counts its sessions.
     catalog: Semaphore,
     statement_timeout: Mutex<Option<Duration>>,
-    streams: Mutex<Vec<Streaming>>,
-}
-
-// A stream of rows. One that was stopped or let go of holds the session until its statement has ended.
-#[derive(Clone)]
-pub(super) struct Streaming {
-    pub(super) cancel: CancellationToken,
-    pub(super) ended: CancellationToken,
-}
-
-impl Streaming {
-    pub(super) async fn let_go(&self, cancel: &CancellationToken) -> Result<(), DriverError> {
-        if !self.cancel.is_cancelled() {
-            return Ok(());
-        }
-        cancel
-            .run_until_cancelled(self.ended.cancelled())
-            .await
-            .ok_or(DriverError::Cancelled)
-    }
+    pub(super) turns: Turns,
 }
 
 impl EngineSession {
@@ -72,7 +54,7 @@ impl EngineSession {
                 editor: OnceCell::new(),
                 catalog: Semaphore::new(1),
                 statement_timeout: Mutex::new(statement_timeout),
-                streams: Mutex::new(Vec::new()),
+                turns: Turns::default(),
             }),
             tasks,
         }
@@ -112,8 +94,9 @@ impl EngineSession {
     {
         let shared = self.shared.clone();
         let cancel = token(cancel);
+        let turn = shared.turns.call()?;
         on_runtime(&self.tasks, async move {
-            let editor = shared.editor(&cancel).await?;
+            let editor = shared.editor(&turn, &cancel).await?;
             work(editor, CallOptions::new(None, cancel)).await
         })
         .await
@@ -121,30 +104,27 @@ impl EngineSession {
 }
 
 impl Shared {
-    pub(super) async fn editor(&self, cancel: &CancellationToken) -> Result<Arc<dyn EditorSession>, DriverError> {
-        self.streams_let_go(cancel).await?;
-        let opened = self
-            .editor
-            .get_or_try_init(|| {
-                self.connection
-                    .open_editor_session(EditorSessionOptions::default(), cancel.clone())
-            })
-            .await?;
-        Ok(opened.clone())
+    pub(super) async fn editor(
+        &self,
+        turn: &Turn,
+        cancel: &CancellationToken,
+    ) -> Result<Arc<dyn EditorSession>, DriverError> {
+        turn.comes(cancel).await?;
+        let stop = cancel.child_token();
+        let opening = self.editor.get_or_try_init(|| {
+            self.connection
+                .open_editor_session(EditorSessionOptions::default(), stop.clone())
+        });
+        Ok(turn.unless_closed(opening, &stop).await?.clone())
     }
 
-    pub(super) async fn streams_let_go(&self, cancel: &CancellationToken) -> Result<(), DriverError> {
-        let streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        for stream in streams {
-            stream.let_go(cancel).await?;
+    async fn close(&self) -> Result<(), DriverError> {
+        self.turns.close();
+        // Waits for a login under way, whose session would else run its statement after this.
+        if let Ok(editor) = self.editor.get_or_try_init(|| async { Err(CLOSED) }).await {
+            editor.close().await;
         }
-        Ok(())
-    }
-
-    pub(super) fn starts_streaming(&self, stream: Streaming) {
-        let mut streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
-        streams.retain(|stream| !stream.ended.is_cancelled());
-        streams.push(stream);
+        self.connection.close().await
     }
 
     pub(super) fn opened_editor(&self) -> Option<&Arc<dyn EditorSession>> {
@@ -236,16 +216,10 @@ impl EngineSession {
         .await
     }
 
-    // Stops what runs, and rolls back a transaction left open.
+    // Stops what runs, and rolls back a transaction left open. Nothing runs once it was called.
     pub async fn close(&self) -> Result<(), CoreError> {
         let shared = self.shared.clone();
-        on_runtime(&self.tasks, async move {
-            if let Some(editor) = shared.editor.get() {
-                editor.close().await;
-            }
-            Ok(shared.connection.close().await?)
-        })
-        .await
+        on_runtime(&self.tasks, async move { Ok(shared.close().await?) }).await
     }
 }
 

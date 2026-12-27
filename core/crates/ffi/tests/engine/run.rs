@@ -31,6 +31,21 @@ async fn a_session_runs_what_the_person_wrote() {
     session.close().await.unwrap();
     let after = run(&session, "SELECT 1 FROM dual").await;
     assert!(matches!(after.outcome().0, RunOutcome::Failed { .. }));
+
+    // The first statement logs in, which the close comes before.
+    let other = connect(&fixture).await;
+    let counted = cell(&other, COUNT).await;
+    let leaving = connect(&fixture).await;
+    let insert = leaving.run(
+        "INSERT INTO kept (id) VALUES (999)".to_owned(),
+        Vec::new(),
+        RunSettings::default(),
+        quiet(),
+    );
+    leaving.close().await.unwrap();
+    assert!(matches!(ended(insert).await.outcome().0, RunOutcome::Failed { .. }));
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(cell(&other, COUNT).await, counted);
 }
 
 async fn several_statements_answer_in_order(session: &EngineSession) {
