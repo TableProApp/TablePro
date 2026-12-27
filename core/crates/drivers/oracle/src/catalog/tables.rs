@@ -42,13 +42,13 @@ const SIZES_SQL: &str = "WITH r AS (SELECT :1 AS owner, :2 AS name FROM sys.dual
     SELECT SUM(CASE WHEN x.part = 'DATA' THEN s.bytes END), \
         SUM(CASE WHEN x.part = 'INDEX' THEN s.bytes END) \
     FROM ( \
-        SELECT r.name AS segment, 'DATA' AS part FROM r \
+        SELECT r.owner, r.name AS segment, 'DATA' AS part FROM r \
         UNION ALL \
-        SELECT l.segment_name, 'DATA' FROM sys.all_lobs l JOIN r ON l.owner = r.owner AND l.table_name = r.name \
+        SELECT l.owner, l.segment_name, 'DATA' FROM sys.all_lobs l JOIN r ON l.owner = r.owner AND l.table_name = r.name \
         UNION ALL \
-        SELECT i.index_name, 'INDEX' FROM sys.all_indexes i \
+        SELECT i.owner, i.index_name, 'INDEX' FROM sys.all_indexes i \
         JOIN r ON i.table_owner = r.owner AND i.table_name = r.name \
-    ) x JOIN {segments} s ON s.segment_name = x.segment";
+    ) x JOIN {segments} s ON s.owner = x.owner AND s.segment_name = x.segment";
 
 pub(crate) fn table_definition(
     session: &Session<'_>,
@@ -157,11 +157,11 @@ pub(crate) fn table_info(
 // There is no ALL_SEGMENTS: another schema's take a grant on the DBA view.
 fn sizes(session: &Session<'_>, server: &Server, relation: &Relation) -> Result<TableInfo, DriverError> {
     let segments = match relation.owner == server.user {
-        true => "sys.user_segments".to_owned(),
-        false => format!(
-            "(SELECT segment_name, bytes FROM sys.dba_segments WHERE owner = {})",
+        true => format!(
+            "(SELECT {} AS owner, segment_name, bytes FROM sys.user_segments)",
             crate::dialect::string_literal(&relation.owner)
         ),
+        false => "sys.dba_segments".to_owned(),
     };
     let rows = match relation_rows(session, &SIZES_SQL.replace("{segments}", &segments), relation) {
         Err(error) if matches!(oracle_number(&error), Some(942 | 1031 | 41900)) => return Ok(TableInfo::default()),

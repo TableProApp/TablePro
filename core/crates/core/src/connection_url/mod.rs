@@ -2,11 +2,13 @@
 //! settings of a connection.
 
 mod connection_url_error;
+mod libsql_server;
 mod tls_hints;
 
 use std::path::{Path, PathBuf};
 
 pub use connection_url_error::ConnectionUrlError;
+pub use libsql_server::LibsqlServer;
 use percent_encoding::percent_decode_str;
 use secrecy::SecretString;
 use tls_hints::{TlsHints, Wanted};

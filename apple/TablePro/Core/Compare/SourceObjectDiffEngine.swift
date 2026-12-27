@@ -170,7 +170,7 @@ internal struct SourceObjectDiffEngine {
             comparison.failure = String(format: String(localized: "The source's indexes could not be read: %@"), reason)
             return comparison
         case .read(let found):
-            comparison.source = SourceObjectIndexes.definitions(found)
+            comparison.source = SourceObjectIndexes.definitions(found).map { $0.besideItsTable() }
         }
         guard let target else { return comparison }
         guard let targetRead = target.indexes, let sourceIndexes = comparison.source else {

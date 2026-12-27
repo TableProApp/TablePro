@@ -658,3 +658,31 @@ fn linux_uses_the_copy_saved_to_last_when_several_packages_left_one() {
     set_age(&native, 30);
     assert_eq!(names(&collect(&importer, &CONNECTIONS_ONLY)), ["Shop"]);
 }
+
+#[test]
+fn a_libsql_connection_keeps_the_url_or_the_file_its_form_holds() {
+    let home = Home::new();
+    let folder = home.path(MAC_FOLDER);
+    make_app_db(&folder, &["connections.sql"]);
+    execute(
+        &folder.join("app.db"),
+        "INSERT INTO saved_connection (id, name, connectionType, defaultDatabase) VALUES
+             (40, 'Remote', 'libsql', 'libsql://shop-ada.turso.io'), (41, 'File', 'libsql', '/data/app.db');",
+    );
+
+    let collected = collect(&home.importer(ForeignPlatform::MacOs), &CONNECTIONS_ONLY);
+
+    for (name, field, value) in [
+        ("Remote", "databaseUrl", "libsql://shop-ada.turso.io"),
+        ("File", "libsqlFilePath", "/data/app.db"),
+    ] {
+        let settings = &collected
+            .connections
+            .iter()
+            .find(|connection| connection.settings.name == name)
+            .expect("the connection")
+            .settings;
+        assert_eq!(settings.additional_fields.get(field).map(String::as_str), Some(value));
+        assert_eq!(settings.database, "");
+    }
+}

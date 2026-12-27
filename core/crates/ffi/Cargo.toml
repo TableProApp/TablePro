@@ -22,11 +22,15 @@ engines = [
     "dep:tablepro-driver-mongodb",
     "dep:tablepro-driver-mssql",
     "dep:tablepro-driver-mysql",
-    "dep:tablepro-driver-oracle",
     "dep:tablepro-driver-postgres",
     "dep:tablepro-driver-redis",
     "dep:tablepro-driver-sqlite",
+    "oracle",
 ]
+# On its own for the Apple build, which runs Oracle on the core (docs/decisions/0010-macos-on-the-core.md).
+oracle = ["dep:tablepro-driver-oracle"]
+# Debugging a routine, for macOS alone: it opens a listener. Without it the same API says no routine can be debugged.
+debugger = ["oracle", "tablepro-driver-oracle/debugger"]
 # The terminal, on libghostty-vt built with Zig (core ADR 0132). Without it the same API answers terminal.unavailable.
 terminal = ["dep:tablepro-terminal"]
 
@@ -93,6 +97,7 @@ tablepro-account = { workspace = true, features = ["fakes"] }
 tablepro-session = { workspace = true, features = ["fakes", "in-process-ssh"] }
 tablepro-sync-host = { workspace = true, features = ["fakes"] }
 tablepro-sync-testing.workspace = true
+tablepro-test-fixtures.workspace = true
 tablepro-test-support.workspace = true
 csbindgen.workspace = true
 criterion.workspace = true

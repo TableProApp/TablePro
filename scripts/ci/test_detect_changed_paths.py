@@ -13,7 +13,7 @@ ZERO = "0" * 40
 
 SEED = [
     "apple/TablePro/App.swift",
-    "apple/Plugins/OracleDriverPlugin/OraclePlugin.swift",
+    "apple/Plugins/KafkaDriverPlugin/KafkaPlugin.swift",
     "apple/Packages/TableProCore/Sources/Core.swift",
     "apple/CHANGELOG.md",
     "README.md",
@@ -382,7 +382,7 @@ class DetectChangedPathsTests(unittest.TestCase):
         spec.write_text("sources:\n  - path: ../Packages/TableProCore\n", encoding="utf-8")
         self.seed = self.commit([])
         for suite in [
-            "macos", "macos-ui", "plugins", "ios", "oracle", "hana", "release", "swiftlint", "linux", "linux-docs", "linux-deps",
+            "macos", "macos-ui", "plugins", "ios", "hana", "release", "swiftlint", "linux", "linux-docs", "linux-deps",
             "packages", "zig-packages", "core", "windows",
         ]:
             with self.subTest(suite=suite):
@@ -399,7 +399,7 @@ class DetectChangedPathsTests(unittest.TestCase):
         for path in [
             "apple/TablePro/App.swift",
             "apple/TableProDockTile/TableProDockTile.swift",
-            "apple/Plugins/OracleDriverPlugin/OraclePlugin.swift",
+            "apple/Plugins/KafkaDriverPlugin/KafkaPlugin.swift",
             "apple/Plugins/TableProPluginKit/PluginKit.swift",
             "apple/Packages/TableProCore/Sources/Core.swift",
             "apple/Packages/TableProCore/Package.swift",
@@ -712,10 +712,9 @@ class DetectChangedPathsTests(unittest.TestCase):
 
     def test_plugins_runs_on_what_the_plugin_build_reads(self):
         for path in [
-            "apple/Plugins/OracleDriverPlugin/OraclePlugin.swift",
+            "apple/Plugins/KafkaDriverPlugin/KafkaPlugin.swift",
             "apple/Plugins/TableProPluginKit/PluginKit.swift",
             "apple/Packages/TableProCore/Sources/Core.swift",
-            "apple/Packages/TableProOracle/Package.swift",
             "apple/Native/HanaBridge/go.mod",
             "apple/Native/DamengBridge/src/lib.rs",
             "apple/Libs/checksums.sha256",
@@ -761,7 +760,7 @@ class DetectChangedPathsTests(unittest.TestCase):
         for path in [
             "apple/TablePro/App.swift",
             "apple/TableProDockTile/TableProDockTile.swift",
-            "apple/Plugins/OracleDriverPlugin/OraclePlugin.swift",
+            "apple/Plugins/KafkaDriverPlugin/KafkaPlugin.swift",
             "apple/Packages/TableProCore/Sources/Core.swift",
             "apple/project.yml",
             ".github/plugin-registry.json",
@@ -791,7 +790,7 @@ class DetectChangedPathsTests(unittest.TestCase):
         self.git("rm", "-q", "apple/changelog.d/3500.fixed.md")
         self.commit(["apple/CHANGELOG.md"])
         for suite in [
-            "macos", "macos-ui", "plugins", "ios", "oracle", "hana", "release", "shipped", "swiftlint", "linux",
+            "macos", "macos-ui", "plugins", "ios", "hana", "release", "shipped", "swiftlint", "linux",
             "linux-docs", "linux-deps", "packages", "core", "windows",
         ]:
             with self.subTest(suite=suite):
@@ -804,7 +803,7 @@ class DetectChangedPathsTests(unittest.TestCase):
         self.assertEqual(self.detect("macos", self.seed, head=change), (0, "true"))
 
     def test_changelog_files_run_no_suite(self):
-        for suite in ["macos", "plugins", "oracle", "hana", "release", "shipped"]:
+        for suite in ["macos", "plugins", "hana", "release", "shipped"]:
             for path in ["apple/CHANGELOG.md", "apple/changelog.d/3500.added.md", "apple/towncrier.toml", "appcast.xml"]:
                 with self.subTest(suite=suite, path=path):
                     self.assertEqual(self.verdict_after(suite, path), "false")

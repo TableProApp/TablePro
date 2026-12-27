@@ -178,6 +178,7 @@ fn kept_notice(notice: &DbError) -> ServerNotice {
         severity: notice.severity().to_owned(),
         message: clipped(notice.message()),
         code: Some(ServerCode::SqlState(notice.code().code().to_owned())),
+        unit: None,
     }
 }
 

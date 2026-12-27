@@ -53,11 +53,11 @@ pub use connections::{
     ConnectionListState, ConnectionOrigin, ConnectionStore, CredentialPassword, CredentialProfile, CredentialReference,
     DeviceOnly, FILE_ACCESS_PATH_FIELD, FileEdit, HandedProfile, ImportChange, ImportEntry, ImportPreview,
     ImportReport, ImportedConnection, KnownOrigin, LibraryChange, LibraryRead, LibraryWrite, LocalPasswordSource,
-    ProfileHandoverPlan, ProjectMembership, PulledProfileDeletion, Rebuilt, RemoteFileAccess, RemoveOutcome,
-    SavedConnection, SavedSshAuth, SavedSshConfig, SecretOwner, SecretOwnerKind, SocksProxy, SshJumpAuth, SshJumpHost,
-    SshProfile, SshRemoteFile, SshRoute, SshRouteHop, SshRouteTarget, SshTotp, SshTotpAlgorithm, SshTotpMode,
-    SyncedLibrary, TunnelCommand, TunnelCommandMethod, VaultAuth, VaultDatabaseRole, connect_timeout_in,
-    offers_file_access, set_connect_timeout_in,
+    NamedServer, ProfileHandoverPlan, ProjectMembership, PulledProfileDeletion, Rebuilt, RecordedServer,
+    RemoteFileAccess, RemoveOutcome, SavedConnection, SavedSshAuth, SavedSshConfig, SecretOwner, SecretOwnerKind,
+    SocksProxy, SshJumpAuth, SshJumpHost, SshProfile, SshRemoteFile, SshRoute, SshRouteHop, SshRouteTarget, SshTotp,
+    SshTotpAlgorithm, SshTotpMode, SyncedLibrary, TunnelCommand, TunnelCommandMethod, VaultAuth, VaultDatabaseRole,
+    connect_timeout_in, offers_file_access, set_connect_timeout_in,
 };
 pub use credentials::{
     CredentialDemand, CredentialError, KeyringCredentials, KeyringError, ResolvedSecret, SecretItemLabeler,

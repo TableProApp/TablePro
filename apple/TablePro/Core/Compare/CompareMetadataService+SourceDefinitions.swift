@@ -51,6 +51,7 @@ internal extension CompareMetadataService {
     nonisolated static func readViewDefinitions(
         _ views: [TableStructureRead],
         schema: String?,
+        forNewViews: Bool = false,
         using plugin: any PluginDatabaseDriver
     ) async throws -> [RoutineSourceRead] {
         var reads: [RoutineSourceRead] = []
@@ -64,7 +65,11 @@ internal extension CompareMetadataService {
                 signature: nil,
                 indexes: view.objectIndexes
             ) {
-                try await plugin.fetchViewDefinition(view: view.table.name, schema: viewSchema)
+                do {
+                    return try await plugin.fetchViewDefinition(view: view.table.name, schema: viewSchema)
+                } catch PluginObjectSourceError.notForEditor(let definition, _) where forNewViews {
+                    return definition
+                }
             })
         }
         return reads

@@ -7,7 +7,6 @@ import Foundation
 
 extension PluginMetadataRegistry {
     // ORACLE_MAINTAINED on 26ai Free plus the 19c and 11.2 predefined accounts; APEX_240200-style names can't be listed.
-    // OraclePlugin's seven lead, in its order, since registration puts a plugin's names before the curated ones.
     static let oracleSystemSchemaNames: [String] = [
         "SYS", "SYSTEM", "OUTLN", "DBSNMP", "APPQOSSYS", "WMSYS", "XDB",
         "ANONYMOUS", "APEX_PUBLIC_USER", "ASMSNMP", "AUDSYS", "BAASSYS", "CTXSYS",

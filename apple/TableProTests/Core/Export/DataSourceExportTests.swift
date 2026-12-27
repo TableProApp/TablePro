@@ -182,6 +182,19 @@ struct DataSourceExportTests {
         }
     }
 
+    @Test("A result with a value the driver could not read is not written to a file as if it were empty")
+    func unreadableValueStopsTheExport() async throws {
+        var rows = tableRows()
+        rows.unreadableColumn = "name"
+        let source = QueryResultExportDataSource(tableRows: rows, databaseType: .oracle, driver: nil)
+        let error = await #expect(throws: OracleEngineError.self) { _ = try await streamedRows(of: source) }
+        #expect(error?.failure == .valueNotExported(column: "name"))
+
+        rows.replace(rows: [["9", "Bo"]])
+        let reread = QueryResultExportDataSource(tableRows: rows, databaseType: .oracle, driver: nil)
+        #expect(try await streamedRows(of: reread) == [["9", "Bo"]])
+    }
+
     @Test("A detached data source streams every row, or only the rows it was given in that order")
     func detachedDataSourceStreamsRowSubset() async throws {
         let all = QueryResultExportDataSource(detachedRows: tableRows(), databaseTypeId: "DataFile")

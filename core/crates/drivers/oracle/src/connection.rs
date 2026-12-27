@@ -3,21 +3,23 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use deadpool::managed::{PoolError, TimeoutType};
+use deadpool::managed::{Object, PoolError, TimeoutType};
+use tablepro_core::admin::PrincipalManagement;
 use tablepro_core::column::ColumnInfo;
 use tablepro_core::ddl::{InboundForeignKey, OutboundForeignKey, TableDefinition};
 use tablepro_core::dialect::SqlDialect;
-use tablepro_core::dump::{DumpCatalog, DumpScope};
+use tablepro_core::dump::{DumpCatalog, DumpScope, TableScript};
 use tablepro_core::meta::{
     IndexInfo, ObjectDefinition, ObjectInfo, ObjectScope, RowIdentity, SchemaInfo, TableEstimate, TableInfo, TableRef,
 };
 use tablepro_core::statement::Statement;
 use tablepro_core::{
-    CallOptions, CommitResolution, CommitToken, Connection, DriverError, EditorSession, EditorSessionOptions,
-    ErrorCategory, ForeignKeyInfo, LinkState, LinkWatch, LivenessPolicy, LoginTimeout, LossPhase, OwnedCalls,
-    ReadStatement, ResultSink, RowLimit, ServerInfo, SessionFate, StreamSummary, TimeoutPhase, WorkspaceSettings,
-    WriteBatch, WriteKind, WriteLedger, WriteReport, bridged_sink,
+    CallOptions, CatalogDetails, CommitResolution, CommitToken, Connection, ConnectionWarning, DriverError,
+    EditorSession, EditorSessionOptions, ErrorCategory, ForeignKeyInfo, LinkState, LinkWatch, LivenessPolicy,
+    LoginTimeout, LossPhase, OwnedCalls, ReadStatement, ResultSink, RowLimit, ServerInfo, SessionFate, StreamSummary,
+    TimeoutPhase, WorkspaceSettings, WriteBatch, WriteKind, WriteLedger, WriteReport, bridged_sink,
 };
+use tokio::sync::RwLock;
 use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
@@ -28,7 +30,7 @@ use crate::dump;
 use crate::editor_session::OracleEditorSession;
 use crate::encode::{as_binds, encode_params};
 use crate::endpoint::OracleEndpoint;
-use crate::errors::map_pool_error;
+use crate::errors::{has_no_room_for_a_session, map_pool_error};
 use crate::pool::{OraclePool, probe_timeouts, workspace_timeouts};
 use crate::read_only_guard::refuse_writes;
 use crate::server::Server;
@@ -39,11 +41,14 @@ use crate::write_batch::{atomicity, perform};
 pub(crate) struct OracleConnection {
     endpoint: Arc<OracleEndpoint>,
     pool: OraclePool,
+    // The person's session, once it took the pool's only connection. A read holds the lock while it has one of the pool.
+    sharing: Arc<RwLock<Option<Arc<OracleEditorSession>>>>,
     calls: OwnedCalls,
     settings: WorkspaceSettings,
     server: Arc<Server>,
     dialect: Arc<OracleDialect>,
     link: LinkWatch,
+    warnings: Vec<ConnectionWarning>,
     closed: AtomicBool,
 }
 
@@ -53,21 +58,38 @@ impl OracleConnection {
         pool: OraclePool,
         settings: WorkspaceSettings,
         server: Server,
+        warnings: Vec<ConnectionWarning>,
     ) -> Self {
         Self {
+            warnings,
             calls: OwnedCalls::new(endpoint.liveness().cancel_grace),
             endpoint,
             pool,
+            sharing: Arc::default(),
             settings,
-            dialect: Arc::new(OracleDialect::new(server.info.major)),
+            dialect: Arc::new(OracleDialect::of(&server)),
             server: Arc::new(server),
             link: LinkWatch::new(),
             closed: AtomicBool::new(false),
         }
     }
 
+    pub(crate) fn server(&self) -> &Server {
+        &self.server
+    }
+
     fn liveness(&self) -> &LivenessPolicy {
         self.endpoint.liveness()
+    }
+
+    #[cfg(feature = "debugger")]
+    pub(crate) fn endpoint(&self) -> &Arc<OracleEndpoint> {
+        &self.endpoint
+    }
+
+    #[cfg(feature = "debugger")]
+    pub(crate) fn is_read_only(&self) -> bool {
+        self.settings.read_only
     }
 
     fn ensure_open(&self) -> Result<(), DriverError> {
@@ -80,19 +102,30 @@ impl OracleConnection {
     }
 
     // Oracle has no statement timeout of its own, so the workspace's is the call's deadline when it is nearer.
-    async fn read<T, W>(&self, options: CallOptions, work: W) -> Result<T, DriverError>
+    pub(crate) async fn read<T, W>(&self, options: CallOptions, work: W) -> Result<T, DriverError>
     where
         T: Send + 'static,
         W: FnOnce(&Session<'_>, &Server) -> Result<T, DriverError> + Send + 'static,
     {
         self.ensure_open()?;
         let options = bounded(&options, self.settings.statement_timeout);
+        let server = self.server.clone();
+        let own = tokio::select! {
+            biased;
+            () = options.cancel().cancelled() => return Err(DriverError::Cancelled),
+            own = self.sharing.clone().read_owned() => own,
+        };
+        if let Some(session) = own.as_ref().cloned() {
+            drop(own);
+            return session.read(options, move |session| work(session, &server)).await;
+        }
         let stop = Arc::new(OracleStop::default());
         let (pool, timeouts) = (self.pool.clone(), workspace_timeouts(self.liveness()));
-        let (work_stop, server) = (stop.clone(), self.server.clone());
+        let work_stop = stop.clone();
         let outcome = self
             .calls
             .run_read(options, OracleCall::new(), stop, move |mut call, request| async move {
+                let _own = own;
                 let result = match call.acquire(&pool, &timeouts, &request).await {
                     Ok(()) => {
                         call.read(&work_stop, &request, move |session| work(session, &server))
@@ -104,6 +137,23 @@ impl OracleConnection {
             })
             .await;
         self.settle(outcome).await
+    }
+
+    // Waits for the reads that run now, so the connection they have is there to take.
+    async fn share(
+        &self,
+        refused: DriverError,
+        options: &EditorSessionOptions,
+        cancel: &CancellationToken,
+    ) -> Result<Arc<OracleEditorSession>, DriverError> {
+        let sharing = cancel.run_until_cancelled(self.sharing.write()).await;
+        let mut sharing = sharing.ok_or(DriverError::Cancelled)?;
+        let Ok(own) = self.pool.timeout_get(&workspace_timeouts(self.liveness())).await else {
+            return Err(refused);
+        };
+        let session = OracleEditorSession::open_on(Object::take(own), &self.endpoint, options, cancel).await?;
+        *sharing = Some(session.clone());
+        Ok(session)
     }
 
     async fn stream_into(
@@ -169,8 +219,17 @@ fn bounded(options: &CallOptions, limit: Duration) -> CallOptions {
 
 #[async_trait]
 impl Connection for OracleConnection {
+    #[cfg(feature = "debugger")]
+    fn routine_debugger(&self) -> Option<&dyn tablepro_core::debug::RoutineDebugger> {
+        Some(self)
+    }
+
     fn server_info(&self) -> &ServerInfo {
         &self.server.info
+    }
+
+    fn principals(&self) -> Option<&dyn PrincipalManagement> {
+        Some(self)
     }
 
     fn dialect(&self) -> Arc<dyn SqlDialect> {
@@ -187,6 +246,10 @@ impl Connection for OracleConnection {
 
     fn lost(&self) -> WaitForCancellationFutureOwned {
         self.link.lost()
+    }
+
+    fn catalog_details(&self) -> Option<&dyn CatalogDetails> {
+        Some(self)
     }
 
     async fn probe(&self, options: CallOptions) -> Result<(), DriverError> {
@@ -249,6 +312,31 @@ impl Connection for OracleConnection {
         let dialect = *self.dialect;
         self.read(options, move |session, server| {
             dump::read_dump_catalog(session, server, &dialect, &scope)
+        })
+        .await
+    }
+
+    async fn fetch_table_script(
+        &self,
+        table: &TableRef,
+        options: CallOptions,
+    ) -> Result<Option<TableScript>, DriverError> {
+        let relation = self.server.relation(table);
+        let dialect = *self.dialect;
+        self.read(options, move |session, server| {
+            dump::read_table_script(session, server, &dialect, relation)
+        })
+        .await
+    }
+
+    async fn fetch_object_script(
+        &self,
+        object: &ObjectInfo,
+        options: CallOptions,
+    ) -> Result<Option<TableScript>, DriverError> {
+        let object = object.clone();
+        self.read(options, move |session, server| {
+            dump::read_object_script(session, server, &object)
         })
         .await
     }
@@ -438,14 +526,22 @@ impl Connection for OracleConnection {
         Ok(CommitResolution::Unresolvable)
     }
 
+    fn warnings(&self) -> Vec<ConnectionWarning> {
+        self.warnings.clone()
+    }
+
     async fn open_editor_session(
         &self,
         options: EditorSessionOptions,
         cancel: CancellationToken,
     ) -> Result<Arc<dyn EditorSession>, DriverError> {
         self.ensure_open()?;
-        let session = OracleEditorSession::open(&self.endpoint, options, cancel).await?;
-        Ok(session)
+        match OracleEditorSession::open(&self.endpoint, &options, &cancel).await {
+            Err(refused) if options.may_share_connection && has_no_room_for_a_session(&refused) => {
+                Ok(self.share(refused, &options, &cancel).await?)
+            }
+            opened => Ok(opened?),
+        }
     }
 
     async fn close(&self) -> Result<(), DriverError> {

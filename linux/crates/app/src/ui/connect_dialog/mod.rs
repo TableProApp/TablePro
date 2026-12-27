@@ -55,7 +55,7 @@ use self::pages::Page;
 use self::pem_validation::{PemState, PemValidation};
 pub use self::row_problem::show_problem;
 pub(crate) use self::tls_section::mode_label as tls_mode_label;
-use crate::services::file_key::{KeyAsker, KeyedConnection, establish_asking, opening_key, warning_text};
+use crate::services::file_key::{KeyAsker, KeyedConnection, establish_asking, opening_key};
 use crate::services::saved_connection_editor::SavedConnectionEditor;
 use crate::services::secret_changes::SecretChanges;
 use crate::services::session_context::CredentialSourceFactory;
@@ -1457,7 +1457,7 @@ impl ConnectDialog {
                     }
                     dialog.show_toast(&crate::i18n::gettext("Connection works"));
                     for warning in warnings {
-                        dialog.show_toast(&warning_text(warning));
+                        dialog.show_toast(&crate::ui::error_text::connection_warning_message(warning));
                     }
                 }
                 Ok(Err(ConnectError::Cancelled)) => {}

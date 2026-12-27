@@ -3,8 +3,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use tablepro_core::plan::ExplainVariant;
 use tablepro_core::{
-    ConfigError, ConnectOptions, ConnectTarget, Connection, DatabaseDriver, DriverCapabilities, DriverError,
-    UnsupportedFeature,
+    ConfigError, ConnectOptions, ConnectTarget, Connection, ConnectionWarning, DatabaseDriver, DriverCapabilities,
+    DriverError, UnsupportedFeature,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -14,6 +14,7 @@ use crate::endpoint::OracleEndpoint;
 use crate::errors::map_pool_error;
 use crate::pool::{OraclePool, build_pool};
 use crate::server::Server;
+use crate::tls_modes::settle;
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct OracleDriver;
@@ -46,13 +47,17 @@ impl DatabaseDriver for OracleDriver {
                 feature: UnsupportedFeature::DatabaseFile,
             });
         };
+        let mut setup_target = target.clone();
+        let mut warnings = Vec::new();
         if let Some(tls) = CAPABILITIES.tls.as_ref() {
-            target.tls.validate(tls, target.transport.kind().class())?;
+            let (settled, warning) = settle(&target.tls, tls, target.transport.kind().class())?;
+            setup_target.tls = settled;
+            warnings.extend(warning);
         }
         if !CAPABILITIES.supports(target.credentials.mode()) {
             return Err(DriverError::Config(ConfigError::AuthModeUnsupported));
         }
-        let (setup_target, liveness, settings) = (target.clone(), options.liveness, options.workspace_settings);
+        let (liveness, settings) = (options.liveness, options.workspace_settings);
         let environment = options.environment.clone();
         let endpoint = Arc::new(
             tablepro_net::tls::set_up_off_runtime(move || {
@@ -68,12 +73,13 @@ impl DatabaseDriver for OracleDriver {
             opened = first_member(&pool, &endpoint, &cancel) => opened,
         };
         match opened {
-            Ok(server) => Ok(Arc::new(OracleConnection::new(
-                endpoint,
-                pool,
-                options.workspace_settings,
-                server,
-            ))),
+            Ok((server, expiry)) => {
+                warnings.extend(expiry);
+                let settings = options.workspace_settings;
+                Ok(Arc::new(OracleConnection::new(
+                    endpoint, pool, settings, server, warnings,
+                )))
+            }
             Err(error) => {
                 pool.close();
                 Err(endpoint.explain(error).await)
@@ -86,8 +92,9 @@ async fn first_member(
     pool: &OraclePool,
     endpoint: &OracleEndpoint,
     cancel: &CancellationToken,
-) -> Result<Server, DriverError> {
+) -> Result<(Server, Option<ConnectionWarning>), DriverError> {
     let link = pool.get().await.map_err(map_pool_error)?;
     let gate = Arc::new(link.gate()?);
-    endpoint.within_login(cancel, link.work(gate, Server::read)).await
+    let server = endpoint.within_login(cancel, link.work(gate, Server::read)).await?;
+    Ok((server, link.login_warning()))
 }

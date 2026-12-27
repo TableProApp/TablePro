@@ -987,7 +987,9 @@ fn file_name(path: &Path) -> String {
     )
 }
 
+// Most of them save a connection to PostgreSQL or SQLite.
 #[cfg(test)]
+#[cfg(feature = "engines")]
 mod tests {
     use std::collections::HashMap;
     use std::sync::Mutex;

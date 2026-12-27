@@ -30,6 +30,25 @@ struct SQLGateLexingTests {
         #expect(Self.classify("SELECT 1 IN [pragma_optimize]--]\n(65538)", "SQLite").tier == .write)
     }
 
+    @Test("Oracle's full-width comment marks do not hide the statement after them", arguments: [
+        "SELECT 1 FROM dual \u{FF0F}*'*/; DROP TABLE t --'",
+        "SELECT 1 FROM dual \u{FF0D}-'\n; DROP TABLE t --'",
+        "SELECT 1 FROM dual\n\u{0C}/\nDROP TABLE t",
+        "SELECT 1 FROM dual\n/\u{0B}\nDROP TABLE t",
+    ])
+    func oracleWideCommentsAndSlashLines(sql: String) throws {
+        #expect(Self.classify(sql, "Oracle").tier == .destructive)
+        let grammar = try #require(SQLLexicalProfile.curated(forDatabaseTypeId: "Oracle")).grammar
+        #expect(SQLStatementScanner.allStatements(in: sql, grammar: grammar).count == 2)
+    }
+
+    @Test("A full-width mark that starts no comment stays code")
+    func wideMarksOutsideOracle() throws {
+        let sql = "SELECT 1 \u{FF0F}*'*/; DROP TABLE t --'"
+        let grammar = try #require(SQLLexicalProfile.curated(forDatabaseTypeId: "PostgreSQL")).grammar
+        #expect(SQLStatementScanner.allStatements(in: sql, grammar: grammar).count == 1)
+    }
+
     @Test("Of bracketed names side by side the call is the last one's")
     func bracketedNamesSideBySide() {
         let table = "CREATE TABLE [dbo].[x]([a] [int] NULL, [b] [varchar](50) NULL, [c] [decimal](10, 2))"

@@ -243,6 +243,7 @@ mod tests {
 
     fn index(name: &str, keys: &[(&str, bool)]) -> IndexInfo {
         IndexInfo {
+            schema: None,
             name: name.to_owned(),
             keys: keys
                 .iter()

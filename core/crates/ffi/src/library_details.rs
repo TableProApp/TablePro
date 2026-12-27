@@ -10,7 +10,7 @@ use tablepro_storage::{
 use uuid::Uuid;
 
 use crate::error::CoreError;
-use crate::library::{ConnectionLibrary, SshSettings, parse_id, ssh_settings};
+use crate::library::{ConnectionLibrary, SshSettings, TlsModeTag, parse_id, ssh_settings};
 
 // What a connection carries beyond the form's fields: what runs and what is sent from it, its profile
 // links and its plugin fields. Every app keeps these, and the ones it shows nothing for come back unchanged.
@@ -112,6 +112,22 @@ pub struct DeviceSettingsRecord {
     // The record's own database where the connection opens the DuckDB file a Mac named; None from the Apple apps.
     #[uniffi(default = None)]
     pub recorded_database: Option<String>,
+    // The record's own server where the connection opens the libSQL one a Mac named; None from the Apple apps.
+    #[uniffi(default = None)]
+    pub recorded_server: Option<RecordedServerRecord>,
+    // The engine the record names, where it opens with another engine's driver, kept the same way.
+    #[uniffi(default = None)]
+    pub recorded_type: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct RecordedServerRecord {
+    pub driver_id: String,
+    pub host: String,
+    pub port: u16,
+    pub tls_mode: TlsModeTag,
+    // Whether the connection had a tunnel or a proxy as it was read, so a save knows one was turned on or off.
+    pub tunnelled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -257,6 +273,8 @@ impl ConnectionLibrary {
             let updated = store.update_blocking(id, |saved| {
                 keep_unknown_tunnel_members(&mut device, &saved.device);
                 device.recorded_database = saved.device.recorded_database.take();
+                device.recorded_server = saved.device.recorded_server.take();
+                device.recorded_type = saved.device.recorded_type.take();
                 saved.device = device;
             })?;
             updated
@@ -573,6 +591,17 @@ impl From<&DeviceOnly> for DeviceSettingsRecord {
             tls_mode_unsettled: device.tls_mode_unsettled,
             ssh_profile_unlinked: device.ssh_profile_unlinked,
             recorded_database: device.recorded_database.clone(),
+            recorded_server: device.recorded_server.as_ref().map(|held| {
+                let server = held.recorded();
+                RecordedServerRecord {
+                    driver_id: server.driver_id.clone(),
+                    host: server.host.clone(),
+                    port: server.port,
+                    tls_mode: server.tls_mode.into(),
+                    tunnelled: held.is_tunnelled(),
+                }
+            }),
+            recorded_type: device.recorded_type.clone(),
         }
     }
 }
@@ -635,6 +664,9 @@ impl From<DeviceSettingsRecord> for DeviceOnly {
             tls_mode_unsettled: record.tls_mode_unsettled,
             ssh_profile_unlinked: record.ssh_profile_unlinked,
             recorded_database: record.recorded_database,
+            // `connection_from` restores it, against the fields it comes with.
+            recorded_server: None,
+            recorded_type: record.recorded_type,
         }
     }
 }

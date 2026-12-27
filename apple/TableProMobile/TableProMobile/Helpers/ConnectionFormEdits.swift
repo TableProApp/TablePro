@@ -2,7 +2,6 @@ import Foundation
 import TableProConnectionLibrary
 import TableProDuckDBCore
 import TableProModels
-import TableProOracleCore
 
 nonisolated struct ConnectionFormEdits: Equatable, Sendable {
     nonisolated struct JumpHostEdit: Equatable, Sendable, Identifiable {

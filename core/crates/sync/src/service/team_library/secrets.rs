@@ -37,6 +37,8 @@ pub(super) struct SecretTarget {
     pub(super) secrets: Vec<TeamSecret>,
     pub(super) cleared: Vec<SecretKind>,
     pub(super) held: Option<Value>,
+    // The team deleted the connection, so the last copies of its secrets may be the ones kept beside the store.
+    pub(super) against_deletion: bool,
 }
 
 // What one connection's publish writes of its envelopes, or why this device could not seal them.
@@ -246,8 +248,21 @@ impl ServiceSync {
         let held = self.team_envelopes(scope).await?;
         let of = |connection: &str| -> Vec<&TeamLibraryEnvelope> {
             held.iter()
-                .filter(|envelope| parent_of(envelope).is_some_and(|(parent, _)| library_ids_match(parent, connection)))
+                .filter(|envelope| belongs_to(&envelope.id, connection))
                 .collect()
+        };
+        let kept = self.team_local(scope).await?.kept_envelopes;
+        let last_copies = |target: &SecretTarget| -> Vec<&TeamLibraryEnvelope> {
+            let mut copies = of(&target.id);
+            if target.against_deletion {
+                let here: HashSet<&str> = copies.iter().map(|envelope| envelope.id.as_str()).collect();
+                let gone = |envelope: &&TeamLibraryEnvelope| {
+                    belongs_to(&envelope.id, &target.id) && !here.contains(envelope.id.as_str())
+                };
+                let gone: Vec<&TeamLibraryEnvelope> = kept.iter().filter(gone).collect();
+                copies.extend(gone);
+            }
+            copies
         };
         let mut writes = EnvelopeWrites::default();
         for connection in removed {
@@ -273,7 +288,7 @@ impl ServiceSync {
         let mut removes = Vec::new();
         for target in targets {
             match self
-                .target_writes(team, version, info.role, &target, &of(&target.id))
+                .target_writes(team, version, info.role, &target, &last_copies(&target))
                 .await?
             {
                 TargetWrites::Writes {
@@ -416,6 +431,15 @@ impl ServiceSync {
             self.team_commit_check()?;
             self.store_write_holding(read, move |store| store.remove_envelopes_blocking(&team, &removes))
                 .await?;
+            // Keep Mine brings back no secret the person cleared.
+            let kept = self.team_local(scope).await?.kept_envelopes;
+            if kept.iter().any(|envelope| writes.removes.contains(&envelope.id)) {
+                let removes = writes.removes.clone();
+                self.update_local_holding(scope, read, move |local| {
+                    local.kept_envelopes.retain(|envelope| !removes.contains(&envelope.id));
+                })
+                .await?;
+            }
         }
         Ok(())
     }

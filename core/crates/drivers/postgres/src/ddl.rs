@@ -792,7 +792,7 @@ fn plain_storage(new_type: &ResolvedType) -> bool {
                     | ColumnKind::Date
                     | ColumnKind::Time { .. }
                     | ColumnKind::Timestamp { .. }
-                    | ColumnKind::Interval
+                    | ColumnKind::Interval(_)
                     | ColumnKind::Uuid
                     | ColumnKind::Network(NetworkFamily::MacAddr | NetworkFamily::MacAddr8)
             )
@@ -1061,6 +1061,7 @@ mod tests {
             descending: false,
         };
         let index = |name: &str, definition: Option<&str>| IndexInfo {
+            schema: None,
             name: name.to_owned(),
             keys: vec![keys("email")],
             unique: false,
@@ -1097,6 +1098,7 @@ mod tests {
         line.nullable = false;
         draft.columns = vec![order, line, typed("sku", "text")];
         draft.indexes = vec![IndexInfo {
+            schema: None,
             name: "lines_by_sku".to_owned(),
             keys: vec![IndexKey::Column {
                 name: "sku".to_owned(),
@@ -1349,6 +1351,7 @@ mod tests {
     fn dropped_indexes_go_before_the_combined_alter_and_new_ones_after() {
         let mut original = users();
         original.indexes = vec![IndexInfo {
+            schema: None,
             name: "by_email".to_owned(),
             keys: vec![IndexKey::Column {
                 name: "email".to_owned(),
@@ -1366,6 +1369,7 @@ mod tests {
             draft.columns.retain(|column| column.name != "email");
             draft.columns.push(typed("nickname", "text"));
             draft.indexes.push(IndexInfo {
+                schema: None,
                 name: "by_lower_nickname".to_owned(),
                 keys: vec![IndexKey::Expression {
                     sql: "lower(nickname)".to_owned(),
@@ -1394,6 +1398,7 @@ mod tests {
     fn the_index_of_a_unique_constraint_goes_with_the_constraint() {
         let mut original = users();
         original.indexes = vec![IndexInfo {
+            schema: None,
             name: "users_email_key".to_owned(),
             keys: vec![IndexKey::Column {
                 name: "email".to_owned(),

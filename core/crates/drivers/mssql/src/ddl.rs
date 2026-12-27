@@ -822,6 +822,7 @@ mod tests {
     fn the_script_keeps_a_stated_clustered_index_and_disables_last() {
         let mut table = orders();
         let index = |name: &str, column: &str, definition: &str| tablepro_core::IndexInfo {
+            schema: None,
             name: name.to_owned(),
             keys: vec![tablepro_core::meta::IndexKey::Column {
                 name: column.to_owned(),
@@ -956,6 +957,7 @@ mod tests {
         sku.comment = Some("stock unit".to_owned());
         draft.columns = vec![order, line, sku];
         draft.indexes = vec![tablepro_core::meta::IndexInfo {
+            schema: None,
             name: "by_sku".to_owned(),
             keys: vec![tablepro_core::meta::IndexKey::Column {
                 name: "sku".to_owned(),
@@ -1157,6 +1159,7 @@ mod tests {
     #[test]
     fn an_index_drops_by_its_name_and_a_unique_constraint_as_one() {
         let index = |name: &str, unique: bool, definition: Option<&str>| IndexInfo {
+            schema: None,
             name: name.to_owned(),
             keys: vec![tablepro_core::meta::IndexKey::Column {
                 name: "note".to_owned(),

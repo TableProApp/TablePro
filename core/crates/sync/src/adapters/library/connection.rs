@@ -81,11 +81,22 @@ pub enum DriverNames {
 }
 
 impl DriverNames {
-    fn wire_name(self, driver: &str) -> &str {
+    fn wire_name(self, saved: &SavedConnection) -> &str {
+        let driver = saved.driver_id.as_str();
         match self {
             Self::Mac => driver,
-            Self::Core => wire_type(driver),
+            // Another driver picked since leaves the record's name behind.
+            Self::Core => match saved.device.recorded_type.as_deref() {
+                Some(recorded) if core_driver(recorded) == driver => recorded,
+                _ => wire_type(driver),
+            },
         }
+    }
+
+    // The record's own name, where writing the driver's would change it.
+    fn recorded_type(self, name: &str) -> Option<String> {
+        let shares_a_driver = self == Self::Core && wire_type(core_driver(name)) != name;
+        shares_a_driver.then(|| name.to_owned())
     }
 
     fn store_name(self, name: &str) -> &str {
@@ -387,11 +398,14 @@ pub(super) fn to_wire(
     profile: Option<&SshProfile>,
     names: DriverNames,
 ) -> Value {
+    let mut recorded = saved.clone();
+    recorded.name_recorded_server();
+    let saved = &recorded;
     let details = &saved.details;
     let tunnel_on = saved.ssh.as_ref().is_some_and(|ssh| ssh.enabled);
     let mut out = Object::default();
     out.put("name", saved.name.as_str())
-        .put("type", names.wire_name(&saved.driver_id))
+        .put("type", names.wire_name(saved))
         .put("host", saved.host.as_str())
         .put("port", saved.port)
         .put("database", saved.recorded_database())
@@ -472,9 +486,16 @@ pub(super) fn model(id: Uuid, fields: &Value, held: Option<Held<'_>>, names: Dri
     let mut saved = read(id, fields, held.map(|held| held.saved), names);
     let mut favorite = boolean(fields, "is_favorite").unwrap_or(false);
     if let Some(held) = held {
+        let mut recorded = held.saved.clone();
+        recorded.name_recorded_server();
+        let held = Held {
+            saved: &recorded,
+            ..held
+        };
         keep(&mut saved, &mut favorite, fields, held, names);
     }
     saved.open_mac_file();
+    saved.open_libsql_server();
     (saved, favorite)
 }
 
@@ -541,6 +562,7 @@ fn read(id: Uuid, fields: &Value, stored: Option<&SavedConnection>, names: Drive
             origin: ConnectionOrigin::Known(KnownOrigin::Synced),
             tls_mode_unsettled: boolean(fields, TLS_MODE_UNSETTLED).unwrap_or(false),
             ssh_profile_unlinked: boolean(fields, SSH_PROFILE_UNLINKED).unwrap_or(false),
+            recorded_type: names.recorded_type(text(fields, "type").unwrap_or_default()),
             ..DeviceOnly::default()
         },
         unknown: unknown_members(fields, MEMBERS),
@@ -562,9 +584,6 @@ fn keep(saved: &mut SavedConnection, favorite: &mut bool, fields: &Value, held: 
     let kept = &stored.details;
     if same("name") {
         saved.name.clone_from(&stored.name);
-    }
-    if same("type") {
-        saved.driver_id.clone_from(&stored.driver_id);
     }
     if same("color") {
         saved.color = stored.color;
@@ -626,6 +645,8 @@ fn keep(saved: &mut SavedConnection, favorite: &mut bool, fields: &Value, held: 
         tls_mode_unsettled: saved.device.tls_mode_unsettled,
         ssh_profile_unlinked: saved.device.ssh_profile_unlinked,
         recorded_database: None,
+        recorded_server: None,
+        recorded_type: saved.device.recorded_type.take(),
         ..stored.device.clone()
     };
     saved.last_opened_at = stored.last_opened_at;

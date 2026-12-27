@@ -259,7 +259,7 @@ internal struct ShareSheet: View {
 
     private var previewSection: some View {
         Section {
-            if let message = model.resultGoneMessage {
+            if let message = model.noRowsMessage {
                 NoticeLabel(message, severity: .error)
                     .accessibilityIdentifier("share-sheet-result-gone")
             } else if model.isSnapshotTooLarge {

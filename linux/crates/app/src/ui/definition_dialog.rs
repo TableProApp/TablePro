@@ -81,6 +81,9 @@ fn refusal_note(refusal: EditorRefusal) -> String {
         EditorRefusal::MadeWithOther => crate::i18n::gettext(
             "This sequence belongs to an identity column and is made with its table, so it does not open in the editor.",
         ),
+        EditorRefusal::LosesTriggers => crate::i18n::gettext(
+            "Running this definition would drop the triggers on this view, so it does not open in the editor. Copy takes it as the server keeps it.",
+        ),
     }
 }
 

@@ -209,6 +209,7 @@ extension PluginManager {
         try PluginCodeSignatureVerifier.verify(bundle: sourceBundle)
         try Self.validateBundleVersions(sourceBundle)
         let bundleId = sourceBundle.bundleIdentifier ?? url.lastPathComponent
+        try refuseCompiledDriverFile(bundleId)
         try reserveInstall(of: bundleId)
         defer { installsInFlight.remove(bundleId) }
 
@@ -248,6 +249,7 @@ extension PluginManager {
         PluginInstaller.stripQuarantine(at: bundleURL)
 
         let bundleId = bundle.bundleIdentifier ?? bundleURL.lastPathComponent
+        try refuseCompiledDriverFile(bundleId)
         try reserveInstall(of: bundleId)
         defer { installsInFlight.remove(bundleId) }
 

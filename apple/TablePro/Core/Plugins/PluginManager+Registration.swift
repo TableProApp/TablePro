@@ -164,7 +164,7 @@ extension PluginManager {
 
     func isDriverInstalled(for databaseType: DatabaseType) -> Bool {
         let typeId = databaseType.pluginTypeId
-        return driverPlugins[typeId] != nil || lazyDriverURLs[typeId] != nil
+        return driverPlugins[typeId] != nil || compiledDriver(servingTypeId: typeId) != nil || lazyDriverURLs[typeId] != nil
     }
 
     func sqlDialect(for databaseType: DatabaseType) -> SQLDialectDescriptor? {

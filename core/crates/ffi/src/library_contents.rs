@@ -6,8 +6,8 @@ use tablepro_core::{AuthMode, ExternalAccess, NetworkOptions};
 use tablepro_records::cloudkit::library::{icon_for_symbol, symbol_for_icon};
 use tablepro_storage::{
     ConnectionDetails, ConnectionGroup, ConnectionGroupName, ConnectionList, ConnectionProject, ConnectionTag,
-    ConnectionTagName, CredentialPassword, CredentialProfile, DeviceOnly, LibraryWrite, SavedConnection, SshProfile,
-    StorageError,
+    ConnectionTagName, CredentialPassword, CredentialProfile, DeviceOnly, LibraryWrite, NamedServer, SavedConnection,
+    SshProfile, StorageError,
 };
 use uuid::Uuid;
 
@@ -254,6 +254,7 @@ pub(crate) fn stored_connection(
     let (mut saved, file) = connection_from(id, record, before)?;
     let Some(before) = before else {
         saved.set_database_file(file);
+        saved.settle_libsql_server();
         take_oracle_login(&mut saved, oracle);
         return Ok(saved);
     };
@@ -313,6 +314,7 @@ fn connection_from(
     ) {
         route.unknown.clone_from(&held.unknown);
     }
+    let recorded_server = device.recorded_server.clone().filter(|_| before.is_none());
     let mut device = DeviceOnly::from(device);
     if let (Some(tunnel), Some(held)) = (
         device.tunnel_command.as_mut(),
@@ -323,13 +325,15 @@ fn connection_from(
     // The store names the record's own `database` from it, so a write keeps the stored one, as set_device_settings does.
     if let Some(before) = before {
         device.recorded_database.clone_from(&before.device.recorded_database);
+        device.recorded_server.clone_from(&before.device.recorded_server);
+        device.recorded_type.clone_from(&before.device.recorded_type);
     }
     let tls_unknown = before.map(|before| before.tls.unknown.clone()).unwrap_or_default();
     let ssh_unknown = before
         .and_then(|before| before.ssh.as_ref())
         .map(|ssh| ssh.unknown.clone())
         .unwrap_or_default();
-    let saved = SavedConnection {
+    let mut saved = SavedConnection {
         id,
         name: connection.name,
         driver_id: connection.driver_id,
@@ -376,6 +380,15 @@ fn connection_from(
         device,
         unknown: before.map(|before| before.unknown.clone()).unwrap_or_default(),
     };
+    if let Some(server) = recorded_server {
+        let recorded = NamedServer {
+            driver_id: server.driver_id,
+            host: server.host,
+            port: server.port,
+            tls_mode: server.tls_mode.into(),
+        };
+        saved.restore_recorded_server(recorded, server.tunnelled);
+    }
     Ok((saved, connection.database))
 }
 

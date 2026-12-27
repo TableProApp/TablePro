@@ -16,7 +16,7 @@ public sealed class NoticeTests : IDisposable
     [Fact]
     public void ANoticeKeepsItsSeverityMessageAndCode()
     {
-        var mapped = Mapping.Event(new Native.RunEvent.Notice("WARNING", "w", "01000"));
+        var mapped = Mapping.Event(new Native.RunEvent.Notice("WARNING", "w", "01000", null));
 
         Assert.Equal(new QueryEvent.Notice("WARNING", "w", "01000"), mapped);
     }

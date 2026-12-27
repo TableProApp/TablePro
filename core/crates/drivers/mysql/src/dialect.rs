@@ -338,7 +338,7 @@ fn column_param_type(column: &ColumnInfo) -> ParamType {
             ..
         } => ParamType::TimestampTz,
         ColumnKind::Timestamp { .. } => ParamType::Timestamp,
-        ColumnKind::Interval => ParamType::Interval,
+        ColumnKind::Interval(_) => ParamType::Interval,
         ColumnKind::BitString { .. } => ParamType::UInt64,
         ColumnKind::Network(_)
         | ColumnKind::Xml

@@ -195,6 +195,7 @@ mod tests {
             severity: "NOTICE".to_owned(),
             message: "row 1".to_owned(),
             code: None,
+            unit: None,
         }))
         .await;
         sink.accept(ResultEvent::NoticeLimitReached { retained: 1 }).await;
@@ -206,6 +207,7 @@ mod tests {
                     severity: "NOTICE".to_owned(),
                     message: "row 1".to_owned(),
                     code: None,
+                    unit: None,
                 },
                 RunEvent::NoticeLimitReached { retained: 1 },
             ]

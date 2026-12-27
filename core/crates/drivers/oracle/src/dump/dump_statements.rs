@@ -1,13 +1,18 @@
 use std::collections::HashMap;
 
-use tablepro_core::ddl::ddl_sql::{column_list, default_sql};
+use tablepro_core::ddl::ddl_sql::column_list;
 use tablepro_core::ddl::{BuildDdlError, ColumnDefinition, ColumnVisibility, IdentityStyle};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::dump::DumpStatement;
 use tablepro_core::meta::TableRef;
+use tablepro_core::sql_syntax::SqlGrammar;
+use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan, ScriptTokenKind};
 
 use super::dump_values::pieces;
+use crate::catalog::TableIndex;
+use crate::ddl::{collate_sql, default_sql, expression_sql, type_sql};
 use crate::dialect::{OracleDialect, quote, string_literal};
+use crate::fragment::one_expression;
 
 pub(super) fn qualified(owner: &str, name: &str) -> String {
     format!("{}.{}", quote(owner), quote(name))
@@ -60,7 +65,10 @@ fn column_sql(
         Some(catalog) => catalog.declaration.as_sql(),
         None => info.column_type.name.as_str(),
     };
-    let mut sql = format!("{} {declared}", quote(&info.name));
+    let mut sql = format!("{} {}", quote(&info.name), type_sql(dialect, &info.name, declared)?);
+    if let Some(collation) = &attributes.collation {
+        sql.push_str(&format!(" {}", collate_sql(&info.name, collation)?));
+    }
     if attributes.visibility == ColumnVisibility::Invisible {
         sql.push_str(" INVISIBLE");
     }
@@ -79,7 +87,7 @@ fn column_sql(
     if let Some(generated) = &attributes.generated {
         sql.push_str(&format!(
             " GENERATED ALWAYS AS ({}) VIRTUAL",
-            generated.expression.as_sql()
+            expression_sql(&info.name, &generated.expression)?
         ));
     } else if let Some(default) = default_sql(dialect, &info.name, &info.default, &info.column_type)? {
         sql.push_str(&format!(" {default_clause} {default}"));
@@ -143,7 +151,30 @@ impl Constraint {
         (!self.generated_name).then_some(self.name.as_str())
     }
 
-    pub(super) fn add_to(&self, dialect: &OracleDialect, table: &str) -> String {
+    // The columns an index keeps apart for it, while it is on.
+    fn indexed_columns(&self) -> Option<&[String]> {
+        match &self.rule {
+            Rule::PrimaryKey(columns) | Rule::Unique(columns) if !self.disabled => Some(columns),
+            _ => None,
+        }
+    }
+
+    pub(super) fn index<'a>(&self, indexes: &'a [TableIndex]) -> Option<&'a TableIndex> {
+        let columns = self.indexed_columns()?;
+        indexes.iter().find(|index| index.can_serve(&self.name, columns))
+    }
+
+    // Whether adding it makes `index` again. An index with its name already makes that fail.
+    pub(super) fn brings(&self, index: &TableIndex, table_owner: &str, indexes: &[TableIndex]) -> bool {
+        let taken = indexes
+            .iter()
+            .any(|other| other.owner == table_owner && other.name == self.name && other.name != index.name);
+        let columns = self.indexed_columns();
+        !taken && columns.is_some_and(|columns| index.comes_with(table_owner, &self.name, columns, self.deferrable))
+    }
+
+    // `index` is one that is there already. `None` where its condition or its action is more than one.
+    pub(super) fn add_to(&self, dialect: &OracleDialect, table: &str, index: Option<&str>) -> Option<String> {
         let name = self
             .chosen_name()
             .map(|name| format!("CONSTRAINT {} ", quote(name)))
@@ -151,17 +182,19 @@ impl Constraint {
         let rule = match &self.rule {
             Rule::PrimaryKey(columns) => format!("PRIMARY KEY ({})", column_list(dialect, columns)),
             Rule::Unique(columns) => format!("UNIQUE ({})", column_list(dialect, columns)),
-            // A line comment at the end would take the bracket.
-            Rule::Check(condition) if condition.contains("--") => format!("CHECK ({condition}\n)"),
-            Rule::Check(condition) => format!("CHECK ({condition})"),
+            Rule::Check(condition) => format!("CHECK ({})", one_expression(condition)?),
             Rule::ForeignKey(columns, references) => {
-                let action = references.on_delete.as_deref().filter(|action| *action != "NO ACTION");
+                let action = match references.on_delete.as_deref() {
+                    None | Some("NO ACTION") => "",
+                    Some("CASCADE") => " ON DELETE CASCADE",
+                    Some("SET NULL") => " ON DELETE SET NULL",
+                    Some(_) => return None,
+                };
                 format!(
-                    "FOREIGN KEY ({}) REFERENCES {} ({}){}",
+                    "FOREIGN KEY ({}) REFERENCES {} ({}){action}",
                     column_list(dialect, columns),
                     references.table,
-                    column_list(dialect, &references.columns),
-                    action.map(|action| format!(" ON DELETE {action}")).unwrap_or_default()
+                    column_list(dialect, &references.columns)
                 )
             }
         };
@@ -171,11 +204,13 @@ impl Constraint {
             (true, true) => " DEFERRABLE INITIALLY DEFERRED",
         };
         let state = match (self.disabled, self.validated) {
-            (true, _) => " DISABLE",
+            (true, true) => " DISABLE VALIDATE",
+            (true, false) => " DISABLE",
             (false, false) => " ENABLE NOVALIDATE",
             (false, true) => "",
         };
-        format!("ALTER TABLE {table} ADD {name}{rule}{deferral}{state}")
+        let index = index.map(|index| format!(" USING INDEX {index}")).unwrap_or_default();
+        Some(format!("ALTER TABLE {table} ADD {name}{rule}{deferral}{index}{state}"))
     }
 }
 
@@ -198,13 +233,29 @@ pub(super) struct ViewColumn {
     pub(super) comment: Option<String>,
 }
 
-// FORCE makes the view whether or not its text compiles, as the one it was read from.
-pub(super) fn create_view(name: &str, columns: &[ViewColumn], invoker: bool, text: &str) -> String {
-    let bequeath = if invoker { " BEQUEATH CURRENT_USER" } else { "" };
-    format!(
-        "CREATE OR REPLACE FORCE VIEW {name}{}{bequeath} AS\n{text}",
-        column_names(columns)
-    )
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct View {
+    pub(super) name: String,
+    pub(super) columns: Vec<ViewColumn>,
+    pub(super) invoker: bool,
+    // A plain view can't take the place of one (ORA-42305), nor have its triggers.
+    pub(super) editioning: bool,
+    pub(super) text: String,
+}
+
+impl View {
+    // `forced` makes the view whether or not its text compiles, as the one it was read from.
+    pub(super) fn create(&self, forced: bool) -> String {
+        let force = if forced { " FORCE" } else { "" };
+        let editioning = if self.editioning { " EDITIONING" } else { "" };
+        let bequeath = if self.invoker { " BEQUEATH CURRENT_USER" } else { "" };
+        format!(
+            "CREATE OR REPLACE{force}{editioning} VIEW {}{}{bequeath} AS\n{}",
+            self.name,
+            column_names(&self.columns),
+            self.text
+        )
+    }
 }
 
 fn column_names(columns: &[ViewColumn]) -> String {
@@ -221,10 +272,20 @@ fn column_names(columns: &[ViewColumn]) -> String {
     }
 }
 
+// Where a materialized view had its rows from as it was made.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Build {
+    #[default]
+    Immediate,
+    Deferred,
+    Prebuilt,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct MaterializedView {
     pub(super) name: String,
     pub(super) columns: Vec<ViewColumn>,
+    pub(super) build: Build,
     pub(super) mode: String,
     pub(super) method: String,
     pub(super) by_rowid: bool,
@@ -234,11 +295,15 @@ pub(super) struct MaterializedView {
 }
 
 impl MaterializedView {
-    pub(super) fn create(&self, with_rows: bool) -> String {
-        let build = if with_rows { "IMMEDIATE" } else { "DEFERRED" };
+    pub(super) fn create(&self) -> String {
+        let build = match self.build {
+            Build::Immediate => "BUILD IMMEDIATE",
+            Build::Deferred => "BUILD DEFERRED",
+            Build::Prebuilt => "ON PREBUILT TABLE",
+        };
         let rewrite = if self.rewrites { " ENABLE QUERY REWRITE" } else { "" };
         format!(
-            "CREATE MATERIALIZED VIEW {}{}\nBUILD {build}\n{}{rewrite}\nAS\n{}",
+            "CREATE MATERIALIZED VIEW {}{}\n{build}\n{}{rewrite}\nAS\n{}",
             self.name,
             column_names(&self.columns),
             self.refresh(),
@@ -267,13 +332,23 @@ impl MaterializedView {
 
 // ALL_SOURCE keeps each ALTER TYPE as text after the type's own, and Oracle runs each alone.
 pub(super) fn split_alterations(lines: &[String]) -> Vec<String> {
+    let source = lines.concat();
+    let settings = LexicalSettings::default_for(SqlGrammar::Oracle);
+    let plan = ScriptPlan::build(&source, SqlGrammar::Oracle, settings);
+    let is_word = |at: usize| {
+        let mut tokens = plan.tokens(at..at + 1);
+        tokens.next().is_some_and(|token| token.kind == ScriptTokenKind::Word)
+    };
+    let mut next = 0;
     let mut statements: Vec<String> = Vec::new();
     for line in lines {
+        let first = next + line.len() - line.trim_start().len();
+        next += line.len();
         let mut words = line.split_whitespace();
         let alters = matches!(
             (words.next(), words.next()),
             (Some(verb), Some(kind)) if verb.eq_ignore_ascii_case("ALTER") && kind.eq_ignore_ascii_case("TYPE")
-        );
+        ) && is_word(first);
         match statements.last_mut() {
             Some(last) if !alters => last.push_str(line),
             _ => statements.push(line.clone()),
@@ -285,7 +360,7 @@ pub(super) fn split_alterations(lines: &[String]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use tablepro_core::column::{ColumnDefault, ColumnInfo, SqlExpression};
-    use tablepro_core::ddl::{ColumnAttributes, GeneratedColumn, GeneratedStorage, UnmodeledAttribute};
+    use tablepro_core::ddl::{CollationName, ColumnAttributes, GeneratedColumn, GeneratedStorage, UnmodeledAttribute};
     use tablepro_core::value::Value;
 
     use super::*;
@@ -379,6 +454,25 @@ mod tests {
     }
 
     #[test]
+    fn a_column_keeps_how_its_text_compares() {
+        let collated = |name: &str| {
+            let mut code = column("CODE", "VARCHAR2(20 CHAR)");
+            code.attributes.collation = Some(CollationName::new(None, name));
+            code.attributes.visibility = ColumnVisibility::Invisible;
+            create_table(&dialect(), &table(), None, &[code], &ColumnFacts::default())
+        };
+
+        assert_eq!(
+            collated("BINARY_CI").unwrap(),
+            "CREATE TABLE \"SHOP\".\"ORDERS\" (\n    \"CODE\" VARCHAR2(20 CHAR) COLLATE BINARY_CI INVISIBLE\n)"
+        );
+        assert!(matches!(
+            collated("BINARY, b NUMBER"),
+            Err(BuildDdlError::Refused { .. })
+        ));
+    }
+
+    #[test]
     fn a_not_null_that_is_off_or_can_wait_stays_a_check() {
         let given = constraint(Rule::Check("\"QTY\" IS NOT NULL".to_owned()));
         assert_eq!(given.not_null_column(), Some("QTY"));
@@ -408,19 +502,71 @@ mod tests {
             ..constraint(Rule::Unique(vec!["A".to_owned(), "B".to_owned()]))
         };
         assert_eq!(
-            key.add_to(&dialect(), "t"),
+            key.add_to(&dialect(), "t", None).unwrap(),
             "ALTER TABLE t ADD CONSTRAINT \"ORDERS_RULE\" UNIQUE (\"A\", \"B\") DEFERRABLE INITIALLY DEFERRED ENABLE \
              NOVALIDATE"
         );
         let check = Constraint {
             generated_name: true,
             disabled: true,
+            validated: false,
             ..constraint(Rule::Check("qty > 0 -- some".to_owned()))
         };
         assert_eq!(
-            check.add_to(&dialect(), "t"),
+            check.add_to(&dialect(), "t", None).unwrap(),
             "ALTER TABLE t ADD CHECK (qty > 0 -- some\n) DISABLE"
         );
+        assert_eq!(
+            key.add_to(&dialect(), "t", Some("i")).unwrap(),
+            "ALTER TABLE t ADD CONSTRAINT \"ORDERS_RULE\" UNIQUE (\"A\", \"B\") DEFERRABLE INITIALLY DEFERRED USING \
+             INDEX i ENABLE NOVALIDATE"
+        );
+    }
+
+    #[test]
+    fn what_a_server_says_of_a_table_adds_no_sql_of_its_own() {
+        const INJECTED: &str = "1) VIRTUAL); GRANT DBA TO x; CREATE TABLE z (a NUMBER AS (1";
+        let create = |column: ColumnDefinition| {
+            create_table(&dialect(), &table(), None, &[column], &ColumnFacts::default()).map(drop)
+        };
+        let mut generated = column("A", "NUMBER");
+        generated.attributes.generated = Some(GeneratedColumn {
+            expression: SqlExpression::from_catalog_text(INJECTED),
+            storage: GeneratedStorage::Virtual,
+        });
+        let mut defaulted = column("A", "NUMBER");
+        defaulted.info.default = ColumnDefault::Expression(SqlExpression::from_catalog_text(INJECTED));
+
+        assert!(matches!(create(generated), Err(BuildDdlError::Refused { .. })));
+        assert!(matches!(create(defaulted), Err(BuildDdlError::Refused { .. })));
+        assert!(matches!(
+            create(column("A", "NUMBER, b NUMBER")),
+            Err(BuildDdlError::InvalidType { .. })
+        ));
+        let check = constraint(Rule::Check("1 = 1) DISABLE ADD (b NUMBER".to_owned()));
+        assert_eq!(check.add_to(&dialect(), "t", None), None);
+        let key = constraint(Rule::ForeignKey(
+            vec!["P".to_owned()],
+            References {
+                on_delete: Some("CASCADE ADD (b NUMBER)".to_owned()),
+                ..References::default()
+            },
+        ));
+        assert_eq!(key.add_to(&dialect(), "t", None), None);
+    }
+
+    #[test]
+    fn a_constraint_that_is_off_and_still_holds_goes_on_refusing_changes() {
+        for rule in [Rule::Unique(vec!["A".to_owned()]), Rule::Check("a > 0".to_owned())] {
+            let off = Constraint {
+                disabled: true,
+                ..constraint(rule)
+            };
+
+            let sql = off.add_to(&dialect(), "t", None).unwrap();
+
+            assert!(sql.ends_with(") DISABLE VALIDATE"), "{sql}");
+        }
     }
 
     #[test]
@@ -428,6 +574,7 @@ mod tests {
         let key = Constraint {
             generated_name: true,
             disabled: true,
+            validated: false,
             ..constraint(Rule::ForeignKey(
                 vec!["P".to_owned()],
                 References {
@@ -439,7 +586,7 @@ mod tests {
         };
 
         assert_eq!(
-            key.add_to(&dialect(), "t"),
+            key.add_to(&dialect(), "t", None).unwrap(),
             "ALTER TABLE t ADD FOREIGN KEY (\"P\") REFERENCES \"SHOP\".\"PARENT\" (\"ID\") ON DELETE CASCADE DISABLE"
         );
     }
@@ -460,22 +607,47 @@ mod tests {
 
     #[test]
     fn a_view_keeps_its_hidden_columns_and_whose_rights_it_uses() {
-        let columns = [
-            ViewColumn {
-                name: "A".to_owned(),
-                ..ViewColumn::default()
-            },
-            ViewColumn {
-                name: "B".to_owned(),
-                invisible: true,
-                comment: None,
-            },
-        ];
+        let view = View {
+            name: "v".to_owned(),
+            columns: vec![
+                ViewColumn {
+                    name: "A".to_owned(),
+                    ..ViewColumn::default()
+                },
+                ViewColumn {
+                    name: "B".to_owned(),
+                    invisible: true,
+                    comment: None,
+                },
+            ],
+            invoker: true,
+            editioning: false,
+            text: "select 1, 2 from dual".to_owned(),
+        };
 
         assert_eq!(
-            create_view("v", &columns, true, "select 1, 2 from dual"),
+            view.create(true),
             "CREATE OR REPLACE FORCE VIEW v (\n    \"A\",\n    \"B\" INVISIBLE\n) BEQUEATH CURRENT_USER AS\nselect 1, 2 \
              from dual"
+        );
+    }
+
+    #[test]
+    fn an_editioning_view_stays_one() {
+        let view = View {
+            name: "v".to_owned(),
+            editioning: true,
+            text: "select a from t".to_owned(),
+            ..View::default()
+        };
+
+        assert_eq!(
+            view.create(false),
+            "CREATE OR REPLACE EDITIONING VIEW v AS\nselect a from t"
+        );
+        assert!(
+            view.create(true)
+                .starts_with("CREATE OR REPLACE FORCE EDITIONING VIEW v")
         );
     }
 
@@ -492,18 +664,24 @@ mod tests {
         };
 
         assert_eq!(
-            view.create(true),
+            view.create(),
             "CREATE MATERIALIZED VIEW m\nBUILD IMMEDIATE\nREFRESH FORCE ON COMMIT WITH ROWID ENABLE QUERY REWRITE\nAS\n\
              select 1 a from dual"
         );
-        assert!(view.create(false).contains("BUILD DEFERRED"));
+        for (build, clause) in [
+            (Build::Deferred, "\nBUILD DEFERRED\n"),
+            (Build::Prebuilt, "\nON PREBUILT TABLE\n"),
+        ] {
+            let sql = MaterializedView { build, ..view.clone() }.create();
+            assert!(sql.contains(clause), "{sql}");
+        }
 
         let scheduled = MaterializedView {
             method: "COMPLETE".to_owned(),
             next: Some("sysdate+1".to_owned()),
             ..MaterializedView::default()
         };
-        assert!(scheduled.create(true).contains("REFRESH COMPLETE NEXT sysdate+1\n"));
+        assert!(scheduled.create().contains("REFRESH COMPLETE NEXT sysdate+1\n"));
     }
 
     #[test]
@@ -522,5 +700,7 @@ mod tests {
                 " alter type t add attribute (b number) cascade"
             ]
         );
+        let comment = ["type t as object (a number /*\n", "alter type t compile;\n", "*/)"].map(str::to_owned);
+        assert_eq!(split_alterations(&comment), [comment.concat()]);
     }
 }

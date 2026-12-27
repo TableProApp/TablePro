@@ -4,8 +4,9 @@ use tablepro_core::{DriverError, UnsupportedFeature};
 
 use super::{Cells, dictionary_sql};
 use crate::dialect::quote;
+use crate::dump::{ViewText, view_definition};
 use crate::encode::text;
-use crate::server::Server;
+use crate::server::{Relation, Server};
 use crate::session::Session;
 
 const SCHEMAS_SQL: &str = "SELECT username, oracle_maintained FROM {users} ORDER BY username";
@@ -98,6 +99,24 @@ pub(crate) fn object_definition(
         ObjectKind::Procedure => source(session, &owner, &object.name, "PROCEDURE")?,
         ObjectKind::Trigger => trigger(session, &owner, &object.name)?,
         ObjectKind::Sequence => sequence(session, &owner, &object.name)?,
+        ObjectKind::View | ObjectKind::MaterializedView => {
+            let relation = Relation {
+                owner,
+                name: object.name.clone(),
+            };
+            let what = match object.kind {
+                ObjectKind::MaterializedView => ViewText::Materialized,
+                _ => ViewText::View,
+            };
+            match view_definition(session, server, &relation, what)? {
+                Some(view) if view.splits_apart() => Some((view.editor_text(), Some(EditorRefusal::SplitsApart))),
+                Some(view) => {
+                    let loses = has_triggers(session, &relation)?.then_some(EditorRefusal::LosesTriggers);
+                    Some((view.editor_text(), loses))
+                }
+                None => None,
+            }
+        }
         _ => {
             return Err(DriverError::Unsupported {
                 feature: UnsupportedFeature::ObjectDefinitions,
@@ -109,6 +128,14 @@ pub(crate) fn object_definition(
         database: None,
         refusal,
     }))
+}
+
+// CREATE OR REPLACE VIEW drops the view's triggers.
+fn has_triggers(session: &Session<'_>, view: &Relation) -> Result<bool, DriverError> {
+    const TRIGGERS_SQL: &str = "SELECT 1 FROM sys.all_triggers \
+        WHERE table_owner = :1 AND table_name = :2 AND ROWNUM = 1";
+    let rows = session.rows(TRIGGERS_SQL, &[text(&view.owner), text(&view.name)])?;
+    Ok(!rows.is_empty())
 }
 
 type Definition = Option<(String, Option<EditorRefusal>)>;
@@ -135,25 +162,37 @@ fn source(session: &Session<'_>, owner: &str, name: &str, kind: &str) -> Result<
         .iter()
         .map(|line| Cells::new(line, "ALL_SOURCE").text(0).unwrap_or_default())
         .collect();
-    let body = format!("CREATE OR REPLACE {}", without_padding(kind, &text));
-    let refusal = holds_client_directive(&body, SqlGrammar::Oracle).then_some(EditorRefusal::SplitsApart);
-    let sql = qualify_created_name(&body, SqlGrammar::Oracle, &quote(owner));
+    let sql = created(kind, &text, owner);
+    let refusal = holds_client_directive(&sql, SqlGrammar::Oracle).then_some(EditorRefusal::SplitsApart);
     Ok(Some((sql, refusal)))
 }
 
+fn created(kind: &str, source: &str, owner: &str) -> String {
+    let body = format!("CREATE OR REPLACE {}", without_padding(kind, source));
+    qualify_created_name(&body, SqlGrammar::Oracle, &quote(owner))
+}
+
 // The source says nothing of a trigger being off, and running it again would turn it on.
+pub(super) fn trigger_statement(source: &str, owner: &str, name: &str, enabled: bool) -> String {
+    turned(created("TRIGGER", source, owner), owner, name, enabled)
+}
+
+fn turned(mut sql: String, owner: &str, name: &str, enabled: bool) -> String {
+    if !enabled {
+        sql.push_str(&format!("\n/\nALTER TRIGGER {}.{} DISABLE;", quote(owner), quote(name)));
+    }
+    sql
+}
+
 fn trigger(session: &Session<'_>, owner: &str, name: &str) -> Result<Definition, DriverError> {
-    let Some((mut sql, refusal)) = source(session, owner, name, "TRIGGER")? else {
+    let Some((sql, refusal)) = source(session, owner, name, "TRIGGER")? else {
         return Ok(None);
     };
     let status = session.rows(TRIGGER_STATUS_SQL, &[text(owner), text(name)])?;
-    if status
+    let disabled = status
         .first()
-        .is_some_and(|row| Cells::new(row, "ALL_TRIGGERS").is(0, "DISABLED"))
-    {
-        sql.push_str(&format!("\n/\nALTER TRIGGER {}.{} DISABLE;", quote(owner), quote(name)));
-    }
-    Ok(Some((sql, refusal)))
+        .is_some_and(|row| Cells::new(row, "ALL_TRIGGERS").is(0, "DISABLED"));
+    Ok(Some((turned(sql, owner, name, !disabled), refusal)))
 }
 
 fn sequence(session: &Session<'_>, owner: &str, name: &str) -> Result<Definition, DriverError> {

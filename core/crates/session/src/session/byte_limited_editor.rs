@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use tablepro_core::plan::ExplainVariant;
 use tablepro_core::{
     ByteLimitSink, CallOptions, CopyInRows, CopyInSummary, DriverError, EditorSession, EditorSessionId,
-    EditorSessionState, ResultSink, RunOptions, RunSummary, TransactionState, UserSql,
+    EditorSessionState, ResultSink, RunOptions, RunSummary, SessionHeldState, TransactionState, UserSql,
 };
 
 // Every app opens its editor sessions here, so none can run one without the run's byte limit.
@@ -68,6 +68,26 @@ impl EditorSession for ByteLimitedEditor {
 
     async fn use_database(&self, database: &str, options: CallOptions) -> Result<(), DriverError> {
         self.inner.use_database(database, options).await
+    }
+
+    fn schema(&self) -> Option<String> {
+        self.inner.schema()
+    }
+
+    async fn principal_database(&self, options: CallOptions) -> Result<Option<String>, DriverError> {
+        self.inner.principal_database(options).await
+    }
+
+    async fn use_schema(&self, schema: &str, options: CallOptions) -> Result<(), DriverError> {
+        self.inner.use_schema(schema, options).await
+    }
+
+    async fn held_state(&self, options: CallOptions) -> Result<SessionHeldState, DriverError> {
+        self.inner.held_state(options).await
+    }
+
+    async fn reopen(&self, options: CallOptions) -> Result<bool, DriverError> {
+        self.inner.reopen(options).await
     }
 
     async fn close(&self) {

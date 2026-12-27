@@ -228,6 +228,7 @@ extension QueryExecutionCoordinator {
         unloadedCells: [Int: [Int: Int]] = [:],
         columnOrigins: [PluginColumnOrigin?]? = nil,
         valueTypes: [Int: [String?]] = [:],
+        unreadableColumn: String? = nil,
         store: StoredResult? = nil,
         prepared: TableRows.PreparedRows? = nil,
         trigger: TableLoadTrigger = .userInitiated
@@ -282,7 +283,7 @@ extension QueryExecutionCoordinator {
             store: store
         )
 
-        let newTableRows = TableRows.from(
+        var newTableRows = TableRows.from(
             prepared: builtRows,
             columnTypes: columnTypes,
             columnDefaults: resolved.columnDefaults,
@@ -298,6 +299,7 @@ extension QueryExecutionCoordinator {
             foreignKeysFetched: resolved.foreignKeysFetched,
             columnOrigins: columnOrigins
         )
+        newTableRows.unreadableColumn = unreadableColumn
         let previousTableName = parent.tabManager.tabs[idx].tableContext.tableName
         let definitionChanged = parent.tabSessionRegistry.needsDefinition(existingTabId)
         parent.flushBufferToActiveResult(tabId: existingTabId, pinnedOnly: true)

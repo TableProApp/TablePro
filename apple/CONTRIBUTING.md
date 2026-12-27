@@ -87,7 +87,7 @@ The disk image opens to the window `scripts/release/dmg.DS_Store` describes, a f
 
 From the repository root, prefer `.claude/skills/fix-issue/scripts/verify.sh test <Suite>` ([`AGENTS.md`](AGENTS.md), Commands): it finds the target that declares the suite and fails a run that executed nothing. Where a test goes and how to write one: `.claude/rules/tests.md`; UI flows: `.claude/rules/ui-tests.md`.
 
-The raw equivalents, in order: a suite in the Unit plan, a UI flow (needs Automation Mode: `sudo automationmodetool enable-automationmode-without-authentication`), a TableProCore or TableProOracle suite (no Xcode plan lists those two packages), and the iOS app:
+The raw equivalents, in order: a suite in the Unit plan, a UI flow (needs Automation Mode: `sudo automationmodetool enable-automationmode-without-authentication`), a TableProCore suite (no Xcode plan lists that package), and the iOS app:
 
 ```bash
 xcodebuild -project TablePro.xcodeproj -scheme TablePro test -testPlan Unit -skipPackagePluginValidation -only-testing:<Target>/<Suite>
@@ -119,7 +119,6 @@ Logging, storage and strings: [`AGENTS.md`](AGENTS.md).
 | TableProGrammars | `Packages/` | Tree-sitter grammars |
 | TableProCore | `Packages/` | Modules the macOS and iOS apps share |
 | TableProMacCore | `Packages/` | macOS-only modules the app links: utilities, SSH config, MCP |
-| TableProOracle | `Packages/`, wraps a pinned fork of OracleNIO | Oracle wire protocol |
 | Sparkle | SPM | Updates, EdDSA-signed |
 | Yams | SPM | YAML for project folder import |
 | posthog-ios | SPM | Usage data in both apps: `TablePro/Core/Services/Telemetry` and `TableProMobile/TableProMobile/Platform/Telemetry.swift`; only a Release build with `POSTHOG_PROJECT_KEY` set sends anything |

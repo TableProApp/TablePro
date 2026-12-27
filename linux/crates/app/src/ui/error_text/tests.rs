@@ -3,9 +3,9 @@ use std::path::PathBuf;
 use tablepro_core::credentials::{SecretError, SecretKind};
 use tablepro_core::sql_syntax::script::{OpenConstruct, ScriptDiagnostic};
 use tablepro_core::{
-    BusyReason, ConfigError, DriverError, ErrorCategory, LossPhase, NetworkEndpoint, ReadOnlyRefusal, ServerCode,
-    ServerDiagnostics, SshAlgorithmKind, SshDestinationPart, SshDestinationProblem, SshFailure, SshRuntimeDirProblem,
-    StatementOutcome, TimeoutPhase, TlsFailure, TransportError,
+    BusyReason, ConfigError, DriverError, ErrorCategory, LossPhase, NetworkEndpoint, ReadOnlyRefusal, RedirectProblem,
+    ServerCode, ServerDiagnostics, SshAlgorithmKind, SshDestinationPart, SshDestinationProblem, SshFailure,
+    SshRuntimeDirProblem, StatementOutcome, TimeoutPhase, TlsFailure, TransportError,
 };
 use tablepro_session::runtime::{TaskFailure, TaskPanic};
 use tablepro_session::{ConnectError, OperationError};
@@ -372,6 +372,21 @@ fn a_refused_connection_names_the_server_it_tried() {
     let message = driver_message(&DriverError::Transport(TransportError::Refused { endpoint }));
 
     assert!(message.contains("db.internal:5432"), "{message}");
+}
+
+#[test]
+fn a_redirect_that_was_not_followed_names_where_it_went() {
+    let redirected = |target: Option<&str>, problem| {
+        let target = target.map(|host| NetworkEndpoint::new(host, 1521).expect("an endpoint"));
+        driver_message(&DriverError::Transport(TransportError::Redirect { target, problem }))
+    };
+
+    for problem in [RedirectProblem::NotForwarded, RedirectProblem::NeedsTls] {
+        let message = redirected(Some("node2.internal"), problem);
+        assert!(message.contains("node2.internal:1521"), "{message}");
+    }
+    let unnamed = redirected(None, RedirectProblem::Unreadable);
+    assert_ne!(unnamed, redirected(None, RedirectProblem::TooMany));
 }
 
 #[test]

@@ -2,7 +2,6 @@ import Foundation
 import TableProDatabase
 @testable import TableProMobile
 import TableProModels
-import TableProOracleCore
 import TableProPluginKit
 import TableProQuery
 import Testing
@@ -328,6 +327,25 @@ struct DataBrowserViewModelTests {
 
         #expect(vm.window.shownValues.count == 1)
         #expect(vm.rowLocator(forRowAt: 0) == nil)
+    }
+
+    @Test("A row of an Oracle table without a key is offered no delete, so none can report nothing deleted")
+    func keylessOracleRowIsNotDeletable() async throws {
+        let columns = [ColumnInfo(name: "NOTE", typeName: "VARCHAR2(10)", ordinalPosition: 0)]
+        let oracle = try IOSDriverFactory().createDriver(for: DatabaseConnection(type: .oracle, host: "h"), password: nil)
+        let driver = MockDatabaseDriver()
+        #expect(RowLocator.identity(of: oracle) == RowLocator.identity(of: driver))
+        driver.scriptedColumns = columns
+        driver.scriptedExecuteResults = [
+            .success(QueryResult(columns: columns, rows: [["a"], ["a"]], rowsAffected: 0, executionTime: 0))
+        ]
+        let vm = DataBrowserViewModel()
+        vm.attach(session: makeSession(driver: driver), table: TableInfo(name: "NOTES"), databaseType: .oracle, host: "h")
+        await vm.load(isInitial: true)
+
+        #expect(vm.window.shownValues.count == 2)
+        #expect(!vm.canLocateRows)
+        #expect(vm.rowLocator(forRowAt: 0) == nil && vm.rowLocator(forRowAt: 1) == nil)
     }
 
     @Test("Columns and foreign keys are read in the browser's schema, not the driver's")

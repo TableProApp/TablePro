@@ -4,7 +4,7 @@ use tablepro_core::dump::{DumpValue, DumpVariable};
 use tablepro_core::hex::encode_lower;
 use tablepro_core::value::Value;
 
-use crate::dialect::{EMPTY_MARK, one_line, string_literal};
+use crate::dialect::{EMPTY_MARK, is_reference, one_line, string_literal};
 
 // What SQL takes in one literal, and what one expression of them can add up to.
 const MAX_LITERAL_BYTES: usize = 4_000;
@@ -27,7 +27,7 @@ pub(super) fn written_value(
 ) -> Result<DumpValue, LiteralError> {
     let column_type = declared.map_or(&column.column_type, |declared| &declared.column_type);
     match value {
-        Value::Text(_) if matches!(column_type.kind, ColumnKind::Timestamp { .. }) => {
+        Value::Text(_) if matches!(column_type.kind, ColumnKind::Timestamp { .. }) || is_reference(column_type) => {
             dialect.literal(value, column_type).map(plain)
         }
         Value::Text(text) => text_value(text, column_type, variable),
@@ -35,9 +35,8 @@ pub(super) fn written_value(
             Ok(plain("EMPTY_BLOB()".to_owned()))
         }
         Value::Bytes(bytes) if bytes.len() > MAX_RAW_LITERAL_BYTES => bytes_variable(bytes, column_type, variable),
-        // Finer than a microsecond, so it is no interval of ours.
-        Value::Other(other) if column_type.kind == ColumnKind::Interval => {
-            Ok(plain(format!("TO_DSINTERVAL({})", string_literal(&other.text))))
+        Value::Other(_) if matches!(column_type.kind, ColumnKind::Interval(_)) => {
+            dialect.literal(value, column_type).map(plain)
         }
         _ => dialect.literal(value, &column.column_type).map(plain),
     }
@@ -237,6 +236,14 @@ mod tests {
     }
 
     #[test]
+    fn a_reference_is_left_out_and_counted() {
+        let digits = Value::Text("0000220208".to_owned());
+
+        assert!(written("REF \"SHOP\".\"POINT\"", &digits).is_err());
+        assert!(written("REF \"SHOP\".\"POINT\"", &Value::Null).is_ok());
+    }
+
+    #[test]
     fn an_empty_document_is_not_null() {
         let mark = tablepro_core::hex::decode(EMPTY_MARK).unwrap();
 
@@ -285,15 +292,21 @@ mod tests {
     }
 
     #[test]
-    fn an_interval_finer_than_a_microsecond_keeps_its_digits() {
-        let interval = Value::Other(Box::new(OtherValue {
-            type_name: "INTERVAL DAY TO SECOND".to_owned(),
-            text: "-03 04:05:06.789000001".to_owned(),
-        }));
+    fn an_interval_that_is_none_of_ours_keeps_its_digits_and_its_kind() {
+        let interval = |text: &str| {
+            Value::Other(Box::new(OtherValue {
+                type_name: "INTERVAL".to_owned(),
+                text: text.to_owned(),
+            }))
+        };
 
         assert_eq!(
-            written("INTERVAL DAY(2) TO SECOND(9)", &interval),
-            Ok(plain("TO_DSINTERVAL('-03 04:05:06.789000001')".to_owned()))
+            written("INTERVAL DAY(2) TO SECOND(9)", &interval("-3 04:05:06.789000001")),
+            Ok(plain("TO_DSINTERVAL('-3 04:05:06.789000001')".to_owned()))
+        );
+        assert_eq!(
+            written("INTERVAL YEAR(9) TO MONTH", &interval("200000000-00")),
+            Ok(plain("TO_YMINTERVAL('200000000-00')".to_owned()))
         );
     }
 

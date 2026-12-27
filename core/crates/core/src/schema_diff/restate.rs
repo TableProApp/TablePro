@@ -153,6 +153,7 @@ impl Restatement<'_> {
     fn index(&self, index: &IndexInfo, names: &TargetNames) -> IndexInfo {
         let sql = |sql: &String| self.sql(sql, names);
         IndexInfo {
+            schema: index.schema.clone(),
             name: index.name.clone(),
             keys: index
                 .keys
