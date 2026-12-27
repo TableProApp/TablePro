@@ -273,7 +273,7 @@ async fn a_chain_of_waits_names_each_blocker_and_its_table() {
             panic!("no {count} waits");
         }
     };
-    assert_eq!(waits(&*connection).await, []);
+    assert!(waits(&*connection).await.is_empty());
     run_ok(&*sessions[0], "BEGIN; LOCK TABLE held IN ACCESS SHARE MODE").await;
 
     let watching = async {
@@ -285,16 +285,16 @@ async fn a_chain_of_waits_names_each_blocker_and_its_table() {
             run_ok(&*sessions[0], "ROLLBACK").await;
             (seen, hidden)
         };
-        tokio::join!(run_ok(&*sessions[2], "LOCK TABLE held IN ACCESS SHARE MODE"), queued).1
+        tokio::join!(run_ok(&*sessions[2], "SELECT * FROM held"), queued).1
     };
-    let (_, (seen, hidden)) = tokio::join!(run_ok(&*sessions[1], "DROP TABLE held"), watching);
+    let (_, (seen, hidden)) = tokio::join!(run_ok(&*sessions[1], "ALTER TABLE held ADD note text"), watching);
 
     let blocked: Vec<_> = seen.iter().map(|wait| (wait.id, wait.blocked_by.clone())).collect();
     assert_eq!(blocked, [(ids[1], vec![ids[0]]), (ids[2], vec![ids[1]])]);
     assert_eq!(seen[0].relation.as_deref(), Some("held"));
     assert_eq!(seen[0].lock_type.as_deref(), Some("relation"));
     assert_eq!(seen[0].mode.as_deref(), Some("AccessExclusiveLock"));
-    assert_eq!(seen[0].query.as_deref(), Some("DROP TABLE held"));
+    assert_eq!(seen[0].query.as_deref(), Some("ALTER TABLE held ADD note text"));
     assert!(seen.iter().all(|wait| wait.user.is_some() && wait.database.is_some()));
     assert_eq!(seen[0].seconds.is_some(), connection.server_info().major >= 14);
     let of_others: Vec<_> = hidden.iter().map(|wait| (wait.id, wait.blocked_by.clone())).collect();
@@ -340,5 +340,5 @@ async fn a_schema_ahead_of_the_catalog_changes_nothing() {
     assert!(!seen.is_empty());
     assert!(seen.iter().all(|process| process.id > 1), "{seen:?}");
     let waits = dialect.lock_waits_sql().expect("a statement");
-    assert_eq!(LockWait::read(&result_of(&run_ok(&*admin, &waits).await)), []);
+    assert!(LockWait::read(&result_of(&run_ok(&*admin, &waits).await)).is_empty());
 }

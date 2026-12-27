@@ -105,9 +105,8 @@ mod tests {
         row[0] = Value::Int(10);
         row[1] = text("");
 
-        assert_eq!(
-            LockWait::read(&QueryResult::new(Vec::new(), vec![row]))[0].blocked_by,
-            []
-        );
+        let waits = LockWait::read(&QueryResult::new(Vec::new(), vec![row]));
+
+        assert!(waits[0].blocked_by.is_empty());
     }
 }
