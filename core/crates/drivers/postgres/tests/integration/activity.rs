@@ -3,7 +3,9 @@
 use std::time::Duration;
 
 use secrecy::SecretString;
-use tablepro_core::admin::{ActivityDialect, ProcessAction, ProcessActivity, ProcessList, ServerProcess};
+use tablepro_core::admin::{
+    ActivityDialect, LockWait, ProcessAction, ProcessActivity, ProcessList, ServerProcess, uptime_seconds,
+};
 use tablepro_core::{
     Connection, Credentials, EditorSession, QueryResult, RowLimit, RunEnd, TlsConfig, Value, WorkspaceSettings,
 };
@@ -228,6 +230,94 @@ async fn a_replica_is_no_client_to_a_login_without_the_privilege() {
     }
 }
 
+async fn waits(connection: &dyn Connection) -> Vec<LockWait> {
+    let sql = dialect(connection).lock_waits_sql().expect("a statement");
+    let result = connection
+        .query_bound(&statement(&sql), RowLimit::EDITOR_DEFAULT, within(CALL))
+        .await
+        .expect("the lock waits");
+    LockWait::read(&result)
+}
+
+#[tokio::test]
+#[ignore = "requires docker"]
+async fn a_chain_of_waits_names_each_blocker_and_its_table() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    setup(
+        &*connection,
+        &[
+            "CREATE TABLE held (id int)",
+            "CREATE ROLE watcher LOGIN PASSWORD 'watcher'",
+        ],
+    )
+    .await;
+    let mut sessions = Vec::new();
+    for _ in 0..3 {
+        sessions.push(session(&*connection).await);
+    }
+    let mut ids = Vec::new();
+    for session in &sessions {
+        ids.push(id_of(&**session).await);
+    }
+    let waiting = |count: usize| {
+        let connection = connection.clone();
+        async move {
+            for _ in 0..200 {
+                let seen = waits(&*connection).await;
+                if seen.len() == count {
+                    return seen;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            panic!("no {count} waits");
+        }
+    };
+    assert!(waits(&*connection).await.is_empty());
+    run_ok(&*sessions[0], "BEGIN; LOCK TABLE held IN ACCESS SHARE MODE").await;
+
+    let watching = async {
+        waiting(1).await;
+        let queued = async {
+            let seen = waiting(2).await;
+            let watcher = connect_as(&fixture, "watcher", "watcher").await;
+            let hidden = waits(&*watcher).await;
+            run_ok(&*sessions[0], "ROLLBACK").await;
+            (seen, hidden)
+        };
+        tokio::join!(run_ok(&*sessions[2], "SELECT * FROM held"), queued).1
+    };
+    let (_, (seen, hidden)) = tokio::join!(run_ok(&*sessions[1], "ALTER TABLE held ADD note text"), watching);
+
+    let blocked: Vec<_> = seen.iter().map(|wait| (wait.id, wait.blocked_by.clone())).collect();
+    assert_eq!(blocked, [(ids[1], vec![ids[0]]), (ids[2], vec![ids[1]])]);
+    assert_eq!(seen[0].relation.as_deref(), Some("held"));
+    assert_eq!(seen[0].lock_type.as_deref(), Some("relation"));
+    assert_eq!(seen[0].mode.as_deref(), Some("AccessExclusiveLock"));
+    assert_eq!(seen[0].query.as_deref(), Some("ALTER TABLE held ADD note text"));
+    assert!(seen.iter().all(|wait| wait.user.is_some() && wait.database.is_some()));
+    assert_eq!(seen[0].seconds.is_some(), connection.server_info().major >= 14);
+    let of_others: Vec<_> = hidden.iter().map(|wait| (wait.id, wait.blocked_by.clone())).collect();
+    assert_eq!(of_others, blocked);
+    assert_ne!(hidden[0].query, seen[0].query);
+}
+
+#[tokio::test]
+#[ignore = "requires docker"]
+async fn the_uptime_is_the_time_since_the_server_started() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let sql = dialect(&*connection).uptime_sql().expect("a statement");
+
+    let result = connection
+        .query_bound(&statement(sql), RowLimit::EDITOR_DEFAULT, within(CALL))
+        .await
+        .expect("the uptime");
+
+    let uptime = uptime_seconds(&result).expect("whole seconds");
+    assert!((0..600).contains(&uptime), "{uptime}");
+}
+
 #[tokio::test]
 #[ignore = "requires docker"]
 async fn a_schema_ahead_of_the_catalog_changes_nothing() {
@@ -239,6 +329,7 @@ async fn a_schema_ahead_of_the_catalog_changes_nothing() {
         &*admin,
         "CREATE SCHEMA shadow; \
          CREATE VIEW shadow.pg_stat_activity AS SELECT 1 AS pid; \
+         CREATE VIEW shadow.pg_locks AS SELECT 1 AS pid; \
          CREATE FUNCTION shadow.pg_backend_pid() RETURNS int LANGUAGE sql AS 'SELECT 0'; \
          SET search_path = shadow, pg_catalog",
     )
@@ -248,4 +339,6 @@ async fn a_schema_ahead_of_the_catalog_changes_nothing() {
 
     assert!(!seen.is_empty());
     assert!(seen.iter().all(|process| process.id > 1), "{seen:?}");
+    let waits = dialect.lock_waits_sql().expect("a statement");
+    assert!(LockWait::read(&result_of(&run_ok(&*admin, &waits).await)).is_empty());
 }
