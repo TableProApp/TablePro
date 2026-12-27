@@ -15,7 +15,7 @@ use tablepro_sync::api::team_encryption::{
     TeamAccess, TeamConversion, TeamConversionPhase, TeamEncryption, TeamEncryptionBlocker, TeamItemDecision,
     TeamRestartPreview, TeamRiskReason, TeamUndecidedReason,
 };
-use tablepro_sync::api::team_library::{TeamItemRef, TeamLibraryControl, TeamPublish, TeamSecrets};
+use tablepro_sync::api::team_library::{TeamItemRef, TeamLibraryControl, TeamPublish, TeamSecrets, UnsentState};
 use tablepro_sync::api::transport::{LibraryPerson, RejectedCode, TransportError};
 
 use super::device::{Call, Device};
@@ -1441,6 +1441,122 @@ async fn the_item_whose_twin_the_owner_removed_goes_on_everywhere() {
         device.pass().await;
         assert_eq!(sql(device, world.team, FIRST).as_deref(), Some("select 9"));
     }
+}
+
+// An installation that takes items only from encrypted teams, met with an edit, a new query and a new connection.
+async fn world_that_requires_it() -> World {
+    let world = plain_world().await;
+    world.server.require_sealed(world.team);
+    edit_and_add(&world).await;
+    world
+}
+
+async fn edit_and_add(world: &World) {
+    publish_connection(&world.owner, world.team, connection("Shop", 5432, password())).await;
+    let queries = vec![query(FIRST, "Users", "select 9"), query(THIRD, "New", "select 3")];
+    publish(&world.owner, world.team, queries).await;
+}
+
+async fn assert_all_went_up(world: &World, encrypted: bool) {
+    assert_eq!(unsent(&world.owner).await, 0);
+    assert_eq!(problem(&world.owner, world.team).await, None);
+    for (kind, record) in [(QUERY, FIRST), (QUERY, THIRD), (LIBRARY_CONNECTION, CONNECTION)] {
+        let stored = world.row(kind, &id(record)).fields.unwrap();
+        assert_eq!(is_sealed(&stored), encrypted, "{kind} {record:x}");
+    }
+    let envelope = format!("{LIBRARY_CONNECTION}/{}/password", id(CONNECTION));
+    assert!(world.row("secret_envelope", &envelope).deleted.is_none());
+    world.viewer.pass().await;
+    approve_all(&world.viewer).await;
+    world.viewer.pass().await;
+    assert_eq!(sql(&world.viewer, world.team, FIRST).as_deref(), Some("select 9"));
+    assert_eq!(sql(&world.viewer, world.team, THIRD).as_deref(), Some("select 3"));
+    assert_eq!(port(&world.viewer, world.team), Some(json!(5432)));
+}
+
+#[tokio::test]
+async fn edits_a_server_takes_only_encrypted_wait_and_go_up_once_it_takes_them() {
+    for (restart, lifted) in [(false, true), (true, true), (false, false), (true, false)] {
+        let mut world = world_that_requires_it().await;
+        if restart {
+            world.owner = world.owner.restarted().await;
+        }
+        world.owner.pass().await;
+        assert_eq!(unsent(&world.owner).await, 3);
+        assert_eq!(
+            problem(&world.owner, world.team).await.as_deref(),
+            Some("sync.team_library.encryption_off")
+        );
+        for edit in world.owner.sync.unsent_team_edits().await.unwrap() {
+            assert_eq!(edit.state, UnsentState::Pending);
+        }
+
+        if lifted {
+            world.server.stop_requiring_sealed(world.team);
+            world.owner.pass().await;
+            world.owner.pass().await;
+        } else {
+            let ready = world.owner.sync.team_encryption_readiness(world.team).await.unwrap();
+            assert_eq!(ready.blockers, []);
+            turn_on(&world).await;
+            settle(&world).await;
+            assert_eq!(state(&world), Some(LibraryState::Sealed));
+        }
+        assert_all_went_up(&world, !lifted).await;
+    }
+}
+
+// A build from before the encryption kept each such answer as final, by the change it refused.
+#[tokio::test]
+async fn a_refusal_an_older_version_kept_is_tried_again() {
+    for code in ["sealed_required", "library_not_sealed"] {
+        for lifted in [true, false] {
+            let mut world = plain_world().await;
+            world
+                .owner
+                .wire
+                .refuse_items(Some(RejectedCode::Other("from_an_older_version".to_owned())));
+            edit_and_add(&world).await;
+            world.owner.wire.refuse_items(None);
+            assert_eq!(kept_as(&world.owner, &world, code).await, 3);
+            world.owner = world.owner.restarted().await;
+            for edit in world.owner.sync.unsent_team_edits().await.unwrap() {
+                assert_eq!(edit.state, UnsentState::Pending);
+            }
+
+            if lifted {
+                world.owner.pass().await;
+                world.owner.pass().await;
+            } else {
+                world.server.require_sealed(world.team);
+                world.owner.pass().await;
+                turn_on(&world).await;
+                settle(&world).await;
+                assert_eq!(state(&world), Some(LibraryState::Sealed));
+            }
+            assert_all_went_up(&world, !lifted).await;
+            assert_eq!(kept_as(&world.owner, &world, code).await, 0);
+        }
+    }
+}
+
+// The items' stored refusals, put under `code`; returns how many there are.
+async fn kept_as(device: &Device, world: &World, code: &str) -> usize {
+    let mut txn = device.state.begin().await.unwrap();
+    let rows = txn
+        .scan(&RowRange::Scope(Table::Refused, world.scope().scope()))
+        .await
+        .unwrap();
+    let kept = rows.len();
+    for row in rows {
+        let Row::Refused(mut row) = row else {
+            unreachable!("the table holds refusals")
+        };
+        row.code = code.to_owned();
+        txn.put(Row::Refused(row)).await.unwrap();
+    }
+    txn.commit().await.unwrap();
+    kept
 }
 
 // One wrong word from the server about a team that is off: a device that writes sealed a marker nobody took.

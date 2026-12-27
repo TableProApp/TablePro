@@ -1709,7 +1709,7 @@ async fn an_edit_a_team_takes_only_sealed_goes_up_once_a_pass_and_says_why_it_wa
     assert_eq!(pushes.count(), 1);
     assert_eq!(
         problem(&world.owner, world.team).await.as_deref(),
-        Some("sealed_required")
+        Some("sync.team_library.encryption_off")
     );
     assert_eq!(unsent(&world.owner).await, 1);
 }

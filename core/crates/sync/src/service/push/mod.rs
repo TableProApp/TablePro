@@ -39,7 +39,7 @@ use crate::engine::{
 };
 
 pub(super) use seal::{next_rv, sent_floor};
-pub(super) use team::asks_again;
+pub(super) use team::{asks_again, waits_since};
 
 enum Sent {
     // `again` when a change was refused for what the team or its keys were as the push was built.
@@ -125,14 +125,16 @@ pub(super) enum AfterPush {
 // A `policy` refusal stands only while the switch that refused it is off: once the scopes body says it is on again,
 // the change goes up again, as a device pushes its copies back when an admin turns a switch on (0051, Policies). A
 // `rotation_due` refusal stands only while the team is due a rotation, so a team envelope held meanwhile goes up once
-// the next team version applies (0056, Teams). The refusals that lapsed come back apart, for the pass to forget.
+// the next team version applies (0056, Teams). One that only says a team's item waits never stands. The refusals that lapsed come back apart, for the pass to forget.
 fn standing_refusals(
     refused: HashMap<RecordKey, RefusedRow>,
     row: &ScopeRow,
 ) -> (HashMap<RecordKey, RefusedRow>, Vec<RecordKey>) {
     let (standing, lapsed): (HashMap<RecordKey, RefusedRow>, HashMap<RecordKey, RefusedRow>) =
         refused.into_iter().partition(|(key, refusal)| {
-            if refusal.code == RejectedCode::Policy.as_str() {
+            if waits_since(refusal) {
+                false
+            } else if refusal.code == RejectedCode::Policy.as_str() {
                 key.kind
                     .known()
                     .is_none_or(|kind| kind_off(row.policies, row.scope, kind))
@@ -395,7 +397,7 @@ impl ServiceSync {
             TeamPush::Waits(code) => return self.team_waits(ctx, scope, code, false).await,
             // The scopes read again still say the team is not encrypted, so the same items would be refused again.
             TeamPush::Plain if ctx.refused_plain.contains(&scope) => {
-                let code = RejectedCode::SealedRequired.as_str().to_owned();
+                let code = team::asks_again_problem(&RejectedCode::SealedRequired).to_owned();
                 ctx.report.team_problems.insert(scope, code);
                 return Ok(AfterPush::Done);
             }
@@ -1251,12 +1253,8 @@ impl ServiceSync {
                     if is_team_data(scope, &pending.key.kind) && team::asks_again(&code) =>
                 {
                     again = true;
-                    let code = if code == RejectedCode::RotationDue {
-                        library_seal::ROTATION_DUE
-                    } else {
-                        code.as_str()
-                    };
-                    ctx.report.team_problems.insert(scope, code.to_owned());
+                    let code = team::asks_again_problem(&code).to_owned();
+                    ctx.report.team_problems.insert(scope, code);
                 }
                 ChangeOutcome::Rejected { code } => {
                     let code = code.as_str().to_owned();

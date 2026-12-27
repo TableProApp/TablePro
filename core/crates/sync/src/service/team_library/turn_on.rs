@@ -159,8 +159,8 @@ impl ServiceSync {
         })
     }
 
-    // What only this device knows. A team whose encryption was taken back holds its edits until it is on again, so they
-    // are no reason to wait.
+    // What only this device knows. Edits that wait for the encryption itself are no reason to wait: a team whose
+    // encryption was taken back holds them until it is on again, and so does one the server takes only encrypted.
     async fn own_blockers(
         &self,
         body: &ScopesBody,
@@ -174,7 +174,9 @@ impl ServiceSync {
             .filter(|unsent| unsent.state == UnsentState::Conflict)
             .count();
         let waiting = unsent.len() - conflicts + self.team_local(scope).await?.imports.len();
-        if waiting > 0 && state != TeamEncryption::Undone {
+        let waits_for_this = state == TeamEncryption::Undone
+            || self.problem(scope).as_deref() == Some(TeamLibraryError::EncryptionOff.code());
+        if waiting > 0 && !waits_for_this {
             out.push(TeamEncryptionBlocker::UnsentEdits { count: count(waiting) });
         }
         if conflicts > 0 {
