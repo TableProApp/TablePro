@@ -167,4 +167,121 @@ struct JSONImportFieldDetectionTests {
             _ = try await detection.value
         }
     }
+
+    @Test(
+        "Numbers a numeric column would round or refuse are detected as text",
+        arguments: [
+            "12345678901234567890",
+            "9223372036854775808",
+            "-9223372036854775809",
+            "1234567890123456789012345",
+            "1234567890123456.78",
+            "3.14159265358979323846",
+            "999999999999999999999999999999999999999",
+            "1.000000000000000000000000000000000000001",
+            "1e-400"
+        ]
+    )
+    func longNumbersAreDetectedAsText(_ literal: String) throws {
+        let arrayFields = try detect(Data("[{\"value\":\(literal)}]".utf8), fileExtension: "json")
+        #expect(try field("value", in: arrayFields).inferredType == .text)
+        #expect(try field("value", in: arrayFields).sampleValue == literal)
+
+        let objectFields = try detect(Data("{\"value\":\(literal)}".utf8), fileExtension: "json")
+        #expect(try field("value", in: objectFields).inferredType == .text)
+        #expect(try field("value", in: objectFields).sampleValue == literal)
+
+        let lineFields = try detectLines(["{\"value\":\(literal)}"])
+        #expect(try field("value", in: lineFields).inferredType == .text)
+        #expect(try field("value", in: lineFields).sampleValue == literal)
+    }
+
+    @Test("Mixing a 64-bit integer past 2^53 with a decimal makes the column text")
+    func mixedHighPrecisionIntegerAndDecimalIsText() throws {
+        let array = #"[{"value":1.5},{"value":9007199254740993}]"#
+        #expect(try field("value", in: detect(Data(array.utf8), fileExtension: "json")).inferredType == .text)
+        #expect(try field("value", in: detectLines([#"{"value":1.5}"#, #"{"value":9007199254740993}"#])).inferredType == .text)
+    }
+
+    @Test(
+        "Whole numbers that fit signed 64 bits stay integers",
+        arguments: [
+            ["0", "9223372036854775807", "-9223372036854775808"],
+            ["1766700000000", "9007199254740993"]
+        ]
+    )
+    func signed64BitIntegersStayIntegers(_ literals: [String]) throws {
+        let rows = literals.map { #"{"value":\#($0)}"# }
+        let json = "[\(rows.joined(separator: ","))]"
+        #expect(try field("value", in: detect(Data(json.utf8), fileExtension: "json")).inferredType == .integer)
+        #expect(try field("value", in: detectLines(rows)).inferredType == .integer)
+    }
+
+    @Test(
+        "Decimals a Double gives back stay real",
+        arguments: [
+            ["10.50", "0.00", "-0.5"],
+            ["1.5", "9007199254740992"],
+            ["56.829999999999998", "0.30000000000000004", "0.1"],
+            ["1E+20", "1.2345678901234567E+19", "5e-324"],
+            ["1.000000000000000056e-01", "2.000000000000000111e-01"],
+            ["0.10000000000000000555", "-2.50000000000000000000"]
+        ]
+    )
+    func decimalsDoublePreservesStayReal(_ literals: [String]) throws {
+        let rows = literals.map { #"{"value":\#($0)}"# }
+        let json = "[\(rows.joined(separator: ","))]"
+        #expect(try field("value", in: detect(Data(json.utf8), fileExtension: "json")).inferredType == .real)
+        #expect(try field("value", in: detectLines(rows)).inferredType == .real)
+    }
+
+    @Test("Raw-text detection handles duplicate keys, escaped keys, UTF-8 BOM, and UTF-16")
+    func rawNumberDetectionEdgeCases() throws {
+        // Duplicate keys keep the first value, matching JSONSerialization.
+        let dupFirstInt = #"[{"v":1,"v":12345678901234567890}]"#
+        #expect(try field("v", in: detect(Data(dupFirstInt.utf8), fileExtension: "json")).inferredType == .integer)
+        let dupFirstLong = #"[{"v":12345678901234567890,"v":1}]"#
+        #expect(try field("v", in: detect(Data(dupFirstLong.utf8), fileExtension: "json")).inferredType == .text)
+
+        // Escaped key matches its decoded field name.
+        let escaped = #"[{"a\u0062":1.000000000000000000000000000000000000001}]"#
+        #expect(try field("ab", in: detect(Data(escaped.utf8), fileExtension: "json")).inferredType == .text)
+
+        // UTF-8 BOM on JSON Lines does not prevent scanning the raw number.
+        let bomLine = Data([0xEF, 0xBB, 0xBF]) + Data("{\"v\":1.000000000000000000000000000000000000001}\n".utf8)
+        #expect(try field("v", in: detect(bomLine, fileExtension: "ndjson")).inferredType == .text)
+
+        // UTF-16 document decodes to UTF-8 before raw scanning.
+        let utf16 = try #require(#"[{"v":1.000000000000000000000000000000000000001}]"#.data(using: .utf16))
+        #expect(try field("v", in: detect(utf16, fileExtension: "json")).inferredType == .text)
+    }
+
+    @Test("Importing preserves every digit of numbers beyond JSONSerialization precision")
+    func importPreservesLongNumbersVerbatim() async throws {
+        let fortyDigits = "9999999999999999999999999999999999999999"
+        let tinyDiff = "1.000000000000000000000000000000000000001"
+        let underflow = "1e-400"
+        let rowJSON = #"{"big":\#(fortyDigits),"dec":\#(tinyDiff),"tiny":\#(underflow),"ok":42}"#
+
+        // NDJSON
+        let lineRow = try #require(try JSONImportParsing.parseRow(fromLine: Data(rowJSON.utf8)))
+        #expect(lineRow["big"] == .text(fortyDigits))
+        #expect(lineRow["dec"] == .text(tinyDiff))
+        #expect(lineRow["tiny"] == .text(underflow))
+        #expect(lineRow["ok"] == .text("42"))
+
+        // JSON array and single object
+        for payload in ["[\(rowJSON)]", rowJSON] {
+            let url = try write(Data(payload.utf8), fileExtension: "json")
+            defer { try? FileManager.default.removeItem(at: url) }
+            var elements = try JSONImportParsing.rowElements(at: url, targetTable: nil, checkCancellation: {}).elements
+            defer { elements.close() }
+            let element = try #require(try elements.next())
+            let imported = try JSONImportParsing.row(from: element)
+            #expect(imported["big"] == .text(fortyDigits))
+            #expect(imported["dec"] == .text(tinyDiff))
+            #expect(imported["tiny"] == .text(underflow))
+            #expect(imported["ok"] == .text("42"))
+        }
+    }
 }
