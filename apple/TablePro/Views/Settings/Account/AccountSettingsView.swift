@@ -666,11 +666,14 @@ internal struct AccountTeamsPage: View {
 private struct AccountTeamRow: View {
     let team: AccountSettingsContent.TeamRow
     @ObservedObject var model: AccountSettingsModel
+    @ObservedObject private var library = TeamLibrary.shared
 
     private var subtitle: String {
         let seat = team.hasSeat ? String(localized: "Seat assigned") : String(localized: "No seat")
-        guard let role = team.role else { return seat }
-        return String(format: String(localized: "%1$@, %2$@"), role, seat)
+        let pair = String(localized: "%1$@, %2$@")
+        let line = team.role.map { String(format: pair, $0, seat) } ?? seat
+        guard let encryption = library.encryption[team.id]?.state else { return line }
+        return String(format: pair, line, TeamEncryptionText.name(of: encryption))
     }
 
     // The team's keys page holds Manage on the Web too, so the row opens it. A drill row, as the pane's own pages are, so

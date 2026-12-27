@@ -91,14 +91,21 @@ public sealed record TeamSecretChange(SecretKind Kind, string? Value)
 public sealed record TeamLibraryOwner(string ApiOrigin, string AccountId);
 
 // Role is null until the first scopes answer this run; a team's name comes from the profile. SyncsPasswords is false
-// while the team's password sync is off, so a publish carries no password.
+// while the team's password sync is off, so a publish carries no password. Until those scopes, so offline too,
+// Encryption is null for a team this computer doesn't know as encrypted, and Access for one whose items it lists: null
+// never means Ready. UnreadableItems counts, for the owner after a key restart, what no one can open.
+// WaitingItems counts, for every role, what this computer holds back until the owner's has encrypted it.
 public sealed record TeamLibraryTeam(
     string TeamId,
     string? Name,
     TeamRole? Role,
     bool CanWrite,
     IReadOnlyList<TeamItem> Items,
-    bool SyncsPasswords = true);
+    bool SyncsPasswords = true,
+    TeamEncryption? Encryption = null,
+    TeamAccess? Access = null,
+    int UnreadableItems = 0,
+    int WaitingItems = 0);
 
 public sealed record TeamFolderEdit(string Id, string Name, string? ParentId, long SortOrder);
 

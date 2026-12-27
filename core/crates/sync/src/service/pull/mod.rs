@@ -98,6 +98,8 @@ struct TeamPull {
     // The device saw the team sealed, so it takes no unsealed item.
     pinned: bool,
     pinned_now: bool,
+    // The server says the team is encrypted, so an unsealed item it serves is one this device had already or none.
+    sealed: bool,
     // A snapshot keeps its items until it is caught up, since a marker anywhere in it holds back each unsealed one.
     waits_for_marker: bool,
     // The rows a store refused, offered again out of the server's order.
@@ -486,6 +488,7 @@ impl ServiceSync {
                 let sealed_body = record.fields.as_ref().is_some_and(is_sealed_body);
                 let judged = marker
                     || sealed_body
+                    || (record.deleted.is_none() && pull.team.sealed)
                     || (record.deleted.is_some() && (!pull.snapshot || pull.team.waits_for_marker));
                 if pull.snapshot && (judged || pull.team.waits_for_marker) {
                     pull.keep(record)?;

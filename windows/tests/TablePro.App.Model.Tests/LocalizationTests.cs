@@ -31,6 +31,21 @@ public sealed partial class LocalizationTests
     private static readonly Lazy<string> s_wordList =
         new(() => File.ReadAllText(Path.Combine(Sources, "..", "docs", "wording.md")));
 
+    // The app doesn't merge ThemedStyles.xaml, so asking its own resources for one of these ends the app.
+    [Fact]
+    public void AThemedStyleIsNeverAskedOfTheAppsResources()
+    {
+        var styles = XDocument.Load(Path.Combine(Sources, "TablePro.App", "Resources", "ThemedStyles.xaml")).Root!
+            .Elements().Select(style => style.Attribute(Xaml + "Key")!.Value).ToList();
+        Assert.NotEmpty(styles);
+
+        var found = Files("*.cs")
+            .Where(file => styles.Any(style => File.ReadAllText(file).Contains($"Resources[\"{style}\"]", StringComparison.Ordinal)))
+            .Select(Relative);
+
+        Assert.Empty(found);
+    }
+
     [Fact]
     public void XamlTypesNoWordsOfItsOwn()
     {

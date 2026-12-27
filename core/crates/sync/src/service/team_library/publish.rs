@@ -21,7 +21,7 @@ use crate::api::adapter::LocalChange;
 use crate::api::control::PassReason;
 use crate::api::error::SyncError;
 use crate::api::ids::{KindName, RecordKey, ScopeName};
-use crate::api::scopes::{LibraryState, Role, ScopeInfo};
+use crate::api::scopes::{LibraryState, ScopeInfo};
 use crate::api::state::{ConflictRow, Row, RowKey, RowRange, Table};
 use crate::api::team_library::{TeamConnection, TeamLibraryError, TeamPublish, UnsentState};
 
@@ -39,7 +39,7 @@ impl ServiceSync {
         self.signed_in()?;
         let session = self.session.lock().await;
         let info = self.writable_team(&session, scope, first.as_ref().err()).await?;
-        self.may_start_library(&session, team, &info).await?;
+        self.may_start_library(&session, &info).await?;
         self.settle_ownership(scope).await?;
         let items = self.team_items(scope).await?;
         let bases = self.team_bases(scope).await?;
@@ -92,9 +92,8 @@ impl ServiceSync {
         Ok(publish)
     }
 
-    // An app that can encrypt never starts a team's library unencrypted (0152, New teams). In a team created encrypted
-    // its owner's first publish makes the team's keys, which no one else can.
-    async fn may_start_library(&self, session: &Session, team: TeamId, info: &ScopeInfo) -> Result<(), SyncError> {
+    // An app that can encrypt never starts a team's library unencrypted (0152, New teams).
+    async fn may_start_library(&self, session: &Session, info: &ScopeInfo) -> Result<(), SyncError> {
         let listed = session.body.as_ref().is_some_and(|body| body.lists(CAPABILITY));
         let Some(state) = info.library.as_ref().map(|library| library.state).filter(|_| listed) else {
             return Ok(());
@@ -106,15 +105,6 @@ impl ServiceSync {
             } else {
                 Ok(())
             };
-        }
-        if info.role == Some(Role::Owner)
-            && self.team_has_no_key(team).await?
-            && let Err(error) = self.keys.create_team_keys(team).await
-        {
-            tracing::warn!(
-                code = error.code(),
-                "the team's keys were not created; the publish waits"
-            );
         }
         Ok(())
     }
