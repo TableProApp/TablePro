@@ -28,7 +28,7 @@ nonisolated struct OracleMobileExportCatalog: MobileExportCatalog {
     func exportObjects(database: String, schema: String?) async throws -> [PluginExportTable] {
         let container = driver.effectiveSchema(schema?.nilIfEmpty ?? database.nilIfEmpty)
         var items = try await driver.fetchTables(schema: container)
-            .map { ExportCatalogItems.item($0.name, container: container, kind: $0.type == "VIEW" ? .view : .table) }
+            .map { ExportCatalogItems.item($0.name, container: container, kind: .from(tableType: $0.type)) }
         items += await ExportCatalogItems.listing("routines") {
             ExportCatalogItems.routines(try await cachedRoutines(container), container: container)
         }
@@ -100,8 +100,8 @@ nonisolated struct OracleMobileExportCatalog: MobileExportCatalog {
         switch object.kind {
         case .table:
             return try await driver.fetchTableDDL(table: object.name, schema: schema)
-        case .view:
-            return try await driver.fetchViewDefinition(view: object.name, schema: schema)
+        case .view, .materializedView:
+            return try await driver.fetchViewDefinitionForExport(view: object.name, schema: schema)
         case .routine:
             let routine = try ExportCatalogItems.routine(matching: object, in: try await cachedRoutines(schema))
             return try await driver.fetchRoutineDDL(routine)

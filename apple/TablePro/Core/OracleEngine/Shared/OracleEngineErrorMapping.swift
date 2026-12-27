@@ -60,6 +60,10 @@ nonisolated struct OracleEngineErrorMapping {
             return .valueUnreadable(detail: info.message)
         case "unsupported.editor_command":
             return .unfilledParameters
+        case "app_sql.several_statements":
+            return .severalStatements
+        case "app_sql.condition_ends_statement":
+            return .conditionEndsStatement
         case "unsupported.query_plan":
             return .queryFailed(String(localized: "Oracle returned no plan for this statement."))
         case "config.oracle_network_encryption":
@@ -70,6 +74,10 @@ nonisolated struct OracleEngineErrorMapping {
             return .versionNotSupported
         case "unsupported.password_verifier":
             return .verifierUnsupported(detail: "")
+        case "unsupported.incomplete_table_script":
+            return .tableScriptIncomplete
+        case "unsupported.partitioned_table_script":
+            return .tableScriptPartitioned
         case let code where code.hasPrefix("unsupported.") || code.hasPrefix("engine."):
             return .unavailable
         default:

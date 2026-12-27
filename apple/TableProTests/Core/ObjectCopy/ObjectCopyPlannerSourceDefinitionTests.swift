@@ -90,6 +90,30 @@ final class ObjectCopyPlannerSourceDefinitionTests: XCTestCase {
         XCTAssertTrue(reason.contains("permission denied for pg_proc"), reason)
     }
 
+    func testAViewWhoseDefinitionStaysOutOfTheEditorIsCopiedAndNotSynced() async throws {
+        let definition = "CREATE OR REPLACE VIEW recent AS SELECT 1 FROM DUAL"
+        let driver = SourceDefinitionStubDriver()
+        driver.viewDefinitions = [
+            "recent": .failure(PluginObjectSourceError.notForEditor(definition: definition, reason: "It has triggers.")),
+        ]
+        let views = [
+            TableStructureRead(
+                table: PluginTableInfo(name: "recent", type: "VIEW", schema: "public", comment: nil),
+                columns: [], indexes: [], foreignKeys: [], metadata: nil, failure: nil
+            )
+        ]
+
+        let reads = try await ObjectCopyPlanner.sourceDefinitionReads(
+            for: [view], views: views, triggerTables: [], schema: "public", endpointName: "Local / app / public", using: driver
+        )
+        let compared = try await CompareMetadataService.readViewDefinitions(views, schema: "public", using: driver)
+
+        XCTAssertEqual(reads[view.id]?.source, definition)
+        XCTAssertNil(reads[view.id]?.failure)
+        XCTAssertEqual(compared.first?.source, "")
+        XCTAssertTrue(compared.first?.failure?.contains("It has triggers.") == true)
+    }
+
     func testAFailedTriggerListingSkipsTheTriggers() async throws {
         let driver = SourceDefinitionStubDriver()
         driver.tableTriggers = ["orders": .failure(DefinitionReadStubError(message: "TRIGGER command denied"))]

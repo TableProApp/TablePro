@@ -39,10 +39,10 @@ nonisolated extension OracleEngineDriver {
         )
     }
 
-    // A materialized view stays listed as the table that holds its rows, as it always was here.
     static func tableType(_ kind: ObjectKindTag) -> String? {
         switch kind {
-        case .table, .materializedView: "TABLE"
+        case .table: "TABLE"
+        case .materializedView: "MATERIALIZED VIEW"
         case .partitionedTable: "PARTITIONED TABLE"
         case .view: "VIEW"
         case .foreignTable, .sequence, .function, .procedure, .trigger, .dictionary, .key, .other: nil
@@ -144,30 +144,64 @@ nonisolated extension OracleEngineDriver {
 
     func fetchTableDDL(table: String, schema: String?) async throws -> String {
         guard let script = try await tableScript(table, schema: schema) else {
-            return try await fetchViewDefinition(view: table, schema: schema)
+            return try await viewSource(table, schema: schema).sql
         }
         return script.create.map { $0.sql + ";" }.joined(separator: "\n\n")
     }
 
     // The keys, indexes and comments, for after the rows. The host writes foreign keys itself, last of all.
     func fetchIndexDDL(table: String, schema: String?) async throws -> [String] {
-        try await tableScript(table, schema: schema)?.afterRows.map(\.sql) ?? []
+        if let script = try await tableScript(table, schema: schema) { return script.afterRows.map(\.sql) }
+        let view = tableName(table, schema: schema)
+        return try await call { try await $0.indexes(table: view, cancel: $1) }
+            .filter { !$0.name.hasPrefix(Self.materializedViewIndex) && !$0.isConstraint }
+            .compactMap { addIndexStatement($0, table: table, schema: schema) }
     }
 
-    func definition(of name: String, kind: ObjectKindTag, schema: String?, table: String? = nil) async throws -> String? {
+    // The one the server makes with the view.
+    private static let materializedViewIndex = "I_SNAP$_"
+
+    func definition(
+        of name: String,
+        kind: ObjectKindTag,
+        schema: String?,
+        table: String? = nil
+    ) async throws -> ObjectSource? {
         let object = ObjectEntry(schema: effectiveSchema(schema), name: name, kind: kind, parentTable: table)
         let source = try await call { try await $0.objectDefinition(object: object, cancel: $1) }
-        guard let sql = source?.sql, !sql.allSatisfy(\.isWhitespace) else { return nil }
-        return sql
+        guard let source, !source.sql.allSatisfy(\.isWhitespace) else { return nil }
+        return source
+    }
+
+    private func viewSource(_ view: String, schema: String?) async throws -> ObjectSource {
+        for kind in [ObjectKindTag.view, .materializedView] {
+            if let source = try await definition(of: view, kind: kind, schema: schema) { return source }
+        }
+        throw OracleEngineError(.queryFailed(
+            String(format: String(localized: "Oracle returned no definition for view “%@”."), view)
+        ))
     }
 
     func fetchViewDefinition(view: String, schema: String?) async throws -> String {
-        guard let sql = try await definition(of: view, kind: .view, schema: schema) else {
-            throw OracleEngineError(.queryFailed(
-                String(format: String(localized: "Oracle returned no definition for view “%@”."), view)
-            ))
+        try Self.editorText(try await viewSource(view, schema: schema))
+    }
+
+    func fetchViewDefinitionForExport(view: String, schema: String?) async throws -> String {
+        try await viewSource(view, schema: schema).sql
+    }
+
+    static func editorText(_ source: ObjectSource) throws -> String {
+        guard let refusal = source.refusal else { return source.sql }
+        throw PluginObjectSourceError.notForEditor(definition: source.sql, reason: editorRefusal(refusal))
+    }
+
+    private static func editorRefusal(_ refusal: EditorRefusalTag) -> String {
+        switch refusal {
+        case .losesTriggers:
+            String(localized: "Running this view's definition drops the triggers on the view, so TablePro doesn't open it in the editor.")
+        case .splitsApart, .otherSettings, .madeWithOther:
+            String(localized: "The editor would run a line of this definition as a statement of its own, so TablePro doesn't open it there.")
         }
-        return sql
     }
 
     // MARK: - Routines
@@ -191,20 +225,20 @@ nonisolated extension OracleEngineDriver {
     // The server lists no source for a unit the account can't read, so nothing back means a missing privilege.
     func fetchRoutineDDL(_ routine: PluginRoutineInfo) async throws -> String {
         let kind: ObjectKindTag = routine.kind == .procedure ? .procedure : .function
-        guard let sql = try await definition(of: routine.name, kind: kind, schema: named(routine.schema)) else {
+        guard let source = try await definition(of: routine.name, kind: kind, schema: named(routine.schema)) else {
             throw PluginObjectSourceError.insufficientPrivilege(routine.name)
         }
-        return sql
+        return source.sql
     }
 
     func fetchTriggerDDL(_ trigger: PluginTriggerInfo) async throws -> String {
         if let definition = trigger.definition, !definition.isEmpty { return definition }
-        guard let sql = try await definition(
+        guard let source = try await definition(
             of: trigger.name, kind: .trigger, schema: named(trigger.schema), table: trigger.table
         ) else {
             throw PluginObjectSourceError.insufficientPrivilege(trigger.name)
         }
-        return sql
+        return source.sql
     }
 
     // MARK: - Counts and sizes

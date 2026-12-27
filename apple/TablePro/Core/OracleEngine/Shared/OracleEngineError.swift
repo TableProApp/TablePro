@@ -36,10 +36,16 @@ nonisolated enum OracleEngineFailure: Sendable, Equatable {
     case sessionLimitReached
     case sessionBusy
     case valueUnreadable(detail: String)
+    case valueNotExported(column: String)
+    case containersDiffer(listed: String, editor: String)
+    case tableScriptIncomplete
+    case tableScriptPartitioned
     case connectionClosed
     case transactionLost
     case protocolError
     case unfilledParameters
+    case severalStatements
+    case conditionEndsStatement
     case unavailable
 }
 
@@ -109,6 +115,23 @@ nonisolated extension OracleEngineFailure {
             return String(localized: "This connection is still reading the rows of another statement. Wait for it to finish, or stop it.")
         case .valueUnreadable(let detail):
             return String(format: String(localized: "The result holds a value the driver could not read (%@)."), detail)
+        case .valueNotExported(let column):
+            return String(format: String(localized: """
+                Column “%@” holds a value TablePro can't read, so a copy of these rows would lose it. Leave the column \
+                out, or read it with TO_CHAR in a query.
+                """), column)
+        case .containersDiffer(let listed, let editor):
+            return String(format: String(localized: """
+                The SQL editor works in container %1$@, and the users and roles listed here are those of %2$@. Nothing \
+                was changed. Run ALTER SESSION SET CONTAINER = %2$@, or connect to %1$@.
+                """), editor, listed)
+        case .tableScriptIncomplete:
+            return String(localized: """
+                This table has a key, an index or a comment this account can't read, so TablePro doesn't write its \
+                definition without it.
+                """)
+        case .tableScriptPartitioned:
+            return String(localized: "This table is partitioned, and TablePro can't write its partitions into a definition yet.")
         case .connectionClosed:
             return String(localized: "The Oracle connection closed while the statement was running. Run it again.")
         case .transactionLost:
@@ -117,6 +140,10 @@ nonisolated extension OracleEngineFailure {
             return String(localized: "The server sent an unexpected message and the connection was reset. Run the query again.")
         case .unfilledParameters:
             return String(localized: "The statement has a parameter with no value. Give every parameter a value and run it again.")
+        case .severalStatements:
+            return String(localized: "Oracle takes one statement at a time, and this text holds several. Nothing was run.")
+        case .conditionEndsStatement:
+            return String(localized: "The filter ends the statement, with a “;” or a line holding only “/”. Take it out and apply the filter again.")
         case .unavailable:
             return String(localized: "This build of TablePro cannot do that on Oracle.")
         }

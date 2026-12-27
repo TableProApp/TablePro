@@ -15,6 +15,8 @@ public enum PluginObjectSourceError: Error, LocalizedError, Sendable {
     case unsupported(String)
     case notFound(String)
     case insufficientPrivilege(String)
+    // Readable, but running `definition` would do more than put the object back as it is.
+    case notForEditor(definition: String, reason: String)
 
     public var errorDescription: String? {
         switch self {
@@ -27,6 +29,8 @@ public enum PluginObjectSourceError: Error, LocalizedError, Sendable {
                 format: String(localized: "Your account is not allowed to read the source of %@"),
                 object
             )
+        case .notForEditor(_, let reason):
+            return reason
         }
     }
 }

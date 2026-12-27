@@ -130,6 +130,10 @@ struct OracleEngineErrorMappingTests {
         ("driver.editor_session_busy", .sessionBusy),
         ("driver.protocol", .protocolError),
         ("unsupported.editor_command", .unfilledParameters),
+        ("unsupported.incomplete_table_script", .tableScriptIncomplete),
+        ("unsupported.partitioned_table_script", .tableScriptPartitioned),
+        ("app_sql.several_statements", .severalStatements),
+        ("app_sql.condition_ends_statement", .conditionEndsStatement),
         ("unsupported.object_definitions", .unavailable),
         ("engine.no_debugger", .unavailable),
     ])
