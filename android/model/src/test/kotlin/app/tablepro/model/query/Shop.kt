@@ -84,7 +84,8 @@ class Shop : TemporaryFolder() {
 
     private fun start() {
         process = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        sessions = SessionStore(process) { core.sessions.connect(it, Prompter { error("nothing should be asked") }) }
+        val noQuestions = Prompter { error("nothing should be asked") }
+        sessions = SessionStore(process) { id, database -> core.sessions.connect(id, noQuestions, database) }
         queries = QueryStore(process, loaded, sessions)
     }
 }

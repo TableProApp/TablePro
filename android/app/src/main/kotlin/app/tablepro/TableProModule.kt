@@ -8,6 +8,7 @@ import app.tablepro.interop.DatabaseSession
 import app.tablepro.interop.PromptReply
 import app.tablepro.interop.Prompter
 import app.tablepro.interop.TableProCore
+import app.tablepro.model.query.QueryStore
 import app.tablepro.model.session.SessionStore
 import dagger.Module
 import dagger.Provides
@@ -47,7 +48,18 @@ object TableProModule {
         process: CoroutineScope,
         core: Deferred<TableProCore>,
         prompter: Prompter,
-    ): SessionStore<DatabaseSession> = SessionStore(process) { core.await().sessions.connect(it, prompter) }
+    ): SessionStore<DatabaseSession> =
+        SessionStore(process) { connectionId, database ->
+            core.await().sessions.connect(connectionId, prompter, database)
+        }
+
+    @Provides
+    @Singleton
+    fun queries(
+        process: CoroutineScope,
+        core: Deferred<TableProCore>,
+        sessions: SessionStore<DatabaseSession>,
+    ): QueryStore = QueryStore(process, core, sessions)
 
     /** What this device alone remembers. Everything else is in the core. */
     @Provides

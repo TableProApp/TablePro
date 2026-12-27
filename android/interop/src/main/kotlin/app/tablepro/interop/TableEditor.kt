@@ -34,6 +34,22 @@ public class TableEditor internal constructor(
         edit: CellEdit,
     ): PendingSummary = use(rows) { editor, set -> editor.setCell(set, row.toULong(), column.toUInt(), edit) }
 
+    /** Reads [edit] as a save will, and throws the core's reason when the column cannot hold it. */
+    public fun check(
+        column: Int,
+        edit: CellEdit,
+        isNewRow: Boolean,
+    ): Unit = translated { handle.borrow { it.check(column.toUInt(), edit, isNewRow) } }
+
+    /** Adds a row. Its place is after the last of the rows it is saved with. */
+    public fun insertRow(): PendingSummary = translated { handle.borrow { it.insertRow() } }
+
+    /** Marks rows for the next save to delete. */
+    public fun deleteRows(
+        rows: ResultSet,
+        places: List<Long>,
+    ): PendingSummary = use(rows) { editor, set -> editor.deleteRows(set, places.map(Long::toULong)) }
+
     public fun pending(): PendingSummary = handle.borrow { it.pending() }
 
     public fun discard(): PendingSummary = translated { handle.borrow { it.discard() } }

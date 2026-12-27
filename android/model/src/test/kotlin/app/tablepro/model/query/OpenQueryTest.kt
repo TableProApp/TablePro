@@ -3,6 +3,7 @@ package app.tablepro.model.query
 import app.tablepro.ffi.HistoryOutcomeTag
 import app.tablepro.ffi.HistoryStatusTag
 import app.tablepro.ffi.SafeModeTag
+import app.tablepro.model.grid.CellContent
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -25,11 +26,7 @@ class OpenQueryTest {
                 assertEquals(3L, results.rowsAffected)
                 assertEquals(
                     "7",
-                    results.rows
-                        .last()
-                        .set
-                        .window(0L..0L, 0..0, 10)
-                        .text(0, 0),
+                    results.value(),
                 )
                 assertTrue(results.isFinished)
                 assertEquals(0, results.notRun)
@@ -250,4 +247,35 @@ class OpenQueryTest {
                 assertEquals(RowsCut.Limit, rows.cut)
             }
         }
+
+    @Test
+    fun `new results take the place of the old ones, but a row that is open stays`() =
+        runBlocking<Unit> {
+            with(shop) {
+                val old =
+                    query()
+                        .run("SELECT 40")
+                        .results!!
+                        .rows
+                        .single()
+                val row = old.rows.source.apply { retain() }
+
+                assertEquals("41", query().run("SELECT 41").results!!.value())
+
+                assertEquals("40", row.rows.cellText(0, 0))
+                row.close()
+                assertTrue(row.isClosed)
+            }
+        }
+
+    /** The first cell of the last result. */
+    private fun QueryResults.value(): String {
+        val cell =
+            rows
+                .last()
+                .rows.grid.uiState.value.cells
+                .row(0)
+                .cell(0)
+        return (cell as CellContent.Text).text
+    }
 }

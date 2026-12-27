@@ -53,7 +53,7 @@ public class OpenQuery internal constructor(
     // Whoever has the turn may touch the line and the rows.
     private val turn = Mutex()
     private var line: Line? = null
-    private var shown: ScriptRun? = null
+    private var shown: RunRows? = null
 
     // Under the lock of this object, so Stop reaches a run at any moment.
     private var work: Job? = null
@@ -158,7 +158,7 @@ public class OpenQuery internal constructor(
     private suspend fun perform(
         plan: ScriptPlanInfo,
         offset: Int,
-        progress: suspend (ScriptRun, QueryResults) -> Unit,
+        progress: (RunRows, QueryResults) -> Unit,
     ): EndedRun? =
         // The connection stays open until this ends, also when the last window goes.
         sessions.hold(key.connectionId).use {
@@ -172,18 +172,20 @@ public class OpenQuery internal constructor(
                     work?.ensureActive()
                     line.editor.run(plan, Settings).also { script = it }
                 }
+            stopIfDisconnected()
             withContext(NonCancellable) {
-                val reader = ScriptReader(run, plan, offset)
+                val rows = RunRows(run, process)
+                val reader = ScriptReader(rows, plan, offset)
                 try {
                     run.events.collect { event ->
                         when (event) {
                             is ScriptRunEvent.Batch -> reader.read(event)
                             is ScriptRunEvent.Finished -> finish(line, event).also { reader.finish() }
                         }
-                        progress(run, reader.results)
+                        progress(rows, reader.results)
                     }
                 } finally {
-                    if (shown !== run) run.close()
+                    if (shown !== rows) rows.close()
                 }
                 EndedRun(session, database, startedAtMs, reader.results)
             }
@@ -212,13 +214,13 @@ public class OpenQuery internal constructor(
 
     /** The rows of the run before go once the new ones took their place. */
     private fun show(
-        run: ScriptRun,
+        rows: RunRows,
         results: QueryResults,
     ) {
         mutableState.update { it.copy(results = results) }
-        if (shown !== run) {
+        if (shown !== rows) {
             shown?.close()
-            shown = run
+            shown = rows
         }
     }
 

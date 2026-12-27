@@ -6,12 +6,11 @@ import app.tablepro.ffi.ScriptPlanInfo
 import app.tablepro.ffi.ScriptRunEvent
 import app.tablepro.ffi.SessionLoss
 import app.tablepro.ffi.VerdictTag
-import app.tablepro.interop.ScriptRun
 import kotlin.time.Duration.Companion.milliseconds
 
-/** Turns what the core says of [run] into [QueryResults]. [offset] is where the text that ran starts in the query. */
+/** Turns what the core says of a run into [QueryResults]. [offset] is where the text that ran starts in the query. */
 internal class ScriptReader(
-    private val run: ScriptRun,
+    private val rows: RunRows,
     private val plan: ScriptPlanInfo,
     offset: Int,
 ) {
@@ -20,7 +19,7 @@ internal class ScriptReader(
     var results = QueryResults(statements)
         private set
 
-    fun read(batch: ScriptRunEvent.Batch) {
+    suspend fun read(batch: ScriptRunEvent.Batch) {
         val index = batch.batchIndex.toInt()
         val entries =
             batch.entries
@@ -39,14 +38,14 @@ internal class ScriptReader(
         results = results.copy(isFinished = true)
     }
 
-    private fun ScriptEntryInfo.toEntry(
+    private suspend fun ScriptEntryInfo.toEntry(
         statement: QueryStatement,
         sent: ScriptBatch,
     ): QueryEntry? =
         when (this) {
             is ScriptEntryInfo.ResultSet -> {
-                run.resultSet(setIndex.toInt())?.let { set ->
-                    QueryEntry.Rows(statement, set, retained.toLong(), totalRows?.toLong(), truncation.toCut())
+                rows.open(setIndex.toInt())?.let { rows ->
+                    QueryEntry.Rows(statement, rows, retained.toLong(), totalRows?.toLong(), truncation.toCut())
                 }
             }
 

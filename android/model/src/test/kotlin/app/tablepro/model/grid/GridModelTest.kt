@@ -166,7 +166,7 @@ class GridModelTest {
 
             grid.select { it.moveTo(GridCell(0, 1)) }
 
-            assertEquals(GridCopied.Text("x".repeat(300), rows = null), grid.copy())
+            assertEquals(GridCopied.Text("x".repeat(300)), grid.copy())
         }
 
     @Test
@@ -184,7 +184,7 @@ class GridModelTest {
             grid.select { it.toggle(6).toggle(2) }
 
             assertEquals(
-                GridCopied.Text("id,name\n3,row 3\n7,row 7", rows = 2),
+                GridCopied.Text("id,name\n3,row 3\n7,row 7"),
                 (grid.copy(GridCopyFormat.CSV_WITH_HEADERS) as GridCopied.Text).unix(),
             )
         }

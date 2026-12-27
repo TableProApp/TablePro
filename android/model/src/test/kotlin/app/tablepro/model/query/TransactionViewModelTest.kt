@@ -22,7 +22,7 @@ class TransactionViewModelTest {
     fun `the bar follows the transaction and says how it ended`() =
         runBlocking<Unit> {
             with(shop) {
-                val bar = TransactionViewModel(key("a"), sessions, queries)
+                val bar = main.owns(TransactionViewModel(key("a"), sessions, queries))
                 query().run("BEGIN")
                 assertTrue(bar.uiState.reach { it.transaction == TransactionState.Open && !it.isBusy }.canCommit)
 
@@ -36,7 +36,7 @@ class TransactionViewModelTest {
     fun `what the server says to a commit stays until it is closed`() =
         runBlocking<Unit> {
             with(shop) {
-                val bar = TransactionViewModel(key("a"), sessions, queries)
+                val bar = main.owns(TransactionViewModel(key("a"), sessions, queries))
 
                 bar.end(commit = true)
 
@@ -57,7 +57,7 @@ class TransactionViewModelTest {
             with(shop) {
                 query().run("SELECT 1")
 
-                DisconnectViewModel(id, sessions, queries).disconnect()
+                main.owns(DisconnectViewModel(id, sessions, queries)).disconnect()
 
                 sessions.state(id).reach { it is SessionState.Closed }
             }
@@ -68,7 +68,7 @@ class TransactionViewModelTest {
         runBlocking<Unit> {
             with(shop) {
                 query().run("BEGIN; DELETE FROM orders WHERE id = 1")
-                val menu = DisconnectViewModel(id, sessions, queries)
+                val menu = main.owns(DisconnectViewModel(id, sessions, queries))
 
                 menu.disconnect()
                 assertEquals(DisconnectQuestion.Transactions(count = 1, canCommit = true), menu.question.value)
@@ -93,7 +93,7 @@ class TransactionViewModelTest {
         runBlocking<Unit> {
             with(shop) {
                 val run = query().start(ENDLESS)
-                val menu = DisconnectViewModel(id, sessions, queries)
+                val menu = main.owns(DisconnectViewModel(id, sessions, queries))
 
                 menu.disconnect()
                 assertEquals(DisconnectQuestion.Running, menu.question.value)

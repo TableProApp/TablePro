@@ -4,7 +4,6 @@ import app.tablepro.ffi.ErrorInfo
 import app.tablepro.ffi.SessionLoss
 import app.tablepro.ffi.TransactionStateTag
 import app.tablepro.ffi.TruncationTag
-import app.tablepro.interop.ResultSet
 import app.tablepro.interop.TableProException
 import kotlin.time.Duration
 import kotlin.time.TimeMark
@@ -78,7 +77,7 @@ public sealed interface QueryEntry {
 
     public data class Rows(
         override val statement: QueryStatement,
-        public val set: ResultSet,
+        public val rows: QueryRows,
         /** How many rows are here. */
         public val count: Long,
         /** How many the statement has, when the server said and not all of them are here. */
