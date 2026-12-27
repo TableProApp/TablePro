@@ -11,6 +11,7 @@ android {
 
 dependencies {
     api(project(":interop"))
+    api(libs.androidx.datastore.preferences)
     implementation(libs.androidx.lifecycle.viewmodel)
 
     testImplementation(testFixtures(project(":interop")))

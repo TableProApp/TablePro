@@ -1,6 +1,9 @@
 package app.tablepro
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
 import app.tablepro.interop.DatabaseSession
 import app.tablepro.interop.PromptReply
 import app.tablepro.interop.Prompter
@@ -16,6 +19,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import java.io.File
 import javax.inject.Singleton
 
 /** What the process has one of. */
@@ -44,4 +48,13 @@ object TableProModule {
         core: Deferred<TableProCore>,
         prompter: Prompter,
     ): SessionStore<DatabaseSession> = SessionStore(process) { core.await().sessions.connect(it, prompter) }
+
+    /** What this device alone remembers. Everything else is in the core. */
+    @Provides
+    @Singleton
+    fun settings(
+        @ApplicationContext context: Context,
+        process: CoroutineScope,
+    ): DataStore<Preferences> =
+        PreferenceDataStoreFactory.create(scope = process) { File(context.filesDir, "settings.preferences_pb") }
 }
