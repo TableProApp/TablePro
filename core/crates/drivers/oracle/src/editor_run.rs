@@ -8,7 +8,7 @@ use crate::encode::{as_binds, encode_params};
 use crate::errors::ends_connection;
 use crate::server_output::{Notices, holds_transaction};
 use crate::session::{Events, Session, Streamed};
-use crate::statement_role::{StatementRole, commits};
+use crate::statement_role::{StatementRole, commits, may_keep_transaction};
 
 #[derive(Debug)]
 pub(crate) struct RunOutcome {
@@ -56,7 +56,11 @@ impl EditorRun<'_> {
     // Text that is not one statement goes whole, so its parameters keep their places.
     pub(crate) fn bound(self, statement: &Statement) -> Result<RunOutcome, DriverError> {
         let sql = statement.sql();
-        let binds = encode_params(statement.params())?;
+        let binds = match encode_params(statement.params()) {
+            Ok(binds) => binds,
+            // Nothing was sent, so the connection and its transaction are as they were.
+            Err(error) => return self.finish(RunEnd::Failed(error), &mut Notices::default()),
+        };
         let sent = match statements(sql) {
             one if one.len() == 1 => one,
             _ => vec![(0, sql)],
@@ -123,8 +127,7 @@ impl EditorRun<'_> {
                 StatementRole::Query => self.queried = true,
                 StatementRole::OpensTransaction => self.open = true,
                 StatementRole::Definition => {
-                    // Only a private temporary table commits nothing.
-                    self.open = self.open && self.in_transaction()?.unwrap_or(false);
+                    self.open = self.open && self.in_transaction()?.unwrap_or_else(|| may_keep_transaction(text));
                     notices.compile_errors(self.session, text, self.events)?;
                 }
                 StatementRole::Block if self.open => self.open = empty || self.may_be_in_transaction()?,

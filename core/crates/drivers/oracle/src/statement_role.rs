@@ -17,6 +17,8 @@ pub(crate) enum StatementRole {
 }
 
 const HEADER_WORDS: usize = 12;
+// PRIVATE_TEMP_TABLE_PREFIX, unless the server's administrator set another.
+const PRIVATE_TABLE: &str = "ORA$PTT_";
 
 impl StatementRole {
     pub(crate) fn of(sql: &str) -> Self {
@@ -134,6 +136,21 @@ pub(crate) fn names(sql: &str) -> impl Iterator<Item = String> {
         .map(|word| word.text)
 }
 
+// The one structure change that commits nothing is a private temporary table that goes with its transaction, made or
+// dropped. A drop doesn't say which kind it is, and a transaction taken for open is still there to be rolled back.
+pub(crate) fn may_keep_transaction(sql: &str) -> bool {
+    let words = words(sql, usize::MAX);
+    let holds = |at: usize, keywords: &[&str]| {
+        let found = words.iter().skip(at).map(HeaderWord::keyword);
+        found.take(keywords.len()).eq(keywords.iter().copied())
+    };
+    if holds(0, &["DROP", "TABLE"]) {
+        return words.iter().any(|word| word.text.starts_with(PRIVATE_TABLE));
+    }
+    holds(0, &["CREATE", "PRIVATE", "TEMPORARY", "TABLE"])
+        && !(0..words.len()).any(|at| holds(at, &["ON", "COMMIT", "PRESERVE"]))
+}
+
 pub(crate) fn commits(sql: &str) -> bool {
     header(sql).first().is_some_and(|word| word.keyword() == "COMMIT")
 }
@@ -194,6 +211,35 @@ mod tests {
             ("", StatementRole::Other),
         ] {
             assert_eq!(StatementRole::of(sql), role, "{sql}");
+        }
+    }
+
+    #[test]
+    fn only_a_private_table_may_leave_the_transaction_open() {
+        for (sql, keeps) in [
+            (
+                "CREATE PRIVATE TEMPORARY TABLE ora$ptt_t (id NUMBER) ON COMMIT DROP DEFINITION",
+                true,
+            ),
+            (
+                "create /* c */ private temporary table ora$ptt_t as select 1 a from dual",
+                true,
+            ),
+            (
+                "CREATE PRIVATE TEMPORARY TABLE ora$ptt_t (id NUMBER) ON COMMIT PRESERVE DEFINITION",
+                false,
+            ),
+            ("CREATE PRIVATE TEMPORARY TABLE t (\"ON COMMIT PRESERVE\" NUMBER)", true),
+            (
+                "CREATE GLOBAL TEMPORARY TABLE t (id NUMBER) ON COMMIT DELETE ROWS",
+                false,
+            ),
+            ("DROP TABLE ora$ptt_t", true),
+            ("drop table shop.\"ORA$PTT_T\"", true),
+            ("DROP TABLE t", false),
+            ("ALTER TABLE t ADD ora$ptt_a NUMBER", false),
+        ] {
+            assert_eq!(may_keep_transaction(sql), keeps, "{sql}");
         }
     }
 

@@ -117,7 +117,7 @@ impl Notices {
         if let Some(settled) = self.read(session, events, &read_sql(TRANSACTION_SQL, get_line))? {
             return Ok(settled);
         }
-        self.read(session, events, &read_sql("SELECT NULL FROM sys.dual", CALL_LINE))?;
+        self.read(session, events, &read_sql("SELECT NULL FROM sys.dual", get_line))?;
         Ok(Settled {
             in_transaction: holds_transaction(session)?,
             schema: current_schema(session)?,
