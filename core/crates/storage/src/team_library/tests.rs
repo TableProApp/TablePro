@@ -500,3 +500,43 @@ async fn settled_waits_for_a_call_still_in_flight() {
 
     assert!(while_held.is_pending());
 }
+
+#[test]
+fn a_save_is_one_write_with_what_the_state_file_still_needs() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let store = TeamLibraryStore::new(&paths(&root), owner("o", "a"));
+    let envelope = |id: &str| TeamLibraryEnvelope {
+        id: id.to_owned(),
+        fields: json!({"ct": id}),
+    };
+    store
+        .put_items_blocking("team_a", vec![item(TeamLibraryKind::Query, "q1", "a")])
+        .expect("put");
+    store
+        .put_envelopes_blocking("team_a", vec![envelope("e1")])
+        .expect("put");
+    let before = store.identity_blocking().expect("read").expect("written");
+    let question = TeamLibraryQuestion {
+        kind: TeamLibraryKind::Connection,
+        id: "c1".to_owned(),
+        base: None,
+        mine: Some(json!({"port": 6000})),
+        theirs: None,
+    };
+    let save = TeamLibrarySave {
+        items: vec![item(TeamLibraryKind::Connection, "c2", "Shop")],
+        removed_items: vec![(TeamLibraryKind::Query, "q1".to_owned())],
+        envelopes: vec![envelope("e2")],
+        removed_envelopes: vec!["e1".to_owned()],
+    };
+    store
+        .save_blocking("team_a", save, |local| local.questions.push(question.clone()))
+        .expect("saved");
+
+    let after = store.identity_blocking().expect("read").expect("written");
+    let team = store.team_blocking("team_a").expect("read").expect("held");
+    assert_eq!(after.sequence, before.sequence + 1);
+    assert_eq!(team.items, [item(TeamLibraryKind::Connection, "c2", "Shop")]);
+    assert_eq!(team.envelopes, [envelope("e2")]);
+    assert_eq!(store.local_blocking("team_a").expect("read").questions, [question]);
+}

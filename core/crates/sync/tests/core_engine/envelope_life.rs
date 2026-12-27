@@ -1,19 +1,24 @@
 // How long a team keeps a connection's password (0152, Writing): as long as it has the connection, whatever a cut push,
 // a lost answer, a kill or a teammate does between the two deletions.
 
+use std::task::Poll;
 use std::time::Duration;
 
+use secrecy::{ExposeSecret, SecretString};
 use serde_json::json;
 use tablepro_records::Kind;
 use tablepro_records::envelope::SecretKind;
 use tablepro_storage::{TeamLibraryEnvelope, TeamLibraryKind};
-use tablepro_sync::api::control::{ConflictChoice, SyncControl};
+use tablepro_sync::api::control::{ConflictChoice, PassReason, SyncControl};
 use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::scopes::{LibraryState, Role};
-use tablepro_sync::api::team_library::{TeamItemRef, TeamLibraryControl, TeamPublish, TeamSecrets};
+use tablepro_sync::api::state::{Row, RowRange, Table};
+use tablepro_sync::api::team_library::{TeamItemRef, TeamLibraryControl, TeamPublish, TeamSecret, TeamSecrets};
 use tablepro_sync::api::transport::RejectedCode;
+use tablepro_sync_testing::service::FakeServer;
 
 use super::device::Device;
+use super::harness::new_account;
 use super::team_encryption::{answer_all, connection_world, plant_connection, pushes, settle, state, turn_on};
 use super::team_library_sealed::{
     CONNECTION, LIBRARY_CONNECTION, SECOND, World, approve_all, connection, id, password, problem, publish,
@@ -779,5 +784,160 @@ async fn a_save_uses_no_copy_an_unfinished_one_left() {
 
         assert!(!password_lives(&world), "encrypted {encrypted}");
         assert!(nobody_reads_it(&world).await, "encrypted {encrypted}");
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Meets {
+    Nothing,
+    // The team removed the connection, and this computer hears of it in the save.
+    Removal,
+    OpenRemovalQuestion,
+    OpenPortQuestion,
+}
+
+impl Meets {
+    async fn prepare(self, world: &World) {
+        let saved = |port| publish_connection(&world.editor, world.team, connection("Shop 2", port, untouched()));
+        match self {
+            Self::Nothing => {}
+            Self::Removal => {
+                remove(&world.owner, world).await;
+            }
+            Self::OpenRemovalQuestion => {
+                remove(&world.owner, world).await;
+                saved(5999).await;
+            }
+            Self::OpenPortQuestion => {
+                world.editor.wire.cut_next_push();
+                saved(5999).await;
+                let theirs = connection("Shop", 7777, untouched());
+                publish_connection(&world.owner, world.team, theirs).await;
+                world.editor.pass().await;
+            }
+        }
+        let open = usize::from(matches!(self, Self::OpenRemovalQuestion | Self::OpenPortQuestion));
+        assert_eq!(world.editor.sync.conflicts().await.unwrap().len(), open, "{self:?}");
+    }
+}
+
+const SAVED_PORT: u16 = 6000;
+
+fn setting(value: &str) -> TeamSecrets {
+    TeamSecrets::Edit {
+        set: vec![TeamSecret {
+            kind: SecretKind::Password,
+            value: SecretString::from(value.to_owned()),
+        }],
+        cleared: Vec::new(),
+    }
+}
+
+async fn wrote_the_save(device: &Device, world: &World) -> bool {
+    let port = |fields: &serde_json::Value| fields["port"] == SAVED_PORT;
+    let scope = ScopeName::Team(world.team);
+    let store = device.store.as_ref().unwrap();
+    let held = store.team_blocking(&scope.wire()).unwrap();
+    let claims = store.local_blocking(&scope.wire()).unwrap().claims;
+    let rows = async {
+        let mut txn = device.state.begin().await.unwrap();
+        txn.scan(&RowRange::Scope(Table::Conflicts, scope)).await.unwrap()
+    };
+    held.is_some_and(|team| team.items.iter().any(|item| port(&item.fields)))
+        || claims.iter().any(|claim| port(&claim.fields))
+        || rows
+            .await
+            .iter()
+            .any(|row| matches!(row, Row::Conflict(row) if row.mine.as_ref().is_some_and(port)))
+}
+
+// The app dies `later` steps after the save's first trace on the disk.
+async fn killed_saving(device: &Device, world: &World, secrets: TeamSecrets, later: usize) {
+    let mut save = Box::pin(publish_connection(
+        device,
+        world.team,
+        connection("Shop 3", SAVED_PORT, secrets),
+    ));
+    let mut left = None;
+    while left != Some(0) {
+        let done = std::future::poll_fn(|cx| Poll::Ready(save.as_mut().poll(cx).is_ready())).await;
+        assert!(!done, "the save ended");
+        // What it handed to another thread has landed by its next step.
+        device.store.as_ref().unwrap().settled().await;
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        left = match left {
+            Some(left) => Some(left - 1),
+            None if wrote_the_save(device, world).await => Some(later),
+            None => None,
+        };
+    }
+}
+
+#[tokio::test]
+async fn a_save_the_app_died_in_leaves_a_password_everyone_reads() {
+    for encrypted in [false, true] {
+        for meets in [
+            Meets::Nothing,
+            Meets::Removal,
+            Meets::OpenRemovalQuestion,
+            Meets::OpenPortQuestion,
+        ] {
+            for (secrets, value) in [(untouched(), "s3cret"), (setting("newer"), "newer")] {
+                for later in [0, 3] {
+                    let case = format!("encrypted {encrypted}, {meets:?}, {value}, {later} steps later");
+                    let mut world = shop_world(encrypted).await;
+                    meets.prepare(&world).await;
+
+                    killed_saving(&world.editor, &world, secrets.clone(), later).await;
+                    world.editor = world.editor.restarted().await;
+                    world.editor.pass().await;
+                    let asked = world.editor.sync.conflicts().await.unwrap().len();
+                    assert_eq!(asked, usize::from(meets != Meets::Nothing), "{case}");
+                    answer(&world.editor, ConflictChoice::KeepMine).await;
+                    everyone_catches_up(&world).await;
+
+                    let row = world.owner.store.as_ref().unwrap();
+                    let items = row
+                        .team_blocking(&ScopeName::Team(world.team).wire())
+                        .unwrap()
+                        .unwrap()
+                        .items;
+                    assert!(items.iter().any(|item| item.fields["port"] == SAVED_PORT), "{case}");
+                    for device in [&world.owner, &world.editor, &world.viewer] {
+                        let read = device
+                            .sync
+                            .team_connection_secrets(world.team, id(CONNECTION))
+                            .await
+                            .unwrap();
+                        let read: Vec<&str> = read.iter().map(|secret| secret.value.expose_secret()).collect();
+                        assert_eq!(read, [value], "{case}, {:?}", device.row);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Damaged, or written by a newer app.
+#[tokio::test]
+async fn a_team_library_file_that_does_not_read_stops_no_personal_sync() {
+    for bytes in ["{", r#"{"kind":"team_library","version":99}"#] {
+        let server = FakeServer::new();
+        let dir = tempfile::tempdir().unwrap();
+        let device = Device::with_team_library(&server, new_account(), "alone", dir.path()).await;
+        device.genesis().await;
+        let whole = device.try_pass().await.unwrap();
+        let poll = device.sync.run_pass(PassReason::ApprovalPoll).await.unwrap();
+        let file = device.store.as_ref().unwrap().path().to_owned();
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, bytes).unwrap();
+
+        let passed = device.try_pass().await.unwrap();
+        let polled = device.sync.run_pass(PassReason::ApprovalPoll).await.unwrap();
+
+        assert!(passed.reached.contains(&ScopeName::Personal), "{bytes}");
+        assert_eq!(passed.reached, whole.reached, "{bytes}");
+        assert_eq!(polled.reached, poll.reached, "{bytes}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), bytes);
     }
 }
