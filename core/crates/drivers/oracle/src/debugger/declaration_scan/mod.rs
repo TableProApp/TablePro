@@ -25,7 +25,7 @@ pub(super) struct Declaration {
     is_quoted: bool,
     pub(super) type_text: Option<String>,
     pub(super) kind: DeclarationKind,
-    // None for a variable of the package.
+    // Neither for a variable of the package. A trigger and a package's initialization have blocks and no subprogram.
     subprogram: Option<usize>,
     block: Option<usize>,
 }
@@ -82,6 +82,20 @@ impl DeclarationScan {
             .collect()
     }
 
+    // 11.2 numbers a trigger's lines from the block it runs, and ALL_SOURCE from its header. `last` is the server's number
+    // of the last line, which tells the two apart.
+    pub(super) fn lines_before_block(&self, last: u32) -> u32 {
+        let block = self.blocks.first();
+        let Some((start, end)) = block.and_then(|block| Some((block.start_line, block.end_line?))) else {
+            return 0;
+        };
+        let before = start.saturating_sub(1);
+        match end.saturating_sub(before) == last {
+            true => before,
+            false => 0,
+        }
+    }
+
     fn innermost_subprogram(&self, line: u32) -> Option<usize> {
         self.subprograms
             .iter()
@@ -91,16 +105,19 @@ impl DeclarationScan {
             .map(|(index, _)| index)
     }
 
-    // The parameters and locals of the subprogram that runs at `line`, then those of each one around it.
+    // The parameters and locals of the subprogram that runs at `line`, then those of each one around it, then those of
+    // the blocks that no subprogram holds.
     pub(super) fn candidates(&self, line: u32) -> Vec<&Declaration> {
         let around = std::iter::successors(self.innermost_subprogram(line), |index| {
             self.subprograms.get(*index).and_then(|subprogram| subprogram.parent)
         });
         let visible: Vec<&Declaration> = around
-            .flat_map(|index| {
+            .map(Some)
+            .chain([None])
+            .flat_map(|subprogram| {
                 self.declarations
                     .iter()
-                    .filter(move |declaration| declaration.subprogram == Some(index))
+                    .filter(move |declaration| declaration.subprogram == subprogram)
             })
             .filter(|declaration| self.encloses(declaration.block, line))
             .collect();
@@ -128,7 +145,7 @@ impl DeclarationScan {
     pub(super) fn package_variables(&self) -> impl Iterator<Item = &Declaration> {
         self.declarations
             .iter()
-            .filter(|declaration| declaration.subprogram.is_none())
+            .filter(|declaration| declaration.subprogram.is_none() && declaration.block.is_none())
     }
 }
 

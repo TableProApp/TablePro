@@ -34,6 +34,9 @@ struct Server {
     lines: Vec<u32>,
     is_loaded: Arc<Mutex<bool>>,
     refuse_clear: Arc<Mutex<bool>>,
+    refuse_breakpoint: bool,
+    // How deep each stop in RUN is, the last for every later one.
+    depths: Vec<usize>,
     // The line each breakpoint request is on.
     breakpoints: Arc<Mutex<Vec<(i32, i64)>>>,
     requests: i32,
@@ -45,6 +48,8 @@ impl Server {
             lines: lines.to_vec(),
             is_loaded: Arc::new(Mutex::new(is_loaded)),
             refuse_clear: Arc::default(),
+            refuse_breakpoint: false,
+            depths: vec![2],
             breakpoints: Arc::default(),
             requests: 0,
         }
@@ -83,6 +88,22 @@ impl Server {
             requests::CLEAR_EVENT if std::mem::take(&mut *self.refuse_clear.lock().unwrap()) => {
                 return Some(Answer::refused(102));
             }
+            requests::FRAMES => {
+                let depth = match self.depths.len() {
+                    1 => self.depths[0],
+                    _ => self.depths.remove(0),
+                };
+                writer.count(depth);
+                for frame in 0..depth {
+                    writer.id(u64::try_from(frame).unwrap() + 1, IdKind::Frame);
+                    writer.location(Location::new(CLASS, RUN_METHOD, 3));
+                }
+            }
+            requests::SET_EVENT
+                if self.refuse_breakpoint && sent.body.first() == Some(&(EventKind::Breakpoint as u8)) =>
+            {
+                return Some(Answer::refused(35));
+            }
             requests::SET_EVENT => {
                 self.requests += 1;
                 if sent.body.first() == Some(&(EventKind::Breakpoint as u8)) {
@@ -113,6 +134,20 @@ fn stopped(request: i32, line: i64) -> Vec<u8> {
     writer.i32(request);
     writer.id(1, IdKind::Object);
     writer.location(Location::new(CLASS, RUN_METHOD, line));
+    writer.data
+}
+
+fn prepared() -> Vec<u8> {
+    let mut writer = Writer::new(SIZES);
+    writer.u8(2);
+    writer.i32(1);
+    writer.u8(EventKind::ClassPrepare as u8);
+    writer.i32(1);
+    writer.id(1, IdKind::Object);
+    writer.u8(1);
+    writer.id(CLASS, IdKind::ReferenceType);
+    writer.string(&body_unit().class_signature());
+    writer.i32(7);
     writer.data
 }
 
@@ -147,6 +182,7 @@ async fn open(ended_with: ChannelError, respond: impl FnMut(&Sent) -> Option<Ans
     }));
     let run = Run::new(RunParts {
         target: target.clone(),
+        helper: helper.clone(),
         entry_point: EntryPoint {
             entry: Entry {
                 unit: body_unit(),
@@ -167,7 +203,6 @@ async fn open(ended_with: ChannelError, respond: impl FnMut(&Sent) -> Option<Ans
     let session = JdwpSession::open(JdwpParts {
         run,
         accepted,
-        helper: helper.clone(),
         connect_call: RoutineCall::start(async { Ok(()) }),
     })
     .await
@@ -324,6 +359,89 @@ async fn the_first_stop_is_the_entry_point_and_the_next_a_breakpoint() {
         Ok(DebugStop::Paused(body_unit().at(5)))
     );
     assert_eq!(peer.session.stop().await, DebugStopOutcome::Ended);
+}
+
+fn resumes(peer: &Peer) -> usize {
+    let sent = peer.server.sent();
+    sent.iter().filter(|sent| sent.command == requests::RESUME).count()
+}
+
+// Nothing would hold the routine, so a target that is already past CONNECT_TCP must not be told to go on.
+#[tokio::test(start_paused = true)]
+async fn an_entry_that_takes_no_breakpoint_is_never_run() {
+    let refusing = Server {
+        refuse_breakpoint: true,
+        ..Server::new(&[3], true)
+    };
+    let missed = DebugError::EntryMissed { name: "RUN".to_owned() };
+    for (mut server, expected) in [
+        (Server::new(&[], true), missed),
+        (refusing, DebugError::DebuggerRefused { number: 35 }),
+    ] {
+        let peer = open(ended_by_server(), move |sent| server.respond(sent)).await;
+
+        assert_eq!(peer.session.start(&[]).await, Err(expected));
+
+        assert_eq!(resumes(&peer), 0);
+        peer.session.stop().await;
+        assert!(peer.target.is_closed() && peer.helper.is_closed());
+    }
+}
+
+// The unit loads as the routine is called, and only then does its line table turn out empty.
+#[tokio::test(start_paused = true)]
+async fn an_entry_that_loads_without_lines_is_left_suspended() {
+    let mut server = Server::new(&[], false);
+    let mut resumed = 0;
+    let peer = open(ended_by_server(), move |sent| {
+        let mut answer = server.respond(sent)?;
+        if sent.command == requests::RESUME {
+            resumed += 1;
+            if resumed == 1 {
+                answer.after.push(prepared());
+            }
+        }
+        Some(answer)
+    })
+    .await;
+    peer.session.start(&[]).await.unwrap();
+
+    assert_eq!(
+        peer.session.first_stop().await,
+        Err(DebugError::EntryMissed { name: "RUN".to_owned() })
+    );
+
+    assert_eq!(resumes(&peer), 1);
+    assert_eq!(peer.session.stop().await, DebugStopOutcome::Ended);
+    assert!(!peer.target.was_sent("COMMIT"));
+}
+
+// The package's initialization calls the entry point on its way, one level below our own block.
+#[tokio::test(start_paused = true)]
+async fn a_call_from_elsewhere_is_not_the_entry() {
+    let mut server = Server {
+        depths: vec![3, 2],
+        ..Server::new(&[3], true)
+    };
+    let placed = server.breakpoints.clone();
+    let peer = open(ended_by_server(), move |sent| {
+        let mut answer = server.respond(sent)?;
+        if sent.command == requests::RESUME {
+            let request = placed.lock().unwrap().first().map(|(request, _)| *request)?;
+            answer.after.push(stopped(request, 3));
+        }
+        Some(answer)
+    })
+    .await;
+    peer.session.start(&[]).await.unwrap();
+
+    assert_eq!(
+        peer.session.first_stop().await,
+        Ok(DebugStop::Paused(body_unit().at(3)))
+    );
+
+    assert_eq!(resumes(&peer), 2);
+    peer.session.stop().await;
 }
 
 // A server that stops for ever where nothing can be shown.

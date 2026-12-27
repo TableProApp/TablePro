@@ -6,7 +6,7 @@ use rustls_pki_types::ServerName;
 use secrecy::{ExposeSecret, SecretString};
 use tablepro_core::{
     APPLICATION_NAME, ConfigError, ConnectEnvironment, Credentials, DriverError, LivenessPolicy, NetworkTarget,
-    OracleLogin, OracleRole, TimeoutPhase, TlsFailure, Transport, WorkspaceSettings,
+    OracleEncryption, OracleLogin, OracleRole, TimeoutPhase, TlsFailure, Transport, WorkspaceSettings,
 };
 use tablepro_net::tls::build_client_config;
 use tokio_util::sync::CancellationToken;
@@ -74,6 +74,12 @@ impl OracleEndpoint {
     #[cfg(feature = "debugger")]
     pub(crate) fn transport(&self) -> &dyn Transport {
         self.transport.as_ref()
+    }
+
+    // What this side insists on. A server may still ask for encryption by itself.
+    #[cfg(feature = "debugger")]
+    pub(crate) fn always_encrypts(&self) -> bool {
+        self.tls.is_some() || self.login.encryption == OracleEncryption::Required
     }
 
     pub(crate) fn liveness(&self) -> &LivenessPolicy {
@@ -215,4 +221,46 @@ fn tls_plan(target: &NetworkTarget) -> Result<Option<TlsPlan>, DriverError> {
         server_name,
         name_is_given: target.tls.server_name.is_some(),
     }))
+}
+
+#[cfg(test)]
+#[cfg(feature = "debugger")]
+mod tests {
+    use tablepro_core::{NetworkEndpoint, NetworkOptions, TlsConfig};
+    use tablepro_net::DirectTcpTransport;
+    use tablepro_test_support::conformance::test_liveness;
+
+    use super::*;
+
+    fn endpoint(tls: TlsConfig, encryption: OracleEncryption) -> OracleEndpoint {
+        let liveness = test_liveness();
+        let address = NetworkEndpoint::new("db.example.com", 1521).unwrap();
+        let mut options = NetworkOptions::default();
+        options.oracle.encryption = encryption;
+        let target = NetworkTarget {
+            transport: Arc::new(DirectTcpTransport::new(address, &liveness)),
+            credentials: Credentials::Password {
+                username: "probe".to_owned(),
+                password: SecretString::from("secret"),
+            },
+            database: Some("XE".to_owned()),
+            tls,
+            options,
+        };
+        let settings = WorkspaceSettings::workspace(false);
+        OracleEndpoint::new(&target, liveness, &settings, &ConnectEnvironment::new("test")).unwrap()
+    }
+
+    #[test]
+    fn tls_or_a_required_encryption_is_known_before_the_server_says_anything() {
+        use OracleEncryption::{Accepted, Requested, Required};
+        for (tls, encryption, expected) in [
+            (TlsConfig::disabled(), Accepted, false),
+            (TlsConfig::disabled(), Requested, false),
+            (TlsConfig::disabled(), Required, true),
+            (TlsConfig::verify_full(), Accepted, true),
+        ] {
+            assert_eq!(endpoint(tls, encryption).always_encrypts(), expected, "{encryption:?}");
+        }
+    }
 }

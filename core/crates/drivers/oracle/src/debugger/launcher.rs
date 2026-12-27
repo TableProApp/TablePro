@@ -1,14 +1,12 @@
-use std::collections::HashSet;
-use std::net::{IpAddr, Ipv4Addr};
 use std::ops::RangeInclusive;
-use std::sync::{Arc, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use tablepro_core::debug::{ConnectBackFailure, DebugError, DebugNotice, DebugServerSession};
 use tablepro_core::{DriverError, TransportKind};
 use tokio_util::sync::CancellationToken;
 
-use super::channel::{DebugChannel, LinkChannel};
+use super::channel::{ChannelError, DebugChannel, LinkChannel};
 use super::connect_back::{self, CONNECT_BLOCK, FirstTry, Preference};
 use super::dbms_session::DbmsDebugSession;
 use super::engine::Engine;
@@ -32,11 +30,13 @@ pub(super) struct Launch {
     // Every overload of the entry point's subprogram, itself included.
     pub(super) overloads: Vec<EntryPoint>,
     pub(super) arguments: Arguments,
+    pub(super) server_major: u32,
     pub(super) breakpoints: Vec<(Unit, u32)>,
     pub(super) preference: Preference,
     pub(super) debugger_host: String,
     pub(super) ports: RangeInclusive<u16>,
-    pub(super) schema: Option<String>,
+    // Where the routine resolves the names it does not qualify.
+    pub(super) schema: String,
     pub(super) startup: Vec<String>,
 }
 
@@ -44,6 +44,8 @@ pub(super) struct Launcher {
     pub(super) endpoint: Arc<OracleEndpoint>,
     pub(super) launch: Launch,
     pub(super) cancel: CancellationToken,
+    // Every session this start opened, for the end of one that fails.
+    pub(super) opened: Mutex<Vec<Arc<dyn DebugChannel>>>,
 }
 
 // Why JDWP did not start, on which port, and whether the target has to be opened again.
@@ -69,15 +71,33 @@ fn cancelled() -> DebugError {
 }
 
 impl Launcher {
-    // Two sessions either way: JDWP's target and one that reads the source, or DBMS_DEBUG's target and its supervisor.
-    // A start that fails or is cancelled ends the target as a stop does.
+    // The routine has not run while a start can fail or be cancelled, so closing what it opened leaves nothing behind.
     pub(super) async fn start(self) -> Result<Arc<dyn Engine>, DebugError> {
+        let started = tokio::select! {
+            biased;
+            () = self.cancel.cancelled() => Err(cancelled()),
+            started = self.start_either() => started,
+        };
+        if started.is_err() {
+            for channel in self.opened.lock().unwrap_or_else(PoisonError::into_inner).iter() {
+                channel.close();
+            }
+        }
+        started
+    }
+
+    // Two sessions either way: JDWP's target and one that reads the source, or DBMS_DEBUG's target and its supervisor.
+    async fn start_either(&self) -> Result<Arc<dyn Engine>, DebugError> {
         let first = self.launch.preference.first_try(&self.launch.debugger_host);
         if first == FirstTry::NoDebuggerHost {
             return Err(DebugError::ConnectBack(ConnectBackFailure::NoDebuggerHost));
         }
         refuse_ambiguous(&self.launch.entry_point, &self.launch.arguments, &self.launch.overloads)?;
-        let invocation = Invocation::of(&self.launch.entry_point, &self.launch.arguments)?;
+        let invocation = Invocation::of(
+            &self.launch.entry_point,
+            &self.launch.arguments,
+            self.launch.server_major,
+        )?;
         let helper = self.open().await?;
         let mut target = self.open_target().await?;
         let notice = match first {
@@ -95,6 +115,7 @@ impl Launcher {
                             "the server did not connect back, using DBMS_DEBUG"
                         );
                         if failure.target_is_gone {
+                            target.close();
                             target = self.open_target().await?;
                         }
                         DebugNotice::FellBack {
@@ -106,26 +127,33 @@ impl Launcher {
                 }
             }
         };
-        let identity = support::session_identity(target.as_ref()).await;
-        let run = self.run(&invocation, target, identity, notice);
-        let starting = DbmsDebugSession::start(run, helper, &self.launch.breakpoints);
-        // The routine has not run, so a session that is dropped here has nothing to roll back.
-        tokio::select! {
-            biased;
-            () = self.cancel.cancelled() => Err(cancelled()),
-            session = starting => Ok(session?),
-        }
+        let identity = self.identity(target.as_ref()).await?;
+        let run = self.run(&invocation, target, helper, identity, notice);
+        Ok(DbmsDebugSession::start(run, &self.launch.breakpoints).await?)
+    }
+
+    // The crate waits for a server that went silent without a limit of its own.
+    async fn in_time<T>(&self, work: impl Future<Output = Result<T, ChannelError>>) -> Result<T, DebugError> {
+        let work = async { work.await.map_err(|error| *error.error) };
+        Ok(self.endpoint.within_login(&self.cancel, work).await?)
+    }
+
+    async fn identity(&self, channel: &dyn DebugChannel) -> Result<Option<DebugServerSession>, DebugError> {
+        self.in_time(async { Ok(support::session_identity(channel).await) })
+            .await
     }
 
     fn run(
         &self,
         invocation: &Invocation,
         target: Arc<dyn DebugChannel>,
+        helper: Arc<dyn DebugChannel>,
         identity: Option<DebugServerSession>,
         notice: DebugNotice,
     ) -> Run {
         Run::new(RunParts {
             target,
+            helper,
             entry_point: self.launch.entry_point.clone(),
             invocation: invocation.clone(),
             identity,
@@ -136,12 +164,12 @@ impl Launcher {
 
     async fn open(&self) -> Result<Arc<dyn DebugChannel>, DebugError> {
         let link = self.endpoint.open_workspace(&self.cancel).await?;
-        let channel = Arc::new(LinkChannel::new(link));
-        tokio::select! {
-            biased;
-            () = self.cancel.cancelled() => return Err(cancelled()),
-            started = self.run_startup(&*channel) => started?,
-        }
+        let channel: Arc<dyn DebugChannel> = Arc::new(LinkChannel::new(link));
+        self.opened
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(channel.clone());
+        self.run_startup(channel.as_ref()).await?;
         Ok(channel)
     }
 
@@ -161,32 +189,26 @@ impl Launcher {
 
     async fn open_target(&self) -> Result<Arc<dyn DebugChannel>, DebugError> {
         let target = self.open().await?;
-        let set_up = async {
+        // A startup statement may have set another one.
+        let set_schema = format!("ALTER SESSION SET CURRENT_SCHEMA = {}", quoted(&self.launch.schema));
+        self.in_time(async {
             target.execute(server_output::ENABLE_SQL, &[]).await?;
-            if let Some(schema) = &self.launch.schema {
-                let set_schema = format!("ALTER SESSION SET CURRENT_SCHEMA = {}", quoted(schema));
-                target.execute(&set_schema, &[]).await?;
-            }
-            Ok::<_, DebugError>(())
-        };
-        tokio::select! {
-            biased;
-            () = self.cancel.cancelled() => return Err(cancelled()),
-            set_up = set_up => set_up?,
-        }
+            target.execute(&set_schema, &[]).await
+        })
+        .await?;
         Ok(target)
     }
 
     async fn listen(&self) -> Option<Listener> {
         let database = self.endpoint.transport().service_endpoint();
-        let mut allowed: HashSet<IpAddr> = network::addresses(database.host()).await;
+        let mut allowed = network::peers(database.host()).await;
         let bind = match self.endpoint.transport().kind() {
             TransportKind::DirectTcp => {
                 network::bind_for(&self.launch.debugger_host, database.host(), database.port()).await
             }
             // What a person forwards back through a tunnel of their own arrives from this computer.
             TransportKind::SshForward { .. } | TransportKind::LocalSocket { .. } => {
-                allowed.insert(IpAddr::V4(Ipv4Addr::LOCALHOST));
+                allowed.extend(network::peers("127.0.0.1").await);
                 network::bind_for(&self.launch.debugger_host, "127.0.0.1", database.port()).await
             }
         };
@@ -211,7 +233,7 @@ impl Launcher {
             .await
             .ok_or_else(|| failed(ConnectBackFailure::NoFreePort, None, false))?;
         let port = listener.port();
-        let identity = support::session_identity(target.as_ref()).await;
+        let identity = self.identity(target.as_ref()).await?;
         let binds = [self.launch.debugger_host.clone(), port.to_string()];
         let dialing = target.clone();
         let connect_call = RoutineCall::start(async move { dialing.execute(CONNECT_BLOCK, &binds).await });
@@ -221,26 +243,20 @@ impl Launcher {
             port,
         };
         let opened = JdwpSession::open(JdwpParts {
-            run: self.run(invocation, target, identity, notice),
+            run: self.run(invocation, target, helper, identity, notice),
             accepted,
-            helper,
             connect_call,
         });
         let session = opened
             .await
             .map_err(|error| failed(start_failure(error), Some(port), true))?;
-        let started = tokio::select! {
-            biased;
-            () = self.cancel.cancelled() => Err(None),
-            started = session.start(&self.launch.breakpoints) => started.map_err(Some),
-        };
-        let Err(error) = started else {
+        let Err(error) = session.start(&self.launch.breakpoints).await else {
             return Ok(session);
         };
-        session.stop().await;
+        session.give_up().await;
         Err(match error {
-            Some(error) => failed(start_failure(error), Some(port), true),
-            None => cancelled().into(),
+            missed @ DebugError::EntryMissed { .. } => missed.into(),
+            error => failed(start_failure(error), Some(port), true),
         })
     }
 
@@ -255,10 +271,6 @@ impl Launcher {
         // A refused CONNECT_TCP ends the wait at once. One that hangs on a host nobody answers at is cut at the limit.
         tokio::select! {
             biased;
-            () = self.cancel.cancelled() => {
-                target.close();
-                return Err(cancelled().into());
-            }
             accepted = listener.accept() => return Ok(accepted),
             _ = connect_call.ended() => {}
             () = tokio::time::sleep(CONNECT_LIMIT) => {}

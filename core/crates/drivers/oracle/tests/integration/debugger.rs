@@ -9,15 +9,19 @@ use tablepro_core::debug::{
     RoutineDebugger,
 };
 use tablepro_core::meta::ObjectKind;
-use tablepro_core::{Connection, DriverError, ReadOnlyRefusal, TlsConfig, WorkspaceSettings, WriteKind};
+use tablepro_core::{
+    ConnectTarget, Connection, DriverError, NetworkEndpoint, OracleEncryption, ReadOnlyRefusal, TlsConfig, Transport,
+    WorkspaceSettings, WriteKind,
+};
+use tablepro_net::DirectTcpTransport;
 use tablepro_test_fixtures::{OracleFixture, OracleVersion};
 use tablepro_test_support::conformance::test_liveness;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::support::{
-    CALL, OWNER, apply, connect, dial, direct, fixture_options_as, options_over, password, rows, scalar, setup, start,
-    text, within,
+    CALL, OWNER, apply, connect, dial, fixture_options_as, options_over, password, rows, scalar, setup, start, text,
+    within,
 };
 
 const PROTOCOL: &str = "oracleDebugProtocol";
@@ -97,29 +101,37 @@ const UNIT_NAMES: [(&str, DebugUnitKind); 5] = [
 
 // How this computer and the container reach each other. Docker on Linux joins the two on a bridge, and Docker Desktop
 // gives the host a name.
-async fn debugged(fixture: &OracleFixture) -> Arc<dyn Connection> {
-    if !cfg!(target_os = "linux") {
-        return connect(fixture, false).await;
-    }
-    let address = fixture
-        .container()
-        .get_bridge_ip_address()
-        .await
-        .expect("the container's address");
-    let liveness = test_liveness();
+pub async fn endpoint(fixture: &OracleFixture) -> NetworkEndpoint {
+    let (host, port) = match cfg!(target_os = "linux") {
+        true => {
+            let address = fixture.container().get_bridge_ip_address().await;
+            let address = address.expect("the container's address");
+            (address.to_string(), OracleFixture::CONTAINER_PORT)
+        }
+        false => (fixture.host().to_owned(), fixture.port()),
+    };
+    NetworkEndpoint::new(host, port).expect("a valid endpoint")
+}
+
+pub async fn debugged(fixture: &OracleFixture) -> Arc<dyn Connection> {
+    let transport = DirectTcpTransport::new(endpoint(fixture).await, &test_liveness());
+    debugged_over(fixture, Arc::new(transport)).await
+}
+
+pub async fn debugged_over(fixture: &OracleFixture, transport: Arc<dyn Transport>) -> Arc<dyn Connection> {
     dial(options_over(
-        direct(&address.to_string(), OracleFixture::CONTAINER_PORT, &liveness),
+        transport,
         password(&fixture.password_credentials()),
         fixture.service(),
         TlsConfig::disabled(),
         WorkspaceSettings::workspace(false),
-        liveness,
+        test_liveness(),
     ))
     .await
     .expect("a connection")
 }
 
-async fn grant(fixture: &OracleFixture, statements: &[&str]) {
+pub async fn grant(fixture: &OracleFixture, statements: &[&str]) {
     let options = fixture_options_as(
         fixture,
         &fixture.admin_credentials(),
@@ -130,7 +142,7 @@ async fn grant(fixture: &OracleFixture, statements: &[&str]) {
 }
 
 // Oracle 11.2 lets any session that may debug connect out. From 12.1 on it takes the jdwp privilege on the host.
-async fn allow_connecting_back(fixture: &OracleFixture) {
+pub async fn allow_connecting_back(fixture: &OracleFixture) {
     if fixture.version() == OracleVersion::V11 {
         return;
     }
@@ -148,7 +160,7 @@ END;"],
     .await;
 }
 
-fn debugger(connection: &Arc<dyn Connection>) -> &dyn RoutineDebugger {
+pub fn debugger(connection: &Arc<dyn Connection>) -> &dyn RoutineDebugger {
     connection.routine_debugger().expect("Oracle debugs its routines")
 }
 
@@ -162,12 +174,20 @@ async fn target(connection: &Arc<dyn Connection>, name: &str) -> DebugTarget {
         .expect("the unit is a target")
 }
 
-async fn plan(connection: &Arc<dyn Connection>, name: &str) -> DebugPlan {
+pub async fn plan(connection: &Arc<dyn Connection>, name: &str) -> DebugPlan {
     let target = target(connection, name).await;
     debugger(connection)
         .prepare_debug(&target, within(CALL))
         .await
         .expect("a plan")
+}
+
+// What the app runs before a start, once the person agrees.
+pub async fn prepare(connection: &Arc<dyn Connection>, name: &str) {
+    if let Some(preparation) = plan(connection, name).await.preparation {
+        let statements: Vec<&str> = preparation.statements.iter().map(String::as_str).collect();
+        setup(connection.as_ref(), &statements).await;
+    }
 }
 
 async fn compile(connection: &Arc<dyn Connection>) {
@@ -188,17 +208,17 @@ async fn compile(connection: &Arc<dyn Connection>) {
     }
 }
 
-struct Protocol {
+pub struct Protocol {
     name: &'static str,
-    mechanism: DebugMechanism,
+    pub mechanism: DebugMechanism,
 }
 
-const DBMS_DEBUG: Protocol = Protocol {
+pub const DBMS_DEBUG: Protocol = Protocol {
     name: "dbmsDebug",
     mechanism: DebugMechanism::ServerSessions,
 };
 
-const JDWP: Protocol = Protocol {
+pub const JDWP: Protocol = Protocol {
     name: "jdwp",
     mechanism: DebugMechanism::ConnectBack,
 };
@@ -217,7 +237,7 @@ fn options(protocol: &str) -> BTreeMap<String, String> {
     options
 }
 
-async fn unit(connection: &Arc<dyn Connection>, name: &str) -> String {
+pub async fn unit(connection: &Arc<dyn Connection>, name: &str) -> String {
     target(connection, name).await.identity
 }
 
@@ -228,7 +248,7 @@ fn argument(parameter: &str, value: &str) -> DebugArgument {
     }
 }
 
-async fn request(
+pub async fn request(
     connection: &Arc<dyn Connection>,
     name: &str,
     entry: usize,
@@ -244,7 +264,7 @@ async fn request(
     }
 }
 
-async fn begin(connection: &Arc<dyn Connection>, request: DebugRequest) -> Arc<dyn DebugSession> {
+pub async fn begin(connection: &Arc<dyn Connection>, request: DebugRequest) -> Arc<dyn DebugSession> {
     debugger(connection)
         .start_debug(request, CancellationToken::new())
         .await
@@ -252,7 +272,7 @@ async fn begin(connection: &Arc<dyn Connection>, request: DebugRequest) -> Arc<d
 }
 
 #[track_caller]
-fn paused(stop: Result<DebugStop, DebugError>) -> (String, u32) {
+pub fn paused(stop: Result<DebugStop, DebugError>) -> (String, u32) {
     match stop {
         Ok(DebugStop::Paused(DebugLocation { unit, line })) => Ok((unit.name, line)),
         other => Err(other),
@@ -261,7 +281,7 @@ fn paused(stop: Result<DebugStop, DebugError>) -> (String, u32) {
 }
 
 #[track_caller]
-fn finished(stop: Result<DebugStop, DebugError>) -> Vec<(String, Option<String>)> {
+pub fn finished(stop: Result<DebugStop, DebugError>) -> Vec<(String, Option<String>)> {
     match stop {
         Ok(DebugStop::Finished(results)) => Ok(results.into_iter().map(|result| (result.name, result.value)).collect()),
         other => Err(other),
@@ -269,7 +289,7 @@ fn finished(stop: Result<DebugStop, DebugError>) -> Vec<(String, Option<String>)
     .expect("the end of the routine")
 }
 
-async fn values(session: &dyn DebugSession, level: u32) -> BTreeMap<String, DebugValue> {
+pub async fn values(session: &dyn DebugSession, level: u32) -> BTreeMap<String, DebugValue> {
     session
         .variables(level)
         .await
@@ -279,7 +299,7 @@ async fn values(session: &dyn DebugSession, level: u32) -> BTreeMap<String, Debu
         .collect()
 }
 
-fn shown(value: &str) -> DebugValue {
+pub fn shown(value: &str) -> DebugValue {
     DebugValue::Text(Some(value.to_owned()))
 }
 
@@ -580,6 +600,7 @@ async fn needs_privileges(fixture: &OracleFixture, connection: &Arc<dyn Connecti
         })
     );
     grant(fixture, &["GRANT DEBUG CONNECT SESSION TO tablepro_limited"]).await;
+    prepare(&limited, "MINE").await;
     let start = request(&limited, "MINE", 0, &[], &DBMS_DEBUG).await;
     assert_eq!(
         debugger(&limited).prepare_debug(&main, within(CALL)).await,
@@ -686,6 +707,53 @@ async fn chooses_a_protocol(fixture: &OracleFixture, connection: &Arc<dyn Connec
     assert_eq!(session.stop().await, DebugStopOutcome::Ended);
 }
 
+async fn offered_host(connection: &Arc<dyn Connection>) -> String {
+    let plan = plan(connection, "DBG_DOUBLE").await;
+    let host = plan.options.into_iter().find(|option| option.id == HOST);
+    host.expect("the host's option").default_value
+}
+
+// JDWP is plain TCP, and carries the variables and the arguments.
+async fn calls_back_from_an_encrypted_connection_only_when_asked(
+    fixture: &OracleFixture,
+    plain: &Arc<dyn Connection>,
+    start: &DebugRequest,
+) {
+    let offered = offered_host(plain).await;
+    assert_ne!(offered, "");
+    let mut options = options_over(
+        Arc::new(DirectTcpTransport::new(endpoint(fixture).await, &test_liveness())),
+        password(&fixture.password_credentials()),
+        fixture.service(),
+        TlsConfig::disabled(),
+        WorkspaceSettings::workspace(false),
+        test_liveness(),
+    );
+    if let ConnectTarget::Network(target) = &mut options.target {
+        target.options.oracle.encryption = OracleEncryption::Requested;
+    }
+    let encrypted = dial(options).await.expect("an encrypted connection");
+    assert_eq!(offered_host(&encrypted).await, "");
+
+    let unasked = DebugRequest {
+        option_values: BTreeMap::from([(PROTOCOL.to_owned(), "automatic".to_owned())]),
+        ..start.clone()
+    };
+    let session = begin(&encrypted, unasked).await;
+    assert_eq!(session.mechanism(), DebugMechanism::ServerSessions);
+    assert_eq!(session.stop().await, DebugStopOutcome::Ended);
+
+    let mut option_values = self::options("automatic");
+    option_values.entry(HOST.to_owned()).or_insert(offered);
+    let asked = DebugRequest {
+        option_values,
+        ..start.clone()
+    };
+    let session = begin(&encrypted, asked).await;
+    assert_eq!(session.mechanism(), DebugMechanism::ConnectBack);
+    assert_eq!(session.stop().await, DebugStopOutcome::Ended);
+}
+
 // No ALTER SYSTEM was granted, so DBMS_DEBUG cannot end a routine that runs, and says so.
 async fn admits_a_routine_it_cannot_end(fixture: &OracleFixture, connection: &Arc<dyn Connection>) {
     let spin = request(connection, "DBG_SPIN", 0, &[], &DBMS_DEBUG).await;
@@ -715,9 +783,13 @@ async fn admits_a_routine_it_cannot_end(fixture: &OracleFixture, connection: &Ar
         WorkspaceSettings::workspace(false),
     );
     let admin = dial(admin).await.expect("the administrator's connection");
-    // ORA-00031 says that the session is marked, and ends when it next looks.
+    // The server may have ended it already, because its connection is closed (30), or ends it when it next looks (31).
     if let Err(error) = apply(admin.as_ref(), WriteKind::SchemaChanges, &[&end]).await {
-        assert!(error.to_string().contains("marked for kill"), "{error}");
+        let text = error.to_string();
+        assert!(
+            ["ORA-00030", "ORA-00031"].iter().any(|code| text.contains(code)),
+            "{text}"
+        );
     }
     assert_eq!(left_running(connection).await, [""; 0]);
 }
@@ -734,5 +806,6 @@ async fn a_start_says_what_it_needs_and_which_protocol_it_took() {
     let start = request(&connection, "DBG_DOUBLE", 0, &[("P", "1")], &DBMS_DEBUG).await;
     refuses_what_cannot_start(&fixture, &connection, &start).await;
     chooses_a_protocol(&fixture, &connection, &start).await;
+    calls_back_from_an_encrypted_connection_only_when_asked(&fixture, &connection, &start).await;
     admits_a_routine_it_cannot_end(&fixture, &connection).await;
 }

@@ -5,6 +5,7 @@ use tablepro_core::debug::{DebugArgumentValue, DebugError, DebugParameterMode};
 use super::entry_point::{EntryPoint, Parameter};
 use super::payload::{self, Payload};
 use super::unit::{literal, quoted};
+use crate::server_output;
 
 const MAX_OUTPUT_LINES: u32 = 10_000;
 
@@ -61,22 +62,34 @@ impl Call {
                     name: parameter.name.clone(),
                     type_name: parameter.shown_type(),
                 })?;
-            self.binds.push(text.clone());
+            let bound = parameter.bound(text).ok_or_else(|| DebugError::ArgumentInvalid {
+                name: parameter.name.clone(),
+                type_name: parameter.shown_type(),
+                text: text.clone(),
+            })?;
+            self.binds.push(bound);
             self.assignments.push(format!("  {local} := {converted};"));
         }
         self.passed.push(format!("{} => {local}", quoted(&parameter.name)));
         if parameter.mode != DebugParameterMode::Input
-            && let Some(shown) = parameter.as_text(&local)
+            && let Some(put) = parameter.put(&local)
         {
-            self.outputs.push((parameter.name.clone(), shown));
+            self.outputs.push((parameter.name.clone(), put));
         }
         Ok(())
     }
 }
 
 impl Invocation {
-    pub(super) fn of(entry_point: &EntryPoint, arguments: &Arguments) -> Result<Self, DebugError> {
+    // `major` is the server's version.
+    pub(super) fn of(entry_point: &EntryPoint, arguments: &Arguments, major: u32) -> Result<Self, DebugError> {
         let entry = &entry_point.entry;
+        let takes = |name: &String| entry_point.parameters.iter().any(|parameter| parameter.name == *name);
+        if !arguments.keys().all(takes) {
+            return Err(DebugError::PlanOutdated {
+                name: entry.subprogram.clone(),
+            });
+        }
         let mut call = Call::default();
         for (index, parameter) in entry_point.parameters.iter().enumerate() {
             if !is_left_out(parameter, arguments) {
@@ -99,22 +112,22 @@ impl Invocation {
             })?;
             call.declarations.push(format!("  l_result {declaration};"));
             statement = format!("l_result := {statement}");
-            if let Some(shown) = result.as_text("l_result") {
-                call.outputs.insert(0, (entry.subprogram.clone(), shown));
+            if let Some(put) = result.put("l_result") {
+                call.outputs.insert(0, (entry.subprogram.clone(), put));
             }
         }
         Ok(Self {
-            block: block(&call, &statement),
+            block: block(&call, &statement, major),
             binds: call.binds,
         })
     }
 }
 
-fn block(call: &Call, statement: &str) -> String {
+fn block(call: &Call, statement: &str, major: u32) -> String {
     let outputs: Vec<String> = call
         .outputs
         .iter()
-        .map(|(name, shown)| format!("    put({});\n    put({shown});", literal(name)))
+        .map(|(name, put)| format!("    put({});\n    {put};", literal(name)))
         .collect();
     format!(
         "DECLARE
@@ -146,7 +159,7 @@ BEGIN
   END IF;
   LOOP
     EXIT WHEN l_lines >= {MAX_OUTPUT_LINES};
-    EXECUTE IMMEDIATE 'CALL SYS.DBMS_OUTPUT.GET_LINE(:1, :2)' USING OUT l_line, OUT l_status;
+    {get_line};
     EXIT WHEN l_status <> 0;
     put(l_line);
     l_lines := l_lines + 1;
@@ -154,7 +167,8 @@ BEGIN
 {open_cursor}
 END;",
         declarations = call.declarations.join("\n"),
-        helpers = payload::declarations(),
+        helpers = payload::long_declarations(),
+        get_line = server_output::get_line(major, "l_line", "l_status"),
         assignments = call.assignments.join("\n"),
         count = call.outputs.len(),
         outputs = outputs.join("\n"),

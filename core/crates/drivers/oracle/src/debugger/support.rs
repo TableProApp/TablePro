@@ -1,17 +1,14 @@
 use std::time::Duration;
 
 use tablepro_core::DriverError;
-use tablepro_core::debug::{DebugError, DebugFailure, DebugNotice, DebugResultValue, DebugServerSession, DebugStop};
+use tablepro_core::debug::{DebugError, DebugServerSession, DebugUnitKind};
 use tokio::time::Instant;
 
 use super::catalog::{SOURCE_SQL, assembled_source, cell};
-use super::channel::{ChannelError, DebugChannel, Pieces, read_payload};
+use super::channel::{DebugChannel, read_payload};
 use super::dbms_statements;
-use super::entry_point::EntryPoint;
-use super::invocation::Report;
-use super::notices::Notices;
-use super::payload::Payload;
-use super::routine_call::{CallResult, RoutineCall, answered_by_server};
+use super::declaration_scan::DeclarationScan;
+use super::routine_call::RoutineCall;
 use super::unit::{Unit, keyword};
 
 // A stop answers within it. The apps close the transport 5 seconds after they asked, and nothing reaches the server
@@ -78,9 +75,29 @@ pub(super) async fn source(channel: &dyn DebugChannel, unit: &Unit) -> Result<St
     assembled_source(&rows).ok_or(DebugError::SourceUnavailable)
 }
 
-pub(super) async fn executable_lines(channel: &dyn DebugChannel, unit: &Unit) -> Result<Option<Vec<u32>>, DebugError> {
+// The lines of a unit that have code, as ALL_SOURCE numbers them. Empty for a unit the server does not know.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct LineMap {
+    pub(super) lines: Vec<u32>,
+    // How many lines of the source come before the one DBMS_DEBUG calls the first.
+    pub(super) skipped: u32,
+}
+
+pub(super) async fn line_map(channel: &dyn DebugChannel, unit: &Unit) -> Result<LineMap, DebugError> {
     let payload = read_payload(channel, &dbms_statements::line_map(unit), &[]).await?;
-    dbms_statements::read_line_map(payload)
+    let Some((lines, last)) = dbms_statements::read_line_map(payload)? else {
+        return Ok(LineMap::default());
+    };
+    let skipped = match unit.kind {
+        DebugUnitKind::Trigger => source(channel, unit)
+            .await
+            .map_or(0, |source| DeclarationScan::new(&source).lines_before_block(last)),
+        _ => 0,
+    };
+    Ok(LineMap {
+        lines: lines.into_iter().map(|line| line.saturating_add(skipped)).collect(),
+        skipped,
+    })
 }
 
 // Ends the target from the other session, in any state, and rolls its work back. A session that is busy is only marked,
@@ -124,83 +141,12 @@ pub(super) async fn within<T>(
     done
 }
 
-// The routine's result, with its work committed. Anything else is rolled back. `ended` is None while the call still
-// runs: a ROLLBACK would then wait behind it without a limit.
-pub(super) async fn conclude(
-    ended: Option<CallResult<Pieces>>,
-    entry_point: &EntryPoint,
-    target: &dyn DebugChannel,
-    identity: Option<DebugServerSession>,
-    notices: &Notices,
-) -> DebugStop {
-    let Some(result) = ended else {
-        return DebugStop::Failed(DebugFailure::StillRunning { session: identity });
-    };
-    let lost = |error: ChannelError| {
-        DebugStop::Failed(DebugFailure::ConnectionLost {
-            message: Some(error.message),
-        })
-    };
-    let report = match &result {
-        Ok(pieces) => Payload::from_pieces(pieces).and_then(Report::read).ok(),
-        Err(_) => None,
-    };
-    for text in report.iter().flat_map(|report| report.lines.clone()) {
-        notices.send(DebugNotice::ServerOutput { text });
-    }
-    if let Some(report) = &report
-        && report.error.is_none()
-    {
-        return match target.execute("COMMIT", &[]).await {
-            Ok(()) => DebugStop::Finished(outcome(report, entry_point)),
-            Err(error) => lost(error),
-        };
-    }
-    let _ = target.execute("ROLLBACK", &[]).await;
-    let answered = answered_by_server(&result);
-    match (report, result) {
-        (Some(report), _) => DebugStop::Failed(DebugFailure::RoutineFailed {
-            message: report.error.unwrap_or_default(),
-        }),
-        // Only the server's own error says the routine failed and rolled back.
-        (None, Err(error)) if answered => DebugStop::Failed(DebugFailure::RoutineFailed { message: error.message }),
-        (None, Err(error)) => lost(error),
-        (None, Ok(_)) => DebugStop::Failed(DebugFailure::ConnectionLost { message: None }),
-    }
-}
-
-fn outcome(report: &Report, entry_point: &EntryPoint) -> Vec<DebugResultValue> {
-    let result = entry_point
-        .result
-        .iter()
-        .map(|result| (&entry_point.entry.subprogram, result));
-    let parameters = entry_point
-        .parameters
-        .iter()
-        .map(|parameter| (&parameter.name, parameter));
-    let described: Vec<_> = result.chain(parameters).collect();
-    report
-        .outputs
-        .iter()
-        .map(|(name, value)| DebugResultValue {
-            name: name.clone(),
-            type_name: described
-                .iter()
-                .find(|(described, _)| *described == name)
-                .map(|(_, parameter)| parameter.shown_type())
-                .unwrap_or_default(),
-            value: value.clone(),
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
-    use tablepro_core::debug::DebugUnitKind;
-
     use super::*;
-    use crate::debugger::scripted_channel::{ScriptedChannel, lost_connection, server_error};
-    use crate::debugger::unit::Entry;
+    use crate::debugger::channel::Pieces;
+    use crate::debugger::routine_call::answered_by_server;
+    use crate::debugger::scripted_channel::{lost_connection, server_error};
 
     // ORA-00028 is how the call of a killed target fails.
     #[test]
@@ -215,34 +161,6 @@ mod tests {
     #[test]
     fn the_supervisors_poll_fits_inside_the_budget() {
         assert!(dbms_statements::SUPERVISOR_TIMEOUT + STOP_CLEANUP < STOP_BUDGET);
-    }
-
-    #[tokio::test]
-    async fn a_dropped_call_is_a_lost_connection_and_a_server_error_the_routines() {
-        let entry_point = EntryPoint {
-            entry: Entry {
-                unit: Unit::new("PROBE", "RUN_CALC", DebugUnitKind::Procedure),
-                subprogram: "RUN_CALC".to_owned(),
-                subprogram_id: 1,
-            },
-            parameters: Vec::new(),
-            result: None,
-        };
-        let concluded = async |error: ChannelError| {
-            let target = ScriptedChannel::silent();
-            conclude(Some(Err(error)), &entry_point, &target, None, &Notices::new(Vec::new())).await
-        };
-
-        assert!(matches!(
-            concluded(lost_connection()).await,
-            DebugStop::Failed(DebugFailure::ConnectionLost { .. })
-        ));
-        assert_eq!(
-            concluded(server_error(1_476, "ORA-01476: divisor is equal to zero")).await,
-            DebugStop::Failed(DebugFailure::RoutineFailed {
-                message: "ORA-01476: divisor is equal to zero".to_owned()
-            })
-        );
     }
 
     #[test]

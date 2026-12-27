@@ -19,6 +19,16 @@ pub(super) async fn addresses(host: &str) -> HashSet<IpAddr> {
     }
 }
 
+// Where a connection from `host` can come from. This computer reaches itself over either loopback address, whichever one
+// the database was named by.
+pub(super) async fn peers(host: &str) -> HashSet<IpAddr> {
+    let mut peers = addresses(host).await;
+    if peers.iter().any(IpAddr::is_loopback) {
+        peers.extend([LOOPBACK, IpAddr::V6(Ipv6Addr::LOCALHOST)]);
+    }
+    peers
+}
+
 // The address this computer reaches `host` from. A connected UDP socket picks the route and sends nothing. A server on
 // the same network can reach it. Behind NAT, a VPN or a container, another one may be needed.
 pub(super) async fn address_toward(host: &str, port: u16) -> Option<IpAddr> {
@@ -80,6 +90,16 @@ mod tests {
         assert_eq!(bind_for("localhost", "localhost", 1521).await, Bind::Address(LOOPBACK));
         assert_eq!(bind_for("", "localhost", 1521).await, Bind::Address(LOOPBACK));
         assert_eq!(bind_for("192.0.2.1", "127.0.0.1", 1521).await, Bind::Address(LOOPBACK));
+    }
+
+    #[tokio::test]
+    async fn a_database_on_this_computer_connects_back_over_either_loopback() {
+        let both = HashSet::from([LOOPBACK, IpAddr::V6(Ipv6Addr::LOCALHOST)]);
+        for host in ["::1", "127.0.0.1", "localhost"] {
+            assert_eq!(peers(host).await, both, "{host}");
+        }
+        let elsewhere = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
+        assert_eq!(peers("192.0.2.1").await, HashSet::from([elsewhere]));
     }
 
     #[tokio::test]

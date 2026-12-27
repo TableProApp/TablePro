@@ -278,3 +278,89 @@ end f;",
     assert_eq!(scan.subprograms[0].end_line, Some(8));
     assert_eq!(names(&scan, 7), ["P_A", "L_HALF"]);
 }
+
+#[test]
+fn a_trigger_shows_its_own_locals() {
+    let scan = DeclarationScan::new(
+        "trigger t_note before insert on note for each row
+declare
+  v_length number;
+  procedure pad(p_by number) is
+    l_pad number;
+  begin
+    v_length := v_length + p_by;
+  end pad;
+begin
+  v_length := length(:new.note);
+  for i in 1 .. 2 loop
+    pad(i);
+  end loop;
+end;",
+    );
+
+    assert_eq!(names(&scan, 7), ["P_BY", "L_PAD", "V_LENGTH"]);
+    assert_eq!(names(&scan, 10), ["V_LENGTH"]);
+    assert_eq!(names(&scan, 12), ["V_LENGTH", "I"]);
+    assert_eq!(package_names(&scan), [""; 0]);
+}
+
+#[test]
+fn a_section_of_a_compound_trigger_shows_its_locals_and_the_triggers() {
+    let scan = DeclarationScan::new(
+        "trigger t_note for insert on note compound trigger
+  g_rows number := 0;
+  before number;
+  before statement is
+    v_first number;
+  begin
+    v_first := 1;
+  end before statement;
+  after each row is
+    v_row number;
+  begin
+    g_rows := g_rows + 1;
+  end after each row;
+end t_note;",
+    );
+
+    assert_eq!(names(&scan, 7), ["G_ROWS", "BEFORE", "V_FIRST"]);
+    assert_eq!(names(&scan, 12), ["G_ROWS", "BEFORE", "V_ROW"]);
+}
+
+#[test]
+fn a_block_that_initializes_a_package_has_locals_and_the_package_its_variables() {
+    let scan = DeclarationScan::new(
+        "package body p as
+  g_count number;
+begin
+  declare
+    v_seed number;
+  begin
+    g_count := v_seed;
+  end;
+end p;",
+    );
+
+    assert_eq!(names(&scan, 7), ["V_SEED"]);
+    assert_eq!(package_names(&scan), ["G_COUNT"]);
+}
+
+// Measured on 11.2 for this trigger: the last line of its line map is 3.
+#[test]
+fn a_trigger_whose_lines_count_from_its_block_is_told_by_its_last_line() {
+    let scan = DeclarationScan::new(
+        "trigger t_note
+  after insert on note
+  for each row
+  -- a note
+
+begin
+  dbms_output.put_line('x');
+end;
+",
+    );
+
+    assert_eq!(scan.lines_before_block(3), 5);
+    assert_eq!(scan.lines_before_block(8), 0);
+    assert_eq!(DeclarationScan::new("trigger t").lines_before_block(1), 0);
+}

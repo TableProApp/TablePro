@@ -9,6 +9,8 @@ mod cells;
 mod column_defaults;
 mod conformance_engine;
 mod debugger;
+mod debugger_ends;
+mod debugger_routines;
 mod dump;
 mod encryption;
 mod login;

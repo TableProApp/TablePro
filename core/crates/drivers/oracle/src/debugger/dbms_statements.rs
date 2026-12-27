@@ -40,6 +40,8 @@ const INDEXED_TABLE: i64 = 18;
 const TIMEOUT: i64 = 31;
 const NULL_VALUE: i64 = 32;
 const NULL_COLLECTION: i64 = 40;
+// Not in the package's own list. 11.2 answers it for a string of 1,000 characters, and reads one of 500.
+const TOO_LONG: i64 = 33;
 
 const UNREAD_STATUS: i64 = -1;
 
@@ -281,6 +283,22 @@ impl Event {
         self.status == SUCCESS && !self.terminated
     }
 
+    // Numbers each frame's line as its source does. `skipped` is what the server left out before it, frame by frame.
+    pub(super) fn number_as_source(&mut self, skipped: &[u32]) {
+        // Line 0 is no line.
+        let shifted =
+            |line: Option<u32>, skipped: u32| line.filter(|line| *line > 0).map(|line| line.saturating_add(skipped));
+        for (frame, skipped) in self.backtrace.iter_mut().zip(skipped) {
+            frame.line = shifted(frame.line, *skipped);
+        }
+        self.line = shifted(self.line, skipped.last().copied().unwrap_or_default());
+    }
+
+    // Called by our own block. A package's initialization can call the entry point first, one level deeper.
+    pub(super) fn is_direct_call(&self) -> bool {
+        self.backtrace.len() == 2
+    }
+
     // Where the target stands, when that is in a unit with source.
     pub(super) fn location(&self) -> Option<(&Unit, u32)> {
         let top = self.backtrace.last()?;
@@ -345,14 +363,15 @@ pub(super) fn read_values(mut payload: Payload, count: usize) -> Result<Vec<Opti
                 SUCCESS => Some(DebugValue::Text(text)),
                 NULL_VALUE | NULL_COLLECTION => Some(DebugValue::Text(None)),
                 INDEXED_TABLE => Some(DebugValue::Collection(None)),
+                TOO_LONG => Some(DebugValue::Unreadable),
                 _ => None,
             })
         })
         .collect()
 }
 
-// None when the server knows no such unit.
-pub(super) fn read_line_map(mut payload: Payload) -> Result<Option<Vec<u32>>, DebugError> {
+// The lines with code and the number of the unit's last line. None when the server knows no such unit.
+pub(super) fn read_line_map(mut payload: Payload) -> Result<Option<(Vec<u32>, u32)>, DebugError> {
     if payload.int()? != Some(SUCCESS) {
         return Ok(None);
     }
@@ -361,7 +380,7 @@ pub(super) fn read_line_map(mut payload: Payload) -> Result<Option<Vec<u32>>, De
     while !payload.is_at_end() {
         map.push_str(&payload.next()?.unwrap_or_default());
     }
-    Ok(Some(mapped_lines(&map, last)))
+    Ok(Some((mapped_lines(&map, last), last)))
 }
 
 // A line has code when its bit is set: line N is bit N mod 8 of byte N / 8.
