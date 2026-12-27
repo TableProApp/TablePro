@@ -3,7 +3,7 @@ mod dump_statements;
 mod dump_values;
 mod oracle_dump;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use tablepro_core::ddl::{BuildDdlError, ColumnDefinition, IdentityStyle};
 use tablepro_core::dump::{
@@ -15,7 +15,8 @@ use tablepro_core::sql_syntax::{SqlGrammar, qualify_created_name};
 use tablepro_core::{DriverError, UnsupportedFeature, Value};
 
 use crate::catalog::{
-    Cells, SEQUENCE_COLUMNS, column_definitions, dictionary_sql, indexes, sequence_statement, without_padding,
+    Cells, SEQUENCE_COLUMNS, TableIndex, column_definitions, dictionary_sql, sequence_statement, table_indexes,
+    without_padding,
 };
 use crate::dialect::{OracleDialect, quote};
 use crate::encode::{Bind, text};
@@ -225,10 +226,12 @@ struct CatalogRead<'a> {
     catalog: DumpCatalog,
 }
 
-// Each kind once every table's are in, so a foreign key finds the key it points at.
+// Each kind once every table's are in, so a foreign key finds the key it points at. An index that serves a constraint and
+// would not come with it goes first.
 #[derive(Default)]
 struct AfterData {
     positions: Vec<DumpObject>,
+    constraint_indexes: Vec<DumpObject>,
     constraints: Vec<DumpObject>,
     indexes: Vec<DumpObject>,
     foreign_keys: Vec<DumpObject>,
@@ -239,6 +242,7 @@ impl AfterData {
     fn in_order(self) -> impl Iterator<Item = DumpObject> {
         [
             self.positions,
+            self.constraint_indexes,
             self.constraints,
             self.indexes,
             self.foreign_keys,
@@ -247,6 +251,89 @@ impl AfterData {
         .into_iter()
         .flatten()
     }
+
+    // A table's constraints and indexes, and what is left out of them.
+    fn add_keys(
+        &mut self,
+        dialect: &OracleDialect,
+        table: &Relation,
+        constraints: &[&Constraint],
+        indexes: &[TableIndex],
+    ) -> Vec<DumpSkip> {
+        let target = qualified(&table.owner, &table.name);
+        let skip = |kind, name: &str, reason| DumpSkip {
+            kind,
+            schema: Some(table.owner.clone()),
+            name: name.to_owned(),
+            reason,
+        };
+        let mut skipped = Vec::new();
+        let mut written = HashSet::new();
+        for constraint in constraints {
+            let (kind, group) = match &constraint.rule {
+                // The login may not see the table it points at.
+                Rule::ForeignKey(_, references) if references.columns.is_empty() => {
+                    let reason = DumpSkipReason::NotReadable;
+                    skipped.push(skip(DumpObjectKind::ForeignKey, &constraint.name, reason));
+                    continue;
+                }
+                Rule::ForeignKey(..) => (DumpObjectKind::ForeignKey, &mut self.foreign_keys),
+                _ => (DumpObjectKind::Constraint, &mut self.constraints),
+            };
+            let serving = constraint.index(indexes);
+            // One that serves two constraints has to be there for the first of them.
+            let separate = serving.filter(|index| {
+                let same = |other: &TableIndex| other.owner == index.owner && other.name == index.name;
+                let mut served = constraints
+                    .iter()
+                    .filter(|other| other.index(indexes).is_some_and(same));
+                !served.all(|other| other.brings(index, &table.owner, indexes))
+            });
+            if separate.is_none() {
+                written.extend(serving.map(TableIndex::qualified));
+            }
+            let index_name = separate.map(TableIndex::qualified);
+            let add = constraint.add_to(dialect, &target, index_name.as_deref());
+            let create = separate.map(|index| index_statement(index, table)).transpose();
+            let (add, create) = match (add.ok_or(DumpSkipReason::SplitsApart), create) {
+                (Ok(add), Ok(create)) => (add, create),
+                (Err(reason), _) | (_, Err(reason)) => {
+                    skipped.push(skip(kind, &constraint.name, reason));
+                    continue;
+                }
+            };
+            if let (Some(index), Some(create)) = (separate, create)
+                && written.insert(index.qualified())
+            {
+                let object = after_data(DumpObjectKind::Index, table, &index.name, vec![create]);
+                self.constraint_indexes.push(object);
+            }
+            group.push(after_data(kind, table, &constraint.name, vec![DumpStatement::new(add)]));
+        }
+        for index in indexes {
+            if !written.insert(index.qualified()) {
+                continue;
+            }
+            match index_statement(index, table) {
+                Ok(create) => {
+                    let object = after_data(DumpObjectKind::Index, table, &index.name, vec![create]);
+                    self.indexes.push(object);
+                }
+                Err(reason) => skipped.push(skip(DumpObjectKind::Index, &index.name, reason)),
+            }
+        }
+        skipped
+    }
+}
+
+fn after_data(kind: DumpObjectKind, table: &Relation, name: &str, statements: Vec<DumpStatement>) -> DumpObject {
+    DumpObject::new(
+        kind,
+        DumpSection::AfterData,
+        Some(table.owner.clone()),
+        name,
+        statements,
+    )
 }
 
 // In the order the file makes them where none names another.
@@ -472,52 +559,20 @@ impl CatalogRead<'_> {
             ..DumpTable::new(table.clone())
         });
 
-        let object = |kind: DumpObjectKind, name: &str, statements: Vec<DumpStatement>| {
-            DumpObject::new(kind, DumpSection::AfterData, Some(owner.clone()), name, statements)
-        };
+        let object = |kind, statements| after_data(kind, &relation, &name, statements);
         let always = columns
             .iter()
             .filter(|column| column.attributes.identity == IdentityStyle::GeneratedAlways);
         after.positions.extend(always.map(|column| {
             let restore = generated_always(&target, column.name());
-            object(DumpObjectKind::SequenceValue, &name, vec![DumpStatement::new(restore)])
+            object(DumpObjectKind::SequenceValue, vec![DumpStatement::new(restore)])
         }));
-        for constraint in later {
-            let (kind, group) = match &constraint.rule {
-                // The login may not see the table it points at.
-                Rule::ForeignKey(_, references) if references.columns.is_empty() => {
-                    self.skip(
-                        DumpObjectKind::ForeignKey,
-                        &owner,
-                        &constraint.name,
-                        DumpSkipReason::NotReadable,
-                    );
-                    continue;
-                }
-                Rule::ForeignKey(..) => (DumpObjectKind::ForeignKey, &mut after.foreign_keys),
-                _ => (DumpObjectKind::Constraint, &mut after.constraints),
-            };
-            let Some(add) = constraint.add_to(self.dialect, &target) else {
-                self.skip(kind, &owner, &constraint.name, DumpSkipReason::SplitsApart);
-                continue;
-            };
-            group.push(object(kind, &constraint.name, vec![DumpStatement::new(add)]));
-        }
-        for index in indexes(self.session, &relation)? {
-            match index.definition {
-                Some(create) => after.indexes.push(object(
-                    DumpObjectKind::Index,
-                    &index.name,
-                    vec![DumpStatement::new(create)],
-                )),
-                // Its constraint makes it.
-                None if index.constraint.is_some() => {}
-                None => self.skip(DumpObjectKind::Index, &owner, &index.name, DumpSkipReason::NotSupported),
-            }
-        }
+        let indexes = table_indexes(self.session, &relation)?;
+        let skipped = after.add_keys(self.dialect, &relation, &later, &indexes);
+        self.catalog.skipped.extend(skipped);
         let comments = table_comments(&target, comment.as_deref(), &columns);
         if !comments.is_empty() {
-            after.comments.push(object(DumpObjectKind::Comment, &name, comments));
+            after.comments.push(object(DumpObjectKind::Comment, comments));
         }
         Ok(true)
     }
@@ -592,12 +647,13 @@ impl CatalogRead<'_> {
                 name: container,
             };
             let mut beside = Vec::new();
-            for index in indexes(self.session, &relation)? {
-                match index.definition {
-                    _ if index.name.starts_with(MATERIALIZED_VIEW_INDEX) => {}
-                    Some(create) => beside.push(DumpStatement::new(create)),
-                    None if index.constraint.is_some() => {}
-                    None => self.skip(DumpObjectKind::Index, &owner, &index.name, DumpSkipReason::NotSupported),
+            for index in table_indexes(self.session, &relation)? {
+                if index.constraint.is_some() || index.name.starts_with(MATERIALIZED_VIEW_INDEX) {
+                    continue;
+                }
+                match index_statement(&index, &relation) {
+                    Ok(create) => beside.push(create),
+                    Err(reason) => self.skip(DumpObjectKind::Index, &owner, &index.name, reason),
                 }
             }
             let comment = cells
@@ -799,6 +855,14 @@ fn views_sql(server: &Server) -> String {
     VIEWS_SQL.replace("{unsupported}", &unsupported)
 }
 
+fn index_statement(index: &TableIndex, relation: &Relation) -> Result<DumpStatement, DumpSkipReason> {
+    let create = DumpStatement::new(index.create(relation).ok_or(DumpSkipReason::NotSupported)?);
+    match safe_for_client(&create) {
+        Some(_) => Ok(create),
+        None => Err(DumpSkipReason::SplitsApart),
+    }
+}
+
 fn table_comments(target: &str, comment: Option<&str>, columns: &[ColumnDefinition]) -> Vec<DumpStatement> {
     let of_columns = columns
         .iter()
@@ -852,6 +916,7 @@ fn source_statements(source: &Source) -> Result<Vec<DumpStatement>, DumpSkipReas
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::catalog::index_rows::{orders, read, row};
 
     fn source(kind: &str, lines: &[&str]) -> Source {
         Source {
@@ -869,6 +934,91 @@ mod tests {
             .into_iter()
             .map(|statement| statement.sql)
             .collect()
+    }
+
+    fn unique(name: &str, columns: &[&str]) -> Constraint {
+        Constraint {
+            name: name.to_owned(),
+            generated_name: false,
+            rule: Rule::Unique(columns.iter().map(|column| (*column).to_owned()).collect()),
+            disabled: false,
+            validated: true,
+            deferrable: false,
+            deferred: false,
+        }
+    }
+
+    fn keys(constraints: &[Constraint], rows: &[Vec<Value>]) -> Vec<String> {
+        let mut after = AfterData::default();
+        let constraints: Vec<_> = constraints.iter().collect();
+        let skipped = after.add_keys(&OracleDialect::new(19), &orders(), &constraints, &read(rows));
+        assert_eq!(skipped, []);
+        after
+            .in_order()
+            .flat_map(|object| object.statements)
+            .map(|statement| statement.sql.replace("\"SHOP\".\"ORDERS\"", "t").replace('"', ""))
+            .collect()
+    }
+
+    #[test]
+    fn an_index_someone_made_for_a_constraint_is_made_before_it() {
+        let written = keys(
+            &[unique("UC", &["A"])],
+            &[
+                row("SHOP", "IX", false, Some(("UC", 1)), "A"),
+                row("SHOP", "IX", false, Some(("UC", 1)), "B"),
+                row("SHOP", "UC", true, None, "B"),
+            ],
+        );
+
+        assert_eq!(
+            written,
+            [
+                "CREATE INDEX SHOP.IX ON t (A, B)",
+                "ALTER TABLE t ADD CONSTRAINT UC UNIQUE (A) USING INDEX SHOP.IX",
+                "CREATE UNIQUE INDEX SHOP.UC ON t (B)",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_index_that_comes_with_its_constraint_is_not_written() {
+        let own = [row("SHOP", "UC", true, Some(("UC", 1)), "A")];
+        assert_eq!(
+            keys(&[unique("UC", &["A"])], &own),
+            ["ALTER TABLE t ADD CONSTRAINT UC UNIQUE (A)"]
+        );
+
+        let elsewhere = [row("AUDIT", "UC", true, Some(("UC", 1)), "A")];
+        let plain = [row("SHOP", "UC", false, Some(("UC", 1)), "A")];
+        for (rows, first) in [
+            (elsewhere, "CREATE UNIQUE INDEX AUDIT.UC ON t (A)"),
+            (plain, "CREATE INDEX SHOP.UC ON t (A)"),
+        ] {
+            assert_eq!(keys(&[unique("UC", &["A"])], &rows)[0], first);
+        }
+    }
+
+    #[test]
+    fn an_index_of_two_constraints_is_there_for_the_first() {
+        let written = keys(
+            &[unique("A1", &["B", "A"]), unique("U2", &["A", "B"])],
+            &[
+                row("SHOP", "U2", true, Some(("A1", 2)), "A"),
+                row("SHOP", "U2", true, Some(("A1", 2)), "B"),
+                row("SHOP", "U2", true, Some(("U2", 2)), "A"),
+                row("SHOP", "U2", true, Some(("U2", 2)), "B"),
+            ],
+        );
+
+        assert_eq!(
+            written,
+            [
+                "CREATE UNIQUE INDEX SHOP.U2 ON t (A, B)",
+                "ALTER TABLE t ADD CONSTRAINT A1 UNIQUE (B, A) USING INDEX SHOP.U2",
+                "ALTER TABLE t ADD CONSTRAINT U2 UNIQUE (A, B) USING INDEX SHOP.U2",
+            ]
+        );
     }
 
     #[test]

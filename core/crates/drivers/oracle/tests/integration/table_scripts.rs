@@ -4,7 +4,9 @@ use tablepro_core::ddl::{TableChanges, TableDefinition};
 use tablepro_core::{Connection, TableRef, WorkspaceSettings, WriteKind};
 use tablepro_test_fixtures::OracleFixture;
 
-use crate::support::{CALL, OWNER, apply, dial, fixture_options_as, owned, scalar, setup, start, text, within};
+use crate::support::{
+    CALL, OWNER, apply, connect, dial, fixture_options_as, owned, scalar, setup, start, text, within,
+};
 
 const OTHER: &str = "LANE_AUDIT";
 
@@ -57,6 +59,26 @@ async fn an_index_of_another_schema_is_dropped_there() {
     assert_eq!(elsewhere.schema.as_deref(), Some(OTHER));
     assert!(named("LANE_UY").constraint.is_some());
 
+    let script = admin
+        .fetch_table_script(&owned("LANE_T"), within(CALL))
+        .await
+        .expect("a script")
+        .expect("a table");
+    let after: Vec<&str> = script
+        .after_rows
+        .iter()
+        .map(|statement| statement.sql.as_str())
+        .collect();
+    assert_eq!(
+        after,
+        [
+            "CREATE INDEX \"LANE_AUDIT\".\"LANE_Y\" ON \"TABLEPRO\".\"LANE_T\" (\"Y\")",
+            "ALTER TABLE \"TABLEPRO\".\"LANE_T\" ADD CONSTRAINT \"LANE_UY\" UNIQUE (\"Y\") USING INDEX \
+             \"LANE_AUDIT\".\"LANE_Y\"",
+            "CREATE INDEX \"LANE_AUDIT\".\"LANE_IX\" ON \"TABLEPRO\".\"LANE_T\" (\"X\")",
+        ]
+    );
+
     let changes = TableChanges {
         dropped_indexes: vec![elsewhere],
         ..TableChanges::default()
@@ -73,4 +95,60 @@ async fn an_index_of_another_schema_is_dropped_there() {
 
     let left = "SELECT owner FROM all_indexes WHERE index_name = 'LANE_IX'";
     assert_eq!(count(admin, left).await, OWNER);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_table_made_again_from_its_script_refuses_what_it_refused() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let connection = connection.as_ref();
+    setup(
+        connection,
+        &[
+            "CREATE TABLE lane_keys (a NUMBER, b NUMBER, c NUMBER, d NUMBER)",
+            "CREATE INDEX lane_ab ON lane_keys (a, b)",
+            "ALTER TABLE lane_keys ADD CONSTRAINT lane_uc UNIQUE (a) USING INDEX lane_ab",
+            "CREATE UNIQUE INDEX lane_uc ON lane_keys (b)",
+            "ALTER TABLE lane_keys ADD UNIQUE (c)",
+            "ALTER TABLE lane_keys ADD CONSTRAINT lane_wait UNIQUE (d) DEFERRABLE",
+            "CREATE TABLE lane_off (x NUMBER CONSTRAINT lane_uq UNIQUE DISABLE VALIDATE)",
+        ],
+    )
+    .await;
+    let script = |name: &'static str| async move {
+        connection
+            .fetch_table_script(&owned(name), within(CALL))
+            .await
+            .expect("a script")
+            .expect("a table")
+    };
+    for (name, refused) in [
+        (
+            "LANE_KEYS",
+            &[
+                "INSERT INTO lane_keys VALUES (2, 1, 2, 2)",
+                "INSERT INTO lane_keys VALUES (1, 2, 2, 2)",
+            ][..],
+        ),
+        ("LANE_OFF", &["INSERT INTO lane_off VALUES (1)"][..]),
+    ] {
+        let first = script(name).await;
+        let statements: Vec<&str> = first
+            .create
+            .iter()
+            .chain(&first.after_rows)
+            .map(|statement| statement.sql.as_str())
+            .collect();
+        setup(connection, &[&format!("DROP TABLE {name}")]).await;
+        setup(connection, &statements).await;
+        assert_eq!(script(name).await, first);
+        if name == "LANE_KEYS" {
+            setup(connection, &["INSERT INTO lane_keys VALUES (1, 1, 1, 1)"]).await;
+        }
+        for insert in refused {
+            let outcome = apply(connection, WriteKind::RowChanges, &[*insert]).await;
+            assert!(outcome.is_err(), "{insert}: {statements:#?}");
+        }
+    }
 }

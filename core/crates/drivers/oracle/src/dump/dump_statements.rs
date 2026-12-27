@@ -9,6 +9,7 @@ use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan, ScriptTokenKind};
 
 use super::dump_values::pieces;
+use crate::catalog::TableIndex;
 use crate::ddl::{default_sql, expression_sql, type_sql};
 use crate::dialect::{OracleDialect, quote, string_literal};
 use crate::fragment::one_expression;
@@ -147,8 +148,30 @@ impl Constraint {
         (!self.generated_name).then_some(self.name.as_str())
     }
 
-    // `None` where its condition or its action is more than one.
-    pub(super) fn add_to(&self, dialect: &OracleDialect, table: &str) -> Option<String> {
+    // The columns an index keeps apart for it, while it is on.
+    fn indexed_columns(&self) -> Option<&[String]> {
+        match &self.rule {
+            Rule::PrimaryKey(columns) | Rule::Unique(columns) if !self.disabled => Some(columns),
+            _ => None,
+        }
+    }
+
+    pub(super) fn index<'a>(&self, indexes: &'a [TableIndex]) -> Option<&'a TableIndex> {
+        let columns = self.indexed_columns()?;
+        indexes.iter().find(|index| index.can_serve(&self.name, columns))
+    }
+
+    // Whether adding it makes `index` again. An index with its name already makes that fail.
+    pub(super) fn brings(&self, index: &TableIndex, table_owner: &str, indexes: &[TableIndex]) -> bool {
+        let taken = indexes
+            .iter()
+            .any(|other| other.owner == table_owner && other.name == self.name && other.name != index.name);
+        let columns = self.indexed_columns();
+        !taken && columns.is_some_and(|columns| index.comes_with(table_owner, &self.name, columns, self.deferrable))
+    }
+
+    // `index` is one that is there already. `None` where its condition or its action is more than one.
+    pub(super) fn add_to(&self, dialect: &OracleDialect, table: &str, index: Option<&str>) -> Option<String> {
         let name = self
             .chosen_name()
             .map(|name| format!("CONSTRAINT {} ", quote(name)))
@@ -183,7 +206,8 @@ impl Constraint {
             (false, false) => " ENABLE NOVALIDATE",
             (false, true) => "",
         };
-        Some(format!("ALTER TABLE {table} ADD {name}{rule}{deferral}{state}"))
+        let index = index.map(|index| format!(" USING INDEX {index}")).unwrap_or_default();
+        Some(format!("ALTER TABLE {table} ADD {name}{rule}{deferral}{index}{state}"))
     }
 }
 
@@ -427,7 +451,7 @@ mod tests {
             ..constraint(Rule::Unique(vec!["A".to_owned(), "B".to_owned()]))
         };
         assert_eq!(
-            key.add_to(&dialect(), "t").unwrap(),
+            key.add_to(&dialect(), "t", None).unwrap(),
             "ALTER TABLE t ADD CONSTRAINT \"ORDERS_RULE\" UNIQUE (\"A\", \"B\") DEFERRABLE INITIALLY DEFERRED ENABLE \
              NOVALIDATE"
         );
@@ -438,8 +462,13 @@ mod tests {
             ..constraint(Rule::Check("qty > 0 -- some".to_owned()))
         };
         assert_eq!(
-            check.add_to(&dialect(), "t").unwrap(),
+            check.add_to(&dialect(), "t", None).unwrap(),
             "ALTER TABLE t ADD CHECK (qty > 0 -- some\n) DISABLE"
+        );
+        assert_eq!(
+            key.add_to(&dialect(), "t", Some("i")).unwrap(),
+            "ALTER TABLE t ADD CONSTRAINT \"ORDERS_RULE\" UNIQUE (\"A\", \"B\") DEFERRABLE INITIALLY DEFERRED USING \
+             INDEX i ENABLE NOVALIDATE"
         );
     }
 
@@ -464,7 +493,7 @@ mod tests {
             Err(BuildDdlError::InvalidType { .. })
         ));
         let check = constraint(Rule::Check("1 = 1) DISABLE ADD (b NUMBER".to_owned()));
-        assert_eq!(check.add_to(&dialect(), "t"), None);
+        assert_eq!(check.add_to(&dialect(), "t", None), None);
         let key = constraint(Rule::ForeignKey(
             vec!["P".to_owned()],
             References {
@@ -472,7 +501,7 @@ mod tests {
                 ..References::default()
             },
         ));
-        assert_eq!(key.add_to(&dialect(), "t"), None);
+        assert_eq!(key.add_to(&dialect(), "t", None), None);
     }
 
     #[test]
@@ -483,7 +512,7 @@ mod tests {
                 ..constraint(rule)
             };
 
-            let sql = off.add_to(&dialect(), "t").unwrap();
+            let sql = off.add_to(&dialect(), "t", None).unwrap();
 
             assert!(sql.ends_with(") DISABLE VALIDATE"), "{sql}");
         }
@@ -506,7 +535,7 @@ mod tests {
         };
 
         assert_eq!(
-            key.add_to(&dialect(), "t").unwrap(),
+            key.add_to(&dialect(), "t", None).unwrap(),
             "ALTER TABLE t ADD FOREIGN KEY (\"P\") REFERENCES \"SHOP\".\"PARENT\" (\"ID\") ON DELETE CASCADE DISABLE"
         );
     }

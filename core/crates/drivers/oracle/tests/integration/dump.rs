@@ -137,6 +137,15 @@ const NEW_KINDS: [&str; 2] = [
     "INSERT INTO new_kinds VALUES (1, TRUE, '[1.5, -2, 3e-3]')",
 ];
 
+// An index of its own behind a constraint, whose name another index has, and a constraint that is off and still holds.
+const HELD: [&str; 6] = [
+    "CREATE TABLE held (a NUMBER, b NUMBER, c NUMBER)",
+    "INSERT INTO held VALUES (1, 2, 3)",
+    "CREATE INDEX held_ab ON held (a, b)",
+    "ALTER TABLE held ADD CONSTRAINT held_key UNIQUE (a) USING INDEX held_ab",
+    "CREATE UNIQUE INDEX held_key ON held (b)",
+    "ALTER TABLE held ADD CONSTRAINT held_off UNIQUE (c) DISABLE VALIDATE",
+];
 const PARTED: [&str; 2] = [
     "CREATE TABLE parted (id NUMBER) \
      PARTITION BY RANGE (id) (PARTITION low VALUES LESS THAN (10), PARTITION high VALUES LESS THAN (MAXVALUE))",
@@ -237,6 +246,7 @@ END;",
         .into_iter()
         .chain([EVERY_KIND])
         .chain(KINDS)
+        .chain(HELD)
         .chain(DOCUMENTS.into_iter().filter(|_| self.has_json()))
         .chain(PARTED.into_iter().filter(|_| self.has_partitions()))
         .chain(NEW_KINDS.into_iter().filter(|_| self.has_booleans()));
