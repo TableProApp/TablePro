@@ -2,10 +2,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tablepro_core::{
-    Connection, DriverError, EditorSession, EditorSessionState, LossPhase, RunOptions, ServerCode, TransactionState,
-    UserSql, WorkspaceSettings,
+    CallOptions, Connection, DriverError, EditorSession, EditorSessionState, LossPhase, RunOptions, ServerCode,
+    TransactionState, UserSql, WorkspaceSettings,
 };
 use tablepro_test_fixtures::OracleFixture;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::support::{
@@ -80,6 +81,45 @@ async fn a_session_says_which_schema_it_is_in() {
         session.transaction_state(within(CALL)).await.expect("a state"),
         TransactionState::InTransaction
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_stopped_move_leaves_the_schema_the_server_is_in() {
+    let fixture = start().await;
+    with_neighbour(&fixture).await;
+    let connection = connect(&fixture, false).await;
+    let session = session(connection.as_ref()).await;
+    let mut stopped = 0;
+
+    for step in 0..40 {
+        let wanted = match session.schema().as_deref() {
+            Some(OWNER) => NEIGHBOUR,
+            _ => OWNER,
+        };
+        let cancel = CancellationToken::new();
+        let stopping = cancel.clone();
+        // A timer of the runtime counts whole milliseconds, and a move takes about one.
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_micros(step * 50));
+            stopping.cancel();
+        });
+        let moved = session
+            .use_schema(wanted, CallOptions::new(Some(Instant::now() + CALL), cancel))
+            .await;
+
+        let said = session.schema();
+        assert!(matches!(moved, Ok(()) | Err(DriverError::Cancelled)), "{moved:?}");
+        assert_eq!(session.state(), EditorSessionState::Ready);
+        stopped += u32::from(moved.is_err());
+        let real = run_ok(
+            session.as_ref(),
+            "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM dual",
+        )
+        .await;
+        assert_eq!(said, Some(text(&real.rows()[0][0])), "{step}: {moved:?}");
+    }
+    assert!(stopped > 0);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

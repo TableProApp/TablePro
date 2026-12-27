@@ -525,13 +525,21 @@ impl EditorSession for OracleEditorSession {
     }
 
     async fn use_schema(&self, schema: &str, options: CallOptions) -> Result<(), DriverError> {
-        let wanted = schema.to_owned();
-        let moved = self.shared.ask(options, move |session| {
-            session_state::use_schema(session, &wanted)?;
-            current_schema(session)
+        let (wanted, shared) = (schema.to_owned(), self.shared.clone());
+        let moving = self.shared.ask(options, move |session| {
+            let moved = session_state::use_schema(session, &wanted);
+            if moved.as_ref().is_err_and(ends_connection) {
+                return moved;
+            }
+            // A stop that comes now is too late for the move, and one on its way may have come too late.
+            session.gate().hold();
+            session.settle()?;
+            // Where the server won't say, nobody knows which table the next statement writes to.
+            let schema = current_schema(session).ok().flatten().ok_or(LOST_RUNNING)?;
+            shared.moved_to(Some(schema));
+            moved
         });
-        self.shared.moved_to(moved.await?);
-        Ok(())
+        moving.await
     }
 
     async fn held_state(&self, options: CallOptions) -> Result<SessionHeldState, DriverError> {
