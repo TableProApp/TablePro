@@ -54,16 +54,26 @@ pub(crate) async fn back_up(
     put_in_place(calls, target, &options).await
 }
 
-/// Apart from the copy, since nothing interrupts a flush: a stop waits for
-/// a slow disk no longer than the grace, and the flush then ends on its
-/// own.
+/// Apart from the copy, since nothing interrupts a flush: on Unix the
+/// partial file is removed at once while the flush ends on its own, and
+/// on Windows a stop waits for the flush handle to close before removing.
 async fn put_in_place(calls: &OwnedCalls, target: BackupTarget, options: &CallOptions) -> Result<(), DriverError> {
+    put_in_place_with(calls, target, options, Partial::sync).await
+}
+
+async fn put_in_place_with(
+    calls: &OwnedCalls,
+    target: BackupTarget,
+    options: &CallOptions,
+    sync: impl FnOnce(&Partial) -> std::io::Result<()> + Send + 'static,
+) -> Result<(), DriverError> {
     let giving_up = GiveUp {
         settled: Settled::default(),
         partial: target.partial.clone(),
     };
     let settled = giving_up.settled.clone();
-    let mut finishing = calls.spawn_owned(blocking(move || target.finish(&settled)));
+    let (synced_tx, synced) = tokio::sync::oneshot::channel::<()>();
+    let mut finishing = calls.spawn_owned(blocking(move || target.finish(&settled, synced_tx, sync)));
     let stopped = tokio::select! {
         biased;
         finished = &mut finishing => return joined(finished),
@@ -74,8 +84,12 @@ async fn put_in_place(calls: &OwnedCalls, target: BackupTarget, options: &CallOp
         // The new file is being put in place, which takes no time.
         return joined(finishing.await);
     }
+    // Windows cannot remove the file while `sync` still holds its write handle.
+    if cfg!(windows) {
+        let _ = tokio::time::timeout(HELD_UP_LIMIT, synced).await;
+    }
     // Before the call answers, since the app may quit then and end the flush with it.
-    let _ = tokio::time::timeout(calls.cancel_grace(), remove(giving_up.partial.clone())).await;
+    let _ = tokio::time::timeout(HELD_UP_LIMIT, remove(giving_up.partial.clone())).await;
     Err(stopped_before_running(Some(stopped)))
 }
 
@@ -332,9 +346,17 @@ impl BackupTarget {
     }
 
     /// Put the whole copy where the user asked for it.
-    fn finish(self, settled: &Settled) -> Result<(), DriverError> {
+    fn finish(
+        self,
+        settled: &Settled,
+        synced: tokio::sync::oneshot::Sender<()>,
+        sync: impl FnOnce(&Partial) -> std::io::Result<()>,
+    ) -> Result<(), DriverError> {
         let failed = |error: std::io::Error| file_error(error.kind(), &self.chosen);
-        self.partial.sync().map_err(failed)?;
+        let result = sync(&self.partial);
+        // Windows cannot remove the file while the write handle opened by `sync` is open.
+        drop(synced);
+        result.map_err(failed)?;
         // The copy may have taken minutes, and a window opened since then may have the file.
         let _opening = tablepro_core::opening_file_blocking();
         refuse_open_file(&self.source, &self.destination, &self.chosen)?;
@@ -415,7 +437,10 @@ mod tests {
     fn a_whole_copy_replaces_the_destination() {
         let (directory, destination, target) = replacing();
 
-        assert_eq!(target.finish(&Settled::default()), Ok(()));
+        assert_eq!(
+            target.finish(&Settled::default(), tokio::sync::oneshot::channel().0, Partial::sync),
+            Ok(())
+        );
 
         assert_eq!(std::fs::read(&destination).unwrap(), b"today");
         assert_eq!(names_in(&directory), ["backup.db", "shop.db"]);
@@ -427,7 +452,10 @@ mod tests {
         let settled = Settled::default();
         assert!(settled.take());
 
-        assert_eq!(target.finish(&settled), Err(DriverError::Cancelled));
+        assert_eq!(
+            target.finish(&settled, tokio::sync::oneshot::channel().0, Partial::sync),
+            Err(DriverError::Cancelled)
+        );
 
         assert_eq!(std::fs::read(&destination).unwrap(), b"last week");
         assert_eq!(names_in(&directory), ["backup.db", "shop.db"]);
@@ -457,6 +485,44 @@ mod tests {
         calls.shutdown().await;
         assert_eq!(names_in(&directory), ["backup.db", "shop.db"]);
         assert_eq!(std::fs::read(&destination).unwrap(), b"last week");
+    }
+
+    #[tokio::test]
+    async fn a_copy_stopped_during_sync_with_minimal_grace_is_gone_when_the_stop_answers() {
+        let calls = OwnedCalls::new(Duration::from_millis(1));
+        let (directory, destination, target) = replacing();
+        let partial_path = target.partial.0.clone();
+        let (sync_started_tx, sync_started) = tokio::sync::oneshot::channel::<()>();
+        let (release_sync_tx, release_sync) = std::sync::mpsc::channel::<()>();
+        let cancel = CancellationToken::new();
+        let options = CallOptions::new(None, cancel.clone());
+
+        let stopping = put_in_place_with(&calls, target, &options, move |partial| {
+            // Hold a write handle open across cancellation, as `Partial::sync` does on Windows.
+            let file = std::fs::OpenOptions::new().write(true).open(&partial.0)?;
+            let _ = sync_started_tx.send(());
+            let _ = release_sync.recv();
+            let result = file.sync_all();
+            drop(file);
+            result
+        });
+        let canceller = async {
+            let _ = sync_started.await;
+            cancel.cancel();
+            // Longer than the 1 ms cancel grace so a grace-bounded wait would abandon cleanup.
+            tokio::time::sleep(Duration::from_millis(25)).await;
+            if cfg!(windows) {
+                assert!(partial_path.exists());
+            }
+            let _ = release_sync_tx.send(());
+        };
+
+        let (answer, ()) = tokio::join!(stopping, canceller);
+
+        assert_eq!(answer, Err(DriverError::Cancelled));
+        assert_eq!(names_in(&directory), ["backup.db", "shop.db"]);
+        assert_eq!(std::fs::read(&destination).unwrap(), b"last week");
+        calls.shutdown().await;
     }
 
     // A write a disk holds up holds up the close too. Here it is the open, of a FIFO nothing writes to.
@@ -519,7 +585,7 @@ mod tests {
                 .unwrap()
                 .flatten()
                 .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
-                .filter_map(|entry| entry.metadata().ok())
+                .filter_map(|entry| std::fs::metadata(entry.path()).ok())
                 .any(|copy| copy.len() > 0)
         };
         let stopping = async {
@@ -573,7 +639,7 @@ mod tests {
         let opened = std::fs::File::open(&destination).unwrap();
 
         assert_eq!(
-            target.finish(&Settled::default()),
+            target.finish(&Settled::default(), tokio::sync::oneshot::channel().0, Partial::sync),
             Err(DriverError::FileIo {
                 path: destination.clone(),
                 kind: ErrorKind::ResourceBusy,
