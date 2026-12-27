@@ -72,8 +72,8 @@ struct SchemaSyncTargetSchemaTests {
     func indexIsDroppedWhereItIs() throws {
         var index = TestFixtures.makeEditableIndex(name: "ix", columns: ["note"])
         index.schema = "joe"
-        let table = TableStructureSnapshot(name: "orders", schema: "archive", indexes: [index])
-        let empty = TableStructureSnapshot(name: "orders", schema: "archive")
+        let table = TableStructureSnapshot(name: "orders", schema: "archive", columns: [], indexes: [index])
+        let empty = TableStructureSnapshot(name: "orders", schema: "archive", columns: [])
         let changes = StructureDiffEngine().indexChanges(source: empty, target: table).changes
         guard case .deleteIndex(let dropped)? = changes.first else {
             Issue.record("expected the index to be dropped")
