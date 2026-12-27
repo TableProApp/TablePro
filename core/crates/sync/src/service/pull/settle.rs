@@ -18,7 +18,7 @@ use crate::adapters::approval::{self, Split};
 use crate::adapters::{conflict, local_view, unsettled};
 use crate::api::adapter::{LocalChange, LocalRecord, RecordAdapter};
 use crate::api::error::SyncError;
-use crate::api::ids::{KindName, RecordKey, ScopeName};
+use crate::api::ids::{ChangeTag, KindName, RecordKey, ScopeName};
 use crate::api::state::{
     ApprovalDecision, ApprovalRow, BaseRow, ConflictRow, DeferredRow, DeletedHistoryRow, HeldReason, Row, RowKey,
     RowRange, Standing, Table,
@@ -249,18 +249,18 @@ impl ServiceSync {
                 writes.undeferred.push(key.clone());
                 kept_copy_base(&key, deferred)
             });
+            // Under no tag, so the copy that landed settles when it is served again, with the conflict it ended.
+            let landed = landed.map(|landed| BaseRow {
+                tag: ChangeTag::Service(String::new()),
+                ..landed.clone()
+            });
             let base = match (&refill, judgement) {
                 (Some(refill), Judgement::Merge | Judgement::Contest) => refill.as_ref(),
-                _ => base,
+                _ => landed.as_ref().or(base),
             };
-            let landed = landed.cloned();
             self.settle_one(
                 pull, &inputs, key, kind, index, judgement, base, stored, record, marker, writes,
             );
-            // Served again as it landed, the copy settles nothing, and the page's cursor still goes past it.
-            if let Some(landed) = landed.filter(|landed| !writes.bases.iter().any(|base| base.key == landed.key)) {
-                writes.bases.push(landed);
-            }
         }
         // A sealed copy's floor moves with the base its settle wrote, and not for a copy the device kept off.
         for base in &writes.bases {
@@ -270,6 +270,7 @@ impl ServiceSync {
         }
         self.keep_envelopes_against_deletion(pull.scope, adapters, &locals, writes)
             .await?;
+        self.keep_envelopes_coming_back(pull.scope, writes).await?;
         // A conflict is kept before the store takes the server's side of it, so a crash between the two never loses
         // the device's side (0044, Conflict rules).
         let landing = writes.landing();
@@ -399,6 +400,22 @@ impl ServiceSync {
             })
             .collect();
         self.keep_against_deletion(scope, kept).await
+    }
+
+    // A connection the person keeps over the team's deletion may not have gone up yet, and its envelopes go up after it: a
+    // pulled deletion of one leaves the store's copy, the only one left (0152, Writing).
+    async fn keep_envelopes_coming_back(&self, scope: ScopeName, writes: &mut PageWrites) -> Result<(), SyncError> {
+        let deletes = |(_, record, change): &(usize, PulledRecord, LocalChange)| {
+            record.kind.known() == Some(Kind::SecretEnvelope) && matches!(change, LocalChange::Delete { .. })
+        };
+        if !matches!(scope, ScopeName::Team(_)) || !writes.store.iter().any(deletes) {
+            return Ok(());
+        }
+        let connections = self.team_connections(scope).await?;
+        writes
+            .store
+            .retain(|entry| !(deletes(entry) && connections.brings_envelope_back(&entry.1.record_id)));
+        Ok(())
     }
 
     // What a kind turned off takes from a refill without touching its store: a base the restore lost, which the
