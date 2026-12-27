@@ -28,7 +28,8 @@ pub enum EngineStreamPart {
 }
 
 // The rows of one run, each handed over once. The server waits while nobody asks for the next ones, and the session
-// takes no other statement meanwhile: `driver.editor_session_busy`. Letting go of it stops the run.
+// is the stream's alone from `stream` on: any other call for it is `driver.editor_session_busy`. Letting go of it stops
+// the run.
 #[derive(uniffi::Object)]
 pub struct EngineRowStream {
     parts: Arc<tokio::sync::Mutex<mpsc::Receiver<EngineStreamPart>>>,
@@ -72,18 +73,20 @@ impl std::fmt::Debug for EngineRowStream {
     }
 }
 
-// What a run took, without the time it stood still for the app.
+// What a run took, without the time it stood still for the app, and whether the app missed any of it.
 #[derive(Debug)]
-pub(super) struct RunClock {
+pub(super) struct Handover {
     state: Mutex<(Duration, Option<Instant>)>,
     ran_out: AtomicBool,
+    cut_short: AtomicBool,
 }
 
-impl RunClock {
+impl Handover {
     pub(super) fn new() -> Self {
         Self {
             state: Mutex::new((Duration::ZERO, Some(Instant::now()))),
             ran_out: AtomicBool::new(false),
+            cut_short: AtomicBool::new(false),
         }
     }
 
@@ -113,13 +116,20 @@ impl RunClock {
         std::future::pending().await
     }
 
-    // A run this clock stopped comes back cancelled.
-    pub(super) fn outcome(&self, outcome: RunOutcome) -> RunOutcome {
-        match outcome {
-            RunOutcome::Cancelled if self.ran_out.load(Ordering::SeqCst) => {
-                RunOutcome::TimedOut { server_cancelled: true }
-            }
-            outcome => outcome,
+    // A run its limit stopped comes back cancelled, and one the server had already finished may come back completed
+    // without all it sent. `answered` says whether the server confirmed that the run is over.
+    pub(super) fn outcome(&self, outcome: RunOutcome, answered: bool) -> RunOutcome {
+        let stopped = match outcome {
+            RunOutcome::Cancelled => true,
+            RunOutcome::Completed { .. } => self.cut_short.load(Ordering::SeqCst),
+            _ => false,
+        };
+        match stopped {
+            false => outcome,
+            true if self.ran_out.load(Ordering::SeqCst) => RunOutcome::TimedOut {
+                server_cancelled: answered,
+            },
+            true => RunOutcome::Cancelled,
         }
     }
 }
@@ -127,7 +137,7 @@ impl RunClock {
 pub(super) struct StreamSink {
     parts: mpsc::Sender<EngineStreamPart>,
     cancel: CancellationToken,
-    clock: Arc<RunClock>,
+    handover: Arc<Handover>,
     limit_bytes: u64,
     sets: u32,
     columns: Arc<[ResultColumn]>,
@@ -135,11 +145,11 @@ pub(super) struct StreamSink {
 }
 
 impl StreamSink {
-    pub(super) fn new(parts: mpsc::Sender<EngineStreamPart>, options: &RunOptions, clock: Arc<RunClock>) -> Self {
+    pub(super) fn new(parts: mpsc::Sender<EngineStreamPart>, options: &RunOptions, handover: Arc<Handover>) -> Self {
         Self {
             parts,
             cancel: options.cancel.clone(),
-            clock,
+            handover,
             limit_bytes: options.byte_limit.get(),
             sets: 0,
             columns: Arc::new([]),
@@ -150,16 +160,19 @@ impl StreamSink {
     // Waits for the app to take what came before. A cancelled run is on its way to its own end, so what it still sends
     // is dropped and not waited for.
     async fn hand_over(&self, part: EngineStreamPart) -> SinkFlow {
-        self.clock.pause();
+        self.handover.pause();
         let flow = tokio::select! {
             biased;
-            () = self.cancel.cancelled() => SinkFlow::Continue,
+            () = self.cancel.cancelled() => {
+                self.handover.cut_short.store(true, Ordering::SeqCst);
+                SinkFlow::Continue
+            }
             sent = self.parts.send(part) => match sent {
                 Ok(()) => SinkFlow::Continue,
                 Err(_) => SinkFlow::ConsumerGone,
             },
         };
-        self.clock.resume();
+        self.handover.resume();
         flow
     }
 
@@ -255,7 +268,7 @@ mod tests {
         let cancel = CancellationToken::new();
         let (sender, receiver) = mpsc::channel(1);
         let options = RunOptions::new(cancel.clone());
-        let mut sink = StreamSink::new(sender, &options, Arc::new(RunClock::new()));
+        let mut sink = StreamSink::new(sender, &options, Arc::new(Handover::new()));
         sink.columns = vec![ResultColumn::new("n", ColumnType::untyped_text(""))].into();
         sink.sets = 1;
         (sink, receiver, cancel)
@@ -299,7 +312,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn the_time_the_app_takes_is_not_the_run_s() {
-        let (clock, cancel) = (RunClock::new(), CancellationToken::new());
+        let (clock, cancel) = (Handover::new(), CancellationToken::new());
         let limit = Duration::from_secs(10);
         let app = async {
             tokio::time::sleep(Duration::from_secs(4)).await;
@@ -318,8 +331,14 @@ mod tests {
 
         assert!(cancel.is_cancelled());
         assert_eq!(
-            clock.outcome(RunOutcome::Cancelled),
+            clock.outcome(RunOutcome::Cancelled, true),
             RunOutcome::TimedOut { server_cancelled: true }
+        );
+        assert_eq!(
+            clock.outcome(RunOutcome::Cancelled, false),
+            RunOutcome::TimedOut {
+                server_cancelled: false
+            }
         );
     }
 }

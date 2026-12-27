@@ -4,6 +4,7 @@
 mod browse;
 mod error;
 mod filter;
+mod one_statement;
 mod parameter;
 mod placeholders;
 mod row_writes;
@@ -13,6 +14,7 @@ mod table_change;
 pub use browse::{AppBrowse, AppSort, browse_sql, window_statement};
 pub use error::{AppRowRefusal, AppSqlError};
 pub use filter::{AppColumnKind, AppFilter, AppFilterOp, AppFilterRule};
+pub use one_statement::one_statement;
 pub use parameter::{AppParameter, AppValue, AppValueKind};
 pub use placeholders::fill_placeholders;
 pub use row_writes::{AppCellInput, AppColumn, AppRowChange, AppRowEdit, AppRowWrite, row_writes};

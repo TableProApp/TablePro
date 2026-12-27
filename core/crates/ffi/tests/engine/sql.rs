@@ -5,7 +5,7 @@ use tablepro_ffi::{
     ForeignKeyInput, IndexKeyInput, ObjectScopeArg, ReferentialActionTag, TableName,
 };
 
-use crate::support::{OWNER, cell, connect, run, run_with, start, text, untyped};
+use crate::support::{OWNER, cell, connect, info, run, run_each, run_with, start, text, untyped};
 
 const SETUP: &str = "\
 CREATE TABLE things (id NUMBER(9) PRIMARY KEY, name VARCHAR2(40), national NVARCHAR2(400), made DATE,
@@ -62,13 +62,14 @@ async fn ids(session: &EngineSession, browse: EngineBrowse) -> Vec<String> {
 async fn the_sql_an_app_asks_for_runs() {
     let fixture = start().await;
     let session = connect(&fixture).await;
-    run(&session, SETUP).await.completed();
+    run_each(&session, SETUP).await;
     let major = fixture.version().major();
 
     pages_follow_each_other(&session, major).await;
     filters_find_their_rows(&session).await;
     changed_rows_are_written(&session).await;
     rows_alike_change_one_at_a_time(&session).await;
+    a_key_of_no_known_type_finds_its_own_row(&session).await;
     a_table_is_made_and_changed(&session, major).await;
     scripts_run_once_they_are_filled_in(&session).await;
 }
@@ -131,6 +132,15 @@ async fn filters_find_their_rows(session: &EngineSession) {
         ignores_case: true,
     };
     assert_eq!(ids(session, browse(vec![folded])).await.len(), 10);
+
+    for sql in ["id = 1\n\u{c}/\nDROP TABLE things", "id = 1); DROP TABLE things --"] {
+        let ending = browse(vec![EngineFilterRule::Raw { sql: sql.to_owned() }]);
+        assert_eq!(
+            info(session.browse_sql(ending).unwrap_err()).codes,
+            ["app_sql.condition_ends_statement"],
+            "{sql:?}"
+        );
+    }
 }
 
 fn columns() -> Vec<EngineColumn> {
@@ -295,6 +305,37 @@ async fn rows_alike_change_one_at_a_time(session: &EngineSession) {
 
     let left = cell(session, "SELECT COUNT(*) || ' ' || COUNT(b) FROM alike").await;
     assert_eq!(left.as_deref(), Some("2 1"));
+}
+
+async fn a_key_of_no_known_type_finds_its_own_row(session: &EngineSession) {
+    let setup = "CREATE TABLE coded (code VARCHAR2(9) PRIMARY KEY, note VARCHAR2(9));\n\
+                 INSERT INTO coded VALUES ('1', NULL);\nINSERT INTO coded VALUES ('01', NULL)";
+    run_each(session, setup).await;
+    let table = TableName {
+        schema: None,
+        name: "CODED".to_owned(),
+    };
+    let columns = ["CODE", "NOTE"]
+        .map(|name| EngineColumn {
+            name: name.to_owned(),
+            type_name: None,
+            server_owned: false,
+            finds_row: true,
+        })
+        .to_vec();
+    let update = EngineRowChange::Update {
+        row: 0,
+        cells: vec![EngineCellEdit {
+            column: "NOTE".to_owned(),
+            cell: typed("1.50"),
+        }],
+        original: Some(vec![text("1"), EngineValue::Null]),
+    };
+
+    save(session, table, columns, &["CODE"], vec![update]).await;
+
+    let changed = "SELECT LISTAGG(code || '=' || note, ',') WITHIN GROUP (ORDER BY code) FROM coded";
+    assert_eq!(cell(session, changed).await.as_deref(), Some("01=,1=1.50"));
 }
 
 fn statements(plan: EnginePlan) -> Vec<String> {

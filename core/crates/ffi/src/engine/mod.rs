@@ -13,8 +13,12 @@ mod row_stream;
 mod rows;
 mod run;
 mod session;
+#[cfg(test)]
+#[cfg(feature = "engines")]
+mod session_tests;
 mod structure;
 mod tunnel;
+mod turns;
 mod value;
 
 pub use browse::{EngineBrowse, EngineColumnKind, EngineFilterOp, EngineFilterRule, EngineScript, EngineSort};

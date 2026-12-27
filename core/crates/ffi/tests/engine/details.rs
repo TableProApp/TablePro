@@ -4,7 +4,7 @@ use tablepro_ffi::{
     StructureColumn, TableName,
 };
 
-use crate::support::{OWNER, cell, connect, run, start};
+use crate::support::{OWNER, cell, connect, run, run_each, start};
 
 const NEIGHBOUR: &str = "TABLEPRO_LIMITED";
 
@@ -73,10 +73,10 @@ async fn a_whole_schema_is_read_and_changed() {
     let fixture = start().await;
     let session = connect(&fixture).await;
     assert_eq!(session.current_schema(), None, "nothing ran yet");
-    run(&session, SETUP).await.completed();
+    run_each(&session, SETUP).await;
     let modern = fixture.version().major() >= 12;
     if modern {
-        run(&session, MODERN).await.completed();
+        run_each(&session, MODERN).await;
     }
 
     schemas_and_tables_are_summed_up(&session, modern).await;
@@ -168,7 +168,7 @@ async fn triggers_come_with_what_makes_them(session: &EngineSession) {
         assert!(guard.condition.is_some());
         let definition = definition.clone().expect("its statement");
         run(session, "DROP TRIGGER book_guard").await.completed();
-        run(session, &definition).await.completed();
+        run_each(session, &definition).await;
         let status = "SELECT status FROM user_triggers WHERE trigger_name = 'BOOK_GUARD'";
         assert_eq!(cell(session, status).await.as_deref(), Some("DISABLED"));
     }
@@ -284,7 +284,7 @@ async fn the_session_has_a_schema_and_rows_of_its_own(session: &EngineSession) {
     assert!(session.use_schema("NOT A SCHEMA".to_owned(), None).await.is_err());
 
     assert_eq!(session.held_state(None).await.unwrap().temporary_tables, []);
-    run(session, "INSERT INTO basket VALUES (1);\nCOMMIT").await.completed();
+    run_each(session, "INSERT INTO basket VALUES (1);\nCOMMIT").await;
     assert_eq!(
         session.held_state(None).await.unwrap().temporary_tables,
         [owned("BASKET")]

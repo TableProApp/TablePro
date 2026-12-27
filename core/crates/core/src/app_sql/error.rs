@@ -10,6 +10,10 @@ pub enum AppSqlError {
     Literal(#[from] LiteralError),
     #[error("the engine matches no regular expressions")]
     NoRegularExpressions,
+    #[error("the text holds more than one statement")]
+    SeveralStatements,
+    #[error("the condition ends the statement")]
+    ConditionEndsStatement,
 }
 
 impl AppSqlError {
@@ -18,6 +22,8 @@ impl AppSqlError {
             Self::Bind(_) => "app_sql.bind",
             Self::Literal(_) => "app_sql.literal",
             Self::NoRegularExpressions => "app_sql.no_regular_expressions",
+            Self::SeveralStatements => "app_sql.several_statements",
+            Self::ConditionEndsStatement => "app_sql.condition_ends_statement",
         }
     }
 }

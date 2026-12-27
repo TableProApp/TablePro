@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
 use secrecy::SecretString;
+use tablepro_core::sql_syntax::SqlGrammar;
+use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan};
 use tablepro_ffi::{
     CoreError, EngineOptions, EngineParameter, EngineSession, EngineValue, ErrorInfo, QueryRun, RunEvent, RunListener,
     RunOutcome, RunSettings, TlsModeTag, TlsSettings, TransactionStateTag, connect_engine,
@@ -100,6 +102,14 @@ pub async fn run_with(session: &EngineSession, sql: &str, parameters: Vec<Engine
 
 pub async fn run(session: &EngineSession, sql: &str) -> Ended {
     run_with(session, sql, Vec::new()).await
+}
+
+pub async fn run_each(session: &EngineSession, script: &str) {
+    let grammar = SqlGrammar::Oracle;
+    let plan = ScriptPlan::build(script, grammar, LexicalSettings::default_for(grammar));
+    for statement in plan.statements() {
+        run(session, statement.text(script)).await.completed();
+    }
 }
 
 // The one cell of a one-row query.

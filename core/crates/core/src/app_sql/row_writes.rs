@@ -1,5 +1,5 @@
-use super::parameter::{column, typed_text};
-use super::{AppRowRefusal, AppValue};
+use super::parameter::{column, said_text, typed_text};
+use super::{AppRowRefusal, AppValue, AppValueKind};
 use crate::column::{ColumnInfo, ColumnType};
 use crate::dialect::{BindTarget, SqlDialect};
 use crate::filter::FilterOp;
@@ -229,7 +229,7 @@ impl Writer<'_> {
                 if *value == AppValue::Null {
                     return Ok(format!("{quoted} IS NULL"));
                 }
-                if self.key.is_empty() && !self.is_comparable(name) {
+                if !self.is_comparable(name) {
                     return Err(AppRowRefusal::NotComparable {
                         row,
                         column: name.to_owned(),
@@ -247,15 +247,18 @@ impl Writer<'_> {
 
     fn is_comparable(&self, name: &str) -> bool {
         let Some(column) = self.column(name) else { return true };
-        let Some(type_name) = column.type_name.as_deref() else {
-            return column.finds_row;
+        if !column.finds_row {
+            return false;
+        }
+        // The engine compares a key's columns already.
+        let Some(type_name) = column.type_name.as_deref().filter(|_| self.key.is_empty()) else {
+            return true;
         };
-        column.finds_row
-            && self.dialect.parse_type(type_name).is_ok_and(|column_type| {
-                self.dialect
-                    .filter_operators(&named(name, column_type))
-                    .contains(&FilterOp::Eq)
-            })
+        self.dialect.parse_type(type_name).is_ok_and(|column_type| {
+            self.dialect
+                .filter_operators(&named(name, column_type))
+                .contains(&FilterOp::Eq)
+        })
     }
 
     fn input(
@@ -292,12 +295,11 @@ impl Writer<'_> {
             }
             AppValue::Text(text) => text,
         };
-        // A column of no known type takes what the person typed, which the placeholder's writer reads.
-        let Some(type_name) = self.column(name).and_then(|column| column.type_name.as_deref()) else {
-            parameters.push(value.clone());
-            return Ok("?".to_owned());
+        // As a number, `1` would also find the row whose text is `01`.
+        let (typed, column_type) = match self.column(name).and_then(|column| column.type_name.as_deref()) {
+            Some(type_name) => typed_text(text, type_name, self.dialect),
+            None => said_text(text, Some(AppValueKind::Text), self.dialect),
         };
-        let (typed, column_type) = typed_text(text, type_name, self.dialect);
         if text.len() <= LONGEST_LITERAL {
             return self.dialect.literal(&typed, &column_type).map_err(|_| unwritable());
         }
@@ -318,5 +320,99 @@ fn named(name: &str, column_type: ColumnType) -> ColumnInfo {
     ColumnInfo {
         name: name.to_owned(),
         ..column(column_type)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::app_sql::AppParameter;
+    use crate::dialect::TestDialect;
+
+    use super::*;
+
+    fn column(name: &str) -> AppColumn {
+        AppColumn {
+            name: name.to_owned(),
+            type_name: None,
+            server_owned: false,
+            finds_row: true,
+        }
+    }
+
+    fn text(text: &str) -> AppValue {
+        AppValue::Text(text.to_owned())
+    }
+
+    fn written(columns: &[AppColumn], key: &[&str], edit: AppRowEdit) -> Result<AppRowWrite, AppRowRefusal> {
+        let key: Vec<String> = key.iter().map(|name| (*name).to_owned()).collect();
+        let changes = [AppRowChange { row: 7, edit }];
+        let table = TableRef::new(None, "t");
+        row_writes(&TestDialect::default(), &table, columns, &key, &changes).map(|mut writes| writes.remove(0))
+    }
+
+    fn delete(original: &[AppValue]) -> AppRowEdit {
+        AppRowEdit::Delete {
+            original: Some(original.to_vec()),
+        }
+    }
+
+    #[test]
+    fn a_key_the_app_shows_less_of_finds_no_row() {
+        let cut = AppColumn {
+            finds_row: false,
+            ..column("code")
+        };
+        let columns = [column("id"), cut, column("name")];
+        let row = [text("1"), text("ABC"), text("a")];
+        let update = AppRowEdit::Update {
+            cells: vec![("name".to_owned(), AppCellInput::Value(text("b")))],
+            original: Some(row.to_vec()),
+        };
+        let refused = AppRowRefusal::NotComparable {
+            row: 7,
+            column: "code".to_owned(),
+        };
+
+        assert_eq!(written(&columns, &["id", "code"], update.clone()), Err(refused.clone()));
+        assert_eq!(written(&columns, &["code"], delete(&row)), Err(refused));
+        assert!(written(&columns, &["id"], update).is_ok());
+    }
+
+    #[test]
+    fn text_for_a_column_of_no_known_type_never_reads_as_a_number() {
+        let columns = [column("code"), column("name")];
+        let row = [text("1"), text("1.50")];
+        let update = AppRowEdit::Update {
+            cells: vec![("name".to_owned(), AppCellInput::Value(text("2.50")))],
+            original: Some(row.to_vec()),
+        };
+
+        let keyed = written(&columns, &["code"], update).unwrap();
+        let keyless = written(&columns, &[], delete(&row)).unwrap();
+
+        assert_eq!(keyed.sql, "UPDATE \"t\" SET \"name\" = '2.50' WHERE \"code\" = '1'");
+        assert!(
+            keyless.sql.contains("\"code\" = '1' AND \"name\" = '1.50'"),
+            "{}",
+            keyless.sql
+        );
+        assert!(keyed.parameters.is_empty() && keyless.parameters.is_empty());
+    }
+
+    #[test]
+    fn text_too_long_for_a_literal_stays_text_as_a_parameter() {
+        let digits = text(&"1".repeat(LONGEST_LITERAL + 1));
+        let insert = AppRowEdit::Insert {
+            cells: vec![AppCellInput::Value(digits.clone())],
+        };
+
+        let write = written(&[column("code")], &[], insert).unwrap();
+
+        assert_eq!(
+            (write.sql.matches('?').count(), &write.parameters),
+            (1, &vec![digits.clone()])
+        );
+        let (read, _) = AppParameter::untyped(digits).read(&TestDialect::default());
+        assert!(matches!(read, Value::Text(_)), "{read:?}");
     }
 }
