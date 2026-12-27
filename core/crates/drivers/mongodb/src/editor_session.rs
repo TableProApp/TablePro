@@ -10,7 +10,7 @@ use tablepro_core::{
 use tokio_util::sync::CancellationToken;
 
 use crate::editor_run::EditorRun;
-use crate::endpoint::{ClientUse, MongoEndpoint};
+use crate::endpoint::{ClientEnd, ClientUse, MongoEndpoint};
 
 /// One editor tab's own client of the server.
 ///
@@ -108,14 +108,14 @@ impl EditorSession for MongoEditorSession {
             statement_timeout: self.statement_timeout,
             shutdown: self.shutdown.clone(),
         };
-        let (status, slot) = (self.status.clone(), self.client.clone());
+        let (status, slot, endpoint) = (self.status.clone(), self.client.clone(), self.endpoint.clone());
         let running = tokio::spawn(async move {
             let outcome = run.run(sql, options, sink).await;
             match &outcome {
                 Ok(_) => status.finish(),
                 Err(_) => {
                     if let Some(client) = slot.lock().unwrap_or_else(PoisonError::into_inner).take() {
-                        tokio::spawn(async move { client.shutdown().immediate(true).await });
+                        tokio::spawn(async move { endpoint.end(client, ClientEnd::Immediate).await });
                     }
                     status.lose();
                 }
@@ -150,7 +150,7 @@ impl EditorSession for MongoEditorSession {
         self.status.lose();
         if let Some(client) = self.take_client() {
             let bound = self.endpoint.liveness().close_timeout;
-            let _ = tokio::time::timeout(bound, client.shutdown().immediate(true)).await;
+            let _ = tokio::time::timeout(bound, self.endpoint.end(client, ClientEnd::Immediate)).await;
         }
     }
 }

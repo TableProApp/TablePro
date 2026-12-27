@@ -16,7 +16,7 @@ use tablepro_core::{
 use crate::call::{ReadStop, SessionKill, generated, session};
 use crate::catalog::{KnownFields, Reader, census_stages, columns_from};
 use crate::cursor_rows::Read;
-use crate::endpoint::{ClientUse, MongoEndpoint};
+use crate::endpoint::{ClientEnd, ClientUse, MongoEndpoint};
 use crate::errors::syntax_error;
 use crate::execute::{Source, start};
 use crate::rows::emit;
@@ -48,7 +48,11 @@ pub(crate) fn stream<'a>(
         let plans = plans(read, scope.database)?;
         let client = endpoint.open(ClientUse::Own).await?;
         let streamed = stream_on(endpoint, &client, scope, plans, sink, stop, kill).await;
-        client.shutdown().immediate(streamed.is_err()).await;
+        let how = match streamed {
+            Ok(_) => ClientEnd::Settled,
+            Err(_) => ClientEnd::Immediate,
+        };
+        endpoint.end(client, how).await;
         streamed
     })
 }

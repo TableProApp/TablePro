@@ -1,15 +1,30 @@
 //! A DNS seed list end to end, through the public records the MongoDB
 //! specification keeps for drivers' tests, against the set they name.
 
+use std::time::Duration;
+
+use secrecy::SecretString;
 use tablepro_core::meta::{ObjectScope, TableRef};
-use tablepro_core::{NetworkOptions, NetworkTarget, RunEnd, TlsConfig, Value};
+use tablepro_core::{
+    ConnectEnvironment, ConnectOptions, ConnectTarget, Credentials, DatabaseDriver, DriverError, NetworkOptions,
+    NetworkTarget, RunEnd, TlsConfig, TransportError, Value, WorkspaceSettings,
+};
+use tablepro_driver_mongodb::MongoDriver;
 use tablepro_test_fixtures::MongoFixture;
 use tablepro_test_support::conformance::test_liveness;
+use tokio::time::{Instant, timeout};
+use tokio_util::sync::CancellationToken;
 
 use crate::support::{CALL, connect_to, direct, editor, first_page, password, run, save_field, unique, within};
 
 /// SRV `localhost.test.build.10gen.cc:27017`, TXT `replicaSet=repl0&authSource=thisDB`.
 const SEED_LIST: &str = "test5.test.build.10gen.cc";
+
+/// SRV `localhost.test.build.10gen.cc:27018` and `:27019`, where no test's server listens.
+const UNANSWERED_SEED_LIST: &str = "test2.test.build.10gen.cc";
+
+/// Well under the minute the library sleeps between two readings of the records.
+const AT_ONCE: Duration = Duration::from_secs(5);
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires docker, public DNS and host port 27017"]
@@ -74,6 +89,40 @@ async fn a_seed_list_logs_in_where_its_txt_record_says_then_pages_and_saves() {
         edited.and_then(|row| row.get(1)),
         Some(&Value::Text("renamed".to_owned()))
     );
+    let closing = Instant::now();
     session.close().await;
     connection.close().await.expect("a clean close");
+    assert!(closing.elapsed() < AT_ONCE, "closed after {:?}", closing.elapsed());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires public DNS"]
+async fn a_seed_list_whose_servers_refuse_fails_the_connect_at_once() {
+    let liveness = test_liveness();
+    let options = ConnectOptions {
+        target: ConnectTarget::Network(NetworkTarget {
+            transport: direct(UNANSWERED_SEED_LIST, MongoFixture::PORT, &liveness),
+            credentials: Credentials::Password {
+                username: "app".to_owned(),
+                password: SecretString::from("secret"),
+            },
+            database: None,
+            tls: TlsConfig::disabled(),
+            options: NetworkOptions {
+                dns_seed_list: true,
+                ..NetworkOptions::default()
+            },
+        }),
+        workspace_settings: WorkspaceSettings::workspace(false),
+        liveness,
+        environment: ConnectEnvironment::new("test"),
+    };
+
+    let connecting = MongoDriver.connect(options, CancellationToken::new());
+    let failed = timeout(AT_ONCE, connecting).await.expect("an answer at once").err();
+
+    assert!(
+        matches!(failed, Some(DriverError::Transport(TransportError::Refused { .. }))),
+        "{failed:?}"
+    );
 }

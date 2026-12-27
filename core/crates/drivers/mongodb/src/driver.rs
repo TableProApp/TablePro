@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::capabilities::CAPABILITIES;
 use crate::connection::MongoConnection;
-use crate::endpoint::{ClientUse, MongoEndpoint};
+use crate::endpoint::{ClientEnd, ClientUse, MongoEndpoint};
 
 /// The database mongosh opens when none is named.
 const SHELL_DEFAULT: &str = "test";
@@ -59,7 +59,7 @@ impl DatabaseDriver for MongoDriver {
             let probe = match endpoint.open(ClientUse::Probe).await {
                 Ok(probe) => probe,
                 Err(error) => {
-                    client.shutdown().immediate(true).await;
+                    endpoint.end(client, ClientEnd::Immediate).await;
                     return Err(error);
                 }
             };

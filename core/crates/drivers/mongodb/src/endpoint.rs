@@ -45,6 +45,14 @@ impl ClientUse {
     }
 }
 
+/// Whether a client's end waits for the cursors and sessions still
+/// closing on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ClientEnd {
+    Settled,
+    Immediate,
+}
+
 /// How the client library reaches the servers.
 enum Route {
     /// The library dials the servers and sets up TLS itself.
@@ -65,6 +73,7 @@ pub(crate) struct MongoEndpoint {
     database: Option<String>,
     // A seed list's host is no server, so only one host reached in the clear is asked for TLS.
     plaintext_server: Option<String>,
+    dns_seed_list: bool,
 }
 
 impl MongoEndpoint {
@@ -148,6 +157,7 @@ impl MongoEndpoint {
             liveness,
             database,
             plaintext_server,
+            dns_seed_list: target.options.dns_seed_list,
         })
     }
 
@@ -189,12 +199,12 @@ impl MongoEndpoint {
             match answered {
                 Ok(Ok(_)) => Ok(client),
                 Ok(Err(error)) => {
-                    client.shutdown().immediate(true).await;
+                    self.end(client, ClientEnd::Immediate).await;
                     let failed = self.explain(&error, LossPhase::Connect).await;
                     Err(self.refused_in_the_clear(failed).await)
                 }
                 Err(_) => {
-                    client.shutdown().immediate(true).await;
+                    self.end(client, ClientEnd::Immediate).await;
                     Err(match self.relayed_failure() {
                         Some(error) => error,
                         None => DriverError::Timeout {
@@ -205,6 +215,19 @@ impl MongoEndpoint {
                 }
             }
         })
+    }
+
+    /// Ends a client. One found through a DNS seed list ends on a task of
+    /// its own: the library's shutdown waits for the task that reads the
+    /// records again, which sleeps for at least a minute and does not see
+    /// the shutdown (RUST-2562, fixed after mongodb 3.11.0).
+    pub(crate) async fn end(&self, client: Client, how: ClientEnd) {
+        let ending = async move { client.shutdown().immediate(how == ClientEnd::Immediate).await };
+        if self.dns_seed_list {
+            tokio::spawn(ending);
+        } else {
+            ending.await;
+        }
     }
 
     // A server that takes only TLS drops a connect in the clear unanswered, which a handshake of its own tells apart.
