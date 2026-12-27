@@ -15,10 +15,12 @@ public static class GridWheel
     public static double Sideways(int delta, uint lines, double rowHeight, double viewWidth) =>
         -delta / Notch * Math.Min(lines * rowHeight, viewWidth);
 
-    // The curve measured off the ScrollViewer's own turn downward.
+    // The curve measured off the ScrollViewer's own turn downward. The last half pixel goes at once: a ScrollViewer
+    // skips a move of a thousandth of a pixel, so a frame that close to the end left the columns short of it.
     public static double Position(double from, double to, TimeSpan elapsed)
     {
         var left = 1 - Math.Clamp(elapsed / GlideTime, 0, 1);
-        return to - ((to - from) * (1 - Start) * left * left);
+        var rest = (to - from) * (1 - Start) * left * left;
+        return Math.Abs(rest) < 0.5 ? to : to - rest;
     }
 }
