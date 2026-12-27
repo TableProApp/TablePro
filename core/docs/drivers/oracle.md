@@ -90,7 +90,7 @@ When the server's end fails, the relay keeps the reason. The client library sees
 - A login that can't read every `DBA_` view it needs reads the `ALL_`, `USER_` and `ROLE_` ones, which show what it may see. The driver asks on each read, since a login can be granted one view alone. The refusal is ORA-00942, ORA-01031 or, on 23ai, ORA-41900.
 - Oracle's own accounts aren't listed. Its roles are, since those get granted.
 - One statement can't grant a privilege on a table and on its column (ORA-01711), so the column goes in a second one.
-- A role takes no object privilege `WITH GRANT OPTION` (ORA-01926), and never `UNLIMITED TABLESPACE`, `INDEX` or `REFERENCES` (ORA-01931). `plan_grant` refuses those itself, since 11.2 answers success to the last three and grants nothing.
+- A role takes no object privilege `WITH GRANT OPTION` (ORA-01926), and never `UNLIMITED TABLESPACE`, `INDEX` or `REFERENCES` (ORA-01931). `plan_grant` refuses those itself, since 11.2 answers success to the last three. It records `UNLIMITED TABLESPACE` and drops the other two.
 - The grants of a user or a role, as SQL, have every object a `GRANT` can name and the roles it holds. `fetch_grants` lists tables and views only.
 - A column's privilege can't be revoked alone (ORA-01750), so the driver refuses it. Revoking the table's privilege takes the same privilege on its columns too.
 - A drop has no `CASCADE`. A user who owns objects stays, with ORA-01922.
@@ -129,6 +129,8 @@ The driver doesn't use `SET TRANSACTION READ ONLY`: a table read right after a s
 `OracleDump` writes a SQL\*Plus script, 50 rows to a PL/SQL block. A comment at the top names the commands SQL\*Plus needs first, since no other client reads them.
 
 SQL\*Plus looks for commands on every line, inside a string or a quoted name too. A line that is only `/` in a view's text ends the statement, and a `HOST` on the next line then runs on the machine of whoever loads the file. So `dump/client_text.rs` checks each statement. It rewords a comment that would split, and skips an object whose strings or names would (`DumpSkipReason::SplitsApart`). A value never spans lines, in a dump or in an export of rows.
+
+The type, the default and the generated expression of a column, the condition of a check, the keys of an index and the next refresh of a materialized view are text from a server that go inside a statement for another one. `fragment.rs` checks that each is one expression, and the type has to parse. One that would close our brackets or add to the list is refused, in a structure change as in a dump, which skips the object. It isn't parsed as SQL: the catalogue keeps comments, and has syntax our parser doesn't read.
 
 External tables, tables of objects and tables with a nested table are skipped too. The export names everything it skipped.
 

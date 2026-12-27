@@ -74,7 +74,7 @@ pub(super) fn drop(principal: &PrincipalRef) -> Vec<PrincipalStatement> {
     ))]
 }
 
-// What Oracle grants to a user and never to a role. 11.2 answers success to some of it and grants nothing.
+// What Oracle grants to a user and never to a role. 11.2 answers success, and records only the first.
 const ONLY_USERS_HOLD: [&str; 3] = ["UNLIMITED TABLESPACE", "INDEX", "REFERENCES"];
 
 pub(super) fn check_grants(grants: &[Grant], to: PrincipalKind) -> Result<(), PrincipalRefusal> {
