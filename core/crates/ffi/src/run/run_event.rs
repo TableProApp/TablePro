@@ -1,6 +1,6 @@
 use tablepro_core::{RunEnd, RunSummary, ServerNotice, TransactionState, Truncation};
 
-use crate::error::{BoxedErrorInfo, CoreError};
+use crate::error::{CoreError, ErrorInfo};
 use crate::results::ResultColumnInfo;
 
 /// One thing that happened in a run, in the order it happened. Rows that
@@ -108,7 +108,7 @@ pub enum TruncationTag {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum RunOutcome {
     Completed { elapsed_ms: u64 },
-    Failed { info: BoxedErrorInfo },
+    Failed { info: Box<ErrorInfo> },
     Cancelled,
     TimedOut { server_cancelled: bool },
 }

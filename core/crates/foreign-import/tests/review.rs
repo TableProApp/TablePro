@@ -106,6 +106,7 @@ static MONGODB: DriverCapabilities = DriverCapabilities {
     network_options: &[NetworkOption::DnsSeedList, NetworkOption::AuthDatabase],
     ..network(27017, DataModel::Document, Some(FULL_TLS))
 };
+static LIBSQL: DriverCapabilities = network(443, DataModel::Relational, Some(FULL_TLS));
 static ORACLE: DriverCapabilities = DriverCapabilities {
     network_options: &[NetworkOption::OracleLogin],
     ..network(1521, DataModel::Relational, Some(FULL_TLS))
@@ -181,6 +182,7 @@ fn drivers() -> DriverRegistry {
         ("cassandra", &CASSANDRA),
         ("redis", &REDIS),
         ("mongodb", &MONGODB),
+        ("libsql", &LIBSQL),
         ("oracle", &ORACLE),
         ("sqlite", &SQLITE),
         ("duckdb", &DUCKDB),
@@ -2186,4 +2188,72 @@ fn tls_the_other_app_used_with_its_ssl_setting_off_is_noted_and_keeps_the_row_ch
         ..defaulted(ForeignSslMode::Required)
     });
     assert!(without_tls.notes.is_empty(), "{:?}", without_tls.notes);
+}
+
+#[test]
+fn a_libsql_server_is_imported_with_tls_unless_its_url_says_http() {
+    let url = |url: &str| BTreeMap::from([("databaseUrl".to_owned(), url.to_owned())]);
+    for (host, port, fields, server) in [
+        (
+            "localhost",
+            0,
+            url("libsql://shop-ada.turso.io"),
+            ("shop-ada.turso.io", 443, TlsMode::VerifyFull),
+        ),
+        (
+            "localhost",
+            0,
+            url("http://127.0.0.1:8080"),
+            ("127.0.0.1", 8080, TlsMode::Disable),
+        ),
+        (
+            "https://shop-ada.turso.io",
+            0,
+            BTreeMap::new(),
+            ("shop-ada.turso.io", 443, TlsMode::VerifyFull),
+        ),
+        (
+            "db.example.com",
+            8080,
+            BTreeMap::new(),
+            ("db.example.com", 8080, TlsMode::VerifyFull),
+        ),
+    ] {
+        for engine in ["libSQL", "Turso"] {
+            let row = only_row(ForeignConnection {
+                engine: engine.to_owned(),
+                host: host.to_owned(),
+                port,
+                ssl: None,
+                additional_fields: fields.clone(),
+                ..settings()
+            });
+
+            let mapped = row.connection.expect("a libSQL server");
+            assert_eq!(mapped.driver_id, "libsql");
+            assert_eq!((mapped.host.as_str(), mapped.port, mapped.tls.mode), server);
+            assert!(row.notes.is_empty(), "{:?}", row.notes);
+        }
+    }
+}
+
+#[test]
+fn a_libsql_file_or_a_url_that_names_no_server_is_not_imported() {
+    for (field, value) in [
+        ("libsqlFilePath", "/Users/me/local.db"),
+        ("databaseUrl", ""),
+        ("databaseUrl", "file:///Users/me/local.db"),
+        ("databaseUrl", "ws://127.0.0.1:8080"),
+        ("databaseUrl", "libsql://shop-ada.turso.io?authToken=secret"),
+    ] {
+        let row = only_row(ForeignConnection {
+            engine: "libSQL".to_owned(),
+            additional_fields: BTreeMap::from([(field.to_owned(), value.to_owned())]),
+            ..settings()
+        });
+
+        assert!(row.connection.is_none(), "{value}");
+        assert!(!row.selected_by_default);
+        assert!(!format!("{:?}", row.notes).contains("secret"));
+    }
 }

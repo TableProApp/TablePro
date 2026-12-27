@@ -74,6 +74,12 @@ pub struct DeviceOnly {
     // The record's own `database`, where the Mac's field names another file for a DuckDB connection to open.
     #[serde(skip)]
     pub recorded_database: Option<String>,
+    // The record's own server, where its Database URL names the one a libSQL connection opens.
+    #[serde(skip)]
+    pub recorded_server: Option<super::RecordedServer>,
+    // The engine the record names, where it opens with another engine's driver: MariaDB with MySQL's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recorded_type: Option<String>,
 }
 
 impl DeviceOnly {

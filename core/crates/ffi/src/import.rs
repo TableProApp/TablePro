@@ -18,7 +18,7 @@ use tablepro_session::{OperationError, OperationKind, Session};
 
 use crate::cancel_token::{CancelToken, token};
 use crate::catalog::TableName;
-use crate::error::{BoxedErrorInfo, CoreError};
+use crate::error::{CoreError, ErrorInfo};
 use crate::row_edits::{SaveGate, save_gate};
 use crate::runtime::on_runtime;
 use crate::session::DatabaseSession;
@@ -98,13 +98,13 @@ pub enum CsvImportOutcome {
     },
     // Nothing was written. The lines are those of the statement that failed, when the engine said which.
     RolledBack {
-        error: BoxedErrorInfo,
+        error: Box<ErrorInfo>,
         lines: Option<LineSpan>,
     },
     // Stopped, cut off, or written in part where the engine has no transaction to undo it: the table may hold some
     // rows or none. The lines are those of the statement that failed, when the engine said which.
     Unknown {
-        error: BoxedErrorInfo,
+        error: Box<ErrorInfo>,
         lines: Option<LineSpan>,
     },
 }

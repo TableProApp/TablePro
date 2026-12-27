@@ -9,7 +9,7 @@ use tablepro_session::processes::{
 use tablepro_session::runtime::Tasks;
 
 use crate::cancel_token::{CancelToken, token};
-use crate::error::{BoxedErrorInfo, CoreError};
+use crate::error::{CoreError, ErrorInfo};
 use crate::row_edits::SaveGate;
 use crate::runtime::on_runtime;
 use crate::session::DatabaseSession;
@@ -192,8 +192,8 @@ pub struct ServerProcessList {
 pub enum ProcessOutcome {
     Done,
     Changed,
-    Failed { error: BoxedErrorInfo },
-    Unknown { error: BoxedErrorInfo },
+    Failed { error: Box<ErrorInfo> },
+    Unknown { error: Box<ErrorInfo> },
 }
 
 impl From<SessionOutcome> for ProcessOutcome {

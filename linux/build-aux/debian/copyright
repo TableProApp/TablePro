@@ -1227,9 +1227,7 @@ Files: vendor/anstyle-1.0.14/*
  vendor/env_filter-2.0.0/*
  vendor/env_logger-0.11.11/*
  vendor/serde_spanned-1.1.1/*
- vendor/toml-0.9.12+spec-1.1.0/*
  vendor/toml-1.1.6+spec-1.1.0/*
- vendor/toml_datetime-0.7.5+spec-1.1.0/*
  vendor/toml_datetime-1.1.1+spec-1.1.0/*
  vendor/toml_edit-0.25.15+spec-1.1.0/*
  vendor/toml_parser-1.1.3+spec-1.1.0/*
@@ -1696,9 +1694,10 @@ License: Expat
  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  SOFTWARE.
 
-Files: vendor/askama-0.14.0/*
- vendor/askama_derive-0.14.0/*
- vendor/askama_parser-0.14.0/*
+Files: vendor/askama-0.16.1/*
+ vendor/askama_derive-0.16.1/*
+ vendor/askama_macros-0.16.1/*
+ vendor/askama_parser-0.16.1/*
 Copyright: 2017-2020 Dirkjan Ochtman
 License: Apache-2.0 or Expat
  On Debian systems, the complete text of the Apache License, Version 2.0
@@ -4185,7 +4184,7 @@ License: Apache-2.0 or Expat
  IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
  DEALINGS IN THE SOFTWARE.
 
-Files: vendor/cargo-platform-0.1.9/*
+Files: vendor/cargo-platform-0.3.5/*
 Copyright: the cargo-platform authors
 License: Apache-2.0 or Expat
  On Debian systems, the complete text of the Apache License, Version 2.0
@@ -4240,7 +4239,7 @@ License: Apache-2.0 or Expat
  IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
  DEALINGS IN THE SOFTWARE.
 
-Files: vendor/cargo_metadata-0.19.2/*
+Files: vendor/cargo_metadata-0.23.1/*
 Copyright: Oliver Schneider <git-spam-no-reply9815368754983@oli-obk.de>
 License: Expat
  Permission is hereby granted, free of charge, to any
@@ -9188,7 +9187,7 @@ License: Apache-2.0 or Expat
  IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
  DEALINGS IN THE SOFTWARE.
 
-Files: vendor/fs-err-2.11.0/*
+Files: vendor/fs-err-3.3.3/*
 Copyright: Andrew Hickman <andrew.hickman1@sky.com>
 License: Apache-2.0 or Expat
  On Debian systems, the complete text of the Apache License, Version 2.0
@@ -22283,35 +22282,35 @@ License: Apache-2.0 or Expat
  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  SOFTWARE.
 
-Files: vendor/uniffi-0.31.2/*
+Files: vendor/uniffi-0.32.2/*
 Copyright: the uniffi authors
 License: MPL-2.0
 
-Files: vendor/uniffi_bindgen-0.31.2/*
+Files: vendor/uniffi_bindgen-0.32.2/*
 Copyright: the uniffi_bindgen authors
 License: MPL-2.0
 
-Files: vendor/uniffi_core-0.31.2/*
+Files: vendor/uniffi_core-0.32.2/*
 Copyright: the uniffi_core authors
 License: MPL-2.0
 
-Files: vendor/uniffi_internal_macros-0.31.2/*
+Files: vendor/uniffi_internal_macros-0.32.2/*
 Copyright: the uniffi_internal_macros authors
 License: MPL-2.0
 
-Files: vendor/uniffi_macros-0.31.2/*
+Files: vendor/uniffi_macros-0.32.2/*
 Copyright: the uniffi_macros authors
 License: MPL-2.0
 
-Files: vendor/uniffi_meta-0.31.2/*
+Files: vendor/uniffi_meta-0.32.2/*
 Copyright: the uniffi_meta authors
 License: MPL-2.0
 
-Files: vendor/uniffi_pipeline-0.31.2/*
+Files: vendor/uniffi_pipeline-0.32.2/*
 Copyright: the uniffi_pipeline authors
 License: MPL-2.0
 
-Files: vendor/uniffi_udl-0.31.2/*
+Files: vendor/uniffi_udl-0.32.2/*
 Copyright: the uniffi_udl authors
 License: MPL-2.0
 
@@ -24543,7 +24542,7 @@ License: Apache-2.0 or Expat, and public-domain
  Based on code from ARM, and by Johannes Schneiders, Skip Hovsmith and
  Barry O'Rourke for the mbedTLS project.
 
-Files: vendor/askama_parser-0.14.0/benches/librustdoc/*
+Files: vendor/askama_parser-0.16.1/benches/librustdoc/*
 Copyright: The Rust Project Developers
 License: Apache-2.0 or MIT
  The files in this folder were copied verbatim from [librustdoc/html/templates] in version
@@ -24551,8 +24550,8 @@ License: Apache-2.0 or MIT
  .
  Please find the authors in [their Git history].
  .
- [librustdoc/html/templates]: <https://github.com/rust-lang/rust/tree/master/src/librustdoc/html/templates>
- [their Git history]: <https://github.com/rust-lang/rust/commits/master/src/librustdoc/html/templates>
+ [librustdoc/html/templates]: <https://github.com/rust-lang/rust/tree/main/src/librustdoc/html/templates>
+ [their Git history]: <https://github.com/rust-lang/rust/commits/main/src/librustdoc/html/templates>
 
 Files: vendor/aws-lc-sys-0.45.0/aws-lc/cmake/JoinPaths.cmake
 Copyright: 2020 Jan Tojnar

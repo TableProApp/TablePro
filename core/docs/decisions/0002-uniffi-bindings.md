@@ -13,7 +13,7 @@ A spike on 2026-11-02 built one crate with both a UniFFI layer and a hand-writte
 
 ## Decision
 
-The core exports one API through UniFFI proc macros, Swift reads it with UniFFI's own generator and C# with uniffi-bindgen-cs pinned to v0.11.1+v0.31.0, each language adds a thin hand-written layer, and hot paths use `extern "C"` functions with csbindgen in the same library.
+The core exports one API through UniFFI proc macros, Swift reads it with UniFFI's own generator and C# with uniffi-bindgen-cs pinned to v0.12.1+v0.32.2, each language adds a thin hand-written layer, and hot paths use `extern "C"` functions with csbindgen in the same library.
 
 ## Rationale
 
@@ -30,8 +30,8 @@ What each language's hand layer adds:
 
 ## Consequences
 
-- Swift stays on the UniFFI minor that uniffi-bindgen-cs supports, since one library carries one scaffolding contract. That is 0.31 today (the crate pinned `=0.31.2`) while upstream is 0.32.2. Issue #183, "Update for 0.32 uniffi", has been open since 2026-08-28.
-- One company maintains uniffi-bindgen-cs: NordSecurity, MPL-2.0, 190 stars, 38 open issues, releases on 2025-08-22, 2025-09-09, 2026-06-23 and 2026-10-09. Its own CI runs only on `ubuntu-latest` and tests no AOT, so our CI is the only Windows and AOT check. We pin it by tag and build it in CI. If it stops, the C ABI is the way out.
+- Swift stays on the UniFFI minor that uniffi-bindgen-cs supports, since one library carries one scaffolding contract. That is 0.32 today, the crate pinned `=0.32.2`, while upstream is 0.33.0. The spike ran on 0.31.2; both moved to 0.32.2 on 2026-12-28.
+- One company maintains uniffi-bindgen-cs: NordSecurity, MPL-2.0, 190 stars, 38 open issues, releases on 2025-08-22, 2025-09-09, 2026-06-23, 2026-10-09, 2026-11-09 and 2026-12-03. Its own CI runs only on `ubuntu-latest` and tests no AOT, so our CI is the only Windows and AOT check. We pin it by tag and build it in CI. If it stops, the C ABI is the way out.
 - The core owns one tokio runtime. Every exported async function spawns onto it and aborts the task when the binding's future is dropped, since a dropped `JoinHandle` alone detaches it.
 - The core never calls foreign code while it holds a lock. A slow callback stalls a runtime worker, and the first callbacks into .NET on a runtime thread took up to 3.8 ms.
 - `RustBuffer` serializes records and strings on every call. That is fine for control calls. Result rows take the path in [0003](0003-result-windows-for-native-grids.md).

@@ -7,12 +7,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
 use serde_json::{Value, json};
+use tablepro_core::TlsMode;
 use tablepro_records::Kind;
 use tablepro_records::record_id::uuid_id;
 use tablepro_storage::{
     ConnectionColor, ConnectionGroup, ConnectionGroupName, ConnectionProject, ConnectionProjectName, ConnectionStore,
     ConnectionTagName, CredentialProfile, DatabaseEnvironment, FavouriteTable, LibraryWrite, SavedConnection,
-    SavedQueryDatabase, SshProfile, StorageError, StoragePaths, TableRef, TableScope,
+    SavedQueryDatabase, SavedSshConfig, SocksProxy, SshProfile, StorageError, StoragePaths, TableRef, TableScope,
 };
 use tablepro_sync::adapters::library;
 use tablepro_sync::api::ids::ScopeName;
@@ -761,6 +762,384 @@ async fn a_duckdb_file_changed_here_moves_every_device() {
         fields["additional_fields"],
         json!([{"id": "duckdbFilePath", "value": "/srv/sales.duckdb"}])
     );
+}
+
+fn mac_libsql(kind: &str, fields: Value) -> Value {
+    json!({"name": "Shop", "type": kind, "host": "localhost", "port": 0, "database": "", "username": "",
+        "ssl_config": {"mode": "Disabled", "ca_certificate_path": "", "client_certificate_path": "",
+            "client_key_path": ""},
+        "additional_fields": fields, "future_member": {"kept": true}})
+}
+
+fn url_field(url: &str) -> Value {
+    json!([{"id": "databaseUrl", "value": url}, {"id": "libsqlMode", "value": "remote"}])
+}
+
+fn server_of(saved: &SavedConnection) -> (&str, &str, u16, TlsMode) {
+    (&saved.driver_id, &saved.host, saved.port, saved.tls.mode)
+}
+
+#[tokio::test]
+async fn a_libsql_connection_a_mac_made_opens_its_url_here_and_nothing_goes_back() {
+    let turso = ("libsql", "shop-ada.turso.io", 443, TlsMode::VerifyFull);
+    let untouched = |name| (name, "localhost", 0, TlsMode::Disable);
+    for (kind, fields, opened) in [
+        ("Turso", url_field("libsql://shop-ada.turso.io"), turso),
+        ("libSQL", url_field("https://shop-ada.turso.io/"), turso),
+        (
+            "libSQL",
+            url_field("http://127.0.0.1:8080"),
+            ("libsql", "127.0.0.1", 8080, TlsMode::Disable),
+        ),
+        // The Mac dials these as TLS, or not at all, so no plain connection may stand in.
+        (
+            "libSQL",
+            url_field("libsql://127.0.0.1:8080?tls=0"),
+            untouched("libSQL"),
+        ),
+        ("libSQL", url_field("ws://127.0.0.1:8080"), untouched("libSQL")),
+        (
+            "Turso",
+            url_field("libsql://shop-ada.turso.io?authToken=t"),
+            untouched("Turso"),
+        ),
+        (
+            "Turso",
+            json!([{"id": "libsqlMode", "value": "remote"}]),
+            untouched("Turso"),
+        ),
+        (
+            "libSQL",
+            json!([{"id": "databaseUrl", "value": "https://shop-ada.turso.io"},
+                {"id": "libsqlFilePath", "value": "/Users/ana/shop.db"}, {"id": "libsqlMode", "value": "local"}]),
+            untouched("libSQL"),
+        ),
+    ] {
+        let server = FakeServer::new();
+        let library = Library::new().await;
+        let linux = library.core_device(&server, "dev_linux").await;
+        let mac = Device::new(&server, "dev_mac").await;
+        let id = uuid_id(Uuid::from_u128(CONNECTION));
+        mac.connections.put(&id, mac_libsql(kind, fields.clone()));
+        mac.sync().await;
+        let written = stored_personal(&server, "connection", &id).unwrap().fields;
+
+        let first = linux.sync().await.pushed;
+        let again = linux.sync().await.pushed;
+        let without_base = library
+            .core_device(&server, "dev_linux_again")
+            .await
+            .sync()
+            .await
+            .pushed;
+
+        assert_eq!(server_of(&held(&library)), opened, "{fields}");
+        assert_eq!((first, again, without_base), (0, 0, 0), "{fields}");
+        assert_eq!(stored_personal(&server, "connection", &id).unwrap().fields, written);
+
+        library
+            .store
+            .update_blocking(Uuid::from_u128(CONNECTION), |saved| saved.name = "Shop 2".to_owned())
+            .unwrap();
+        linux.sync().await;
+
+        let mut renamed = written.unwrap();
+        renamed["name"] = json!("Shop 2");
+        assert_eq!(
+            stored_personal(&server, "connection", &id).unwrap().fields,
+            Some(renamed),
+            "{fields}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_libsql_server_changed_here_moves_the_mac_s_url() {
+    let server = FakeServer::new();
+    let library = Library::new().await;
+    let linux = library.core_device(&server, "dev_linux").await;
+    let mac = Device::new(&server, "dev_mac").await;
+    let id = uuid_id(Uuid::from_u128(CONNECTION));
+    mac.connections
+        .put(&id, mac_libsql("Turso", url_field("libsql://shop-ada.turso.io")));
+    mac.sync().await;
+    linux.sync().await;
+
+    library
+        .store
+        .update_blocking(Uuid::from_u128(CONNECTION), |saved| {
+            saved.host = "db.example.com".to_owned();
+            saved.port = 8443;
+        })
+        .unwrap();
+    linux.sync().await;
+
+    let fields = stored_personal(&server, "connection", &id).unwrap().fields.unwrap();
+    assert_eq!(fields["additional_fields"], url_field("https://db.example.com:8443"));
+    assert_eq!(fields["type"], json!("Turso"));
+    assert_eq!(fields["ssl_config"]["mode"], json!("Verify Identity"));
+}
+
+#[tokio::test]
+async fn a_libsql_url_changed_on_the_mac_brings_its_own_tls_here() {
+    let server = FakeServer::new();
+    let library = Library::new().await;
+    let linux = library.core_device(&server, "dev_linux").await;
+    let mac = Device::new(&server, "dev_mac").await;
+    let id = uuid_id(Uuid::from_u128(CONNECTION));
+    for (url, opened) in [
+        ("http://127.0.0.1:8080", ("libsql", "127.0.0.1", 8080, TlsMode::Disable)),
+        (
+            "https://shop-ada.turso.io",
+            ("libsql", "shop-ada.turso.io", 443, TlsMode::VerifyFull),
+        ),
+    ] {
+        mac.connections.put(&id, mac_libsql("libSQL", url_field(url)));
+        mac.sync().await;
+        linux.sync().await;
+
+        assert_eq!(server_of(&held(&library)), opened);
+        assert_eq!(linux.sync().await.pushed, 0);
+    }
+}
+
+#[tokio::test]
+async fn a_libsql_connection_made_here_gets_a_url_the_mac_opens() {
+    let tunnel = |enabled| SavedSshConfig {
+        enabled,
+        ..connection(CONNECTION, "Shop").ssh.unwrap()
+    };
+    for (tls, ssh, url) in [
+        (TlsMode::VerifyFull, None, json!("https://db.example.com:8080")),
+        (TlsMode::Disable, None, json!("http://db.example.com:8080")),
+        (
+            TlsMode::VerifyFull,
+            Some(tunnel(true)),
+            json!("https://db.example.com:8080"),
+        ),
+        // The Mac would send the token in the clear where the tunnel hides it here.
+        (TlsMode::Disable, Some(tunnel(true)), Value::Null),
+    ] {
+        let server = FakeServer::new();
+        let (library, other) = (Library::new().await, Library::new().await);
+        let linux = library.core_device(&server, "dev_linux").await;
+        let windows = other.core_device(&server, "dev_windows").await;
+        let mut saved = SavedConnection {
+            driver_id: "libsql".to_owned(),
+            host: "db.example.com".to_owned(),
+            port: 8080,
+            ssh,
+            ..connection(CONNECTION, "Shop")
+        };
+        saved.tls.mode = tls;
+        library.store.upsert_blocking(saved).unwrap();
+        linux.sync().await;
+        windows.sync().await;
+
+        let id = uuid_id(Uuid::from_u128(CONNECTION));
+        let fields = stored_personal(&server, "connection", &id).unwrap().fields.unwrap();
+        assert_eq!(fields["type"], json!("libSQL"));
+        assert_eq!(fields["additional_fields"][0]["value"], url);
+        for library in [&library, &other] {
+            assert_eq!(server_of(&held(library)), ("libsql", "db.example.com", 8080, tls));
+        }
+        assert_eq!((linux.sync().await.pushed, windows.sync().await.pushed), (0, 0));
+    }
+}
+
+#[tokio::test]
+async fn a_tunnel_turned_on_here_takes_a_plain_url_from_the_mac_and_turned_off_gives_it_back() {
+    let server = FakeServer::new();
+    let library = Library::new().await;
+    let linux = library.core_device(&server, "dev_linux").await;
+    let mac = Device::new(&server, "dev_mac").await;
+    let id = uuid_id(Uuid::from_u128(CONNECTION));
+    let plain = url_field("http://db.example.com:8080");
+    mac.connections.put(&id, mac_libsql("libSQL", plain.clone()));
+    mac.sync().await;
+    linux.sync().await;
+    for turn_on in [
+        (|saved| saved.ssh = connection(CONNECTION, "Shop").ssh) as fn(&mut SavedConnection),
+        |saved| saved.device.socks_proxy = Some(local_proxy()),
+    ] {
+        let edit = |change: fn(&mut SavedConnection)| {
+            library
+                .store
+                .update_blocking(Uuid::from_u128(CONNECTION), change)
+                .unwrap()
+        };
+        edit(turn_on);
+        linux.sync().await;
+        let on = stored_personal(&server, "connection", &id).unwrap().fields.unwrap();
+        edit(|saved| {
+            saved.ssh = None;
+            saved.device.socks_proxy = None;
+        });
+        linux.sync().await;
+        let off = stored_personal(&server, "connection", &id).unwrap().fields.unwrap();
+
+        assert_eq!(
+            on["additional_fields"],
+            json!([{"id": "libsqlMode", "value": "remote"}])
+        );
+        assert_eq!(off["additional_fields"], plain);
+    }
+}
+
+// This device's proxy joins a pulled record late, and must not read as an edit of it.
+#[tokio::test]
+async fn a_pull_onto_a_device_with_its_own_proxy_sends_nothing_back() {
+    let server = FakeServer::new();
+    let library = Library::new().await;
+    let linux = library.core_device(&server, "dev_linux").await;
+    let mac = Device::new(&server, "dev_mac").await;
+    let id = uuid_id(Uuid::from_u128(CONNECTION));
+    mac.connections
+        .put(&id, mac_libsql("libSQL", url_field("https://db.example.com:8080")));
+    mac.sync().await;
+    linux.sync().await;
+    library
+        .store
+        .update_blocking(Uuid::from_u128(CONNECTION), |saved| {
+            saved.device.socks_proxy = Some(local_proxy())
+        })
+        .unwrap();
+    let mut without_url = mac_libsql("libSQL", json!([{"id": "libsqlMode", "value": "remote"}]));
+    without_url["host"] = json!("db.example.com");
+    without_url["port"] = json!(8080);
+
+    for record in [
+        mac_libsql("libSQL", url_field("http://db.example.com:8080")),
+        without_url,
+    ] {
+        mac.connections.put(&id, record.clone());
+        mac.sync().await;
+        let written = stored_personal(&server, "connection", &id).unwrap().fields;
+
+        let pushed = (linux.sync().await.pushed, linux.sync().await.pushed);
+
+        assert_eq!(pushed, (0, 0), "{record}");
+        assert_eq!(
+            server_of(&held(&library)),
+            ("libsql", "db.example.com", 8080, TlsMode::Disable),
+            "{record}"
+        );
+        assert_eq!(
+            stored_personal(&server, "connection", &id).unwrap().fields,
+            written,
+            "{record}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_weaker_check_picked_here_stays_with_its_server_when_the_mac_moves_the_url() {
+    let server = FakeServer::new();
+    let library = Library::new().await;
+    let linux = library.core_device(&server, "dev_linux").await;
+    let mac = Device::new(&server, "dev_mac").await;
+    let id = uuid_id(Uuid::from_u128(CONNECTION));
+    mac.connections
+        .put(&id, mac_libsql("libSQL", url_field("https://db.example.com")));
+    mac.sync().await;
+    linux.sync().await;
+    library
+        .store
+        .update_blocking(Uuid::from_u128(CONNECTION), |saved| saved.tls.mode = TlsMode::Require)
+        .unwrap();
+    linux.sync().await;
+    mac.sync().await;
+    let kept = held(&library).tls.mode;
+
+    let mut moved = stored_personal(&server, "connection", &id).unwrap().fields.unwrap();
+    moved["additional_fields"] = url_field("https://shop-ada.turso.io");
+    mac.connections.put(&id, moved);
+    mac.sync().await;
+    linux.sync().await;
+
+    assert_eq!(kept, TlsMode::Require);
+    assert_eq!(
+        server_of(&held(&library)),
+        ("libsql", "shop-ada.turso.io", 443, TlsMode::VerifyFull)
+    );
+}
+
+fn local_proxy() -> SocksProxy {
+    SocksProxy {
+        host: "127.0.0.1".to_owned(),
+        port: 1080,
+        username: String::new(),
+    }
+}
+
+fn mac_server(kind: &str, port: u16) -> Value {
+    json!({"name": "Shop", "type": kind, "host": "db.internal", "port": port, "database": "shop", "username": "app"})
+}
+
+#[tokio::test]
+async fn an_engine_that_runs_on_another_s_driver_opens_here_and_keeps_its_type() {
+    for (kind, driver, port) in [("MariaDB", "mysql", 3306), ("ScyllaDB", "cassandra", 9042)] {
+        let server = FakeServer::new();
+        let library = Library::new().await;
+        let linux = library.core_device(&server, "dev_linux").await;
+        let mac = Device::new(&server, "dev_mac").await;
+        let id = uuid_id(Uuid::from_u128(CONNECTION));
+        mac.connections.put(&id, mac_server(kind, port));
+        mac.sync().await;
+
+        let pushed = (linux.sync().await.pushed, linux.sync().await.pushed);
+        let opened = held(&library).driver_id;
+        library
+            .store
+            .update_blocking(Uuid::from_u128(CONNECTION), |saved| {
+                saved.host = "db2.internal".to_owned()
+            })
+            .unwrap();
+        linux.sync().await;
+        let moved = stored_personal(&server, "connection", &id).unwrap().fields.unwrap();
+        library
+            .store
+            .update_blocking(Uuid::from_u128(CONNECTION), |saved| {
+                saved.driver_id = "postgres".to_owned()
+            })
+            .unwrap();
+        linux.sync().await;
+        let changed = stored_personal(&server, "connection", &id).unwrap().fields.unwrap();
+
+        assert_eq!((pushed, opened.as_str()), ((0, 0), driver));
+        assert_eq!((&moved["type"], &moved["host"]), (&json!(kind), &json!("db2.internal")));
+        assert_eq!(changed["type"], json!("PostgreSQL"));
+    }
+}
+
+// An earlier test build stored the Mac's name as the driver id, which no driver here has.
+#[tokio::test]
+async fn a_connection_stored_under_the_mac_s_engine_name_opens_after_its_next_change() {
+    let server = FakeServer::new();
+    let library = Library::new().await;
+    let linux = library.core_device(&server, "dev_linux").await;
+    let mac = Device::new(&server, "dev_mac").await;
+    let id = uuid_id(Uuid::from_u128(CONNECTION));
+    mac.connections.put(&id, mac_server("MariaDB", 3306));
+    mac.sync().await;
+    linux.sync().await;
+    library
+        .store
+        .update_blocking(Uuid::from_u128(CONNECTION), |saved| {
+            saved.driver_id = "MariaDB".to_owned()
+        })
+        .unwrap();
+    linux.sync().await;
+
+    let mut renamed = mac_server("MariaDB", 3306);
+    renamed["name"] = json!("Store");
+    mac.connections.put(&id, renamed);
+    mac.sync().await;
+    linux.sync().await;
+
+    assert_eq!(held(&library).driver_id, "mysql");
+    let fields = stored_personal(&server, "connection", &id).unwrap().fields.unwrap();
+    assert_eq!(fields["type"], json!("MariaDB"));
 }
 
 fn duckdb(file: &str) -> SavedConnection {
