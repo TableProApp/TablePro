@@ -44,7 +44,7 @@ pub(super) fn naive(stamp: &OracleTimestamp) -> Option<NaiveDateTime> {
 }
 
 pub(super) fn day_interval(interval: &OracleIntervalDS, metadata: &Metadata) -> Value {
-    // An interval keeps microseconds; one with a finer part is shown as the server's own text.
+    // An interval keeps microseconds; one with a finer part comes as text.
     if interval.nanoseconds() % 1_000 != 0 {
         return other(metadata, day_interval_text(interval));
     }
@@ -64,8 +64,8 @@ fn day_interval_text(interval: &OracleIntervalDS) -> String {
         || interval.seconds() < 0
         || interval.nanoseconds() < 0;
     format!(
-        "{}{:02} {:02}:{:02}:{:02}.{:09}",
-        if negative { '-' } else { '+' },
+        "{}{} {:02}:{:02}:{:02}.{:09}",
+        if negative { "-" } else { "" },
         interval.days().unsigned_abs(),
         interval.hours().unsigned_abs(),
         interval.minutes().unsigned_abs(),
@@ -106,6 +106,6 @@ mod tests {
     fn an_interval_finer_than_a_microsecond_keeps_every_digit() {
         let interval = OracleIntervalDS::new(-3, -4, -5, -6, -789_000_001);
 
-        assert_eq!(day_interval_text(&interval), "-03 04:05:06.789000001");
+        assert_eq!(day_interval_text(&interval), "-3 04:05:06.789000001");
     }
 }

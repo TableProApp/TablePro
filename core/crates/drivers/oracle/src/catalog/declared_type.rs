@@ -1,6 +1,7 @@
 use tablepro_core::column::{
     BoolStorage, CatalogType, ColumnKind, ColumnType, FloatWidth, ReadForm, SqlTypeExpr, TemporalZone, TextLength,
 };
+use tablepro_core::value::IntervalText;
 
 use crate::column_type::number_kind;
 use crate::dialect::quote;
@@ -158,7 +159,8 @@ pub(crate) fn column_type(declaration: &str) -> ColumnType {
         // A value stored in a region reads as text, since no offset says which region it is.
         "TIMESTAMP WITH TIME ZONE" => (timestamp(parts.fraction(), TemporalZone::Offset), ReadForm::ServerText),
         "TIMESTAMP WITH LOCAL TIME ZONE" => (timestamp(parts.fraction(), TemporalZone::Offset), ReadForm::Native),
-        "INTERVAL YEAR TO MONTH" | "INTERVAL DAY TO SECOND" => (ColumnKind::Interval, ReadForm::Native),
+        "INTERVAL YEAR TO MONTH" => (ColumnKind::Interval(IntervalText::YearToMonth), ReadForm::Native),
+        "INTERVAL DAY TO SECOND" => (ColumnKind::Interval(IntervalText::DayToSecond), ReadForm::Native),
         "JSON" => (ColumnKind::Json { binary: true }, ReadForm::Native),
         "XMLTYPE" => (ColumnKind::Xml, ReadForm::ServerText),
         "SDO_GEOMETRY" => (ColumnKind::Spatial, ReadForm::Native),
@@ -309,7 +311,14 @@ mod tests {
             column_type("TIMESTAMP(3) WITH LOCAL TIME ZONE").kind,
             timestamp(Some(3), TemporalZone::Offset)
         );
-        assert_eq!(column_type("INTERVAL DAY(3) TO SECOND(9)").kind, ColumnKind::Interval);
+        assert_eq!(
+            column_type("INTERVAL DAY(3) TO SECOND(9)").kind,
+            ColumnKind::Interval(IntervalText::DayToSecond)
+        );
+        assert_eq!(
+            column_type("INTERVAL YEAR(4) TO MONTH").kind,
+            ColumnKind::Interval(IntervalText::YearToMonth)
+        );
         assert_eq!(column_type("DATE").kind, timestamp(Some(0), TemporalZone::Naive));
         assert_eq!(
             column_type("VARCHAR2(10 CHAR)").kind,

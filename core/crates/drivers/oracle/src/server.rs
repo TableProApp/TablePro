@@ -1,3 +1,5 @@
+use std::fmt;
+
 use tablepro_core::meta::TableRef;
 use tablepro_core::{DriverError, ServerInfo};
 
@@ -14,7 +16,7 @@ pub(crate) struct Server {
 }
 
 const IDENTITY_SQL: &str = "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA'), SYS_CONTEXT('USERENV', 'SESSION_USER'), \
-    (SELECT MIN(banner) FROM sys.v_$version) FROM sys.dual";
+    (SELECT MIN(banner) FROM sys.v_$version WHERE banner LIKE 'Oracle%') FROM sys.dual";
 
 impl Server {
     pub(crate) fn read(session: &Session<'_>) -> Result<Self, DriverError> {
@@ -22,7 +24,7 @@ impl Server {
         let rows = session.rows(IDENTITY_SQL, &[])?;
         let row = rows.first().map(Vec::as_slice).unwrap_or_default();
         let cells = Cells::new(row, "USERENV");
-        let release = format!("{}.{}", version.major, version.minor);
+        let release = version.to_string();
         let banner = cells.text(2).unwrap_or_else(|| release.clone());
         Ok(Self {
             info: ServerInfo::new("Oracle Database", banner, version.major, version.minor, version.patch)
@@ -52,6 +54,21 @@ pub(crate) struct Version {
     pub(crate) major: u32,
     pub(crate) minor: u32,
     pub(crate) patch: u32,
+    pub(crate) component: u32,
+    pub(crate) platform: u32,
+}
+
+impl fmt::Display for Version {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            major,
+            minor,
+            patch,
+            component,
+            platform,
+        } = self;
+        write!(f, "{major}.{minor}.{patch}.{component}.{platform}")
+    }
 }
 
 #[derive(Debug, Clone)]

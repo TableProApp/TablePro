@@ -792,7 +792,7 @@ fn plain_storage(new_type: &ResolvedType) -> bool {
                     | ColumnKind::Date
                     | ColumnKind::Time { .. }
                     | ColumnKind::Timestamp { .. }
-                    | ColumnKind::Interval
+                    | ColumnKind::Interval(_)
                     | ColumnKind::Uuid
                     | ColumnKind::Network(NetworkFamily::MacAddr | NetworkFamily::MacAddr8)
             )

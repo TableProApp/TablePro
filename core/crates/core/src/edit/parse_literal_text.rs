@@ -5,8 +5,8 @@ use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
 use crate::column::{BoolStorage, ColumnKind, ColumnType, FloatWidth, IntegerKind, ReadForm, TemporalZone, TimeRange};
 use crate::document::OBJECT_ID_TYPE;
 use crate::value::{
-    BitString, JsonText, OffsetTimestamp, OtherValue, SqlDecimal, SqlInterval, SqlTime, Temporal, TimeRangeError,
-    TimeWithOffset, Value, WideInteger,
+    BitString, IntervalText, JsonText, OffsetTimestamp, OtherValue, SqlDecimal, SqlInterval, SqlTime, Temporal,
+    TimeRangeError, TimeWithOffset, Value, WideInteger,
 };
 
 use super::{EditParseError, ReadOnlyReason};
@@ -288,10 +288,23 @@ fn strict_value(input: &str, column: &ColumnType, purpose: Purpose) -> Result<Va
             .or_else(|error| far_temporal(trimmed, column, purpose, parse_timestamp_with_offset).unwrap_or(Err(error))),
         ColumnKind::Timestamp { .. } => parse_timestamp(trimmed)
             .or_else(|error| far_temporal(trimmed, column, purpose, parse_timestamp).unwrap_or(Err(error))),
-        ColumnKind::Interval => trimmed
-            .parse::<SqlInterval>()
-            .map(Value::Interval)
-            .map_err(|_| EditParseError::InvalidInterval),
+        ColumnKind::Interval(form) => {
+            let interval = trimmed
+                .parse::<SqlInterval>()
+                .map_err(|_| EditParseError::InvalidInterval)?;
+            // The interval keeps microseconds, so digits past those would be lost without a word.
+            let finer = *form == IntervalText::DayToSecond
+                && trimmed
+                    .split_once('.')
+                    .is_some_and(|(_, digits)| digits.bytes().skip(6).any(|digit| digit != b'0'));
+            Ok(match finer {
+                true => Value::Other(Box::new(OtherValue {
+                    type_name: column.name.clone(),
+                    text: trimmed.to_owned(),
+                })),
+                false => Value::Interval(interval),
+            })
+        }
         ColumnKind::BitString { .. } => parse_bits(trimmed),
         ColumnKind::Network(_) | ColumnKind::Other => Ok(Value::Other(Box::new(OtherValue {
             type_name: column.name.clone(),

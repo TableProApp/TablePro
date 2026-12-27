@@ -63,7 +63,7 @@ pub fn operators_for(kind: &ColumnKind) -> &'static [FilterOp] {
         | ColumnKind::Date
         | ColumnKind::Time { .. }
         | ColumnKind::Timestamp { .. }
-        | ColumnKind::Interval => COMPARISON,
+        | ColumnKind::Interval(_) => COMPARISON,
         ColumnKind::Bool(_)
         | ColumnKind::Uuid
         | ColumnKind::BitString { .. }
@@ -75,10 +75,11 @@ pub fn operators_for(kind: &ColumnKind) -> &'static [FilterOp] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::value::IntervalText;
 
     #[test]
     fn operators_for_interval_are_comparison_not_text() {
-        let interval = operators_for(&ColumnKind::Interval);
+        let interval = operators_for(&ColumnKind::Interval(IntervalText::Iso));
 
         assert!(interval.contains(&FilterOp::Between), "{interval:?}");
         assert!(interval.contains(&FilterOp::Lt), "{interval:?}");

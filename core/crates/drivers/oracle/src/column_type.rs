@@ -9,6 +9,7 @@ use tablepro_core::column::{
     BoolStorage, ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth, ReadForm, ResultColumn, TemporalZone,
     TextLength,
 };
+use tablepro_core::value::IntervalText;
 
 // Every whole number of this many digits fits an i64.
 const INT64_DIGITS: u32 = 18;
@@ -48,6 +49,14 @@ pub(crate) fn type_name(metadata: &Metadata) -> String {
         return "NCLOB".to_owned();
     }
     metadata.data_type()
+}
+
+pub(crate) fn lob_name(fetched_as: String) -> String {
+    match fetched_as.as_str() {
+        "LONG" => "CLOB".to_owned(),
+        "LONG RAW" => "BLOB".to_owned(),
+        _ => fetched_as,
+    }
 }
 
 fn number_name(precision: u8, scale: i8) -> String {
@@ -107,8 +116,10 @@ fn kind(metadata: &Metadata) -> ColumnKind {
         timestamp(digits, TemporalZone::Naive)
     } else if db_type == DB_TYPE_TIMESTAMP_TZ || db_type == DB_TYPE_TIMESTAMP_LTZ {
         timestamp(digits, TemporalZone::Offset)
-    } else if db_type == DB_TYPE_INTERVAL_DS || db_type == DB_TYPE_INTERVAL_YM {
-        ColumnKind::Interval
+    } else if db_type == DB_TYPE_INTERVAL_DS {
+        ColumnKind::Interval(IntervalText::DayToSecond)
+    } else if db_type == DB_TYPE_INTERVAL_YM {
+        ColumnKind::Interval(IntervalText::YearToMonth)
     } else if db_type == DB_TYPE_CHAR || db_type == DB_TYPE_NCHAR {
         ColumnKind::Text {
             length: TextLength::Fixed(size),

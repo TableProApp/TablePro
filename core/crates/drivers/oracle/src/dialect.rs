@@ -20,7 +20,7 @@ use tablepro_core::sql_syntax::{
     parse_expression, parse_type,
 };
 use tablepro_core::statement::{BoundParam, ParamType};
-use tablepro_core::value::{SqlInterval, Temporal, Value};
+use tablepro_core::value::{IntervalText, SqlInterval, Temporal, Value};
 
 use crate::bfile;
 use crate::catalog::column_type;
@@ -189,6 +189,9 @@ impl SqlDialect for OracleDialect {
                 "INTERVAL '0-0' YEAR TO MONTH".to_owned()
             }
             Value::Interval(interval) => interval_literal(interval).ok_or_else(unrepresentable)?,
+            Value::Other(other) if matches!(column.kind, ColumnKind::Interval(_)) => {
+                format!("TO_DSINTERVAL({})", string_literal(&other.text))
+            }
             Value::Undecodable(undecodable) => {
                 return Err(LiteralError::Undecodable {
                     reason: format!("{:?}", undecodable.reason),
@@ -529,6 +532,14 @@ fn column_marker(marker: String, value: Value, column: &ColumnInfo) -> Result<(S
                 Value::Text("0-0".to_owned()),
             ));
         }
+        // Finer than a microsecond, which no interval of ours is.
+        Value::Other(other) if matches!(column_type.kind, ColumnKind::Interval(_)) => {
+            return Ok((
+                format!("TO_DSINTERVAL({marker})"),
+                ParamType::Text,
+                Value::Text(other.text),
+            ));
+        }
         value => value,
     };
     let (sql, param_type) = match &column_type.kind {
@@ -560,7 +571,7 @@ fn column_marker(marker: String, value: Value, column: &ColumnInfo) -> Result<(S
         } if column_type.name.eq_ignore_ascii_case("DATE") => (format!("CAST({marker} AS DATE)"), ParamType::Timestamp),
         ColumnKind::Timestamp { .. } => (marker, ParamType::Timestamp),
         ColumnKind::Date => (marker, ParamType::Date),
-        ColumnKind::Interval => (marker, ParamType::Interval),
+        ColumnKind::Interval(_) => (marker, ParamType::Interval),
         _ => {
             return Err(BindError::MissingCatalogType {
                 column: column.name.clone(),
@@ -581,10 +592,7 @@ fn zoned(text_sql: &str, text: &str) -> String {
 
 // An interval of nothing does not say which of the two kinds it is.
 fn is_zero_in_months(interval: &SqlInterval, column: &ColumnType) -> bool {
-    interval.months == 0
-        && interval.days == 0
-        && interval.microseconds == 0
-        && column.name.to_ascii_uppercase().starts_with("INTERVAL YEAR")
+    *interval == SqlInterval::ZERO && column.kind == ColumnKind::Interval(IntervalText::YearToMonth)
 }
 
 pub(crate) fn day(day: impl Datelike) -> String {
@@ -723,25 +731,14 @@ fn interval_literal(interval: &SqlInterval) -> Option<String> {
         if interval.days != 0 || interval.microseconds != 0 {
             return None;
         }
-        let sign = if interval.months < 0 { "-" } else { "" };
-        let months = interval.months.unsigned_abs();
         return Some(format!(
-            "INTERVAL '{sign}{}-{}' YEAR(9) TO MONTH",
-            months / 12,
-            months % 12
+            "INTERVAL '{}' YEAR(9) TO MONTH",
+            interval.text(IntervalText::YearToMonth)
         ));
     }
-    let total = i128::from(interval.days) * 86_400_000_000 + i128::from(interval.microseconds);
-    let sign = if total < 0 { "-" } else { "" };
-    let micros = total.unsigned_abs();
-    let seconds = micros / 1_000_000;
     Some(format!(
-        "INTERVAL '{sign}{} {:02}:{:02}:{:02}.{:06}' DAY(9) TO SECOND(6)",
-        seconds / 86_400,
-        seconds / 3_600 % 24,
-        seconds / 60 % 60,
-        seconds % 60,
-        micros % 1_000_000
+        "INTERVAL '{}' DAY(9) TO SECOND(6)",
+        interval.text(IntervalText::DayToSecond)
     ))
 }
 
@@ -920,6 +917,39 @@ mod tests {
     }
 
     #[test]
+    fn an_interval_finer_than_a_microsecond_is_sent_as_its_text() {
+        let column = column_type("INTERVAL DAY(3) TO SECOND(9)");
+        let typed = tablepro_core::edit::parse_literal_text("-1 02:03:04.000000001", &column).unwrap();
+
+        assert_eq!(
+            bound("INTERVAL DAY(3) TO SECOND(9)", typed.clone()),
+            "TO_DSINTERVAL(:2)"
+        );
+        assert_eq!(
+            dialect().literal(&typed, &column).as_deref(),
+            Ok("TO_DSINTERVAL('-1 02:03:04.000000001')")
+        );
+    }
+
+    #[test]
+    fn an_interval_shown_is_typed_back_as_the_same_one() {
+        for (declaration, shown) in [
+            ("INTERVAL DAY(3) TO SECOND(6)", "-1 02:03:04.5"),
+            ("INTERVAL DAY(3) TO SECOND(6)", "0 00:00:00"),
+            ("INTERVAL YEAR(4) TO MONTH", "2-03"),
+        ] {
+            let column = column_type(declaration);
+            let value = tablepro_core::edit::parse_literal_text(shown, &column).unwrap();
+
+            assert!(matches!(value, Value::Interval(_)), "{value:?}");
+            assert_eq!(
+                tablepro_core::export::value_text(&value, &column).as_deref(),
+                Some(shown)
+            );
+        }
+    }
+
+    #[test]
     fn a_line_break_in_a_literal_is_not_one_in_the_script() {
         let written = dialect().literal(&Value::Text("a\n/\nHOST id".to_owned()), &column_type("VARCHAR2(40)"));
 
@@ -966,7 +996,7 @@ mod tests {
                 }),
                 "INTERVAL DAY(2) TO SECOND(6)"
             ),
-            "INTERVAL '-1 00:00:00.500000' DAY(9) TO SECOND(6)"
+            "INTERVAL '-1 00:00:00.5' DAY(9) TO SECOND(6)"
         );
     }
 

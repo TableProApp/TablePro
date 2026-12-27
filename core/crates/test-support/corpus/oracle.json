@@ -163,15 +163,15 @@
     {
       "column": "\"v\" INTERVAL DAY(2) TO SECOND(6)",
       "values": [
-        { "sql": "INTERVAL '1 02:03:04.5' DAY TO SECOND", "shows": "P1DT2H3M4.5S" },
-        { "sql": "INTERVAL '-1 02:03:04' DAY TO SECOND", "shows": "P-1DT-2H-3M-4S" }
+        { "sql": "INTERVAL '1 02:03:04.5' DAY TO SECOND", "shows": "1 02:03:04.5" },
+        { "sql": "INTERVAL '-1 02:03:04' DAY TO SECOND", "shows": "-1 02:03:04" }
       ]
     },
     {
       "column": "\"v\" INTERVAL YEAR(2) TO MONTH",
       "values": [
-        { "sql": "INTERVAL '1-2' YEAR TO MONTH", "shows": "P1Y2M" },
-        { "sql": "INTERVAL '-1-2' YEAR TO MONTH", "shows": "P-1Y-2M" }
+        { "sql": "INTERVAL '1-2' YEAR TO MONTH", "shows": "1-02" },
+        { "sql": "INTERVAL '-1-2' YEAR TO MONTH", "shows": "-1-02" }
       ]
     },
     {
