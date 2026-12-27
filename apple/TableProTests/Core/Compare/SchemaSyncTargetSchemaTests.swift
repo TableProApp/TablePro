@@ -24,6 +24,10 @@ private final class SchemaQualifyingDriver: PluginDriverStub, @unchecked Sendabl
     func generateAddIndexSQL(table: String, schema: String?, index: PluginIndexDefinition) -> String? {
         "CREATE INDEX \(index.schema.map { "\($0)." } ?? "")\(index.name) ON \(qualified(table, schema))"
     }
+
+    func generateDropIndexSQL(table: String, schema: String?, index: PluginIndexDefinition) -> String? {
+        "DROP INDEX \(index.schema.map { "\($0)." } ?? "")\(index.name)"
+    }
 }
 
 struct SchemaSyncTargetSchemaTests {
@@ -85,7 +89,7 @@ struct SchemaSyncTargetSchemaTests {
         edited.columns = ["note", "id"]
         let sql = try SchemaStatementGenerator(tableName: "orders", schema: "archive", pluginDriver: driver)
             .generate(changes: [.modifyIndex(old: index, new: edited)]).map(\.sql)
-        #expect(sql.last == "CREATE INDEX joe.ix ON archive.orders;")
+        #expect(sql == ["DROP INDEX joe.ix;", "CREATE INDEX joe.ix ON archive.orders;"])
     }
 
     @Test("A Structure save names its scope's schema")
