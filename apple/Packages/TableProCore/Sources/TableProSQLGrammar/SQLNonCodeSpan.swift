@@ -131,7 +131,7 @@ public enum SQLNonCodeSpan {
         case SqlLexer.dash, SqlLexer.hash, SqlLexer.slash, SqlLexer.singleQuote, SqlLexer.doubleQuote, SqlLexer.backtick,
              openBracket, SqlLexer.openAngleQuote, SqlDollarQuote.dollar, at, colon, capitalE, smallE, smallB,
              SqlLexer.smallQ, SqlLexer.capitalQ, SqlLexer.smallN, SqlLexer.capitalN, SqlLexer.openCurlySingleQuote,
-             SqlLexer.openCurlyDoubleQuote:
+             SqlLexer.openCurlyDoubleQuote, SqlLexer.wideDash, SqlLexer.wideSlash:
             return true
         default:
             return false
@@ -254,6 +254,10 @@ public enum SQLNonCodeSpan {
             )
             return Span(kind: .lineComment, start: index, end: end, contentEnd: end, newlines: 0, isTerminated: true)
         }
+        if grammar.contains(.wideCommentOpeners), SqlLexer.startsWideBlockComment(text, at: index, length: length) {
+            let comment = plainBlockComment(at: index, in: text, length: length, grammar: grammar)
+            return closedSpan(.blockComment, at: index, comment, closerLength: 2)
+        }
         guard SqlLexer.startsBlockComment(text, at: index, length: length) else { return nil }
         if grammar.contains(.executableComments),
            let opener = SqlLexer.executableCommentOpenerLength(text, at: index, length: length) {
@@ -358,6 +362,9 @@ public enum SQLNonCodeSpan {
         if character == SqlLexer.hash {
             return grammar.contains(.hashLineComments)
         }
+        if character == SqlLexer.wideDash {
+            return grammar.contains(.wideCommentOpeners) && SqlLexer.startsWideLineComment(text, at: index, length: length)
+        }
         guard character == SqlLexer.slash, grammar.contains(.doubleSlashLineComments) else { return false }
         return SqlLexer.startsDoubleSlash(text, at: index, length: length)
     }
@@ -447,7 +454,6 @@ public enum SQLNonCodeSpan {
         )
     }
 
-    private static let verticalTab: UInt16 = 0x0B
 
     // DuckDB turns these into spaces before it lexes, outside what its pre-lexing pass reads as a quote, and no other
     // non-ASCII unit (measured on 1.5.4 and 2.0.0). PostgreSQL and CockroachDB read them as part of a name.
@@ -483,7 +489,7 @@ public enum SQLNonCodeSpan {
             case SqlLexer.carriageReturn:
                 lineBroke = true
                 cursor += 1
-            case SqlLexer.space, SqlLexer.tab, verticalTab, SqlLexer.formFeed:
+            case SqlLexer.space, SqlLexer.tab, SqlLexer.verticalTab, SqlLexer.formFeed:
                 cursor += 1
             case let unit where endsNameAsBlank(unit, grammar: grammar):
                 cursor += 1

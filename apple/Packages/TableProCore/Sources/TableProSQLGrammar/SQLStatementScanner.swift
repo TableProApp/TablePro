@@ -477,6 +477,6 @@ public enum SQLStatementScanner {
     }
 
     private static func isLineBlank(_ character: UInt16) -> Bool {
-        character == SqlLexer.space || character == SqlLexer.tab || character == SqlLexer.carriageReturn
+        SqlLexer.isLineBlank(character)
     }
 }
