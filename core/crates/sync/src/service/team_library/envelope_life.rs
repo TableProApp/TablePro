@@ -2,17 +2,21 @@
 // clear of a secret of a connection that is here, which is an envelope missing in the store while the team has it, and
 // the connection's own deletion once the team took it, which the bases alone say. Any device that writes the library
 // sends the second, and the store keeps the envelope until the team let go of it, so neither is ever read as the other.
+// A device never ends a deletion another one left half sent while its own person is bringing that connection back.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::PoisonError;
 
 use tablepro_records::Kind;
 use tablepro_storage::TeamLibraryKind;
 
 use super::super::{ServiceSync, begin};
+use super::TeamLibrarySlot;
 use super::secrets::{EnvelopeWrites, connection_of};
 use crate::api::error::SyncError;
 use crate::api::ids::{KindName, RecordKey, ScopeName};
 use crate::api::state::{BaseRow, HeldRow, Row, RowRange, Table};
+use crate::api::team_library::TeamConnection;
 use crate::api::transport::{DeletedReason, PulledRecord};
 use crate::engine::{Pending, PendingOp, base_of};
 
@@ -24,6 +28,25 @@ pub(in crate::service) struct TeamConnections {
     deleted: HashSet<String>,
     // Held or contested: what the server has of it is not what the base says.
     open: HashSet<String>,
+    // In a publish under way, which asks the person once it has read the team.
+    publishing: HashSet<String>,
+}
+
+// Names a publish's connections until it ends or is dropped.
+pub(super) struct Publishing<'a> {
+    slot: &'a TeamLibrarySlot,
+    named: Vec<(ScopeName, String)>,
+}
+
+impl Drop for Publishing<'_> {
+    fn drop(&mut self) {
+        let mut publishing = self.slot.publishing.lock().unwrap_or_else(PoisonError::into_inner);
+        for named in &self.named {
+            if let Some(at) = publishing.iter().position(|held| held == named) {
+                publishing.swap_remove(at);
+            }
+        }
+    }
 }
 
 impl TeamConnections {
@@ -41,7 +64,7 @@ impl TeamConnections {
     }
 
     fn takes_envelope(&self, envelope: &str) -> bool {
-        parent(envelope).is_some_and(|id| self.removed(&id))
+        parent(envelope).is_some_and(|id| self.removed(&id) && !self.publishing.contains(&id))
     }
 
     pub(in crate::service) fn brings_envelope_back(&self, envelope: &str) -> bool {
@@ -69,8 +92,45 @@ fn parent(envelope: &str) -> Option<String> {
 }
 
 impl ServiceSync {
+    pub(super) fn publishing(&self, scope: ScopeName, connections: &[TeamConnection]) -> Publishing<'_> {
+        let slot = &self.team_library;
+        let named: Vec<(ScopeName, String)> = connections
+            .iter()
+            .map(|connection| (scope, connection.id.hyphenated().to_string()))
+            .collect();
+        slot.publishing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend(named.iter().cloned());
+        Publishing { slot, named }
+    }
+
+    pub(in crate::service) fn in_publish(&self, scope: ScopeName) -> HashSet<String> {
+        self.team_library
+            .publishing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|(of, _)| *of == scope)
+            .map(|(_, id)| id.clone())
+            .collect()
+    }
+
+    // The connections a publish under way names that the team deleted, which the person is asked about next.
+    pub(super) async fn about_to_ask(&self, scope: ScopeName) -> Result<Vec<String>, SyncError> {
+        let publishing = self.in_publish(scope);
+        if publishing.is_empty() {
+            return Ok(Vec::new());
+        }
+        let connections = self.team_connections(scope).await?;
+        Ok(publishing.into_iter().filter(|id| connections.ended(id)).collect())
+    }
+
     pub(in crate::service) async fn team_connections(&self, scope: ScopeName) -> Result<TeamConnections, SyncError> {
-        let mut out = TeamConnections::default();
+        let mut out = TeamConnections {
+            publishing: self.in_publish(scope),
+            ..TeamConnections::default()
+        };
         for base in self.bases_in(scope, Kind::LibraryConnection).await? {
             let id = base.key.record_id.to_lowercase();
             match base.deleted {

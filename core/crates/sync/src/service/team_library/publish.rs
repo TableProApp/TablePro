@@ -2,7 +2,7 @@
 // the store under the session lock, then a pass that pushes it. What a publish wrote of this device's own items
 // becomes this device's to remove once the team holds it as sent.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -13,6 +13,7 @@ use tablepro_storage::{TeamLibraryCopy, TeamLibraryKind, TeamLibraryRef};
 use super::super::library_seal::{CAPABILITY, pinned};
 use super::super::{ServiceSync, Session, begin};
 use super::plan::{Planned, TeamView, kind_of, same_item, secret_targets};
+use super::secrets::drop_kept;
 use super::unsent::{Unsent, settled};
 use super::writes;
 use crate::adapters::approval::{self, Contest, split_under};
@@ -35,6 +36,30 @@ impl ServiceSync {
     ) -> Result<TeamPublish, SyncError> {
         let scope = ScopeName::Team(team);
         self.signed_in()?;
+        // What an earlier publish that never ended left is not this one's to bring back.
+        self.drop_kept_unasked(scope).await?;
+        let publishing = self.publishing(scope, secrets);
+        let published = self.publish_named(scope, plan, secrets).await;
+        drop(publishing);
+        if let Err(error) = self.drop_kept_unasked(scope).await {
+            tracing::warn!(code = error.code(), "copies a publish kept wait for the next pass");
+        }
+        published
+    }
+
+    async fn drop_kept_unasked(&self, scope: ScopeName) -> Result<(), SyncError> {
+        let _session = self.session.lock().await;
+        self.signed_in()?;
+        self.drop_uncontested(scope).await
+    }
+
+    async fn publish_named(
+        &self,
+        scope: ScopeName,
+        plan: impl FnOnce(&TeamView<'_>) -> Vec<Planned> + Send,
+        secrets: &[TeamConnection],
+    ) -> Result<TeamPublish, SyncError> {
+        let shown = self.team_items(scope).await?;
         let first = self.run_pass(PassReason::Person).await;
         self.signed_in()?;
         let session = self.session.lock().await;
@@ -44,8 +69,9 @@ impl ServiceSync {
         let items = self.team_items(scope).await?;
         let bases = self.team_bases(scope).await?;
         let local = self.team_local(scope).await?;
-        let view = TeamView::new(&items, &bases, &local);
-        let targets = secret_targets(&view, secrets);
+        let mut view = TeamView::new(&items, &bases, &local);
+        view.asked = self.asked_about(scope).await?;
+        let targets = secret_targets(&view, &shown, secrets);
         let planned = plan(&view);
         let removed: Vec<String> = planned
             .iter()
@@ -207,8 +233,18 @@ impl ServiceSync {
             }
         }
         let claims = claims_of(planned);
+        let removed: HashSet<String> = planned
+            .iter()
+            .filter(|planned| matches!(planned, Planned::Delete { .. }))
+            .map(Planned::item)
+            .filter(|item| item.kind == TeamLibraryKind::Connection)
+            .map(|item| item.id.to_lowercase())
+            .collect();
         self.team_commit_check()?;
         self.update_local_holding(scope, Some(read), move |local| {
+            drop_kept(&mut local.kept_envelopes, |connection| {
+                !removed.contains(&connection.to_lowercase())
+            });
             for (kind, id, claim) in claims {
                 local
                     .claims

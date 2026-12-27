@@ -53,6 +53,7 @@ pub struct Wire {
     held: Mutex<Option<(Arc<Notify>, Arc<Notify>)>>,
     held_deletion: Mutex<Option<(Arc<Notify>, Arc<Notify>)>>,
     cut: AtomicBool,
+    offline: AtomicBool,
     untagged: AtomicBool,
     unanswered: AtomicBool,
     marker_refused: AtomicBool,
@@ -81,6 +82,7 @@ impl Wire {
             held: Mutex::new(None),
             held_deletion: Mutex::new(None),
             cut: AtomicBool::new(false),
+            offline: AtomicBool::new(false),
             untagged: AtomicBool::new(false),
             unanswered: AtomicBool::new(false),
             marker_refused: AtomicBool::new(false),
@@ -110,6 +112,11 @@ impl Wire {
         let (reached, release) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
         *self.held_deletion.lock().unwrap() = Some((Arc::clone(&reached), Arc::clone(&release)));
         (reached, release)
+    }
+
+    // No pull reaches the server.
+    pub fn set_offline(&self, offline: bool) {
+        self.offline.store(offline, Ordering::SeqCst);
     }
 
     // The next push never reaches the server.
@@ -217,6 +224,11 @@ impl RecordAdapter for CutAdapter {
 impl Transport for Wire {
     async fn pull(&self, request: PullRequest) -> Result<PulledPage, TransportError> {
         self.sent(Call::Pull(request.scope));
+        if self.offline.load(Ordering::SeqCst) {
+            return Err(TransportError::Network {
+                detail: "the link is down".to_owned(),
+            });
+        }
         self.client.pull(request).await
     }
 
