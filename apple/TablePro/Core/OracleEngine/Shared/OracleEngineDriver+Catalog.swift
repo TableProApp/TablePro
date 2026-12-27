@@ -16,28 +16,27 @@ nonisolated extension OracleEngineDriver {
 
     // MARK: - Tables
 
-    func objects(in scope: ObjectScopeArg) async throws -> [ObjectEntry] {
-        try await call { try await $0.objects(scope: scope, cancel: $1) }
-    }
-
-    func objects(schema: String?) async throws -> [ObjectEntry] {
-        try await objects(in: .schema(name: effectiveSchema(schema)))
-    }
-
     func fetchTables(schema: String?) async throws -> [PluginTableInfo] {
-        try await objects(schema: schema).compactMap { Self.tableInfo($0, namesSchema: false) }
+        try await tables(inSchemas: [effectiveSchema(schema)]).compactMap { Self.tableInfo($0, namesSchema: false) }
     }
 
     func fetchTables(inSchemas schemas: [String]) async throws -> [PluginTableInfo]? {
-        let wanted = Set(schemas)
-        return try await objects(in: .allSchemas)
-            .filter { $0.schema.map(wanted.contains) ?? false }
-            .compactMap { Self.tableInfo($0, namesSchema: true) }
+        try await tables(inSchemas: schemas).compactMap { Self.tableInfo($0, namesSchema: true) }
     }
 
-    static func tableInfo(_ object: ObjectEntry, namesSchema: Bool) -> PluginTableInfo? {
-        guard let type = tableType(object.kind) else { return nil }
-        return PluginTableInfo(name: object.name, type: type, schema: namesSchema ? object.schema : nil, comment: nil)
+    private func tables(inSchemas schemas: [String]) async throws -> [EngineTableSummary] {
+        try await call { try await $0.tableSummaries(schemas: schemas, cancel: $1) }
+    }
+
+    static func tableInfo(_ table: EngineTableSummary, namesSchema: Bool) -> PluginTableInfo? {
+        guard let type = tableType(table.kind) else { return nil }
+        return PluginTableInfo(
+            name: table.name,
+            type: type,
+            schema: namesSchema ? table.schema : nil,
+            comment: table.comment,
+            partitionCount: table.partitions.map { Int(clamping: $0) }
+        )
     }
 
     // A materialized view stays listed as the table that holds its rows, as it always was here.
@@ -58,27 +57,38 @@ nonisolated extension OracleEngineDriver {
     }
 
     static func columnInfo(_ column: StructureColumn) -> PluginColumnInfo {
-        PluginColumnInfo(
+        let identity = identityKind(column)
+        return PluginColumnInfo(
             name: column.name,
             dataType: column.typeName,
             isNullable: column.nullable,
             isPrimaryKey: column.primaryKey,
-            defaultValue: column.generated ? nil : column.defaultValue,
+            defaultValue: OracleColumnDefault(column)?.text,
             extra: nil,
             charset: nil,
             collation: nil,
             comment: column.comment,
-            identityKind: column.autoIncrement ? .byDefault : nil,
+            identityKind: identity,
             isGenerated: column.generated,
             allowedValues: nil,
-            generationExpression: nil,
+            generationExpression: column.generatedSql,
             generationKind: column.generated ? .virtual : nil,
             ddlSpelling: OracleColumnClass.ddlSpelling(forDeclaredType: column.typeName),
             ddlDefault: nil,
             ddlGenerationExpression: nil,
             ddlCollation: nil,
-            classificationTypeName: OracleColumnClass.typeName(for: column.typeName)
+            classificationTypeName: OracleColumnClass.typeName(for: column.typeName),
+            columnCheck: nil,
+            identity: identity.map { PluginIdentityOptions(seed: "", increment: "", kind: $0) }
         )
+    }
+
+    private static func identityKind(_ column: StructureColumn) -> IdentityKind? {
+        switch column.identity {
+        case .always: .always
+        case .byDefault: .byDefault
+        case nil: column.autoIncrement ? .byDefault : nil
+        }
     }
 
     func fetchIndexes(table: String, schema: String?) async throws -> [PluginIndexInfo] {
@@ -152,32 +162,28 @@ nonisolated extension OracleEngineDriver {
         return sql
     }
 
-    // MARK: - Routines and triggers
+    // MARK: - Routines
 
     func fetchRoutines(schema: String?) async throws -> [PluginRoutineInfo] {
-        try await objects(schema: routineSchema(schema)).compactMap(Self.routineInfo)
+        let schema = effectiveSchema(named(schema))
+        return try await call { try await $0.routines(schema: schema, cancel: $1) }.map(Self.routineInfo)
     }
 
-    static func routineInfo(_ object: ObjectEntry) -> PluginRoutineInfo? {
-        let kind: PluginRoutineKind
-        switch object.kind {
-        case .function: kind = .function
-        case .procedure: kind = .procedure
-        default: return nil
-        }
-        return PluginRoutineInfo(
-            name: object.name,
-            kind: kind,
-            schema: object.schema,
+    static func routineInfo(_ routine: EngineRoutineSummary) -> PluginRoutineInfo {
+        PluginRoutineInfo(
+            name: routine.name,
+            kind: routine.isFunction ? .function : .procedure,
+            schema: routine.schema,
             language: "PL/SQL",
-            identity: kind == .procedure ? "PROCEDURE" : "FUNCTION"
+            identity: routine.isFunction ? "FUNCTION" : "PROCEDURE",
+            attributes: [PluginObjectAttribute(label: "Status", value: routine.valid ? "VALID" : "INVALID")]
         )
     }
 
     // The server lists no source for a unit the account can't read, so nothing back means a missing privilege.
     func fetchRoutineDDL(_ routine: PluginRoutineInfo) async throws -> String {
         let kind: ObjectKindTag = routine.kind == .procedure ? .procedure : .function
-        guard let sql = try await definition(of: routine.name, kind: kind, schema: routineSchema(routine.schema)) else {
+        guard let sql = try await definition(of: routine.name, kind: kind, schema: named(routine.schema)) else {
             throw PluginObjectSourceError.insufficientPrivilege(routine.name)
         }
         return sql
@@ -186,15 +192,11 @@ nonisolated extension OracleEngineDriver {
     func fetchTriggerDDL(_ trigger: PluginTriggerInfo) async throws -> String {
         if let definition = trigger.definition, !definition.isEmpty { return definition }
         guard let sql = try await definition(
-            of: trigger.name, kind: .trigger, schema: routineSchema(trigger.schema), table: trigger.table
+            of: trigger.name, kind: .trigger, schema: named(trigger.schema), table: trigger.table
         ) else {
             throw PluginObjectSourceError.insufficientPrivilege(trigger.name)
         }
         return sql
-    }
-
-    private func routineSchema(_ schema: String?) -> String? {
-        schema?.isEmpty == false ? schema : nil
     }
 
     // MARK: - Counts and sizes
@@ -227,10 +229,5 @@ nonisolated extension OracleEngineDriver {
         case .exact(let rows), .approximate(let rows): Int(clamping: rows)
         case .unknown: nil
         }
-    }
-
-    func fetchDatabaseMetadata(_ database: String) async throws -> PluginDatabaseMetadata {
-        let tables = try await objects(schema: database).filter { Self.tableType($0.kind) == "TABLE" }
-        return PluginDatabaseMetadata(name: database, tableCount: tables.count)
     }
 }

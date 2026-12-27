@@ -15,21 +15,53 @@ struct OracleEngineMappingTests {
         #expect(OracleColumnClass.resultMeta(columns: ["ID"], typeNames: ["NUMBER"]) == nil)
     }
 
-    @Test("A generated column shows no default, and an identity one is auto-increment")
-    func columns() {
-        func column(auto: Bool, generated: Bool) -> PluginColumnInfo {
-            OracleEngineDriver.columnInfo(StructureColumn(
-                name: "C", typeName: "NUMBER(10)", nullable: true, defaultValue: "1",
-                primaryKey: false, autoIncrement: auto, generated: generated, comment: "note"
-            ))
-        }
+    private func column(
+        defaultValue: String? = nil,
+        generatedSql: String? = nil,
+        identity: EngineIdentity? = nil,
+        onNull: EngineDefaultOnNull? = nil
+    ) -> PluginColumnInfo {
+        OracleEngineDriver.columnInfo(StructureColumn(
+            name: "C", typeName: "NUMBER(10)", nullable: true, defaultValue: defaultValue,
+            primaryKey: false, autoIncrement: identity != nil, generated: generatedSql != nil, comment: "note",
+            identity: identity, generatedSql: generatedSql, defaultOnNull: onNull
+        ))
+    }
 
-        let generated = column(auto: false, generated: true)
+    @Test("A generated column shows what it is computed from, and no default")
+    func generatedColumn() {
+        let generated = column(defaultValue: "1", generatedSql: "A + B")
         #expect(generated.isGenerated)
         #expect(generated.generationKind == .virtual)
+        #expect(generated.generationExpression == "A + B")
         #expect(generated.defaultValue == nil)
-        #expect(column(auto: true, generated: false).identityKind == .byDefault)
-        #expect(column(auto: false, generated: false).comment == "note")
+    }
+
+    @Test("An identity column keeps its kind and shows no sequence as its default")
+    func identityColumn() {
+        #expect(column(defaultValue: "S.NEXTVAL", identity: .always).identityKind == .always)
+        #expect(column(identity: .byDefault).identity?.kind == .byDefault)
+        #expect(column(defaultValue: "S.NEXTVAL", identity: .always).defaultValue == nil)
+        #expect(column(defaultValue: "1").identityKind == nil)
+    }
+
+    @Test("DEFAULT ON NULL goes to the host in front of the value and comes back from there", arguments: [
+        (EngineDefaultOnNull?.none, "'x'"), (.insert, "ON NULL 'x'"),
+        (.insertAndUpdate, "ON NULL FOR INSERT AND UPDATE 'x'"),
+    ])
+    func defaultOnNull(onNull: EngineDefaultOnNull?, text: String) {
+        #expect(column(defaultValue: "'x'", onNull: onNull).defaultValue == text)
+        let definition = PluginColumnDefinition(name: "C", dataType: "VARCHAR2(5)", defaultValue: text)
+        let written = OracleEngineStructure.column(definition, supportsIdentity: true)
+        #expect(written.defaultSql == "'x'")
+        #expect(written.defaultOnNull == onNull)
+    }
+
+    @Test("A default a person typed is read whatever its case, and one that only begins alike is left alone")
+    func typedDefault() {
+        #expect(OracleColumnDefault(text: "on  null 0") == OracleColumnDefault(text: "ON NULL 0"))
+        #expect(OracleColumnDefault(text: "ON NULLABLE").onNull == nil)
+        #expect(OracleColumnDefault(text: "ON NULL").sql == "ON NULL")
     }
 
     @Test("Tables and views are listed, a materialized view as the table it is stored in, and nothing else")

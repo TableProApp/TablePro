@@ -51,10 +51,11 @@ nonisolated struct OracleEngineErrorMapping {
                 ? .verifierUnsupported(detail: serverText(info))
                 : .queryFailed(serverText(info))
         case "driver.read_only":
-            // The core keeps the server's words in the message alone.
-            return .queryFailed(info.message)
-        case "driver.busy", "driver.editor_session_busy":
+            return .queryFailed(serverText(info))
+        case "driver.busy":
             return .sessionLimitReached
+        case "driver.editor_session_busy":
+            return .sessionBusy
         case "driver.decode":
             return .valueUnreadable(detail: info.message)
         case "unsupported.editor_command":
@@ -65,7 +66,11 @@ nonisolated struct OracleEngineErrorMapping {
             return .nativeEncryptionRequired
         case "config.client_identity_incomplete":
             return .clientIdentityIncomplete
-        case let code where code.hasPrefix("unsupported."):
+        case "unsupported.minimum_version":
+            return .versionNotSupported
+        case "unsupported.password_verifier":
+            return .verifierUnsupported(detail: "")
+        case let code where code.hasPrefix("unsupported.") || code.hasPrefix("engine."):
             return .unavailable
         default:
             return redirectFailure(for: info)
@@ -73,11 +78,12 @@ nonisolated struct OracleEngineErrorMapping {
     }
 
     private static func redirectFailure(for info: ErrorInfo) -> OracleEngineFailure? {
-        switch info.code {
+        let target = info.redirect.map { "\($0.host):\($0.port)" }
+        return switch info.code {
         case "redirect.unreadable": .listenerRedirectFailed(.unreadable, target: nil)
-        case "redirect.not_forwarded": .listenerRedirectFailed(.throughTunnel, target: info.path)
-        case "redirect.needs_tls": .listenerRedirectFailed(.needsTLS, target: info.path)
-        case "redirect.too_many": .listenerRedirectFailed(.tooManyRedirects, target: info.path)
+        case "redirect.not_forwarded": .listenerRedirectFailed(.throughTunnel, target: target)
+        case "redirect.needs_tls": .listenerRedirectFailed(.needsTLS, target: target)
+        case "redirect.too_many": .listenerRedirectFailed(.tooManyRedirects, target: target)
         default: nil
         }
     }
@@ -93,7 +99,7 @@ nonisolated struct OracleEngineErrorMapping {
         case "driver.connection_lost":
             return .loginDropped
         case "driver.timeout":
-            return .loginTimedOut
+            return info.timeout == .connect ? .connectTimedOut : .loginTimedOut
         case "driver.protocol":
             return encryptionDetail(info).map { .nativeEncryptionFailed(detail: $0) } ?? .connectionFailed(info.message)
         default:
@@ -103,11 +109,7 @@ nonisolated struct OracleEngineErrorMapping {
 
     private static func refusal(for info: ErrorInfo) -> OracleEngineFailure {
         guard let number = serverNumber(info) else {
-            // The client library's own text, which names the listener's number in "Similar to ORA-12516".
-            guard let number = trailingNumber(in: info.server?.message ?? "", after: "Similar to ORA-") else {
-                return .versionNotSupported
-            }
-            return .listenerRefused(code: number)
+            return info.server == nil ? .listenerRefused(code: nil) : .connectionFailed(serverText(info))
         }
         switch number {
         case 12_269, 12_649, 12_650, 12_660:
@@ -141,8 +143,7 @@ nonisolated struct OracleEngineErrorMapping {
         case "driver.protocol":
             return heldTransaction ? .transactionLost : .protocolError
         case "driver.timeout":
-            // The run's own limit is an outcome of its own, so what is left is a lock (ORA-00054, ORA-30006).
-            return .lockWaitTimedOut
+            return info.timeout == .lockWait ? .lockWaitTimedOut : .queryTimedOut
         case "driver.login_refused", "driver.database_not_found":
             return refusal(for: info)
         default:
@@ -160,12 +161,8 @@ nonisolated struct OracleEngineErrorMapping {
     }
 
     static func serverNumber(_ info: ErrorInfo) -> Int? {
-        trailingNumber(in: info.server?.code ?? "", after: "ORA-")
-    }
-
-    private static func trailingNumber(in text: String, after marker: String) -> Int? {
-        guard let range = text.range(of: marker) else { return nil }
-        return Int(text[range.upperBound...].prefix(while: \.isNumber))
+        guard let code = info.server?.code, code.hasPrefix("ORA-") else { return nil }
+        return Int(code.dropFirst(4))
     }
 
     private static func encryptionDetail(_ info: ErrorInfo) -> String? {

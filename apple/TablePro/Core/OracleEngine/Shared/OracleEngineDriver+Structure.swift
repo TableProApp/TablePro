@@ -99,34 +99,6 @@ nonisolated extension OracleEngineDriver {
         statement(.dropForeignKey(name: constraintName), table: table, schema: schema)
     }
 
-    // Unqualified in the current schema, so a dump restores into a schema of another name.
-    func generateDropRelationSQL(name: String, kind: PluginExportObjectKind, schema: String?) -> String? {
-        let owner = schema?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let isLocal = owner?.isEmpty != false || owner == currentSchema
-        let target = TableName(schema: isLocal ? nil : owner, name: name)
-        let plan: EnginePlan?
-        switch kind {
-        case .table: plan = engine?.planTableChange(table: target, change: .drop(cascade: false))
-        case .view: plan = engine?.planObjectDrop(object: .view, name: target)
-        case .materializedView: plan = engine?.planObjectDrop(object: .materializedView, name: target)
-        default: plan = nil
-        }
-        return Self.statements(plan)?.first
-    }
-
-    func renameTable(name: String, schema: String?, to newName: String, objectType: String) async throws {
-        guard objectType != "VIEW" else { return try await renameView(name: name, schema: schema, to: newName) }
-        guard let plan = plan(.rename(name: newName), table: name, schema: schema) else {
-            throw OracleEngineError(.notConnected)
-        }
-        if let refusal = plan.refusal {
-            throw OracleEngineError(.queryFailed(OracleEngineStructure.sentence(for: refusal, column: name)))
-        }
-        for statement in plan.statements {
-            _ = try await follow(statement)
-        }
-    }
-
     // MARK: - Refusals
 
     func schemaOperationRefusal(_ operation: PluginSchemaOperation) -> String? {
@@ -162,12 +134,14 @@ nonisolated extension OracleEngineDriver {
 nonisolated enum OracleEngineStructure {
     static func column(_ column: PluginColumnDefinition, supportsIdentity: Bool) -> EngineColumnDefinition {
         let isIdentity = column.autoIncrement && supportsIdentity
+        let columnDefault = isIdentity ? nil : column.defaultValue.map(OracleColumnDefault.init(text:))
         return EngineColumnDefinition(
             name: column.name,
             typeName: column.ddlSpelling ?? column.dataType,
             nullable: column.isNullable,
             identity: isIdentity ? (column.identity?.kind == .always ? .always : .byDefault) : nil,
-            defaultSql: isIdentity ? nil : column.defaultValue,
+            defaultSql: columnDefault?.sql,
+            defaultOnNull: columnDefault?.onNull,
             generatedSql: column.ddlGenerationExpression ?? column.generationExpression,
             comment: column.comment
         )
@@ -192,6 +166,27 @@ nonisolated enum OracleEngineStructure {
             refColumns: key.referencedColumns,
             onDelete: action(key.onDelete),
             onUpdate: nil
+        )
+    }
+
+    // By the type `fetchTables` lists it under.
+    static func relationKind(_ objectType: String) -> EngineRelationKind? {
+        switch objectType.uppercased() {
+        case "TABLE", "PARTITIONED TABLE": .table
+        case "VIEW": .view
+        case "MATERIALIZED VIEW": .materializedView
+        default: nil
+        }
+    }
+
+    // Oracle commits each statement, so a plan that fails halfway is put right with `undo`. Nil where nothing moves.
+    static func reorderPlan(_ reorder: EngineColumnReorder, table: String) throws -> PluginColumnReorderPlan? {
+        if let refusal = reorder.plan.refusal {
+            throw OracleEngineError(.queryFailed(sentence(for: refusal, column: table)))
+        }
+        guard !reorder.plan.statements.isEmpty else { return nil }
+        return PluginColumnReorderPlan(
+            statements: reorder.plan.statements, compensation: reorder.undo, cost: .metadataOnly
         )
     }
 

@@ -8,6 +8,7 @@ nonisolated final class OracleEngineDriver: PluginDatabaseDriver, @unchecked Sen
     struct State {
         var session: EngineSession?
         var server: ServerIdentity?
+        // The one the login started in.
         var schema: String?
         var holdsTransaction = false
         var output = OracleServerOutputBuffer()
@@ -15,6 +16,10 @@ nonisolated final class OracleEngineDriver: PluginDatabaseDriver, @unchecked Sen
         // The host names a role and a user alike, and the core spells their statements apart.
         var roles: Set<String> = []
         var stops: [UUID: @Sendable () -> Void] = [:]
+        var heldRows = OracleHeldRows()
+        // The debugger's own sessions run these too.
+        var startupCommands: [String] = []
+        var isStarting = true
     }
 
     let config: DriverConnectionConfig
@@ -84,8 +89,11 @@ nonisolated final class OracleEngineDriver: PluginDatabaseDriver, @unchecked Sen
     func connect() async throws {
         let options = try OracleEngineSettings.options(for: config, clientVersion: Self.clientVersion)
         let namesSID = options.oracle?.namesSid ?? false
+        let forwarder = config.openForward.map(OracleEngineForwarder.init)
         let session = try await OracleEngineCall.run(.login(namesSID: namesSID)) { cancel in
-            try await connectEngine(options: options, password: config.password, cancel: cancel)
+            try await connectEngine(
+                options: options, password: config.password, forwarder: forwarder, cancel: cancel
+            )
         }
         do {
             let schema = try await loginSchema(on: session)
@@ -182,17 +190,5 @@ nonisolated final class OracleEngineDriver: PluginDatabaseDriver, @unchecked Sen
         case .failed: .abortedTransaction
         case .unknown: .unknown
         }
-    }
-
-    // MARK: - Schema
-
-    var currentSchema: String? { state.withLockUnchecked { $0.schema } }
-
-    func effectiveSchema(_ schema: String?) -> String {
-        schema ?? currentSchema ?? config.username.uppercased()
-    }
-
-    func tableName(_ table: String, schema: String?) -> TableName {
-        TableName(schema: effectiveSchema(schema), name: table)
     }
 }

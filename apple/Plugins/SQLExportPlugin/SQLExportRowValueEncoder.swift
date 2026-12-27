@@ -49,6 +49,7 @@ nonisolated internal struct SQLExportRowValueEncoder {
     }
 
     private let bareText: [BareText]
+    private let temporalLiterals: [SQLExportOracleTemporalLiteral?]
     // SQL Server gives one VALUES list one type, so 0x00FF beside N'a' in a sql_variant column restores as nvarchar. A
     // literal cast to sql_variant keeps its own base type, and sql_variant outranks every type it holds.
     private let castsToVariant: [Bool]
@@ -80,6 +81,10 @@ nonisolated internal struct SQLExportRowValueEncoder {
             if PluginExportUtilities.isNumericColumnType(columnTypeNames[index]) { return .number }
             if readsBitAsNumber, Self.isBitType(columnTypeNames[index]) { return .unsignedInteger }
             return .never
+        }
+        temporalLiterals = includedColumnIndices.map { index in
+            guard index < columnTypeNames.count else { return nil }
+            return SQLExportOracleTemporalLiteral(typeName: columnTypeNames[index], databaseTypeId: databaseTypeId)
         }
         let isSQLServer = databaseTypeId == "SQL Server"
         castsToVariant = includedColumnIndices.map { index in
@@ -142,6 +147,10 @@ nonisolated internal struct SQLExportRowValueEncoder {
                      .unsignedInteger where Self.isUnsignedInteger(value):
                     line += value
                 default:
+                    if let literal = temporalLiterals[position]?.render(value) {
+                        line += literal
+                        continue
+                    }
                     line += stringLiteralPrefix
                     line += escapeStringLiteral(value)
                     line += "'"

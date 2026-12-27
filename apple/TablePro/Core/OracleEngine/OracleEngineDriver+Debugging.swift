@@ -1,4 +1,5 @@
 import Foundation
+import os
 import TableProFFI
 import TableProPluginKit
 
@@ -40,7 +41,9 @@ nonisolated extension OracleEngineDriver: PluginRoutineDebugging {
         _ request: PluginDebugRequest,
         sessions: any PluginDebugSessionSource
     ) async throws -> any PluginDebugSession {
-        let asked = OracleDebugMapping.request(request, schema: currentSchema)
+        let asked = OracleDebugMapping.request(
+            request, schema: currentSchema, startup: state.withLockUnchecked { $0.startupCommands }
+        )
         let session = try await debugCall(host: request.optionValues[OracleDebugOptionField.host]) {
             try await $0.startDebug(request: asked, cancel: $1)
         }
