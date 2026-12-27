@@ -163,6 +163,7 @@ internal struct TeamLibraryWaitNoticeRow: View {
             message: notice.title,
             detail: notice.detail,
             actions: [PaneAction(notice.action.title, identifier: "team-library-wait-action") { notice.action.perform() }],
+            messageLineLimit: 3,
             detailLineLimit: 6,
             stacksActions: true
         )
