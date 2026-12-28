@@ -60,19 +60,45 @@ public sealed class HeldFileTests : IDisposable
     }
 
     [Fact]
+    public void AnSqlFileWrittenElsewhereSinceTheTabReadItIsNotOverwritten()
+    {
+        var path = PathOf("query.sql");
+        var read = SqlFile.Write(path, "SELECT 1", SqlFileFormat.Utf8);
+        File.WriteAllText(path, "SELECT 'theirs'");
+
+        Assert.Throws<SqlFileChangedException>(() => SqlFile.Write(path, "SELECT 2", SqlFileFormat.Utf8, read));
+        Assert.Equal("SELECT 'theirs'", File.ReadAllText(path));
+        Assert.Equal<string>([path], Directory.GetFiles(_directory));
+    }
+
+    [Fact]
+    public void AnSqlFileMadeElsewhereDuringTheFirstSaveIsNotOverwritten()
+    {
+        var path = PathOf("query.sql");
+        var temporary = PathOf("query.tmp");
+        File.WriteAllText(temporary, "SELECT 2");
+        File.WriteAllText(path, "SELECT 'theirs'");
+
+        Assert.Throws<SqlFileChangedException>(() => SqlFile.Place(temporary, path, replaced: null));
+        Assert.Equal("SELECT 'theirs'", File.ReadAllText(path));
+    }
+
+    // The first try finds the file held or already written; the save is refused either way.
+    [Fact]
     public void AnSqlFileWrittenElsewhereWhileTheSaveWaitsIsNotOverwritten()
     {
         SkipUnlessWindows();
         var path = PathOf("query.sql");
-        SqlFile.Write(path, "SELECT 1", SqlFileFormat.Utf8);
+        var replaced = SqlFile.Write(path, "SELECT 1", SqlFileFormat.Utf8);
+        var temporary = PathOf("query.tmp");
+        File.WriteAllText(temporary, "SELECT 2");
 
         using (WriteInAMoment(path, "SELECT 'theirs'"))
         {
-            Assert.True(Refused(() => SqlFile.Write(path, "SELECT 2", SqlFileFormat.Utf8)));
+            Assert.Throws<SqlFileChangedException>(() => SqlFile.Place(temporary, path, replaced));
         }
 
-        Assert.Equal("SELECT 'theirs'", SqlFile.Read(path).Text);
-        Assert.Equal<string>([path], Directory.GetFiles(_directory));
+        Assert.Equal("SELECT 'theirs'", File.ReadAllText(path));
     }
 
     [Theory]
