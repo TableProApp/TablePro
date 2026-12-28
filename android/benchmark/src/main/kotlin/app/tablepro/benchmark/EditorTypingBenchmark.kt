@@ -32,8 +32,10 @@ class EditorTypingBenchmark {
             packageName = APP,
             metrics = listOf(FrameTimingMetric()),
             compilationMode = CompilationMode.DEFAULT,
-            iterations = 10,
+            iterations = 5,
             setupBlock = {
+                // Otherwise it starts with what the iteration before typed.
+                killProcess()
                 startActivityAndWait(
                     Intent()
                         .setClassName(APP, "app.tablepro.benchmark.EditorActivity")

@@ -3,7 +3,9 @@ package app.tablepro.model.query
 import app.tablepro.model.MainDispatcherRule
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -30,7 +32,7 @@ class QueriesViewModelTest {
             val list = list()
             list.loaded()
 
-            list.delete(shop.key("a").id)
+            assertTrue(list.delete(shop.key("a").id))
             assertEquals(
                 "SELECT 1",
                 list.uiState
@@ -53,7 +55,7 @@ class QueriesViewModelTest {
                 val list = list()
                 assertEquals(TransactionState.Open, list.loaded().single().transaction)
 
-                list.delete(shop.key("a").id)
+                assertFalse(list.delete(shop.key("a").id))
                 assertEquals(
                     DeleteQuestion(key("a").id, isRunning = false),
                     list.uiState.reach { it.question != null }.question,
