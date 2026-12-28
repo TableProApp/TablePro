@@ -18,7 +18,7 @@ internal struct InspectorFieldListView: View {
         offersDatabaseValues && PluginManager.shared.supportsFieldRemoval(for: databaseType)
     }
     internal var onPopOut: ((FieldEditState, String, FieldEditorKind) -> Void)?
-    internal var onFollowForeignKey: ((String, ForeignKeyInfo) -> Void)?
+    internal var onFollowForeignKey: ((String, JSONForeignKeyRef) -> Void)?
 
     @State private var searchText = ""
     @State private var showsModifiedOnly = false
@@ -144,7 +144,7 @@ internal struct InspectorFieldListView: View {
             isExpanded: editState.expandedColumn == field.columnIndex,
             commands: commands,
             isPendingExpression: field.isPendingExpression,
-            foreignKeyJump: ForeignKeyJump(field: field, follow: onFollowForeignKey),
+            foreignKeyJump: ForeignKeyJump(field: field, among: editState.fields, follow: onFollowForeignKey),
             onSetValue: { editState.setValue($0, at: field.columnIndex) },
             onRemoveField: offersFieldRemoval ? { editState.removeField(at: field.columnIndex) } : nil,
             onToggleExpand: FieldEditorContent.canExpand(kind: kind, state: FieldValueState.resolve(field))

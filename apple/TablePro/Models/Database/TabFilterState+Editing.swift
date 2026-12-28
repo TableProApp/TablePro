@@ -127,8 +127,8 @@ internal extension TabFilterState {
         return next
     }
 
-    mutating func setReferenceFilter(_ filter: TableFilter) {
-        filters = [filter]
+    mutating func setReferenceFilters(_ reference: [TableFilter]) {
+        filters = reference
         filterLogicMode = .and
         mode = .conditions
         applied = .checkedRows(of: filters, logicMode: .and)

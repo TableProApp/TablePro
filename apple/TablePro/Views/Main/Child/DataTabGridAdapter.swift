@@ -183,8 +183,8 @@ final class DataTabGridAdapter: DataGridDataSource, DataGridActions {
 
     // MARK: - Navigation and results
 
-    func gridNavigateForeignKey(value: String, info: ForeignKeyInfo, intent: ReferenceOpenIntent) {
-        coordinator?.navigateToFKReference(value: value, fkInfo: info, intent: intent)
+    func gridNavigateForeignKey(value: String, reference: JSONForeignKeyRef, intent: ReferenceOpenIntent) {
+        coordinator?.navigateToFKReference(value: value, reference: reference, intent: intent)
     }
 
     // The inspector shows the selection, so rows the menu was opened on outside it become the selection.

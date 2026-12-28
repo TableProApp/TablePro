@@ -351,6 +351,9 @@ struct DataWritePlan: Sendable {
     // Nil when the plan writes no rows.
     var rowTable: RowWriteTable?
 
+    // The types of the columns the rows were read with, a view's own where they are written through one.
+    var columnTypeNames: [String: String] = [:]
+
     // Runs inside the transaction, before the first step.
     var valueTypeReads: ValueTypeReads?
 

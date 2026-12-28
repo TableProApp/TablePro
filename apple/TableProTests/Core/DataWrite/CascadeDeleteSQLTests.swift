@@ -6,7 +6,7 @@ struct CascadeDeleteSQLTests {
     static let dialect = CascadeSQLDialect(
         quote: { "\"\($0.replacingOccurrences(of: "\"", with: "\"\""))\"" },
         qualifiedTable: { "\"public\".\"\($0)\"" },
-        textLiteral: { "'\($0.replacingOccurrences(of: "'", with: "''"))'" }
+        keyLiteral: { value, _ in "'\(value.replacingOccurrences(of: "'", with: "''"))'" }
     )
 
     private static let customers = CascadeRowSet.keyed(table: "customers", columns: ["id"], values: [["1"], ["2"]])
@@ -131,5 +131,25 @@ struct CascadeDeleteSQLTests {
             CascadeDeleteSQL.countQuery(table: "orders", condition: "x = 1", dialect: Self.dialect)
                 == #"SELECT COUNT(*) FROM "public"."orders" WHERE x = 1"#
         )
+    }
+
+    // Oracle reads a quoted date by the session's NLS_DATE_FORMAT, so a count on a date key failed with ORA-01861.
+    @Test("A key value is written for the column that holds it, alone or in a composite key")
+    func valuesAreWrittenByColumn() {
+        let typed = CascadeSQLDialect(
+            quote: Self.dialect.quote,
+            qualifiedTable: Self.dialect.qualifiedTable,
+            keyLiteral: { value, column in column == "day" ? "DATE '\(value)'" : "'\(value)'" }
+        )
+        func condition(_ columns: [String], _ values: [[String]]) -> String? {
+            let parent = CascadeRowSet.keyed(table: "days", columns: columns, values: values)
+            let child = CascadeRowSet.referencing(table: "visits", columns: columns, parentColumns: columns, parent: parent)
+            return CascadeDeleteSQL.condition(for: Self.effect("visits", [child]), dialect: typed)
+        }
+
+        #expect(condition(["day"], [["2020-01-31"], ["2020-02-01"]])?
+            .contains(#"cascade_1."day" IN (DATE '2020-01-31', DATE '2020-02-01')"#) == true)
+        #expect(condition(["day", "shop"], [["2020-01-31", "7"]])?
+            .contains(#"cascade_1."day" = DATE '2020-01-31' AND cascade_1."shop" = '7'"#) == true)
     }
 }

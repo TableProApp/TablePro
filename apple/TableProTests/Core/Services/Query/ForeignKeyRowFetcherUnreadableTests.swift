@@ -30,6 +30,46 @@ struct ForeignKeyRowFetcherUnreadableTests {
     }
 }
 
+@MainActor
+struct ForeignKeyRowKeyTests {
+    private func reference(tenant: PluginCellValue?) -> JSONForeignKeyRef {
+        JSONForeignKeyRef(
+            column: "day", referencedTable: "days", referencedSchema: nil, referencedColumn: "d", columnTypeName: "DATE",
+            siblings: [.init(column: "tenant_id", referencedColumn: "tenant", columnTypeName: "NUMBER", value: tenant)]
+        )
+    }
+
+    private func parts(_ tenant: PluginCellValue?, _ type: DatabaseType = .oracle) throws -> [ForeignKeyRowFetcher.KeyPart] {
+        try ForeignKeyRowFetcher.keyParts(of: reference(tenant: tenant), value: "2024-01-31", databaseType: type)
+    }
+
+    @Test("Every column of the constraint is looked up with its own value and type")
+    func wholeKey() throws {
+        #expect(try parts(.text("3")) == [
+            .init(referencedColumn: "d", columnTypeName: "DATE", value: "2024-01-31"),
+            .init(referencedColumn: "tenant", columnTypeName: "NUMBER", value: "3")
+        ])
+    }
+
+    @Test("A key with a column that is NULL, not in the result, binary or unreadable looks up no row")
+    func incompleteKeys() {
+        typealias Failure = ForeignKeyRowFetcher.FetchFailure
+        #expect(throws: Failure.nullKeyColumn("tenant_id")) { try parts(.some(.null)) }
+        #expect(throws: Failure.missingKeyColumn("tenant_id")) { try parts(.none) }
+        #expect(throws: Failure.binaryKeyColumn("tenant_id")) { try parts(.bytes(Data([1]))) }
+        #expect(throws: Failure.unreadableKey) { try parts(.text("A\u{FFFD}"), .mssql) }
+    }
+
+    @Test("A key that lacks a column says which, and offers no retry")
+    func incompleteKeyMessage() {
+        let failure = ForeignKeyReadFailure(
+            table: "days", error: ForeignKeyRowFetcher.FetchFailure.missingKeyColumn("tenant_id")
+        )
+        #expect(failure.message.contains("tenant_id"))
+        #expect(!failure.canRetry)
+    }
+}
+
 struct ForeignKeyLookupUnreadableTests {
     @Test("The picker leaves out a SQL Server parent whose key reads U+FFFD")
     func sqlServerKeyIsLeftOut() {

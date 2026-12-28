@@ -15,42 +15,31 @@ private let fkNavigationLogger = Logger(subsystem: "com.TablePro", category: "FK
 extension MainContentCoordinator {
     // MARK: - Foreign Key Navigation
 
-    // The JSON inspector's route: a node tree can't hold ForeignKeyInfo, whose == compares a fresh UUID.
-    func navigateToFKReference(reference: JSONForeignKeyRef, value: String) {
-        navigateToFKReference(
-            value: value,
-            fkInfo: ForeignKeyInfo(
-                name: "",
-                column: reference.column,
-                referencedTable: reference.referencedTable,
-                referencedColumn: reference.referencedColumn,
-                referencedSchema: reference.referencedSchema
-            ),
-            intent: .follow
-        )
-    }
-
     // Never retargets the selected tab: the old guard ignored filters, sort and pins, so a cell arrow lost the reader's rows.
-    func navigateToFKReference(value: String, fkInfo: ForeignKeyInfo, intent: ReferenceOpenIntent) {
-        let referencedTable = fkInfo.referencedTable
-        let referencedColumn = fkInfo.referencedColumn
+    func navigateToFKReference(value: String, reference: JSONForeignKeyRef, intent: ReferenceOpenIntent) {
+        let referencedTable = reference.referencedTable
 
-        fkNavigationLogger.debug("FK navigate: \(referencedTable).\(referencedColumn) = \(value) intent=\(String(describing: intent))")
+        fkNavigationLogger.debug(
+            "FK navigate: \(referencedTable).\(reference.referencedColumn) = \(value) intent=\(String(describing: intent))"
+        )
 
-        guard !RowMatchPolicy.holdsUnreadableText(.text(value), databaseType: connection.type) else {
+        let filters: [TableFilter]
+        do {
+            filters = try ForeignKeyRowFetcher.keyParts(of: reference, value: value, databaseType: connection.type).map {
+                TableFilter(columnName: $0.referencedColumn, filterOperator: .equal, value: $0.value)
+            }
+            // A filter that isn't valid is left out of the query, and the table opens on other rows.
+            if let blank = filters.first(where: { !$0.isValid }) {
+                throw ForeignKeyRowFetcher.FetchFailure.blankKeyColumn(blank.columnName)
+            }
+        } catch {
             AlertHelper.showError(
-                ForeignKeyRowFetcher.FetchFailure.unreadableKey,
+                error,
                 title: String(localized: "Couldn't Open Referenced Row"),
                 window: contentWindow
             )
             return
         }
-
-        let filter = TableFilter(
-            columnName: referencedColumn,
-            filterOperator: .equal,
-            value: value
-        )
 
         guard let sourceScope = selectedTabScope else {
             fkNavigationLogger.error("FK navigate skipped: the source tab is not bound to a database")
@@ -60,8 +49,8 @@ extension MainContentCoordinator {
         // Resolved scope, not the raw catalog value: schema-less engines put the database there, giving the table a second identity.
         let target = ForeignKeyTargetScope.resolve(
             origin: sourceScope,
-            referencedDatabase: fkInfo.referencedDatabase,
-            referencedSchema: fkInfo.referencedSchema,
+            referencedDatabase: reference.referencedDatabase,
+            referencedSchema: reference.referencedSchema,
             databaseType: connection.type
         )
         let targetDatabase = target.database
@@ -75,7 +64,7 @@ extension MainContentCoordinator {
             table: referencedTable,
             database: targetDatabase,
             schema: targetSchema,
-            filter: filter
+            filters: filters
         ) : nil
 
         let plan = ReferenceNavigationPlanner.plan(
@@ -91,14 +80,14 @@ extension MainContentCoordinator {
         // Jumps that leave the tab promote it, so the next sidebar click can't retarget it; re-filtering stays on the tab.
         switch plan {
         case .refilterSelectedTab:
-            refilterSelectedTab(with: filter, showsReferenceAlready: selectedTab.map {
-                showsOnlyFKPredicate($0, filter: filter)
+            refilterSelectedTab(with: filters, showsReferenceAlready: selectedTab.map {
+                showsOnlyReference($0, filters: filters)
             } ?? false)
         case .revealExistingTab:
             promotePreviewTab()
             guard let existing, hostedTabRouting.reveal(existing.coordinator, existing.tabId) else {
                 openReferenceInNewTab(
-                    filter: filter,
+                    filters: filters,
                     referencedTable: referencedTable,
                     databaseName: targetDatabase,
                     schemaName: targetSchema
@@ -108,7 +97,7 @@ extension MainContentCoordinator {
         case .openNewTab:
             promotePreviewTab()
             openReferenceInNewTab(
-                filter: filter,
+                filters: filters,
                 referencedTable: referencedTable,
                 databaseName: targetDatabase,
                 schemaName: targetSchema
@@ -117,14 +106,14 @@ extension MainContentCoordinator {
     }
 
     private func openReferenceInNewTab(
-        filter: TableFilter,
+        filters: [TableFilter],
         referencedTable: String,
         databaseName: String,
         schemaName: String?
     ) {
         openTabInNewWindow(
             makeFKReferencePayload(
-                filter: filter,
+                filters: filters,
                 referencedTable: referencedTable,
                 databaseName: databaseName,
                 schemaName: schemaName
@@ -133,12 +122,12 @@ extension MainContentCoordinator {
     }
 
     func makeFKReferencePayload(
-        filter: TableFilter,
+        filters: [TableFilter],
         referencedTable: String,
         databaseName: String?,
         schemaName: String?
     ) -> EditorTabPayload {
-        let fkFilterState = TabFilterState.applying([filter], logicMode: .and)
+        let fkFilterState = TabFilterState.applying(filters, logicMode: .and)
         // Built only when no open tab could take the jump; reusing one would write the FK filter over the user's own filters.
         return EditorTabPayload(
             connectionId: connection.id,
@@ -159,17 +148,11 @@ extension MainContentCoordinator {
             && tab.tableContext.schemaName == schema
     }
 
-    private func isSameFKPredicate(_ lhs: TableFilter, _ rhs: TableFilter) -> Bool {
-        lhs.columnName == rhs.columnName
-            && lhs.filterOperator == rhs.filterOperator
-            && lhs.value == rhs.value
-    }
-
     // Asks what the rows were fetched with, never the draft, which claimed a false match.
-    private func showsOnlyFKPredicate(_ tab: QueryTab, filter: TableFilter) -> Bool {
-        let applied = tab.filterState.applied?.filters ?? []
-        guard applied.count == 1 else { return false }
-        return isSameFKPredicate(applied[0], filter)
+    private func showsOnlyReference(_ tab: QueryTab, filters: [TableFilter]) -> Bool {
+        guard let applied = tab.filterState.applied, applied.filters.count == filters.count,
+              filters.count == 1 || applied.logicMode == .and else { return false }
+        return filters.allSatisfy { filter in applied.filters.contains { $0.hasSameCondition(as: filter) } }
     }
 
     // Matching the filter too keeps a click on a different row from re-filtering a tab opened for another one.
@@ -177,11 +160,11 @@ extension MainContentCoordinator {
         table: String,
         database: String,
         schema: String?,
-        filter: TableFilter
+        filters: [TableFilter]
     ) -> (coordinator: MainContentCoordinator, tabId: UUID)? {
         func matches(_ tab: QueryTab) -> Bool {
             matchesFKTarget(tab, table: table, database: database, schema: schema)
-                && showsOnlyFKPredicate(tab, filter: filter)
+                && showsOnlyReference(tab, filters: filters)
         }
 
         if let match = tabManager.tabs.first(where: matches) {
@@ -197,13 +180,13 @@ extension MainContentCoordinator {
     }
 
     // One discard guard over the filter and the history entry, so a refusal writes neither.
-    private func refilterSelectedTab(with filter: TableFilter, showsReferenceAlready: Bool) {
+    private func refilterSelectedTab(with filters: [TableFilter], showsReferenceAlready: Bool) {
         guard let tabId = tabManager.selectedTabId else { return }
         // Not recorded when the tab already shows this reference, or Back would step through identical entries.
         let departing = showsReferenceAlready ? nil : captureNavigationEntry()
         confirmDiscardChangesIfNeeded(forTab: tabId, action: .filter) { [weak self] confirmed in
             guard let self, confirmed else { return }
-            filterCoordinator.commitReferenceFilter(filter, forTab: tabId)
+            filterCoordinator.commitReferenceFilters(filters, forTab: tabId)
             commitNavigationEntry(departing, inTab: tabId)
         }
     }
