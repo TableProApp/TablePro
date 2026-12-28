@@ -863,13 +863,15 @@ struct TableRowsRequiredColumnTests {
             columnForeignKeys: keys
         )
 
-        let reference = try #require(table.foreignKeyReference(ofColumn: "customer_id", in: table.rows[1]))
+        let row = try #require(table.row(withID: .existing(1)))
+        let reference = try #require(table.foreignKeyReference(ofColumn: "customer_id", in: row))
         #expect(reference.columnTypeName == "BIGINT")
         #expect(reference.siblings.map(\.column) == ["tenant_id", "region"])
         #expect(reference.siblings.map(\.value) == [PluginCellValue.text("4"), PluginCellValue?.none])
 
         _ = table.addMasks(ColumnMasks(styles: [0: .null]))
-        let masked = try #require(table.foreignKeyReference(ofColumn: "customer_id", in: table.rows[1]))
+        let maskedRow = try #require(table.row(withID: .existing(1)))
+        let masked = try #require(table.foreignKeyReference(ofColumn: "customer_id", in: maskedRow))
         #expect(masked.siblings.map(\.value) == [PluginCellValue?.none, PluginCellValue?.none])
     }
 }

@@ -459,6 +459,19 @@ struct FilterSQLGeneratorColumnTypeTests {
         #expect(try condition(.oracle, "TIMESTAMP(0)").contains("TO_CHAR(\"v\", 'YYYY-MM-DD HH24:MI:SS')"))
         #expect(try condition(.oracle, "TIMESTAMP(6)").contains("TO_CHAR(\"v\", 'YYYY-MM-DD HH24:MI:SS.FF')"))
         #expect(try !condition(.postgresql, "timestamp").contains("TO_CHAR"))
+        #expect(try !condition(.dameng, "TIMESTAMP(6)").contains("TO_CHAR"))
+    }
+
+    @Test("A server search takes an Oracle date, which a pattern matches as shown, and no other engine's")
+    func serverSearchOfADate() {
+        func text(_ engine: DatabaseType) -> String? {
+            FilterSQLGenerator.oracleTemporalText(
+                "d", columnType: .timestamp(rawType: "TIMESTAMP(0)"), databaseType: engine
+            )
+        }
+        #expect(text(.oracle) == "TO_CHAR(d, 'YYYY-MM-DD HH24:MI:SS')")
+        #expect(text(.postgresql) == nil)
+        #expect(FilterSQLGenerator.oracleTemporalText("n", columnType: .integer(rawType: "NUMBER"), databaseType: .oracle) == nil)
     }
 
     // T-SQL reads `[` as the start of a character class, so `a[bc]` matched `ab` and `ac`.

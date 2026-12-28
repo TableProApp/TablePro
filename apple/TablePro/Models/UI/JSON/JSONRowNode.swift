@@ -69,7 +69,7 @@ struct JSONForeignKeyRef: Hashable, Sendable {
 
     let column: String
     let referencedTable: String
-    let referencedDatabase: String?
+    var referencedDatabase: String?
     let referencedSchema: String?
     let referencedColumn: String
     // The type `column` was read as. The referenced row is looked up by a value of it, and Oracle holds both to one type.

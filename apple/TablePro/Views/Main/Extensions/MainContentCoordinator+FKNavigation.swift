@@ -148,17 +148,11 @@ extension MainContentCoordinator {
             && tab.tableContext.schemaName == schema
     }
 
-    private func isSameFKPredicate(_ lhs: TableFilter, _ rhs: TableFilter) -> Bool {
-        lhs.columnName == rhs.columnName
-            && lhs.filterOperator == rhs.filterOperator
-            && lhs.value == rhs.value
-    }
-
     // Asks what the rows were fetched with, never the draft, which claimed a false match.
     private func showsOnlyReference(_ tab: QueryTab, filters: [TableFilter]) -> Bool {
         guard let applied = tab.filterState.applied, applied.filters.count == filters.count,
               filters.count == 1 || applied.logicMode == .and else { return false }
-        return filters.allSatisfy { filter in applied.filters.contains { isSameFKPredicate($0, filter) } }
+        return filters.allSatisfy { filter in applied.filters.contains { $0.hasSameCondition(as: filter) } }
     }
 
     // Matching the filter too keeps a click on a different row from re-filtering a tab opened for another one.

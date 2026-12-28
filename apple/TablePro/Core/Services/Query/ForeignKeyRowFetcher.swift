@@ -150,7 +150,7 @@ enum ForeignKeyRowFetcher {
         guard let firstRow = masked.rows.first else { return nil }
 
         let nested = includeForeignKeys ? await referencedTableForeignKeys(target: target, reference: reference) : [:]
-        let foreignKeys = JSONForeignKeyRef.references(
+        var foreignKeys = JSONForeignKeyRef.references(
             nested,
             columnTypeNames: Dictionary(
                 zip(result.columns, result.columnTypes).compactMap { column, type in
@@ -162,6 +162,13 @@ enum ForeignKeyRowFetcher {
                 result.columns.firstIndex(of: name).flatMap { firstRow.indices.contains($0) ? firstRow[$0] : nil }
             }
         )
+
+        // A key that names no database means its own table's, and the next read starts from the first row's scope.
+        if let database = reference.referencedDatabase {
+            for column in foreignKeys.keys where foreignKeys[column]?.referencedDatabase == nil {
+                foreignKeys[column]?.referencedDatabase = database
+            }
+        }
 
         return FetchedRow(
             columns: result.columns,
