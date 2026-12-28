@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
@@ -18,9 +17,9 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BottomAppBarDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FlexibleBottomAppBar
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -40,8 +39,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -57,9 +54,9 @@ import app.tablepro.common.NoticeAction
 import app.tablepro.common.PageBar
 import app.tablepro.common.Place
 import app.tablepro.common.Placeholder
+import app.tablepro.common.ProgressLine
 import app.tablepro.common.errorDetails
 import app.tablepro.common.isCrampedByKeyboard
-import app.tablepro.common.rememberIsLate
 import app.tablepro.interop.TableProException
 import app.tablepro.model.query.DraftState
 import app.tablepro.model.query.NotificationsAskedViewModel
@@ -194,7 +191,7 @@ fun QueryScreen(
         },
         bottomBar = {
             if (field != null && (!hasRunAtTop || areKeysShown)) {
-                EditorBar(field, areKeysShown) {
+                EditorBar(field, areKeysShown, isLow = isCramped) {
                     if (!hasRunAtTop) RunButtons(query.running, canRun, actions.run)
                 }
             }
@@ -269,7 +266,7 @@ private fun ColumnScope.Editor(
             Modifier.fillMaxSize().focusRequester(focus),
             error = place?.let { wordAt(field.text, it) },
         )
-        if (query.running != null) RunningLine()
+        if (query.running != null) ProgressLine(stringResource(R.string.query_running))
     }
     Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
         query.failure?.let {
@@ -315,21 +312,17 @@ private fun RunError(
 private fun EditorBar(
     field: TextFieldState,
     hasSymbols: Boolean,
+    isLow: Boolean,
     run: @Composable () -> Unit,
 ) = FlexibleBottomAppBar(
     modifier = Modifier.imePadding(),
+    // As low as a finger still finds its buttons.
+    expandedHeight = if (isLow) 48.dp else BottomAppBarDefaults.FlexibleBottomAppBarHeight,
     contentPadding = PaddingValues(horizontal = 8.dp),
     horizontalArrangement = Arrangement.spacedBy(8.dp),
 ) {
     EditKeys(field, hasSymbols, Modifier.weight(1f).align(Alignment.CenterVertically))
     run()
-}
-
-@Composable
-private fun RunningLine() {
-    if (!rememberIsLate()) return
-    val label = stringResource(R.string.query_running)
-    LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = label })
 }
 
 @Composable

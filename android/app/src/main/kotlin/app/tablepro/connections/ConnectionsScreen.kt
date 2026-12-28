@@ -21,7 +21,6 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -39,8 +38,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.tablepro.R
@@ -53,6 +50,7 @@ import app.tablepro.common.PageBar
 import app.tablepro.common.PageItem
 import app.tablepro.common.PickedBar
 import app.tablepro.common.Placeholder
+import app.tablepro.common.ProgressLine
 import app.tablepro.common.SearchField
 import app.tablepro.common.onSecondaryClick
 import app.tablepro.common.rememberBarScrolling
@@ -103,10 +101,7 @@ fun ConnectionsScreen(
                         PageBar(stringResource(R.string.connections_title), scrolling = scrolling)
                     }
                 }
-                if (running != null) {
-                    val label = stringResource(R.string.saving_file)
-                    LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = label })
-                }
+                if (running != null) ProgressLine(stringResource(R.string.saving_file))
             }
         },
         floatingActionButton = {

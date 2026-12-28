@@ -31,6 +31,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -184,6 +185,8 @@ internal fun WorkspaceScreen(
                     onClick = { onSelect(section) },
                     icon = { Icon(painterResource(section.icon), contentDescription = null) },
                     label = { Text(stringResource(section.label)) },
+                    // Material keeps a hidden bar in the page, where the Tab key would pass it.
+                    modifier = Modifier.focusProperties { canFocus = hasBar },
                     navigationSuiteType = suite,
                 )
             }

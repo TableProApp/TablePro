@@ -152,6 +152,7 @@ class TableScreenTest {
         val next = compose.onNodeWithContentDescription("Next page").getUnclippedBoundsInRoot()
         val tabs = compose.onNodeWithText("Structure").getUnclippedBoundsInRoot()
         assertTrue("$next is above $tabs", next.bottom <= tabs.top)
+        compose.onNodeWithText("customers").assertIsDisplayed()
         compose.onNodeWithContentDescription("Add row").performClick()
         assertEquals(listOf("add"), asked)
     }

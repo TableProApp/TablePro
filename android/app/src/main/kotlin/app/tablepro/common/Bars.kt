@@ -81,6 +81,7 @@ internal fun PageBar(
     modifier = modifier,
     navigationIcon = { if (onBack != null) BackButton(onBack, closes) },
     actions = actions,
+    colors = barColors(),
     scrollBehavior = scrolling,
 )
 
@@ -142,7 +143,7 @@ internal fun BarActions(
     },
     modifier = modifier,
     // The three dots count too.
-    maxItemCount = (if (isLargeText()) 1 else shown) + 1,
+    maxItemCount = (if (isLargeText()) minOf(shown, 1) else shown) + 1,
 ) {
     actions.forEach { action ->
         // Material's own item leaves the name of its button to the icon, which would be read twice in the menu.

@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -24,8 +23,8 @@ internal fun SqlBlock(
     color = MaterialTheme.colorScheme.surfaceContainerHighest,
     shape = MaterialTheme.shapes.small,
 ) {
-    SelectionContainer {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    SelectableContent(Modifier.padding(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(sql, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
             if (note != null) Text(note, style = MaterialTheme.typography.bodySmall)
         }

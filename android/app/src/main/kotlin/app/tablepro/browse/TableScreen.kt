@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
@@ -27,8 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tablepro.R
@@ -40,9 +37,10 @@ import app.tablepro.common.LoadingPlaceholder
 import app.tablepro.common.PageBar
 import app.tablepro.common.Place
 import app.tablepro.common.Placeholder
+import app.tablepro.common.ProgressLine
 import app.tablepro.common.barScrolling
+import app.tablepro.common.isLargeText
 import app.tablepro.common.isWindowOnItsSide
-import app.tablepro.common.rememberIsLate
 import app.tablepro.common.withoutTop
 import app.tablepro.grid.DataRows
 import app.tablepro.grid.SelectionBar
@@ -247,7 +245,8 @@ private fun TableActionButtons(
     val add = onAdd?.let { BarAction(stringResource(R.string.table_add_row), R.drawable.ic_add, onClick = it) }
     Box {
         BarActions(
-            shown = if (add == null) 1 else 2,
+            // The pages are in this bar too then, and the name of the table has to fit.
+            shown = if (isWindowOnItsSide() && isLargeText()) 0 else 1,
             listOfNotNull(add, layoutAction(layout, actions.onChooseLayout), selectAction(grid), sort, refresh),
         )
         if (picksSort) SortSheet(grid, uiState.view.sort, actions.onSort, onClose = { picksSort = false })
@@ -281,7 +280,7 @@ private fun Rows(
         return
     }
     Column(modifier) {
-        if (uiState.isReading) ReadingLine()
+        if (uiState.isReading) ProgressLine(stringResource(R.string.table_reading))
         if (error != null) {
             ErrorNotice(
                 stringResource(R.string.table_failed),
@@ -336,12 +335,4 @@ private fun Rows(
             }
         }
     }
-}
-
-/** Over the page before, which stays until the next one is here. */
-@Composable
-private fun ReadingLine() {
-    if (!rememberIsLate()) return
-    val label = stringResource(R.string.table_reading)
-    LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = label })
 }

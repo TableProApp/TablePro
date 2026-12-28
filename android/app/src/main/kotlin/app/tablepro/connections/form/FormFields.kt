@@ -47,6 +47,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.tablepro.R
+import app.tablepro.common.keepInView
 import kotlinx.coroutines.flow.drop
 
 @Composable
@@ -82,7 +83,7 @@ fun FormTextField(
     OnTextChange(field, onTextChange)
     OutlinedTextField(
         state = field,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.keepInView().fillMaxWidth(),
         label = { Text(stringResource(label)) },
         supportingText = supportingText(problem ?: hint),
         isError = problem != null,
@@ -107,7 +108,7 @@ fun FormSecretField(
     OnTextChange(field, onTextChange)
     OutlinedSecureTextField(
         state = field,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.keepInView().fillMaxWidth(),
         label = { Text(stringResource(label)) },
         trailingIcon = {
             IconButton(onClick = { isShown = !isShown }) {

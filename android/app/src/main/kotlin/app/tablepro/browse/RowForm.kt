@@ -47,6 +47,7 @@ import app.tablepro.common.MenuAction
 import app.tablepro.common.MoreMenu
 import app.tablepro.common.SEPARATOR
 import app.tablepro.common.fieldProblem
+import app.tablepro.common.keepInView
 import app.tablepro.ffi.ValueKind
 import app.tablepro.model.browse.EditField
 import app.tablepro.model.browse.FieldDraft
@@ -126,6 +127,7 @@ private fun TypedField(
         state = typed.state,
         modifier =
             modifier
+                .keepInView()
                 .fillMaxWidth()
                 .onFocusChanged {
                     if (hadFocus && !it.isFocused) onCheck()

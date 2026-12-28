@@ -3,7 +3,6 @@ package app.tablepro.browse
 import android.icu.text.NumberFormat
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -15,7 +14,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -30,7 +28,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.tablepro.R
@@ -42,10 +39,11 @@ import app.tablepro.common.MenuAction
 import app.tablepro.common.MoreMenu
 import app.tablepro.common.PageItem
 import app.tablepro.common.Placeholder
+import app.tablepro.common.ProgressLine
 import app.tablepro.common.SearchField
+import app.tablepro.common.aboveKeyboard
 import app.tablepro.common.onSecondaryClick
 import app.tablepro.common.rememberBarScrolling
-import app.tablepro.common.rememberIsLate
 import app.tablepro.common.rememberMenuState
 import app.tablepro.common.sides
 import app.tablepro.common.withRoomForButton
@@ -95,8 +93,8 @@ fun ObjectsScreen(
             )
         },
     ) { insets ->
-        val sides = insets.withoutTop()
-        Column(Modifier.padding(top = insets.calculateTopPadding()).consumeWindowInsets(insets).imePadding()) {
+        val sides = insets.withoutTop().aboveKeyboard()
+        Column(Modifier.padding(top = insets.calculateTopPadding()).imePadding()) {
             when (val objects = uiState.list) {
                 ObjectList.Loading -> {
                     LoadingPlaceholder(stringResource(R.string.loading), Modifier.padding(sides))
@@ -164,7 +162,6 @@ private fun Objects(
         )
         return
     }
-    val isSlow = objects.isSearching && rememberIsLate()
     val search = rememberTextFieldState(uiState.search)
     LazyColumn(modifier.fillMaxSize(), list, contentPadding = insets) {
         objects.refreshError?.let { error ->
@@ -185,7 +182,9 @@ private fun Objects(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 actions.onSearch,
             )
-            if (isSlow) SearchingLine()
+            if (objects.isSearching) {
+                ProgressLine(stringResource(R.string.objects_searching), Modifier.padding(horizontal = 16.dp))
+            }
         }
         if (objects.isCut) {
             item(key = "cut", contentType = "none") {
@@ -207,14 +206,6 @@ private fun Objects(
         }
         sections(objects, current, onOpen)
     }
-}
-
-@Composable
-private fun SearchingLine() {
-    val label = stringResource(R.string.objects_searching)
-    LinearProgressIndicator(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp).semantics { contentDescription = label },
-    )
 }
 
 private fun LazyListScope.sections(

@@ -3,7 +3,6 @@ package app.tablepro.history
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -60,6 +59,7 @@ import app.tablepro.common.Placeholder
 import app.tablepro.common.SEPARATOR
 import app.tablepro.common.SearchField
 import app.tablepro.common.UndoSnackbar
+import app.tablepro.common.aboveKeyboard
 import app.tablepro.common.floatingButtonRoom
 import app.tablepro.common.onSecondaryClick
 import app.tablepro.common.rememberBarScrolling
@@ -180,8 +180,8 @@ fun HistoryScreen(
         },
         snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = floatingButtonRoom())) },
     ) { insets ->
-        val sides = insets.withoutTop()
-        Column(Modifier.padding(top = insets.calculateTopPadding()).consumeWindowInsets(insets).imePadding()) {
+        val sides = insets.withoutTop().aboveKeyboard()
+        Column(Modifier.padding(top = insets.calculateTopPadding()).imePadding()) {
             uiState.failure?.let {
                 ErrorNotice(stringResource(R.string.history_change_failed), it, onClose = actions.onDismissFailure)
             }

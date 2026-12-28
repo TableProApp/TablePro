@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -128,7 +130,9 @@ class WorkspaceScreenTest {
     fun `on a phone a page has the room of the sections`() {
         show(WorkspaceStatus.Connected(SessionHealthTag.Online), depth = 2)
 
-        compose.onNode(hasText("Queries") and isSelectable()).assertIsNotDisplayed()
+        val section = compose.onNode(hasText("Queries") and isSelectable()).assertIsNotDisplayed()
+        section.requestFocus()
+        section.assertIsNotFocused()
     }
 
     @Test

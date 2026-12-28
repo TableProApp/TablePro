@@ -120,7 +120,7 @@
     <string name="query_unknown_write">The server may have run this statement. Look at the data before you run it again.</string>
     <!-- %1$s is a list, such as "temporary tables, session settings". -->
     <string name="query_lost_state">These went with it: %1$s.</string>
-    <string name="query_lost_next">The next run opens a new one.</string>
+    <string name="query_lost_next">The next run opens a new connection.</string>
     <string name="state_temporary_objects">temporary tables</string>
     <string name="state_settings">session settings</string>
     <string name="state_variables">variables</string>

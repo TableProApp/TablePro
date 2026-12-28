@@ -60,6 +60,7 @@ import app.tablepro.R
 import app.tablepro.common.BarButton
 import app.tablepro.common.OptionsSheet
 import app.tablepro.common.isLargeText
+import app.tablepro.common.isWindowOnItsSide
 import app.tablepro.model.browse.PageView
 import app.tablepro.model.browse.RowCount
 
@@ -125,7 +126,13 @@ internal fun RowScope.PageButtons(
         TextButton(onClick = { isOpen = true }, contentPadding = PaddingValues(horizontal = 12.dp)) {
             Text(
                 // How many there are is a tap away, and the rows here are not.
-                if (isLargeText()) rangeText(uiState.view, uiState.rowsShown, RowCount.Unknown) else range,
+                if (isLargeText() ||
+                    isWindowOnItsSide()
+                ) {
+                    rangeText(uiState.view, uiState.rowsShown, RowCount.Unknown)
+                } else {
+                    range
+                },
                 Modifier.semantics { contentDescription = label },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

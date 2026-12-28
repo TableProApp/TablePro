@@ -3,9 +3,9 @@ package app.tablepro.browse
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FlexibleBottomAppBar
@@ -54,6 +53,8 @@ import app.tablepro.common.NoticeAction
 import app.tablepro.common.PageBar
 import app.tablepro.common.Place
 import app.tablepro.common.Placeholder
+import app.tablepro.common.SelectableContent
+import app.tablepro.common.aboveKeyboard
 import app.tablepro.common.barScrolling
 import app.tablepro.common.isWindowOnItsSide
 import app.tablepro.common.withoutTop
@@ -230,9 +231,9 @@ fun RowScreen(
             }
 
             is RowUiState.Editing -> {
-                Column(Modifier.fillMaxSize().consumeWindowInsets(insets).imePadding()) {
+                Column(Modifier.fillMaxSize().imePadding()) {
                     Column(Modifier.padding(top = insets.calculateTopPadding())) { FormNotices(uiState, actions) }
-                    RowForm(uiState, actions.form, insets.withoutTop())
+                    RowForm(uiState, actions.form, insets.withoutTop().aboveKeyboard())
                 }
             }
         }
@@ -459,10 +460,11 @@ internal fun FieldName(
     isKey: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    // The type goes below a name that needs the whole line.
+    FlowRow(
         modifier,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         if (isKey) {
             Icon(
@@ -472,11 +474,10 @@ internal fun FieldName(
                 tint = MaterialTheme.colorScheme.primary,
             )
         }
-        Text(name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge)
+        Text(name, style = MaterialTheme.typography.labelLarge)
         if (typeName.isNotEmpty()) {
             Text(
                 typeName,
-                Modifier.weight(1f, fill = false),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelMedium,
             )
@@ -500,7 +501,7 @@ private fun ValueText(value: FieldValue) {
             style = MaterialTheme.typography.bodyLarge,
         )
     } else {
-        SelectionContainer {
+        SelectableContent {
             Text(
                 (value as FieldValue.Text).text,
                 fontFamily = FontFamily.Monospace,

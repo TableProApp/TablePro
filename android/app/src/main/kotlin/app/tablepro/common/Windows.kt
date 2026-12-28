@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.plus
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TopAppBarColors
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
@@ -55,18 +56,26 @@ internal fun isWindowOnItsSide(): Boolean =
 internal fun barScrolling(): TopAppBarScrollBehavior =
     if (isTallWindow()) TopAppBarDefaults.pinnedScrollBehavior() else TopAppBarDefaults.enterAlwaysScrollBehavior()
 
-/** Whether the keyboard leaves only a few lines of the window, which are for what is typed and the keys for it. */
+/** A bar that leaves needs no color of its own, which would stay behind the clock as a patch over one of two pages. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun barColors(): TopAppBarColors {
+    val colors = TopAppBarDefaults.topAppBarColors()
+    return if (isTallWindow()) colors else colors.copy(scrolledContainerColor = colors.containerColor)
+}
+
+/** Whether the keyboard leaves less than [room], a few lines, which are for what is typed and the keys for it. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun isCrampedByKeyboard(): Boolean {
+internal fun isCrampedByKeyboard(room: Dp = CRAMPED * LocalDensity.current.fontScale.coerceAtLeast(1f)): Boolean {
     val density = LocalDensity.current
     val height = LocalWindowInfo.current.containerSize.height
     val keyboard = WindowInsets.ime
-    val isCramped by remember(density, height, keyboard) {
+    val isCramped by remember(density, height, keyboard, room) {
         derivedStateOf {
             // Not in every step of the keyboard's way up.
             val covered = keyboard.getBottom(density)
-            covered > 0 && height - covered < with(density) { CRAMPED.toPx() * density.fontScale.coerceAtLeast(1f) }
+            covered > 0 && height - covered < with(density) { room.toPx() }
         }
     }
     return isCramped

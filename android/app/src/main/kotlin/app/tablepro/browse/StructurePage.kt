@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -24,6 +23,7 @@ import app.tablepro.R
 import app.tablepro.common.ErrorPlaceholder
 import app.tablepro.common.ListHeading
 import app.tablepro.common.LoadingPlaceholder
+import app.tablepro.common.SelectableContent
 import app.tablepro.ffi.StructureColumn
 import app.tablepro.ffi.StructureForeignKey
 import app.tablepro.ffi.StructureIndex
@@ -144,7 +144,7 @@ internal fun Sql(
 ) {
     val copier = rememberCopier()
     Column(modifier.fillMaxWidth()) {
-        SelectionContainer {
+        SelectableContent {
             Text(sql, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
         }
         TextButton(onClick = { copier.copyText(sql) }, Modifier.align(Alignment.End)) {

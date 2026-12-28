@@ -31,6 +31,7 @@ import app.tablepro.common.MenuAction
 import app.tablepro.common.MoreMenu
 import app.tablepro.common.PlaceLine
 import app.tablepro.common.SEPARATOR
+import app.tablepro.common.barColors
 import app.tablepro.interop.Environment
 import app.tablepro.model.browse.ObjectsUiState
 import app.tablepro.model.browse.Places
@@ -106,6 +107,7 @@ internal fun WorkspaceBar(
             if (info != null && state.connection != null) ConnectionInfoSheet(state.connection, info, on.onCloseInfo)
         }
     },
+    colors = barColors(),
     scrollBehavior = scrolling,
 )
 

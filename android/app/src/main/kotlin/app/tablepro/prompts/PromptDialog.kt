@@ -6,12 +6,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -41,7 +41,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import app.tablepro.R
+import app.tablepro.common.SelectableContent
+import app.tablepro.common.isCrampedByKeyboard
 import app.tablepro.ffi.PromptFieldInfo
 import app.tablepro.ffi.PromptPurposeTag
 import app.tablepro.ffi.PromptReasonTag
@@ -65,15 +68,26 @@ private fun TextDialog(question: Question) {
     val request = question.request
     var remember by rememberSaveable { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
+    // On a phone on its side the title and the buttons scroll with the rest, or nothing is left for the field.
+    val isCramped = isCrampedByKeyboard(DIALOG)
+    val connect =
+        @Composable {
+            TextButton(onClick = { question.answer(remember) }) { Text(stringResource(R.string.workspace_connect)) }
+        }
+    val cancel = @Composable { TextButton(onClick = question::dismiss) { Text(stringResource(R.string.cancel)) } }
     AlertDialog(
         onDismissRequest = question::dismiss,
-        icon = { Icon(painterResource(request.purpose.icon), contentDescription = null) },
-        title = { Text(request.title()) },
+        modifier = Modifier.imePadding(),
+        // Between the bars and the keyboard, or its buttons could be behind that.
+        properties = DialogProperties(decorFitsSystemWindows = false),
+        icon = if (isCramped) null else ({ Icon(painterResource(request.purpose.icon), contentDescription = null) }),
+        title = if (isCramped) null else ({ Text(request.title()) }),
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                if (isCramped) Text(request.title(), style = MaterialTheme.typography.titleMedium)
                 Text(request.body())
                 request.fields.forEachIndexed { index, field ->
                     AnswerField(
@@ -87,15 +101,22 @@ private fun TextDialog(question: Question) {
                     )
                 }
                 if (request.offerRemember) RememberChoice(remember, onRememberChange = { remember = it })
+                if (isCramped) {
+                    Row(Modifier.align(Alignment.End)) {
+                        cancel()
+                        connect()
+                    }
+                }
             }
         },
-        confirmButton = {
-            TextButton(onClick = { question.answer(remember) }) { Text(stringResource(R.string.workspace_connect)) }
-        },
-        dismissButton = { TextButton(onClick = question::dismiss) { Text(stringResource(R.string.cancel)) } },
+        confirmButton = { if (!isCramped) connect() },
+        dismissButton = if (isCramped) null else cancel,
     )
     if (request.fields.isNotEmpty()) LaunchedEffect(Unit) { focus.requestFocus() }
 }
+
+/** What a dialog takes up around a field. */
+private val DIALOG = 240.dp
 
 @Composable
 private fun AnswerField(
@@ -190,7 +211,7 @@ fun Fingerprint(
     fingerprint: String,
     modifier: Modifier = Modifier,
 ) {
-    SelectionContainer(modifier) {
+    SelectableContent(modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(algorithm, style = MaterialTheme.typography.labelLarge)
             Text(fingerprint, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
