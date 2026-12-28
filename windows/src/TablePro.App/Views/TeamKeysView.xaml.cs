@@ -464,6 +464,8 @@ public sealed partial class TeamKeysView : UserControl
             // The pass that reads the team failed, as offline.
             TeamKeyStatus.ReadingKeys when model.LoadFailure is { } failure => Strings.Error(failure),
             TeamKeyStatus.Holder => Strings.Format("TeamKeyStatus_Holder", snapshot.Version ?? 0),
+            TeamKeyStatus.RotationDue when model.RotationWaitsFor is { Count: > 0 } waits =>
+                Strings.Format("TeamKeyStatus_RotationWaits", Names(waits)),
             _ => TeamText.KeyStatus(status),
         };
     }
@@ -493,6 +495,8 @@ public sealed partial class TeamKeysView : UserControl
                     _encryption.GetValueOrDefault(model.Team.Id))),
             TeamKeyStatus.AwaitingConfirmation or TeamKeyStatus.AwaitingAnotherAdmin =>
                 ActionButton("TeamKeysShowWords", "TeamShowMyWordsButton", () => TeamDialogs.OwnWordsAsync(this, _workbench)),
+            TeamKeyStatus.RotationDue when model.Team.ManagesKeys && model.RotationWaitsFor is { Count: > 0 } waits =>
+                ActionButton("TeamKeysRotateWithout", "TeamRotateWithout", () => RotateWithoutAsync(model, waits)),
             TeamKeyStatus.RotationDue when model.Team.ManagesKeys =>
                 ActionButton("TeamKeysRotate", "TeamRotate", () => RotateAsync(model, "TeamRotateTitle", "TeamRotateMessage")),
             _ => null,
@@ -577,9 +581,25 @@ public sealed partial class TeamKeysView : UserControl
                 Strings.Get("TeamRotateButton"),
                 "TeamRotateDialog").ConfigureAwait(true))
         {
-            await model.RotateAsync().ConfigureAwait(true);
+            await model.RotateAsync([]).ConfigureAwait(true);
         }
     }
+
+    private async Task RotateWithoutAsync(TeamKeysModel model, IReadOnlyList<MemberKeys> waits)
+    {
+        if (await KeyDialogs.ConfirmAsync(
+                this,
+                Strings.Format("TeamRotateWithoutTitle", Names(waits)),
+                Strings.Get("TeamRotateWithoutMessage"),
+                Strings.Get("TeamRotateButton"),
+                "TeamRotateWithoutDialog").ConfigureAwait(true))
+        {
+            await model.RotateAsync([.. waits.Select(member => member.Account)]).ConfigureAwait(true);
+        }
+    }
+
+    private static string Names(IReadOnlyList<MemberKeys> members) =>
+        Strings.ListAnd([.. members.Select(TeamText.MemberName)]);
 
     private async void OnShowMyWords(object sender, RoutedEventArgs e) =>
         await TeamDialogs.OwnWordsAsync(this, _workbench).ConfigureAwait(true);

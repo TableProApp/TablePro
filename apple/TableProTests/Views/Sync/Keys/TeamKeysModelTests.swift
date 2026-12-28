@@ -182,6 +182,19 @@ struct TeamKeysModelTests {
         ])
     }
 
+    @Test("A due rotation goes on without the holders it waits for")
+    func rotateWithoutTheOnesItWaitsFor() async {
+        let newer = F.member(F.bo, name: "Bo", status: .updateNeeded, isHolder: true)
+        service.update { $0.snapshot = F.snapshot(rotationDue: true, members: [newer]) }
+        let model = model(role: .owner)
+        await model.load()
+
+        #expect(model.rotationWaitsFor == [newer])
+        await model.rotate(without: model.rotationWaitsFor.map(\.account))
+
+        #expect(service.calls == [.rotate(team: F.teamID, remove: [F.bo])])
+    }
+
     @Test("A notice's action opens the sheet it asks for")
     func noticeActionsOpenSheets() async {
         let model = model()

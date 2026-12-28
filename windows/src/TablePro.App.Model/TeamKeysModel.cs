@@ -178,7 +178,7 @@ public sealed class TeamKeysModel
         }
 
         // Only an owner restarts, and only while no one on the roster holds the key.
-        if (!snapshot.Holder && !snapshot.Members.Any(member => member.Status == MemberKeyStatus.Holder))
+        if (!snapshot.Holder && !snapshot.Members.Any(member => member.Holder))
         {
             return TeamKeyStatus.NoHolderLeft;
         }
@@ -224,6 +224,12 @@ public sealed class TeamKeysModel
 
     public IReadOnlyList<MemberKeys> RestartWaitsForKeyChange => Snapshot is { } snapshot
         ? [.. snapshot.Members.Where(member => !member.IsSelf && member.Status == MemberKeyStatus.Alert)]
+        : [];
+
+    // A rotation that is due waits for these members: they hold the key, and this version can't read their newest keys.
+    public IReadOnlyList<MemberKeys> RotationWaitsFor => Snapshot is { } snapshot && Status == TeamKeyStatus.RotationDue
+        ? [.. snapshot.Members.Where(member =>
+            !member.IsSelf && member.Holder && member.Status == MemberKeyStatus.UpdateNeeded)]
         : [];
 
     public MemberKeys? Member(string account) => Snapshot?.Members.FirstOrDefault(member => member.Account == account);
@@ -357,8 +363,8 @@ public sealed class TeamKeysModel
         });
     }
 
-    public Task<bool> RotateAsync() =>
-        PerformAsync(TeamKeysWork.Rotating, calls => calls.RotateTeamKeyAsync(Team.Id, []));
+    public Task<bool> RotateAsync(IReadOnlyList<string> without) =>
+        PerformAsync(TeamKeysWork.Rotating, calls => calls.RotateTeamKeyAsync(Team.Id, without));
 
     public Task<bool> RestartAsync(IReadOnlyList<string> confirming) =>
         PerformAsync(TeamKeysWork.Restarting, calls => calls.RestartTeamKeyAsync(Team.Id, confirming));

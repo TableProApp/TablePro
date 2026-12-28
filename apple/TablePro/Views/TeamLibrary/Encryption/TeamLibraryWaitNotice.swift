@@ -121,7 +121,12 @@ internal struct TeamLibraryWaitPresentation: Equatable {
         case .updateNeeded:
             severity = .warning
             title = Self.format(String(localized: "Update TablePro to change “%@”"), wait)
-            detail = String(localized: "The team key was changed by a newer version of TablePro. Changes stay on this Mac until you update it.")
+            detail = String(
+                localized: """
+                    Keys this team uses may have been changed by a newer version of TablePro, so changes stay on this Mac for now. Update \
+                    TablePro. If it's already up to date, use Sync Now in Settings > Sync.
+                    """
+            )
             action = .update
         case .itemsInTheClear(let count):
             severity = .info

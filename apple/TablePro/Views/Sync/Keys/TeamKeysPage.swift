@@ -87,6 +87,21 @@ internal struct TeamKeysPage: View {
                 Task { await model.rotate() }
             }
         }
+        .messageAlert(isPresented: $model.asksRotationWithoutThem) { [model] in
+            let members = model.rotationWaitsFor
+            return .command(
+                String(format: String(localized: "Rotate the Team Key Without %@?"), TeamKeysPresentation.names(members)),
+                message: String(
+                    localized: """
+                        They can't open anything the team shares after this until an owner or admin confirms them again. Everyone \
+                        else who is confirmed gets the new key.
+                        """
+                ),
+                verb: String(localized: "Rotate")
+            ) {
+                Task { await model.rotate(without: members.map(\.account)) }
+            }
+        }
         .messageAlert($model.pendingReconfirm) { [model] device in
             .command(
                 device.deviceName.map { String(format: String(localized: "Confirm “%@” Again?"), $0) }
@@ -258,6 +273,15 @@ private struct TeamKeyStatusSection: View {
                     : String(localized: "A team key rotation is due. New passwords for this team wait until the key is rotated.")),
                 title: String(localized: "Rotate Team Key…")
             ) { model.asksRotation = true }
+        case .rotationWaits(let members):
+            if model.team.managesKeys {
+                actionRow(
+                    NoticeLabel(TeamKeysPresentation.rotationWaitsText(for: members)),
+                    title: String(localized: "Rotate Without Them…")
+                ) { model.asksRotationWithoutThem = true }
+            } else {
+                NoticeLabel(TeamKeysPresentation.rotationWaitsText(for: members))
+            }
         case .holder(let version):
             LabeledContent(String(localized: "Team key")) {
                 Text(String(format: String(localized: "Version %lld"), Int64(version)))

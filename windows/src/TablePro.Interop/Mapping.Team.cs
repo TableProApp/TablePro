@@ -151,7 +151,8 @@ internal static partial class Mapping
                 Native.MemberKeyStatusTag.Alert => MemberKeyStatus.Alert,
                 Native.MemberKeyStatusTag.UpdateNeeded => MemberKeyStatus.UpdateNeeded,
                 _ => MemberKeyStatus.NoKeys,
-            }))],
+            },
+            member.Holder))],
         [.. keys.Stopped.Select(stopped => new StoppedDevice(
             stopped.Account,
             stopped.Name,

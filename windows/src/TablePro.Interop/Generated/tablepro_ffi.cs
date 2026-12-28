@@ -53232,7 +53232,8 @@ internal record MemberKeysInfo (
     string? Email, 
     bool IsSelf, 
     TeamRoleTag Role, 
-    MemberKeyStatusTag Status
+    MemberKeyStatusTag Status, 
+    bool Holder
 ) {
 }
 
@@ -53246,7 +53247,8 @@ class FfiConverterTypeMemberKeysInfo: FfiConverterRustBuffer<MemberKeysInfo> {
             Email: FfiConverterOptionalString.INSTANCE.Read(stream),
             IsSelf: FfiConverterBoolean.INSTANCE.Read(stream),
             Role: FfiConverterTypeTeamRoleTag.INSTANCE.Read(stream),
-            Status: FfiConverterTypeMemberKeyStatusTag.INSTANCE.Read(stream)
+            Status: FfiConverterTypeMemberKeyStatusTag.INSTANCE.Read(stream),
+            Holder: FfiConverterBoolean.INSTANCE.Read(stream)
         );
     }
 
@@ -53257,7 +53259,8 @@ class FfiConverterTypeMemberKeysInfo: FfiConverterRustBuffer<MemberKeysInfo> {
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Email)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.IsSelf)
             + FfiConverterTypeTeamRoleTag.INSTANCE.AllocationSize(value.Role)
-            + FfiConverterTypeMemberKeyStatusTag.INSTANCE.AllocationSize(value.Status);
+            + FfiConverterTypeMemberKeyStatusTag.INSTANCE.AllocationSize(value.Status)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Holder);
     }
 
     public override void Write(MemberKeysInfo value, BigEndianStream stream) {
@@ -53267,6 +53270,7 @@ class FfiConverterTypeMemberKeysInfo: FfiConverterRustBuffer<MemberKeysInfo> {
             FfiConverterBoolean.INSTANCE.Write(value.IsSelf, stream);
             FfiConverterTypeTeamRoleTag.INSTANCE.Write(value.Role, stream);
             FfiConverterTypeMemberKeyStatusTag.INSTANCE.Write(value.Status, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.Holder, stream);
     }
 }
 

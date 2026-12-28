@@ -63,6 +63,7 @@ internal final class TeamKeysModel: ObservableObject {
     @Published var failure: AccountActionFailure?
     @Published var pendingReconfirm: TeamStoppedDevice?
     @Published var asksRotation = false
+    @Published var asksRotationWithoutThem = false
 
     let team: TeamKeysTeam
     let service: any TeamKeysService
@@ -98,6 +99,11 @@ internal final class TeamKeysModel: ObservableObject {
 
     var status: TeamKeyStatus? {
         snapshot.map { TeamKeysPresentation.status($0, team: team) }
+    }
+
+    var rotationWaitsFor: [TeamMemberKeys] {
+        guard case .rotationWaits(let members) = status else { return [] }
+        return members
     }
 
     var canWrapCurrentVersion: Bool {
@@ -191,9 +197,9 @@ internal final class TeamKeysModel: ObservableObject {
         }
     }
 
-    func rotate() async {
+    func rotate(without accounts: [String] = []) async {
         await perform(.rotating, failureTitle: String(localized: "Couldn't Rotate the Team Key")) { [service, team] in
-            try await service.rotateTeamKey(team: team.id, remove: [])
+            try await service.rotateTeamKey(team: team.id, remove: accounts)
         }
     }
 

@@ -64,6 +64,21 @@ struct TeamKeysPresentationTests {
         #expect(TeamKeysFailureText.message(code: "keys.suite") == TeamKeysFailureText.updateNeeded)
     }
 
+    @Test("A due rotation names the holders whose newest keys this version can't read, and they still count as holders")
+    func rotationWaitsForHoldersPastThisVersion() {
+        let newer = F.member(F.bo, name: "Bo", status: .updateNeeded, isHolder: true)
+        let unconfirmed = F.member(F.ana, name: "Ana", status: .updateNeeded)
+        let owner = F.keysTeam(role: .owner)
+        let due = F.snapshot(rotationDue: true, members: [newer, unconfirmed])
+        let fine = F.snapshot(members: [newer, unconfirmed])
+        let left = F.snapshot(holder: false, members: [newer])
+
+        #expect(TeamKeysPresentation.status(due, team: owner) == .rotationWaits(for: [newer]))
+        #expect(TeamKeysPresentation.status(fine, team: owner) == .holder(version: 3))
+        #expect(TeamKeysPresentation.status(left, team: owner) == .awaitingConfirmation)
+        #expect(TeamKeysPresentation.rotationWaitsText(for: [newer]).contains("Bo"))
+    }
+
     @Test("With no holder on the roster only an owner is offered the restart")
     func noHolderLeftOffersTheOwnerARestart() {
         let snapshot = F.snapshot(holder: false, members: [

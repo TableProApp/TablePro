@@ -139,7 +139,12 @@ internal enum TeamLibraryPublishing {
         case .keyEnded:
             return String(localized: "The team key ended on this Mac, so your changes stay on this Mac. The owner needs to create a new team and share the items there.")
         case .updateNeeded:
-            return String(localized: "The team key was changed by a newer version of TablePro. Changes stay on this Mac until you update it.")
+            return String(
+                localized: """
+                    Keys this team uses may have been changed by a newer version of TablePro, so changes stay on this Mac for now. Update \
+                    TablePro. If it's already up to date, use Sync Now in Settings > Sync.
+                    """
+            )
         case .sealingUndone:
             return String(localized: "The server says this team is no longer encrypted. TablePro sends nothing.")
         case .serverTooOld:

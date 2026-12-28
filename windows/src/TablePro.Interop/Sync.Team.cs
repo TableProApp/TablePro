@@ -188,13 +188,15 @@ public enum MemberKeyStatus
     UpdateNeeded,
 }
 
+// Holder is whether the member holds the current key, which UpdateNeeded does not say.
 public sealed record MemberKeys(
     string Account,
     string? Name,
     string? Email,
     bool IsSelf,
     TeamRole Role,
-    MemberKeyStatus Status);
+    MemberKeyStatus Status,
+    bool Holder);
 
 // A device a team stopped on, which an owner or admin confirms again by rotating when CanReconfirm.
 public sealed record StoppedDevice(

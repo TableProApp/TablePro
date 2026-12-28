@@ -27,9 +27,18 @@ enum TeamKeysFixtures {
         name: String? = nil,
         isYou: Bool = false,
         role: TeamRoleTag = .member,
-        status: MemberKeyStatusTag
+        status: MemberKeyStatusTag,
+        isHolder: Bool? = nil
     ) -> TeamMemberKeys {
-        TeamMemberKeys(account: account, name: name, email: nil, isYou: isYou, role: role, status: status)
+        TeamMemberKeys(
+            account: account,
+            name: name,
+            email: nil,
+            isYou: isYou,
+            role: role,
+            status: status,
+            isHolder: isHolder ?? (status == .holder)
+        )
     }
 
     static func snapshot(

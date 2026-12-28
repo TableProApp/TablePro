@@ -24,6 +24,8 @@ internal enum TeamKeyStatus: Equatable {
     // This account waits while it is the team's only owner or admin, so a holder must be made an admin first.
     case awaitingAnotherAdmin
     case rotationDue
+    // The rotation waits for these members: they hold the key, and this version can't read their newest keys.
+    case rotationWaits(for: [TeamMemberKeys])
     case holder(version: UInt32)
 }
 
@@ -73,13 +75,15 @@ internal enum TeamKeysPresentation {
             return .readingKeys
         }
         // 0056, Teams, No holder left: only an owner restarts, and only while no one on the roster holds the key.
-        if !snapshot.holder, !snapshot.members.contains(where: { $0.status == .holder }) {
+        if !snapshot.holder, !snapshot.members.contains(where: \.isHolder) {
             return .noHolderLeft(canRestart: team.role == .owner)
         }
         if !snapshot.holder {
             return snapshot.soleConfirmer ? .awaitingAnotherAdmin : .awaitingConfirmation
         }
-        return snapshot.rotationDue ? .rotationDue : .holder(version: version)
+        guard snapshot.rotationDue else { return .holder(version: version) }
+        let waits = snapshot.members.filter { !$0.isYou && $0.isHolder && $0.status == .updateNeeded }
+        return waits.isEmpty ? .rotationDue : .rotationWaits(for: waits)
     }
 
     // Wrapping the current version is a write under the team key, so a stopped Mac and a non-holder confirm no one.
@@ -115,7 +119,7 @@ internal enum TeamKeysPresentation {
         case .awaitingConfirmation: String(localized: "Waiting for confirmation")
         case .noKeys: String(localized: "Waiting for this person to set up their keys")
         case .alert: String(localized: "Keys changed")
-        case .updateNeeded: String(localized: "Uses a newer TablePro. Update this Mac to share keys with this person.")
+        case .updateNeeded: String(localized: "May use a newer TablePro. Update this Mac to share keys with this person.")
         }
     }
 
@@ -221,6 +225,22 @@ internal enum TeamKeysPresentation {
             : String(localized: "Every confirmed member gets the new key. New passwords for this team can be saved again once it is done.")
     }
 
+    static func rotationWaitsText(for members: [TeamMemberKeys]) -> String {
+        String(
+            format: String(
+                localized: """
+                    A team key change is due, but this version of TablePro can't read the newest keys of %@. Update TablePro on \
+                    this Mac. If it's already up to date, an owner or admin can rotate the key without them.
+                    """
+            ),
+            names(members)
+        )
+    }
+
+    static func names(_ members: [TeamMemberKeys]) -> String {
+        members.map(\.displayName).formatted(.list(type: .and))
+    }
+
     // What someone standing in for the member would get. `sharesKey` is false on a Mac that only pins the keys.
     static func uncomparedWarning(_ member: TeamMemberKeys, team: String, sharesKey: Bool, opensLibrary: Bool) -> String {
         guard sharesKey else {
@@ -280,7 +300,12 @@ internal enum TeamKeysFailureText {
     }
 
     static var updateNeeded: String {
-        String(localized: "These keys were changed by a newer version of TablePro. Update TablePro on this Mac to use them.")
+        String(
+            localized: """
+                Keys this team uses may have been changed by a newer version of TablePro. Update TablePro on this Mac. If it's \
+                already up to date, use Sync Now in Settings > Sync.
+                """
+        )
     }
 
     private static var generic: String {

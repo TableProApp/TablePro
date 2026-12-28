@@ -168,14 +168,24 @@ internal final class ResetKeysModel: ObservableObject {
         }
     }
 
-    // Only a device certified at the current `av` cancels without the recovery key.
+    // Keys this version can't read are not lost, so a reset waits for the update.
+    var resetsAfterUpdating: Bool {
+        keyState == .locked(cause: .updateNeeded)
+    }
+
+    // Only a device certified at the current `av` cancels without the recovery key. A Mac that waits for an update may
+    // be one, so it offers both ways.
     var cancelsWithoutRecoveryKey: Bool {
         if case .approved = keyState { return true }
-        return false
+        return resetsAfterUpdating
+    }
+
+    var offersRecoveryKeyToCancel: Bool {
+        resetsAfterUpdating || !cancelsWithoutRecoveryKey
     }
 
     func canActivate(_ reset: PendingResetInfo) -> Bool {
-        reset.mine && reset.state == .pending && now() >= Self.date(reset.heldUntilUs)
+        reset.mine && reset.state == .pending && now() >= Self.date(reset.heldUntilUs) && !resetsAfterUpdating
     }
 
     static func date(_ microseconds: Int64) -> Date {

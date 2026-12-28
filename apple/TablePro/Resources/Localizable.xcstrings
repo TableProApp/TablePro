@@ -51714,7 +51714,7 @@
         }
       }
     },
-    "A newer version of TablePro on another device changed your keys. Update TablePro on this Mac to sync again. Nothing on this Mac is lost." : {
+    "A newer version of TablePro on another device may have changed your keys. Nothing on this Mac is lost. Update TablePro on this Mac to sync again. If it's already up to date, use Sync Now in Settings > Sync, or sign out and sign in again." : {
 
     },
     "A node cannot be moved. Add it under the new key and delete this one." : {
@@ -55858,6 +55858,9 @@
           }
         }
       }
+    },
+    "A team key change is due, but this version of TablePro can't read the newest keys of %@. Update TablePro on this Mac. If it's already up to date, an owner or admin can rotate the key without them." : {
+
     },
     "A team key change is due. A computer that holds the key finishes it the next time it syncs. Check again after that." : {
 
@@ -247646,6 +247649,12 @@
         }
       }
     },
+    "Keys this team uses may have been changed by a newer version of TablePro, so changes stay on this Mac for now. Update TablePro. If it's already up to date, use Sync Now in Settings > Sync." : {
+
+    },
+    "Keys this team uses may have been changed by a newer version of TablePro. Update TablePro on this Mac. If it's already up to date, use Sync Now in Settings > Sync." : {
+
+    },
     "Keyspace Hit Ratio" : {
       "localizations" : {
         "fr" : {
@@ -267521,6 +267530,9 @@
           }
         }
       }
+    },
+    "May use a newer TablePro. Update this Mac to share keys with this person." : {
+
     },
     "MCP Access Request" : {
       "extractionState" : "stale",
@@ -363085,6 +363097,9 @@
         }
       }
     },
+    "Rotate the Team Key Without %@?" : {
+
+    },
     "Rotate the team key?" : {
       "localizations" : {
         "fr" : {
@@ -363164,6 +363179,9 @@
           }
         }
       }
+    },
+    "Rotate Without Them…" : {
+
     },
     "Round trip in milliseconds" : {
       "localizations" : {
@@ -482129,9 +482147,6 @@
     "The team key of “%@” was started over" : {
 
     },
-    "The team key was changed by a newer version of TablePro. Changes stay on this Mac until you update it." : {
-
-    },
     "The Team Key Was Started Over" : {
       "localizations" : {
         "fr" : {
@@ -488422,9 +488437,6 @@
         }
       }
     },
-    "These keys were changed by a newer version of TablePro. Update TablePro on this Mac to use them." : {
-
-    },
     "These messages use the %@ compression codec, which TablePro cannot read." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -489193,6 +489205,9 @@
       }
     },
     "They are removed for the whole team. If a teammate still has the old key, ask them first." : {
+
+    },
+    "They can't open anything the team shares after this until an owner or admin confirms them again. Everyone else who is confirmed gets the new key." : {
 
     },
     "They can't open it until this is fixed. Turn On Anyway goes on without them." : {
@@ -513906,6 +513921,9 @@
         }
       }
     },
+    "To reset your keys from this Mac, update TablePro first." : {
+
+    },
     "to view data" : {
       "localizations" : {
         "fr" : {
@@ -532488,9 +532506,6 @@
         }
       }
     },
-    "Uses a newer TablePro. Update this Mac to share keys with this person." : {
-
-    },
     "Uses an old version of TablePro" : {
 
     },
@@ -549965,7 +549980,7 @@
         }
       }
     },
-    "Your Keys Need a Newer TablePro" : {
+    "Your Keys May Need a Newer TablePro" : {
 
     },
     "Your keys stay as they are, and the new recovery key you saved for this reset won't work." : {

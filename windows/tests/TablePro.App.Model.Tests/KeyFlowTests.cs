@@ -634,6 +634,27 @@ public sealed class KeyFlowTests
             offered);
     }
 
+    // A pending reset may be an attack, so an update that is due never hides it or its Cancel (core ADR 0051, Key suites).
+    [Fact]
+    public async Task APendingResetShowsAndCanBeCancelledWhileAnUpdateIsNeeded()
+    {
+        _keys.State = new KeyState.Locked(SyncLockCause.UpdateNeeded);
+        _keys.Reset = FakeKeyFlows.Pending("RESET-1", mine: true);
+        var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
+        await page.ReloadAsync();
+        var resets = new ResetKeys(Flows, new StepUpRetry(_ => Task.CompletedTask), () => DateTimeOffset.UnixEpoch.AddDays(8));
+
+        await resets.LoadAsync();
+
+        Assert.True(page.ShowsResets);
+        Assert.NotNull(resets.Pending);
+        Assert.True(resets.CancelsWithoutRecoveryKey);
+        Assert.True(resets.CancelsWithRecoveryKey);
+        Assert.True(resets.ResetsAfterUpdating);
+        Assert.Null(resets.OfferedKind);
+        Assert.False(resets.CanActivate(resets.Pending!));
+    }
+
     [Fact]
     public async Task AFinishedResetNamesTheTeamsThatWaitUntilThePageSaysSoOnce()
     {
