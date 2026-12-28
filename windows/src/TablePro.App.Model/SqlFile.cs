@@ -125,8 +125,9 @@ public static class SqlFile
         }
     }
 
-    // Written beside the file, then moved over it, so a failed write leaves the old file whole.
-    public static SqlFileStamp Write(string path, string text, SqlFileFormat format)
+    // Written beside the file, then moved over it, so a failed write leaves the old file whole. `replaces` is the version
+    // the caller means to overwrite; without it, the one there now.
+    public static SqlFileStamp Write(string path, string text, SqlFileFormat format, SqlFileStamp? replaces = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentNullException.ThrowIfNull(text);
@@ -145,7 +146,7 @@ public static class SqlFile
         var temporary = Path.Combine(
             Path.GetDirectoryName(full) ?? string.Empty,
             $".{Path.GetFileName(full)}.{Path.GetRandomFileName()}.tmp");
-        var replaced = Stamp(full);
+        var replaced = replaces ?? Stamp(full);
         var moved = false;
         try
         {

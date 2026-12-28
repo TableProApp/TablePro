@@ -60,16 +60,15 @@ public sealed class HeldFileTests : IDisposable
     }
 
     [Fact]
-    public void AnSqlFileWrittenElsewhereBeforeTheFirstTryIsNotOverwritten()
+    public void AnSqlFileWrittenElsewhereSinceTheTabReadItIsNotOverwritten()
     {
         var path = PathOf("query.sql");
-        var replaced = SqlFile.Write(path, "SELECT 1", SqlFileFormat.Utf8);
-        var temporary = PathOf("query.tmp");
-        File.WriteAllText(temporary, "SELECT 2");
+        var read = SqlFile.Write(path, "SELECT 1", SqlFileFormat.Utf8);
         File.WriteAllText(path, "SELECT 'theirs'");
 
-        Assert.Throws<SqlFileChangedException>(() => SqlFile.Place(temporary, path, replaced));
+        Assert.Throws<SqlFileChangedException>(() => SqlFile.Write(path, "SELECT 2", SqlFileFormat.Utf8, read));
         Assert.Equal("SELECT 'theirs'", File.ReadAllText(path));
+        Assert.Equal<string>([path], Directory.GetFiles(_directory));
     }
 
     [Fact]
