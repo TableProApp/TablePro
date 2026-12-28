@@ -18,7 +18,9 @@ import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
@@ -99,6 +101,10 @@ private fun LockedField(
         enabled = false,
         label = { Label(field) },
         supportingText = { field.lock?.let { Text(stringResource(it.reason)) } },
+        // The reason is there to be read, whatever the field is.
+        colors =
+            OutlinedTextFieldDefaults
+                .colors(disabledSupportingTextColor = MaterialTheme.colorScheme.onSurfaceVariant),
         maxLines = LINES,
     )
 }
@@ -182,7 +188,7 @@ private fun ChosenField(
     val current = field.current
     ExposedDropdownMenuBox(expanded = isOpen, onExpandedChange = { isOpen = it }, modifier) {
         OutlinedTextField(
-            value = (current as? FieldDraft.Text)?.text ?: current.word().orEmpty(),
+            value = (current as? FieldDraft.Text)?.text ?: field.word().orEmpty(),
             onValueChange = {},
             modifier =
                 Modifier
@@ -269,7 +275,13 @@ private fun Label(field: EditField) =
 
 @Composable
 private fun EditField.supporting(): (@Composable () -> Unit)? {
-    val text = problem?.let { fieldProblem(it) } ?: stringResource(R.string.row_changed).takeIf { draft != null }
+    val text =
+        when {
+            problem != null -> fieldProblem(problem.orEmpty())
+            wasDropped -> stringResource(R.string.row_dropped)
+            draft != null -> stringResource(R.string.row_changed)
+            else -> null
+        }
     return text?.let { { Text(it) } }
 }
 
@@ -281,7 +293,7 @@ private fun Modifier.withProblem(field: EditField): Modifier {
 
 /** What stands for a value that is not text. */
 @Composable
-private fun FieldDraft.word(): String? =
+internal fun FieldDraft.word(): String? =
     when (this) {
         FieldDraft.Null -> stringResource(R.string.grid_null)
         FieldDraft.Default -> stringResource(R.string.row_default)
@@ -294,6 +306,7 @@ private fun FieldDraft.word(): String? =
 private fun EditField.word(): String? {
     val isEmpty = current == FieldDraft.Text("")
     return when {
+        isRequired && draft == null -> stringResource(R.string.row_required)
         !isEmpty || takesEmpty -> current.word()
         takesNull -> FieldDraft.Null.word()
         else -> null

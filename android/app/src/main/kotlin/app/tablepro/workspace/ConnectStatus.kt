@@ -1,6 +1,9 @@
 package app.tablepro.workspace
 
-import androidx.compose.material3.ListItem
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -121,7 +124,7 @@ private fun HostKeyChanged(
     }
 }
 
-/** What was loaded stays readable while the core reconnects, so this sits above it. */
+/** What was loaded stays readable while the core reconnects, so this is at the bottom of the window. */
 @Composable
 internal fun HealthNotice(
     health: SessionHealthTag,
@@ -153,6 +156,7 @@ internal fun HealthNotice(
                 MaterialTheme.colorScheme.secondaryContainer
             },
         modifier = modifier,
+        insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
         title = said.takeIf { reason != null },
         actions = action?.let { (label, onClick) -> { NoticeAction(stringResource(label), onClick = onClick) } },
     )

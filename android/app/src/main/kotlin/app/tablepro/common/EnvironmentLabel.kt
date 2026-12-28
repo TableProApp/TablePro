@@ -19,13 +19,18 @@ import androidx.compose.ui.unit.dp
 import app.tablepro.R
 import app.tablepro.interop.Environment
 
-/** What a connection is for, as an icon and a word. Production stands out, so nobody takes it for another. */
+/**
+ * What a connection is for, as an icon and a word. Production stands out, so nobody takes it for another. [isShort]
+ * leaves the word to a screen reader.
+ */
 @Composable
 fun EnvironmentLabel(
     environment: Environment,
     modifier: Modifier = Modifier,
+    isShort: Boolean = false,
 ) {
     val icon = environment.icon ?: return
+    val label = stringResource(environment.label)
     val colors = MaterialTheme.colorScheme
     val isProduction = environment == Environment.Production
     Surface(
@@ -39,8 +44,8 @@ fun EnvironmentLabel(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(painterResource(icon), contentDescription = null, Modifier.size(16.dp))
-            Text(stringResource(environment.label), style = MaterialTheme.typography.labelMedium)
+            Icon(painterResource(icon), contentDescription = label.takeIf { isShort }, Modifier.size(16.dp))
+            if (!isShort) Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium)
         }
     }
 }

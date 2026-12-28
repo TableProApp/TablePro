@@ -90,11 +90,11 @@ class QueryScreenTest {
         write("SELECT 1;\nSELEC 2;\nSELECT 3")
 
         runAll()
-        waitFor("The statement failed")
+        waitFor("Error in statement 2 of 3")
         compose.onNodeWithText("1 statement after it was not run.", substring = true).assertExists()
         compose.onNodeWithText("Close").performClick()
 
-        compose.onNodeWithText("The statement failed").assertDoesNotExist()
+        compose.onNodeWithText("Error in statement 2 of 3").assertDoesNotExist()
     }
 
     @Test

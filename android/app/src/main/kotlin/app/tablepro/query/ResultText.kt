@@ -34,7 +34,7 @@ internal fun entryText(entry: QueryEntry): String =
         is QueryEntry.Done -> entry.rowsAffected?.let { countText(R.plurals.query_rows_changed, it) } ?: doneText()
         is QueryEntry.Message -> entry.text
         is QueryEntry.MessagesCut -> countText(R.plurals.query_messages_cut, entry.kept)
-        is QueryEntry.Failed -> runErrorText(entry)
+        is QueryEntry.Failed -> failureText(entry) ?: stringResource(R.string.query_unknown_write)
         is QueryEntry.TimedOut -> stringResource(R.string.query_timed_out)
         is QueryEntry.Stopped -> stringResource(R.string.query_stopped)
     }

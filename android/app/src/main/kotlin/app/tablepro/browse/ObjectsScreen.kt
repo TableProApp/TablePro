@@ -1,11 +1,7 @@
 package app.tablepro.browse
 
 import android.icu.text.NumberFormat
-import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,22 +10,19 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,20 +33,18 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tablepro.R
-import app.tablepro.common.BarButton
 import app.tablepro.common.ErrorNotice
 import app.tablepro.common.ErrorPlaceholder
 import app.tablepro.common.ListHeading
 import app.tablepro.common.LoadingPlaceholder
 import app.tablepro.common.MenuAction
 import app.tablepro.common.MoreMenu
-import app.tablepro.common.PageBar
 import app.tablepro.common.PageItem
 import app.tablepro.common.Placeholder
 import app.tablepro.common.SearchField
 import app.tablepro.common.onSecondaryClick
+import app.tablepro.common.rememberBarScrolling
 import app.tablepro.common.rememberIsLate
 import app.tablepro.common.rememberMenuState
 import app.tablepro.common.sides
@@ -63,8 +54,6 @@ import app.tablepro.ffi.ObjectEntry
 import app.tablepro.grid.rememberCopier
 import app.tablepro.model.browse.ObjectList
 import app.tablepro.model.browse.ObjectsUiState
-import app.tablepro.model.browse.ObjectsViewModel
-import app.tablepro.model.browse.Places
 import app.tablepro.workspace.bar.WorkspaceBar
 import app.tablepro.workspace.bar.WorkspaceBarActions
 import app.tablepro.workspace.bar.WorkspaceBarState
@@ -89,8 +78,9 @@ fun ObjectsScreen(
     onOpen: (ObjectEntry) -> Unit,
     modifier: Modifier = Modifier,
     current: ObjectEntry? = null,
+    list: LazyListState = rememberLazyListState(),
 ) {
-    val scrolling = TopAppBarDefaults.pinnedScrollBehavior()
+    val scrolling = rememberBarScrolling(list)
     Scaffold(
         modifier = modifier.nestedScroll(scrolling.nestedScrollConnection),
         topBar = {
@@ -107,7 +97,7 @@ fun ObjectsScreen(
     ) { insets ->
         val sides = insets.withoutTop()
         Column(Modifier.padding(top = insets.calculateTopPadding()).consumeWindowInsets(insets).imePadding()) {
-            when (val list = uiState.list) {
+            when (val objects = uiState.list) {
                 ObjectList.Loading -> {
                     LoadingPlaceholder(stringResource(R.string.loading), Modifier.padding(sides))
                 }
@@ -119,15 +109,15 @@ fun ObjectsScreen(
                 is ObjectList.Failed -> {
                     ErrorPlaceholder(
                         stringResource(R.string.objects_failed),
-                        list.error,
+                        objects.error,
                         actions.onRetry,
                         Modifier.padding(sides),
                     )
                 }
 
                 is ObjectList.Loaded -> {
-                    PullToRefreshBox(list.isRefreshing, actions.onRefresh) {
-                        Objects(uiState, list, current, actions, onOpen, sides.withRoomForButton())
+                    PullToRefreshBox(objects.isRefreshing, actions.onRefresh) {
+                        Objects(uiState, objects, list, current, actions, onOpen, sides.withRoomForButton())
                     }
                 }
             }
@@ -156,7 +146,8 @@ private fun NoPlace(
 @Composable
 private fun Objects(
     uiState: ObjectsUiState,
-    list: ObjectList.Loaded,
+    objects: ObjectList.Loaded,
+    list: LazyListState,
     current: ObjectEntry?,
     actions: ObjectsActions,
     onOpen: (ObjectEntry) -> Unit,
@@ -164,7 +155,7 @@ private fun Objects(
     modifier: Modifier = Modifier,
 ) {
     val hasKeys = uiState.hasKeys
-    if (list.isEmpty) {
+    if (objects.isEmpty) {
         Placeholder(
             icon = if (hasKeys) R.drawable.ic_key else R.drawable.ic_objects,
             title = stringResource(if (hasKeys) R.string.objects_no_keys else R.string.objects_empty),
@@ -173,10 +164,10 @@ private fun Objects(
         )
         return
     }
-    val isSlow = list.isSearching && rememberIsLate()
+    val isSlow = objects.isSearching && rememberIsLate()
     val search = rememberTextFieldState(uiState.search)
-    LazyColumn(modifier.fillMaxSize(), contentPadding = insets) {
-        list.refreshError?.let { error ->
+    LazyColumn(modifier.fillMaxSize(), list, contentPadding = insets) {
+        objects.refreshError?.let { error ->
             item(key = "error", contentType = "error") {
                 ErrorNotice(
                     stringResource(R.string.objects_refresh_failed),
@@ -196,7 +187,7 @@ private fun Objects(
             )
             if (isSlow) SearchingLine()
         }
-        if (list.isCut) {
+        if (objects.isCut) {
             item(key = "cut", contentType = "none") {
                 Text(
                     stringResource(R.string.objects_keys_cut),
@@ -206,7 +197,7 @@ private fun Objects(
                 )
             }
         }
-        if (list.sections.isEmpty() && !list.isSearching) {
+        if (objects.sections.isEmpty() && !objects.isSearching) {
             item(key = "none", contentType = "none") {
                 Text(
                     stringResource(R.string.nothing_matches, uiState.search.trim()),
@@ -214,7 +205,7 @@ private fun Objects(
                 )
             }
         }
-        sections(list, current, onOpen)
+        sections(objects, current, onOpen)
     }
 }
 

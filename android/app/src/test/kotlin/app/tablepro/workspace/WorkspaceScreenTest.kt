@@ -1,5 +1,6 @@
 package app.tablepro.workspace
 
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -8,12 +9,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.tablepro.common.failure
@@ -27,6 +30,7 @@ import app.tablepro.model.workspace.WorkspaceUiState
 import app.tablepro.navigation.Connections
 import app.tablepro.theme.TableProTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -63,7 +67,9 @@ class WorkspaceScreenTest {
     fun `a lost connection keeps the section and offers to reconnect`() {
         show(WorkspaceStatus.Connected(SessionHealthTag.Failed(FailureCauseTag.entries.first(), reason = null)))
 
-        compose.onNodeWithText("The Objects").assertIsDisplayed()
+        val page = compose.onNodeWithText("The Objects").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val notice = compose.onNodeWithText("Reconnect").getUnclippedBoundsInRoot()
+        assertTrue("the page does not move for it", page.top < notice.top && page.top == 0.dp)
         compose.onNodeWithText("Reconnect").performClick()
 
         assertEquals(listOf("reconnect"), asked)
@@ -143,12 +149,15 @@ class WorkspaceScreenTest {
         status: WorkspaceStatus,
         depth: Int = 1,
     ) = compose.setContent {
+        val lists = WorkspaceSection.entries.associateWith { rememberLazyListState() }
         var current by remember { mutableStateOf(WorkspaceSection.Objects) }
         TableProTheme {
             WorkspaceScreen(
                 uiState = WorkspaceUiState(shopConnection, status),
                 sections =
-                    Sections(WorkspaceSection.entries.associateWith { pages(it, depth) }) { asked += "new query" },
+                    Sections(WorkspaceSection.entries.associateWith { pages(it, depth) }, lists) {
+                        asked += "new query"
+                    },
                 current = current,
                 onSelect = { current = it },
                 onBack = { asked += "back" },

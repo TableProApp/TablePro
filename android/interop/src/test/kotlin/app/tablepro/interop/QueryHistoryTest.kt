@@ -78,29 +78,43 @@ class QueryHistoryTest {
             assertEquals(before + 2, core.history.changes.value)
         }
 
+    @Test
+    fun `what a session began is written down after it was closed`() =
+        runBlocking<Unit> {
+            val recorder = core.history.recorder(shop)
+            shop.close()
+
+            recorder.use { it.record(run("SELECT 1", atMs = 1_000)) }
+
+            assertEquals(listOf("SELECT 1"), search().entries.map { it.sql })
+        }
+
     private suspend fun record(
         sql: String,
         atMs: Long = 1_000,
         outcome: HistoryOutcomeTag = HistoryOutcomeTag.Succeeded,
-    ) = core.history.record(
-        shop,
-        HistoryRun(
-            sql = sql,
-            executedAtMs = atMs,
-            durationUs = 1,
-            rowsAffected = null,
-            outcome = outcome,
-            details =
-                HistoryRunDetails(
-                    database = null,
-                    schema = null,
-                    source = HistorySourceTag.EDITOR,
-                    statementType = null,
-                    firstRowUs = null,
-                    serverUs = null,
-                    fingerprint = null,
-                ),
-        ),
+    ) = core.history.recorder(shop).use { it.record(run(sql, atMs, outcome)) }
+
+    private fun run(
+        sql: String,
+        atMs: Long,
+        outcome: HistoryOutcomeTag = HistoryOutcomeTag.Succeeded,
+    ) = HistoryRun(
+        sql = sql,
+        executedAtMs = atMs,
+        durationUs = 1,
+        rowsAffected = null,
+        outcome = outcome,
+        details =
+            HistoryRunDetails(
+                database = null,
+                schema = null,
+                source = HistorySourceTag.EDITOR,
+                statementType = null,
+                firstRowUs = null,
+                serverUs = null,
+                fingerprint = null,
+            ),
     )
 
     private suspend fun search(

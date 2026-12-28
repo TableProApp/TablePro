@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.material3.AppBarRow
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -53,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import app.tablepro.R
 import app.tablepro.interop.Environment
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNot
 
 /**
  * The bar over a page. Under the title are [detail] and [place]. A page that [closes] is a form, or beside the page it
@@ -100,7 +103,7 @@ internal fun PickedBar(
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit,
 ) = TopAppBar(
-    title = { Text(title) },
+    title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
     modifier = modifier,
     navigationIcon = { BarButton(R.drawable.ic_close, stringResource(R.string.clear_selection), onClear) },
     actions = actions,
@@ -115,6 +118,54 @@ internal fun BarButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) = IconButton(onClick, modifier, enabled) { Icon(painterResource(icon), label) }
+
+/** One thing a page can do, as its bar or the menu there shows it. */
+class BarAction(
+    val label: String,
+    @param:DrawableRes val icon: Int,
+    val enabled: Boolean = true,
+    val onClick: () -> Unit,
+)
+
+/**
+ * What a page can do, in its bar. The first [shown] are buttons and the rest is in the menu. Large text leaves room for
+ * one beside the title.
+ */
+@Composable
+internal fun BarActions(
+    shown: Int,
+    actions: List<BarAction>,
+    modifier: Modifier = Modifier,
+) = AppBarRow(
+    overflowIndicator = { menu ->
+        BarButton(R.drawable.ic_more_vert, stringResource(R.string.more_options), onClick = menu::show)
+    },
+    modifier = modifier,
+    // The three dots count too.
+    maxItemCount = (if (isLargeText()) 1 else shown) + 1,
+) {
+    actions.forEach { action ->
+        // Material's own item leaves the name of its button to the icon, which would be read twice in the menu.
+        customItem(
+            appbarContent = { BarButton(action.icon, action.label, action.onClick, enabled = action.enabled) },
+            menuContent = { menu ->
+                MenuAction(action.label, menu::dismiss, action.icon, action.enabled, action.onClick)
+            },
+        )
+    }
+}
+
+/** [barScrolling] over [list]. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun rememberBarScrolling(list: LazyListState): TopAppBarScrollBehavior {
+    val scrolling = barScrolling()
+    // The bar only counts what was scrolled, so it does not hear that the list has become another one.
+    LaunchedEffect(scrolling, list) {
+        snapshotFlow { list.canScrollBackward }.filterNot { it }.collect { scrolling.state.contentOffset = 0f }
+    }
+    return scrolling
+}
 
 /** Whether a [MoreMenu] is open, for a row that opens it on a right-click too. */
 @Stable

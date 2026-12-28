@@ -17,8 +17,13 @@ public data class GridSelection(
     public val rows: Set<Int> = emptySet(),
     private val anchor: Int? = null,
     private val before: Set<Int> = emptySet(),
+    /** The person asked to pick rows and has not picked one yet, or let go of them all. */
+    private val isStarted: Boolean = false,
 ) {
-    public val isSelecting: Boolean get() = rows.isNotEmpty()
+    public val isSelecting: Boolean get() = isStarted || rows.isNotEmpty()
+
+    /** Begins to pick rows, for who can't or would not press long. It goes on until [clear]. */
+    public fun start(): GridSelection = copy(isStarted = true)
 
     public fun moveTo(cell: GridCell?): GridSelection = copy(current = cell, anchor = null)
 

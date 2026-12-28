@@ -3,10 +3,15 @@ package app.tablepro.model.files
 import app.tablepro.interop.DatabaseSession
 import app.tablepro.interop.TableProCore
 import app.tablepro.interop.TableProException
+import app.tablepro.model.background.RunningWrite
+import app.tablepro.model.background.RunningWrites
 import app.tablepro.model.session.SessionStore
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.RandomAccessFile
+import java.util.concurrent.atomic.AtomicBoolean
 
 public sealed interface PickedDatabase {
     public val file: StagedFile
@@ -29,7 +34,10 @@ public class DatabaseCopies(
     private val sessions: SessionStore<DatabaseSession>,
     private val files: AppFiles,
     private val documents: Documents,
+    private val writes: RunningWrites,
 ) {
+    private val hasDiscarded = AtomicBoolean()
+
     /** Copies a picked document here and looks at whether it is a database. One that surely is none is refused. */
     public suspend fun pick(
         uri: String,
@@ -73,19 +81,23 @@ public class DatabaseCopies(
         return file
     }
 
-    /** Writes the connection's whole database to the document [uri], with changes no other app has seen yet. */
+    /** Writes the connection's whole database to the new document [uri], with changes no other app has seen yet. */
     public suspend fun saveCopy(
         connectionId: String,
         uri: String,
-    ) {
-        val copy = files.stageNew("copy")
-        try {
-            sessions.hold(connectionId).use { sessions.connect(connectionId).backUpFile(copy.path) }
-            documents.write(copy, uri)
-        } finally {
-            files.remove(copy.path)
+    ): Unit =
+        writing(connectionId) { copy ->
+            files.startCopy(uri)
+            try {
+                documents.write(copy, uri)
+            } catch (error: FileException) {
+                // What the person picked may be a file with something in it, which stays when nothing was written.
+                if (error.isPartial || isEmpty(uri)) documents.delete(uri)
+                throw error
+            } finally {
+                files.endCopy(uri)
+            }
         }
-    }
 
     /**
      * Writes the database back to the document it was copied from. False leaves that document alone, because it is not
@@ -97,12 +109,61 @@ public class DatabaseCopies(
         replaceChanged: Boolean,
     ): Boolean {
         val origin = files.origin(path) ?: throw FileException(FileProblem.Gone)
-        if (!replaceChanged && origin.differsFrom(documents.describe(origin.uri))) return false
-        saveCopy(connectionId, origin.uri)
-        val now = documents.describe(origin.uri)
-        files.setOrigin(path, origin.copy(sizeBytes = now.sizeBytes, modifiedMs = now.modifiedMs))
+        // After a write that never ended, what is there is this app's own half.
+        val mayDiffer = replaceChanged || origin.isUnfinished
+        if (!mayDiffer && documents.digest(origin.uri) != origin.digest) return false
+        writing(connectionId) { copy ->
+            val written = origin.copy(digest = withContext(Dispatchers.IO) { copy.digest() }, isUnfinished = false)
+            files.setOrigin(path, written.copy(isUnfinished = true))
+            try {
+                documents.write(copy, origin.uri)
+            } catch (error: FileException) {
+                if (!error.isPartial) files.setOrigin(path, origin)
+                throw error
+            }
+            files.setOrigin(path, written)
+        }
         return true
     }
+
+    /** Whether the original of the database at [path] was left half written, by a write that failed or by the app's end. */
+    public suspend fun isOriginalUnfinished(
+        connectionId: String,
+        path: String,
+    ): Boolean =
+        files.origin(path)?.isUnfinished == true &&
+            writes.running.value.none { it.kind == RunningWrite.Kind.File && it.connectionId == connectionId }
+
+    /** Takes away the copies the app was still writing when it ended. For the start, before there is a new one. */
+    public suspend fun discardUnended() {
+        if (hasDiscarded.getAndSet(true)) return
+        files.unendedCopies().forEach { uri ->
+            documents.delete(uri)
+            files.endCopy(uri)
+        }
+    }
+
+    private suspend fun isEmpty(uri: String): Boolean =
+        try {
+            documents.describe(uri).sizeBytes == 0L
+        } catch (_: FileException) {
+            false
+        }
+
+    /** Makes a copy of the connection's database and has [write] put it where it goes, which nothing may cut short. */
+    private suspend fun writing(
+        connectionId: String,
+        write: suspend (File) -> Unit,
+    ): Unit =
+        writes.during(RunningWrite(RunningWrite.Kind.File, connectionId)) {
+            val copy = files.stageNew("copy")
+            try {
+                sessions.hold(connectionId).use { sessions.connect(connectionId).backUpFile(copy.path) }
+                write(copy)
+            } finally {
+                files.remove(copy.path)
+            }
+        }
 
     // Two bytes of SQLite's header say it: https://www.sqlite.org/fileformat2.html#file_format_version_numbers
     private fun usesLog(file: File): Boolean =

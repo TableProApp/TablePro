@@ -4,9 +4,14 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.res.stringResource
+import app.tablepro.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -44,4 +49,25 @@ class Messages(
 fun rememberMessages(): Messages {
     val scope = rememberCoroutineScope()
     return remember { Messages(SnackbarHostState(), scope) }
+}
+
+/** Says once that [deleted] went, and offers it back for as long as the message is there. */
+@Composable
+internal fun UndoSnackbar(
+    deleted: Any?,
+    words: String,
+    onUndo: () -> Unit,
+    onForget: () -> Unit,
+    snackbar: SnackbarHostState,
+) {
+    if (deleted == null) return
+    val currentOnUndo by rememberUpdatedState(onUndo)
+    val currentOnForget by rememberUpdatedState(onForget)
+    val undo = stringResource(R.string.undo)
+    LaunchedEffect(deleted) {
+        when (snackbar.showSnackbar(words, actionLabel = undo, duration = SnackbarDuration.Long)) {
+            SnackbarResult.ActionPerformed -> currentOnUndo()
+            SnackbarResult.Dismissed -> currentOnForget()
+        }
+    }
 }

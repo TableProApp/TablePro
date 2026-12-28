@@ -13,10 +13,11 @@ internal class ScriptReader(
     private val rows: RunRows,
     private val plan: ScriptPlanInfo,
     offset: Int,
+    run: Int = 0,
 ) {
     private val statements = plan.batches.map { QueryStatement(it.batch.text, offset + it.start.toInt()) }
 
-    var results = QueryResults(statements)
+    var results = QueryResults(run, statements)
         private set
 
     suspend fun read(batch: ScriptRunEvent.Batch) {
@@ -67,11 +68,12 @@ internal class ScriptReader(
                     info,
                     errorChar?.let { sent.place(it)?.plus(statement.start) },
                     SessionLoss(inTransaction, sessionState).takeIf { lost },
+                    outcomeUnknown,
                 )
             }
 
             is ScriptEntryInfo.TimedOut -> {
-                QueryEntry.TimedOut(statement)
+                QueryEntry.TimedOut(statement, serverCancelled)
             }
 
             ScriptEntryInfo.Cancelled -> {

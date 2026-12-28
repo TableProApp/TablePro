@@ -3,7 +3,6 @@ package app.tablepro.workspace
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -11,9 +10,9 @@ import app.tablepro.R
 import app.tablepro.common.CancelButton
 import app.tablepro.common.DialogButton
 import app.tablepro.common.SayDialog
-import app.tablepro.common.errorDetails
-import app.tablepro.interop.TableProException
 import app.tablepro.model.workspace.DisconnectQuestion
+import app.tablepro.query.notEndedBody
+import app.tablepro.query.notEndedTitle
 
 /** The answers to [DisconnectDialog]. */
 internal class DisconnectActions(
@@ -58,12 +57,8 @@ internal fun DisconnectDialog(
             }
         }
 
-        is DisconnectQuestion.Refused -> {
-            SayDialog(
-                stringResource(R.string.transaction_refused),
-                errorDetails(TableProException(question.error)),
-                actions.onDismiss,
-            )
+        is DisconnectQuestion.NotEnded -> {
+            SayDialog(notEndedTitle(question.end), notEndedBody(question.end), actions.onDismiss)
         }
     }
 }

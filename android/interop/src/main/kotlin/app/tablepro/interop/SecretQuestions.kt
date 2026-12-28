@@ -10,7 +10,7 @@ import app.tablepro.ffi.SecretKindTag
 
 /**
  * The questions for a secret that is not stored. The core reads the stored ones before it logs in and only says which
- * one is missing, so the app asks and calls again. What an SSH server asks goes through [PrompterAdapter] instead.
+ * one is missing, so the app asks and calls again. What an SSH server asks comes through [askForServer] instead.
  */
 internal class SecretQuestions(
     private val prompter: Prompter,
@@ -38,11 +38,34 @@ internal class SecretQuestions(
         }
     }
 
+    /**
+     * Asks what the core asks during a login. It offers to remember only the answer that takes the place of the
+     * connection's own secret, which the next call has to send too.
+     */
+    suspend fun askForServer(request: PromptRequest): PromptReply {
+        val reply = prompter.ask(request)
+        val kind =
+            when (request.purpose) {
+                is PromptPurposeTag.SshPassword -> SecretKindTag.SSH_PASSWORD
+                is PromptPurposeTag.SshPassphrase -> SecretKindTag.SSH_PASSPHRASE
+                else -> null
+            }
+        if (request.offerRemember && kind != null && reply is PromptReply.Submitted) take(kind, reply)
+        return reply
+    }
+
     private suspend fun ask(
         kind: SecretKindTag,
         request: PromptRequest,
     ) {
         val reply = prompter.ask(request) as? PromptReply.Submitted ?: throw TableProException.cancelled()
+        take(kind, reply)
+    }
+
+    private fun take(
+        kind: SecretKindTag,
+        reply: PromptReply.Submitted,
+    ) {
         val secret = reply.values.firstOrNull().orEmpty()
         asked += kind
         secrets = secrets.with(kind, secret)

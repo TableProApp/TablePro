@@ -131,6 +131,24 @@ class SecretQuestionsTest {
             assertEquals(1, asked.size)
         }
 
+    @Test
+    fun `what was typed for a connection goes with its settings and with itself`() =
+        runBlocking<Unit> {
+            val shop = core.library.save(server())
+
+            fun connect() =
+                assertThrows(TableProException::class.java) {
+                    runBlocking { core.sessions.connect(shop.id, answering("typed")) }
+                }
+            connect()
+
+            // It may be for another server now.
+            core.library.save(shop.copy(host = "localhost"))
+            connect()
+
+            assertEquals(2, asked.size)
+        }
+
     /** Nothing listens on port 1. */
     private fun server() =
         sqliteConnection("Shop", file)

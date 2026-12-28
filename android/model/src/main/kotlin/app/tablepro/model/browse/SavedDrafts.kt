@@ -3,37 +3,60 @@ package app.tablepro.model.browse
 import androidx.lifecycle.SavedStateHandle
 
 /**
- * Keeps what was typed in a row's form while the system kills the app behind another one. Everything the system keeps
- * for an app goes through one small transaction, so a longer text is not kept, only the fields around it.
+ * Keeps what was typed in a row's form, also while the system kills the app behind another one. Everything the system
+ * keeps for an app goes through one small transaction, so a longer text is not kept there, only the fields around it.
  */
 internal class SavedDrafts(
     private val state: SavedStateHandle,
 ) {
+    // By name, since the table may have other columns when it is read again.
+    private var typed: Map<String, FieldDraft>? = null
+
+    /** What there is, by the name of its column. */
+    val all: Map<String, FieldDraft> get() = typed ?: saved()
+
     fun keep(fields: List<EditField>) {
+        val typed = fields.mapNotNull { field -> field.draft?.let { field.name to it } }
+        this.typed = typed.toMap()
         var room = MAX_CHARS
-        val kept =
-            fields.mapNotNull { field ->
-                val text = field.draft?.encoded() ?: return@mapNotNull null
+        val kept = LinkedHashMap<String, String>()
+        val dropped = ArrayList<String>()
+        for ((name, draft) in typed) {
+            val text = draft.encoded()
+            if (text.length > room) {
+                dropped += name
+            } else {
                 room -= text.length
-                if (room < 0) null else field.name to text
+                kept[name] = text
             }
-        state[NAMES] = kept.mapTo(ArrayList()) { it.first }
-        state[DRAFTS] = kept.mapTo(ArrayList()) { it.second }
+        }
+        state[NAMES] = ArrayList(kept.keys)
+        state[DRAFTS] = ArrayList(kept.values)
+        state[DROPPED] = dropped
     }
 
-    /** By name, since the table may have other columns now. */
     fun restore(fields: List<EditField>): List<EditField> {
-        val names = state.get<ArrayList<String>>(NAMES).orEmpty()
-        val drafts = names.zip(state.get<ArrayList<String>>(DRAFTS).orEmpty()).toMap()
+        val drafts = all
+        val dropped = if (typed == null) state.get<ArrayList<String>>(DROPPED).orEmpty() else emptyList()
         return fields.map { field ->
-            val draft = drafts[field.name]?.decoded()
-            if (field.lock != null || draft == null || draft == field.start) field else field.copy(draft = draft)
+            val draft = drafts[field.name]
+            when {
+                field.lock != null -> field
+                draft != null && draft != field.start -> field.copy(draft = draft)
+                else -> field.copy(wasDropped = field.name in dropped)
+            }
         }
     }
 
     fun clear() {
-        state.remove<ArrayList<String>>(NAMES)
-        state.remove<ArrayList<String>>(DRAFTS)
+        typed = null
+        listOf(NAMES, DRAFTS, DROPPED).forEach { state.remove<ArrayList<String>>(it) }
+    }
+
+    private fun saved(): Map<String, FieldDraft> {
+        val names = state.get<ArrayList<String>>(NAMES).orEmpty()
+        val drafts = state.get<ArrayList<String>>(DRAFTS).orEmpty()
+        return names.zip(drafts).mapNotNull { (name, text) -> text.decoded()?.let { name to it } }.toMap()
     }
 
     private fun FieldDraft.encoded() =
@@ -57,6 +80,7 @@ internal class SavedDrafts(
     private companion object {
         const val NAMES = "draft_names"
         const val DRAFTS = "drafts"
+        const val DROPPED = "dropped_drafts"
 
         /** Two bytes each, out of the 1 MB all of the app's saved state shares with the system. */
         const val MAX_CHARS = 50_000

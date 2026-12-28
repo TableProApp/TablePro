@@ -21,8 +21,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -30,21 +32,25 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tablepro.R
-import app.tablepro.common.BarButton
+import app.tablepro.common.BarAction
+import app.tablepro.common.BarActions
 import app.tablepro.common.ErrorNotice
 import app.tablepro.common.ErrorPlaceholder
 import app.tablepro.common.LoadingPlaceholder
-import app.tablepro.common.MenuAction
-import app.tablepro.common.MoreMenu
 import app.tablepro.common.PageBar
 import app.tablepro.common.Place
 import app.tablepro.common.Placeholder
+import app.tablepro.common.barScrolling
+import app.tablepro.common.isWindowOnItsSide
 import app.tablepro.common.rememberIsLate
 import app.tablepro.common.withoutTop
 import app.tablepro.grid.DataRows
-import app.tablepro.grid.RowLayoutButton
 import app.tablepro.grid.SelectionBar
+import app.tablepro.grid.StartAtTop
+import app.tablepro.grid.layoutAction
+import app.tablepro.grid.rememberDataGridState
 import app.tablepro.grid.rowLayout
+import app.tablepro.grid.selectAction
 import app.tablepro.model.browse.PageView
 import app.tablepro.model.browse.ShownPage
 import app.tablepro.model.browse.StructureState
@@ -55,7 +61,7 @@ import app.tablepro.model.grid.GridSort
 import app.tablepro.model.grid.RowLayout
 import app.tablepro.model.grid.RowLayoutViewModel
 
-/** [onBack] is null beside the list it was opened from. */
+/** [onBack] is null beside the list it was opened from. [isLook] is for a page that changes nothing. */
 @Composable
 fun TableScreen(
     name: String,
@@ -64,6 +70,7 @@ fun TableScreen(
     onOpenRow: (sourceId: String?, view: PageView, place: Int?) -> Unit,
     viewModel: TableViewModel,
     layouts: RowLayoutViewModel,
+    isLook: Boolean = false,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val structure by viewModel.structure.collectAsStateWithLifecycle()
@@ -78,7 +85,7 @@ fun TableScreen(
             TableActions(
                 onBack = onBack,
                 onOpenRow = { page, row -> onOpenRow(page.sourceId, page.view, row) },
-                onAddRow = { onOpenRow(null, PageView(), null) },
+                onAddRow = { onOpenRow(null, PageView(), null) }.takeUnless { isLook },
                 onRefresh = viewModel::refresh,
                 onRetry = viewModel::retry,
                 onDismissError = viewModel::dismissError,
@@ -108,7 +115,8 @@ fun TableScreen(
 class TableActions(
     val onBack: (() -> Unit)? = null,
     val onOpenRow: (ShownPage, row: Int) -> Unit = { _, _ -> },
-    val onAddRow: () -> Unit = {},
+    /** Null where the table is only looked at. Its rows can't be deleted there either. */
+    val onAddRow: (() -> Unit)? = {},
     val onRefresh: () -> Unit = {},
     val onRetry: () -> Unit = {},
     val onDismissError: () -> Unit = {},
@@ -139,8 +147,6 @@ fun TableScreen(
     modifier: Modifier = Modifier,
 ) {
     var tab by rememberSaveable { mutableStateOf(TableTab.Rows) }
-    var picksPage by rememberSaveable { mutableStateOf(false) }
-    var picksSort by rememberSaveable { mutableStateOf(false) }
     val page = uiState.page
     val selection =
         page
@@ -155,42 +161,31 @@ fun TableScreen(
             ?.collectAsStateWithLifecycle()
             ?.value
             ?.rowCount ?: 0
-    val canChange = page != null && page.lock == null
+    val onAdd = actions.onAddRow.takeIf { page != null && page.lock == null }
 
     val isSelecting = selection.isSelecting && tab == TableTab.Rows
     BackHandler(enabled = isSelecting) { page?.grid?.select { it.clear() } }
     val currentActions by rememberUpdatedState(actions)
     if (tab == TableTab.Structure) LaunchedEffect(Unit) { currentActions.onDescribe() }
 
+    // An empty table has no pages, and its message has the button that adds a row.
+    val pages =
+        page?.takeIf { tab == TableTab.Rows && (rowsShown > 0 || it.view.offset > 0) }?.let {
+            PagesUiState(it.view, rowsShown, uiState.hasNext, uiState.rowCount, it.canSeek)
+        }
+    // Where every line counts, the bars leave with what is scrolled and the pages are in the one at the top.
+    val isLow = isWindowOnItsSide()
+    val scrolling = barScrolling()
     Scaffold(
-        modifier = modifier,
+        modifier = modifier.nestedScroll(scrolling.nestedScrollConnection),
         topBar = {
             Column {
                 if (isSelecting && page != null) {
-                    SelectionBar(page.grid) {
-                        if (canChange) {
-                            BarButton(R.drawable.ic_delete, stringResource(R.string.delete), actions.onDelete)
-                        }
-                    }
+                    SelectionBar(page.grid, actions = listOfNotNull(deleteAction(selection, actions, onAdd != null)))
                 } else {
-                    PageBar(name, place = place, onBack = actions.onBack) {
-                        if (tab == TableTab.Rows) RowLayoutButton(layout, actions.onChooseLayout)
-                        Box {
-                            MoreMenu { close ->
-                                MenuAction(stringResource(R.string.objects_refresh), close, onClick = actions.onRefresh)
-                                if (tab == TableTab.Rows) {
-                                    MenuAction(stringResource(R.string.table_sort), close) { picksSort = true }
-                                }
-                            }
-                            if (picksSort && page != null) {
-                                SortSheet(
-                                    page.grid,
-                                    uiState.view.sort,
-                                    actions.onSort,
-                                    onClose = { picksSort = false },
-                                )
-                            }
-                        }
+                    PageBar(name, place = place, onBack = actions.onBack, scrolling = scrolling) {
+                        if (isLow && pages != null) PageButtons(pages, actions.pages)
+                        TableActionButtons(tab, uiState, layout, actions, onAdd.takeIf { isLow && pages != null })
                     }
                 }
                 PrimaryTabRow(selectedTabIndex = tab.ordinal) {
@@ -205,40 +200,58 @@ fun TableScreen(
                 }
             }
         },
-        bottomBar = {
-            // An empty table has no pages, and its message has the button that adds a row.
-            if (tab == TableTab.Rows && page != null && (rowsShown > 0 || page.view.offset > 0)) {
-                PagesBar(
-                    view = page.view,
-                    rowsShown = rowsShown,
-                    hasNext = uiState.hasNext,
-                    rowCount = uiState.rowCount,
-                    actions = actions.pages,
-                    onOptions = { picksPage = true },
-                    onAdd = actions.onAddRow.takeIf { canChange },
-                ) {
-                    if (picksPage) {
-                        PagesSheet(
-                            page.view,
-                            page.canSeek,
-                            uiState.rowCount,
-                            actions.pages,
-                            onClose = { picksPage = false },
-                        )
-                    }
-                }
-            }
-        },
+        bottomBar = { if (!isLow && pages != null) PagesBar(pages, actions.pages, onAdd) },
     ) { insets ->
+        // Each tab keeps its place while the other one is on the screen.
+        val tabs = rememberSaveableStateHolder()
         Box(Modifier.padding(top = insets.calculateTopPadding()).consumeWindowInsets(insets)) {
-            when (tab) {
-                TableTab.Rows -> Rows(name, uiState, page, rowsShown, layout, canChange, actions, insets.withoutTop())
-                TableTab.Structure -> StructurePage(structure, actions.onRetry, insets.withoutTop())
+            tabs.SaveableStateProvider(tab) {
+                when (tab) {
+                    TableTab.Rows -> Rows(name, uiState, page, rowsShown, layout, onAdd, actions, insets.withoutTop())
+                    TableTab.Structure -> StructurePage(structure, actions.onRetry, insets.withoutTop())
+                }
             }
         }
     }
 
     DeleteDialog(uiState.delete, name, actions.delete)
+}
+
+@Composable
+private fun deleteAction(
+    selection: GridSelection,
+    actions: TableActions,
+    canChange: Boolean,
+): BarAction? =
+    BarAction(
+        stringResource(R.string.delete),
+        R.drawable.ic_delete,
+        enabled = selection.rows.isNotEmpty(),
+        onClick = actions.onDelete,
+    ).takeIf { canChange }
+
+@Composable
+private fun TableActionButtons(
+    tab: TableTab,
+    uiState: TableUiState,
+    layout: RowLayout,
+    actions: TableActions,
+    onAdd: (() -> Unit)?,
+) {
+    var picksSort by rememberSaveable { mutableStateOf(false) }
+    val refresh =
+        BarAction(stringResource(R.string.objects_refresh), R.drawable.ic_refresh, onClick = actions.onRefresh)
+    val grid = uiState.page?.grid
+    if (tab == TableTab.Structure || grid == null) return BarActions(shown = 1, listOf(refresh))
+    val sort = BarAction(stringResource(R.string.table_sort), R.drawable.ic_sort) { picksSort = true }
+    val add = onAdd?.let { BarAction(stringResource(R.string.table_add_row), R.drawable.ic_add, onClick = it) }
+    Box {
+        BarActions(
+            shown = if (add == null) 1 else 2,
+            listOfNotNull(add, layoutAction(layout, actions.onChooseLayout), selectAction(grid), sort, refresh),
+        )
+        if (picksSort) SortSheet(grid, uiState.view.sort, actions.onSort, onClose = { picksSort = false })
+    }
 }
 
 @Composable
@@ -248,7 +261,7 @@ private fun Rows(
     page: ShownPage?,
     rowsShown: Int,
     layout: RowLayout,
-    canChange: Boolean,
+    onAdd: (() -> Unit)?,
     actions: TableActions,
     insets: PaddingValues,
     modifier: Modifier = Modifier,
@@ -289,10 +302,13 @@ private fun Rows(
         }
         when {
             rowsShown > 0 -> {
+                val state = rememberDataGridState()
+                StartAtTop(state, rows = page.view.toString())
                 DataRows(
                     grid = page.grid,
                     layout = layout,
                     onOpenRow = { actions.onOpenRow(page, it) },
+                    state = state,
                     sort = uiState.view.sort,
                     onSort = actions.onSort,
                     contentPadding = insets,
@@ -314,8 +330,8 @@ private fun Rows(
                     icon = R.drawable.ic_table,
                     title = stringResource(R.string.table_empty, name),
                     modifier = Modifier.padding(insets),
-                    actionLabel = if (canChange) stringResource(R.string.table_add_row) else null,
-                    onAction = actions.onAddRow,
+                    actionLabel = onAdd?.let { stringResource(R.string.table_add_row) },
+                    onAction = onAdd ?: {},
                 )
             }
         }

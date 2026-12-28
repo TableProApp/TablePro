@@ -1,30 +1,12 @@
 package app.tablepro.query
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import app.tablepro.R
-import app.tablepro.common.ErrorNotice
 import app.tablepro.common.Notice
 import app.tablepro.common.NoticeAction
 import app.tablepro.common.errorDetails
@@ -33,13 +15,14 @@ import app.tablepro.ffi.SessionStateTag
 import app.tablepro.interop.TableProException
 import app.tablepro.model.query.QueryEntry
 import app.tablepro.model.query.QueryResults
+import app.tablepro.model.query.TransactionEnd
 import app.tablepro.model.query.TransactionState
 import app.tablepro.model.query.TransactionUiState
 
 class TransactionActions(
     val onEnd: (commit: Boolean) -> Unit = {},
     val onEndShown: () -> Unit = {},
-    val onDismissRefusal: () -> Unit = {},
+    val onDismissFailure: () -> Unit = {},
 )
 
 /** While a transaction is open. Only the person ends it, and what the server says against that stays below. */
@@ -50,14 +33,39 @@ internal fun TransactionBar(
     modifier: Modifier = Modifier,
 ) = Column(modifier) {
     if (uiState.transaction != TransactionState.None) OpenTransaction(uiState, actions.onEnd)
-    uiState.refusal?.let {
-        ErrorNotice(
-            stringResource(R.string.transaction_refused),
-            TableProException(it),
-            onClose = actions.onDismissRefusal,
-        )
+    uiState.failure?.let {
+        Notice(
+            title = notEndedTitle(it),
+            body = notEndedBody(it),
+            color = MaterialTheme.colorScheme.errorContainer,
+        ) {
+            NoticeAction(stringResource(R.string.close), onClick = actions.onDismissFailure)
+        }
     }
 }
+
+/** Why a transaction did not end the way the person asked. */
+@Composable
+internal fun notEndedTitle(end: TransactionEnd): String =
+    stringResource(if (end is TransactionEnd.Lost) R.string.query_lost else R.string.transaction_refused)
+
+@Composable
+internal fun notEndedBody(end: TransactionEnd): String =
+    when (end) {
+        is TransactionEnd.Refused -> {
+            errorDetails(TableProException(end.error))
+        }
+
+        is TransactionEnd.Lost -> {
+            stringResource(
+                if (end.isUnknown) R.string.query_unknown_commit else R.string.query_lost_transaction,
+            )
+        }
+
+        TransactionEnd.Done, TransactionEnd.Unsure -> {
+            ""
+        }
+    }
 
 @Composable
 private fun OpenTransaction(
@@ -93,10 +101,18 @@ internal fun LossNotice(
 }
 
 @Composable
-internal fun lossText(loss: SessionLoss): String {
+internal fun lossText(
+    loss: SessionLoss,
+    isUnknown: Boolean = false,
+): String {
     val held = loss.kinds.map { stringResource(it.label) }
     return listOfNotNull(
-        stringResource(R.string.query_lost_transaction).takeIf { loss.inTransaction },
+        when {
+            loss.inTransaction && isUnknown -> stringResource(R.string.query_unknown_commit)
+            isUnknown -> stringResource(R.string.query_unknown_write)
+            loss.inTransaction -> stringResource(R.string.query_lost_transaction)
+            else -> null
+        },
         stringResource(R.string.query_lost_state, held.joinToString()).takeIf { held.isNotEmpty() },
         stringResource(R.string.query_lost_next),
     ).joinToString(" ")
@@ -117,13 +133,34 @@ private val SessionStateTag.label: Int
 /** What the server said of the statement that ended a run, and what was not run after it. */
 @Composable
 internal fun failureTitle(
+    results: QueryResults,
     failure: QueryEntry,
     line: Int?,
 ): String =
     when {
-        failure is QueryEntry.TimedOut -> stringResource(R.string.query_timed_out)
-        line == null -> stringResource(R.string.query_statement_failed)
-        else -> stringResource(R.string.query_statement_failed_on_line, line)
+        failure is QueryEntry.TimedOut -> {
+            stringResource(R.string.query_timed_out)
+        }
+
+        failure is QueryEntry.Failed && failure.isUnknown -> {
+            stringResource(R.string.query_lost)
+        }
+
+        results.statements.size > 1 -> {
+            stringResource(
+                R.string.query_failed_at,
+                results.failedAt,
+                results.statements.size,
+            )
+        }
+
+        line == null -> {
+            stringResource(R.string.query_statement_failed)
+        }
+
+        else -> {
+            stringResource(R.string.query_statement_failed_on_line, line)
+        }
     }
 
 @Composable
@@ -133,14 +170,31 @@ internal fun failureBody(
 ): String {
     val failed = failure as? QueryEntry.Failed
     return listOfNotNull(
-        if (failed == null) stringResource(R.string.query_timed_out_body) else runErrorText(failed),
-        failed?.lost?.let { lossText(it) },
+        failureText(failure),
+        failed?.lost?.let { lossText(it, failed.isUnknown) },
         notRunText(results),
     ).joinToString("\n\n")
 }
 
+/** What is known of [failure] itself. */
 @Composable
-internal fun runErrorText(failed: QueryEntry.Failed): String {
+internal fun failureText(failure: QueryEntry): String? =
+    when {
+        failure is QueryEntry.Failed -> {
+            runErrorText(failure).takeUnless { failure.isUnknown && failure.error.server == null }
+        }
+
+        failure is QueryEntry.TimedOut && !failure.hasEnded -> {
+            stringResource(R.string.query_timed_out_unknown)
+        }
+
+        else -> {
+            stringResource(R.string.query_timed_out_body)
+        }
+    }
+
+@Composable
+private fun runErrorText(failed: QueryEntry.Failed): String {
     val said = failed.error.server
     return when {
         said != null -> listOfNotNull(said.message, said.detail, said.hint).joinToString("\n")

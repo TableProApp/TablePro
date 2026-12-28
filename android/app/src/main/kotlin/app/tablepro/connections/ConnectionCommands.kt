@@ -160,6 +160,22 @@ internal fun CommandResult(
             Said(stringResource(R.string.saved_back, result.name), messages, onShow)
         }
 
+        is CommandOutcome.OriginalUnfinished -> {
+            val why = result.cause?.let { errorDetails(it) }
+            SaveBackDialog(
+                title = R.string.original_unfinished_title,
+                body =
+                    listOfNotNull(why, stringResource(R.string.original_unfinished_body, result.connection.name))
+                        .joinToString("\n\n"),
+                onReplace = {
+                    onShow()
+                    onReplace(result.connection)
+                },
+                onDismiss = onShow,
+                action = R.string.original_unfinished_action,
+            )
+        }
+
         is CommandOutcome.OriginalChanged -> {
             SaveBackDialog(
                 title = R.string.original_changed_title,
@@ -199,8 +215,13 @@ private fun DeleteDialog(
     onDismiss: () -> Unit,
 ) {
     val count = connections.size
-    val hasFile = connections.any(ConnectionItem::isFile)
-    val body = if (hasFile) R.plurals.delete_connections_file_body else R.plurals.delete_connections_body
+    val files = connections.count(ConnectionItem::isFile)
+    val body =
+        listOfNotNull(
+            pluralStringResource(R.plurals.delete_connections_body, count),
+            if (files > 0) pluralStringResource(R.plurals.delete_connections_files, files, files) else null,
+            stringResource(R.string.delete_connections_undo),
+        ).joinToString("\n\n")
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(painterResource(R.drawable.ic_delete), contentDescription = null) },
@@ -213,7 +234,7 @@ private fun DeleteDialog(
                 },
             )
         },
-        text = { Text(pluralStringResource(body, count), Modifier.verticalScroll(rememberScrollState())) },
+        text = { Text(body, Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = {
             DialogButton(
                 pluralStringResource(R.plurals.delete_connections_action, count, count),
@@ -231,13 +252,14 @@ private fun SaveBackDialog(
     body: String,
     onReplace: () -> Unit,
     onDismiss: () -> Unit,
+    @StringRes action: Int = R.string.save_back_action,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(painterResource(R.drawable.ic_file_save), contentDescription = null) },
         title = { Text(stringResource(title)) },
         text = { Text(body, Modifier.verticalScroll(rememberScrollState())) },
-        confirmButton = { DialogButton(stringResource(R.string.save_back_action), onReplace) },
+        confirmButton = { DialogButton(stringResource(action), onReplace) },
         dismissButton = { CancelButton(onDismiss) },
     )
 }

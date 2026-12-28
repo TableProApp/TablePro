@@ -2,7 +2,6 @@ package app.tablepro.model.query
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.tablepro.ffi.ErrorInfo
 import app.tablepro.interop.DatabaseSession
 import app.tablepro.model.session.SessionState
 import app.tablepro.model.session.SessionStore
@@ -27,8 +26,8 @@ public data class TransactionUiState(
     public val isBusy: Boolean = false,
     /** Whether it was committed, until the screen has said so. */
     public val ended: Boolean? = null,
-    /** Why the server did not end it. */
-    public val refusal: ErrorInfo? = null,
+    /** Why it did not end the way the person asked: [TransactionEnd.Refused] or [TransactionEnd.Lost]. */
+    public val failure: TransactionEnd? = null,
 )
 
 /** The open transaction of one query. */
@@ -42,17 +41,17 @@ public class TransactionViewModel
     ) : ViewModel() {
         private val query = queries.query(key)
         private val ended = MutableStateFlow<Boolean?>(null)
-        private val refusal = MutableStateFlow<ErrorInfo?>(null)
+        private val failure = MutableStateFlow<TransactionEnd?>(null)
 
         public val uiState: StateFlow<TransactionUiState> =
-            combine(query.state, sessions.state(key.connectionId), ended, refusal) { query, session, ended, refusal ->
+            combine(query.state, sessions.state(key.connectionId), ended, failure) { query, session, ended, failure ->
                 val isReadOnly = (session as? SessionState.Open)?.session?.isReadOnly == true
                 TransactionUiState(
                     transaction = query.transaction,
                     canCommit = query.transaction == TransactionState.Open && !isReadOnly,
                     isBusy = query.running != null,
                     ended = ended,
-                    refusal = refusal,
+                    failure = failure,
                 )
             }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5.seconds), TransactionUiState())
 
@@ -61,7 +60,7 @@ public class TransactionViewModel
                 when (val end = query.endTransaction(commit)) {
                     TransactionEnd.Done -> ended.value = commit
 
-                    is TransactionEnd.Refused -> refusal.value = end.error
+                    is TransactionEnd.Refused, is TransactionEnd.Lost -> failure.value = end
 
                     // The bar stays or goes with the transaction.
                     TransactionEnd.Unsure -> Unit
@@ -73,8 +72,8 @@ public class TransactionViewModel
             ended.value = null
         }
 
-        public fun dismissRefusal() {
-            refusal.value = null
+        public fun dismissFailure() {
+            failure.value = null
         }
 
         @AssistedFactory

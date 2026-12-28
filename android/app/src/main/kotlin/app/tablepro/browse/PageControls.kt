@@ -6,42 +6,49 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.byValue
 import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.then
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.BottomAppBarDefaults
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -52,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import app.tablepro.R
 import app.tablepro.common.BarButton
 import app.tablepro.common.OptionsSheet
+import app.tablepro.common.isLargeText
 import app.tablepro.model.browse.PageView
 import app.tablepro.model.browse.RowCount
 
@@ -64,60 +72,74 @@ class PageActions(
     val onCount: () -> Unit = {},
 )
 
-/** Which rows are on the screen, the pages around them, and the button that adds a row. [options] opens at the text. */
+/** The pages around the one on the screen, which rows it has, and the button that adds a row. */
 @Composable
 internal fun PagesBar(
-    view: PageView,
-    rowsShown: Int,
-    hasNext: Boolean,
-    rowCount: RowCount,
+    uiState: PagesUiState,
     actions: PageActions,
-    onOptions: () -> Unit,
     onAdd: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    options: @Composable () -> Unit = {},
-) {
-    val range = rangeText(view, rowsShown, rowCount)
-    val label = stringResource(R.string.table_page_options, range)
-    BottomAppBar(
-        modifier = modifier,
-        actions = {
-            BarButton(
-                R.drawable.ic_chevron_left,
-                stringResource(R.string.table_previous_page),
-                actions.onPrevious,
-                enabled = view.offset > 0,
-            )
-            Box(Modifier.weight(1f, fill = false)) {
-                TextButton(onClick = onOptions, contentPadding = PaddingValues(horizontal = 12.dp)) {
-                    Text(
-                        range,
-                        Modifier.semantics { contentDescription = label },
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+) = BottomAppBar(
+    modifier = modifier,
+    actions = { PageButtons(uiState, actions) },
+    floatingActionButton =
+        onAdd?.let {
+            {
+                FloatingActionButton(
+                    onClick = it,
+                    containerColor = BottomAppBarDefaults.bottomAppBarFabColor,
+                    elevation = FloatingActionButtonDefaults.bottomAppBarFabElevation(),
+                ) {
+                    Icon(painterResource(R.drawable.ic_add), stringResource(R.string.table_add_row))
                 }
-                options()
             }
-            BarButton(
-                R.drawable.ic_chevron_right,
-                stringResource(R.string.table_next_page),
-                actions.onNext,
-                enabled = hasNext,
-            )
         },
-        floatingActionButton =
-            onAdd?.let {
-                {
-                    FloatingActionButton(
-                        onClick = it,
-                        containerColor = BottomAppBarDefaults.bottomAppBarFabColor,
-                        elevation = FloatingActionButtonDefaults.bottomAppBarFabElevation(),
-                    ) {
-                        Icon(painterResource(R.drawable.ic_add), stringResource(R.string.table_add_row))
-                    }
-                }
-            },
+)
+
+/** Which page of a table is on the screen, and what is known of the others. */
+@Immutable
+class PagesUiState(
+    val view: PageView,
+    val rowsShown: Int,
+    val hasNext: Boolean,
+    val rowCount: RowCount,
+    val canSeek: Boolean,
+)
+
+/** Back, the rows on the screen with the options for pages behind them, and on. */
+@Composable
+internal fun RowScope.PageButtons(
+    uiState: PagesUiState,
+    actions: PageActions,
+) {
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    val range = rangeText(uiState.view, uiState.rowsShown, uiState.rowCount)
+    val label = stringResource(R.string.table_page_options, range)
+    BarButton(
+        R.drawable.ic_chevron_left,
+        stringResource(R.string.table_previous_page),
+        actions.onPrevious,
+        enabled = uiState.view.offset > 0,
+    )
+    Box(Modifier.weight(1f, fill = false)) {
+        TextButton(onClick = { isOpen = true }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+            Text(
+                // How many there are is a tap away, and the rows here are not.
+                if (isLargeText()) rangeText(uiState.view, uiState.rowsShown, RowCount.Unknown) else range,
+                Modifier.semantics { contentDescription = label },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (isOpen) {
+            PagesSheet(uiState.view, uiState.canSeek, uiState.rowCount, actions, onClose = { isOpen = false })
+        }
+    }
+    BarButton(
+        R.drawable.ic_chevron_right,
+        stringResource(R.string.table_next_page),
+        actions.onNext,
+        enabled = uiState.hasNext,
     )
 }
 
@@ -165,24 +187,49 @@ internal fun PagesSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             SheetHeading(stringResource(R.string.table_page_size))
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                PageView.SIZES.forEachIndexed { index, size ->
-                    SegmentedButton(
-                        selected = size == view.size,
-                        onClick = { actions.onResize(size) },
-                        shape = SegmentedButtonDefaults.itemShape(index, PageView.SIZES.size),
-                        // Large text needs the room.
-                        contentPadding = PaddingValues(horizontal = 4.dp),
-                        icon = {},
-                    ) { Text(size.toLong().text(), maxLines = 1) }
-                }
-            }
+            PageSizes(view.size, actions.onResize)
             if (canSeek) {
                 SheetHeading(stringResource(R.string.table_go_to_page))
                 GoToPage(view, rowCount) { page -> close { actions.onGoTo(page) } }
             }
             SheetHeading(stringResource(R.string.table_all_rows))
             RowCountLine(rowCount, actions.onCount)
+        }
+    }
+}
+
+/** Beside each other, or one under the other when large text would break the numbers. */
+@Composable
+private fun PageSizes(
+    current: Int,
+    onPick: (Int) -> Unit,
+) {
+    if (isLargeText()) {
+        Column(Modifier.selectableGroup()) {
+            PageView.SIZES.forEach { size ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .selectable(size == current, role = Role.RadioButton) { onPick(size) },
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = size == current, onClick = null)
+                    Text(size.toLong().text())
+                }
+            }
+        }
+        return
+    }
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        PageView.SIZES.forEachIndexed { index, size ->
+            SegmentedButton(
+                selected = size == current,
+                onClick = { onPick(size) },
+                shape = SegmentedButtonDefaults.itemShape(index, PageView.SIZES.size),
+                contentPadding = PaddingValues(horizontal = 4.dp),
+            ) { Text(size.toLong().text(), maxLines = 1) }
         }
     }
 }

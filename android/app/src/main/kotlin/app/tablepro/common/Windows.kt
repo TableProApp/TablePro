@@ -1,9 +1,20 @@
 package app.tablepro.common
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.plus
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
@@ -29,3 +40,42 @@ internal fun floatingButtonRoom(): Dp = if (isWideWindow()) 0.dp else 88.dp
 /** Lets a list scroll its last item out from under the floating button. */
 @Composable
 internal fun PaddingValues.withRoomForButton(): PaddingValues = this + PaddingValues(bottom = floatingButtonRoom())
+
+/** Whether the window is a phone's on its side: too low for a bar at the bottom, and wide enough for all of it above. */
+@Composable
+internal fun isWindowOnItsSide(): Boolean =
+    !isTallWindow() &&
+        currentWindowAdaptiveInfoV2()
+            .windowSizeClass
+            .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
+
+/** Colors a bar once something is under it. Where every line counts, the bar leaves with what is scrolled instead. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun barScrolling(): TopAppBarScrollBehavior =
+    if (isTallWindow()) TopAppBarDefaults.pinnedScrollBehavior() else TopAppBarDefaults.enterAlwaysScrollBehavior()
+
+/** Whether the keyboard leaves only a few lines of the window, which are for what is typed and the keys for it. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun isCrampedByKeyboard(): Boolean {
+    val density = LocalDensity.current
+    val height = LocalWindowInfo.current.containerSize.height
+    val keyboard = WindowInsets.ime
+    val isCramped by remember(density, height, keyboard) {
+        derivedStateOf {
+            // Not in every step of the keyboard's way up.
+            val covered = keyboard.getBottom(density)
+            covered > 0 && height - covered < with(density) { CRAMPED.toPx() * density.fontScale.coerceAtLeast(1f) }
+        }
+    }
+    return isCramped
+}
+
+private val CRAMPED = 240.dp
+
+/** Whether the text is so large that a line holds a few words, and a bar no more than its title and one button. */
+@Composable
+internal fun isLargeText(): Boolean = LocalDensity.current.fontScale > LARGE_TEXT
+
+private const val LARGE_TEXT = 1.3f

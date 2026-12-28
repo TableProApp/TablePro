@@ -13,12 +13,13 @@ A database session holds temporary tables, settings and perhaps an open transact
 
 - **One `SessionStore` for the process holds one session per connection.** A window holds the connections it opened, and one closes shortly after the last window lets go.
 - **An idle connection may die in the background.** When the app returns, or the network changes, it calls `check_connection()` on each session. The core tests the connection and dials again only when it is gone.
-- **Running work keeps the app alive.** A query, a save, an import or an export runs under one foreground service of type `dataSync`, with a notification that has Stop.
+- **Running work keeps the app alive.** A query, a save, an import or an export runs under one foreground service of type `dataSync`, with a notification that has Stop. A database file on its way to another app has no Stop, because half a file helps nobody.
+- **A write whose answer never came is told as that.** The connection may go after the server did the work, so the app says that it isn't known, and shows where to look. It doesn't send the write again by itself.
 - **After the process ends, the app shows where people were and runs nothing by itself.** It may read a table's page again. A statement runs again only when the person asks.
 
 ## Consequences
 
-- A connection that still answers keeps its open transaction. When one was lost, the app says the server rolled it back.
+- A connection that still answers keeps its open transaction. When one was lost, the app says the server rolled it back, unless its `COMMIT` was already on the way.
 - Nothing keeps the phone awake for an idle connection.
 - Android stops a `dataSync` service after 6 hours in a day. The core then stops the work and says how far it got.
 - Google Play wants a declaration and a video for the service.

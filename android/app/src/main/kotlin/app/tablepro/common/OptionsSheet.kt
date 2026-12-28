@@ -69,7 +69,7 @@ internal fun OptionsSheet(
         }
         return
     }
-    val sheet = rememberBottomSheetState(SheetValue.Hidden)
+    val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
     val scope = rememberCoroutineScope()
     ModalBottomSheet(onDismissRequest = onClose, modifier = modifier, sheetState = sheet) {
         options { then ->

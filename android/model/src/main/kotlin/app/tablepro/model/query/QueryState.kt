@@ -44,6 +44,8 @@ public data class QueryStatement(
 
 /** What a run gave so far, in the order it came. */
 public data class QueryResults(
+    /** Tells this run of the query from the others since the app started. */
+    public val run: Int,
     public val statements: List<QueryStatement>,
     public val entries: List<QueryEntry> = emptyList(),
     /** How many statements ended, whichever way. */
@@ -55,6 +57,9 @@ public data class QueryResults(
     public val rows: List<QueryEntry.Rows> get() = entries.filterIsInstance<QueryEntry.Rows>()
 
     public val failure: QueryEntry? get() = entries.find { it is QueryEntry.Failed || it is QueryEntry.TimedOut }
+
+    /** Which statement [failure] is about, counted from 1. */
+    public val failedAt: Int get() = failure?.let { statements.indexOf(it.statement) + 1 } ?: 0
 
     /** The statements after the one that failed or was stopped. They were never sent. */
     public val notRun: Int get() = if (isFinished) statements.size - ended else 0
@@ -110,10 +115,14 @@ public sealed interface QueryEntry {
         public val place: Int?,
         /** The connection went with it, and this is what it held. */
         public val lost: SessionLoss?,
+        /** It went before the server answered, which may have done what it was sent. */
+        public val isUnknown: Boolean = false,
     ) : QueryEntry
 
     public data class TimedOut(
         override val statement: QueryStatement,
+        /** False when the server never said it stopped, so it may still be running it. */
+        public val hasEnded: Boolean = true,
     ) : QueryEntry
 
     public data class Stopped(

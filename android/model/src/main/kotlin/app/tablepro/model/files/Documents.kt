@@ -16,11 +16,20 @@ public interface Documents {
         sizeBytes: Long?,
     )
 
-    /** Replaces what the document holds with [source]. */
+    /** The [digest] of what the document holds now. Its size and date are only what its owner last noticed. */
+    public suspend fun digest(uri: String): String
+
+    /**
+     * Replaces what the document holds with [source]. A [FileException] says with `isPartial` whether what was there is
+     * gone already.
+     */
     public suspend fun write(
         source: File,
         uri: String,
     )
+
+    /** Deletes the document, as far as its owner lets this app. */
+    public suspend fun delete(uri: String)
 
     /** Asks for access that outlives this process. False when this app will not be able to write the document. */
     public fun keepAccess(uri: String): Boolean
@@ -32,7 +41,6 @@ public data class DocumentInfo(
     public val name: String,
     /** Null when the app that owns the document does not know. */
     public val sizeBytes: Long?,
-    public val modifiedMs: Long?,
     public val isWritable: Boolean,
 )
 
@@ -53,6 +61,8 @@ public enum class FileProblem {
 public class FileException(
     public val problem: FileProblem,
     cause: Throwable? = null,
+    /** The file it was written to has part of it, and what it had before is lost. */
+    public val isPartial: Boolean = false,
 ) : IOException(problem.name, cause)
 
 /** Whether the device has no space left, which Android tells apart only in the cause. */

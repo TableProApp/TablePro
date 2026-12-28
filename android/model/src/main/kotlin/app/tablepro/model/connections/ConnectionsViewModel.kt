@@ -14,6 +14,7 @@ import app.tablepro.interop.TableProCore
 import app.tablepro.interop.TableProException
 import app.tablepro.model.files.AppFiles
 import app.tablepro.model.files.DatabaseCopies
+import app.tablepro.model.files.FileException
 import app.tablepro.model.files.removeUnused
 import app.tablepro.model.session.SessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -68,6 +69,10 @@ public class ConnectionsViewModel
         public val command: StateFlow<ConnectionCommand?> = running.asStateFlow()
 
         public val outcome: StateFlow<CommandOutcome?> = finished.asStateFlow()
+
+        init {
+            process.launch { checkFiles() }
+        }
 
         public fun retry() {
             attempts.update { it + 1 }
@@ -128,10 +133,14 @@ public class ConnectionsViewModel
             replaceChanged: Boolean = false,
         ): Unit =
             run(ConnectionCommand.SaveBack, connection.name) {
-                if (copies.saveBack(connection.id, connection.database, replaceChanged)) {
-                    CommandOutcome.SavedBack(connection.name)
-                } else {
-                    CommandOutcome.OriginalChanged(connection)
+                try {
+                    if (copies.saveBack(connection.id, connection.database, replaceChanged)) {
+                        CommandOutcome.SavedBack(connection.name)
+                    } else {
+                        CommandOutcome.OriginalChanged(connection)
+                    }
+                } catch (error: FileException) {
+                    if (error.isPartial) CommandOutcome.OriginalUnfinished(connection, error) else throw error
                 }
             }
 
@@ -141,6 +150,24 @@ public class ConnectionsViewModel
 
         public fun outcomeShown() {
             finished.value = null
+        }
+
+        /** Looks for what the app left behind when it ended in the middle of writing a file. */
+        private suspend fun checkFiles() {
+            try {
+                copies.discardUnended()
+                val core = core.await()
+                val engines = core.engines.associateBy(DriverInfo::id)
+                core.library.connections
+                    .first()
+                    .map { it.toItem(engines) }
+                    .find { it.isFile && copies.isOriginalUnfinished(it.id, it.database) }
+                    ?.let { finished.compareAndSet(null, CommandOutcome.OriginalUnfinished(it)) }
+            } catch (_: TableProException) {
+                // The list reads the same connections and says why it can't.
+            } catch (_: IOException) {
+                // The files can't be read now, and the next start looks again.
+            }
         }
 
         /** Starts a command that ends in the process's own time, so closing the window does not leave half a file. */
@@ -156,13 +183,8 @@ public class ConnectionsViewModel
                         work()
                     } catch (error: TableProException) {
                         // Dismissing the question for a password is an answer, not a failure.
-                        if (error.code ==
-                            TableProException.CANCELLED
-                        ) {
-                            null
-                        } else {
-                            CommandOutcome.Failed(command, name, error)
-                        }
+                        val isDismissed = error.code == TableProException.CANCELLED
+                        CommandOutcome.Failed(command, name, error).takeUnless { isDismissed }
                     } catch (error: IOException) {
                         CommandOutcome.Failed(command, name, error)
                     } finally {

@@ -68,9 +68,12 @@
     <string name="query_not_started">Couldn’t run the query</string>
     <string name="query_statement_failed">The statement failed</string>
     <string name="query_statement_failed_on_line">Error on line %1$d</string>
+    <!-- %1$d is which of the %2$d statements. -->
+    <string name="query_failed_at">Error in statement %1$d of %2$d</string>
     <string name="query_go_to_line">Go to line %1$d</string>
     <string name="query_timed_out">The statement took too long</string>
     <string name="query_timed_out_body">It ran past this connection’s time limit and was stopped.</string>
+    <string name="query_timed_out_unknown">It ran past this connection’s time limit. The server didn’t say it stopped, so it may still be running.</string>
     <plurals name="query_not_run">
         <item quantity="one">%1$d statement after it was not run.</item>
         <item quantity="other">%1$d statements after it were not run.</item>
@@ -112,6 +115,9 @@
 
     <string name="query_lost">The connection was lost</string>
     <string name="query_lost_transaction">The open transaction was rolled back.</string>
+    <!-- The connection was lost before the server answered. -->
+    <string name="query_unknown_commit">It’s not known whether the transaction was committed. Look at the data before you run it again.</string>
+    <string name="query_unknown_write">The server may have run this statement. Look at the data before you run it again.</string>
     <!-- %1$s is a list, such as "temporary tables, session settings". -->
     <string name="query_lost_state">These went with it: %1$s.</string>
     <string name="query_lost_next">The next run opens a new one.</string>
@@ -162,19 +168,25 @@
     <string name="history_today">Today</string>
     <string name="history_yesterday">Yesterday</string>
     <string name="history_entry_failed">Failed</string>
+    <string name="history_entry_timed_out">Took too long</string>
+    <string name="history_entry_unknown">Connection lost</string>
+    <string name="history_entry_unknown_body">The server may have run it.</string>
+    <string name="history_deleted">Deleted from the history</string>
     <string name="history_open">Open in a new query</string>
     <string name="history_clear">Clear history</string>
     <!-- %1$s is the connection. -->
     <string name="history_clear_title">Clear the history of %1$s?</string>
     <string name="history_clear_body">Everything that ran on this connection is taken off the list. This can’t be undone.</string>
 
-    <string name="notification_channel_running">Running queries</string>
+    <string name="notification_channel_running">Running queries and saves</string>
     <string name="notification_channel_ended">Finished queries</string>
     <string name="notification_running_one">Query running</string>
     <plurals name="notification_running">
         <item quantity="one">%1$d query running</item>
         <item quantity="other">%1$d queries running</item>
     </plurals>
+    <string name="notification_saving_rows">Saving rows</string>
+    <string name="notification_saving_file">Saving a database file</string>
     <string name="notification_finished">Query finished</string>
     <string name="notification_failed">Query failed</string>
     <string name="notification_stopped">Query stopped</string>

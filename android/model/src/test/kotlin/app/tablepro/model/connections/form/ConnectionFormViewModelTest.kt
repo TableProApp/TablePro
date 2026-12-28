@@ -10,6 +10,7 @@ import app.tablepro.interop.TableProCore
 import app.tablepro.interop.TableProException
 import app.tablepro.interop.hostCore
 import app.tablepro.model.MainDispatcherRule
+import app.tablepro.model.background.RunningWrites
 import app.tablepro.model.files.AppFiles
 import app.tablepro.model.files.DatabaseCopies
 import app.tablepro.model.files.FileException
@@ -65,7 +66,7 @@ class ConnectionFormViewModelTest {
         val documents = FolderDocuments()
         files = AppFiles(storage, staging, documents)
         sessions = SessionStore(process) { id, _ -> core.sessions.connect(id, noQuestions) }
-        copies = DatabaseCopies(CompletableDeferred(core), sessions, files, documents)
+        copies = DatabaseCopies(CompletableDeferred(core), sessions, files, documents, RunningWrites())
     }
 
     @After

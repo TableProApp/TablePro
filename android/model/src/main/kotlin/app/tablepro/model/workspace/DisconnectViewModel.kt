@@ -2,7 +2,6 @@ package app.tablepro.model.workspace
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.tablepro.ffi.ErrorInfo
 import app.tablepro.interop.DatabaseSession
 import app.tablepro.model.query.QueryStore
 import app.tablepro.model.query.TransactionEnd
@@ -28,9 +27,9 @@ public sealed interface DisconnectQuestion {
         public val canCommit: Boolean,
     ) : DisconnectQuestion
 
-    /** The server did not end a transaction, so the connection is still there. */
-    public data class Refused(
-        public val error: ErrorInfo,
+    /** A transaction did not end the way the person asked, so the connection is still there. */
+    public data class NotEnded(
+        public val end: TransactionEnd,
     ) : DisconnectQuestion
 }
 
@@ -71,8 +70,8 @@ public class DisconnectViewModel
                             continue
                         }
 
-                        is TransactionEnd.Refused -> {
-                            mutableQuestion.value = DisconnectQuestion.Refused(end.error)
+                        is TransactionEnd.Refused, is TransactionEnd.Lost -> {
+                            mutableQuestion.value = DisconnectQuestion.NotEnded(end)
                         }
 
                         TransactionEnd.Unsure -> {

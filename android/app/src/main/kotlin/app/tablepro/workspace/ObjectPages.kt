@@ -2,7 +2,6 @@ package app.tablepro.workspace
 
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -15,14 +14,13 @@ import app.tablepro.browse.KeyScreen
 import app.tablepro.browse.ObjectsScreen
 import app.tablepro.browse.RowScreen
 import app.tablepro.browse.TableScreen
-import app.tablepro.browse.UnsavedChanges
 import app.tablepro.browse.hasRows
+import app.tablepro.browse.rememberUnsavedChanges
 import app.tablepro.common.Placeholder
 import app.tablepro.ffi.ObjectEntry
 import app.tablepro.ffi.ObjectKindTag
 import app.tablepro.model.browse.DefinitionViewModel
 import app.tablepro.model.browse.KeyViewModel
-import app.tablepro.model.browse.ObjectsViewModel
 import app.tablepro.model.browse.PageView
 import app.tablepro.model.browse.RowViewModel
 import app.tablepro.model.browse.TableViewModel
@@ -32,6 +30,7 @@ import app.tablepro.navigation.Panes
 import app.tablepro.navigation.Row
 import app.tablepro.navigation.StoredKey
 import app.tablepro.navigation.Table
+import app.tablepro.navigation.TableLook
 import app.tablepro.navigation.closeAfter
 import app.tablepro.navigation.hasPaneBeside
 import app.tablepro.navigation.isListShown
@@ -52,6 +51,7 @@ internal class ObjectPages(
         with(scope) {
             entry<ObjectList>(metadata = panes.list { NothingOpen() }) { Objects() }
             entry<Table>(metadata = panes.detail()) { TablePage(it) }
+            entry<TableLook>(metadata = panes.detail()) { LookPage(it) }
             entry<Definition>(metadata = panes.detail()) { DefinitionPage(it) }
             entry<StoredKey>(metadata = panes.detail()) { KeyPage(it) }
             entry<Row>(metadata = panes.extra()) { RowPage(it) }
@@ -67,6 +67,7 @@ internal class ObjectPages(
             onBack = { unsaved.leave(onLeave) },
             onOpen = { open(ObjectList, it.page(shared.objects.sessionDatabase)) },
             current = backStack.getOrNull(1)?.takeIf { hasPaneBeside() }?.entry(),
+            list = shared.lists.getValue(WorkspaceSection.Objects),
         )
 
     @Composable
@@ -78,9 +79,27 @@ internal class ObjectPages(
             onOpenRow = { sourceId, view, place -> open(table, Row(table, sourceId, view, place)) },
             viewModel =
                 hiltViewModel<TableViewModel, TableViewModel.Factory> {
-                    it.create(table.address(connectionId), table.kind)
+                    it.create(table.address(connectionId), table.kind, newestFirst = false)
                 },
             layouts = hiltViewModel(),
+        )
+
+    /** What is typed in the form it was opened from stays, so nothing here has to ask. */
+    @Composable
+    private fun LookPage(look: TableLook) =
+        TableScreen(
+            name = look.table.name,
+            place = shared.place(look.table.database, look.table.schema),
+            onBack = { backStack.leaveAll(look) },
+            onOpenRow = { sourceId, view, place ->
+                backStack.openFrom(look, Row(table = null, sourceId, view, place))
+            },
+            viewModel =
+                hiltViewModel<TableViewModel, TableViewModel.Factory> {
+                    it.create(look.table.address(connectionId), look.table.kind, newestFirst = true)
+                },
+            layouts = hiltViewModel(),
+            isLook = true,
         )
 
     @Composable
@@ -114,11 +133,13 @@ internal class ObjectPages(
         RowScreen(
             tableName = row.table?.name.orEmpty(),
             place = shared.place(row.table?.database, row.table?.schema),
-            unsaved = unsaved,
+            // Nothing can be typed in a row that is only looked at, and the form it was opened from has its own say.
+            unsaved = if (row.table == null) rememberUnsavedChanges() else unsaved,
             isBeside = hasPaneBeside(),
             onClose = { backStack.leaveAll(row) },
             viewModel =
                 hiltViewModel<RowViewModel, RowViewModel.Factory> { it.create(row.address(connectionId)) },
+            onLook = { row.table?.let { backStack.openFrom(row, TableLook(it)) } },
         )
 
     @Composable

@@ -11,6 +11,7 @@ import app.tablepro.interop.TableProException
 import app.tablepro.interop.hostCore
 import app.tablepro.interop.sqliteConnection
 import app.tablepro.model.MainDispatcherRule
+import app.tablepro.model.background.RunningWrites
 import app.tablepro.model.files.AppFiles
 import app.tablepro.model.files.DatabaseCopies
 import app.tablepro.model.files.FileKind
@@ -228,7 +229,7 @@ class ConnectionsViewModelTest {
             starting,
             sessions,
             files,
-            DatabaseCopies(starting, sessions, files, documents),
+            DatabaseCopies(starting, sessions, files, documents, RunningWrites()),
             process,
         )
 

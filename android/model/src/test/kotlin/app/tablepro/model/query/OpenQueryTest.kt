@@ -54,6 +54,34 @@ class OpenQueryTest {
         }
 
     @Test
+    fun `what a disconnect cut short is in the history`() =
+        runBlocking<Unit> {
+            with(shop) {
+                val query = query()
+                val run = query.start("SELECT 1; $ENDLESS")
+                query.state.reach { it.results?.rows?.size == 1 }
+
+                sessions.disconnect(id)
+                run.join()
+
+                val entries = core.history.search(id, "", HistoryStatusTag.ANY, after = null, limit = 10).entries
+                assertEquals(listOf("SELECT 1; $ENDLESS"), entries.map { it.sql })
+            }
+        }
+
+    @Test
+    fun `each run has a number of its own`() =
+        runBlocking<Unit> {
+            with(shop) {
+                val query = query()
+
+                val runs = List(2) { query.run("SELECT 1").results!!.run }
+
+                assertEquals(2, runs.distinct().size)
+            }
+        }
+
+    @Test
     fun `stop ends the statement, keeps what came before and leaves the query usable`() =
         runBlocking<Unit> {
             with(shop) {

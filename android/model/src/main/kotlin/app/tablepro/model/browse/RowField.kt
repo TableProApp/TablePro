@@ -86,6 +86,10 @@ public data class EditField(
     public val takesMany: Boolean = false,
     /** The core's code for why the column cannot hold the draft. */
     public val problem: String? = null,
+    /** A new row needs a value here, for the server fills in none. */
+    public val isRequired: Boolean = false,
+    /** What was typed here was too long to keep while Android had ended the app. */
+    public val wasDropped: Boolean = false,
 ) {
     public val current: FieldDraft get() = draft ?: start
 }
@@ -158,6 +162,7 @@ internal suspend fun TableEditor.fields(
             takesDefault = if (row == null) info.newRow == CellEdit.Default else info.takesDefault,
             labels = info.labels,
             takesMany = info.multiple,
+            isRequired = row == null && lock == null && !info.nullable && info.newRow != CellEdit.Default,
         )
     }
 }

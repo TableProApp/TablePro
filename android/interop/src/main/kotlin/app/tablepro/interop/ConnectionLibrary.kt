@@ -12,6 +12,8 @@ import app.tablepro.ffi.ConnectionLibrary as CoreConnectionLibrary
 public class ConnectionLibrary internal constructor(
     private val library: CoreConnectionLibrary,
     private val drafts: EditorDrafts,
+    private val history: QueryHistory,
+    private val unproved: UnprovedAnswers,
 ) {
     private val writes = MutableStateFlow(0)
 
@@ -37,6 +39,7 @@ public class ConnectionLibrary internal constructor(
     ): ConnectionRecord =
         change {
             val saved = library.save(record, secrets.toCore())
+            unproved.forget(saved.id)
             if (environment != null) setEnvironment(saved.id, environment)
             saved
         }
@@ -47,10 +50,12 @@ public class ConnectionLibrary internal constructor(
         name: String,
     ): ConnectionRecord = change { library.duplicate(id, name) }
 
-    /** Deletes a connection with its secrets and the queries open on it. */
+    /** Deletes a connection with its secrets, the queries open on it and its history. */
     public suspend fun delete(id: String) {
         change { library.delete(id) }
+        unproved.forget(id)
         drafts.deleteAll(id)
+        history.clear(id)
     }
 
     public suspend fun setFavorite(

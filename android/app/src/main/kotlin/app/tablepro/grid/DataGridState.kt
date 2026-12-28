@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.nonInteractiveScrollbar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -93,6 +94,20 @@ class DataGridState internal constructor(
 @Composable
 fun rememberDataGridState(list: LazyListState = rememberLazyListState()): DataGridState =
     rememberSaveable(list, saver = DataGridState.saver(list)) { DataGridState(list, offset = 0f, textScale = 1f) }
+
+/** Begins at the top again when [rows] are other ones than before, such as the next page. The columns stay in place. */
+@Composable
+internal fun StartAtTop(
+    state: DataGridState,
+    rows: String,
+) {
+    var shown by rememberSaveable { mutableStateOf(rows) }
+    if (shown == rows) return
+    SideEffect {
+        shown = rows
+        state.list.requestScrollToItem(0)
+    }
+}
 
 /** Where in [list] the person is, which no row number says in passing. */
 @Composable

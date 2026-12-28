@@ -2,7 +2,6 @@ package app.tablepro.model.query
 
 import app.tablepro.ffi.DataModelTag
 import app.tablepro.ffi.ErrorInfo
-import app.tablepro.ffi.HistoryOutcomeTag
 import app.tablepro.ffi.HistoryRun
 import app.tablepro.ffi.HistoryRunDetails
 import app.tablepro.ffi.HistorySourceTag
@@ -12,9 +11,12 @@ import app.tablepro.ffi.ScriptRunEvent
 import app.tablepro.ffi.SessionLoss
 import app.tablepro.interop.DatabaseSession
 import app.tablepro.interop.QueryEditor
+import app.tablepro.interop.QueryHistory
 import app.tablepro.interop.ScriptRun
 import app.tablepro.interop.TableProCore
 import app.tablepro.interop.TableProException
+import app.tablepro.model.history.RunOutcome
+import app.tablepro.model.history.toCore
 import app.tablepro.model.session.SessionState
 import app.tablepro.model.session.SessionStore
 import kotlinx.coroutines.CancellationException
@@ -54,6 +56,7 @@ public class OpenQuery internal constructor(
     private val turn = Mutex()
     private var line: Line? = null
     private var shown: RunRows? = null
+    private var runs = 0
 
     // Under the lock of this object, so Stop reaches a run at any moment.
     private var work: Job? = null
@@ -79,7 +82,13 @@ public class OpenQuery internal constructor(
     ): Job? =
         start {
             try {
-                perform(plan, offset, database, ::show)?.let { ended -> record(sql, ended) }
+                perform(plan, offset, database, ::show) { ended, history ->
+                    try {
+                        history.record(ended.toHistory(sql))
+                    } catch (_: TableProException) {
+                        // The run stands, whether or not the history could keep it.
+                    }
+                }
             } catch (error: TableProException) {
                 mutableState.update { it.copy(failure = error) }
             }
@@ -101,12 +110,8 @@ public class OpenQuery internal constructor(
                     val session = sessions.connect(key.connectionId)
                     val engine = core.await().engines.find { it.id == session.driverId }
                     val plan = session.plan(endTransactionSql(engine?.dataModel, commit))
-                    val results = perform(plan, offset = 0, database = null) { _, _ -> }?.results
-                    when (val failure = results?.failure) {
-                        is QueryEntry.Failed -> TransactionEnd.Refused(failure.error)
-                        null -> if (results == null || results.isStopped) TransactionEnd.Unsure else TransactionEnd.Done
-                        else -> TransactionEnd.Unsure
-                    }
+                    val end = perform(plan, 0, null, { _, _ -> }) { ended, _ -> ended.results.transactionEnd(commit) }
+                    end ?: TransactionEnd.Unsure
                 } catch (error: TableProException) {
                     TransactionEnd.Refused(error.info)
                 }
@@ -159,40 +164,44 @@ public class OpenQuery internal constructor(
     }
 
     /** Null when the line was lost and the person has to hear of it first. */
-    private suspend fun perform(
+    private suspend fun <T> perform(
         plan: ScriptPlanInfo,
         offset: Int,
         database: String?,
         progress: (RunRows, QueryResults) -> Unit,
-    ): EndedRun? =
+        ended: suspend (EndedRun, QueryHistory.Recorder) -> T,
+    ): T? =
         // The connection stays open until this ends, also when the last window goes.
         sessions.hold(key.connectionId).use {
             val session = sessions.connect(key.connectionId)
             val line = line(session, database) ?: return null
             val ranIn = line.editor.database ?: session.database
             val startedAtMs = System.currentTimeMillis()
-            currentCoroutineContext().ensureActive()
-            val run =
-                synchronized(this) {
-                    work?.ensureActive()
-                    line.editor.run(plan, Settings).also { script = it }
-                }
-            stopIfDisconnected()
-            withContext(NonCancellable) {
-                val rows = RunRows(run, process)
-                val reader = ScriptReader(rows, plan, offset)
-                try {
-                    run.events.collect { event ->
-                        when (event) {
-                            is ScriptRunEvent.Batch -> reader.read(event)
-                            is ScriptRunEvent.Finished -> finish(line, event).also { reader.finish() }
-                        }
-                        progress(rows, reader.results)
+            // Taken before the run, since a disconnect closes the session while it goes on.
+            core.await().history.recorder(session).use { history ->
+                currentCoroutineContext().ensureActive()
+                val run =
+                    synchronized(this) {
+                        work?.ensureActive()
+                        line.editor.run(plan, Settings).also { script = it }
                     }
-                } finally {
-                    if (shown !== rows) rows.close()
+                stopIfDisconnected()
+                withContext(NonCancellable) {
+                    val rows = RunRows(run, process)
+                    val reader = ScriptReader(rows, plan, offset, ++runs)
+                    try {
+                        run.events.collect { event ->
+                            when (event) {
+                                is ScriptRunEvent.Batch -> reader.read(event)
+                                is ScriptRunEvent.Finished -> finish(line, event).also { reader.finish() }
+                            }
+                            progress(rows, reader.results)
+                        }
+                    } finally {
+                        if (shown !== rows) rows.close()
+                    }
+                    ended(EndedRun(ranIn, startedAtMs, reader.results), history)
                 }
-                EndedRun(session, ranIn, startedAtMs, reader.results)
             }
         }
 
@@ -272,24 +281,12 @@ public class OpenQuery internal constructor(
         shown = null
     }
 
-    private suspend fun record(
-        sql: String,
-        ended: EndedRun,
-    ) {
-        try {
-            core.await().history.record(ended.session, ended.toHistory(sql))
-        } catch (_: TableProException) {
-            // The run stands, whether or not the history could keep it.
-        }
-    }
-
     private class Line(
         val session: DatabaseSession,
         val editor: QueryEditor,
     )
 
     private class EndedRun(
-        val session: DatabaseSession,
         val database: String?,
         val startedAtMs: Long,
         val results: QueryResults,
@@ -300,7 +297,7 @@ public class OpenQuery internal constructor(
                 executedAtMs = startedAtMs,
                 durationUs = results.elapsed.inWholeMicroseconds,
                 rowsAffected = results.rowsAffected,
-                outcome = outcome(),
+                outcome = outcome().toCore(),
                 details =
                     HistoryRunDetails(
                         database = database,
@@ -313,18 +310,22 @@ public class OpenQuery internal constructor(
                     ),
             )
 
-        private fun outcome(): HistoryOutcomeTag =
+        private fun outcome(): RunOutcome =
             when (val failure = results.failure) {
                 is QueryEntry.Failed -> {
-                    HistoryOutcomeTag.Failed(failure.error.server?.message ?: failure.error.message)
+                    if (failure.isUnknown) {
+                        RunOutcome.Unknown
+                    } else {
+                        RunOutcome.Failed(failure.error.server?.message ?: failure.error.message)
+                    }
                 }
 
                 null -> {
-                    if (results.isStopped) HistoryOutcomeTag.Cancelled else HistoryOutcomeTag.Succeeded
+                    if (results.isStopped) RunOutcome.Stopped else RunOutcome.Succeeded
                 }
 
                 else -> {
-                    HistoryOutcomeTag.Failed("timeout")
+                    RunOutcome.TimedOut
                 }
             }
     }
@@ -342,9 +343,37 @@ public sealed interface TransactionEnd {
         public val error: ErrorInfo,
     ) : TransactionEnd
 
+    /** The connection went instead, and the transaction with it unless the server had committed it by then. */
+    public data class Lost(
+        /** The server never answered the commit. */
+        public val isUnknown: Boolean,
+    ) : TransactionEnd
+
     /** It was stopped, or the connection went before it. [QueryState] says how the transaction stands. */
     public data object Unsure : TransactionEnd
 }
+
+internal fun QueryResults.transactionEnd(commit: Boolean): TransactionEnd =
+    when (val failure = failure) {
+        null -> {
+            if (isStopped) TransactionEnd.Unsure else TransactionEnd.Done
+        }
+
+        is QueryEntry.Failed -> {
+            when {
+                failure.lost == null -> TransactionEnd.Refused(failure.error)
+
+                commit -> TransactionEnd.Lost(failure.isUnknown)
+
+                // A server rolls back what a connection leaves open, which is what was asked for.
+                else -> TransactionEnd.Done
+            }
+        }
+
+        else -> {
+            TransactionEnd.Unsure
+        }
+    }
 
 /** Redis has no COMMIT: what it queued since MULTI runs with EXEC. */
 private fun endTransactionSql(

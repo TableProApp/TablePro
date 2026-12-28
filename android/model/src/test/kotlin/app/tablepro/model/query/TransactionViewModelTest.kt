@@ -40,14 +40,10 @@ class TransactionViewModelTest {
 
                 bar.end(commit = true)
 
-                assertNotNull(
-                    bar.uiState
-                        .reach { it.refusal != null }
-                        .refusal
-                        ?.server,
-                )
-                bar.dismissRefusal()
-                bar.uiState.reach { it.refusal == null }
+                val failure = bar.uiState.reach { it.failure != null }.failure as TransactionEnd.Refused
+                assertNotNull(failure.error.server)
+                bar.dismissFailure()
+                bar.uiState.reach { it.failure == null }
             }
         }
 

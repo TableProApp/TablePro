@@ -16,6 +16,7 @@
 
     <string name="grid_open_row">Open row</string>
     <string name="grid_select_row">Select row</string>
+    <string name="grid_select_rows">Select rows</string>
     <string name="grid_deselect_row">Deselect row</string>
     <string name="grid_select_all">Select all</string>
     <plurals name="grid_selected">
@@ -191,11 +192,15 @@
     <!-- A row -->
     <!-- %1$s is the row's number. -->
     <string name="row_title">Row %1$s</string>
+    <!-- One that is not on the page it was opened from any more, so its number is not known. -->
+    <string name="row_title_alone">Row</string>
     <string name="row_edit_title">Edit row %1$s</string>
     <string name="row_new_title">New row</string>
     <string name="row_failed">Couldn’t read the row</string>
     <string name="row_gone">This row is no longer here</string>
-    <string name="row_gone_body">It was deleted, or it is on another page now.</string>
+    <string name="row_gone_body">It was deleted, or its key was changed.</string>
+    <!-- Heads what was put in a form before its row was gone. -->
+    <string name="row_gone_typed">What you typed</string>
     <string name="row_go_back">Go back</string>
     <string name="row_previous">Previous row</string>
     <string name="row_next">Next row</string>
@@ -218,6 +223,9 @@
     <string name="row_true" translatable="false">true</string>
     <string name="row_false" translatable="false">false</string>
     <string name="row_changed">Changed</string>
+    <!-- In an empty field of a new row that can’t be saved without it. -->
+    <string name="row_required">Required</string>
+    <string name="row_dropped">What you typed here was too long to keep while the app was closed. Enter it again.</string>
     <string name="row_lock_key">Rows are found by their key, so it can’t be changed here.</string>
     <string name="row_lock_filled">The server fills this in.</string>
     <string name="row_lock_kind">Values of this type can’t be typed.</string>
@@ -235,7 +243,14 @@
     <string name="save_failed">Nothing was saved</string>
     <string name="save_unknown">It’s not known whether this was saved</string>
     <string name="save_unknown_body">The connection was lost while saving. Check the row before you save again.</string>
+    <string name="save_unknown_new_body">The connection was lost while saving. Look for the row in the table before you save again, or it could be there twice.</string>
     <string name="save_check">Check</string>
+    <string name="save_check_failed">Couldn’t check the row</string>
+    <!-- Shows the table, with its newest rows first. -->
+    <string name="save_look">Look in the table</string>
+    <string name="save_again_title">Save this row again?</string>
+    <string name="save_again_body">It’s not known whether the last save went through. If it did, the row will be in the table twice.</string>
+    <string name="save_again">Save again</string>
     <string name="save_ask_title">Save this row?</string>
     <!-- %1$s is a connection. -->
     <plurals name="save_ask_body">

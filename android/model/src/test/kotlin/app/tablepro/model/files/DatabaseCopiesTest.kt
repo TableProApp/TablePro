@@ -6,6 +6,7 @@ import app.tablepro.interop.TableProCore
 import app.tablepro.interop.TableProException
 import app.tablepro.interop.hostCore
 import app.tablepro.interop.sqliteConnection
+import app.tablepro.model.background.RunningWrites
 import app.tablepro.model.session.SessionStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -44,7 +45,7 @@ class DatabaseCopiesTest {
         files = AppFiles(folder.newFolder("storage"), staging, documents)
         val sessions =
             SessionStore<DatabaseSession>(process, Duration.ZERO) { id, _ -> core.sessions.connect(id, noQuestions) }
-        copies = DatabaseCopies(CompletableDeferred(core), sessions, files, documents)
+        copies = DatabaseCopies(CompletableDeferred(core), sessions, files, documents, RunningWrites())
     }
 
     @After
@@ -120,12 +121,122 @@ class DatabaseCopiesTest {
         }
 
     @Test
+    fun `a change that kept the original's size and date is noticed`() =
+        runBlocking<Unit> {
+            val document = File(database("shop.db", "CREATE TABLE first (id INTEGER)"))
+            val connection = kept(document.path)
+            val modified = document.lastModified()
+
+            document.writeBytes(document.readBytes().also { it[it.lastIndex] = 1 })
+            document.setLastModified(modified)
+
+            assertFalse(copies.saveBack(connection.id, connection.path, replaceChanged = false))
+        }
+
+    @Test
+    fun `a file with bytes kept at the end of its pages is saved back whole`() =
+        runBlocking<Unit> {
+            val document = File(database("apple.db", "SELECT 1"))
+            // As every database macOS and iOS make: 12 bytes of each page are kept, and the first cell begins before them.
+            document.writeBytes(emptyWithReservedBytes())
+            core.sessions.openFile(document.path).use { run(it, "CREATE TABLE first (id INTEGER)") }
+            val connection = kept(document.path)
+
+            assertTrue(copies.saveBack(connection.id, connection.path, replaceChanged = false))
+
+            assertEquals(listOf("first"), tables(document.path))
+        }
+
+    @Test
+    fun `an original that was not touched is not called unfinished`() =
+        runBlocking<Unit> {
+            val document = database("shop.db", "CREATE TABLE first (id INTEGER)")
+            val connection = kept(document)
+            documents.failure = FileException(FileProblem.NoSpace)
+
+            assertThrows(FileException::class.java) {
+                runBlocking { copies.saveBack(connection.id, connection.path, replaceChanged = false) }
+            }
+
+            assertFalse(copies.isOriginalUnfinished(connection.id, connection.path))
+            assertEquals(listOf("first"), tables(document))
+        }
+
+    @Test
+    fun `an original left half written is known until it is whole again`() =
+        runBlocking<Unit> {
+            val document = database("shop.db", "CREATE TABLE first (id INTEGER)")
+            val connection = kept(document)
+            documents.failure = FileException(FileProblem.Unwritable, isPartial = true)
+            assertThrows(FileException::class.java) {
+                runBlocking { copies.saveBack(connection.id, connection.path, replaceChanged = false) }
+            }
+            assertTrue(copies.isOriginalUnfinished(connection.id, connection.path))
+
+            documents.failure = null
+            // Nobody else changed it, so there is nothing to ask.
+            assertTrue(copies.saveBack(connection.id, connection.path, replaceChanged = false))
+
+            assertFalse(copies.isOriginalUnfinished(connection.id, connection.path))
+            assertEquals(listOf("first"), tables(document))
+        }
+
+    @Test
+    fun `half a copy does not stay, now or after the app ended`() =
+        runBlocking<Unit> {
+            val connection = kept(database("shop.db", "CREATE TABLE first (id INTEGER)"))
+            val target = folder.newFile("copy.db")
+            documents.failure = FileException(FileProblem.NoSpace, isPartial = true)
+            assertThrows(FileException::class.java) {
+                runBlocking { copies.saveCopy(connection.id, target.path) }
+            }
+            assertFalse(target.exists())
+
+            target.writeText("half")
+            files.startCopy(target.path)
+            copies.discardUnended()
+
+            assertFalse(target.exists())
+            assertEquals(emptyList<String>(), files.unendedCopies())
+        }
+
+    @Test
+    fun `a file picked to be written over stays when nothing was written`() =
+        runBlocking<Unit> {
+            val connection = kept(database("shop.db", "CREATE TABLE first (id INTEGER)"))
+            val target = folder.newFile("theirs.db").apply { writeText("theirs") }
+            documents.failure = FileException(FileProblem.NoSpace)
+
+            assertThrows(FileException::class.java) {
+                runBlocking { copies.saveCopy(connection.id, target.path) }
+            }
+
+            assertEquals("theirs", target.readText())
+        }
+
+    @Test
     fun `a new database is empty and opens`() =
         runBlocking<Unit> {
             val file = copies.create("Notes.sqlite", SQLITE)
 
             assertEquals("Notes.sqlite", file.name)
             assertEquals(emptyList<String>(), tables(file.path))
+        }
+
+    private fun emptyWithReservedBytes() =
+        ByteArray(PAGE).also { page ->
+            "SQLite format 3".toByteArray().copyInto(page)
+
+            fun put(
+                at: Int,
+                vararg bytes: Int,
+            ) = bytes.forEachIndexed { index, byte -> page[at + index] = byte.toByte() }
+            put(16, PAGE shr 8, 0, 1, 1, RESERVED, 64, 32, 32)
+            put(28, 0, 0, 0, 1)
+            put(47, 4)
+            put(59, 1)
+            val end = PAGE - RESERVED
+            put(100, 0x0d, 0, 0, 0, 0, end shr 8, end and 0xff)
         }
 
     private class Kept(
@@ -175,5 +286,7 @@ class DatabaseCopiesTest {
 
     private companion object {
         const val SQLITE = "sqlite"
+        const val PAGE = 4096
+        const val RESERVED = 12
     }
 }

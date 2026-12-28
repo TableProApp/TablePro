@@ -11,11 +11,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FlexibleBottomAppBar
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -23,7 +25,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -35,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -47,9 +49,13 @@ import app.tablepro.common.ErrorPlaceholder
 import app.tablepro.common.LoadingPlaceholder
 import app.tablepro.common.MenuAction
 import app.tablepro.common.MoreMenu
+import app.tablepro.common.Notice
+import app.tablepro.common.NoticeAction
 import app.tablepro.common.PageBar
 import app.tablepro.common.Place
 import app.tablepro.common.Placeholder
+import app.tablepro.common.barScrolling
+import app.tablepro.common.isWindowOnItsSide
 import app.tablepro.common.withoutTop
 import app.tablepro.ffi.EditLock
 import app.tablepro.grid.Copier
@@ -63,7 +69,9 @@ import app.tablepro.model.browse.RowViewModel
 import app.tablepro.model.browse.SaveStep
 import app.tablepro.model.grid.GridCopied
 
-/** [unsaved] hears what would be lost by leaving. [onClose] leaves the page. */
+/**
+ * [unsaved] hears what would be lost by leaving. [onClose] leaves the page, and [onLook] shows its table without leaving.
+ */
 @Composable
 fun RowScreen(
     tableName: String,
@@ -72,6 +80,7 @@ fun RowScreen(
     isBeside: Boolean,
     onClose: () -> Unit,
     viewModel: RowViewModel,
+    onLook: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val editing = uiState as? RowUiState.Editing
@@ -101,6 +110,7 @@ fun RowScreen(
                         onCheck = viewModel::check,
                         onSave = viewModel::save,
                         onCheckAgain = viewModel::checkAgain,
+                        onLook = onLook,
                     ),
                 save =
                     SaveActions(
@@ -138,6 +148,7 @@ class FormActions(
     val onCheck: (column: Int) -> Unit = {},
     val onSave: () -> Unit = {},
     val onCheckAgain: () -> Unit = {},
+    val onLook: () -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -151,7 +162,9 @@ fun RowScreen(
     isBeside: Boolean = false,
 ) {
     // The form and the fields scroll apart, so the bar starts over with each.
-    val scrolling = key(uiState is RowUiState.Editing) { TopAppBarDefaults.pinnedScrollBehavior() }
+    val isLow = isWindowOnItsSide()
+    val scrolling = key(uiState is RowUiState.Editing) { barScrolling() }
+    val viewing = (uiState as? RowUiState.Viewing)?.takeIf { it.hasPrevious || it.hasNext }
     Scaffold(
         modifier = modifier.nestedScroll(scrolling.nestedScrollConnection),
         topBar = {
@@ -166,11 +179,12 @@ fun RowScreen(
             ) {
                 when (uiState) {
                     is RowUiState.Viewing -> {
-                        ViewingButtons(uiState, actions)
+                        if (isLow && viewing != null) RowButtons(viewing, actions)
+                        ViewingActions(uiState, actions)
                     }
 
                     is RowUiState.Editing -> {
-                        val canSave = uiState.hasChanges || uiState.number == null
+                        val canSave = uiState.hasChanges || uiState.isNew
                         Button(
                             onClick = actions.form.onSave,
                             modifier = Modifier.padding(end = 8.dp),
@@ -180,6 +194,12 @@ fun RowScreen(
 
                     else -> {}
                 }
+            }
+        },
+        bottomBar = {
+            // At the top they would leave no room for where the row is.
+            if (!isLow && viewing != null) {
+                FlexibleBottomAppBar(horizontalArrangement = Arrangement.SpaceBetween) { RowButtons(viewing, actions) }
             }
         },
     ) { insets ->
@@ -193,7 +213,7 @@ fun RowScreen(
                 ErrorPlaceholder(stringResource(R.string.row_failed), uiState.error, actions.onRetry, whole)
             }
 
-            RowUiState.Gone -> {
+            is RowUiState.Gone -> {
                 Placeholder(
                     icon = R.drawable.ic_table,
                     title = stringResource(R.string.row_gone),
@@ -201,6 +221,7 @@ fun RowScreen(
                     body = stringResource(R.string.row_gone_body),
                     actionLabel = stringResource(R.string.row_go_back),
                     onAction = actions.onClose,
+                    more = { Typed(uiState.typed) },
                 )
             }
 
@@ -210,9 +231,8 @@ fun RowScreen(
 
             is RowUiState.Editing -> {
                 Column(Modifier.fillMaxSize().consumeWindowInsets(insets).imePadding()) {
-                    FormNotice(uiState.step, actions, Modifier.padding(top = insets.calculateTopPadding()))
-                    val hasNotice = uiState.step is SaveStep.Failed || uiState.step is SaveStep.Unknown
-                    RowForm(uiState, actions.form, if (hasNotice) insets.withoutTop() else insets)
+                    Column(Modifier.padding(top = insets.calculateTopPadding())) { FormNotices(uiState, actions) }
+                    RowForm(uiState, actions.form, insets.withoutTop())
                 }
             }
         }
@@ -222,6 +242,10 @@ fun RowScreen(
         when (val step = uiState.step) {
             is SaveStep.Asking -> {
                 SaveDialog(step, place.connection, actions.save)
+            }
+
+            SaveStep.AskingAgain -> {
+                SaveAgainDialog(actions.save)
             }
 
             SaveStep.Saving -> {
@@ -240,12 +264,17 @@ private fun rowTitle(
 ): String =
     when (uiState) {
         is RowUiState.Viewing -> {
-            stringResource(R.string.row_title, uiState.number.text())
+            uiState.number?.let { stringResource(R.string.row_title, it.text()) }
+                ?: stringResource(R.string.row_title_alone)
         }
 
         is RowUiState.Editing -> {
-            uiState.number?.let { stringResource(R.string.row_edit_title, it.text()) }
-                ?: stringResource(R.string.row_new_title)
+            val number = uiState.number
+            when {
+                uiState.isNew -> stringResource(R.string.row_new_title)
+                number == null -> stringResource(R.string.row_edit)
+                else -> stringResource(R.string.row_edit_title, number.text())
+            }
         }
 
         else -> {
@@ -254,11 +283,10 @@ private fun rowTitle(
     }
 
 @Composable
-private fun ViewingButtons(
+private fun RowButtons(
     uiState: RowUiState.Viewing,
     actions: RowActions,
 ) {
-    val canChange = uiState.isInTable && uiState.lock == null
     BarButton(
         R.drawable.ic_chevron_left,
         stringResource(R.string.row_previous),
@@ -271,36 +299,89 @@ private fun ViewingButtons(
         actions.onNext,
         enabled = uiState.hasNext,
     )
-    if (canChange) {
-        BarButton(R.drawable.ic_edit, stringResource(R.string.row_edit), actions.onEdit)
-        MoreMenu { close -> MenuAction(stringResource(R.string.row_delete), close, onClick = actions.onDelete) }
-    }
 }
 
-/** A save that did not go through. What was typed is below it. */
 @Composable
-private fun FormNotice(
-    step: SaveStep?,
+private fun ViewingActions(
+    uiState: RowUiState.Viewing,
     actions: RowActions,
-    modifier: Modifier = Modifier,
-) = when (step) {
-    is SaveStep.Failed -> {
-        ErrorNotice(stringResource(R.string.save_failed), step.error, modifier, onClose = actions.save.onDismiss)
-    }
+) {
+    if (!uiState.isInTable || uiState.lock != null) return
+    BarButton(R.drawable.ic_edit, stringResource(R.string.row_edit), actions.onEdit)
+    MoreMenu { close -> MenuAction(stringResource(R.string.row_delete), close, onClick = actions.onDelete) }
+}
 
-    is SaveStep.Unknown -> {
+/** How the last save went, when it did not go through for sure. What was typed is below it. */
+@Composable
+private fun FormNotices(
+    uiState: RowUiState.Editing,
+    actions: RowActions,
+) {
+    val step = uiState.step
+    if (uiState.isUnsure) {
+        Notice(
+            title = stringResource(R.string.save_unknown),
+            body = stringResource(if (uiState.isNew) R.string.save_unknown_new_body else R.string.save_unknown_body),
+            color = MaterialTheme.colorScheme.errorContainer,
+        ) {
+            if (uiState.isNew) {
+                NoticeAction(stringResource(R.string.save_look), onClick = actions.form.onLook)
+            } else {
+                NoticeAction(stringResource(R.string.save_check), onClick = actions.form.onCheckAgain)
+            }
+        }
+    }
+    if (step is SaveStep.Failed) {
+        ErrorNotice(stringResource(R.string.save_failed), step.error, onClose = actions.save.onDismiss)
+    }
+    if (step is SaveStep.NotChecked) {
         ErrorNotice(
-            stringResource(R.string.save_unknown),
+            stringResource(R.string.save_check_failed),
             step.error,
-            modifier,
-            body = stringResource(R.string.save_unknown_body),
-            actionLabel = stringResource(R.string.save_check),
+            actionLabel = stringResource(R.string.save_check).takeUnless { uiState.isUnsure },
             onAction = actions.form.onCheckAgain,
+            onClose = actions.save.onDismiss,
         )
     }
-
-    else -> {}
 }
+
+/** What was put in the form of a row that is gone, to be taken along. */
+@Composable
+private fun Typed(fields: Map<String, FieldDraft>) {
+    if (fields.isEmpty()) return
+    val copier = rememberCopier()
+    Column(Modifier.widthIn(max = 480.dp).fillMaxWidth()) {
+        Text(
+            stringResource(R.string.row_gone_typed),
+            Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleSmall,
+        )
+        fields.forEach { (name, draft) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(vertical = 8.dp).semantics(mergeDescendants = true) {}) {
+                    FieldName(name, typeName = "", isKey = false)
+                    ValueText(draft.toValue())
+                }
+                if (draft is FieldDraft.Text) {
+                    BarButton(
+                        R.drawable.ic_content_copy,
+                        stringResource(R.string.row_copy_field, name),
+                        onClick = { copier.copyText(draft.text) },
+                    )
+                }
+            }
+        }
+    }
+    CopyProblemDialog(copier)
+}
+
+@Composable
+private fun FieldDraft.toValue(): FieldValue =
+    when (this) {
+        FieldDraft.Null -> FieldValue.Null
+        is FieldDraft.Text -> FieldValue.Text(text, isCut = false)
+        FieldDraft.Default, is FieldDraft.Toggle -> FieldValue.Text(word().orEmpty(), isCut = false)
+    }
 
 @Composable
 private fun Fields(

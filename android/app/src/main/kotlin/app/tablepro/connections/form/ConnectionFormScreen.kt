@@ -61,10 +61,14 @@ import app.tablepro.model.connections.form.DraftDatabase
 import app.tablepro.model.connections.form.FormField
 import kotlinx.coroutines.launch
 
-/** [onConnect] names whose questions a test asks, before there are any. */
+/**
+ * [onDiscard] leaves with what was typed, and [onClose] with nothing to lose. [onConnect] names whose questions a test
+ * asks, before there are any.
+ */
 @Composable
 fun ConnectionFormScreen(
     onClose: () -> Unit,
+    onDiscard: () -> Unit,
     onSave: (ConnectionFormUiState.Saved) -> Unit,
     onConnect: (owner: String) -> Unit,
     viewModel: ConnectionFormViewModel,
@@ -99,7 +103,7 @@ fun ConnectionFormScreen(
                 saveFailureShown = viewModel::saveFailureShown,
             )
         }
-    ConnectionFormScreen(uiState, actions, onClose, onRetry = viewModel::load, snackbars = messages.host)
+    ConnectionFormScreen(uiState, actions, onClose, onDiscard, onRetry = viewModel::load, snackbars = messages.host)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -108,6 +112,7 @@ fun ConnectionFormScreen(
     uiState: ConnectionFormUiState,
     actions: FormActions,
     onClose: () -> Unit,
+    onDiscard: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     snackbars: SnackbarHostState = remember { SnackbarHostState() },
@@ -198,7 +203,7 @@ fun ConnectionFormScreen(
     if (asksToDiscard) {
         DiscardDialog(
             R.string.form_discard_title,
-            onDiscard = onClose,
+            onDiscard = onDiscard,
             onKeep = { asksToDiscard = false },
             body = R.string.form_discard_body,
         )

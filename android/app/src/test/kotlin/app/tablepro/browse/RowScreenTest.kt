@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -42,11 +43,14 @@ import app.tablepro.theme.TableProTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
 
 @RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "w411dp-h914dp")
 class RowScreenTest {
     @get:Rule(order = 0)
     val shop = Shop()
@@ -167,7 +171,7 @@ class RowScreenTest {
 
     @Test
     fun `a save nobody knows the end of offers to look, not to save again`() {
-        show(editing(step = SaveStep.Unknown(TableProException.cancelled())))
+        show(editing(isUnsure = true))
 
         compose.onNodeWithText("It’s not known whether this was saved").assertIsDisplayed()
         compose.onNodeWithText("Check").performClick()
@@ -175,10 +179,63 @@ class RowScreenTest {
         assertEquals(listOf("check"), asked)
     }
 
+    @Test
+    fun `a new row nobody knows was saved is looked for in the table, and saved again only on purpose`() {
+        show(editing(isNew = true, isUnsure = true, step = SaveStep.AskingAgain))
+
+        compose.onNodeWithText("Save this row again?").assertIsDisplayed()
+        compose.onNodeWithText("Save again").performClick()
+        compose.onNodeWithText("Look in the table").performClick()
+
+        assertEquals(listOf("confirm", "look"), asked)
+    }
+
+    @Test
+    fun `what a new row can't do without says so instead of NULL`() {
+        val name =
+            EditField(
+                column = 0,
+                name = "name",
+                typeName = "text",
+                kind = ValueKind.TEXT,
+                start = FieldDraft.Text(""),
+                takesNull = false,
+                takesEmpty = true,
+                takesDefault = false,
+                isRequired = true,
+            )
+        show(editing(name, isNew = true))
+
+        compose.onNodeWithText("Required", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("NULL").assertDoesNotExist()
+    }
+
+    @Test
+    fun `what was typed for a row that is gone can be copied`() {
+        show(RowUiState.Gone(mapOf("name" to FieldDraft.Text("Ada"), "email" to FieldDraft.Null)))
+
+        compose.onNodeWithText("Ada").assertExists()
+        compose.onNodeWithText("NULL").assertExists()
+        compose.onNodeWithContentDescription("Copy name").assertExists()
+        compose.onNodeWithContentDescription("Copy email").assertDoesNotExist()
+    }
+
+    @Test
+    fun `on a phone the ways to the rows around are at the bottom, and where the row is stays readable`() {
+        val row = RowUiState.Viewing(2, hasPrevious = true, hasNext = true, emptyList(), isInTable = true, lock = null)
+        show(row)
+
+        val bar = compose.onNodeWithText("customers · Shop").getUnclippedBoundsInRoot()
+        val next = compose.onNodeWithContentDescription("Next row").getUnclippedBoundsInRoot()
+        assertTrue("$next is below $bar", next.top > bar.bottom)
+    }
+
     private fun editing(
         field: EditField? = null,
         step: SaveStep? = null,
-    ) = RowUiState.Editing(number = 1, listOfNotNull(field), step)
+        isNew: Boolean = false,
+        isUnsure: Boolean = false,
+    ) = RowUiState.Editing(isNew, if (isNew) null else 1, listOfNotNull(field), isUnsure, step)
 
     private fun draft(name: String) = (row.uiState.value as RowUiState.Editing).fields.single { it.name == name }.draft
 
@@ -200,7 +257,15 @@ class RowScreenTest {
                     tableName = "customers",
                     place = Place("Shop"),
                     uiState = state,
-                    actions = RowActions(form = FormActions(onCheckAgain = { asked += "check" })),
+                    actions =
+                        RowActions(
+                            form =
+                                FormActions(
+                                    onCheckAgain = { asked += "check" },
+                                    onLook = { asked += "look" },
+                                ),
+                            save = SaveActions(onConfirm = { asked += "confirm" }, onStop = {}, onDismiss = {}),
+                        ),
                 )
             }
         }
@@ -216,7 +281,7 @@ class RowScreenTest {
                 SavedStateHandle(),
                 shop.sessions,
                 RowSources(),
-                TableChanges(),
+                shop.saves(TableChanges()),
             )
         compose.setContent { TableProTheme { Page(name) } }
     }

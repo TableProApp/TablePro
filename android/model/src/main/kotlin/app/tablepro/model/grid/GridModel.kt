@@ -92,7 +92,7 @@ public class GridModel(
     /** The picked rows in [format], or the current cell's whole value when no row is picked. Null when there is neither. */
     public suspend fun copy(format: GridCopyFormat = GridCopyFormat.TSV): GridCopied? {
         val selection = selection.value
-        return if (selection.isSelecting) {
+        return if (selection.rows.isNotEmpty()) {
             copyRows(selection.rows.sorted(), format)
         } else {
             selection.current?.let { copyCell(it) }

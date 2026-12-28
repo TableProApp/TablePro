@@ -4,8 +4,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -16,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -25,7 +26,10 @@ import androidx.compose.ui.unit.dp
 import app.tablepro.R
 import app.tablepro.interop.TableProException
 
-/** Something to know that stays on the page until it is dealt with. [isShort] puts the actions beside the text. */
+/**
+ * Something to know that stays on the page until it is dealt with. [isShort] puts the actions beside the text, and
+ * [insets] are what one at the edge of the window keeps clear of.
+ */
 @Composable
 internal fun Notice(
     body: String,
@@ -33,19 +37,24 @@ internal fun Notice(
     modifier: Modifier = Modifier,
     title: String? = null,
     isShort: Boolean = false,
+    insets: WindowInsets = WindowInsets(),
     actions: (@Composable () -> Unit)? = null,
 ) = Surface(
     modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
     color = color,
 ) {
-    if (isShort && LocalDensity.current.fontScale <= LARGE_TEXT) {
-        Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    if (isShort && !isLargeText()) {
+        Row(
+            Modifier.windowInsetsPadding(insets).padding(start = 16.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(body, Modifier.weight(1f).padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium)
             actions?.invoke()
         }
         return@Surface
     }
-    Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = if (actions == null) 12.dp else 0.dp)) {
+    val bottom = if (actions == null) 12.dp else 0.dp
+    Column(Modifier.windowInsetsPadding(insets).padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = bottom)) {
         Column(Modifier.padding(end = 8.dp)) {
             if (title != null) Text(title, style = MaterialTheme.typography.titleSmall)
             Text(body, style = MaterialTheme.typography.bodyMedium)
@@ -55,9 +64,6 @@ internal fun Notice(
         }
     }
 }
-
-/** From here on a line of text does not fit beside two buttons on a phone. */
-private const val LARGE_TEXT = 1.3f
 
 @Composable
 internal fun NoticeAction(

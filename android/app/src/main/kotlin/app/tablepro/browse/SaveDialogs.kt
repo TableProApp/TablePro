@@ -47,7 +47,8 @@ internal fun DeleteDialog(
     actions: SaveActions,
 ) {
     when (step) {
-        null -> {}
+        // The last two are about a row that was typed.
+        null, SaveStep.AskingAgain, is SaveStep.NotChecked -> {}
 
         is SaveStep.Asking -> {
             AlertDialog(
@@ -117,6 +118,17 @@ internal fun SaveDialog(
         dismissButton = { CancelButton(actions.onDismiss) },
     )
 }
+
+/** An earlier save of the same new row may have gone through. */
+@Composable
+internal fun SaveAgainDialog(actions: SaveActions) =
+    AlertDialog(
+        onDismissRequest = actions.onDismiss,
+        title = { Text(stringResource(R.string.save_again_title)) },
+        text = { Text(stringResource(R.string.save_again_body)) },
+        confirmButton = { DialogButton(stringResource(R.string.save_again), actions.onConfirm) },
+        dismissButton = { CancelButton(actions.onDismiss) },
+    )
 
 /** Only a save that takes long shows this. It cannot be tapped away, for the server may be writing. */
 @Composable

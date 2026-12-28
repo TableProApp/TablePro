@@ -2,10 +2,9 @@ package app.tablepro.workspace
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
@@ -18,8 +17,6 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
-import app.tablepro.browse.UnsavedChangesDialog
-import app.tablepro.browse.rememberUnsavedChanges
 import app.tablepro.history.HistoryScreen
 import app.tablepro.model.history.HistoryViewModel
 import app.tablepro.navigation.HistoryList
@@ -35,9 +32,10 @@ internal class SectionPages(
     val onBack: () -> Unit,
 )
 
-/** What the workspace shows, and the ways from one section into another. */
+/** What the workspace shows, and the ways from one section into another. [lists] is where each list is scrolled to. */
 internal class Sections(
     val pages: Map<WorkspaceSection, SectionPages>,
+    val lists: Map<WorkspaceSection, LazyListState>,
     val onNewQuery: () -> Unit,
 )
 
@@ -70,7 +68,7 @@ internal fun rememberSections(
             WorkspaceSection.History to
                 rememberPages(history, entryProvider { historyEntry(shared, toObjects, ::showQuery) }),
         )
-    return Sections(pages, onNewQuery = { showQuery(UUID.randomUUID().toString()) })
+    return Sections(pages, shared.lists, onNewQuery = { showQuery(UUID.randomUUID().toString()) })
 }
 
 @Composable
@@ -103,6 +101,7 @@ private fun EntryProviderScope<NavKey>.historyEntry(
         onOpen = onOpenQuery,
         viewModel =
             hiltViewModel<HistoryViewModel, HistoryViewModel.Factory> { it.create(shared.connectionId) },
+        list = shared.lists.getValue(WorkspaceSection.History),
     )
 }
 

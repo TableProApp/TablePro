@@ -10,6 +10,7 @@ import app.tablepro.interop.Prompter
 import app.tablepro.interop.TableProCore
 import app.tablepro.interop.hostCore
 import app.tablepro.interop.sqliteConnection
+import app.tablepro.model.background.RunningWrites
 import app.tablepro.model.session.SessionStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,6 +60,9 @@ public class Shop : ExternalResource() {
         process.cancel()
         folder.delete()
     }
+
+    /** What the process has for saving rows, which tells [changes]. */
+    public fun saves(changes: TableChanges): RowSaves = RowSaves(process, RunningWrites(), changes)
 
     /** Runs statements as another program would, past the session under test. */
     public suspend fun run(vararg statements: String) {

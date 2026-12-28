@@ -37,7 +37,8 @@ internal fun PlaceLine(
     horizontalArrangement = Arrangement.spacedBy(8.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
-    EnvironmentLabel(environment)
+    // The word would take the line from the text when that is large.
+    EnvironmentLabel(environment, isShort = isLargeText())
     if (text.isNotEmpty()) {
         Text(text, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

@@ -58,15 +58,15 @@ public sealed interface DraftDatabase : Serializable {
         public val name: String,
         public val sizeBytes: Long,
         public val uri: String,
-        public val originalSizeBytes: Long?,
-        public val originalModifiedMs: Long?,
+        /** What was in the original, see [FileOrigin.digest]. */
+        public val digest: String,
         public val isWritable: Boolean,
         /** The app that made it may keep changes in a log that did not come along. */
         public val hasLog: Boolean,
         /** Encrypted, or no database at all. */
         public val needsKey: Boolean,
     ) : DraftDatabase {
-        internal fun origin() = FileOrigin(uri, name, originalSizeBytes, originalModifiedMs, isWritable)
+        internal fun origin() = FileOrigin(uri, name, digest, isWritable)
     }
 
     /** An empty database, made when the connection is saved. */

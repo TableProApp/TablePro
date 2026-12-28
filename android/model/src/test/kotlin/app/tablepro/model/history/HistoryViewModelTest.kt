@@ -1,10 +1,17 @@
 package app.tablepro.model.history
 
+import app.tablepro.ffi.HistoryStatusTag
 import app.tablepro.model.MainDispatcherRule
+import app.tablepro.model.browse.end
 import app.tablepro.model.query.QueryKey
 import app.tablepro.model.query.Shop
 import app.tablepro.model.query.reach
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -18,6 +25,11 @@ class HistoryViewModelTest {
 
     @get:Rule
     val shop = Shop()
+
+    private val process = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    @After
+    fun stop() = process.cancel()
 
     @Test
     fun `runs come by day, and a new one shows up by itself`() =
@@ -124,7 +136,48 @@ class HistoryViewModelTest {
             }
         }
 
-    private fun history() = HistoryViewModel(shop.id, shop.loaded, shop.queries)
+    @Test
+    fun `an entry that was deleted comes back while it can`() =
+        runBlocking<Unit> {
+            with(shop) {
+                query().run("SELECT 1")
+                val history = history()
+                val entry = history.entries(1).entry
+
+                history.delete(entry.id)
+                history.entries(0)
+                assertEquals(entry.id, history.uiState.reach { it.deleted != null }.deleted)
+                history.undoDelete()
+                assertEquals(entry, history.entries(1).entry)
+
+                history.delete(entry.id)
+                history.deletedShown()
+
+                core.history.changes.reach { runBlocking { stored().isEmpty() } }
+                history.entries(0)
+            }
+        }
+
+    @Test
+    fun `leaving the page deletes what was about to go`() =
+        runBlocking<Unit> {
+            with(shop) {
+                query().run("SELECT 1")
+                val history = history()
+                history.delete(history.entries(1).entry.id)
+
+                history.end()
+
+                core.history.changes.reach { runBlocking { stored().isEmpty() } }
+            }
+        }
+
+    private suspend fun Shop.stored() =
+        core.history.search(id, "", HistoryStatusTag.ANY, after = null, limit = 10).entries
+
+    private val HistoryContent.Loaded.entry get() = days.single().entries.single()
+
+    private fun history() = HistoryViewModel(shop.id, shop.loaded, shop.queries, process)
 
     private suspend fun HistoryViewModel.reach(wanted: (HistoryContent) -> Boolean) =
         uiState.reach { wanted(it.content) }.content

@@ -29,7 +29,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.scene.SceneStrategy
@@ -54,12 +56,19 @@ internal class Panes(
     fun extra(): Map<String, Any> = ListDetailSceneStrategy.extraPane(group)
 }
 
-/** [isAlone] is a list with nothing to choose. It has the window to itself, since the other half would be blank. */
+/**
+ * [isAlone] is a list with nothing to choose. It has the window to itself, since the other half would be blank.
+ * [stacks] puts the third page under the second, where the window is high enough for both: rows need its width.
+ */
 @Composable
-internal fun rememberPanes(isAlone: Boolean = false): SceneStrategy<NavKey> {
+internal fun rememberPanes(
+    isAlone: Boolean = false,
+    stacks: Boolean = false,
+): SceneStrategy<NavKey> {
     val window = currentWindowAdaptiveInfoV2()
     val material = calculatePaneScaffoldDirective(window)
     val isMedium = window.windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
+    val isHigh = LocalWindowInfo.current.containerDpSize.height >= STACKED
     val isRoomy = window.windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXTRA_LARGE_LOWER_BOUND)
     return rememberListDetailSceneStrategy(
         directive =
@@ -72,7 +81,12 @@ internal fun rememberPanes(isAlone: Boolean = false): SceneStrategy<NavKey> {
                     },
                 horizontalPartitionSpacerSize = material.horizontalPartitionSpacerSize,
                 // A tall phone would get two half pages, one over the other.
-                maxVerticalPartitions = if (isMedium) material.maxVerticalPartitions else 1,
+                maxVerticalPartitions =
+                    when {
+                        !isMedium -> 1
+                        stacks && isHigh -> 2
+                        else -> material.maxVerticalPartitions
+                    },
                 verticalPartitionSpacerSize = material.verticalPartitionSpacerSize,
                 defaultPanePreferredWidth = material.defaultPanePreferredWidth,
                 defaultPanePreferredHeight = material.defaultPanePreferredHeight,
@@ -87,6 +101,9 @@ internal fun rememberPanes(isAlone: Boolean = false): SceneStrategy<NavKey> {
         paneExpansionDragHandle = { PaneHandle(it) },
     )
 }
+
+/** From here on an editor and rows are both of use over each other. */
+private val STACKED = 720.dp
 
 /** Between two pages, to give one of them more room. */
 @Composable

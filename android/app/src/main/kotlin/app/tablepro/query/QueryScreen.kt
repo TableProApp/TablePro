@@ -1,6 +1,7 @@
 package app.tablepro.query
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -24,7 +25,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,7 +47,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.window.core.layout.WindowSizeClass
 import app.tablepro.R
 import app.tablepro.background.NotificationsAsk
 import app.tablepro.common.BarButton
@@ -59,7 +58,7 @@ import app.tablepro.common.PageBar
 import app.tablepro.common.Place
 import app.tablepro.common.Placeholder
 import app.tablepro.common.errorDetails
-import app.tablepro.common.isTallWindow
+import app.tablepro.common.isCrampedByKeyboard
 import app.tablepro.common.rememberIsLate
 import app.tablepro.interop.TableProException
 import app.tablepro.model.query.DraftState
@@ -130,7 +129,7 @@ fun QueryScreen(
                 onArrivalShown = viewModel::arrivalShown,
                 onAnswerNotifications = asked::answered,
                 transaction =
-                    TransactionActions(transactions::end, transactions::endShown, transactions::dismissRefusal),
+                    TransactionActions(transactions::end, transactions::endShown, transactions::dismissFailure),
                 reader =
                     remember(viewModel) {
                         SqlReader(viewModel::tokens) { sql, caret ->
@@ -178,22 +177,25 @@ fun QueryScreen(
     TransactionEnd(transaction.ended, actions.transaction.onEndShown, snackbar)
 
     val canRun = field != null && field.text.isNotBlank()
-    // On a phone on its side the keyboard leaves two lines or so, and the text needs them more than the keys do.
-    val areKeysShown = WindowInsets.isImeVisible && !hasHardwareKeyboard() && isTallWindow()
+    val areKeysShown = WindowInsets.isImeVisible && !hasHardwareKeyboard()
+    // The title makes room for the text then, and Run goes to the keys.
+    val isCramped = isCrampedByKeyboard()
+    val hasRunAtTop = isWide && !isCramped
     Scaffold(
         modifier = modifier.onPreviewKeyEvent { actions.run.onKey(it) },
         topBar = {
+            if (isCramped) return@Scaffold
             PageBar(stringResource(R.string.query_title), place = place, onBack = actions.onBack) {
                 if (query.results != null && !areResultsShown) {
                     BarButton(R.drawable.ic_table, stringResource(R.string.query_show_results), actions.onShowResults)
                 }
-                if (isWide) RunButtons(query.running, canRun, actions.run, Modifier.padding(horizontal = 8.dp))
+                if (hasRunAtTop) RunButtons(query.running, canRun, actions.run, Modifier.padding(horizontal = 8.dp))
             }
         },
         bottomBar = {
-            if (field != null && (!isWide || areKeysShown)) {
+            if (field != null && (!hasRunAtTop || areKeysShown)) {
                 EditorBar(field, areKeysShown) {
-                    if (!isWide) RunButtons(query.running, canRun, actions.run)
+                    if (!hasRunAtTop) RunButtons(query.running, canRun, actions.run)
                 }
             }
         },
@@ -201,10 +203,6 @@ fun QueryScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
     ) { insets ->
         Column(Modifier.padding(insets).consumeWindowInsets(insets).fillMaxSize()) {
-            query.running?.let {
-                RunningLine()
-                NotificationsAsk(it, wasAskedForNotifications, actions.onAnswerNotifications)
-            }
             TransactionBar(transaction, actions.transaction)
             query.lost?.let { LossNotice(it, actions.onDismissFailure) }
             val draft = uiState.draft
@@ -213,6 +211,8 @@ fun QueryScreen(
                 field == null -> LoadingPlaceholder(stringResource(R.string.loading))
                 else -> Editor(field, text, query, actions, areResultsShown)
             }
+            // Below the text, so it does not move from under a finger.
+            query.running?.let { NotificationsAsk(it, wasAskedForNotifications, actions.onAnswerNotifications) }
         }
     }
     RunDialog(uiState.question, actions.onConfirm, actions.onDismissQuestion)
@@ -233,7 +233,7 @@ private fun Arrival(
     val done = doneText(arrived)
     LaunchedEffect(arrived) {
         when {
-            arrived.failure != null -> (arrived.failure as? QueryEntry.Failed)?.place?.let(text::showError)
+            arrived.failure != null -> arrived.failure?.placeOrStart?.let(text::showError)
             arrived.hasSomethingToRead -> currentActions.onShowResults()
             else -> scope.launch { snackbar.showSnackbar(done) }
         }
@@ -260,12 +260,17 @@ private fun ColumnScope.Editor(
     val results = query.results?.takeIf { query.running == null && it !== text.closedError }
     val error = results?.failure
     val place = (error as? QueryEntry.Failed)?.place?.takeIf { error.isStillIn(field.text) }
-    SqlField(
-        field,
-        actions.reader,
-        Modifier.weight(1f).fillMaxWidth().focusRequester(focus),
-        error = place?.let { wordAt(field.text, it) },
-    )
+    // Among several statements the start of the failed one helps when the server names no place in it.
+    val shown = place ?: error?.statement?.start?.takeIf { results.statements.size > 1 && error.isStillIn(field.text) }
+    Box(Modifier.weight(1f)) {
+        SqlField(
+            field,
+            actions.reader,
+            Modifier.fillMaxSize().focusRequester(focus),
+            error = place?.let { wordAt(field.text, it) },
+        )
+        if (query.running != null) RunningLine()
+    }
     Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
         query.failure?.let {
             ErrorNotice(stringResource(R.string.query_not_started), it, onClose = actions.onDismissFailure)
@@ -274,9 +279,9 @@ private fun ColumnScope.Editor(
             RunError(
                 results,
                 error,
-                line = place?.let { at -> field.text.take(at).count { it == '\n' } + 1 },
+                line = shown?.let { at -> field.text.take(at).count { it == '\n' } + 1 },
                 onShow = {
-                    place?.let(field::moveTo)
+                    shown?.let(field::moveTo)
                     focus.requestFocus()
                 },
                 onShowResults = actions.onShowResults.takeIf { results.hasSomethingToRead && !areResultsShown },
@@ -295,7 +300,7 @@ private fun RunError(
     onShowResults: (() -> Unit)?,
     onClose: () -> Unit,
 ) = Notice(
-    title = failureTitle(error, line),
+    title = failureTitle(results, error, line),
     body = failureBody(results, error),
     color = MaterialTheme.colorScheme.errorContainer,
 ) {
@@ -361,6 +366,8 @@ internal fun TransactionEnd(
 /** Whether there is more than a number to say. */
 internal val QueryResults.hasSomethingToRead: Boolean
     get() = entries.any { it is QueryEntry.Rows || it is QueryEntry.Message }
+
+private val QueryEntry.placeOrStart: Int get() = (this as? QueryEntry.Failed)?.place ?: statement.start
 
 /** The text around a failed statement may have changed, but where it stands and what it says has not. */
 private fun QueryEntry.isStillIn(text: CharSequence) = text.startsWith(statement.text, statement.start)

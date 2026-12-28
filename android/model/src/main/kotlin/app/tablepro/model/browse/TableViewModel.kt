@@ -109,10 +109,13 @@ public class TableViewModel
     constructor(
         @Assisted private val address: TableAddress,
         @Assisted private val kind: ObjectKindTag,
+        /** To look for a row that was just added, where the key goes up. */
+        @Assisted private val newestFirst: Boolean,
         private val savedState: SavedStateHandle,
         private val sessions: SessionStore<DatabaseSession>,
         private val sources: RowSources,
         private val changes: TableChanges,
+        saves: RowSaves,
     ) : ViewModel() {
         private val hold = sessions.hold(address.connectionId, address.database)
         private val mutableUiState = MutableStateFlow(TableUiState(savedState.view()))
@@ -122,12 +125,14 @@ public class TableViewModel
         public val structure: StateFlow<StructureState> = mutableStructure.asStateFlow()
 
         private val wanted = MutableStateFlow(Wanted(savedState.view()))
-        private val save = RowSave(viewModelScope)
+        private val save = checkNotNull(saves.of(address))
+        private var deleting: Deleting? = null
         private var counting: Job? = null
         private var describing: Job? = null
 
         init {
             onWorkEnd {
+                deleting?.close()
                 uiState.value.page?.close()
                 hold.close()
             }
@@ -201,37 +206,50 @@ public class TableViewModel
         }
 
         /** Asks about deleting the rows picked in the grid. */
-        public fun askToDelete(): Unit = delete(isConfirmed = false)
+        public fun askToDelete() {
+            val page = uiState.value.page ?: return
+            val places =
+                page.grid.selection.value.rows
+                    .map(Int::toLong)
+            if (places.isEmpty() || uiState.value.delete is SaveStep.Saving || !page.source.retain()) return
+            deleting?.close()
+            deleting = Deleting(page, places)
+            delete(isConfirmed = false)
+        }
 
         public fun confirmDelete(): Unit = delete(isConfirmed = true)
 
         /** Stops a delete under way, which still says whether the rows are gone. */
         public fun stopDelete(): Unit = save.stop()
 
-        public fun dismissDelete(): Unit = mutableUiState.update { it.copy(delete = null) }
+        public fun dismissDelete(): Unit = endDelete(null)
 
         private fun delete(isConfirmed: Boolean) {
-            val page = uiState.value.page ?: return
-            val places =
-                page.grid.selection.value.rows
-                    .map(Int::toLong)
-            if (places.isEmpty() || uiState.value.delete is SaveStep.Saving) return
+            val deleting = deleting ?: return
+            if (uiState.value.delete is SaveStep.Saving) return
             if (isConfirmed) mutableUiState.update { it.copy(delete = SaveStep.Saving) }
             viewModelScope.launch {
-                if (!page.source.retain()) return@launch
-                val step =
-                    try {
-                        page.source.use { source ->
-                            session().openTableEditor(address.table).use { editor ->
-                                editor.deleteRows(source.rows, places)
-                                if (isConfirmed) deleted(save.save(editor, source.rows), page) else editor.question()
-                            }
+                try {
+                    val rows = deleting.page.source.rows
+                    session().openTableEditor(address.table).use { editor ->
+                        editor.deleteRows(rows, deleting.places)
+                        if (isConfirmed) {
+                            endDelete(deleted(save.save(editor, rows), deleting.page))
+                        } else {
+                            val question = editor.question()
+                            mutableUiState.update { it.copy(delete = question) }
                         }
-                    } catch (error: TableProException) {
-                        SaveStep.Failed(error)
                     }
-                mutableUiState.update { it.copy(delete = step) }
+                } catch (error: TableProException) {
+                    endDelete(SaveStep.Failed(error))
+                }
             }
+        }
+
+        private fun endDelete(step: SaveStep?) {
+            deleting?.close()
+            deleting = null
+            mutableUiState.update { it.copy(delete = step) }
         }
 
         private fun deleted(
@@ -249,7 +267,6 @@ public class TableViewModel
 
                 RowSave.Result.Saved -> {
                     page.grid.select { it.clear() }
-                    changes.tell(address)
                     null
                 }
             }
@@ -270,7 +287,15 @@ public class TableViewModel
             try {
                 val session = session()
                 session.openTableEditor(address.table, wanted.refresh).use { editor ->
-                    val view = wanted.view
+                    val view =
+                        if (newestFirst &&
+                            SORT_COLUMN !in savedState
+                        ) {
+                            wanted.view.newestFirst(editor)
+                        } else {
+                            wanted.view
+                        }
+                    if (view != wanted.view) mutableUiState.update { it.copy(view = view) }
                     val page =
                         session.readTablePage(
                             address.table,
@@ -343,7 +368,7 @@ public class TableViewModel
             return ShownPage(view, grid, sources.add(source), source, this)
         }
 
-        private fun replace(
+        private suspend fun replace(
             next: ShownPage,
             editor: TableEditor,
         ) {
@@ -366,6 +391,7 @@ public class TableViewModel
             public fun create(
                 address: TableAddress,
                 kind: ObjectKindTag,
+                newestFirst: Boolean,
             ): TableViewModel
         }
 
@@ -374,7 +400,21 @@ public class TableViewModel
             val refresh: Boolean = false,
             val revision: Int = 0,
         )
+
+        /** The picked rows of [page], which stay as they were picked when the table is read again behind the question. */
+        private class Deleting(
+            val page: ShownPage,
+            val places: List<Long>,
+        ) : AutoCloseable {
+            override fun close(): Unit = page.source.close()
+        }
     }
+
+/** Unchanged where the table has no key of one column. */
+private fun PageView.newestFirst(editor: TableEditor): PageView {
+    val key = editor.columns.withIndex().singleOrNull { it.value.primaryKey } ?: return this
+    return if (sort == null) copy(sort = GridSort(key.index, ascending = false)) else this
+}
 
 /** A page that is not full is the last one, so the rows are counted. */
 private fun ShownPage.countAtEnd(cutAt: Long?): RowCount? {

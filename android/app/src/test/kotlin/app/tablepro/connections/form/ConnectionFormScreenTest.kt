@@ -84,7 +84,7 @@ class ConnectionFormScreenTest {
     fun `a picked file says that it is a copy and what may be missing`() {
         show("sqlite")
         val picked =
-            DraftDatabase.Picked("/files/shop.db", "shop.db", 4096, "content://shop", 4096, 1, true, true, true)
+            DraftDatabase.Picked("/files/shop.db", "shop.db", 4096, "content://shop", "digest", true, true, true)
 
         edit { it.copy(draft = it.draft.copy(file = picked)) }
 
@@ -104,7 +104,7 @@ class ConnectionFormScreenTest {
 
         compose.onNodeWithContentDescription("Close").performClick()
         compose.onNodeWithText("Discard").performClick()
-        assertEquals(listOf("close"), done)
+        assertEquals(listOf("discard"), done)
     }
 
     @Test
@@ -152,7 +152,13 @@ class ConnectionFormScreenTest {
         compose.setContent {
             TableProTheme {
                 form?.let {
-                    ConnectionFormScreen(it, actions, onClose = { done += "close" }, onRetry = { done += "retry" })
+                    ConnectionFormScreen(
+                        it,
+                        actions,
+                        onClose = { done += "close" },
+                        onDiscard = { done += "discard" },
+                        onRetry = { done += "retry" },
+                    )
                 }
             }
         }

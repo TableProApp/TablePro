@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -23,9 +24,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -33,19 +36,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tablepro.R
+import app.tablepro.common.BarActions
 import app.tablepro.common.BarButton
 import app.tablepro.common.Notice
-import app.tablepro.common.NoticeAction
 import app.tablepro.common.PageBar
 import app.tablepro.common.Place
 import app.tablepro.common.Placeholder
+import app.tablepro.common.barScrolling
 import app.tablepro.common.withoutTop
 import app.tablepro.grid.CopyProblemDialog
 import app.tablepro.grid.DataRows
-import app.tablepro.grid.RowLayoutButton
 import app.tablepro.grid.SelectionBar
+import app.tablepro.grid.layoutAction
 import app.tablepro.grid.rememberCopier
 import app.tablepro.grid.rowLayout
+import app.tablepro.grid.selectAction
 import app.tablepro.model.grid.GridSelection
 import app.tablepro.model.grid.RowLayout
 import app.tablepro.model.grid.RowLayoutViewModel
@@ -86,7 +91,7 @@ fun ResultsScreen(
                 onOpenRow = { rows, row -> onOpenRow(viewModel.sourceOf(rows), row) },
                 onChooseLayout = layouts::choose,
                 transaction =
-                    TransactionActions(transactions::end, transactions::endShown, transactions::dismissRefusal),
+                    TransactionActions(transactions::end, transactions::endShown, transactions::dismissFailure),
             ),
         modifier = modifier,
     )
@@ -100,6 +105,7 @@ class ResultsActions(
     val transaction: TransactionActions = TransactionActions(),
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ResultsScreen(
     place: Place,
@@ -113,14 +119,16 @@ fun ResultsScreen(
     val snackbar = remember { SnackbarHostState() }
     TransactionEnd(transaction.ended, actions.transaction.onEndShown, snackbar)
 
-    var tab by rememberSaveable(results) { mutableIntStateOf(0) }
+    // By the run, which may bring more rows while it is looked at. The messages stay after them, so they have no number.
+    var tab by rememberSaveable(results?.run) { mutableIntStateOf(0) }
     val rows = results?.rows?.getOrNull(tab)
     val grid = rows?.rows?.grid
     val selection = grid?.selection?.collectAsStateWithLifecycle()?.value ?: GridSelection()
     BackHandler(enabled = selection.isSelecting) { grid?.select { it.clear() } }
 
+    val scrolling = barScrolling()
     Scaffold(
-        modifier = modifier,
+        modifier = modifier.nestedScroll(scrolling.nestedScrollConnection),
         topBar = {
             Column {
                 if (selection.isSelecting && grid != null) {
@@ -132,20 +140,30 @@ fun ResultsScreen(
                         detail = results?.elapsed?.text().orEmpty(),
                         onBack = actions.onClose,
                         closes = !isAlone,
+                        scrolling = scrolling,
                     ) {
                         when {
-                            rows != null -> RowLayoutButton(layout, actions.onChooseLayout)
-                            results != null -> CopyMessages(results)
+                            grid != null && rows.count > 0 -> {
+                                BarActions(
+                                    shown = 1,
+                                    listOf(layoutAction(layout, actions.onChooseLayout), selectAction(grid)),
+                                )
+                            }
+
+                            results != null && rows == null -> {
+                                CopyMessages(results)
+                            }
                         }
                     }
                 }
                 if (results != null && results.tabCount > 1) {
-                    ResultTabs(results, tab, onPick = { tab = it })
+                    ResultTabs(results, tab, onPick = { tab = if (it < results.rows.size) it else MESSAGES })
                 }
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { insets ->
+        val tabs = rememberSaveableStateHolder()
         Column(Modifier.padding(top = insets.calculateTopPadding()).consumeWindowInsets(insets).fillMaxSize()) {
             if (isAlone) TransactionBar(transaction, actions.transaction)
             when {
@@ -157,17 +175,22 @@ fun ResultsScreen(
                     )
                 }
 
-                rows == null -> {
-                    Messages(results, onOpen = { tab = results.rows.indexOf(it) }, insets.withoutTop())
-                }
-
                 else -> {
-                    Rows(rows, layout, { actions.onOpenRow(rows.rows, it) }, insets.withoutTop())
+                    // Each set of rows keeps its own place while another one is on the screen.
+                    tabs.SaveableStateProvider("${results.run} $tab") {
+                        if (rows == null) {
+                            Messages(results, onOpen = { tab = results.rows.indexOf(it) }, insets.withoutTop())
+                        } else {
+                            Rows(rows, layout, { actions.onOpenRow(rows.rows, it) }, insets.withoutTop())
+                        }
+                    }
                 }
             }
         }
     }
 }
+
+private const val MESSAGES = -1
 
 /** Rows alone need no tab, and there is always something to see. */
 private val QueryResults.hasMessages: Boolean get() = rows.isEmpty() || entries.any { it !is QueryEntry.Rows }
@@ -179,11 +202,12 @@ private fun ResultTabs(
     results: QueryResults,
     selected: Int,
     onPick: (Int) -> Unit,
-) = PrimaryScrollableTabRow(selectedTabIndex = selected, edgePadding = 0.dp) {
+) = PrimaryScrollableTabRow(if (selected == MESSAGES) results.rows.size else selected, edgePadding = 0.dp) {
     repeat(results.tabCount) { index ->
         Tab(
-            selected = index == selected,
+            selected = index == selected || (selected == MESSAGES && index == results.rows.size),
             onClick = { onPick(index) },
+            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             text = {
                 Text(
                     if (index < results.rows.size) {
@@ -226,7 +250,15 @@ private fun Messages(
     itemsIndexed(results.entries) { _, entry ->
         ListItem(
             modifier = if (entry is QueryEntry.Rows) Modifier.clickable { onOpen(entry) } else Modifier,
-            leadingContent = { Icon(painterResource(entry.icon), contentDescription = null) },
+            leadingContent = {
+                val hasFailed = entry is QueryEntry.Failed || entry is QueryEntry.TimedOut
+                Icon(
+                    painterResource(entry.icon),
+                    contentDescription = null,
+                    tint =
+                        if (hasFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
             overlineContent = (entry as? QueryEntry.Message)?.let { { Text(it.severity) } },
             supportingContent = {
                 Text(

@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import app.tablepro.ffi.DatabaseSession as CoreDatabaseSession
 
 /** What was run on every connection. The core keeps out the statements that hold a password. */
 public class QueryHistory internal constructor(
@@ -21,10 +22,8 @@ public class QueryHistory internal constructor(
     /** Moves with every change made through this class, which is when to search again. */
     public val changes: StateFlow<Int> = counter.asStateFlow()
 
-    public suspend fun record(
-        session: DatabaseSession,
-        run: HistoryRun,
-    ): Unit = change { store -> session.handle.borrow { store.record(it, run) } }
+    /** For what is about to run on [session], which may be closed by the time it ends. */
+    public fun recorder(session: DatabaseSession): Recorder = Recorder(session.handle)
 
     /**
      * What was typed on [connectionId], newest first, [limit] entries from [after]. Every word of [text] is in the
@@ -44,6 +43,18 @@ public class QueryHistory internal constructor(
     /** Deletes what was typed on [connectionId]. */
     public suspend fun clear(connectionId: String): Unit =
         change { it.deleteMatching(filter(connectionId, text = "", HistoryStatusTag.ANY)) }
+
+    /** Keeps the session it was made for until it is closed, so what a disconnect cut short is still written. */
+    public inner class Recorder internal constructor(
+        private val session: Handle<CoreDatabaseSession>,
+    ) : AutoCloseable {
+        private val borrowed = session.take()
+
+        public suspend fun record(run: HistoryRun): Unit = change { it.record(borrowed, run) }
+
+        /** Once, and nothing is written after it. */
+        override fun close(): Unit = session.giveBack()
+    }
 
     private fun filter(
         connectionId: String,

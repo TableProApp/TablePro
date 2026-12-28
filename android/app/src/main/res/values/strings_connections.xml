@@ -31,13 +31,14 @@
         <item quantity="other">Delete %1$d connections?</item>
     </plurals>
     <plurals name="delete_connections_body">
-        <item quantity="one">Its saved password is deleted too. You can’t undo this.</item>
-        <item quantity="other">Their saved passwords are deleted too. You can’t undo this.</item>
+        <item quantity="one">Its saved password, its queries and its history are deleted too.</item>
+        <item quantity="other">Their saved passwords, queries and history are deleted too.</item>
     </plurals>
-    <plurals name="delete_connections_file_body">
-        <item quantity="one">The database file in this app is deleted too. If you still need what’s in it, save a copy first. You can’t undo this.</item>
-        <item quantity="other">The database files in this app are deleted too. If you still need what’s in them, save copies first. You can’t undo this.</item>
+    <plurals name="delete_connections_files">
+        <item quantity="one">So is its database file in this app. If you still need what’s in it, save a copy first.</item>
+        <item quantity="other">So are %1$d database files in this app. If you still need what’s in them, save copies first.</item>
     </plurals>
+    <string name="delete_connections_undo">You can’t undo this.</string>
     <plurals name="delete_connections_action">
         <item quantity="one">Delete connection</item>
         <item quantity="other">Delete %1$d connections</item>
@@ -57,6 +58,9 @@
     <string name="save_back_action">Replace file</string>
     <string name="original_changed_title">The original file has changed</string>
     <string name="original_changed_body">Another app changed the original of “%1$s” after TablePro copied it. If you replace it, those changes are lost.</string>
+    <string name="original_unfinished_title">The original file is incomplete</string>
+    <string name="original_unfinished_body">TablePro stopped while it was saving “%1$s” back, so the original has only part of it. All of it is still in this app. Save it back again to repair the original.</string>
+    <string name="original_unfinished_action">Save back again</string>
     <string name="connection_saved">“%1$s” saved</string>
     <string name="connection_saved_open">“%1$s” saved. The open connection still uses the old settings.</string>
 

@@ -3,22 +3,16 @@ package app.tablepro.workspace
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
@@ -29,6 +23,7 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.material3.adaptive.navigationsuite.rememberNavigationSuiteScaffoldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,9 +38,10 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.ui.NavDisplay
@@ -56,7 +52,6 @@ import app.tablepro.browse.rememberUnsavedChanges
 import app.tablepro.common.PageBar
 import app.tablepro.common.Place
 import app.tablepro.common.isWideWindow
-import app.tablepro.ffi.SessionHealthTag
 import app.tablepro.interop.Environment
 import app.tablepro.model.browse.ObjectsViewModel
 import app.tablepro.model.connections.ConnectionItem
@@ -110,9 +105,10 @@ fun WorkspaceScreen(
                 onDismissError = objects::dismissError,
             )
         }
+    val lists = WorkspaceSection.entries.associateWith { rememberLazyListState() }
     val shared =
         remember(connectionId, on, onObjects) {
-            SharedWorkspace(connectionId, unsaved, on, onObjects, uiState, objectsState, isChoosing)
+            SharedWorkspace(connectionId, unsaved, on, onObjects, lists, uiState, objectsState, isChoosing)
         }
     WorkspaceScreen(
         uiState = uiState.value,
@@ -166,11 +162,21 @@ internal fun WorkspaceScreen(
     val bar = rememberNavigationSuiteScaffoldState(if (hasBar) Visible else Hidden)
     LaunchedEffect(bar, hasBar) { if (hasBar) bar.show() else bar.hide() }
 
+    // The button floats over the notice below a page too, which has buttons of its own.
+    var noticeHeight by remember { mutableStateOf(0.dp) }
     NavigationSuiteScaffold(
         modifier = modifier.onPreviewKeyEvent { isConnected && it.isNewQuery && true.also { sections.onNewQuery() } },
         navigationSuiteType = suite,
         state = bar,
-        primaryActionContent = { if (hasBar && isConnected) NewQueryButton(sections.onNewQuery) },
+        primaryActionContent = {
+            if (hasBar && isConnected) {
+                NewQueryButton(
+                    sections.lists.getValue(current),
+                    sections.onNewQuery,
+                    Modifier.padding(bottom = if (hasRail) 0.dp else noticeHeight),
+                )
+            }
+        },
         navigationItems = {
             WorkspaceSection.entries.forEach { section ->
                 NavigationSuiteItem(
@@ -184,7 +190,12 @@ internal fun WorkspaceScreen(
         },
     ) {
         if (status is WorkspaceStatus.Connected) {
-            Connected(status, shown, current, onSelect, onReconnect, onForgetHostKey)
+            Connected(shown, current, onSelect) {
+                val density = LocalDensity.current
+                Box(Modifier.onSizeChanged { noticeHeight = with(density) { it.height.toDp() } }) {
+                    HealthNotice(status.health, onReconnect, onForgetHostKey)
+                }
+            }
         } else {
             NotOpen(uiState.connection, onBack) {
                 ConnectStatus(status, onConnect, onForgetHostKey, onEdit, it)
@@ -195,23 +206,22 @@ internal fun WorkspaceScreen(
 
 @Composable
 private fun Connected(
-    status: WorkspaceStatus.Connected,
     shown: SectionPages,
     current: WorkspaceSection,
     onSelect: (WorkspaceSection) -> Unit,
-    onReconnect: () -> Unit,
-    onForgetHostKey: () -> Unit,
+    notice: @Composable () -> Unit,
 ) {
     BackHandler(enabled = current != WorkspaceSection.Objects) { onSelect(WorkspaceSection.Objects) }
     Column {
-        val isHealthy = status.health == SessionHealthTag.Online
-        HealthNotice(status.health, onReconnect, onForgetHostKey, Modifier.windowInsetsPadding(noticeInsets()))
         NavDisplay(
             entries = shown.entries,
-            modifier = if (isHealthy) Modifier else Modifier.consumeWindowInsets(WindowInsets.statusBars),
-            sceneStrategies = listOf(rememberPanes()),
+            // A page keeps clear of the edges it is at, and with a notice below it that is not the bottom one.
+            modifier = Modifier.weight(1f),
+            sceneStrategies = listOf(rememberPanes(stacks = current == WorkspaceSection.Queries)),
             onBack = shown.onBack,
         )
+        // Below the page, so it comes and goes without moving what somebody is about to tap.
+        notice()
     }
 }
 
@@ -224,12 +234,24 @@ private fun suiteType(hasRail: Boolean) =
         NavigationSuiteScaffoldDefaults.navigationSuiteType(currentWindowAdaptiveInfoV2())
     }
 
+/** Over [list] it says what it does, until something is scrolled out from under it. */
 @Composable
-private fun NewQueryButton(onClick: () -> Unit) =
-    // A rail does not center it over the sections by itself.
-    FloatingActionButton(onClick, if (isWideWindow()) Modifier.padding(start = 20.dp) else Modifier) {
-        Icon(painterResource(R.drawable.ic_add), stringResource(R.string.query_new))
+private fun NewQueryButton(
+    list: LazyListState,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val label = stringResource(R.string.query_new)
+    val icon = @Composable { Icon(painterResource(R.drawable.ic_add), label) }
+    if (isWideWindow()) {
+        // A rail does not center it over the sections by itself.
+        FloatingActionButton(onClick, modifier.padding(start = 20.dp), content = icon)
+        return
     }
+    val isAtTop by remember(list) { derivedStateOf { list.firstVisibleItemIndex == 0 } }
+    // The button hides its text from a screen reader, since it comes and goes.
+    ExtendedFloatingActionButton(text = { Text(label) }, icon, onClick, modifier, isAtTop)
+}
 
 private val KeyEvent.isNewQuery get() = type == KeyEventType.KeyDown && isCtrlPressed && key == Key.N
 
@@ -249,6 +271,3 @@ private fun NotOpen(
         )
     },
 ) { insets -> content(Modifier.padding(insets)) }
-
-@Composable
-private fun noticeInsets() = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)

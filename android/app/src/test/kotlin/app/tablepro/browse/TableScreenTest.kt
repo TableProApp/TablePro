@@ -4,11 +4,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -34,12 +38,14 @@ import app.tablepro.theme.TableProTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 @RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "w411dp-h914dp")
 class TableScreenTest {
     @get:Rule(order = 0)
     val shop = Shop()
@@ -48,6 +54,7 @@ class TableScreenTest {
     val compose = createComposeRule()
 
     private lateinit var table: TableViewModel
+    private val changes = TableChanges()
     private val asked = mutableListOf<String>()
 
     @After
@@ -103,6 +110,66 @@ class TableScreenTest {
     }
 
     @Test
+    fun `the next page begins at its top, and a refresh stays where it is`() {
+        show("customers")
+        waitFor("1–100")
+        val list = compose.onNode(hasScrollToNodeAction() and hasAnyDescendant(hasText("Customer", substring = true)))
+        list.performScrollToNode(hasText("Customer 90", substring = true))
+
+        compose.runOnUiThread { table.refresh() }
+        compose.waitUntil("the page is read again", WAIT) { compose.runOnIdle { !table.uiState.value.isReading } }
+        compose.onNodeWithText("Customer 90", substring = true).assertIsDisplayed()
+
+        compose.onNodeWithContentDescription("Next page").performClick()
+        waitFor("101–200")
+        compose.waitUntil("the first row of the page is shown", WAIT) {
+            compose.onAllNodesWithText("Customer 101", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Customer 101", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `rows are picked from the menu too`() {
+        show("orders")
+        waitFor("1–3 of 3")
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Select rows").performClick()
+
+        compose.onNodeWithText("0 selected").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Copy").assertIsNotEnabled()
+        compose.onAllNodesWithText("total", substring = true)[0].performClick()
+
+        compose.onNodeWithText("1 selected").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Copy").assertIsEnabled()
+    }
+
+    @Test
+    @Config(qualifiers = "w914dp-h411dp-land")
+    fun `on a phone on its side the pages are in the bar at the top`() {
+        show("customers")
+        waitFor("1–100")
+
+        val next = compose.onNodeWithContentDescription("Next page").getUnclippedBoundsInRoot()
+        val tabs = compose.onNodeWithText("Structure").getUnclippedBoundsInRoot()
+        assertTrue("$next is above $tabs", next.bottom <= tabs.top)
+        compose.onNodeWithContentDescription("Add row").performClick()
+        assertEquals(listOf("add"), asked)
+    }
+
+    @Test
+    @Config(fontScale = 2f)
+    fun `at the largest text the title keeps its room and the page sizes are one under the other`() {
+        show("customers")
+        waitFor("1–100")
+
+        compose.onNodeWithText("customers").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Page options", substring = true, useUnmergedTree = true).performClick()
+        compose.onNode(hasText("500") and hasAnyAncestor(isPopup() or isDialog())).assertExists()
+        val sizes = listOf("50", "100", "500").map { compose.onNodeWithText(it).getUnclippedBoundsInRoot().top }
+        assertEquals(sizes.sorted().distinct(), sizes)
+    }
+
+    @Test
     fun `an empty table offers its first row, and a view offers none`() {
         runBlocking { shop.run("DELETE FROM orders") }
         show("orders")
@@ -146,10 +213,12 @@ class TableScreenTest {
             TableViewModel(
                 TableAddress(shop.connectionId, database = null, schema = null, name),
                 ObjectKindTag.TABLE,
+                newestFirst = false,
                 SavedStateHandle(),
                 shop.sessions,
                 RowSources(),
-                TableChanges(),
+                changes,
+                shop.saves(changes),
             )
         compose.setContent { TableProTheme { Content(name) } }
     }

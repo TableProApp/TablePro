@@ -14,6 +14,8 @@ import app.tablepro.common.rememberMessages
 import app.tablepro.model.connections.CommandOutcome
 import app.tablepro.model.connections.ConnectionCommand
 import app.tablepro.model.connections.ConnectionItem
+import app.tablepro.model.files.FileException
+import app.tablepro.model.files.FileProblem
 import app.tablepro.theme.TableProTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -47,6 +49,17 @@ class CommandResultTest {
 
         assertEquals(listOf("Notes"), replaced)
         assertEquals(null, outcome)
+    }
+
+    @Test
+    fun `an original left half written says so, and is written again on purpose`() {
+        show(CommandOutcome.OriginalUnfinished(notes, FileException(FileProblem.NoSpace, isPartial = true)))
+
+        compose.onNodeWithText("The original file is incomplete").assertIsDisplayed()
+        compose.onNodeWithText("All of it is still in this app.", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Save back again").performClick()
+
+        assertEquals(listOf("Notes"), replaced)
     }
 
     @Test

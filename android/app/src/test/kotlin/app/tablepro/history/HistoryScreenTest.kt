@@ -9,12 +9,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import app.tablepro.ffi.HistoryOutcomeTag
 import app.tablepro.model.history.HistoryContent
 import app.tablepro.model.history.HistoryDay
 import app.tablepro.model.history.HistoryFilter
 import app.tablepro.model.history.HistoryItem
 import app.tablepro.model.history.HistoryUiState
+import app.tablepro.model.history.RunOutcome
 import app.tablepro.theme.TableProTheme
 import app.tablepro.workspace.bar.WorkspaceBarActions
 import app.tablepro.workspace.bar.WorkspaceBarState
@@ -38,7 +38,7 @@ class HistoryScreenTest {
             listOf(
                 HistoryDay(
                     today,
-                    listOf(entry(1, "SELECT 1"), entry(2, "SELEC", HistoryOutcomeTag.Failed("near SELEC"))),
+                    listOf(entry(1, "SELECT 1"), entry(2, "SELEC", RunOutcome.Failed("near SELEC"))),
                 ),
                 HistoryDay(today.minusDays(1), listOf(entry(3, "SELECT 3"))),
             ),
@@ -89,10 +89,30 @@ class HistoryScreenTest {
         compose.onNodeWithText("Search history").assertDoesNotExist()
     }
 
+    @Test
+    fun `an end that is no server's words is said in the app's own`() {
+        val runs = listOf(entry(1, "SELECT 1", RunOutcome.TimedOut), entry(2, "UPDATE t SET a = 1", RunOutcome.Unknown))
+        show(HistoryUiState(content = HistoryContent.Loaded(listOf(HistoryDay(today, runs)), hasMore = false)))
+
+        compose.onNodeWithText("Took too long", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Connection lost", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("The server may have run it.", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a deleted entry can be taken back`() {
+        show(HistoryUiState(content = entries, deleted = 4))
+
+        compose.onNodeWithText("Undo").performClick()
+
+        compose.waitForIdle()
+        assertEquals(listOf("undo"), asked)
+    }
+
     private fun entry(
         id: Long,
         sql: String,
-        outcome: HistoryOutcomeTag = HistoryOutcomeTag.Succeeded,
+        outcome: RunOutcome = RunOutcome.Succeeded,
     ) = HistoryItem(id, sql, System.currentTimeMillis(), 18.milliseconds, rowsAffected = null, outcome)
 
     private fun show(uiState: HistoryUiState) =
@@ -108,6 +128,7 @@ class HistoryScreenTest {
                             onOnlyFailed = { asked += "failed $it" },
                             onOpen = { asked += "open $it" },
                             onDelete = { asked += "delete $it" },
+                            onUndoDelete = { asked += "undo" },
                             onClear = { asked += "clear" },
                         ),
                 )

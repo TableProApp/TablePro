@@ -1,31 +1,24 @@
 package app.tablepro.query
 
 import android.text.format.DateUtils
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,22 +29,21 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tablepro.R
-import app.tablepro.common.BarButton
 import app.tablepro.common.CancelButton
 import app.tablepro.common.DialogButton
 import app.tablepro.common.ErrorPlaceholder
 import app.tablepro.common.LoadingPlaceholder
 import app.tablepro.common.MenuAction
 import app.tablepro.common.MoreMenu
-import app.tablepro.common.PageBar
 import app.tablepro.common.PageItem
 import app.tablepro.common.Placeholder
+import app.tablepro.common.UndoSnackbar
 import app.tablepro.common.floatingButtonRoom
 import app.tablepro.common.onSecondaryClick
+import app.tablepro.common.rememberBarScrolling
 import app.tablepro.common.rememberMenuState
 import app.tablepro.common.withRoomForButton
 import app.tablepro.model.query.DeleteQuestion
-import app.tablepro.model.query.DeletedQuery
 import app.tablepro.model.query.QueriesContent
 import app.tablepro.model.query.QueriesUiState
 import app.tablepro.model.query.QueriesViewModel
@@ -74,6 +66,7 @@ fun QueriesScreen(
     onDelete: (id: String) -> Unit,
     viewModel: QueriesViewModel,
     modifier: Modifier = Modifier,
+    list: LazyListState = rememberLazyListState(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     QueriesScreen(
@@ -97,6 +90,7 @@ fun QueriesScreen(
             ),
         modifier = modifier,
         current = current,
+        list = list,
     )
 }
 
@@ -122,10 +116,17 @@ fun QueriesScreen(
     actions: QueriesActions,
     modifier: Modifier = Modifier,
     current: String? = null,
+    list: LazyListState = rememberLazyListState(),
 ) {
     val snackbar = remember { SnackbarHostState() }
-    val scrolling = TopAppBarDefaults.pinnedScrollBehavior()
-    DeletedSnackbar(uiState.deleted, actions, snackbar)
+    val scrolling = rememberBarScrolling(list)
+    UndoSnackbar(
+        uiState.deleted,
+        stringResource(R.string.queries_deleted),
+        actions.onUndoDelete,
+        actions.onDeletedShown,
+        snackbar,
+    )
     Scaffold(
         modifier = modifier.nestedScroll(scrolling.nestedScrollConnection),
         topBar = { WorkspaceBar(bar, on, actions.onBack, scrolling) },
@@ -156,7 +157,7 @@ fun QueriesScreen(
                         onAction = actions.onNew,
                     )
                 } else {
-                    Queries(content.queries, current, actions, insets.withRoomForButton())
+                    Queries(content.queries, current, actions, list, insets.withRoomForButton())
                 }
             }
         }
@@ -171,38 +172,28 @@ fun QueriesScreen(
 }
 
 @Composable
-private fun DeletedSnackbar(
-    deleted: DeletedQuery?,
-    actions: QueriesActions,
-    snackbar: SnackbarHostState,
-) {
-    if (deleted == null) return
-    val currentActions by rememberUpdatedState(actions)
-    val words = stringResource(R.string.queries_deleted)
-    val undo = stringResource(R.string.undo)
-    LaunchedEffect(deleted) {
-        when (snackbar.showSnackbar(words, actionLabel = undo)) {
-            SnackbarResult.ActionPerformed -> currentActions.onUndoDelete()
-            SnackbarResult.Dismissed -> currentActions.onDeletedShown()
-        }
-    }
-}
-
-@Composable
 private fun Queries(
     queries: List<QueryItem>,
     current: String?,
     actions: QueriesActions,
+    list: LazyListState,
     insets: PaddingValues,
-) = LazyColumn(Modifier.fillMaxSize(), contentPadding = insets) {
-    items(queries, key = { it.id }) { query ->
-        Query(
-            query,
-            isCurrent = query.id == current,
-            onOpen = { actions.onOpen(query.id) },
-            onDelete = { actions.onDelete(query.id) },
-            Modifier.animateItem(),
-        )
+) {
+    // Typing in a query takes it to the top, which may be out of sight.
+    val place = queries.indexOfFirst { it.id == current }
+    LaunchedEffect(current, place) {
+        if (place >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == place }) list.animateScrollToItem(place)
+    }
+    LazyColumn(Modifier.fillMaxSize(), list, contentPadding = insets) {
+        items(queries, key = { it.id }) { query ->
+            Query(
+                query,
+                isCurrent = query.id == current,
+                onOpen = { actions.onOpen(query.id) },
+                onDelete = { actions.onDelete(query.id) },
+                Modifier.animateItem(),
+            )
+        }
     }
 }
 

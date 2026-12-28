@@ -5,6 +5,8 @@ import app.tablepro.ffi.EditLock
 import app.tablepro.ffi.ObjectKindTag
 import app.tablepro.model.MainDispatcherRule
 import app.tablepro.model.grid.CellContent
+import app.tablepro.model.grid.GridCell
+import app.tablepro.model.grid.GridCopied
 import app.tablepro.model.grid.GridSort
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -17,6 +19,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -29,6 +32,7 @@ class TableViewModelTest {
     val shop = Shop()
 
     private val changes = TableChanges()
+    private val sources = RowSources()
     private val opened = mutableListOf<TableViewModel>()
 
     @After
@@ -158,6 +162,8 @@ class TableViewModelTest {
             val table = open("orders")
             checkNotNull(table.read().page).grid.select { it.selectAll(3) }
 
+            table.askToDelete()
+            table.uiState.reach { it.delete is SaveStep.Asking }
             table.confirmDelete()
 
             val step = table.uiState.reach { it.delete is SaveStep.Failed }.delete as SaveStep.Failed
@@ -207,17 +213,67 @@ class TableViewModelTest {
             assertEquals(setOf(1L, 2L), pages.await())
         }
 
+    @Test
+    fun `a question about rows is still about them after the page was read again`() =
+        runBlocking<Unit> {
+            val table = open("orders")
+            val page = checkNotNull(table.read().page)
+            page.grid.select { it.toggle(1) }
+            table.askToDelete()
+            table.uiState.reach { it.delete is SaveStep.Asking }
+
+            shop.run("INSERT INTO orders VALUES (1, 0, 1)")
+            table.refresh()
+            table.read { it.rows == 4 }
+            assertTrue(table.uiState.value.delete is SaveStep.Asking)
+            table.confirmDelete()
+
+            table.uiState.reach { it.rows == 3 }
+            assertEquals(listOf("1", "9.5", "3.25"), shop.read("SELECT total FROM orders ORDER BY customer_id, line"))
+        }
+
+    @Test
+    fun `a look for a new row begins with the newest`() =
+        runBlocking<Unit> {
+            val table = open("customers", newestFirst = true)
+            assertEquals("250", table.read().firstCell())
+
+            table.sort(null)
+
+            assertEquals("1", table.read { it.view.sort == null }.firstCell())
+        }
+
+    @Test
+    fun `the rows of a page are let go with the last one who shows them`() =
+        runBlocking<Unit> {
+            val table = open("customers")
+            val first = checkNotNull(table.read().page)
+            val row = checkNotNull(sources.retain(checkNotNull(first.sourceId)))
+            val cell = GridCell(row = 0, column = 1)
+
+            table.next()
+            table.read { it.view.number == 2L }
+            assertEquals("Customer 1", (first.grid.copyCell(cell) as GridCopied.Text).text)
+            row.close()
+
+            assertThrows(IllegalStateException::class.java) { runBlocking { first.grid.copyCell(cell) } }
+            assertNull(sources.retain(first.sourceId.orEmpty()))
+        }
+
     private fun open(
         name: String,
         kind: ObjectKindTag = ObjectKindTag.TABLE,
         saved: SavedStateHandle = SavedStateHandle(),
+        newestFirst: Boolean = false,
     ) = TableViewModel(
         TableAddress(shop.connectionId, database = null, schema = null, name),
         kind,
+        newestFirst,
         saved,
         shop.sessions,
-        RowSources(),
+        sources,
         changes,
+        shop.saves(changes),
     ).also(opened::add)
 
     private suspend fun TableViewModel.read(isIt: (TableUiState) -> Boolean = { true }) =

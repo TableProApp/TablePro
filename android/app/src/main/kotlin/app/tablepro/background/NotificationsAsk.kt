@@ -36,7 +36,7 @@ internal fun NotificationsAsk(
     }
     // Android's own dialog says no more when it was refused before, and the answer counts either way.
     val permission = rememberLauncherForActivityResult(RequestPermission()) { onAnswer() }
-    if (wasAsked || !isLong || QueryNotifications.isAllowed(context)) return
+    if (wasAsked || !isLong || WorkNotifications.isAllowed(context)) return
     Notice(
         body = stringResource(R.string.notification_ask),
         color = MaterialTheme.colorScheme.secondaryContainer,

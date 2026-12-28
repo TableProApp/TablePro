@@ -14,8 +14,8 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import app.tablepro.R
 import app.tablepro.common.SEPARATOR
+import app.tablepro.model.background.RunningWrite
 import app.tablepro.model.query.OpenQuery
-import app.tablepro.model.query.QueryEntry
 import app.tablepro.model.query.QueryResults
 import app.tablepro.model.query.QueryStore
 import app.tablepro.query.text
@@ -24,9 +24,12 @@ import java.text.NumberFormat
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** What is said about queries while the app is not on the screen. A statement is never in it: anybody may be looking. */
+/**
+ * What is said about queries and writes while the app is not on the screen. A statement is never in it, nor a value or
+ * what the server said, which may repeat both: anybody may be looking.
+ */
 @Singleton
-class QueryNotifications
+class WorkNotifications
     @Inject
     constructor(
         @ApplicationContext private val context: Context,
@@ -34,41 +37,55 @@ class QueryNotifications
     ) {
         private val manager = NotificationManagerCompat.from(context)
 
-        /** The one that stays while [running] do. It has a clock when there is only one to time. */
-        fun running(running: List<OpenQuery>): Notification {
-            val only = running.singleOrNull()
+        /** The one that stays while [work] goes on. It has a clock when there is only one query to time. */
+        fun running(work: RunningWork): Notification {
+            val running = work.queries
+            val only = running.singleOrNull().takeIf { work.writes.isEmpty() }
             val startedAt =
                 only
                     ?.state
                     ?.value
                     ?.running
                     ?.startedAt
+            val connections = (running.map { it.key.connectionId } + work.writes.map { it.connectionId }).distinct()
             val stop =
                 PendingIntent.getService(
                     context,
                     0,
-                    Intent(context, QueryService::class.java).setAction(QueryService.ACTION_STOP),
+                    Intent(context, WorkService::class.java).setAction(WorkService.ACTION_STOP),
                     PendingIntent.FLAG_IMMUTABLE,
                 )
             return builder(RUNNING_CHANNEL)
                 .setContentTitle(
-                    if (running.size > 1) {
-                        words.getQuantityString(R.plurals.notification_running, running.size, running.size)
-                    } else {
-                        words.getString(R.string.notification_running_one)
+                    when {
+                        running.size > 1 -> {
+                            words.getQuantityString(R.plurals.notification_running, running.size, running.size)
+                        }
+
+                        running.size == 1 -> {
+                            words.getString(R.string.notification_running_one)
+                        }
+
+                        work.writes.any { it.kind == RunningWrite.Kind.File } -> {
+                            words.getString(R.string.notification_saving_file)
+                        }
+
+                        else -> {
+                            words.getString(R.string.notification_saving_rows)
+                        }
                     },
-                ).setContentText(only?.let(::connectionName))
+                ).setContentText(connections.singleOrNull()?.let(queries::connectionName))
                 .setOngoing(true)
                 .setSilent(true)
                 .setCategory(NotificationCompat.CATEGORY_PROGRESS)
                 .setUsesChronometer(startedAt != null)
                 .setShowWhen(startedAt != null)
                 .setWhen(System.currentTimeMillis() - (startedAt?.elapsedNow()?.inWholeMilliseconds ?: 0))
-                .addAction(R.drawable.ic_stop, words.getString(R.string.stop), stop)
+                .apply { if (work.canStop) addAction(R.drawable.ic_stop, words.getString(R.string.stop), stop) }
                 .build()
         }
 
-        fun showRunning(running: List<OpenQuery>) = notify(null, RUNNING_ID, running(running))
+        fun showRunning(work: RunningWork) = notify(null, RUNNING_ID, running(work))
 
         /** A query came to its end by itself, or by Stop in the notification. */
         fun ended(query: OpenQuery) {
@@ -80,7 +97,7 @@ class QueryNotifications
                     results?.isStopped == true -> R.string.notification_stopped
                     else -> R.string.notification_finished
                 }
-            show(query, title, results?.let(::outcome))
+            show(query, title, results?.takeIf { it.failure == null }?.let(::outcome))
         }
 
         fun timedOut(query: OpenQuery) =
@@ -107,11 +124,9 @@ class QueryNotifications
         }
 
         private fun outcome(results: QueryResults): String? {
-            val failed = results.failure as? QueryEntry.Failed
             val rows = results.rows.sumOf { it.count }
             val end =
                 when {
-                    failed != null -> return failed.error.server?.message
                     results.rows.isNotEmpty() -> count(R.plurals.query_rows, rows)
                     else -> results.rowsAffected?.let { count(R.plurals.query_rows_changed, it) }
                 }

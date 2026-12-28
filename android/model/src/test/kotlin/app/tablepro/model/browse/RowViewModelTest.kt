@@ -248,8 +248,126 @@ class RowViewModelTest {
 
             val again = open("orders", place = 2, saved = SavedStateHandle(saved.keys().associateWith { saved[it] }))
 
-            again.uiState.reach { it == RowUiState.Gone }
+            again.uiState.reach { it == RowUiState.Gone() }
         }
+
+    @Test
+    fun `a row other rows pushed off its page is still the one that is edited`() =
+        runBlocking<Unit> {
+            val saved = SavedStateHandle()
+            val view = PageView(size = 50, sort = GridSort(column = 1, ascending = true))
+            val row = open("customers", place = 49, view, saved)
+            val name = checkNotNull(row.view().text("name"))
+            row.startEditing()
+            row.type("email", "ada@example.com")
+            shop.run("INSERT INTO customers (id, name) VALUES (900, 'A before all')")
+
+            val again = open("customers", place = 49, view, saved.copy())
+
+            val state = again.editing { true }
+            assertEquals(FieldDraft.Text(name), state.field("name").start)
+            assertNull("its place in the table is not known", state.number)
+            again.save()
+            assertFalse(again.view().run { hasPrevious || hasNext })
+            assertEquals(listOf(name), shop.read("SELECT name FROM customers WHERE email = 'ada@example.com'"))
+        }
+
+    @Test
+    fun `what was typed for a row that is gone is still there to copy`() =
+        runBlocking<Unit> {
+            val saved = SavedStateHandle()
+            val row = open("customers", place = 9, saved = saved)
+            row.startEditing()
+            row.type("name", "Ada")
+            shop.run("DELETE FROM customers WHERE id = 10")
+
+            val again = open("customers", place = 9, saved = saved.copy())
+
+            again.uiState.reach { it == RowUiState.Gone(mapOf("name" to FieldDraft.Text("Ada"))) }
+        }
+
+    @Test
+    fun `a value too long to keep says so, and nothing typed after it is lost`() =
+        runBlocking<Unit> {
+            val saved = SavedStateHandle()
+            val row = open("customers", place = 0, saved = saved)
+            row.startEditing()
+            row.type("name", "long ".repeat(100_000))
+            row.type("email", "ada@example.com")
+            assertEquals(500_000, (row.editing { true }.field("name").draft as FieldDraft.Text).text.length)
+
+            val state = open("customers", place = 0, saved = saved.copy()).editing { true }
+
+            assertTrue(state.field("name").wasDropped)
+            assertNull(state.field("name").draft)
+            assertEquals(FieldDraft.Text("ada@example.com"), state.field("email").draft)
+        }
+
+    @Test
+    fun `a new row nobody knows was saved is not saved again without a question`() =
+        runBlocking<Unit> {
+            val saved = SavedStateHandle()
+            open("customers", place = null, saved = saved).run {
+                editing { true }
+                type("name", "Ada")
+            }
+            // The app ended before the answer came.
+            shop.run("INSERT INTO customers (name) VALUES ('Ada')")
+            val row = open("customers", place = null, saved = saved.copy().also { it["is_sent"] = true })
+
+            assertEquals(FieldDraft.Text("Ada"), row.editing { it.isUnsure }.field("name").draft)
+            row.save()
+            row.editing { it.step == SaveStep.AskingAgain }
+            assertEquals(1, shop.read("SELECT id FROM customers WHERE name = 'Ada'").size)
+
+            row.dismissStep()
+            assertTrue("it is no more known than before", row.editing { it.step == null }.isUnsure)
+            row.save()
+            row.confirmSave()
+            row.uiState.reach { it == RowUiState.Done }
+            assertEquals(2, shop.read("SELECT id FROM customers WHERE name = 'Ada'").size)
+        }
+
+    @Test
+    fun `a change whose answer was lost shows by the row whether it was saved`() =
+        runBlocking<Unit> {
+            val saved = SavedStateHandle()
+            val row = open("customers", place = 0, saved = saved)
+            row.startEditing()
+            row.type("name", "Ada")
+            val sent = saved.copy().also { it["is_sent"] = true }
+
+            val notSaved = open("customers", place = 0, saved = sent.copy()).editing { true }
+            assertEquals(FieldDraft.Text("Ada"), notSaved.field("name").draft)
+            assertFalse(notSaved.isUnsure)
+
+            shop.run("UPDATE customers SET name = 'Ada' WHERE id = 1")
+            assertEquals("Ada", open("customers", place = 0, saved = sent.copy()).view().text("name"))
+        }
+
+    @Test
+    fun `a save goes to the connection that is open now`() =
+        runBlocking<Unit> {
+            val row = open("customers", place = 0)
+            row.startEditing()
+            row.type("name", "Ada")
+            shop.sessions.disconnect(shop.connectionId)
+
+            row.save()
+
+            assertEquals("Ada", row.view().text("name"))
+        }
+
+    @Test
+    fun `a new row says which columns it can't do without`() =
+        runBlocking<Unit> {
+            val fields = open("customers", place = null).editing { true }.fields
+
+            assertEquals(listOf("name"), fields.filter { it.isRequired }.map { it.name })
+        }
+
+    /** What Android gives back after it ended the process. */
+    private fun SavedStateHandle.copy() = SavedStateHandle(keys().associateWith { get<Any?>(it) })
 
     private fun address(name: String) = TableAddress(shop.connectionId, database = null, schema = null, name)
 
@@ -263,7 +381,7 @@ class RowViewModelTest {
         saved,
         shop.sessions,
         RowSources(),
-        changes,
+        shop.saves(changes),
     ).also(opened::add)
 
     private suspend fun RowViewModel.view(isIt: (RowUiState.Viewing) -> Boolean = { true }) =

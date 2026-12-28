@@ -1,22 +1,22 @@
 package app.tablepro.history
 
 import android.text.format.DateUtils
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -24,9 +24,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,9 +44,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tablepro.R
-import app.tablepro.common.BarButton
 import app.tablepro.common.CancelButton
 import app.tablepro.common.DialogButton
 import app.tablepro.common.ErrorNotice
@@ -55,21 +56,23 @@ import app.tablepro.common.ListHeading
 import app.tablepro.common.LoadingPlaceholder
 import app.tablepro.common.MenuAction
 import app.tablepro.common.MoreMenu
-import app.tablepro.common.PageBar
 import app.tablepro.common.Placeholder
 import app.tablepro.common.SEPARATOR
 import app.tablepro.common.SearchField
+import app.tablepro.common.UndoSnackbar
+import app.tablepro.common.floatingButtonRoom
 import app.tablepro.common.onSecondaryClick
+import app.tablepro.common.rememberBarScrolling
 import app.tablepro.common.rememberMenuState
 import app.tablepro.common.withRoomForButton
 import app.tablepro.common.withoutTop
-import app.tablepro.ffi.HistoryOutcomeTag
 import app.tablepro.grid.rememberCopier
 import app.tablepro.model.history.HistoryContent
 import app.tablepro.model.history.HistoryFilter
 import app.tablepro.model.history.HistoryItem
 import app.tablepro.model.history.HistoryUiState
 import app.tablepro.model.history.HistoryViewModel
+import app.tablepro.model.history.RunOutcome
 import app.tablepro.query.countText
 import app.tablepro.query.text
 import app.tablepro.workspace.bar.WorkspaceBar
@@ -87,6 +90,7 @@ fun HistoryScreen(
     onOpen: (queryId: String) -> Unit,
     viewModel: HistoryViewModel,
     modifier: Modifier = Modifier,
+    list: LazyListState = rememberLazyListState(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val currentOnOpen by rememberUpdatedState(onOpen)
@@ -96,6 +100,8 @@ fun HistoryScreen(
             currentOnOpen(it)
         }
     }
+    // Out of sight, nobody takes it back any more.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.deletedShown() }
     HistoryScreen(
         bar = bar,
         on = on,
@@ -107,12 +113,15 @@ fun HistoryScreen(
                 onOnlyFailed = viewModel::showOnlyFailed,
                 onOpen = viewModel::open,
                 onDelete = viewModel::delete,
+                onUndoDelete = viewModel::undoDelete,
+                onDeletedShown = viewModel::deletedShown,
                 onClear = viewModel::clear,
                 onRetry = viewModel::retry,
                 onLoadMore = viewModel::loadMore,
                 onDismissFailure = viewModel::dismissFailure,
             ),
         modifier = modifier,
+        list = list,
     )
 }
 
@@ -123,6 +132,8 @@ class HistoryActions(
     val onOnlyFailed: (Boolean) -> Unit = {},
     val onOpen: (sql: String) -> Unit = {},
     val onDelete: (id: Long) -> Unit = {},
+    val onUndoDelete: () -> Unit = {},
+    val onDeletedShown: () -> Unit = {},
     val onClear: () -> Unit = {},
     val onRetry: () -> Unit = {},
     val onLoadMore: () -> Unit = {},
@@ -137,8 +148,17 @@ fun HistoryScreen(
     uiState: HistoryUiState,
     actions: HistoryActions,
     modifier: Modifier = Modifier,
+    list: LazyListState = rememberLazyListState(),
 ) {
-    val scrolling = TopAppBarDefaults.pinnedScrollBehavior()
+    val scrolling = rememberBarScrolling(list)
+    val snackbar = remember { SnackbarHostState() }
+    UndoSnackbar(
+        uiState.deleted,
+        stringResource(R.string.history_deleted),
+        actions.onUndoDelete,
+        actions.onDeletedShown,
+        snackbar,
+    )
     var asksToClear by rememberSaveable { mutableStateOf(false) }
     val search = rememberTextFieldState(uiState.filter.text)
     val content = uiState.content
@@ -158,9 +178,10 @@ fun HistoryScreen(
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = floatingButtonRoom())) },
     ) { insets ->
         val sides = insets.withoutTop()
-        Column(Modifier.padding(top = insets.calculateTopPadding()).consumeWindowInsets(insets)) {
+        Column(Modifier.padding(top = insets.calculateTopPadding()).consumeWindowInsets(insets).imePadding()) {
             uiState.failure?.let {
                 ErrorNotice(stringResource(R.string.history_change_failed), it, onClose = actions.onDismissFailure)
             }
@@ -182,7 +203,7 @@ fun HistoryScreen(
                 is HistoryContent.Loaded -> {
                     when {
                         hasEntries -> {
-                            Entries(content, actions, sides.withRoomForButton())
+                            Entries(content, actions, list, sides.withRoomForButton())
                         }
 
                         uiState.filter.isEmpty -> {
@@ -271,10 +292,11 @@ private fun NothingMatches(
 private fun Entries(
     content: HistoryContent.Loaded,
     actions: HistoryActions,
+    list: LazyListState,
     insets: PaddingValues,
 ) {
     val currentOnLoadMore by rememberUpdatedState(actions.onLoadMore)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = insets) {
+    LazyColumn(Modifier.fillMaxSize(), list, contentPadding = insets) {
         content.days.forEach { day ->
             item(key = day.date.toEpochDay(), contentType = "day") { ListHeading(dayText(day.date)) }
             items(day.entries, key = { "entry ${it.id}" }, contentType = { "entry" }) { entry ->
@@ -302,7 +324,7 @@ private fun Entry(
 ) {
     val menu = rememberMenuState()
     val copier = rememberCopier()
-    val hasFailed = entry.outcome is HistoryOutcomeTag.Failed
+    val hasFailed = entry.outcome != RunOutcome.Succeeded && entry.outcome != RunOutcome.Stopped
     ListItem(
         onClick = onOpen,
         modifier = modifier.onSecondaryClick { menu.isOpen = true },
@@ -323,9 +345,7 @@ private fun Entry(
         supportingContent = {
             Column {
                 Text(entry.facts())
-                (entry.outcome as? HistoryOutcomeTag.Failed)?.let {
-                    Text(it.message, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
+                entry.outcome.words()?.let { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
         },
         verticalAlignment = Alignment.CenterVertically,
@@ -340,13 +360,24 @@ private fun HistoryItem.facts(): String =
     listOfNotNull(
         DateUtils.formatDateTime(LocalContext.current, ranAtMs, DateUtils.FORMAT_SHOW_TIME),
         when (outcome) {
-            HistoryOutcomeTag.Succeeded -> null
-            HistoryOutcomeTag.Cancelled -> stringResource(R.string.query_stopped)
-            is HistoryOutcomeTag.Failed -> stringResource(R.string.history_entry_failed)
+            RunOutcome.Succeeded -> null
+            RunOutcome.Stopped -> stringResource(R.string.query_stopped)
+            RunOutcome.TimedOut -> stringResource(R.string.history_entry_timed_out)
+            RunOutcome.Unknown -> stringResource(R.string.history_entry_unknown)
+            is RunOutcome.Failed -> stringResource(R.string.history_entry_failed)
         },
         took?.text(),
         rowsAffected?.let { countText(R.plurals.query_rows_changed, it) },
     ).joinToString(SEPARATOR)
+
+/** What there is to say about a run that failed. */
+@Composable
+private fun RunOutcome.words(): String? =
+    when (this) {
+        is RunOutcome.Failed -> message
+        RunOutcome.Unknown -> stringResource(R.string.history_entry_unknown_body)
+        RunOutcome.Succeeded, RunOutcome.Stopped, RunOutcome.TimedOut -> null
+    }
 
 @Composable
 private fun dayText(date: LocalDate): String {

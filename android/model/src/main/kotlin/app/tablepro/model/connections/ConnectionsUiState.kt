@@ -2,6 +2,7 @@ package app.tablepro.model.connections
 
 import app.tablepro.interop.Environment
 import app.tablepro.interop.TableProException
+import app.tablepro.model.files.FileException
 
 public sealed interface ConnectionsUiState {
     public data object Loading : ConnectionsUiState
@@ -61,6 +62,13 @@ public sealed interface CommandOutcome {
 
     public data class SavedBack(
         public val name: String,
+    ) : CommandOutcome
+
+    /** The original was left half written, by a save that failed or by the app's end. */
+    public data class OriginalUnfinished(
+        public val connection: ConnectionItem,
+        /** What went wrong just now. Null when it was the app that ended. */
+        public val cause: FileException? = null,
     ) : CommandOutcome
 
     /** Another app changed the original since it was copied. Nothing was written. */

@@ -146,6 +146,11 @@ fun TableProNavigation(
                     entry<ConnectionForm> { key ->
                         ConnectionFormScreen(
                             onClose = { backStack.leave(key) },
+                            // Who gave up a new connection is done with choosing its engine too.
+                            onDiscard = {
+                                backStack.leave(key)
+                                backStack.leave(NewConnection)
+                            },
                             onSave = { showSaved(key, it) },
                             onConnect = window::showQuestionsOf,
                             viewModel =

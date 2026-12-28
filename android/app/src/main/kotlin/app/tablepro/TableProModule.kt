@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.Preferences
 import app.tablepro.files.SystemDocuments
 import app.tablepro.interop.DatabaseSession
 import app.tablepro.interop.TableProCore
+import app.tablepro.model.background.RunningWrites
 import app.tablepro.model.files.AppFiles
 import app.tablepro.model.files.DatabaseCopies
 import app.tablepro.model.files.Documents
@@ -76,7 +77,8 @@ object TableProModule {
     fun files(
         @ApplicationContext context: Context,
         documents: Documents,
-    ): AppFiles = AppFiles(File(context.filesDir, "files"), File(context.cacheDir, "staging"), documents)
+    ): AppFiles =
+        AppFiles(lazy { File(context.filesDir, "files") }, lazy { File(context.cacheDir, "staging") }, documents)
 
     @Provides
     @Singleton
@@ -85,7 +87,8 @@ object TableProModule {
         sessions: SessionStore<DatabaseSession>,
         files: AppFiles,
         documents: Documents,
-    ): DatabaseCopies = DatabaseCopies(core, sessions, files, documents)
+        writes: RunningWrites,
+    ): DatabaseCopies = DatabaseCopies(core, sessions, files, documents, writes)
 
     @Provides
     @Singleton

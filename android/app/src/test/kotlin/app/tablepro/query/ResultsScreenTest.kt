@@ -4,9 +4,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.tablepro.common.Place
 import app.tablepro.model.grid.RowLayout
@@ -19,8 +23,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
 
 @RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "w411dp-h914dp")
 class ResultsScreenTest {
     @get:Rule(order = 0)
     val shop = Shop()
@@ -56,6 +62,19 @@ class ResultsScreenTest {
     }
 
     @Test
+    fun `each set of rows keeps its own place`() {
+        show("$COUNT; $COUNT")
+        val list = compose.onNode(hasScrollToNodeAction() and hasAnyDescendant(hasText("1", substring = true)))
+        list.performScrollToNode(hasText("90", substring = true))
+
+        compose.onNodeWithText("Result 2").performClick()
+        compose.onNodeWithText("1").assertIsDisplayed()
+
+        compose.onNodeWithText("Result 1").performClick()
+        compose.onNodeWithText("90", substring = true).assertIsDisplayed()
+    }
+
+    @Test
     fun `new results start at their first tab`() {
         show("SELECT 1; SELECT 2")
         compose.onNodeWithText("Result 2").performClick()
@@ -73,6 +92,11 @@ class ResultsScreenTest {
         results = null
 
         compose.onNodeWithText("No results").assertIsDisplayed()
+    }
+
+    private companion object {
+        const val COUNT =
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100) SELECT i FROM n"
     }
 
     private fun run(sql: String) = runBlocking { with(shop) { results = query().run(sql).results } }

@@ -3,7 +3,6 @@ package app.tablepro.model.history
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.tablepro.ffi.HistoryEntryInfo
-import app.tablepro.ffi.HistoryOutcomeTag
 import app.tablepro.ffi.HistoryStatusTag
 import app.tablepro.interop.TableProCore
 import app.tablepro.interop.TableProException
@@ -13,6 +12,7 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -44,6 +44,8 @@ public data class HistoryUiState(
     public val opened: String? = null,
     /** Why the last change did not happen. */
     public val failure: TableProException? = null,
+    /** The entry that was just deleted, while it can still come back. */
+    public val deleted: Long? = null,
 )
 
 public data class HistoryFilter(
@@ -78,7 +80,7 @@ public data class HistoryItem(
     public val ranAtMs: Long,
     public val took: Duration?,
     public val rowsAffected: Long?,
-    public val outcome: HistoryOutcomeTag,
+    public val outcome: RunOutcome,
 )
 
 /** What was run on one connection. Nothing here runs again. */
@@ -90,15 +92,27 @@ public class HistoryViewModel
         @Assisted private val connectionId: String,
         private val core: Deferred<TableProCore>,
         private val queries: QueryStore,
+        private val process: CoroutineScope,
     ) : ViewModel() {
         private val wanted = MutableStateFlow(Wanted())
         private val opened = MutableStateFlow<String?>(null)
         private val failure = MutableStateFlow<TableProException?>(null)
+        private val deleted = MutableStateFlow(Deleted())
 
         public val uiState: StateFlow<HistoryUiState> =
-            combine(wanted, wanted.flatMapLatest(::read), opened, failure) { wanted, content, opened, failure ->
-                HistoryUiState(wanted.filter, content, opened, failure)
+            combine(
+                wanted,
+                wanted.flatMapLatest(::read),
+                opened,
+                failure,
+                deleted,
+            ) { wanted, content, opened, failure, deleted ->
+                HistoryUiState(wanted.filter, content.without(deleted.ids), opened, failure, deleted.last)
             }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5.seconds), HistoryUiState())
+
+        init {
+            addCloseable { deletedShown() }
+        }
 
         public fun search(text: String): Unit = wanted.update { Wanted(it.filter.copy(text = text)) }
 
@@ -129,7 +143,27 @@ public class HistoryViewModel
             opened.value = null
         }
 
-        public fun delete(id: Long): Unit = change { core.await().history.delete(id) }
+        /** Takes [id] off the list. It is deleted when it can't come back any more: [deletedShown]. */
+        public fun delete(id: Long) {
+            deletedShown()
+            deleted.value = Deleted(deleted.value.ids + id, id)
+        }
+
+        public fun undoDelete(): Unit = deleted.update { Deleted(it.ids - setOfNotNull(it.last), last = null) }
+
+        /** Deletes on the process's time, for this is also what leaving the page does. */
+        public fun deletedShown() {
+            val id = deleted.value.last ?: return
+            deleted.update { it.copy(last = null) }
+            process.launch {
+                try {
+                    core.await().history.delete(id)
+                } catch (error: TableProException) {
+                    deleted.update { it.copy(ids = it.ids - id) }
+                    failure.value = error
+                }
+            }
+        }
 
         /** Deletes all of it, also what the filter leaves out. */
         public fun clear(): Unit = change { core.await().history.clear(connectionId) }
@@ -180,6 +214,13 @@ public class HistoryViewModel
             val attempt: Int = 0,
         )
 
+        private data class Deleted(
+            /** What the list leaves out. */
+            val ids: Set<Long> = emptySet(),
+            /** The one that can still come back. */
+            val last: Long? = null,
+        )
+
         @AssistedFactory
         public interface Factory {
             public fun create(connectionId: String): HistoryViewModel
@@ -190,6 +231,12 @@ public class HistoryViewModel
         }
     }
 
+private fun HistoryContent.without(ids: Set<Long>): HistoryContent {
+    if (this !is HistoryContent.Loaded || ids.isEmpty()) return this
+    val left = days.map { day -> day.copy(entries = day.entries.filter { it.id !in ids }) }
+    return copy(days = left.filter { it.entries.isNotEmpty() })
+}
+
 private fun HistoryEntryInfo.toItem() =
     HistoryItem(
         id = id,
@@ -197,5 +244,5 @@ private fun HistoryEntryInfo.toItem() =
         ranAtMs = executedAtMs,
         took = durationUs?.microseconds,
         rowsAffected = rowsAffected,
-        outcome = outcome,
+        outcome = outcome.toRunOutcome(),
     )

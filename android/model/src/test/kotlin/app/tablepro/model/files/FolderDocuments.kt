@@ -6,10 +6,13 @@ import java.io.File
 class FolderDocuments : Documents {
     val kept = mutableSetOf<String>()
 
+    /** What the next writes fail with. */
+    var failure: FileException? = null
+
     override suspend fun describe(uri: String): DocumentInfo {
         val file = File(uri)
         if (!file.isFile) throw FileException(FileProblem.Gone)
-        return DocumentInfo(file.name, file.length(), file.lastModified(), file.canWrite())
+        return DocumentInfo(file.name, file.length(), file.canWrite())
     }
 
     override suspend fun read(
@@ -24,7 +27,18 @@ class FolderDocuments : Documents {
         source: File,
         uri: String,
     ) {
+        failure?.let { failure ->
+            // As far as a write gets that fails half way.
+            if (failure.isPartial) File(uri).writeBytes(source.readBytes().copyOf(source.length().toInt() / 2))
+            throw failure
+        }
         source.copyTo(File(uri), overwrite = true)
+    }
+
+    override suspend fun digest(uri: String): String = File(uri).inputStream().use { it.digest() }
+
+    override suspend fun delete(uri: String) {
+        File(uri).delete()
     }
 
     override fun keepAccess(uri: String): Boolean {

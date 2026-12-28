@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.BottomAppBar
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -21,6 +22,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -28,22 +30,26 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tablepro.R
-import app.tablepro.common.BarButton
+import app.tablepro.common.BarAction
+import app.tablepro.common.BarActions
 import app.tablepro.common.ErrorNotice
 import app.tablepro.common.ErrorPlaceholder
 import app.tablepro.common.LoadingPlaceholder
 import app.tablepro.common.PageBar
 import app.tablepro.common.Place
 import app.tablepro.common.Placeholder
+import app.tablepro.common.barScrolling
+import app.tablepro.common.isWindowOnItsSide
 import app.tablepro.common.rememberIsLate
 import app.tablepro.common.withoutTop
 import app.tablepro.ffi.KeyKindTag
 import app.tablepro.ffi.KeyTtlTag
 import app.tablepro.ffi.KeyWindowInfo
 import app.tablepro.grid.DataRows
-import app.tablepro.grid.RowLayoutButton
 import app.tablepro.grid.SelectionBar
+import app.tablepro.grid.layoutAction
 import app.tablepro.grid.rowLayout
+import app.tablepro.grid.selectAction
 import app.tablepro.model.browse.KeyUiState
 import app.tablepro.model.browse.KeyViewModel
 import app.tablepro.model.grid.GridModel
@@ -88,6 +94,7 @@ class KeyActions(
     val onChooseLayout: (RowLayout) -> Unit = {},
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun KeyScreen(
     name: String,
@@ -100,25 +107,39 @@ fun KeyScreen(
     val grid = uiState.grid
     val selection = grid?.selection?.collectAsStateWithLifecycle()?.value ?: GridSelection()
     BackHandler(enabled = selection.isSelecting) { grid?.select { it.clear() } }
+    val isLow = isWindowOnItsSide()
+    val scrolling = barScrolling()
+    val more =
+        BarAction(stringResource(R.string.key_more), R.drawable.ic_add, !uiState.isReading, actions.onMore)
+            .takeIf { uiState.info?.hasMore == true && grid != null }
     Scaffold(
-        modifier = modifier,
+        modifier = modifier.nestedScroll(scrolling.nestedScrollConnection),
         topBar = {
             if (selection.isSelecting && grid != null) {
                 SelectionBar(grid)
             } else {
-                PageBar(name, place = place, onBack = actions.onBack) {
-                    if (grid != null) RowLayoutButton(layout, actions.onChooseLayout)
-                    BarButton(R.drawable.ic_refresh, stringResource(R.string.objects_refresh), actions.onRefresh)
+                val refresh =
+                    BarAction(
+                        stringResource(R.string.objects_refresh),
+                        R.drawable.ic_refresh,
+                        onClick = actions.onRefresh,
+                    )
+                PageBar(name, place = place, onBack = actions.onBack, scrolling = scrolling) {
+                    BarActions(
+                        shown = if (isLow && more != null) 2 else 1,
+                        listOfNotNull(
+                            more.takeIf { isLow },
+                            grid?.let { layoutAction(layout, actions.onChooseLayout) },
+                            grid?.let { selectAction(it) },
+                            refresh,
+                        ),
+                    )
                 }
             }
         },
         bottomBar = {
-            if (uiState.info?.hasMore == true && grid != null) {
-                BottomAppBar {
-                    TextButton(onClick = actions.onMore, enabled = !uiState.isReading) {
-                        Text(stringResource(R.string.key_more))
-                    }
-                }
+            if (!isLow && more != null) {
+                BottomAppBar { TextButton(more.onClick, enabled = more.enabled) { Text(more.label) } }
             }
         },
     ) { insets ->

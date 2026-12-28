@@ -9,17 +9,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
-import java.util.concurrent.ConcurrentHashMap
 import app.tablepro.ffi.DatabaseSession as CoreDatabaseSession
 
 /** Opens connections. Whoever opens one closes it. */
 public class Sessions internal constructor(
     private val core: Core,
     private val library: ConnectionLibrary,
+    private val unproved: UnprovedAnswers,
 ) {
-    // In memory only, as a session keeps its own.
-    private val unproved = ConcurrentHashMap<String, SecretQuestions>()
-
     /**
      * Connects to a saved connection. [secrets] go before the stored ones, and [keep] is stored once it has logged in.
      * [database] opens another of the server's databases.
@@ -30,13 +27,12 @@ public class Sessions internal constructor(
         database: String? = null,
         secrets: TypedSecrets = TypedSecrets.None,
         keep: TypedSecrets = TypedSecrets.None,
-    ): DatabaseSession =
-        asking(prompter) { host ->
-            val before = unproved.remove(connectionId)
-            val questions =
-                SecretQuestions(prompter, before?.secrets ?: secrets, before?.keep ?: keep) {
-                    library.find(connectionId)
-                }
+    ): DatabaseSession {
+        val attempt = unproved.start(connectionId)
+        val before = attempt.earlier
+        val questions =
+            SecretQuestions(prompter, before?.secrets ?: secrets, before?.keep ?: keep) { library.find(connectionId) }
+        return asking(questions) { host ->
             val session =
                 try {
                     questions.answering { typed, kept ->
@@ -47,7 +43,7 @@ public class Sessions internal constructor(
                 } catch (error: TableProException) {
                     // The server never saw the answers, so trying again must not ask for them again.
                     val isBeforeLogin = error.code.startsWith("transport.") || error.info.hostKey != null
-                    if (isBeforeLogin) unproved[connectionId] = questions
+                    if (isBeforeLogin) attempt.answers = questions
                     throw error
                 }
             library.opened()
@@ -56,6 +52,7 @@ public class Sessions internal constructor(
             host.questions = later
             session.wrapped(later)
         }
+    }
 
     /**
      * Opens a database file that is not saved as a connection. [path] is absolute. Without a [driverId] the core tells
@@ -78,9 +75,11 @@ public class Sessions internal constructor(
         secrets: TypedSecrets,
         prompter: Prompter,
     ): List<ConnectionWarningTag> =
-        asking(prompter) { host ->
-            SecretQuestions(prompter, secrets, isTest = true) { record }.answering { typed, _ ->
-                coreCall { cancel -> core.testConnection(record, typed.toCore(), host, cancel) }
+        SecretQuestions(prompter, secrets, isTest = true) { record }.let { questions ->
+            asking(questions) { host ->
+                questions.answering { typed, _ ->
+                    coreCall { cancel -> core.testConnection(record, typed.toCore(), host, cancel) }
+                }
             }
         }
 
@@ -92,12 +91,12 @@ public class Sessions internal constructor(
 
     /** Ends a question still on the screen when the call ends, so the core's thread is free again. */
     private suspend fun <T> asking(
-        prompter: Prompter,
+        answers: SecretQuestions,
         call: suspend (PrompterAdapter) -> T,
     ): T {
         val questions = SupervisorJob(currentCoroutineContext().job)
         try {
-            return call(PrompterAdapter(prompter, questions))
+            return call(PrompterAdapter(answers::askForServer, questions))
         } finally {
             questions.cancel()
         }

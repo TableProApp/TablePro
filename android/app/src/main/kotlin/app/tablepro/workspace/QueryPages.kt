@@ -64,6 +64,7 @@ internal class QueryPages(
             onDelete = { backStack.leaveAll(Query(it)) },
             viewModel =
                 hiltViewModel<QueriesViewModel, QueriesViewModel.Factory> { it.create(connectionId) },
+            list = shared.lists.getValue(WorkspaceSection.Queries),
         )
 
     @Composable

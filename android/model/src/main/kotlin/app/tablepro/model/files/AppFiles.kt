@@ -16,19 +16,16 @@ public enum class FileKind(
     Certificate("certificates"),
 }
 
-/** Where a database file came from, and how it looked there when it was last read or written. */
+/** Where a database file came from, and what was there when it was last read or written. */
 public data class FileOrigin(
     public val uri: String,
     public val name: String,
-    public val sizeBytes: Long?,
-    public val modifiedMs: Long?,
+    /** The [InputStream.digest] of it. */
+    public val digest: String,
     public val isWritable: Boolean,
-) {
-    /** Whether [now] is not the document this copy was made from. An app that knows neither fact is taken at its word. */
-    internal fun differsFrom(now: DocumentInfo): Boolean =
-        (sizeBytes != null && now.sizeBytes != null && sizeBytes != now.sizeBytes) ||
-            (modifiedMs != null && now.modifiedMs != null && modifiedMs != now.modifiedMs)
-}
+    /** A write to it began and did not end, so it may hold half of what it should. */
+    public val isUnfinished: Boolean = false,
+)
 
 /**
  * The files the app keeps for its connections. The core opens files by path and Android gives a picked document none, so
@@ -38,10 +35,17 @@ public data class FileOrigin(
  * [storage]. Each has a folder of its own, since SQLite puts its log beside the database.
  */
 public class AppFiles(
-    private val storage: File,
-    private val staging: File,
+    storage: Lazy<File>,
+    staging: Lazy<File>,
     private val documents: Documents,
 ) {
+    // Android makes these folders when it is first asked where they are, which must not hold up the start.
+    private val storage by storage
+    private val staging by staging
+
+    public constructor(storage: File, staging: File, documents: Documents) :
+        this(lazyOf(storage), lazyOf(staging), documents)
+
     /** Copies the document [uri] here, under its own name. */
     public suspend fun stage(uri: String): StagedFile =
         onDisk {
@@ -53,7 +57,7 @@ public class AppFiles(
                 target.parentFile!!.deleteRecursively()
                 throw error
             }
-            StagedFile(target, FileOrigin(uri, info.name, info.sizeBytes, info.modifiedMs, info.isWritable))
+            StagedFile(target, FileOrigin(uri, info.name, target.digest(), info.isWritable))
         }
 
     /** Reads a document that is a key or a certificate. Nothing of it stays here. */
@@ -122,6 +126,27 @@ public class AppFiles(
         origin: FileOrigin,
     ): Unit = onDisk { writeOrigin(File(path).parentFile!!, origin) }
 
+    /** Remembers a document that is about to get a copy, so half of one does not stay when the app ends meanwhile. */
+    internal suspend fun startCopy(uri: String): Unit =
+        onDisk {
+            documents.keepAccess(uri)
+            copies().mkdirs()
+            copyNote(uri).writeText(uri)
+        }
+
+    internal suspend fun endCopy(uri: String): Unit =
+        onDisk {
+            copyNote(uri).delete()
+            if (origins(File(storage, FileKind.Database.folder)).none { it.uri == uri }) documents.releaseAccess(uri)
+        }
+
+    /** The documents whose copy never ended. */
+    internal suspend fun unendedCopies(): List<String> = onDisk { copies().listFiles().orEmpty().map(File::readText) }
+
+    private fun copies() = File(storage, "copies")
+
+    private fun copyNote(uri: String) = File(copies(), uri.byteInputStream().digest())
+
     private fun owns(path: String): Boolean =
         listOf(storage, staging).any { root -> File(path).parentFile?.parentFile?.startsWith(root) == true }
 
@@ -157,9 +182,9 @@ public class AppFiles(
         return FileOrigin(
             uri = stored.getProperty(URI) ?: return null,
             name = stored.getProperty(NAME).orEmpty(),
-            sizeBytes = stored.getProperty(SIZE)?.toLongOrNull(),
-            modifiedMs = stored.getProperty(MODIFIED)?.toLongOrNull(),
+            digest = stored.getProperty(DIGEST).orEmpty(),
             isWritable = stored.getProperty(WRITABLE).toBoolean(),
+            isUnfinished = stored.getProperty(UNFINISHED).toBoolean(),
         )
     }
 
@@ -170,10 +195,16 @@ public class AppFiles(
         val stored = Properties()
         stored[URI] = origin.uri
         stored[NAME] = origin.name
-        origin.sizeBytes?.let { stored[SIZE] = it.toString() }
-        origin.modifiedMs?.let { stored[MODIFIED] = it.toString() }
+        stored[DIGEST] = origin.digest
         stored[WRITABLE] = origin.isWritable.toString()
-        originFile(folder).outputStream().use { stored.store(it, null) }
+        stored[UNFINISHED] = origin.isUnfinished.toString()
+        // It is there in full or as it was, and on the disk before the write it tells of begins.
+        val next = File(folder.parentFile, "${folder.name}.next")
+        next.outputStream().use {
+            stored.store(it, null)
+            it.fd.sync()
+        }
+        if (!next.renameTo(originFile(folder))) throw FileException(FileProblem.NoSpace)
     }
 
     private suspend fun <T> onDisk(work: suspend () -> T): T =
@@ -193,9 +224,9 @@ public class AppFiles(
         const val ORIGIN = "origin"
         const val URI = "uri"
         const val NAME = "name"
-        const val SIZE = "size"
-        const val MODIFIED = "modified"
+        const val DIGEST = "digest"
         const val WRITABLE = "writable"
+        const val UNFINISHED = "unfinished"
     }
 }
 

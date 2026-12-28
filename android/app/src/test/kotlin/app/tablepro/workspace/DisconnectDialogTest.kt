@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.tablepro.model.query.TransactionEnd
 import app.tablepro.model.workspace.DisconnectQuestion
 import app.tablepro.theme.TableProTheme
 import org.junit.Assert.assertEquals
@@ -43,6 +44,14 @@ class DisconnectDialogTest {
         compose.onNodeWithText("Stop and disconnect").performClick()
 
         assertEquals(listOf("disconnect"), answers)
+    }
+
+    @Test
+    fun `a commit nobody knows the end of is not called rolled back`() {
+        show(DisconnectQuestion.NotEnded(TransactionEnd.Lost(isUnknown = true)))
+
+        compose.onNodeWithText("It’s not known whether the transaction was committed.", substring = true).assertExists()
+        compose.onNodeWithText("rolled back", substring = true).assertDoesNotExist()
     }
 
     private fun show(question: DisconnectQuestion) =

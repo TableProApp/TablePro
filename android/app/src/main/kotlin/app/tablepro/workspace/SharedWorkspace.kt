@@ -1,5 +1,6 @@
 package app.tablepro.workspace
 
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -19,6 +20,8 @@ internal class SharedWorkspace(
     val unsaved: UnsavedChanges,
     val on: WorkspaceBarActions,
     val onObjects: ObjectsActions,
+    /** Where the list of each section is scrolled to. */
+    val lists: Map<WorkspaceSection, LazyListState>,
     workspace: State<WorkspaceUiState>,
     objects: State<ObjectsUiState>,
     isChoosing: State<Boolean>,

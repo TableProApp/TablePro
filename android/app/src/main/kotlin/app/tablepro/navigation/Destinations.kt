@@ -57,6 +57,12 @@ data class Table(
     fun address(connectionId: String) = TableAddress(connectionId, database, schema, name)
 }
 
+/** [table] over the form of a new row that may be in it already. The newest rows are first, and nothing changes there. */
+@Serializable
+data class TableLook(
+    val table: Table,
+) : NavKey
+
 /** A function, a trigger, or anything else that has a statement and no rows. */
 @Serializable
 data class Definition(
