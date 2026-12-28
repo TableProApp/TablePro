@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -15,6 +16,7 @@ use tablepro_sync::api::adapter::{LocalChange, LocalRecord, LocalRecords, Record
 use tablepro_sync::api::control::{ConflictChoice, RecordApproval, SyncControl};
 use tablepro_sync::api::device_store::HostDeviceStore;
 use tablepro_sync::api::error::{AdapterError, StateError, SyncError};
+use tablepro_sync::api::events::{EventStream, NoStream};
 use tablepro_sync::api::ids::{ChangeTag, DeviceRowId, IdempotencyKey, KindName, RecordKey, ScopeName};
 use tablepro_sync::api::key_flows::{
     AccountDevice, AccountFlows, ApprovalFlows, ApprovalRequest, ArrivalOrder, DeviceFlows, KeyApplied, KeyArrival,
@@ -367,6 +369,8 @@ pub struct Wire {
     cut_next_pull: Mutex<Option<ScopeName>>,
     // A proxy's body limit: a push over it is answered 413 before it reaches the server.
     proxy_body_bytes: AtomicUsize,
+    // When the scopes body was asked for, which every pass does first.
+    pub polls: Mutex<Vec<tokio::time::Instant>>,
     // The `limit` of each pull asked for.
     pub limits: Mutex<Vec<Option<u32>>>,
 }
@@ -394,6 +398,7 @@ impl Wire {
             held_pull: Mutex::default(),
             cut_next_pull: Mutex::default(),
             proxy_body_bytes: AtomicUsize::new(usize::MAX),
+            polls: Mutex::default(),
             limits: Mutex::default(),
         })
     }
@@ -532,7 +537,12 @@ impl Transport for Wire {
 #[async_trait]
 impl ServiceTransport for Wire {
     async fn scopes(&self, if_none_match: Option<String>, proof: Proof) -> Result<ScopesAnswer, TransportError> {
+        lock(&self.polls).push(tokio::time::Instant::now());
         self.client.scopes(if_none_match, proof).await
+    }
+
+    async fn events(&self, first_comment_within: Duration) -> Result<Box<dyn EventStream>, NoStream> {
+        self.client.events(first_comment_within).await
     }
 
     async fn revoke_key_device(&self, proof: DpopKey) -> Result<(), TransportError> {
@@ -1049,6 +1059,7 @@ pub struct Device {
     pub connections_file: Arc<StoreFile>,
     pub keys: Arc<KeyLog>,
     pub hooks: Arc<EngineHooks>,
+    pub wake: Wake,
     pub stop: StopSignal,
     pub clock: Arc<TestClock>,
     pub sync: Arc<ServiceSync>,
@@ -1246,7 +1257,7 @@ impl DeviceBuilder {
             hooks: Arc::clone(&hooks),
             clock: Arc::clone(&clock) as Arc<dyn Clock>,
             stop: stop.clone(),
-            journal: Journal::new(wake),
+            journal: Journal::new(wake.clone()),
             events: self.events,
             categories: tablepro_sync::api::control::SyncCategories {
                 off: Vec::new(),
@@ -1264,6 +1275,7 @@ impl DeviceBuilder {
             connections_file,
             keys,
             hooks,
+            wake,
             stop,
             clock,
             sync,

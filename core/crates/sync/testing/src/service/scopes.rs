@@ -1,11 +1,14 @@
 // `GET /v2/sync/scopes`, the calls beyond pull and push, and the transport traits over them.
 
+use std::time::Duration;
+
 use async_trait::async_trait;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest, Sha256};
 use tablepro_keys::encoding::{AccountId, KeyDeviceId, TeamId, Version};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
+use tablepro_sync::api::events::{EVENTS, EventStream, NoStream};
 use tablepro_sync::api::ids::{DeviceRowId, ScopeName};
 use tablepro_sync::api::scopes::{
     LibraryInfo, LibraryState, LineageEpoch, Role, ScopeInfo, ScopePolicies, ScopesAnswer, ScopesBody, ServerLimits,
@@ -55,6 +58,7 @@ impl FakeClient {
             capabilities: [
                 (state.sealed_records, "sealed_records"),
                 (state.sealed_library, "sealed_library"),
+                (self.server.lists_events(), EVENTS),
             ]
             .into_iter()
             .filter(|(listed, _)| *listed)
@@ -290,7 +294,10 @@ impl Transport for FakeClient {
     }
 
     async fn push(&self, batch: PushBatch) -> Result<PushAnswer, TransportError> {
-        self.push_batch(&batch)
+        let was = self.server.horizon(ScopeOwner::of(batch.scope, self.account));
+        let answer = self.push_batch(&batch);
+        self.tell_if_moved(batch.scope, was);
+        answer
     }
 }
 
@@ -313,6 +320,10 @@ impl ServiceTransport for FakeClient {
                 .contains(&self.device_row)
                 .then_some(SignInMethod::LicenseKey),
         })
+    }
+
+    async fn events(&self, first_comment_within: Duration) -> Result<Box<dyn EventStream>, NoStream> {
+        self.open_events(first_comment_within).await
     }
 
     async fn revoke_key_device(&self, proof: DpopKey) -> Result<(), TransportError> {

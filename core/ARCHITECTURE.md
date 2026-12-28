@@ -176,6 +176,7 @@ To generate the bindings: [`windows/CONTRIBUTING.md`](../windows/CONTRIBUTING.md
 One engine, in `sync`, runs both TablePro Sync and iCloud ([0054](docs/decisions/0054-one-sync-engine-in-the-core-for-tablepro-sync-and-icloud.md)). `sync-host` runs it over one app's stores.
 
 - **What goes up** is decided by comparing each store with what was last synced. A store also reports its writes, but only to start a sync sooner ([0060](docs/decisions/0060-the-change-journal-names-the-records-each-write-changed-and-a-store-is-one-file.md)).
+- **The server can say when to pull.** With its event stream open, a change elsewhere starts a pass at once and the 60 second poll slows to 5 minutes ([0159](docs/decisions/0159-the-server-tells-the-apps-when-to-pull.md)).
 - **Each kind of record has an adapter** over the store that holds it, such as `connections.json` or `saved_queries.db`.
 - **The state file** is one SQLite file per provider and account, and one process holds it at a time. Every commit is sealed and its latest seal is kept in the device's own store, so an old copy put back is noticed ([0074](docs/decisions/0074-the-state-file-refills-the-device-store-and-the-key-readings-are-settled.md)).
 - **A batch is saved before it's sent.** After a lost answer the same request goes again with the same key, so the server applies it once ([0066](docs/decisions/0066-the-state-file-keeps-refused-changes-and-per-kind-refills-and-the-engine-rulings-are-settled.md)).

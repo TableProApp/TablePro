@@ -12,6 +12,7 @@ mod refill;
 mod reread;
 mod scopes;
 pub(crate) mod sealed;
+mod signal;
 mod status;
 mod stores;
 mod team_library;
@@ -42,8 +43,8 @@ use crate::api::state::{
 };
 use crate::api::transport::{ServiceTransport, TransportError};
 use crate::engine::{
-    Adapters, Clock, EngineEvents, EngineHooks, Journal, JournalEntry, JournalIds, StopSignal, Waiting, retry_after_ms,
-    retryable,
+    Adapters, ChangeSignal, Clock, EngineEvents, EngineHooks, Journal, JournalEntry, JournalIds, StopSignal, Waiting,
+    retry_after_ms, retryable,
 };
 use crate::moves::Arrival;
 
@@ -92,6 +93,7 @@ pub struct ServiceSync {
     // stops (0055, Leaving a provider). A count, so no other switch can lift it.
     leaving: AtomicUsize,
     journal: Journal,
+    signal: ChangeSignal,
     events: Option<Arc<dyn EngineEvents>>,
     // Changed only under the session lock, so one pass and one decision each see one mode.
     mode: Mutex<ServiceMode>,
@@ -314,6 +316,7 @@ impl ServiceSync {
             clock: parts.clock,
             stop: parts.stop,
             leaving: AtomicUsize::new(0),
+            signal: ChangeSignal::new(parts.journal.wake().clone()),
             journal: parts.journal,
             events: parts.events,
             mode: Mutex::new(parts.mode),
@@ -416,6 +419,8 @@ impl ServiceSync {
         }
         drop(session);
         if changed {
+            // The pass below offers it again when a team is left to sync.
+            self.signal.offer(false, false);
             self.refresh_counts().await;
             let queued = self.queued_shown();
             self.status_lock().queued_changes = queued;
@@ -438,6 +443,7 @@ impl ServiceSync {
     // or mode change brings it back, so a move in flight when they changed commits nothing more.
     pub fn forbid_personal(&self) {
         self.policy_forbids.store(true, Ordering::SeqCst);
+        self.signal.offer(false, false);
     }
 
     fn policy_rests(&self) -> bool {
@@ -563,8 +569,10 @@ impl ServiceSync {
             PassReason::ApprovalPoll => JournalIds::default(),
             _ => self.journal.take(),
         };
-        let named = (why == PassReason::Journal).then(|| taken.clone());
+        let named = why.diffs_named_only().then(|| taken.clone());
+        let began = tokio::time::Instant::now();
         let outcome = self.run(session, why, named, arrival).await;
+        self.told_the_signal(why, began, &outcome);
         // An approval poll reads no team scope, so it says nothing of the teams' last pull.
         if why != PassReason::ApprovalPoll {
             self.after_team_pass(session, &outcome).await;
