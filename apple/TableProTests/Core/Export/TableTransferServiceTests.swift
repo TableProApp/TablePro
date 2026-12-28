@@ -404,6 +404,33 @@ struct TableTransferServiceTests {
         #expect(destination.insertStatements.isEmpty)
     }
 
+    @MainActor @Test("A Stop while a MySQL source's columns are read leaves the destination's rows alone")
+    func stopDuringSameEngineColumnReadDeletesNothing() async {
+        let source = TransferStubDriver(header: ["id"], rows: [[.text("1")]], columns: ["id"], types: ["id": "int"])
+        let destination = TransferStubDriver(columns: ["id"], types: ["id": "int"])
+        let service = TableTransferService()
+        source.onFetchColumns = { await MainActor.run { service.cancel() } }
+        let request = TableTransferService.Request(
+            objects: [ExportObjectItem(name: "devices", kind: .table, isSelected: true)],
+            sourceType: .mysql,
+            destinationType: .mysql,
+            sourceColumns: ["devices": ["id"]],
+            deleteExistingRows: true,
+            wrapInTransaction: false
+        )
+
+        _ = try? await service.transfer(
+            request: request,
+            sourceDriver: adapter(source, type: .mysql),
+            destinationDriver: adapter(destination, type: .mysql)
+        )
+
+        #expect(source.events == ["columns"])
+        #expect(destination.executedQueries.allSatisfy { query in
+            !query.uppercased().hasPrefix("DELETE") && !query.uppercased().hasPrefix("TRUNCATE")
+        })
+    }
+
     // A SQLite source has no bit string, so its `5` is not a bit to respell; the catalog is still read, as a
     // cross-engine transfer reads both sides' kinds to coerce booleans, dates and arrays.
     @MainActor @Test("A non-bit value crosses unchanged, though the source catalog is read")

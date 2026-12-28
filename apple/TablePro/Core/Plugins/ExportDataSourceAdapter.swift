@@ -220,16 +220,27 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
             return selectedRows(for: object, from: source, columns: object.rowScope.columns)
         }
         return DeferredExportRows.opening { [self] in
-            let names = try await columnsForStar(of: object, driver: pluginDriver)
+            let names = try await columnsForStar(
+                of: object.name, databaseName: object.databaseName, driver: pluginDriver
+            )
             return selectedRows(for: object, from: source, columns: names)
         }
     }
 
+    func readColumnsForStar(of table: String, databaseName: String) async throws {
+        guard namesColumnsForStar, let pluginDriver else { return }
+        _ = try await columnsForStar(of: table, databaseName: databaseName, driver: pluginDriver)
+    }
+
     // A failed read fails the table's export, so no file is written with a column missing.
-    private func columnsForStar(of object: PluginExportTable, driver: any PluginDatabaseDriver) async throws -> [String] {
-        let key = Self.columnNamesKey(table: object.name, databaseName: object.databaseName)
+    private func columnsForStar(
+        of table: String,
+        databaseName: String,
+        driver: any PluginDatabaseDriver
+    ) async throws -> [String] {
+        let key = Self.columnNamesKey(table: table, databaseName: databaseName)
         if let known = columnNamesForStar.withLock({ $0[key] }) { return known }
-        let columns = try await driver.fetchColumns(table: object.name, schema: exportSchema(for: object.databaseName))
+        let columns = try await driver.fetchColumns(table: table, schema: exportSchema(for: databaseName))
         return rememberColumnNames(columns, key: key)
     }
 
