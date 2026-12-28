@@ -36,7 +36,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -55,6 +54,7 @@ import app.tablepro.common.Placeholder
 import app.tablepro.common.SelectableContent
 import app.tablepro.common.aboveKeyboard
 import app.tablepro.common.barScrolling
+import app.tablepro.common.forData
 import app.tablepro.common.formBarScrolling
 import app.tablepro.common.isWindowOnItsSide
 import app.tablepro.common.withoutTop
@@ -506,8 +506,7 @@ private fun ValueText(value: FieldValue) {
         SelectableContent {
             Text(
                 (value as FieldValue.Text).text,
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyLarge.forData(),
             )
         }
     }

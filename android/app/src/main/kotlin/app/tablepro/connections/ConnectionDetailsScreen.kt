@@ -72,7 +72,10 @@ fun ConnectionDetailsScreen(
                     style = MaterialTheme.typography.headlineMedium,
                 )
                 if (connection.environment != Environment.None) EnvironmentLabel(connection.environment)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Button(onClick = { commands.open(connection) }) { Text(stringResource(R.string.open)) }
                     FilledTonalButton(onClick = { commands.edit(connection) }) {
                         Text(stringResource(R.string.connection_edit))

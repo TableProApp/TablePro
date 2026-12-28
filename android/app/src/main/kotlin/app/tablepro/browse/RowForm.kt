@@ -37,7 +37,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -47,6 +46,7 @@ import app.tablepro.common.MenuAction
 import app.tablepro.common.MoreMenu
 import app.tablepro.common.SEPARATOR
 import app.tablepro.common.fieldProblem
+import app.tablepro.common.forData
 import app.tablepro.common.keepInView
 import app.tablepro.ffi.ValueKind
 import app.tablepro.model.browse.EditField
@@ -133,7 +133,7 @@ private fun TypedField(
                     if (hadFocus && !it.isFocused) onCheck()
                     hadFocus = it.isFocused
                 }.withProblem(field),
-        textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
+        textStyle = LocalTextStyle.current.forData(),
         labelPosition = TextFieldLabelPosition.Cutout(isAlwaysMinimized = true),
         label = { Label(field) },
         placeholder = word?.let { { Text(it) } },
