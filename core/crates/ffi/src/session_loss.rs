@@ -61,17 +61,25 @@ impl EditorHold {
         }
     }
 
+    pub(crate) fn kinds(&self) -> Vec<SessionStateTag> {
+        kinds(&self.lock())
+    }
+
     pub(crate) fn loss(&self) -> SessionLoss {
         let held = self.lock();
         SessionLoss {
             in_transaction: held.in_transaction(),
-            kinds: held.state.iter().copied().map(Into::into).collect(),
+            kinds: kinds(&held),
         }
     }
 
     fn lock(&self) -> MutexGuard<'_, SessionHold> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+fn kinds(held: &SessionHold) -> Vec<SessionStateTag> {
+    held.state.iter().copied().map(Into::into).collect()
 }
 
 // A run that could not ask leaves the transaction where it last stood.
@@ -145,6 +153,7 @@ mod tests {
         run(&editor, "SET search_path = staging").await;
         run(&editor, "BEGIN").await;
         assert_eq!(editor.loss(), None, "the connection is still there");
+        assert_eq!(editor.held(), [SessionStateTag::SessionSettings]);
 
         connection.lose();
 

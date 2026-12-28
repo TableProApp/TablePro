@@ -433,6 +433,9 @@ public sealed partial class QueryTabView
 
     void IQueryTabView.ShowSessionLost(SessionLoss loss) => Results.ShowError(SessionLossText.Stopped(loss));
 
+    void IQueryTabView.ShowSessionLeft(string database, IReadOnlyList<SessionStateKind> kinds) =>
+        Results.ShowError(SessionLossText.Left(database, kinds));
+
     void IQueryTabView.ShowRunLost(CoreError failure, SessionLoss loss) =>
         Results.ShowError(SessionLossText.After(failure, loss));
 
