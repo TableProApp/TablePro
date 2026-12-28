@@ -597,9 +597,13 @@ public sealed partial class QueryTabView
     Task IQueryFileView.ShowSaveFailedAsync(string path, Exception failure) => FileDialogs.ShowSaveFailedAsync(
         Owner,
         path,
-        failure is SqlFileEncodingException encoding
-            ? Strings.Format("FileEncodingFailedMessage", encoding.Character, EncodingName(encoding.FileEncoding))
-            : failure.Message);
+        failure switch
+        {
+            SqlFileEncodingException encoding =>
+                Strings.Format("FileEncodingFailedMessage", encoding.Character, EncodingName(encoding.FileEncoding)),
+            SqlFileChangedException => Strings.Get("FileChangedWhileSavingMessage"),
+            _ => failure.Message,
+        });
 
     Task IQueryFileView.ShowReloadFailedAsync(string path, Exception failure) =>
         FileDialogs.ShowReloadFailedAsync(Owner, path, failure.Message);
