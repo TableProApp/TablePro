@@ -4,9 +4,9 @@ use std::collections::BTreeMap;
 
 use tablepro_keys::KeysError;
 use tablepro_keys::body::{KeyBody, KeyObject};
-use tablepro_keys::encoding::{KeyPurpose, TeamId, Version};
+use tablepro_keys::encoding::{KeyPurpose, TeamId, Version, WrapPurpose};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
-use tablepro_keys::wrap::Recipient;
+use tablepro_keys::wrap::{Recipient, device_target};
 
 use super::book::{Progress, TeamBook, TeamEvent, record_signed};
 use super::roster;
@@ -669,7 +669,7 @@ impl KeyService {
     // Any holder rotates while the team is due, unless a removal review still has to choose whom the rotation leaves
     // out: this device's own account rotation that has not written this team yet, or another member's, which that
     // member's app writes. A team the flow already wrote waits for nothing, whatever other team keeps the flow open.
-    // This device's own account holds it back no longer once it is the account's only one with no flow left.
+    // The device that rotated its own account and has no flow left for the team knows of no review, so it rotates.
     async fn may_rotate_unprompted(&self, team: TeamId, roster: &Roster) -> Result<bool, SyncError> {
         let mut txn = self.begin().await?;
         let pending = txn.scan(&RowRange::Table(Table::KeyPending)).await?;
@@ -687,7 +687,7 @@ impl KeyService {
             return Ok(false);
         }
         let mut others = roster.clone();
-        if self.is_only_device(&mut *txn).await? {
+        if self.rotated_here(&mut *txn).await? {
             others.members.retain(|member| member.account != self.account());
         }
         let mut cache = FactsCache::default();
@@ -703,14 +703,22 @@ impl KeyService {
         book.own_holds(&mut facts).await
     }
 
-    // The one device certified at the account's `av` is the one that rotated to it, so no other holds a review's marks.
-    async fn is_only_device(&self, txn: &mut dyn StateTxn) -> Result<bool, SyncError> {
-        let Some(own) = self.own_account(txn).await? else {
+    // The device that rotated the account wrapped the new keys to itself, under its own DSK. Every other device has that
+    // wrap from the one that rotated or approved it, so a certificate a server hides changes nothing here.
+    async fn rotated_here(&self, txn: &mut dyn StateTxn) -> Result<bool, SyncError> {
+        let (Some(own), Some(device)) = (self.own_account(txn).await?, self.device_keys().await?.current) else {
             return Ok(false);
         };
-        let this = self.device_keys().await?.current.map(|keys| keys.key_device);
-        let certified = self.certified_devices(txn, own.av).await?;
-        Ok(this.is_some_and(|this| certified == [this]))
+        let target = device_target(self.account(), WrapPurpose::Account, own.av, device.key_device);
+        let id = KeyRecordId::Wrap(target).to_wire();
+        let wrap = self
+            .applied_object(txn, ScopeName::Personal, KeyKind::Wrap, &id)
+            .await?
+            .and_then(|object| object.wrap());
+        let (dek, dsk) = (device.dek.public()?, device.dsk.public()?);
+        Ok(wrap.is_some_and(|wrap| {
+            wrap.wrapper.key_device == device.key_device && wrap.verify(self.origin(), &dek, &dsk).is_ok()
+        }))
     }
 
     pub(super) async fn roster_of(&self, txn: &mut dyn StateTxn, team: TeamId) -> Result<Roster, SyncError> {
