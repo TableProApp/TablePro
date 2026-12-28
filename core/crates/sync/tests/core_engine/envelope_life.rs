@@ -1051,6 +1051,106 @@ async fn keep_mine_over_a_connection_added_back_elsewhere_leaves_a_password_for_
     }
 }
 
+// A teammate removed the connection, this computer saved over that with no password of its own, and the teammate added it
+// back at 5432 with `back`. `then` happens before Keep Mine.
+async fn keep_mine_over_one_added_back(
+    encrypted: bool,
+    (name, port): (&'static str, u16),
+    back: TeamSecrets,
+    then: Option<TeamConnection>,
+) -> World {
+    let world = shop_world(encrypted).await;
+    remove(&world.owner, &world).await;
+    publish_connection(&world.editor, world.team, connection(name, port, untouched())).await;
+    added_back(&world, connection("Shop", 5432, back)).await;
+    asked_and_unsent(&world, "added back").await;
+    if let Some(then) = then {
+        publish_connection(&world.owner, world.team, then).await;
+        world.editor.pass().await;
+    }
+    answer(&world.editor, ConflictChoice::KeepMine).await;
+    everyone_catches_up(&world).await;
+    world
+}
+
+// What the teammate does after adding the connection back, and the password everyone reads for the place kept.
+#[tokio::test]
+async fn keep_mine_sends_the_password_the_team_has_when_it_is_picked() {
+    let at = |port, secrets| Some(connection("Shop", port, secrets));
+    for encrypted in [false, true] {
+        for (name, port) in [("Mine", 5432), ("Mine", SAVED_PORT)] {
+            for (back, then, value) in [
+                (untouched(), at(5432, setting("newer")), "newer"),
+                (setting("newer"), at(7777, untouched()), "newer"),
+                (setting("newer"), at(5432, setting("newest")), "newest"),
+                (setting("newer"), at(7777, setting("newest")), "newest"),
+            ] {
+                let case = format!("encrypted {encrypted}, {port}, {back:?}, {then:?}");
+                let world = keep_mine_over_one_added_back(encrypted, (name, port), back, then).await;
+                everyone_has(&world, name, port, value, &case).await;
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn keep_mine_sends_no_password_when_the_team_has_none_since_the_connection_came_back() {
+    for encrypted in [false, true] {
+        for (name, port) in [("Mine", 5432), ("Mine", SAVED_PORT)] {
+            for (back, then) in [
+                (untouched(), None),
+                (setting("newer"), Some(connection("Shop", 5432, clearing()))),
+            ] {
+                let case = format!("encrypted {encrypted}, {port}, {back:?}, {then:?}");
+                let world = keep_mine_over_one_added_back(encrypted, (name, port), back, then).await;
+                nobody_has_a_password(&world, &case).await;
+            }
+        }
+    }
+}
+
+async fn nobody_has_a_password(world: &World, case: &str) {
+    assert!(!password_lives(world), "{case}");
+    assert!(nobody_reads_it(world).await, "{case}");
+    for device in [&world.owner, &world.editor, &world.viewer] {
+        assert_eq!(
+            held_here(device, world).unwrap()["name"],
+            json!("Mine"),
+            "{case}, {:?}",
+            device.row
+        );
+        assert_eq!(copies_here(device, world), 0, "{case}, {:?}", device.row);
+    }
+}
+
+// This computer saw the connection come back, then its second removal: Keep Mine sends the password the team had last,
+// which may be none.
+#[tokio::test]
+async fn keep_mine_after_a_second_removal_sends_the_team_s_last_password() {
+    for encrypted in [false, true] {
+        for port in [5432, SAVED_PORT] {
+            for (back, value) in [(untouched(), None), (setting("newer"), Some("newer"))] {
+                let case = format!("encrypted {encrypted}, {port}, {value:?}");
+                let world = shop_world(encrypted).await;
+                remove(&world.owner, &world).await;
+                publish_connection(&world.editor, world.team, connection("Mine", port, untouched())).await;
+                added_back(&world, connection("Shop", 5432, back)).await;
+                asked_and_unsent(&world, &case).await;
+                remove(&world.owner, &world).await;
+                asked_and_unsent(&world, &case).await;
+
+                answer(&world.editor, ConflictChoice::KeepMine).await;
+                everyone_catches_up(&world).await;
+
+                match value {
+                    Some(value) => everyone_has(&world, "Mine", port, value, &case).await,
+                    None => nobody_has_a_password(&world, &case).await,
+                }
+            }
+        }
+    }
+}
+
 // The team takes the editor's new port, and the push of its password is cut. A teammate moves the connection on.
 #[tokio::test]
 async fn a_password_left_behind_by_a_cut_push_goes_over_none_set_for_a_later_move() {
