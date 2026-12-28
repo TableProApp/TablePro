@@ -582,6 +582,39 @@ fn a_move_that_waits_is_read_back_and_a_file_without_moves_opens() {
     assert!(serde_json::to_value(&old).expect("written").get("moves").is_none());
 }
 
+#[test]
+fn a_deletion_a_move_made_is_kept_for_its_own_account_and_outlives_the_team() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let store = TeamLibraryStore::new(&paths(&root), owner("o", "a"));
+    let gone = TeamLibraryDeparted {
+        kind: TeamLibraryKind::Query,
+        id: "q1".to_owned(),
+        from: Some("team_a".to_owned()),
+        relies_on: None,
+        fields: json!({"name": "Revenue", "query": "select 1"}),
+    };
+    store
+        .save_with_ledger_blocking(
+            "team_a",
+            TeamLibrarySave {
+                items: vec![item(TeamLibraryKind::Query, "q2", "a")],
+                ..TeamLibrarySave::default()
+            },
+            |ledger| ledger.departed.push(gone.clone()),
+        )
+        .expect("save");
+    let reopened = TeamLibraryStore::new(&paths(&root), owner("o", "a"));
+    let other = TeamLibraryStore::new(&paths(&root), owner("o", "b"));
+
+    reopened.remove_team_blocking("team_a").expect("a lost team");
+
+    assert_eq!(reopened.departed_blocking().expect("read"), [gone]);
+    assert!(other.departed_blocking().expect("another account").is_empty());
+    let old: TeamLibraryDocument = serde_json::from_value(json!({"owner": owner("o", "a")})).expect("an older file");
+    assert!(old.departed.is_empty());
+    assert!(serde_json::to_value(&old).expect("written").get("departed").is_none());
+}
+
 // A move and a waiting team password are saved by different paths over one file.
 #[test]
 fn a_move_and_a_team_s_waiting_passwords_keep_each_other() {
