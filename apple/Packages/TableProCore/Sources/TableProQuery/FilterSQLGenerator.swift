@@ -76,10 +76,11 @@ public struct FilterSQLGenerator: Sendable {
             return "\(quotedColumn) < \(escapedValue)"
         case .lessThanOrEqual:
             return "\(quotedColumn) <= \(escapedValue)"
-        case .like:
-            return likeCondition(operand, escapedValue, negated: false, folding: folding)
-        case .notLike:
-            return likeCondition(operand, escapedValue, negated: true, folding: folding)
+        case .like, .notLike:
+            // Not the compared value: a cast to JSON would reorder the pattern's keys.
+            return likeCondition(
+                operand, escapeValue(filter.value, kind: kind), negated: filter.filterOperator == .notLike, folding: folding
+            )
         case .isNull:
             return "\(quotedColumn) IS NULL"
         case .isNotNull:

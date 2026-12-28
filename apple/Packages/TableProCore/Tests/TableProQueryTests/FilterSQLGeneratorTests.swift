@@ -598,6 +598,8 @@ struct FilterSQLGeneratorTests {
         #expect(mysqlJSONClause(.greaterThan, "5") == "WHERE `doc` > CAST('5' AS JSON)")
         #expect(mysqlJSONClause(.equal, "abc") == "WHERE `doc` = 'abc'")
         #expect(mysqlJSONClause(.contains, "5") == "WHERE `doc` LIKE '%5%'")
+        #expect(mysqlJSONClause(.like, "{\"a\": 1}") == "WHERE `doc` LIKE '{\"a\": 1}'")
+        #expect(mysqlJSONClause(.notLike, "{\"a\": 1}") == "WHERE `doc` NOT LIKE '{\"a\": 1}'")
         #expect(
             mysqlJSONClause(.between, "5", secondValue: "8")
                 == "WHERE (`doc` >= CAST('5' AS JSON) AND `doc` <= CAST('8' AS JSON))"
