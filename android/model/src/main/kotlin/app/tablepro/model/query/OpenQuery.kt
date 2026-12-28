@@ -102,19 +102,27 @@ public class OpenQuery internal constructor(
         script?.cancel() ?: work?.cancel()
     }
 
-    /** Commits or rolls back the open transaction, because the person said so. The results stay. */
+    /**
+     * Commits or rolls back the open transaction, because the person said so. The results stay. [QueryState.notEnded]
+     * keeps what went wrong, for the person may have left the page by then.
+     */
     public suspend fun endTransaction(commit: Boolean): TransactionEnd {
         val ending =
             start {
-                try {
-                    val session = sessions.connect(key.connectionId)
-                    val engine = core.await().engines.find { it.id == session.driverId }
-                    val plan = session.plan(endTransactionSql(engine?.dataModel, commit))
-                    val end = perform(plan, 0, null, { _, _ -> }) { ended, _ -> ended.results.transactionEnd(commit) }
-                    end ?: TransactionEnd.Unsure
-                } catch (error: TableProException) {
-                    TransactionEnd.Refused(error.info)
+                val end =
+                    try {
+                        val session = sessions.connect(key.connectionId)
+                        val engine = core.await().engines.find { it.id == session.driverId }
+                        val plan = session.plan(endTransactionSql(engine?.dataModel, commit))
+                        perform(plan, 0, null, { _, _ -> }) { ended, _ -> ended.results.transactionEnd(commit) }
+                            ?: TransactionEnd.Unsure
+                    } catch (error: TableProException) {
+                        if (error.isCancelled) TransactionEnd.Unsure else TransactionEnd.Refused(error.info)
+                    }
+                if (end is TransactionEnd.Refused || end is TransactionEnd.Lost) {
+                    mutableState.update { it.copy(notEnded = end) }
                 }
+                end
             } ?: return TransactionEnd.Unsure
         return try {
             ending.await()
@@ -124,8 +132,8 @@ public class OpenQuery internal constructor(
         }
     }
 
-    /** Clears what [QueryState.lost] and [QueryState.failure] said. */
-    public fun dismissFailure(): Unit = mutableState.update { it.copy(lost = null, failure = null) }
+    /** Clears what [QueryState.lost], [QueryState.failure] and [QueryState.notEnded] said. */
+    public fun dismissFailure(): Unit = mutableState.update { it.copy(lost = null, failure = null, notEnded = null) }
 
     /** Stops what runs and gives up the line, which rolls back an open transaction. */
     internal suspend fun close(): Unit =
@@ -143,7 +151,7 @@ public class OpenQuery internal constructor(
         synchronized(this) {
             if (work?.isActive == true) return null
             val progress = QueryProgress(TimeSource.Monotonic.markNow())
-            mutableState.update { it.copy(running = progress, failure = null, lost = null) }
+            mutableState.update { it.copy(running = progress, failure = null, lost = null, notEnded = null) }
             script = null
             process
                 .async(start = CoroutineStart.LAZY) { turn.withLock { run() } }

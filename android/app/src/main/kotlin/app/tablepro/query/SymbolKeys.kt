@@ -1,6 +1,5 @@
 package app.tablepro.query
 
-import android.content.res.Configuration
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,7 +13,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -86,8 +84,3 @@ internal fun TextFieldState.type(symbol: String) =
         replace(start, selection.max, symbol)
         placeCursorBeforeCharAt(start + symbol.length)
     }
-
-/** A hardware keyboard has these keys itself. */
-@Composable
-internal fun hasHardwareKeyboard(): Boolean =
-    LocalConfiguration.current.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO

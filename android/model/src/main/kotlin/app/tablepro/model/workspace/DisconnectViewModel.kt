@@ -71,6 +71,8 @@ public class DisconnectViewModel
                         }
 
                         is TransactionEnd.Refused, is TransactionEnd.Lost -> {
+                            // Said here, so the query does not say it again.
+                            query.dismissFailure()
                             mutableQuestion.value = DisconnectQuestion.NotEnded(end)
                         }
 

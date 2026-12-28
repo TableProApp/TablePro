@@ -45,7 +45,10 @@ fun DatabaseFileSection(
     FormSection(R.string.section_file, modifier.anchor(anchors, FormField.File)) {
         if (file != null) ChosenDatabase(file)
         if (form.isNew) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 // Most apps give a database no type of its own, so a filter would hide it.
                 OutlinedButton(onClick = { choose.launch(arrayOf("*/*")) }) {
                     Text(stringResource(if (file == null) R.string.file_choose else R.string.file_choose_other))

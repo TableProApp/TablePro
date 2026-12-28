@@ -25,7 +25,7 @@ import app.tablepro.navigation.Query
 import app.tablepro.navigation.QueryList
 import app.tablepro.navigation.Results
 import app.tablepro.navigation.Row
-import app.tablepro.navigation.closeAfter
+import app.tablepro.navigation.close
 import app.tablepro.navigation.hasPaneBeside
 import app.tablepro.navigation.isListShown
 import app.tablepro.navigation.leaveAll
@@ -128,7 +128,7 @@ internal class QueryPages(
     @Composable
     private fun leaving(query: Query): (() -> Unit)? {
         if (isListShown()) return null
-        return { if (backStack.last() == query) backStack.leaveAll(query) else backStack.closeAfter(query) }
+        return { backStack.close(query) }
     }
 
     private fun key(id: String) = QueryKey(connectionId, id)

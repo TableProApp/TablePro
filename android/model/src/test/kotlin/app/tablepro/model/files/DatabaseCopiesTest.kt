@@ -167,17 +167,74 @@ class DatabaseCopiesTest {
         runBlocking<Unit> {
             val document = database("shop.db", "CREATE TABLE first (id INTEGER)")
             val connection = kept(document)
-            documents.failure = FileException(FileProblem.Unwritable, isPartial = true)
-            assertThrows(FileException::class.java) {
-                runBlocking { copies.saveBack(connection.id, connection.path, replaceChanged = false) }
-            }
+            saveHalfBack(connection)
             assertTrue(copies.isOriginalUnfinished(connection.id, connection.path))
 
-            documents.failure = null
             // Nobody else changed it, so there is nothing to ask.
             assertTrue(copies.saveBack(connection.id, connection.path, replaceChanged = false))
 
             assertFalse(copies.isOriginalUnfinished(connection.id, connection.path))
+            assertEquals(listOf("first"), tables(document))
+        }
+
+    @Test
+    fun `half of a write over an older version is known as half`() =
+        runBlocking<Unit> {
+            val many = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000)"
+            val document = database("shop.db", "CREATE TABLE t AS $many SELECT i, 'row ' || i AS name FROM n")
+            val connection = kept(document)
+            core.sessions.connect(connection.id, noQuestions).use { run(it, "DELETE FROM t WHERE i % 3 = 0") }
+            val before = File(document).readBytes()
+            saveHalfBack(connection)
+
+            val half = File(document).readBytes()
+            File(document).writeBytes(half + before.drop(half.size))
+
+            assertTrue(copies.isOriginalUnfinished(connection.id, connection.path))
+            assertTrue(copies.saveBack(connection.id, connection.path, replaceChanged = false))
+        }
+
+    @Test
+    fun `another database put in the place of half a write is not written over without a question`() =
+        runBlocking<Unit> {
+            val document = database("shop.db", "CREATE TABLE first (id INTEGER)")
+            val connection = kept(document)
+            saveHalfBack(connection)
+
+            File(document).delete()
+            database("shop.db", "CREATE TABLE theirs (id INTEGER)")
+
+            assertFalse(copies.isOriginalUnfinished(connection.id, connection.path))
+            assertFalse(copies.saveBack(connection.id, connection.path, replaceChanged = false))
+            assertEquals(listOf("theirs"), tables(document))
+        }
+
+    @Test
+    fun `a file that can't be read without its key is not written over without a question`() =
+        runBlocking<Unit> {
+            val document = database("shop.db", "CREATE TABLE first (id INTEGER)")
+            val connection = kept(document)
+            saveHalfBack(connection)
+
+            File(document).delete()
+            core.sessions.openFile(document, create = true, key = "theirs").use {
+                run(it, "CREATE TABLE theirs (id INTEGER)")
+            }
+
+            assertFalse(copies.saveBack(connection.id, connection.path, replaceChanged = false))
+        }
+
+    @Test
+    fun `an original emptied by a write that never ended is known as half`() =
+        runBlocking<Unit> {
+            val document = database("shop.db", "CREATE TABLE first (id INTEGER)")
+            val connection = kept(document)
+            saveHalfBack(connection)
+
+            File(document).writeBytes(ByteArray(0))
+
+            assertTrue(copies.isOriginalUnfinished(connection.id, connection.path))
+            assertTrue(copies.saveBack(connection.id, connection.path, replaceChanged = false))
             assertEquals(listOf("first"), tables(document))
         }
 
@@ -237,6 +294,25 @@ class DatabaseCopiesTest {
         }
 
     @Test
+    fun `the empty document of a copy that could not be made does not stay`() =
+        runBlocking<Unit> {
+            val connection = kept(database("shop.db", "CREATE TABLE first (id INTEGER)"))
+            // It does not open any more.
+            File(connection.path).writeText("not a database")
+            val target = folder.newFile("copy.db")
+            val theirs = folder.newFile("theirs.db").apply { writeText("theirs") }
+
+            for (picked in listOf(target, theirs)) {
+                assertThrows(TableProException::class.java) {
+                    runBlocking { copies.saveCopy(connection.id, picked.path) }
+                }
+            }
+
+            assertFalse(target.exists())
+            assertEquals("theirs", theirs.readText())
+        }
+
+    @Test
     fun `a new database is empty and opens`() =
         runBlocking<Unit> {
             val file = copies.create("Notes.sqlite", SQLITE)
@@ -265,6 +341,15 @@ class DatabaseCopiesTest {
         val id: String,
         val path: String,
     )
+
+    /** The original has half of the app's database after it, as when the app ends in the middle of the write. */
+    private fun saveHalfBack(connection: Kept) {
+        documents.failure = FileException(FileProblem.Unwritable, isPartial = true)
+        assertThrows(FileException::class.java) {
+            runBlocking { copies.saveBack(connection.id, connection.path, replaceChanged = false) }
+        }
+        documents.failure = null
+    }
 
     private suspend fun kept(document: String): Kept {
         val picked = copies.pick(document, SQLITE).file

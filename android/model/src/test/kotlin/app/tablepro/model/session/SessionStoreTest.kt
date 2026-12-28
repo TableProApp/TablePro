@@ -99,7 +99,7 @@ class SessionStoreTest {
 
             store.disconnect("a")
 
-            assertEquals(TableProException.CANCELLED, waiting.await().code)
+            assertTrue(waiting.await().isCancelled)
             advanceTimeBy(DIAL * 2)
             assertTrue(dialed.single().isClosed)
             assertSame(SessionState.Closed, store.state("a").value)
