@@ -180,6 +180,17 @@ public enum MySQLObjectQueries {
             """
     }
 
+    // The columns of one table that a foreign key in any database points at. Folded, because the server stores the two
+    // names by `lower_case_table_names`, and one column too many only leaves that key alone.
+    public static func columnsPointedAt(schema: String, table: String) -> String {
+        """
+        SELECT DISTINCT REFERENCED_COLUMN_NAME
+        FROM information_schema.KEY_COLUMN_USAGE
+        WHERE LOWER(REFERENCED_TABLE_SCHEMA) = LOWER('\(escapeLiteral(schema))')
+          AND LOWER(REFERENCED_TABLE_NAME) = LOWER('\(escapeLiteral(table))')
+        """
+    }
+
     /// One table's partitions, subpartitions included. A subpartition arrives as its own row
     /// carrying its parent partition's name, ordered so the parent is read before its children.
     public static func partitionList(schema: String, table: String) -> String {

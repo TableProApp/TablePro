@@ -9,7 +9,7 @@ import Testing
 @testable import TableProMobile
 
 @MainActor
-private final class FakeSessionHost: TransferSessionHost {
+final class FakeSessionHost: TransferSessionHost {
     let driver: any DatabaseDriver
     private(set) var trackedRuns = 0
     private(set) var sessionChecks = 0

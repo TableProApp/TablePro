@@ -42,6 +42,12 @@ nonisolated final class MobileImportDataSink: PluginImportDataSink, @unchecked S
         var database: String?
     }
 
+    nonisolated private struct RelaxedKeys: Sendable {
+        let engine: any SelfReferenceReplacing
+        let scope: PluginSessionScope
+        let checks: [SelfReferencingTable.KeyCheck]
+    }
+
     private static let logger = Logger(subsystem: "com.TablePro", category: "MobileImportDataSink")
     private static let ddlKeywords: Set<String> = ["CREATE", "ALTER", "DROP", "TRUNCATE", "RENAME", "GRANT", "REVOKE"]
 
@@ -57,6 +63,8 @@ nonisolated final class MobileImportDataSink: PluginImportDataSink, @unchecked S
     // A table an earlier import made, reused by a retry: emptied inside the import's transaction, so a retry that fails
     // or stops gives back the rows the first run kept (macOS `RowImportTableMaker`).
     private let clearsTargetFirst: Bool
+    // Only then may the rows go in unchecked: a run that keeps what it wrote could keep a row pointing at nothing.
+    private let rollsBackOnFailure: Bool
     private let catalogGrammar: SQLLexicalGrammar
     private let catalogHold: ImportCatalogHold?
 
@@ -75,6 +83,10 @@ nonisolated final class MobileImportDataSink: PluginImportDataSink, @unchecked S
     private var writerTarget: ImportRowWriter.Target?
     private var immutableColumns: Set<String>?
     private var clearedTarget = false
+    // The table's own keys are NULL and its rows still there, which no commit may keep.
+    private var holdsClearedKeys = false
+    private var relaxedKeys: RelaxedKeys?
+    private var refusedCommit: (any Error)?
     private var recordedEffect = SessionLocalStatements.Effect()
     private var transactionEnded = false
 
@@ -84,12 +96,14 @@ nonisolated final class MobileImportDataSink: PluginImportDataSink, @unchecked S
         rowTarget: RowTarget? = nil,
         dialect: (any MobileWriteDialect)? = nil,
         clearsTargetFirst: Bool = false,
+        rollsBackOnFailure: Bool = false,
         catalogHold: ImportCatalogHold? = nil,
         isCancelled: @escaping @Sendable () -> Bool = { false }
     ) {
         self.driver = driver
         self.catalogHold = catalogHold
         self.clearsTargetFirst = clearsTargetFirst
+        self.rollsBackOnFailure = rollsBackOnFailure
         self.catalogGrammar = SQLLexicalReadings.resolve(
             databaseTypeId: databaseType.rawValue, declared: nil, session: nil
         ).execution
@@ -144,6 +158,11 @@ nonisolated final class MobileImportDataSink: PluginImportDataSink, @unchecked S
         rowWriter?.tally
     }
 
+    // Why the rows were rolled back when the import went to commit them.
+    var commitRefusal: (any Error)? {
+        lock.withLock { refusedCommit }
+    }
+
     // What the file's statements left on the session, read from each one before it is sent, so a statement that
     // failed counts too, as the query editor counts every statement a run planned.
     var sessionEffect: SessionLocalStatements.Effect {
@@ -192,6 +211,13 @@ nonisolated final class MobileImportDataSink: PluginImportDataSink, @unchecked S
                     "Ending the import's transaction failed: \(LogRedaction.publicDescription(of: error), privacy: .public) \(error.localizedDescription, privacy: .private)"
                 )
             }
+        }
+        do {
+            try await restoreRelaxedKeys()
+        } catch {
+            Self.logger.warning(
+                "Turning foreign key checks back on failed: \(LogRedaction.publicDescription(of: error), privacy: .public) \(error.localizedDescription, privacy: .private)"
+            )
         }
         guard lock.withLock({ restoresForeignKeysAtFinish }) else { return }
         do {
@@ -263,6 +289,17 @@ nonisolated final class MobileImportDataSink: PluginImportDataSink, @unchecked S
         case .explicitTransaction, .implicitTransaction, .unknown:
             break
         }
+        guard !lock.withLock({ holdsClearedKeys }) else {
+            try await rollbackOwned()
+            return
+        }
+        do {
+            try await settleRelaxedKeys()
+        } catch {
+            lock.withLock { refusedCommit = error }
+            try await rollbackOwned()
+            throw error
+        }
         try await driver.commitTransaction()
         lock.withLock {
             ownsTransaction = false
@@ -326,6 +363,58 @@ nonisolated final class MobileImportDataSink: PluginImportDataSink, @unchecked S
             disabledForeignKeys = false
             restoresForeignKeysAtFinish = false
         }
+    }
+
+    // Nil leaves the server to check the delete and the rows, and to say what it refused.
+    private func selfReferenceToReplace() async -> SelfReferencingTable? {
+        guard holdsOwnTransaction, let rowTarget, let engine = driver as? any SelfReferenceReplacing else { return nil }
+        do {
+            return try await engine.selfReference(of: rowTarget.table, database: rowTarget.schema ?? rowTarget.database)
+        } catch {
+            Self.logger.warning(
+                "Emptying a table without reading its keys: \(LogRedaction.publicDescription(of: error), privacy: .public) \(error.localizedDescription, privacy: .private)"
+            )
+            return nil
+        }
+    }
+
+    // On the emptied table, where a count that runs answers zero: one the account may not run keeps the checks on.
+    private func relaxKeys(of table: SelfReferencingTable) async {
+        guard rollsBackOnFailure, let engine = driver as? any SelfReferenceReplacing else { return }
+        do {
+            for check in table.keyChecks {
+                guard try await brokenRows(check) == 0 else { return }
+            }
+            guard let scope = try await engine.relaxForeignKeys() else { return }
+            lock.withLock { relaxedKeys = RelaxedKeys(engine: engine, scope: scope, checks: table.keyChecks) }
+        } catch {
+            Self.logger.warning(
+                "Writing with foreign key checks on: \(LogRedaction.publicDescription(of: error), privacy: .public) \(error.localizedDescription, privacy: .private)"
+            )
+        }
+    }
+
+    // Turning the checks back on checks nothing already written, so the rows are counted before the commit.
+    private func settleRelaxedKeys() async throws {
+        guard let relaxed = lock.withLock({ relaxedKeys }) else { return }
+        for check in relaxed.checks {
+            if requestedStop == .rollBack { throw PluginImportCancellationError() }
+            guard try await brokenRows(check) == 0 else {
+                throw BrokenForeignKeyError(table: targetTable ?? "", constraint: check.constraint)
+            }
+        }
+        try await restoreRelaxedKeys()
+    }
+
+    private func restoreRelaxedKeys() async throws {
+        guard let relaxed = lock.withLock({ relaxedKeys }) else { return }
+        try await relaxed.engine.restoreForeignKeys(relaxed.scope)
+        lock.withLock { relaxedKeys = nil }
+    }
+
+    private func brokenRows(_ check: SelfReferencingTable.KeyCheck) async throws -> Int? {
+        let answer = try await driver.execute(query: check.sql).rows.first?.first ?? nil
+        return answer.flatMap { Int($0) }
     }
 
     // MARK: - Statements
@@ -433,8 +522,18 @@ nonisolated final class MobileImportDataSink: PluginImportDataSink, @unchecked S
     func deleteAllRowsFromTargetTable() async throws {
         let (writer, target) = try await writing()
         let statement = try writer.clearingStatement(using: target.statements)
+        let selfReference = await selfReferenceToReplace()
+        if let clearing = selfReference.flatMap({ target.statements.clearColumnsStatement($0.clearableColumns) }) {
+            lock.withLock { holdsClearedKeys = true }
+            _ = try await driver.execute(query: clearing)
+        }
+        try admitWrite()
         _ = try await driver.execute(query: statement)
-        lock.withLock { clearedTarget = true }
+        lock.withLock {
+            clearedTarget = true
+            holdsClearedKeys = false
+        }
+        if let selfReference { await relaxKeys(of: selfReference) }
     }
 
     // Before the first row when no transaction was begun, and by the run when a successful import wrote none.

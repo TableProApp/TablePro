@@ -434,6 +434,7 @@ nonisolated final class ImportRun: @unchecked Sendable {
             },
             dialect: dialect,
             clearsTargetFirst: preparation.clearsFirst,
+            rollsBackOnFailure: plugin.rowImportConfiguration?.errorHandling == .stopAndRollback,
             catalogHold: catalogHold
         )
         let shared = SharedProgress(Progress(totalUnitCount: 0))
@@ -494,7 +495,7 @@ nonisolated final class ImportRun: @unchecked Sendable {
         let transaction = await sink.transactionEnding()
 
         return DataImportOutcome(
-            ending: ending(failure: failure, choice: choice),
+            ending: ending(failure: failure, choice: choice, commitRefusal: sink.commitRefusal),
             transaction: transaction,
             tally: request.target == nil ? nil : sink.rowTally,
             executedStatements: result?.executedStatements ?? progress.processedStatements,
@@ -507,8 +508,12 @@ nonisolated final class ImportRun: @unchecked Sendable {
         )
     }
 
-    private func ending(failure: (any Error)?, choice: ImportStopChoice?) -> DataImportOutcome.Ending {
+    private func ending(
+        failure: (any Error)?, choice: ImportStopChoice?, commitRefusal: (any Error)?
+    ) -> DataImportOutcome.Ending {
         if lock.withLock({ expired }) { return .expired }
+        // Asked to keep the rows, the import could not, and only this says why.
+        if choice == .commit, let commitRefusal { return .failed(commitRefusal.localizedDescription) }
         if choice != nil { return .stopped }
         guard let failure else { return .completed }
         if failure is PluginImportCancellationError || failure is CancellationError { return .stopped }

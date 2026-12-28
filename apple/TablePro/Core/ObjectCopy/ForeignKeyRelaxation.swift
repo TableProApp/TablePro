@@ -59,19 +59,6 @@ internal enum ForeignKeyRelaxation {
     ) async throws -> Int? {
         try await driver.execute(query: check.sql).rows.first?.first?.asText.flatMap { Int($0) }
     }
-
-    internal static func brokenKeyMessage(table: String, constraint: String) -> String {
-        String(format: String(localized: "Rows in %1$@ break the foreign key %2$@."), table, constraint)
-    }
-}
-
-internal struct BrokenForeignKeyError: LocalizedError, Equatable {
-    internal let table: String
-    internal let constraint: String
-
-    internal var errorDescription: String? {
-        ForeignKeyRelaxation.brokenKeyMessage(table: table, constraint: constraint)
-    }
 }
 
 // Foreign key checks that are off while rows no order fits go in. What replaces them is `settle`, which counts the
