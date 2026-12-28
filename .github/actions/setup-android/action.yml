@@ -1,0 +1,36 @@
+name: Set up Android
+description: The JDK, the Gradle wrapper and the NDK the build in android/ asks for.
+
+runs:
+  using: composite
+  steps:
+    # The image has this JDK, and its default is 17.
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version: 21
+
+    # The wrapper is a binary in the repository that runs before anything else could check it.
+    - name: Check the Gradle wrapper
+      shell: bash
+      working-directory: android/gradle/wrapper
+      run: |
+        set -euo pipefail
+        distribution="$(sed -n 's/^distributionUrl=//p' gradle-wrapper.properties | tr -d '\\')"
+        expected="$(curl --fail --silent --show-error --location --retry 3 "${distribution%-bin.zip}-wrapper.jar.sha256")"
+        echo "$expected  gradle-wrapper.jar" | sha256sum --check --strict
+
+    - name: Download libraries from a copy of Maven Central
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+        cp android/ci/maven-mirror.init.gradle.kts "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/"
+
+    # The image has this one too, until it moves to a newer one.
+    - name: Install the NDK the build names
+      shell: bash
+      run: |
+        set -euo pipefail
+        ndk="$(sed -n 's/^ndk = "\(.*\)"$/\1/p' android/gradle/libs.versions.toml)"
+        [ -d "$ANDROID_HOME/ndk/$ndk" ] || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk"

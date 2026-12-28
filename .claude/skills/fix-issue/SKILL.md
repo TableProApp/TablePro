@@ -23,7 +23,7 @@ Talk to the user in their language. Everything in the repo is in English.
 ## 1. Understand the report
 
 1. Read all of it, comments and images included. An issue: `gh api repos/TableProApp/TablePro/issues/<n>` and `.../comments`. A recording: `ffmpeg -i <file> -vf "fps=1,scale=1280:-1" <scratch>/%03d.png`, then look at the frames.
-2. Work out which app it's about, and read `references/apple.md`, `linux.md` or `windows.md`. Ask if the report doesn't say.
+2. Work out which app it's about, and read `references/apple.md`, `linux.md`, `windows.md` or `android.md`. Ask if the report doesn't say.
 3. Make a worktree, since other sessions use the main checkout. The last line it prints is the path:
 
    ```bash

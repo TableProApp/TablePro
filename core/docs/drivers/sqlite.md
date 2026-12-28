@@ -1,6 +1,6 @@
 # SQLite
 
-Driver id `sqlite`, crate `core/crates/drivers/sqlite`. It runs on sqlx 0.9 and on the SQLite the platform's build links: SQLCipher, which is SQLite that also reads encrypted files, on Linux and Windows ([0150](../decisions/0150-linux-and-windows-link-sqlcipher.md)), and the system's on macOS. It calls `libsqlite3-sys` directly for what sqlx does not wrap, such as `sqlite3_get_autocommit`, for a connection's transaction state, and `sqlite3_busy_handler`, so a stop reaches a statement waiting for a lock. The library must be SQLite 3.43.0 or newer (`SQLITE_MIN_VERSION`), which the driver checks when it opens the file. The contract it implements is in [adding-drivers.md](../adding-drivers.md).
+Driver id `sqlite`, crate `core/crates/drivers/sqlite`. It runs on sqlx 0.9 and on the SQLite the platform's build links: SQLCipher, which is SQLite that also reads encrypted files, on Linux, Windows and Android ([0150](../decisions/0150-linux-and-windows-link-sqlcipher.md)), and the system's on macOS. It calls `libsqlite3-sys` directly for what sqlx does not wrap, such as `sqlite3_get_autocommit`, for a connection's transaction state, and `sqlite3_busy_handler`, so a stop reaches a statement waiting for a lock. The library must be SQLite 3.43.0 or newer (`SQLITE_MIN_VERSION`), which the driver checks when it opens the file. The contract it implements is in [adding-drivers.md](../adding-drivers.md).
 
 There is no network, login or TLS: the target is a `FileEndpoint`, an absolute path with a `FileOpenMode`.
 
@@ -29,7 +29,7 @@ A reconnect uses `FileEndpoint::for_reopen`, which is always `OpenExisting`, so 
 
 ### Encrypted files
 
-Only on Linux and Windows. A file SQLCipher encrypted looks like random bytes: SQLite answers `SQLITE_NOTADB` at the first read, whether the key is missing, the key is wrong, the version is, or the file is no database at all. So the driver (`opened_file.rs`) tries, and only that answer moves it on:
+Only on Linux, Windows and Android. A file SQLCipher encrypted looks like random bytes: SQLite answers `SQLITE_NOTADB` at the first read, whether the key is missing, the key is wrong, the version is, or the file is no database at all. So the driver (`opened_file.rs`) tries, and only that answer moves it on:
 
 1. Open the file without a key. A plain file ends here, and a key the user gave for it is reported as `ConnectionWarning::EncryptionKeyNotUsed` from `Connection::warnings`.
 2. Without a key from here on, the connect fails as `FileKeyRequired`, which a damaged database of whole pages gets too. A file whose size is not a multiple of 1,024 bytes was never SQLCipher's, and stays `NotADatabase`.

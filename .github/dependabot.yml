@@ -16,3 +16,24 @@ updates:
     commit-message:
       prefix: ci
       include: scope
+  - package-ecosystem: gradle
+    directory: /android
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      # Kotlin's table says which of these work together, so they move in one pull request: the top of
+      # android/gradle/libs.versions.toml.
+      toolchain:
+        patterns:
+          - "com.android.tools.build:*"
+          - "com.google.devtools.ksp*"
+          - "gradle*"
+          - "org.jetbrains.kotlin:*"
+      libraries:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: build
+      include: scope

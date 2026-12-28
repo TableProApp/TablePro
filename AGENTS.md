@@ -5,7 +5,8 @@ Native database clients, each in its platform's own toolkit:
 - `apple/`: the macOS and iOS apps, in Swift.
 - `linux/`: the Linux app, in Rust and GTK 4.
 - `windows/`: the Windows app, in C# and WinUI 3.
-- `core/`: the Rust core they share. Linux and Windows run on it, and the Apple apps move to it piece by piece. The Cargo workspace is at the top of the repository.
+- `android/`: the Android app, in Kotlin and Compose. It has no release yet.
+- `core/`: the Rust core they share. Linux, Windows and Android run on it, and the Apple apps move to it piece by piece. The Cargo workspace is at the top of the repository.
 - `../tablepro-docs`: the docs site, in its own repository, TableProApp/docs.
 
 Read the `AGENTS.md` of the folder you work in first. Codex loads it only when it starts there. Rules for one kind of file are in `.claude/rules/`: read the ones whose `paths:` match your files. Claude Code loads those itself, but only from the checkout it started in.

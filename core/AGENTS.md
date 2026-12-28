@@ -1,13 +1,13 @@
 # TablePro shared core
 
-The Rust crates behind the apps: drivers, connections and SSH, sessions, storage, sync, the account, AI and the MCP server. The Linux app uses them directly. The Windows and Apple apps load them through `crates/ffi`.
+The Rust crates behind the apps: drivers, connections and SSH, sessions, storage, sync, the account, AI and the MCP server. The Linux app uses them directly. The Windows, Android and Apple apps load them through `crates/ffi`.
 
 `ARCHITECTURE.md` lists the crates and how they depend on each other.
 
 ## Rules
 
 - **No windows, no platform services.** What a platform does its own way comes in as a value or a trait from the app, or sits behind `cfg`.
-- **Everything builds for Linux, Windows and macOS.** Put Unix code behind `cfg(unix)`, with the Windows version next to it.
+- **Everything builds for Linux, Windows and macOS**, and what `crates/ffi` links for Android builds there too. Put Unix code behind `cfg(unix)`, with the Windows version next to it. Android is `unix` and not `linux`: `ARCHITECTURE.md`, Platforms.
 - **An error has a stable `code()` and typed fields.** The app writes the sentence.
 - **A database is one crate** in `crates/drivers/`: `docs/adding-drivers.md`.
 - **If you reverse a decision in `docs/decisions/`**, add a new record that replaces it.
