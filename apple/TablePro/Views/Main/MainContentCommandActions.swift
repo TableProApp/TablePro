@@ -986,12 +986,8 @@ final class MainContentCommandActions: ObservableObject {
         coordinator?.showRowAsJSON()
     }
 
-    func openForeignKeyTable(reference: JSONForeignKeyRef, value: String) {
-        coordinator?.navigateToFKReference(reference: reference, value: value)
-    }
-
-    func followForeignKey(value: String, info: ForeignKeyInfo) {
-        coordinator?.navigateToFKReference(value: value, fkInfo: info, intent: .follow)
+    func followForeignKey(value: String, reference: JSONForeignKeyRef) {
+        coordinator?.navigateToFKReference(value: value, reference: reference, intent: .follow)
     }
 
     func retryTableInfo() {

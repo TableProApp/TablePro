@@ -277,18 +277,32 @@ struct FilterSQLGenerator {
     /// to text is valid on every column and a bare operand is not. A plain `=` keeps the
     /// column's own type and its index.
     private func patternOperand(_ column: String, columnType: ColumnType?) -> String {
+        if let shown = oracleTemporalText(column, columnType: columnType) { return shown }
         guard let castType = dialect.textCastTypeName,
               !ColumnTypeSQLQuoting.isCharacterType(columnType) else { return column }
         return "CAST(\(column) AS \(castType))"
     }
 
+    private func oracleTemporalText(_ column: String, columnType: ColumnType?) -> String? {
+        Self.oracleTemporalText(column, columnType: columnType, databaseType: databaseType)
+    }
+
+    // Oracle alone: its type family also holds engines that show a date another way.
+    static func oracleTemporalText(_ column: String, columnType: ColumnType?, databaseType: DatabaseType?) -> String? {
+        guard databaseType == .oracle, let columnType, columnType.isDateType, let typeName = columnType.rawType else { return nil }
+        return OracleTemporalText.expression(column, typeName: typeName)
+    }
+
     // MARK: - Case Sensitivity
 
     private func caseFolding(for filter: TableFilter, columnType: ColumnType?) -> PluginSQLCaseFolding {
+        let compares = Self.comparisonOperators.contains(filter.filterOperator)
+        // A date matched as text can hold a region's name.
+        let matchesDateText = !compares && oracleTemporalText("", columnType: columnType) != nil
         let matchesCase = filter.isCaseSensitive
             || !filter.filterOperator.supportsCaseSensitivity
-            || !allowsCaseFolding(columnType)
-            || Self.comparisonOperators.contains(filter.filterOperator) && hasNoCase(columnType)
+            || !(allowsCaseFolding(columnType) || matchesDateText)
+            || compares && hasNoCase(columnType)
         return PluginSQLCaseFolding.resolve(
             style: dialect.caseSensitivityStyle,
             foldFunction: dialect.caseFoldFunction,
@@ -579,6 +593,7 @@ struct FilterSQLGenerator {
     // `'2024-01-05'` with ORA-01861; its ANSI literals take exactly these shapes, the time with seconds.
     private func oracleTemporalLiteral(_ value: String, columnType: ColumnType?) -> String? {
         guard family == .oracle, let columnType, columnType.isDateType, !columnType.isTimeOnly else { return nil }
+        if databaseType == .oracle, let zoned = OracleTemporalText.zonedLiteral(value) { return zoned }
         let characters = Array(value)
         let isDigit: (Int) -> Bool = { characters[$0].isASCII && characters[$0].isNumber }
         guard characters.count >= 10, [0, 1, 2, 3, 5, 6, 8, 9].allSatisfy(isDigit),

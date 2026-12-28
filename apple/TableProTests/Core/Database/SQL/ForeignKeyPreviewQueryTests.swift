@@ -49,8 +49,7 @@ struct ForeignKeyPreviewQueryTests {
     func statementEndsWithTheClause() {
         let sql = ForeignKeyPreviewQuery.singleRow(
             quotedTable: "[dbo].[customers]",
-            quotedColumn: "[id]",
-            escapedValue: "42",
+            key: [.init(quotedName: "[id]", escapedValue: "42")],
             stringLiteralPrefix: "",
             dialect: dialect(paginationStyle: .offsetFetch)
         )
@@ -64,8 +63,7 @@ struct ForeignKeyPreviewQueryTests {
     func escapedValueIsUsedVerbatim() {
         let sql = ForeignKeyPreviewQuery.singleRow(
             quotedTable: "\"users\"",
-            quotedColumn: "\"name\"",
-            escapedValue: "O''Brien",
+            key: [.init(quotedName: "\"name\"", escapedValue: "O''Brien")],
             stringLiteralPrefix: "",
             dialect: dialect(paginationStyle: .limit)
         )
@@ -76,8 +74,7 @@ struct ForeignKeyPreviewQueryTests {
     func columnsReplaceTheStar() {
         let sql = ForeignKeyPreviewQuery.singleRow(
             quotedTable: "`users`",
-            quotedColumn: "`id`",
-            escapedValue: "42",
+            key: [.init(quotedName: "`id`", escapedValue: "42")],
             stringLiteralPrefix: "",
             dialect: dialect(paginationStyle: .limit),
             columns: "`my_row_id`, `id`"
@@ -89,8 +86,7 @@ struct ForeignKeyPreviewQueryTests {
     func driverWindowsTheRow() {
         let sql = ForeignKeyPreviewQuery.singleRow(
             quotedTable: "\"HR\".\"DEPT\"",
-            quotedColumn: "\"DEPT_ID\"",
-            escapedValue: "10",
+            key: [.init(quotedName: "\"DEPT_ID\"", escapedValue: "10")],
             stringLiteralPrefix: "",
             dialect: dialect(paginationStyle: .offsetFetch, offsetFetchOrderBy: ""),
             driver: WindowingDriverStub()
@@ -104,16 +100,14 @@ struct ForeignKeyPreviewQueryTests {
     func driverWithoutAWindowKeepsTheClause(style: SQLDialectDescriptor.PaginationStyle) {
         let routed = ForeignKeyPreviewQuery.singleRow(
             quotedTable: "[dbo].[customers]",
-            quotedColumn: "[id]",
-            escapedValue: "42",
+            key: [.init(quotedName: "[id]", escapedValue: "42")],
             stringLiteralPrefix: "",
             dialect: dialect(paginationStyle: style),
             driver: WindowingDriverStub(windows: false)
         )
         let unrouted = ForeignKeyPreviewQuery.singleRow(
             quotedTable: "[dbo].[customers]",
-            quotedColumn: "[id]",
-            escapedValue: "42",
+            key: [.init(quotedName: "[id]", escapedValue: "42")],
             stringLiteralPrefix: "",
             dialect: dialect(paginationStyle: style)
         )
@@ -127,11 +121,52 @@ struct ForeignKeyPreviewQueryTests {
     func keyLiteralCarriesThePrefix() {
         let sql = ForeignKeyPreviewQuery.singleRow(
             quotedTable: "[dbo].[customers]",
-            quotedColumn: "[name]",
-            escapedValue: "日本語",
+            key: [.init(quotedName: "[name]", escapedValue: "日本語")],
             stringLiteralPrefix: SQLStringLiteralPrefix.forDatabaseType(.mssql),
             dialect: dialect(paginationStyle: .offsetFetch)
         )
         #expect(sql.contains("[name] = N'日本語'"))
+    }
+
+    // Oracle reads a quoted date by the session's NLS_DATE_FORMAT and refuses it with ORA-01861.
+    @Test("A key the driver writes by its type replaces the text literal")
+    func typedKeyReplacesTheText() {
+        let sql = ForeignKeyPreviewQuery.singleRow(
+            quotedTable: "\"DAYS\"",
+            key: [.init(quotedName: "\"DAY\"", escapedValue: "2020-01-31", typedLiteral: "DATE '2020-01-31'")],
+            stringLiteralPrefix: "",
+            dialect: dialect(paginationStyle: .offsetFetch, offsetFetchOrderBy: ""),
+            driver: WindowingDriverStub()
+        )
+        #expect(sql == WindowingDriverStub.window("SELECT * FROM \"DAYS\" WHERE \"DAY\" = DATE '2020-01-31'", limit: 1))
+    }
+
+    @Test("A key of several columns is matched on every one of them, each by its own literal")
+    func compositeKeyMatchesEveryColumn() {
+        let sql = ForeignKeyPreviewQuery.singleRow(
+            quotedTable: "\"DAYS\"",
+            key: [
+                .init(quotedName: "\"DAY\"", escapedValue: "2020-01-31", typedLiteral: "DATE '2020-01-31'"),
+                .init(quotedName: "\"SHOP\"", escapedValue: "O''Brien")
+            ],
+            stringLiteralPrefix: "",
+            dialect: dialect(paginationStyle: .limit)
+        )
+        #expect(sql == "SELECT * FROM \"DAYS\" WHERE \"DAY\" = DATE '2020-01-31' AND \"SHOP\" = 'O''Brien' LIMIT 1")
+    }
+
+    @Test("Each reference carries the type its own column was read as")
+    func referencesCarryTheirColumnType() {
+        let day = ForeignKeyInfo(name: "fk_day", column: "DAY", referencedTable: "DAYS", referencedColumn: "D")
+        let other = ForeignKeyInfo(name: "fk_other", column: "OTHER", referencedTable: "OTHERS", referencedColumn: "ID")
+        let references = JSONForeignKeyRef.references(
+            ["DAY": day, "OTHER": other], columnTypeNames: ["DAY": "TIMESTAMP(0)", "NAME": "VARCHAR2"], cell: { _ in nil }
+        )
+        #expect(references["DAY"] == JSONForeignKeyRef(
+            column: "DAY", referencedTable: "DAYS", referencedSchema: nil, referencedColumn: "D", columnTypeName: "TIMESTAMP(0)"
+        ))
+        #expect(references["OTHER"] == JSONForeignKeyRef(
+            column: "OTHER", referencedTable: "OTHERS", referencedSchema: nil, referencedColumn: "ID"
+        ))
     }
 }

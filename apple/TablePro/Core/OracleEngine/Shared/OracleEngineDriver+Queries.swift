@@ -1,6 +1,7 @@
 import Foundation
 import TableProFFI
 import TableProPluginKit
+import TableProSQLQuoting
 
 nonisolated extension OracleEngineDriver {
     typealias SortColumn = (columnIndex: Int, ascending: Bool)
@@ -105,7 +106,8 @@ nonisolated extension OracleEngineDriver {
         offset: Int,
         columnKinds: [String: PluginColumnKind]
     ) -> String? {
-        browseSQL(
+        guard !queryFilters.contains(where: { OracleEngineFilters.needsTypeName($0, kinds: columnKinds) }) else { return nil }
+        return browseSQL(
             table: table, schema: schema,
             rules: queryFilters.compactMap { OracleEngineFilters.rule(for: $0, kinds: columnKinds) },
             anyRule: OracleEngineFilters.matchesAnyRule(logicMode),
@@ -216,6 +218,18 @@ nonisolated enum OracleEngineFilters {
     static func matchesAnyRule(_ logicMode: String) -> Bool {
         logicMode.lowercased() != "and"
     }
+
+    // The core is not told a column's type, only its kind, so it matches a date as the session writes one and quotes one
+    // stored in a region. With no page from here, the host writes it with the type in hand.
+    static func needsTypeName(_ filter: PluginQueryFilter, kinds: [String: PluginColumnKind]) -> Bool {
+        guard case .other? = kinds[filter.column] else { return false }
+        if textOperators.contains(filter.op) { return true }
+        return filter.value.split(separator: ",").contains {
+            OracleTemporalText.namesRegion($0.trimmingCharacters(in: .whitespaces))
+        }
+    }
+
+    private static let textOperators: Set<String> = ["CONTAINS", "NOT CONTAINS", "STARTS WITH", "ENDS WITH", "REGEX"]
 
     static func rule(for filter: PluginQueryFilter, kinds: [String: PluginColumnKind]) -> EngineFilterRule? {
         guard filter.column != rawColumn else {

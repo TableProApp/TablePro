@@ -41,6 +41,7 @@ final class CommandGridOwner: DataGridDataSource, DataGridActions {
     private(set) var addRowRequests = 0
     private(set) var setCellsToValueRequests: [[(rowID: RowID, column: String)]] = []
     private(set) var loadRequests: [[RowID]] = []
+    private(set) var navigatedSiblings: [[PluginCellValue?]] = []
     private(set) var navigations: [(value: String, table: String, intent: ReferenceOpenIntent)] = []
     private(set) var hiddenColumns: [String] = []
     private(set) var showAllColumnsRequests = 0
@@ -132,8 +133,9 @@ final class CommandGridOwner: DataGridDataSource, DataGridActions {
         revealMaskedValuesRequests += 1
     }
 
-    func gridNavigateForeignKey(value: String, info: ForeignKeyInfo, intent: ReferenceOpenIntent) {
-        navigations.append((value, info.referencedTable, intent))
+    func gridNavigateForeignKey(value: String, reference: JSONForeignKeyRef, intent: ReferenceOpenIntent) {
+        navigations.append((value, reference.referencedTable, intent))
+        navigatedSiblings.append(reference.siblings.map(\.value))
     }
 
     func gridShowRowsAsJSON(_ rowIDs: [RowID]) {
@@ -521,6 +523,35 @@ struct DataGridRowMenuTests {
         let navigations = grid.owner.navigations
         #expect(navigations.map { $0.value } == ["7", "7"])
         #expect(navigations.map { $0.intent } == [.follow, .newTab])
+    }
+
+    private static let tenantOrders = TableRows.from(
+        queryRows: [[.text("3"), .text("7")], [.null, .text("7")]],
+        columns: ["tenant_id", "customer_id"],
+        columnTypes: [.integer(rawType: "INT"), .integer(rawType: "INT")],
+        columnForeignKeys: ForeignKeyConstraintSpan.byColumn([
+            ForeignKeyInfo(name: "fk", column: "tenant_id", referencedTable: "customers", referencedColumn: "tenant"),
+            ForeignKeyInfo(name: "fk", column: "customer_id", referencedTable: "customers", referencedColumn: "id")
+        ])
+    )
+
+    @Test("A key of several columns is followed with the whole key of its row, and not where one of them is NULL")
+    func compositeForeignKeyIsFollowedWhole() {
+        var configuration = CommandGrid.editable()
+        configuration.commands.insert(.navigateForeignKey)
+        let grid = CommandGrid(Self.tenantOrders, configuration: configuration)
+        let action = #selector(DataGridViewController.goToReferencedRow(_:))
+
+        grid.selectCell(0, 1)
+        #expect(grid.isEnabled(action))
+        grid.controller.goToReferencedRow(NSMenuItem(title: "", action: action, keyEquivalent: ""))
+        #expect(grid.owner.navigations.map { $0.value } == ["7"])
+        #expect(grid.owner.navigatedSiblings == [[.text("3")]])
+
+        grid.selectCell(1, 1)
+        #expect(!grid.isEnabled(action))
+        let choose = String(format: String(localized: "Choose %@ Row…"), "customers")
+        #expect(!CommandRows.titles(grid.rowMenu(row: 0, displayColumn: 1)).contains(choose))
     }
 
     @Test("An empty key offers only Choose, and a read-only grid nothing to follow without the command")

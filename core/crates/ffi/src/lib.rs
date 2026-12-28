@@ -309,6 +309,9 @@ pub use sync::{
     TeamScopeStatusInfo, UnsentTeamEditInfo, UnsentTeamEditTag,
 };
 pub use sync::{
+    QueryMoveInfo, QueryMoveKeepTag, QueryMoveStateTag, QueryMoveStatusInfo, QueryPlaceTag, RefusedQueryMoveInfo,
+};
+pub use sync::{
     TeamAccessTag, TeamConnectionShownInfo, TeamConversionInfo, TeamConversionPhaseTag, TeamEncryptionBlockerTag,
     TeamEncryptionReadinessInfo, TeamEncryptionTag, TeamItemDecisionArg, TeamMemberShownInfo, TeamNamedItemInfo,
     TeamPersonAtRiskInfo, TeamRestartPreviewInfo, TeamRiskDeviceInfo, TeamRiskReasonTag, TeamUndecidedItemInfo,

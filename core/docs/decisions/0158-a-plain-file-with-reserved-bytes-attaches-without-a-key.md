@@ -1,4 +1,4 @@
-# 0157: A plain file with reserved bytes attaches without a key
+# 0158: A plain file with reserved bytes attaches without a key
 
 - **Status**: Accepted; amends 0150 (Linux and Windows link SQLCipher as their SQLite)
 - **Date**: 2026-12-28

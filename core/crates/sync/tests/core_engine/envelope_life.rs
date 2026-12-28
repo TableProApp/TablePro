@@ -850,16 +850,24 @@ async fn wrote_the_save(device: &Device, world: &World) -> bool {
     let store = device.store.as_ref().unwrap();
     let held = store.team_blocking(&scope.wire()).unwrap();
     let claims = store.local_blocking(&scope.wire()).unwrap().claims;
-    let rows = async {
-        let mut txn = device.state.begin().await.unwrap();
-        txn.scan(&RowRange::Scope(Table::Conflicts, scope)).await.unwrap()
-    };
-    held.is_some_and(|team| team.items.iter().any(|item| port(&item.fields)))
+    if held.is_some_and(|team| team.items.iter().any(|item| port(&item.fields)))
         || claims.iter().any(|claim| port(&claim.fields))
-        || rows
-            .await
-            .iter()
-            .any(|row| matches!(row, Row::Conflict(row) if row.mine.as_ref().is_some_and(port)))
+    {
+        return true;
+    }
+    // Nothing polls the save here, so a transaction it holds or is next in line for would never be free. It has its
+    // next step first, and the rows are read after that.
+    let mut begin = device.state.begin();
+    let Poll::Ready(txn) = std::future::poll_fn(|cx| Poll::Ready(begin.as_mut().poll(cx))).await else {
+        return false;
+    };
+    let rows = txn
+        .unwrap()
+        .scan(&RowRange::Scope(Table::Conflicts, scope))
+        .await
+        .unwrap();
+    rows.iter()
+        .any(|row| matches!(row, Row::Conflict(row) if row.mine.as_ref().is_some_and(port)))
 }
 
 // The app dies `later` steps after the save's first trace on the disk.

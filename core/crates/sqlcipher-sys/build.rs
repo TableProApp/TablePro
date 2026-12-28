@@ -48,7 +48,7 @@ const OPTIONS: [(&str, Option<&str>); 34] = [
 /// How SQLCipher keys a file attached without a `KEY`, and `VACUUM INTO` attaches the one it writes.
 /// A plain main file whose pages keep bytes at their end, as every one Apple's SQLite makes does,
 /// passes the second test with no key to pass on, and the attach fails as a misuse, which sqlx takes
-/// for a broken connection (core ADR 0157).
+/// for a broken connection (core ADR 0158).
 const KEYED: &str = "if( nKey || sqlite3BtreeGetRequestedReserve(db->aDb[0].pBt)>0 ){";
 const KEYED_WITH_A_KEY: &str = "if( nKey ){";
 
