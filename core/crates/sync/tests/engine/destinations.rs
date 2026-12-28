@@ -18,7 +18,7 @@ use tablepro_storage::{ConnectionStore, SavedConnection, StoragePaths};
 use tablepro_sync::adapters::envelopes::EnvelopeAdapter;
 use tablepro_sync::adapters::library::{DriverNames, Provider, adapters};
 use tablepro_sync::api::adapter::{LocalChange, LocalRecords, RecordAdapter, StoreStamp};
-use tablepro_sync::api::control::{SyncCategories, SyncControl};
+use tablepro_sync::api::control::{PassReason, SyncCategories, SyncControl};
 use tablepro_sync::api::error::{AdapterError, SyncError};
 use tablepro_sync::api::ids::{ChangeTag, KindName, RecordKey, ScopeName};
 use tablepro_sync::api::key_flows::{
@@ -27,6 +27,7 @@ use tablepro_sync::api::key_flows::{
 use tablepro_sync::api::secrets::{DeviceSecrets, SecretRef};
 use tablepro_sync::api::state::{BaseRow, HeldReason, HeldRow, Row, RowKey, RowRange, StateFiles, StateStore, Table};
 use tablepro_sync::api::transport::PulledRecord;
+use tablepro_sync::engine::JournalEntry;
 use tablepro_sync_testing::service::Policies;
 use tablepro_sync_testing::{FakeServer, MemoryStateFiles};
 use uuid::Uuid;
@@ -1604,6 +1605,62 @@ async fn with_password_sync_off_by_policy_a_pulled_destination_lands_and_the_sec
 
     assert!(asked.is_empty());
     assert_eq!(stored, Some(json!({"name": "Prod", "host": "db.elsewhere"})));
+}
+
+// The kinds a password changed alone sends, once `set` has set password sync, and whether the server's envelope moved.
+// The journal names the connection either way (0159), and a full pass follows.
+async fn sent_for_a_password_alone(set: impl AsyncFnOnce(&FakeServer, &Device)) -> (Vec<String>, bool) {
+    let server = FakeServer::new();
+    let (mac, vault) = with_secrets(&server, "dev_mac").await;
+    let record = Uuid::from_u128(0xC9);
+    let id = tablepro_records::record_id::uuid_id(record);
+    let envelope = || server.stored(personal(), "secret_envelope", &envelope_of(&id)).unwrap();
+    mac.connections.put(&id, pointing_at("db.internal"));
+    vault.set(record, "hunter2");
+    mac.sync().await;
+    set(&server, &mac).await;
+    mac.sync().await;
+    let (batches, before) = (mac.wire.pushed().len(), envelope());
+
+    vault.set(record, "rotated");
+    mac.sync.journal().changed(&[JournalEntry {
+        kind: Kind::Connection,
+        written: vec![id.clone()],
+        deleted: Vec::new(),
+    }]);
+    mac.sync.run_pass(PassReason::Journal).await.unwrap();
+    let sent = mac.wire.pushed()[batches..].concat();
+    mac.sync().await;
+
+    let after_full = mac.wire.pushed()[batches..].concat();
+    assert_eq!(sent, after_full, "the full pass sends nothing more");
+    (sent, envelope() != before)
+}
+
+#[tokio::test]
+async fn a_password_changed_alone_goes_up_only_while_password_sync_is_on() {
+    let on = sent_for_a_password_alone(async |_: &FakeServer, _: &Device| {}).await;
+    let off_here = sent_for_a_password_alone(async |_: &FakeServer, mac: &Device| {
+        mac.sync
+            .set_categories(SyncCategories {
+                off: Vec::new(),
+                passwords: false,
+            })
+            .await
+            .unwrap();
+    })
+    .await;
+    let off_by_policy = sent_for_a_password_alone(async |server: &FakeServer, _: &Device| {
+        server.set_policies(Policies {
+            password_sync: false,
+            ..Policies::default()
+        });
+    })
+    .await;
+
+    assert_eq!(on, (vec!["secret_envelope".to_owned()], true));
+    assert_eq!(off_here, (Vec::new(), false));
+    assert_eq!(off_by_policy, (Vec::new(), false));
 }
 
 // A device whose connections' and SSH profiles' secrets sync through the engine from `vault`.

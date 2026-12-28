@@ -990,6 +990,10 @@ impl StopFlows for KeyLog {
     async fn stop_action_sent(&self, _: StopAction) -> Result<(), SyncError> {
         Ok(())
     }
+
+    async fn resume_withdrawal(&self, _: TeamId) -> Result<(), SyncError> {
+        Ok(())
+    }
 }
 
 // A state file whose next commit fails, as a crash between the store write and the commit leaves it.

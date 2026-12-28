@@ -10,6 +10,7 @@ use tablepro_sync::api::control::PassReason;
 use tablepro_sync::api::events::CloseReason;
 use tablepro_sync::api::key_flows::LockCause;
 use tablepro_sync::api::scopes::Role;
+use tablepro_sync::api::state::{KeyPendingRow, PendingFlow, Row, RowKey};
 use tablepro_sync::api::transport::{ServiceTransport, TransportError};
 use tablepro_sync::engine::{Backoff, Clock, EngineTask, JournalEntry, Pass, listen, spawn};
 use tablepro_sync::service::ServiceMode;
@@ -382,9 +383,44 @@ async fn stopped_devices_do_not_keep_their_team_syncing_with_their_reports() {
     server.tell(ScopeOwner::Team(team));
     tokio::time::sleep(MINUTE).await;
 
-    assert!(sent <= 7 && polls <= 4 * 3, "{sent} reports, {polls} polls");
+    // One at once, then one with each full poll, five minutes apart: the server may have lost the row meanwhile.
+    assert!((5..=7).contains(&sent), "{sent} reports");
+    assert!(polls <= 4 * 3, "{polls} polls");
     assert_eq!(first, (vec![version], vec![version]));
     assert!(reports(&mac).contains(&newer));
+}
+
+// The withdrawal goes as its flow resumes, before the pass sends any report, and takes the server's row with it.
+#[tokio::test]
+async fn a_team_stopped_again_at_the_same_version_after_a_withdrawal_is_reported_by_the_next_signal() {
+    let server = server(Streams::On);
+    let team = TeamId(Uuid::from_u128(7));
+    server.add_team(team, &[(account(), Role::Admin)]);
+    let mac = Device::new(&server, "dev_mac").await;
+    let version = Version::new(1).unwrap();
+    let flow = PendingFlow::StopWithdrawal { team };
+    let reports = || mac.wire.stop_reports.lock().unwrap().len();
+    mac.keys.stop_team(team, version);
+    mac.sync().await;
+    mac.sync.run_pass(PassReason::Signal).await.unwrap();
+    let before = reports();
+
+    let mut txn = mac.state.begin().await.unwrap();
+    txn.put(Row::KeyPending(KeyPendingRow {
+        flow,
+        state: Vec::new(),
+    }))
+    .await
+    .unwrap();
+    txn.commit().await.unwrap();
+    mac.sync.run_pass(PassReason::Signal).await.unwrap();
+    let again = reports();
+    let mut txn = mac.state.begin().await.unwrap();
+    txn.delete(&RowKey::KeyPending(flow)).await.unwrap();
+    txn.commit().await.unwrap();
+    mac.sync.run_pass(PassReason::Signal).await.unwrap();
+
+    assert_eq!((before, again, reports()), (1, 2, 2));
 }
 
 #[tokio::test(start_paused = true)]

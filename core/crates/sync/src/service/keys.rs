@@ -429,7 +429,11 @@ impl ServiceSync {
                 }
                 PendingFlow::Approval { request } => self.keys.resume_approval(request).await,
                 PendingFlow::ResetProposal { reset } => self.keys.resume_reset(reset).await,
-                PendingFlow::StopWithdrawal { team } => self.keys.resume_withdrawal(team).await,
+                PendingFlow::StopWithdrawal { team } => {
+                    // A stop after it is reported anew, at the same key version too.
+                    self.note_reported(StopAction::Withdraw { team });
+                    self.keys.resume_withdrawal(team).await
+                }
             };
             if let Err(error) = resumed {
                 tracing::debug!(code = error.code(), flow = %row.flow.key_text(), "a key flow waits for the next pass");
