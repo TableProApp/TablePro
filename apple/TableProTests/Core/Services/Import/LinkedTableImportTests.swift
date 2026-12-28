@@ -696,9 +696,11 @@ struct UnwrappedLinkedImportTests {
         #expect(driver.writes.isEmpty)
     }
 
-    @Test("New rows of a circle that need a table filled later stop the run")
-    func newRowsOfACircle() async throws {
-        let contents = ["Employee": Data("id=1,office=5".utf8), "Office": Data("5".utf8)]
+    @Test("New rows of a circle that need a table filled later stop the run", arguments: [
+        ("5", "5"), ("0b7c9a4ee0f84c0a9d6a2f1b3c4d5e6f", "0B7C9A4E-E0F8-4C0A-9D6A-2F1B3C4D5E6F"),
+    ])
+    func newRowsOfACircle(reference: String, id: String) async throws {
+        let contents = ["Employee": Data("id=1,office=\(reference)".utf8), "Office": Data(id.utf8)]
         #expect(try await refusal(offices(), tables: ["Employee", "Office"], contents: contents)
             == .circle(tables: ["Employee"]))
     }

@@ -160,7 +160,11 @@ internal final class ImportFillCheck: @unchecked Sendable {
     }
 
     fileprivate static func folded(_ key: [PluginCellValue]) -> [String] {
-        key.map(ImportRowWriter.foldedKeyValue)
+        key.map { value in
+            let folded = ImportRowWriter.foldedKeyValue(value)
+            // PostgreSQL reads a UUID with hyphens, without them and in braces as one value.
+            return folded.hasPrefix("text:") ? folded.filter { !"-{}".contains($0) } : folded
+        }
     }
 }
 
