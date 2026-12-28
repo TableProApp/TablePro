@@ -108,8 +108,6 @@ struct TableRows: Sendable {
     var count: Int { rows.count }
     var isEmpty: Bool { rows.isEmpty }
 
-    /// The type each column was read as, by name. A name the result repeats keeps the first column's type, the one a
-    /// save addresses by that name, and a column the driver named no type for is left out.
     func foreignKeyReferences(of row: Row) -> [String: JSONForeignKeyRef] {
         JSONForeignKeyRef.references(columnForeignKeys, columnTypeNames: columnTypeNames) { heldValue(of: $0, in: row) }
     }
@@ -127,6 +125,8 @@ struct TableRows: Sendable {
         return row[index]
     }
 
+    /// The type each column was read as, by name. A name the result repeats keeps the first column's type, the one a
+    /// save addresses by that name, and a column the driver named no type for is left out.
     var columnTypeNames: [String: String] {
         var names: [String: String] = [:]
         var seen: Set<String> = []

@@ -435,7 +435,6 @@ struct IndexInfo: Identifiable, Hashable {
     }
 }
 
-/// Information about a foreign key relationship
 struct ForeignKeyColumnPair: Hashable, Sendable {
     let column: String
     let referencedColumn: String
