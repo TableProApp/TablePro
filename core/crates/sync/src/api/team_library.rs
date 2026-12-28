@@ -64,6 +64,46 @@ pub trait TeamLibraryControl: Send + Sync {
         unimplemented("sync.publish_team_saved_queries")
     }
 
+    // An edit of the team's own copies: only the named folders and queries go up, and nothing is removed.
+    async fn save_team_queries(
+        &self,
+        team: TeamId,
+        folders: Vec<TeamFolder>,
+        queries: Vec<TeamQuery>,
+    ) -> Result<TeamPublish, SyncError> {
+        let _ = (team, folders, queries);
+        unimplemented("sync.save_team_queries")
+    }
+
+    // One id can be in several teams, so an item is always looked up in one of them.
+    async fn team_library_item(&self, team: TeamId, item: TeamItemRef) -> Result<Option<TeamItem>, SyncError> {
+        let _ = (team, item);
+        unimplemented("sync.team_library_item")
+    }
+
+    async fn move_queries(&self, request: QueryMove) -> Result<QueryMoved, SyncError> {
+        let _ = request;
+        unimplemented("sync.move_queries")
+    }
+
+    // The moves not finished yet, and those a team refused since the app started.
+    async fn query_moves(&self) -> Result<Vec<QueryMoveStatus>, SyncError> {
+        unimplemented("sync.query_moves")
+    }
+
+    // Which copy stays, for a move whose source changed. Keeping the source also takes back a move that still waits.
+    async fn answer_query_move(&self, answer: QueryMoveAnswer) -> Result<(), SyncError> {
+        let _ = answer;
+        unimplemented("sync.answer_query_move")
+    }
+
+    // Copies under new ids, for a role that only reads and for a team this account leaves: of a team it no longer
+    // reaches or opens, only its own edits that never went up. Answers the ids of the copies.
+    async fn copy_team_items(&self, team: TeamId, items: Vec<TeamItemRef>) -> Result<Vec<TeamItemRef>, SyncError> {
+        let _ = (team, items);
+        unimplemented("sync.copy_team_items")
+    }
+
     async fn remove_team_items(&self, team: TeamId, items: Vec<TeamItemRef>) -> Result<TeamPublish, SyncError> {
         let _ = (team, items);
         unimplemented("sync.remove_team_items")
@@ -333,6 +373,69 @@ impl SecretsLeftOut {
     }
 }
 
+// Where a saved query lives (0157).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LibraryPlace {
+    Personal,
+    Team(TeamId),
+}
+
+// Folders and queries, by their ids in `from`. A folder brings everything in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueryMove {
+    pub from: LibraryPlace,
+    pub to: LibraryPlace,
+    // The folder of `to` that takes them, or its top level.
+    pub folder: Option<String>,
+    pub items: Vec<TeamItemRef>,
+}
+
+// `waiting` items stay in both places until the target has them.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct QueryMoved {
+    pub moved: u32,
+    pub waiting: u32,
+    // Each still where it was.
+    pub refused: Vec<(TeamItemRef, String)>,
+    // The pass's error code while items wait.
+    pub problem: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum QueryMoveState {
+    // The target does not have it yet, or its folder still holds something: the app hides the source copy.
+    Waiting,
+    // The target has it and the source changed since: both show until the person picks one. `source` names the source
+    // copy the choice is about.
+    SourceChanged { source: String },
+    // It is back where it was.
+    Refused { code: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueryMoveStatus {
+    pub item: TeamItemRef,
+    pub name: Option<String>,
+    pub from: LibraryPlace,
+    pub to: LibraryPlace,
+    pub state: QueryMoveState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum QueryMoveKeep {
+    Source,
+    // The source copy the person saw, as `SourceChanged` named it: one that changed again is asked about again.
+    Target { source: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueryMoveAnswer {
+    pub item: TeamItemRef,
+    pub from: LibraryPlace,
+    pub to: LibraryPlace,
+    pub keep: QueryMoveKeep,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UnsentState {
     Pending,
@@ -410,6 +513,14 @@ pub enum TeamLibraryError {
     PullOnly,
     #[error("{what} is not well formed")]
     Malformed { what: &'static str },
+    #[error("the item is no longer there")]
+    ItemGone,
+    #[error("the target holds another version of this item")]
+    ItemDiffers,
+    #[error("the item is still on its way from another move")]
+    StillMoving,
+    #[error("the item waits for a choice between two versions")]
+    InConflict,
     // An earlier delete did not finish: nothing of the owner's Team Library is read until one does.
     #[error("the Team Library data waits for its delete")]
     DeletePending,
@@ -460,6 +571,10 @@ impl TeamLibraryError {
             Self::NotPulled => "sync.team_library.not_pulled",
             Self::PullOnly => "sync.team_library.pull_only",
             Self::Malformed { .. } => "sync.team_library.malformed",
+            Self::ItemGone => "sync.team_library.item_gone",
+            Self::ItemDiffers => "sync.team_library.item_differs",
+            Self::StillMoving => "sync.team_library.still_moving",
+            Self::InConflict => "sync.team_library.in_conflict",
             Self::DeletePending => "sync.team_library.delete_pending",
             Self::DeleteFailed { .. } => "sync.team_library.delete_failed",
             Self::IdCaseCollision => "sync.team_library.id_case_collision",

@@ -3359,6 +3359,24 @@ msgstr ""
 
 #: crates/app/src/ui/editor/run_log.rs
 #, rust-format
+msgid ""
+"{error} It is not known whether the transaction was committed. Check the "
+"data before you run it again."
+msgstr ""
+"{error} Không rõ giao dịch đã được commit hay chưa. Hãy kiểm tra dữ liệu "
+"trước khi chạy lại."
+
+#: crates/app/src/ui/editor/run_log.rs
+#, rust-format
+msgid ""
+"{error} The server may have run the statement. Check the data before you run "
+"it again."
+msgstr ""
+"{error} Máy chủ có thể đã chạy câu lệnh này. Hãy kiểm tra dữ liệu trước khi "
+"chạy lại."
+
+#: crates/app/src/ui/editor/run_log.rs
+#, rust-format
 msgid "{error} This tab’s connection was lost; the next run opens a new one."
 msgstr ""
 "{error} Kết nối của tab này đã bị mất; lần chạy tiếp theo sẽ mở kết nối mới."

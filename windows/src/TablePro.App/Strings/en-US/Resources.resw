@@ -570,6 +570,14 @@
   <data name="ScriptLineNotRun" xml:space="preserve">
     <value>Not run.</value>
   </data>
+  <data name="ScriptLineCommitUnknown" xml:space="preserve">
+    <value>{0} It is not known whether the transaction was committed. Check the data before you run it again.</value>
+    <comment>{0} is the error and that the connection was lost.</comment>
+  </data>
+  <data name="ScriptLineWriteUnknown" xml:space="preserve">
+    <value>{0} The server may have run the statement. Check the data before you run it again.</value>
+    <comment>{0} is the error and that the connection was lost.</comment>
+  </data>
   <data name="ScriptLineLostInTransaction" xml:space="preserve">
     <value>{0} This tab's connection was lost, so the server rolled back its open transaction.</value>
     <comment>{0} is the error.</comment>

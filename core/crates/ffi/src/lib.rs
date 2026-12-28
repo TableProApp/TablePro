@@ -5,6 +5,8 @@ mod ai;
 #[cfg(target_os = "android")]
 mod android;
 mod app_link;
+mod app_ssh_key;
+mod backup;
 pub mod batch_sink;
 mod cancel_token;
 mod catalog;
@@ -49,6 +51,7 @@ mod library;
 mod library_contents;
 mod library_details;
 mod library_writes;
+mod login_answers;
 mod maintenance;
 mod masking;
 mod mcp;
@@ -104,6 +107,7 @@ pub use ai::{
     ai_providers,
 };
 pub use app_link::{AppLinkInfo, parse_app_link};
+pub use app_ssh_key::{AppSshKey, app_ssh_key};
 pub use cancel_token::CancelToken;
 pub use catalog::{ColumnEntry, ObjectEntry, ObjectKindTag, ObjectScopeArg, SchemaEntry, TableName};
 pub use catalog_change::{
@@ -138,7 +142,7 @@ pub use dump::{
     DumpSkipRecord,
 };
 pub use editor::{QueryEditor, RunSettings};
-pub use editor_drafts::EditorDraftStore;
+pub use editor_drafts::{EditorDraftInfo, EditorDraftStore};
 pub use engine::{
     EngineBrowse, EngineCell, EngineCellEdit, EngineColumn, EngineColumnDefinition, EngineColumnKind,
     EngineColumnReorder, EngineConnectBackFailure, EngineDebugArgument, EngineDebugArgumentValue,
@@ -303,6 +307,9 @@ pub use sync::{
     LocalUseInfo, TeamDeclinedArg, TeamFolderArg, TeamImportedEditArg, TeamLibraryImportArg, TeamLibraryItemInfo,
     TeamLibraryItemRef, TeamLibraryKindTag, TeamLibraryOwnerArg, TeamLibraryTeamInfo, TeamPublishInfo, TeamQueryArg,
     TeamScopeStatusInfo, UnsentTeamEditInfo, UnsentTeamEditTag,
+};
+pub use sync::{
+    QueryMoveInfo, QueryMoveKeepTag, QueryMoveStateTag, QueryMoveStatusInfo, QueryPlaceTag, RefusedQueryMoveInfo,
 };
 pub use sync::{
     TeamAccessTag, TeamConnectionShownInfo, TeamConversionInfo, TeamConversionPhaseTag, TeamEncryptionBlockerTag,

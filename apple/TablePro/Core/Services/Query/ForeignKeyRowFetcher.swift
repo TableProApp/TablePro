@@ -19,10 +19,23 @@ enum ForeignKeyRowFetcher {
         let foreignKeys: [String: JSONForeignKeyRef]
     }
 
-    enum FetchFailure: LocalizedError {
+    struct KeyPart: Equatable, Sendable {
+        let referencedColumn: String
+        let columnTypeName: String?
+        let value: String
+    }
+
+    enum FetchFailure: LocalizedError, Equatable {
         case noConnection
         // SQL Server text read with U+FFFD can name another row.
         case unreadableKey
+        case missingKeyColumn(String)
+        case binaryKeyColumn(String)
+        case nullKeyColumn(String)
+        case blankKeyColumn(String)
+
+        // The row's own key stops the read, so another try can only answer the same.
+        var isAboutKey: Bool { self != .noConnection }
 
         static var unreadableKeyMessage: String {
             String(localized: "This key holds text the server sent in a form that could not be read, so its row cannot be found.")
@@ -32,11 +45,50 @@ enum ForeignKeyRowFetcher {
             switch self {
             case .noConnection: return String(localized: "No database connection")
             case .unreadableKey: return Self.unreadableKeyMessage
+            case .missingKeyColumn(let column):
+                return String(
+                    format: String(localized: "This key also uses “%@”, whose value is not in this result, so its row cannot be found."),
+                    column
+                )
+            case .binaryKeyColumn(let column):
+                return String(
+                    format: String(localized: "This key also uses “%@”, which holds binary data, so its row cannot be found."),
+                    column
+                )
+            case .nullKeyColumn(let column):
+                return String(
+                    format: String(localized: "This key also uses “%@”, which is NULL, so there is no referenced row."),
+                    column
+                )
+            case .blankKeyColumn(let column):
+                return String(
+                    format: String(localized: "The referenced row has a blank “%@”, and a filter cannot look for a blank value."),
+                    column
+                )
             }
         }
     }
 
     private static let logger = Logger(subsystem: "com.TablePro", category: "ForeignKeyRowFetcher")
+
+    // Every column of the constraint with the value the row holds in it. By some of them the read finds another row.
+    static func keyParts(of reference: JSONForeignKeyRef, value: String, databaseType: DatabaseType) throws -> [KeyPart] {
+        if let empty = reference.nullSibling { throw FetchFailure.nullKeyColumn(empty.column) }
+        let own = KeyPart(
+            referencedColumn: reference.referencedColumn, columnTypeName: reference.columnTypeName, value: value
+        )
+        let parts = try [own] + reference.siblings.map { sibling -> KeyPart in
+            guard let cell = sibling.value else { throw FetchFailure.missingKeyColumn(sibling.column) }
+            guard let text = cell.asText else { throw FetchFailure.binaryKeyColumn(sibling.column) }
+            return KeyPart(
+                referencedColumn: sibling.referencedColumn, columnTypeName: sibling.columnTypeName, value: text
+            )
+        }
+        guard !parts.contains(where: { RowMatchPolicy.holdsUnreadableText(.text($0.value), databaseType: databaseType) }) else {
+            throw FetchFailure.unreadableKey
+        }
+        return parts
+    }
 
     /// The referenced row, or nil when the key matches nothing. Two callers share this so the
     /// popover and the inspector cannot end up reading a foreign key two different ways.
@@ -55,14 +107,13 @@ enum ForeignKeyRowFetcher {
         value: String,
         includeForeignKeys: Bool = false
     ) async throws -> FetchedRow? {
-        guard !RowMatchPolicy.holdsUnreadableText(.text(value), databaseType: databaseType) else {
-            throw FetchFailure.unreadableKey
-        }
+        let key = try keyParts(of: reference, value: value, databaseType: databaseType)
         guard DatabaseManager.shared.driver(for: origin.connectionId) != nil else {
             throw FetchFailure.noConnection
         }
         let target = ForeignKeyTargetScope.resolve(
             origin: origin,
+            referencedDatabase: reference.referencedDatabase,
             referencedSchema: reference.referencedSchema,
             databaseType: databaseType
         )
@@ -75,13 +126,22 @@ enum ForeignKeyRowFetcher {
                 databaseType: databaseType,
                 quote: driver.quoteIdentifier
             )
+            let names = try await StarSelectList.names(
+                ofTable: reference.referencedTable, schema: target.schema, databaseType: databaseType, driver: driver
+            )
             let query = ForeignKeyPreviewQuery.singleRow(
                 quotedTable: quotedTable,
-                quotedColumn: driver.quoteIdentifier(reference.referencedColumn),
-                escapedValue: driver.escapeStringLiteral(value),
+                key: key.map { part in
+                    ForeignKeyPreviewQuery.KeyColumn(
+                        quotedName: driver.quoteIdentifier(part.referencedColumn),
+                        escapedValue: driver.escapeStringLiteral(part.value),
+                        typedLiteral: part.columnTypeName.flatMap { driver.literal(for: .text(part.value), valueType: $0) }
+                    )
+                },
                 stringLiteralPrefix: SQLStringLiteralPrefix.forDatabaseType(databaseType),
                 dialect: dialect,
-                driver: driver.plugin
+                driver: driver.plugin,
+                columns: names?.map(driver.quoteIdentifier).joined(separator: ", ") ?? "*"
             )
             return try await driver.execute(query: query)
         }
@@ -89,9 +149,26 @@ enum ForeignKeyRowFetcher {
         let masked = result.masked(by: policy, table: reference.referencedTable)
         guard let firstRow = masked.rows.first else { return nil }
 
-        let foreignKeys = includeForeignKeys
-            ? await referencedTableForeignKeys(target: target, reference: reference)
-            : [:]
+        let nested = includeForeignKeys ? await referencedTableForeignKeys(target: target, reference: reference) : [:]
+        var foreignKeys = JSONForeignKeyRef.references(
+            nested,
+            columnTypeNames: Dictionary(
+                zip(result.columns, result.columnTypes).compactMap { column, type in
+                    type.rawType.map { (column, $0) }
+                },
+                uniquingKeysWith: { first, _ in first }
+            ),
+            cell: { name in
+                result.columns.firstIndex(of: name).flatMap { firstRow.indices.contains($0) ? firstRow[$0] : nil }
+            }
+        )
+
+        // A key that names no database means its own table's, and the next read starts from the first row's scope.
+        if let database = reference.referencedDatabase {
+            for column in foreignKeys.keys where foreignKeys[column]?.referencedDatabase == nil {
+                foreignKeys[column]?.referencedDatabase = database
+            }
+        }
 
         return FetchedRow(
             columns: result.columns,
@@ -112,12 +189,12 @@ enum ForeignKeyRowFetcher {
     private static func referencedTableForeignKeys(
         target targetScope: DatabaseScope,
         reference: JSONForeignKeyRef
-    ) async -> [String: JSONForeignKeyRef] {
+    ) async -> [String: ForeignKeyInfo] {
         if let cached = SchemaForeignKeyStore.shared.foreignKeysByColumn(
             for: targetScope,
             table: reference.referencedTable
         ) {
-            return cached.mapValues(JSONForeignKeyRef.init)
+            return cached
         }
 
         do {
@@ -126,10 +203,7 @@ enum ForeignKeyRowFetcher {
             let fetched = try await DatabaseManager.shared.withMetadataDriver(scope: targetScope) { driver in
                 try await driver.fetchForeignKeys(table: table, schema: schema)
             }
-            return Dictionary(
-                fetched.map { ($0.column, JSONForeignKeyRef($0)) },
-                uniquingKeysWith: { first, _ in first }
-            )
+            return ForeignKeyConstraintSpan.byColumn(fetched)
         } catch {
             logger.error("Nested foreign key metadata fetch failed: \(error.localizedDescription)")
             return [:]

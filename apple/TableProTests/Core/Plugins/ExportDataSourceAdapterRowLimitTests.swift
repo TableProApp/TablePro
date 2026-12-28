@@ -128,22 +128,23 @@ struct ExportDataSourceAdapterRowLimitTests {
         schema: String,
         scope: PluginExportRowScope,
         windows: Bool = false
-    ) -> String? {
+    ) async throws -> String? {
         let recorder = StreamRecordingDriver(windows: windows)
         let driver = PluginDriverAdapter(
             connection: TestFixtures.makeConnection(type: type), pluginDriver: recorder
         )
         let adapter = ExportDataSourceAdapter(driver: driver, databaseType: type)
-        _ = adapter.streamRows(for: PluginExportTable(
+        let rows = adapter.streamRows(for: PluginExportTable(
             name: table, databaseName: schema, tableType: "table", schema: schema, kind: .table,
             rowScope: scope
         ))
+        for try await _ in rows {}
         return recorder.streamedQueries.last
     }
 
     @Test("A scoped SQL Server export limits its rows with TOP")
-    func sqlServerScopedExport() {
-        let query = streamedQuery(
+    func sqlServerScopedExport() async throws {
+        let query = try await streamedQuery(
             type: .mssql, table: "orders", schema: "dbo",
             scope: PluginExportRowScope(filter: "total > 10", rowLimit: 10)
         )
@@ -151,8 +152,8 @@ struct ExportDataSourceAdapterRowLimitTests {
     }
 
     @Test("A scoped Oracle export of one column limits its rows with FETCH FIRST and sorts nothing")
-    func oracleScopedExport() {
-        let query = streamedQuery(
+    func oracleScopedExport() async throws {
+        let query = try await streamedQuery(
             type: .oracle, table: "ORDERS", schema: "HR",
             scope: PluginExportRowScope(rowLimit: 10, columns: ["DOCUMENT"])
         )
@@ -160,8 +161,8 @@ struct ExportDataSourceAdapterRowLimitTests {
     }
 
     @Test("A scoped export takes the window of a driver that knows its server's release")
-    func driverWindowsTheScopedExport() {
-        let query = streamedQuery(
+    func driverWindowsTheScopedExport() async throws {
+        let query = try await streamedQuery(
             type: .oracle, table: "ORDERS", schema: "HR",
             scope: PluginExportRowScope(filter: "TOTAL > 10", rowLimit: 10, columns: ["DOCUMENT"]), windows: true
         )
@@ -169,14 +170,14 @@ struct ExportDataSourceAdapterRowLimitTests {
     }
 
     @Test("A repeated export column is aliased only in the driver's window")
-    func repeatedColumnIsAliasedInTheWindow() {
+    func repeatedColumnIsAliasedInTheWindow() async throws {
         let scope = PluginExportRowScope(rowLimit: 10, columns: ["ID", "ID"])
         #expect(
-            streamedQuery(type: .oracle, table: "ORDERS", schema: "HR", scope: scope, windows: true)
+            try await streamedQuery(type: .oracle, table: "ORDERS", schema: "HR", scope: scope, windows: true)
                 == WindowingDriverStub.window("SELECT \"ID\", \"ID\" AS \"tablepro_1\" FROM \"HR\".\"ORDERS\"", limit: 10)
         )
         #expect(
-            streamedQuery(type: .oracle, table: "ORDERS", schema: "HR", scope: scope)
+            try await streamedQuery(type: .oracle, table: "ORDERS", schema: "HR", scope: scope)
                 == "SELECT \"ID\", \"ID\" FROM \"HR\".\"ORDERS\" FETCH FIRST 10 ROWS ONLY"
         )
     }
@@ -216,8 +217,8 @@ struct ExportDataSourceAdapterRowLimitTests {
     }
 
     @Test("A scoped MySQL export keeps LIMIT")
-    func mysqlScopedExport() {
-        let query = streamedQuery(
+    func mysqlScopedExport() async throws {
+        let query = try await streamedQuery(
             type: .mysql, table: "orders", schema: "shop",
             scope: PluginExportRowScope(filter: "total > 10", rowLimit: 10)
         )

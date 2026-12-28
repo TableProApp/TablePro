@@ -418,6 +418,16 @@ struct MySQLExportCatalogTests {
         #expect(state.charset == "utf8mb4")
     }
 
+    @Test("The bulk column read marks the columns `SELECT *` leaves out")
+    func informationSchemaColumnsMarkInvisible() async throws {
+        let server = CatalogServer(answers: [[
+            ["orders", "my_row_id", "bigint unsigned", nil, "NO", "PRI", nil, "auto_increment INVISIBLE", "", nil],
+            ["orders", "total", "decimal(10,2)", nil, "YES", "", nil, "", "", nil],
+        ]])
+        let columns = try await makeCatalog(server).informationSchemaColumns(schema: nil, table: nil)
+        #expect(columns["orders"]?.map { $0.isInvisible } == [true, false])
+    }
+
     @Test("Opening a verbatim read scope saves the settings, holds the session, then sets them")
     func openVerbatimReadScope() async throws {
         let server = CatalogServer(answers: [[["sql_mode", "STRICT_TRANS_TABLES"], ["time_zone", "SYSTEM"]]])

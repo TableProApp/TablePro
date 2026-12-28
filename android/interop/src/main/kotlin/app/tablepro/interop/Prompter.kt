@@ -31,7 +31,7 @@ public sealed interface PromptReply {
 /** The core blocks a thread it keeps for this until [prompter] answers or [questions] ends. */
 internal class PrompterAdapter(
     private val prompter: Prompter,
-    private val questions: Job,
+    @Volatile var questions: Job,
 ) : HostPrompter {
     override fun prompt(prompt: PromptRequest): PromptAnswer =
         // What is thrown here would reach Rust as an answer (uniffi-rs#3138).

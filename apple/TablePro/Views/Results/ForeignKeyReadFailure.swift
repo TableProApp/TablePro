@@ -10,7 +10,7 @@ import TableProPluginKit
 struct ForeignKeyReadFailure: Equatable {
     let title: String
     let message: String
-    // False where the same read can only answer the same: a key that holds text nobody can read.
+    // False where the same read can only answer the same: a key that holds text nobody can read, or lacks a column.
     let canRetry: Bool
 
     init(table: String, message: String, canRetry: Bool = true) {
@@ -29,7 +29,7 @@ struct ForeignKeyReadFailure: Equatable {
                 .lazy
                 .map { $0.trimmingCharacters(in: .whitespaces) }
                 .first { !$0.isEmpty } ?? message,
-            canRetry: (error as? ForeignKeyRowFetcher.FetchFailure) != .unreadableKey
+            canRetry: (error as? ForeignKeyRowFetcher.FetchFailure)?.isAboutKey != true
         )
     }
 }

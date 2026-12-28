@@ -15,6 +15,7 @@ internal struct JoinQuerySQLWriter {
     internal let schema: String?
     internal let quote: (String) -> String
     internal var stringEscapes: SQLStringEscapes?
+    internal var server: PluginServerIdentity?
 
     internal func sql(for draft: JoinQueryDraft) -> String? {
         guard let first = draft.tables.first else { return nil }
@@ -69,7 +70,8 @@ internal struct JoinQuerySQLWriter {
             quoteIdentifier: { "\(quote(table.text)).\(quote($0))" },
             stringLiteralPrefix: SQLStringLiteralPrefix.forDatabaseType(databaseType),
             databaseType: databaseType,
-            stringEscapes: stringEscapes
+            stringEscapes: stringEscapes,
+            server: server
         )
         return generator.generateCondition(from: filter.tableFilter)
     }

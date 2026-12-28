@@ -463,7 +463,8 @@ final class QueryExecutor {
     static func parseSchemaMetadata(
         _ schema: FetchedTableSchema,
         rowMatchExcludedTypePrefixes: [String] = [],
-        rowMatchTextTypePrefixes: [String] = []
+        rowMatchTextTypePrefixes: [String] = [],
+        readsWholeFloats: Bool = false
     ) -> ParsedSchemaMetadata {
         var defaults: [String: String?] = [:]
         var nullable: [String: Bool] = [:]
@@ -475,14 +476,7 @@ final class QueryExecutor {
             identity[col.name] = col.identityKind
             declaredTypes[col.name] = col.dataType
         }
-        var fks: [String: ForeignKeyInfo]?
-        if let foreignKeys = schema.foreignKeys {
-            var byColumn: [String: ForeignKeyInfo] = [:]
-            for fk in foreignKeys {
-                byColumn[fk.column] = fk
-            }
-            fks = byColumn
-        }
+        let fks = schema.foreignKeys.map(ForeignKeyConstraintSpan.byColumn)
         let viewTarget = schema.viewRowEditing?.writeTarget
         if let viewTarget {
             overlayBaseColumns(of: viewTarget, defaults: &defaults, nullable: &nullable, identity: &identity)
@@ -499,6 +493,9 @@ final class QueryExecutor {
                 comments[col.name] = comment
             }
         }
+        let floatColumns = readsWholeFloats
+            ? Set(schema.columns.filter { MySQLServerValues.isFloatWithoutDecimals($0.dataType) }.map(\.name))
+            : []
         return ParsedSchemaMetadata(
             columnDefaults: defaults,
             columnForeignKeys: fks,
@@ -515,7 +512,8 @@ final class QueryExecutor {
             isAuthoritative: true,
             rowMatchPolicy: RowMatchPolicy(
                 excludedColumns: columns(in: schema.columns, typedAnyOf: rowMatchExcludedTypePrefixes),
-                textColumns: columns(in: schema.columns, typedAnyOf: rowMatchTextTypePrefixes)
+                textColumns: columns(in: schema.columns, typedAnyOf: rowMatchTextTypePrefixes).subtracting(floatColumns),
+                floatColumns: floatColumns
             ),
             columnDeclaredTypes: declaredTypes,
             viewRowEditing: schema.viewRowEditing

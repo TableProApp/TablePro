@@ -32,6 +32,16 @@ struct SQLBuilderSingleRowLookupTests {
         #expect(lookup([("code", "abc")]) == "SELECT * FROM \"parent\" WHERE \"code\" = 'abc' LIMIT 1 OFFSET 0")
     }
 
+    @Test("The row is read with its invisible columns")
+    func invisibleColumnsAreRead() {
+        let columns = [
+            ColumnInfo(name: "code", typeName: "varchar(9)", ordinalPosition: 0),
+            ColumnInfo(name: "note", typeName: "text", ordinalPosition: 1, isInvisible: true)
+        ]
+        #expect(lookup([("code", "abc")], columns: columns, type: .mysql)
+            == "SELECT `code`, `note` FROM `parent` WHERE `code` = 'abc' LIMIT 1 OFFSET 0")
+    }
+
     @Test("A composite key matches every pair, so another tenant's row cannot answer")
     func compositeKeyMatchesEveryPair() {
         #expect(

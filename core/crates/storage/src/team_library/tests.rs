@@ -540,3 +540,29 @@ fn a_save_is_one_write_with_what_the_state_file_still_needs() {
     assert_eq!(team.envelopes, [envelope("e2")]);
     assert_eq!(store.local_blocking("team_a").expect("read").questions, [question]);
 }
+
+// An older build's file names no moves, and one with none is written as that build wrote it.
+#[test]
+fn a_move_that_waits_is_read_back_and_a_file_without_moves_opens() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let store = TeamLibraryStore::new(&paths(&root), owner("o", "a"));
+    let arrival = TeamLibraryArrival {
+        kind: TeamLibraryKind::Query,
+        id: "q1".to_owned(),
+        from: None,
+        to: Some("team_a".to_owned()),
+        digest: "d".to_owned(),
+    };
+    store
+        .put_items_blocking("team_a", vec![item(TeamLibraryKind::Query, "q1", "a")])
+        .expect("put");
+    store
+        .update_local_blocking("team_a", |local| local.arrivals.push(arrival.clone()))
+        .expect("local");
+    let reopened = TeamLibraryStore::new(&paths(&root), owner("o", "a"));
+
+    assert_eq!(reopened.local_blocking("team_a").expect("read").arrivals, [arrival]);
+    let old: TeamLibraryLocal = serde_json::from_value(json!({"team_id": "team_a"})).expect("an older file");
+    assert!(old.arrivals.is_empty());
+    assert!(serde_json::to_value(&old).expect("written").get("arrivals").is_none());
+}

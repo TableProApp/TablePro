@@ -41,6 +41,7 @@ struct RewindExecutor {
         let queries = planner.readQueries()
         let route = DatabaseManager.shared.executionRoute(for: scope)
         let recordedColumns = record.operations.first?.columns ?? []
+        let recordedTypes = Array((record.columnTypeNames ?? [:]).values)
         let matchingByName = PluginManager.shared.supportsFieldRemoval(for: connection.type)
         /// Untracked: nothing offers a Stop for a rewind plan, so registering it only exposed the
         /// read to whatever else on the connection was being cancelled.
@@ -52,7 +53,7 @@ struct RewindExecutor {
             var rows: [RewindCurrentRow] = []
             for query in queries {
                 rows.append(contentsOf: RewindCurrentRow.rows(
-                    of: try await driver.execute(query: query),
+                    of: try await MySQLServerValues.execute(query: query, typeNames: recordedTypes, on: driver),
                     alignedTo: recordedColumns,
                     matchingByName: matchingByName
                 ))

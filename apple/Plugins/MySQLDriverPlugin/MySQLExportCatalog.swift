@@ -555,7 +555,7 @@ nonisolated struct MySQLExportCatalog: Sendable {
                 createTableDefaults: createTableDefaultsByTable[tableName]
             )
 
-            let column = PluginColumnInfo(
+            var column = PluginColumnInfo(
                 name: name,
                 dataType: normalizedType,
                 isNullable: isNullable,
@@ -571,6 +571,7 @@ nonisolated struct MySQLExportCatalog: Sendable {
                 generationExpression: row[safe: 9]?.asText?.nilIfEmpty,
                 generationKind: mysqlGenerationKind(extra: extra)
             )
+            column.isInvisible = mysqlColumnIsInvisible(extra: extra)
 
             allColumns[tableName, default: []].append(column)
         }

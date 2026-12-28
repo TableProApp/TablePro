@@ -144,3 +144,36 @@ struct ColumnDefinitionIdentityTests {
         #expect(withoutKind.generatedByDefault() == withoutKind)
     }
 }
+
+struct ColumnDefinitionInvisibleTests {
+    private var hidden: EditableColumnDefinition {
+        .from(ColumnInfo(
+            name: "my_row_id", dataType: "BIGINT", isNullable: false, isPrimaryKey: true, isInvisible: true
+        ))
+    }
+
+    @Test("An invisible column stays invisible through an edit and back to the driver")
+    func structureKeepsInvisible() {
+        var edited = hidden
+        edited.comment = "key"
+        #expect(edited.isInvisible)
+        #expect(edited.toPlugin().isInvisible)
+        #expect(edited.toColumnInfo().isInvisible)
+    }
+
+    @Test("A column copied to the clipboard stays invisible, and an older clipboard decodes as visible")
+    func clipboardKeepsInvisible() throws {
+        let copied = try JSONEncoder().encode(hidden)
+        #expect(try JSONDecoder().decode(EditableColumnDefinition.self, from: copied).isInvisible)
+
+        let older = try JSONEncoder().encode(EditableColumnDefinition.placeholder())
+        #expect(!String(decoding: older, as: UTF8.self).contains("isInvisible"))
+        #expect(try !JSONDecoder().decode(EditableColumnDefinition.self, from: older).isInvisible)
+    }
+
+    @Test("A paste keeps a column invisible only in the same kind of database")
+    func pasteIntoAnotherEngineIsVisible() {
+        #expect(hidden.pasted(from: .mysql, into: .mysql, showsExpression: true).isInvisible)
+        #expect(!hidden.pasted(from: .mysql, into: .postgresql, showsExpression: true).isInvisible)
+    }
+}

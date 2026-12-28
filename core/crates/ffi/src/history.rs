@@ -204,7 +204,8 @@ impl QueryHistoryStore {
 
 #[uniffi::export]
 impl QueryHistoryStore {
-    // None when the engine withholds the statement, the session is offline, or the text is past the store's cap.
+    // None when the engine withholds the statement or the text is past the store's cap. A session that ended meanwhile
+    // still records what it ran.
     pub async fn record(&self, session: Arc<DatabaseSession>, run: HistoryRun) -> Result<Option<i64>, CoreError> {
         let history = self.history.clone();
         let session = session.session().clone();
@@ -443,14 +444,8 @@ fn members(store: &ConnectionStore, project: Uuid) -> Result<Option<Vec<Uuid>>, 
     }))
 }
 
-// Without a dialect nobody can say which statements hold a secret, so nothing is kept.
 fn kept(session: &Session, run: HistoryRun) -> Option<NewEntry> {
-    let connection = session.id();
-    let Some(dialect) = session.current_dialect() else {
-        tracing::debug!(%connection, "no dialect, so the run is not recorded");
-        return None;
-    };
-    if withheld(connection, &run.sql, dialect.as_ref()) {
+    if withheld(session.id(), &run.sql, session.known_dialect().as_ref()) {
         return None;
     }
     let metadata = session.metadata();

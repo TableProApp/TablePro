@@ -290,7 +290,7 @@ internal extension MySQLPluginDriver {
 
 internal extension PluginColumnInfo {
     func withColumnCheck(_ columnCheck: String?) -> PluginColumnInfo {
-        PluginColumnInfo(
+        var column = PluginColumnInfo(
             name: name,
             dataType: dataType,
             isNullable: isNullable,
@@ -313,5 +313,7 @@ internal extension PluginColumnInfo {
             classificationTypeName: classificationTypeName,
             columnCheck: columnCheck
         )
+        column.isInvisible = isInvisible
+        return column
     }
 }

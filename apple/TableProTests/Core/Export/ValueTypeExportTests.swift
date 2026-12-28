@@ -75,6 +75,22 @@ struct ValueTypeExportTests {
         #expect(plain.rows == [["1", "7"], ["2", "a"]])
     }
 
+    @Test("Held rows of a table name its generated columns, which an INSERT leaves out")
+    func heldRowsNameGeneratedColumns() async throws {
+        let rows = TableRows.from(
+            queryRows: [["1", "2"]],
+            columns: ["a", "g"],
+            columnTypes: [.integer(rawType: "int"), .integer(rawType: "int")],
+            generatedColumns: ["g"]
+        )
+        let source = QueryResultExportDataSource(tableRows: rows, databaseType: .mysql, driver: nil)
+        let columns = try await source.fetchColumns(table: "t", databaseName: "")
+        #expect(columns.map(\.name) == ["g"])
+        #expect(columns.allSatisfy { $0.isGenerated })
+        #expect(try await read(source.streamRows(for: Self.table)).rows == [["1", "2"]])
+        #expect(try await heldRows(valueTypes: [:]).fetchColumns(table: "t", databaseName: "").isEmpty)
+    }
+
     @Test("Held rows with no types add nothing")
     func untypedRowsAddNothing() async throws {
         let rows = try await read(heldRows(valueTypes: [1: [nil, nil]]).streamRows(for: Self.readingTypes))

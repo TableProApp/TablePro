@@ -129,8 +129,8 @@ internal struct RowInspectorView: View {
             isEditable: context.isEditable && !context.isRowDeleted,
             databaseType: connection.type,
             onPopOut: popOut,
-            onFollowForeignKey: { value, info in
-                commandActions?.followForeignKey(value: value, info: info)
+            onFollowForeignKey: { value, reference in
+                commandActions?.followForeignKey(value: value, reference: reference)
             }
         )
     }
@@ -140,7 +140,7 @@ internal struct RowInspectorView: View {
             viewModel: state.jsonViewModel,
             snapshot: context.jsonRow,
             onOpenReferencedTable: { reference, value in
-                commandActions?.openForeignKeyTable(reference: reference, value: value)
+                commandActions?.followForeignKey(value: value, reference: reference)
             }
         )
     }

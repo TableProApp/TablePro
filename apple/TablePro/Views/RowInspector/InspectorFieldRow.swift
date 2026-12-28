@@ -4,16 +4,24 @@
 //
 
 import SwiftUI
+import TableProPluginKit
 
 // A field's jump to the row its foreign key names.
 internal struct ForeignKeyJump {
     internal let title: String
     internal let perform: () -> Void
 
-    internal init?(field: FieldEditState, follow: ((String, ForeignKeyInfo) -> Void)?) {
+    // `fields` hold the constraint's other columns. One of them NULL references nothing, and one with no single value
+    // names no row.
+    internal init?(field: FieldEditState, among fields: [FieldEditState], follow: ((String, JSONForeignKeyRef) -> Void)?) {
         guard let follow, let info = field.foreignKey, let value = field.followedForeignKeyValue else { return nil }
+        let siblings = fields.filter { sibling in info.siblings.contains { $0.column == sibling.columnName } }
+        guard siblings.allSatisfy({ $0.heldKeyValue.map { $0 != .null } ?? false }) else { return nil }
+        let reference = JSONForeignKeyRef(info) { name in
+            siblings.first { $0.columnName == name }?.heldKeyValue
+        }
         title = String(format: String(localized: "Go to %1$@ %2$@"), info.referencedTable, value)
-        perform = { follow(value, info) }
+        perform = { follow(value, reference) }
     }
 }
 

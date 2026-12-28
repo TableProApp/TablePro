@@ -88,7 +88,7 @@ public sealed class QueryHistory : IDisposable
         _store = store;
     }
 
-    // Null when the engine withholds the statement, such as one that sets a password, or the session is offline.
+    // Null when the engine withholds the statement, such as one that sets a password.
     public async Task<long?> RecordAsync(
         DatabaseSession session,
         HistoryRun run,

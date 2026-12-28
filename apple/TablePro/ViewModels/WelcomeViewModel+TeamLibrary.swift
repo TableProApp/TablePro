@@ -46,14 +46,9 @@ extension WelcomeViewModel {
     func deleteTeamConnections(rowIDs: [UUID]) {
         let library = TeamLibrary.shared
         let connections = rowIDs.compactMap { library.content.connection(rowID: $0) }
-        TeamLibraryDeletion.run(.connections(connections, teamName: { library.teamName(of: $0) })) { [storage] in
-            // As deleting a saved connection does: an open window keeps no password to reconnect with.
-            for id in rowIDs where library.content.connection(rowID: id) == nil {
-                storage.setSharedRowSecrets([:], for: id)
-            }
-        } showConflicts: { [weak self] in
+        TeamLibraryDeletion.run(.connections(connections, teamName: { library.teamName(of: $0) }), showConflicts: { [weak self] in
             self?.activeSheet = .teamLibraryConflicts
-        }
+        })
     }
 
     func presentTeamLibraryConflicts() {

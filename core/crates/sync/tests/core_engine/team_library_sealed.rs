@@ -15,13 +15,14 @@ use tablepro_sync::api::key_flows::{RecordBody, RecordToOpen, RecordToSeal, Team
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::state::{FloorCopy, HeldReason, HeldRow, Row, RowKey, RowRange, Table};
 use tablepro_sync::api::team_library::{
-    TeamConnection, TeamFolder, TeamItemRef, TeamLibraryControl, TeamPublish, TeamQuery, TeamSecret, TeamSecrets,
+    LibraryPlace, QueryMove, TeamConnection, TeamFolder, TeamItemRef, TeamLibraryControl, TeamPublish, TeamQuery,
+    TeamSecret, TeamSecrets,
 };
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::{ScopeOwner, StoredRecord};
 use uuid::Uuid;
 
-use super::device::{Call, Device};
+use super::device::{Call, Device, PersonalLibrary};
 use super::harness::new_account;
 
 pub(super) const FIRST: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00A1;
@@ -1739,4 +1740,50 @@ async fn an_edit_of_an_editor_made_a_viewer_waits_for_the_role() {
     editor.pass().await;
     assert!(is_sealed(&world.body(FIRST)));
     assert_eq!(problem(&editor, world.team).await, None);
+}
+
+// Moved in it is only ciphertext to the server, and moved out the team's copy is a sealed deletion (0157).
+#[tokio::test]
+async fn a_query_moves_in_and_out_of_an_encrypted_team_sealed() {
+    let world = shared_world().await;
+    let account = new_account();
+    world.server.set_role(world.team, account, Some(Role::Editor));
+    let dir = tempfile::tempdir().unwrap();
+    let library = PersonalLibrary::with_saved_queries();
+    let queries = Arc::clone(&library.saved_queries[0]);
+    let editor = Device::with_team_library_over(&world.server, account, "dev_mover", dir.path(), Some(library)).await;
+    editor.genesis().await;
+    editor.pass().await;
+    world.owner.pass().await;
+    world.owner.keys.confirm_member(world.team, account).await.unwrap();
+    let mine = id(SECOND).to_uppercase();
+    queries.put(&mine, json!({"name": "Revenue", "query": "select 2", "sort_order": 0}));
+    editor.pass().await;
+    let request = |from, to| QueryMove {
+        from,
+        to,
+        folder: None,
+        items: vec![TeamItemRef {
+            kind: TeamLibraryKind::Query,
+            id: id(SECOND),
+        }],
+    };
+    let (personal, team) = (LibraryPlace::Personal, LibraryPlace::Team(world.team));
+
+    let into = editor.sync.move_queries(request(personal, team)).await.unwrap();
+    let sealed = is_sealed(&world.body(SECOND));
+    world.viewer.pass().await;
+    let shown = sql(&world.viewer, world.team, SECOND);
+    let left = queries.get(&mine);
+    let out = editor.sync.move_queries(request(team, personal)).await.unwrap();
+    editor.pass().await;
+    world.viewer.pass().await;
+
+    assert_eq!((into.moved, into.waiting, into.refused), (1, 0, Vec::new()));
+    assert!(sealed);
+    assert_eq!(shown.as_deref(), Some("select 2"));
+    assert_eq!(left, None);
+    assert_eq!((out.moved, out.waiting, out.refused), (1, 0, Vec::new()));
+    assert_eq!(sql(&world.viewer, world.team, SECOND), None);
+    assert_eq!(queries.get(&mine).unwrap()["query"], json!("select 2"));
 }

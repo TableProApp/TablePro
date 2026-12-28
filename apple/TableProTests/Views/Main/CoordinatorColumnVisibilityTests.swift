@@ -113,6 +113,51 @@ struct CoordinatorColumnVisibilityTests {
         #expect(tab.columnLayout.hiddenColumns == ["name"])
     }
 
+    @Test("A table's exported rows name its generated columns and no identity, with or without a column read")
+    func exportedRowsNameGeneratedColumns() throws {
+        let (coordinator, tabManager) = makeCoordinator()
+        defer { coordinator.teardown() }
+        let tabId = addTableTab(to: tabManager, tableName: "orders")
+        let tab = try #require(tabManager.tabs.first { $0.id == tabId })
+        coordinator.tabSessionRegistry.setTableRows(
+            TableRows.from(
+                queryRows: [["1", "2"]],
+                columns: ["id", "g"],
+                columnTypes: [.integer(rawType: "INT"), .integer(rawType: "INT")],
+                columnIdentity: ["id": .always],
+                generatedColumns: ["id", "g"]
+            ),
+            for: tabId
+        )
+        #expect(coordinator.exportedRows(of: tab).generatedColumns == ["g"])
+
+        let id = ColumnInfo(name: "id", dataType: "INT", isNullable: false, isPrimaryKey: true, identityKind: .always)
+        coordinator.schemaColumns.store(
+            SchemaColumnStore.Entry(fetchedColumns: [id]),
+            for: coordinator.schemaColumnsKey("orders", scope: coordinator.scope(for: tab))
+        )
+        #expect(coordinator.exportedRows(of: tab).generatedColumns.isEmpty)
+
+        var query = tab
+        query.tabType = .query
+        #expect(coordinator.exportedRows(of: query).generatedColumns.isEmpty)
+    }
+
+    @Test("A page names every column of a table with an invisible key, and any other table keeps `*`")
+    func pageNamesInvisibleColumns() throws {
+        let (coordinator, tabManager) = makeCoordinator()
+        let tabId = addTableTab(to: tabManager, tableName: "orders")
+        let tab = try #require(tabManager.tabs.first { $0.id == tabId })
+        let total = ColumnInfo(name: "total", dataType: "INT", isNullable: true, isPrimaryKey: false)
+        let key = ColumnInfo(name: "my_row_id", dataType: "BIGINT", isNullable: false, isPrimaryKey: true, isInvisible: true)
+
+        let hidden = coordinator.tableQueryColumns(for: tab, builtOn: SchemaColumnStore.Entry(fetchedColumns: [key, total]))
+        #expect(hidden.selectColumns == ["my_row_id", "total"])
+        #expect(hidden.primaryKeys == ["my_row_id"])
+        let plain = coordinator.tableQueryColumns(for: tab, builtOn: SchemaColumnStore.Entry(fetchedColumns: [total]))
+        #expect(plain.selectColumns == nil)
+    }
+
     @Test("hideColumn inserts into the active tab's hidden set")
     func hideColumn() {
         let (coordinator, tabManager) = makeCoordinator()

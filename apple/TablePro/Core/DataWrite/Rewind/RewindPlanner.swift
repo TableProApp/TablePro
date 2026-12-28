@@ -233,8 +233,10 @@ struct RewindPlanner {
     // One filter per key column, or nil when a key value has no text form.
     private func keyFilters(in image: [PluginCellValue], of operation: RowWriteOperation) -> [TableFilter]? {
         let filters = operation.primaryKeyColumns.compactMap { column -> TableFilter? in
-            guard let value = keyValue(in: image, of: operation, column: column) else { return nil }
-            return TableFilter(columnName: column, filterOperator: .equal, value: value)
+            guard let value = keyValue(in: image, of: operation, column: column),
+                  let matched = factory.rowMatchPolicy.matchedValue(.text(value), for: column).asText
+            else { return nil }
+            return TableFilter(columnName: column, filterOperator: .equal, value: matched)
         }
         return filters.isEmpty || filters.count != operation.primaryKeyColumns.count ? nil : filters
     }
@@ -321,9 +323,11 @@ struct RewindPlanner {
             guard let index = operation.columns.firstIndex(of: column), index < image.count else { return nil }
             held[index] = image[index]
         }
-        return RowLookup(
+        var lookup = RowLookup(
             query: ParameterizedStatement(sql: query, parameters: []), rowCount: 1, pinsRows: false, heldValues: held
         )
+        lookup.heldTypeNames = Array((record.columnTypeNames ?? [:]).values)
+        return lookup
     }
 
     private func keyedRead(of image: [PluginCellValue], for operation: RowWriteOperation) -> String? {
