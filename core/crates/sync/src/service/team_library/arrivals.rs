@@ -1,24 +1,25 @@
-// How each move begun here ends (0157), after every pass: the source goes once the target has the item and the source
-// still reads as it did, a target that refused gives its copy back, and a source that changed keeps both copies until the
-// person picks one. A row is dropped last, so a crash runs its end again.
+// How each move begun here ends (0157), after every pass. Its row says what the source said and what the move wrote, and
+// both copies are read against it: the source goes only while the target is known to have it and each says what the row
+// expects, and the target's copy is taken away only while it is as the move wrote it. Anything else keeps both copies
+// and says so. A row goes last or with the item, so a crash runs its end again.
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use tablepro_records::record_id::library_ids_match;
-use tablepro_storage::{TeamLibraryArrival, TeamLibraryKind, TeamLibrarySave};
+use tablepro_storage::{TeamLibraryKind, TeamLibraryMove, TeamLibrarySave};
 
 use super::super::scopes::kind_off;
 use super::super::{ServiceMode, ServiceSync, Session, begin};
+use super::ledger::Ledger;
 use super::moves::{TRIES, place, scope_of, store_changed};
 use super::placed::{self, Placed, inside, personal_kind};
 use super::plan::{Planned, kind_of};
-use super::publish::Arrivals;
 use super::secrets::EnvelopeWrites;
 use super::unsent::Unsent;
 use super::{UnsentState, writes};
 use crate::api::adapter::LocalChange;
-use crate::api::error::SyncError;
+use crate::api::error::{AdapterError, SyncError};
 use crate::api::ids::{KindName, RecordKey, ScopeName};
 use crate::api::scopes::ScopesBody;
 use crate::api::state::{BaseRow, RowKey, Standing};
@@ -27,49 +28,105 @@ use crate::api::team_library::{LibraryPlace, QueryMoveState, QueryMoveStatus, Te
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Verdict {
     Waits,
-    // The target has it, and the source is as it was: the source goes.
+    // Waits for something named, and goes on by itself.
+    Blocked(String),
+    // The target has it, and both say what the row expects: the source goes.
     Done,
-    Asks,
+    // The person picks one.
+    Differs,
     // Nothing is left to do but drop the row.
-    Ended,
-    Refused(String),
+    Over,
+    // The source stays, and the target's copy goes if the move wrote it, unless it `keeps` it.
+    Refused { code: String, keeps: bool },
+    // A folder whose source holds something that is not going, with the code of the item that came back.
+    Stays(Option<String>),
+}
+
+impl Verdict {
+    fn refused(error: &TeamLibraryError) -> Self {
+        Self::Refused {
+            code: error.code().to_owned(),
+            keeps: false,
+        }
+    }
+
+    fn blocked(error: &TeamLibraryError) -> Self {
+        Self::Blocked(error.code().to_owned())
+    }
 }
 
 pub(super) struct Judged {
-    pub(super) row: TeamLibraryArrival,
-    // The team whose file keeps the row.
-    pub(super) holder: ScopeName,
+    pub(super) row: TeamLibraryMove,
     pub(super) from: LibraryPlace,
     pub(super) to: LibraryPlace,
     pub(super) source: Option<Placed>,
     pub(super) target: Option<Placed>,
-    // The server has the target's copy, so taking it away is a deletion there.
-    based: bool,
+    // The source's team still lists this account, or it is My Queries.
+    source_reached: bool,
+    // The target's copy can go: it never went up, or this account can delete it there.
+    removable: bool,
     pub(super) verdict: Verdict,
 }
 
 impl Judged {
     pub(super) fn status(&self, state: QueryMoveState) -> QueryMoveStatus {
-        QueryMoveStatus {
-            item: TeamItemRef {
-                kind: self.row.kind,
-                id: self.row.id.clone(),
-            },
-            name: self
+        status(&self.row, (self.from, self.to), [&self.source, &self.target], state)
+    }
+
+    pub(super) fn is(&self, from: LibraryPlace, to: LibraryPlace, item: &TeamItemRef) -> bool {
+        (self.from, self.to) == (from, to) && self.row.names(item.kind, &item.id)
+    }
+
+    // Never the only copy, nor one the move did not write as it is now.
+    pub(super) fn can_take_back(&self) -> bool {
+        self.source.is_some()
+            && self.source_reached
+            && self.removable
+            && self
                 .target
                 .as_ref()
-                .or(self.source.as_ref())
-                .map(|item| item.name.clone()),
-            from: self.from,
-            to: self.to,
-            state,
-        }
+                .is_some_and(|target| target.is_written_by(&self.row))
+    }
+
+    pub(super) fn source_changed(&self) -> bool {
+        self.source
+            .as_ref()
+            .is_some_and(|source| source.content() != self.row.source)
+    }
+
+    pub(super) fn differs(&self) -> bool {
+        self.source_changed()
+            || self
+                .target
+                .as_ref()
+                .is_some_and(|target| !target.is_expected(&self.row))
+    }
+}
+
+pub(super) fn status(
+    row: &TeamLibraryMove,
+    (from, to): (LibraryPlace, LibraryPlace),
+    copies: [&Option<Placed>; 2],
+    state: QueryMoveState,
+) -> QueryMoveStatus {
+    QueryMoveStatus {
+        item: TeamItemRef {
+            kind: row.kind,
+            id: row.id.clone(),
+        },
+        name: copies.into_iter().flatten().next().map(|item| item.name.clone()),
+        from,
+        to,
+        state,
     }
 }
 
 // What a place says of the items on their way to or from it.
 struct Reading {
     reach: Reach,
+    // Why this account cannot open the team.
+    hidden: Option<String>,
+    pull_only: bool,
     items: Vec<Placed>,
     asked: HashSet<(TeamLibraryKind, String)>,
     unsent: Vec<Unsent>,
@@ -78,6 +135,8 @@ struct Reading {
     based: HashSet<(TeamLibraryKind, String)>,
     // The kinds of My Queries that TablePro Sync carries from here.
     synced: Vec<TeamLibraryKind>,
+    // This engine carries the teams only, so iCloud may carry My Queries, and nothing here says whether it does.
+    elsewhere: bool,
     // The items of My Queries its server has as they are here.
     agreed: HashSet<(TeamLibraryKind, String)>,
 }
@@ -96,8 +155,8 @@ fn named(kind: TeamLibraryKind, id: &str) -> (TeamLibraryKind, String) {
 }
 
 impl Reading {
-    // The target's side: Done stands for "it has the item", before the source is read.
-    fn target(&self, place: LibraryPlace, row: &TeamLibraryArrival) -> Verdict {
+    // Done stands for "it has the item", before the source is read.
+    fn target(&self, place: LibraryPlace, row: &TeamLibraryMove) -> Verdict {
         let key = named(row.kind, &row.id);
         let item = placed::find(&self.items, row.kind, &row.id);
         match place {
@@ -106,16 +165,23 @@ impl Reading {
         }
     }
 
-    // With iCloud, sync off, or an item that stays on this device, the store's own copy is all there will be.
+    // With the category off, My Queries are on this computer by the person's own choice.
     fn personal_target(&self, key: &(TeamLibraryKind, String), item: Option<&Placed>) -> Verdict {
         let Some(item) = item else {
-            return Verdict::Ended;
+            return Verdict::refused(&TeamLibraryError::ItemGone);
         };
-        if !self.synced.contains(&item.kind) || item.standing != Standing::Syncs {
+        let carried = self.synced.contains(&item.kind);
+        if (carried || self.elsewhere) && item.standing != Standing::Syncs {
+            return Verdict::blocked(&TeamLibraryError::OnlyOnThisComputer);
+        }
+        if !carried {
             return Verdict::Done;
         }
         if let Some(code) = self.refused.get(key) {
-            return Verdict::Refused(code.clone());
+            return Verdict::Refused {
+                code: code.clone(),
+                keeps: false,
+            };
         }
         if self.agreed.contains(key) && !self.held.contains(key) {
             Verdict::Done
@@ -124,43 +190,82 @@ impl Reading {
         }
     }
 
-    fn team_target(&self, key: &(TeamLibraryKind, String), item: Option<&Placed>, row: &TeamLibraryArrival) -> Verdict {
-        match self.reach {
-            Reach::Lost => return Verdict::Refused(TeamLibraryError::UnknownTeam.code().to_owned()),
-            Reach::Unread => return Verdict::Waits,
-            Reach::Writes | Reach::Reads => {}
+    fn team_target(&self, key: &(TeamLibraryKind, String), item: Option<&Placed>, row: &TeamLibraryMove) -> Verdict {
+        if self.reach == Reach::Lost {
+            return Verdict::refused(&TeamLibraryError::UnknownTeam);
+        }
+        if let Some(code) = &self.hidden {
+            return Verdict::Blocked(code.clone());
+        }
+        if self.reach == Reach::Unread {
+            return Verdict::Waits;
         }
         let unsent = self
             .unsent
             .iter()
             .find(|unsent| unsent.kind == row.kind && library_ids_match(&unsent.key.record_id, &row.id));
         match unsent {
-            Some(unsent) if unsent.state == UnsentState::Conflict => Verdict::Waits,
-            Some(unsent) if unsent.deletion => Verdict::Ended,
+            Some(unsent) if unsent.state == UnsentState::Conflict => Verdict::blocked(&TeamLibraryError::InConflict),
+            Some(unsent) if unsent.deletion => Verdict::refused(&TeamLibraryError::ItemGone),
             Some(Unsent {
                 state: UnsentState::Refused { code },
                 ..
-            }) => Verdict::Refused(code.clone()),
-            Some(_) if self.reach == Reach::Reads => Verdict::Refused(TeamLibraryError::NotWritable.code().to_owned()),
+            }) => Verdict::Refused {
+                code: code.clone(),
+                keeps: false,
+            },
+            Some(_) if self.reach == Reach::Reads => Verdict::refused(&TeamLibraryError::NotWritable),
+            Some(_) if self.pull_only => Verdict::blocked(&TeamLibraryError::PullOnly),
             Some(_) => Verdict::Waits,
             None if self.held.contains(key) => Verdict::Waits,
             None => match (self.based.contains(key), item) {
                 (true, Some(_)) => Verdict::Done,
-                (false, None) => Verdict::Ended,
+                (false, None) => Verdict::refused(&TeamLibraryError::ItemGone),
                 _ => Verdict::Waits,
             },
         }
     }
 
-    // What the source makes of an item its target has.
-    fn source(&self, row: &TeamLibraryArrival, item: Option<&Placed>) -> Verdict {
-        match (self.reach, item) {
-            // Nothing here can take the source away, or it is gone already.
-            (Reach::Lost | Reach::Reads, _) | (Reach::Writes, None) => Verdict::Ended,
-            (Reach::Unread, _) => Verdict::Waits,
-            (Reach::Writes, Some(_)) if self.asked.contains(&named(row.kind, &row.id)) => Verdict::Waits,
-            (Reach::Writes, Some(item)) if item.digest() == row.digest => Verdict::Done,
-            (Reach::Writes, Some(_)) => Verdict::Asks,
+    // What the source makes of what its target answered.
+    fn settle(&self, judged: &Judged, arrived: Verdict) -> Verdict {
+        if judged.source.is_none() || self.reach == Reach::Lost {
+            // The target's copy is the only one, whatever became of it.
+            return match arrived {
+                Verdict::Done | Verdict::Refused { .. } => Verdict::Over,
+                waits => waits,
+            };
+        }
+        if let Verdict::Refused { code, .. } = &arrived {
+            // Whether the source is still there is not known, so the target's copy stays until it is.
+            return if self.reach == Reach::Unread || self.hidden.is_some() {
+                Verdict::Blocked(code.clone())
+            } else {
+                arrived
+            };
+        }
+        if judged.target.is_none() {
+            return arrived;
+        }
+        if let Some(code) = &self.hidden {
+            return Verdict::Blocked(code.clone());
+        }
+        if self.asked.contains(&named(judged.row.kind, &judged.row.id)) {
+            return Verdict::blocked(&TeamLibraryError::InConflict);
+        }
+        if judged.differs() {
+            return Verdict::Differs;
+        }
+        if arrived != Verdict::Done {
+            return arrived;
+        }
+        match self.reach {
+            Reach::Reads => Verdict::Refused {
+                code: TeamLibraryError::NotWritable.code().to_owned(),
+                keeps: true,
+            },
+            Reach::Unread | Reach::Lost => Verdict::Waits,
+            Reach::Writes if self.pull_only => Verdict::blocked(&TeamLibraryError::PullOnly),
+            Reach::Writes => Verdict::Done,
         }
     }
 }
@@ -176,20 +281,29 @@ fn settle_folders(judged: &mut [Judged], contents: &HashMap<LibraryPlace, Vec<Pl
             }
             let held = contents.get(&folder.from).map(Vec::as_slice).unwrap_or_default();
             let mut waits = false;
-            let mut stays = false;
+            let mut stays = None;
             for item in inside(held, &folder.row.id) {
-                let verdict = judged
+                let other = judged
                     .iter()
-                    .find(|other| other.from == folder.from && other.row.names(item.kind, &item.id))
-                    .map(|other| &other.verdict);
-                match verdict {
-                    Some(Verdict::Done) => {}
-                    Some(Verdict::Waits | Verdict::Asks) => waits = true,
-                    Some(Verdict::Ended | Verdict::Refused(_)) | None => stays = true,
+                    .find(|other| {
+                        (other.from == folder.from || other.to == folder.from) && other.row.names(item.kind, &item.id)
+                    })
+                    .map(|other| (other.from == folder.from, &other.verdict));
+                match other {
+                    Some((true, Verdict::Done)) => {}
+                    Some((_, Verdict::Waits | Verdict::Blocked(_) | Verdict::Differs)) => waits = true,
+                    Some((true, Verdict::Refused { code, .. } | Verdict::Stays(Some(code)))) => {
+                        stays = Some(Some(code.clone()));
+                    }
+                    _ => stays = Some(stays.flatten()),
                 }
             }
-            if waits || stays {
-                changed = Some((index, if waits { Verdict::Waits } else { Verdict::Ended }));
+            if waits {
+                changed = Some((index, Verdict::Waits));
+            } else if let Some(code) = stays {
+                changed = Some((index, Verdict::Stays(code)));
+            }
+            if changed.is_some() {
                 break;
             }
         }
@@ -200,11 +314,12 @@ fn settle_folders(judged: &mut [Judged], contents: &HashMap<LibraryPlace, Vec<Pl
 
 impl ServiceSync {
     // Never fails for one move: what could not be ended now is ended after a later pass.
-    pub(super) async fn settle_arrivals(&self, session: &Session, pulled: &[ScopeName]) -> Result<(), SyncError> {
+    pub(super) async fn settle_moves(&self, session: &Session, pulled: &[ScopeName]) -> Result<(), SyncError> {
+        self.drop_outlived_notices().await?;
         let mut tries = 0;
         loop {
             tries += 1;
-            if self.arrivals().await?.is_empty() {
+            if self.live_rows().await?.is_empty() {
                 return Ok(());
             }
             self.team_commit_check()?;
@@ -216,6 +331,24 @@ impl ServiceSync {
         }
     }
 
+    // Why a move ended says nothing once the item it kept is gone from its source.
+    async fn drop_outlived_notices(&self) -> Result<(), SyncError> {
+        let mut over = Vec::new();
+        for row in self.move_rows().await?.into_iter().filter(|row| row.ended.is_some()) {
+            let Some(from) = place(row.from.as_deref()) else {
+                continue;
+            };
+            if placed::find(&self.placed_in(from).await?, row.kind, &row.id).is_none() {
+                over.push(row);
+            }
+        }
+        self.update_ledger(Ledger {
+            over,
+            ..Ledger::default()
+        })
+        .await
+    }
+
     // `pulled` names the teams whose pull ended in this pass; None reads what the last pulls left.
     pub(super) async fn judge(
         &self,
@@ -224,7 +357,7 @@ impl ServiceSync {
     ) -> Result<Vec<Judged>, SyncError> {
         let mut readings: HashMap<LibraryPlace, Reading> = HashMap::new();
         let mut judged = Vec::new();
-        for (holder, row) in self.arrivals().await? {
+        for row in self.live_rows().await? {
             let (Some(from), Some(to)) = (place(row.from.as_deref()), place(row.to.as_deref())) else {
                 continue;
             };
@@ -236,21 +369,22 @@ impl ServiceSync {
             let (Some(source), Some(target)) = (readings.get(&from), readings.get(&to)) else {
                 continue;
             };
-            let item = placed::find(&source.items, row.kind, &row.id).cloned();
-            let verdict = match target.target(to, &row) {
-                Verdict::Done => source.source(&row, item.as_ref()),
-                other => other,
-            };
-            judged.push(Judged {
-                holder,
+            let key = named(row.kind, &row.id);
+            let mut one = Judged {
                 from,
                 to,
-                source: item,
+                source: placed::find(&source.items, row.kind, &row.id).cloned(),
                 target: placed::find(&target.items, row.kind, &row.id).cloned(),
-                based: target.based.contains(&named(row.kind, &row.id)),
-                verdict,
+                source_reached: source.reach != Reach::Lost,
+                removable: !target.asked.contains(&key)
+                    && (to == LibraryPlace::Personal
+                        || !target.based.contains(&key)
+                        || (target.reach == Reach::Writes && !target.pull_only && target.hidden.is_none())),
+                verdict: Verdict::Waits,
                 row,
-            });
+            };
+            one.verdict = source.settle(&one, target.target(to, &one.row));
+            judged.push(one);
         }
         let contents = readings
             .into_iter()
@@ -281,8 +415,19 @@ impl ServiceSync {
                 personal_kind(kind)
             }
         };
+        let hidden = match place {
+            LibraryPlace::Team(team) if self.team_hidden(scope).await? => {
+                Some(self.hidden_problem(team, self.problem(scope)).await?)
+            }
+            _ => None,
+        };
+        let pull_only = body
+            .and_then(|body| body.scopes.iter().find(|info| info.scope == scope))
+            .is_some_and(|info| is_team && !info.writable);
         let mut reading = Reading {
             reach,
+            hidden,
+            pull_only,
             items: self.placed_in(place).await?,
             asked: self.asked_in(scope).await?,
             unsent: if is_team {
@@ -294,6 +439,7 @@ impl ServiceSync {
             held: HashSet::new(),
             based: HashSet::new(),
             synced: Vec::new(),
+            elsewhere: false,
             agreed: HashSet::new(),
         };
         let skipped = self.skipped(scope).await?;
@@ -321,6 +467,9 @@ impl ServiceSync {
                     .filter(|row| row.key.kind == name)
                     .map(|row| (named(kind, &row.key.record_id), row.code.clone())),
             );
+            if !is_team {
+                reading.elsewhere = self.mode() != ServiceMode::Personal;
+            }
             if !is_team
                 && self.mode() == ServiceMode::Personal
                 && self.categories().syncs(record)
@@ -362,11 +511,7 @@ impl ServiceSync {
     }
 
     async fn end_judged(&self, judged: &[Judged]) -> Result<(), SyncError> {
-        for judged in judged {
-            if let Verdict::Refused(code) = &judged.verdict {
-                self.give_back(judged, code).await?;
-            }
-        }
+        self.end_refused(judged).await?;
         let mut places: Vec<LibraryPlace> = Vec::new();
         for judged in judged.iter().filter(|judged| judged.verdict == Verdict::Done) {
             if !places.contains(&judged.from) {
@@ -374,39 +519,115 @@ impl ServiceSync {
             }
         }
         for place in places {
-            let gone: Vec<&Placed> = judged
+            let done: Vec<&Judged> = judged
                 .iter()
                 .filter(|judged| judged.from == place && judged.verdict == Verdict::Done)
-                .filter_map(|judged| judged.source.as_ref())
                 .collect();
-            self.remove_sources(place, &gone).await?;
+            let gone: Vec<&Placed> = done.iter().filter_map(|judged| judged.source.as_ref()).collect();
+            let over = Ledger {
+                over: done.iter().map(|judged| judged.row.clone()).collect(),
+                ..Ledger::default()
+            };
+            self.remove(place, &gone, over).await?;
         }
-        let mut ended: HashMap<ScopeName, Vec<TeamLibraryArrival>> = HashMap::new();
-        for judged in judged
+        let over = judged
             .iter()
-            .filter(|judged| matches!(judged.verdict, Verdict::Done | Verdict::Ended))
-        {
-            ended.entry(judged.holder).or_default().push(judged.row.clone());
-        }
-        for (holder, rows) in ended {
-            self.drop_arrivals(holder, rows).await?;
-        }
-        Ok(())
+            .filter(|judged| matches!(judged.verdict, Verdict::Over | Verdict::Stays(None)))
+            .map(|judged| judged.row.clone())
+            .collect();
+        self.update_ledger(Ledger {
+            over,
+            ..Ledger::default()
+        })
+        .await
     }
 
-    async fn remove_sources(&self, place: LibraryPlace, gone: &[&Placed]) -> Result<(), SyncError> {
-        if place == LibraryPlace::Personal {
-            for kind in [TeamLibraryKind::Query, TeamLibraryKind::Folder] {
-                let changes = gone
-                    .iter()
-                    .filter(|item| item.kind == kind)
-                    .map(|item| LocalChange::Delete {
-                        record_id: item.id.clone(),
-                    })
-                    .collect();
-                self.write_personal(kind, changes).await?;
+    // The queries first, then each folder once it is empty.
+    async fn end_refused(&self, judged: &[Judged]) -> Result<(), SyncError> {
+        let mut refused: Vec<(&Judged, &String, bool)> = judged
+            .iter()
+            .filter_map(|judged| match &judged.verdict {
+                Verdict::Refused { code, keeps } => Some((judged, code, *keeps)),
+                Verdict::Stays(Some(code)) => Some((judged, code, false)),
+                _ => None,
+            })
+            .collect();
+        loop {
+            let mut left = Vec::new();
+            let before = refused.len();
+            for (judged, code, keeps) in refused {
+                let ended = Ledger {
+                    ended: vec![(judged.row.clone(), code.clone())],
+                    ..Ledger::default()
+                };
+                if !keeps && judged.can_take_back() {
+                    if self.holds_nothing(judged.to, judged.target.as_ref()).await? {
+                        self.take_back(judged, ended).await?;
+                    } else {
+                        left.push((judged, code, keeps));
+                    }
+                } else {
+                    self.update_ledger(ended).await?;
+                }
             }
-            return Ok(());
+            if left.is_empty() {
+                return Ok(());
+            }
+            refused = left;
+            if refused.len() == before {
+                break;
+            }
+        }
+        let ended = refused
+            .into_iter()
+            .map(|(judged, code, _)| (judged.row.clone(), code.clone()))
+            .collect();
+        self.update_ledger(Ledger {
+            ended,
+            ..Ledger::default()
+        })
+        .await
+    }
+
+    pub(super) async fn holds_nothing(&self, place: LibraryPlace, item: Option<&Placed>) -> Result<bool, SyncError> {
+        let Some(folder) = item.filter(|item| item.kind == TeamLibraryKind::Folder) else {
+            return Ok(true);
+        };
+        let held = self.placed_in(place).await?;
+        Ok(inside(&held, &folder.id).next().is_none())
+    }
+
+    // Only once `can_take_back` said so. A copy that never went up goes from the store alone, which needs no plan, key or
+    // role.
+    pub(super) async fn take_back(&self, judged: &Judged, ledger: Ledger) -> Result<(), SyncError> {
+        let Some(target) = &judged.target else {
+            return self.update_ledger(ledger).await;
+        };
+        let scope = scope_of(judged.to);
+        let sent = judged.to == LibraryPlace::Personal
+            || self
+                .bases_in(scope, kind_of(target.kind))
+                .await?
+                .iter()
+                .any(|base| base.deleted.is_none() && library_ids_match(&base.key.record_id, &target.id));
+        if sent {
+            return self.remove(judged.to, &[target], ledger).await;
+        }
+        let save = TeamLibrarySave {
+            removed_items: vec![(target.kind, target.id.clone())],
+            ..TeamLibrarySave::default()
+        };
+        let team = scope.wire();
+        self.check_stop()?;
+        self.store_write(move |store| store.save_with_ledger_blocking(&team, save, |held| ledger.write(held)))
+            .await?;
+        self.forget_refusal(scope, kind_of(target.kind), &target.id).await
+    }
+
+    async fn remove(&self, place: LibraryPlace, gone: &[&Placed], ledger: Ledger) -> Result<(), SyncError> {
+        if place == LibraryPlace::Personal {
+            self.remove_personal(gone).await?;
+            return self.update_ledger(ledger).await;
         }
         let planned: Vec<Planned> = gone
             .iter()
@@ -416,50 +637,35 @@ impl ServiceSync {
             })
             .collect();
         let read = self.policy_read().await?;
-        self.write_planned(
-            scope_of(place),
-            &planned,
-            &EnvelopeWrites::default(),
-            Arrivals::default(),
-            &read,
-        )
-        .await
+        self.write_planned(scope_of(place), &planned, &EnvelopeWrites::default(), ledger, &read)
+            .await
     }
 
-    // The target's copy goes when it is the one that was refused: never the only copy, nor one the person edited there
-    // or the server already had, which stay listed as unsent edits.
-    async fn give_back(&self, judged: &Judged, code: &str) -> Result<(), SyncError> {
-        let target = judged
-            .target
-            .as_ref()
-            .filter(|target| judged.source.is_some() && !judged.based && target.digest() == judged.row.digest);
-        let row = judged.row.clone();
-        match (target, judged.to) {
-            (Some(target), LibraryPlace::Team(_)) => {
-                let save = TeamLibrarySave {
-                    removed_items: vec![(target.kind, target.id.clone())],
-                    ..TeamLibrarySave::default()
-                };
-                let team = judged.holder.wire();
-                self.store_write(move |store| {
-                    store.save_blocking(&team, save, |local| local.arrivals.retain(|held| *held != row))
-                })
-                .await?;
-                self.forget_refusal(judged.holder, kind_of(target.kind), &target.id)
-                    .await?;
+    // The app writes My Queries without the session lock, so each is read again right before it goes: one that changed,
+    // or a folder something was put in, is judged again.
+    pub(super) async fn remove_personal(&self, gone: &[&Placed]) -> Result<(), SyncError> {
+        let held = self.placed_in(LibraryPlace::Personal).await?;
+        let goes = |item: &Placed| gone.iter().any(|gone| gone.is(item.kind, &item.id));
+        let changed = gone.iter().any(|gone| {
+            placed::find(&held, gone.kind, &gone.id).is_some_and(|now| now.whole() != gone.whole())
+                || (gone.kind == TeamLibraryKind::Folder && inside(&held, &gone.id).any(|item| !goes(item)))
+        });
+        if changed {
+            return Err(AdapterError::Store {
+                store: "saved_queries".to_owned(),
+                detail: "a saved query changed since the move read it".to_owned(),
             }
-            (Some(target), LibraryPlace::Personal) => {
-                let gone = LocalChange::Delete {
-                    record_id: target.id.clone(),
-                };
-                self.write_personal(target.kind, vec![gone]).await?;
-                self.drop_arrivals(judged.holder, vec![row]).await?;
-            }
-            (None, _) => self.drop_arrivals(judged.holder, vec![row]).await?,
+            .into());
         }
-        if judged.source.is_some() {
-            let state = QueryMoveState::Refused { code: code.to_owned() };
-            self.keep_refused_moves(vec![judged.status(state)]);
+        for kind in [TeamLibraryKind::Query, TeamLibraryKind::Folder] {
+            let changes = gone
+                .iter()
+                .filter(|item| item.kind == kind && placed::find(&held, kind, &item.id).is_some())
+                .map(|item| LocalChange::Delete {
+                    record_id: item.id.clone(),
+                })
+                .collect();
+            self.write_personal(kind, changes).await?;
         }
         Ok(())
     }

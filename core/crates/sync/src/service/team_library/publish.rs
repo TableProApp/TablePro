@@ -9,12 +9,14 @@ use serde_json::Value;
 use tablepro_keys::encoding::TeamId;
 use tablepro_records::record_id::library_ids_match;
 use tablepro_storage::{
-    TeamLibraryArrival, TeamLibraryCopy, TeamLibraryItem, TeamLibraryKind, TeamLibraryLocal, TeamLibraryQuestion,
-    TeamLibraryRef, TeamLibrarySave, TeamLibraryStore,
+    TeamLibraryCopy, TeamLibraryItem, TeamLibraryKind, TeamLibraryMove, TeamLibraryQuestion, TeamLibraryRef,
+    TeamLibrarySave, TeamLibraryStore,
 };
 
 use super::super::library_seal::{CAPABILITY, pinned};
 use super::super::{ServiceSync, Session, begin};
+use super::ledger::Ledger;
+use super::placed::Placed;
 use super::plan::{Planned, TeamView, kind_of, same_item, secret_targets};
 use super::secrets::{EnvelopeWrites, drop_kept};
 use super::unsent::{Unsent, settled};
@@ -63,6 +65,8 @@ impl ServiceSync {
         secrets: &[TeamConnection],
     ) -> Result<TeamPublish, SyncError> {
         let shown = self.team_items(scope).await?;
+        // The app listed My Queries before this call, so a move the first pass ends is still one its list knows nothing of.
+        let moving = self.live_rows().await?;
         let first = self.run_pass(PassReason::Person).await;
         self.signed_in()?;
         let session = self.session.lock().await;
@@ -75,11 +79,15 @@ impl ServiceSync {
         let local = self.team_local(scope).await?;
         let mut view = TeamView::new(&items, &bases, &local);
         view.asked = self.asked_about(scope).await?;
-        let from = scope.wire();
-        view.leaving = self.arrivals().await?.into_iter().map(|(_, row)| row).collect();
-        view.leaving.retain(|row| row.from.as_deref() == Some(&from));
+        view.mine = self.mine_in_conflict(scope).await?;
+        let rows = self.live_rows().await?;
+        view.moving = moving.into_iter().chain(rows.iter().cloned()).collect();
         let targets = secret_targets(&view, &shown, secrets);
         let planned = plan(&view);
+        let ledger = Ledger {
+            changed: edited_on_the_way(scope, &rows, &view, &planned),
+            ..Ledger::default()
+        };
         let removed: Vec<String> = planned
             .iter()
             .filter_map(|planned| match planned {
@@ -93,8 +101,7 @@ impl ServiceSync {
         // Sealed before the policy read is taken: the keys answer from the state file alone.
         let envelopes = self.envelope_writes(scope, &info, targets, &removed).await?;
         let read = self.policy_read().await?;
-        self.write_planned(scope, &planned, &envelopes, Arrivals::default(), &read)
-            .await?;
+        self.write_planned(scope, &planned, &envelopes, ledger, &read).await?;
         drop(read);
         drop(session);
         if planned.is_empty() && envelopes.is_empty() {
@@ -178,7 +185,7 @@ impl ServiceSync {
         scope: ScopeName,
         planned: &[Planned],
         envelopes: &EnvelopeWrites,
-        arrivals: Arrivals,
+        moves: Ledger,
         read: &Arc<tablepro_account::PolicyRead>,
     ) -> Result<(), SyncError> {
         let open: HashMap<RecordKey, ConflictRow> = begin(&self.state)
@@ -195,7 +202,8 @@ impl ServiceSync {
         let items = planned
             .iter()
             .filter_map(|planned| {
-                let Planned::Put { kind, id, fields, .. } = planned else {
+                let (Planned::Put { kind, id, fields, .. } | Planned::Contest { kind, id, fields, .. }) = planned
+                else {
                     return None;
                 };
                 let fields = match stored.get(id) {
@@ -232,7 +240,9 @@ impl ServiceSync {
         let team = scope.wire();
         self.team_commit_check()?;
         self.store_write_holding(Some(read), move |store| {
-            store.save_blocking(&team, save, |local| {
+            store.save_with_ledger_blocking(&team, save, |ledger| {
+                moves.write(ledger);
+                let local = ledger.local(&team);
                 drop_kept(&mut local.kept_envelopes, |connection| {
                     !removed.contains(&connection.to_lowercase())
                 });
@@ -245,7 +255,6 @@ impl ServiceSync {
                     local.claims.extend(claim);
                 }
                 local.questions = questions;
-                arrivals.write(local);
             })
         })
         .await?;
@@ -340,7 +349,7 @@ impl ServiceSync {
             return Ok(());
         }
         let local = self.team_local(scope).await?;
-        if local.claims.is_empty() && local.published.is_empty() {
+        if local.claims.is_empty() && local.published.is_empty() && local.moved_in.is_empty() {
             return Ok(());
         }
         let unsent = self.team_diff(scope).await?;
@@ -378,7 +387,13 @@ impl ServiceSync {
             .filter(|held| live(held.kind, &held.id).is_none() && !waiting(held.kind, &held.id))
             .map(|held| (held.kind, held.id.clone()))
             .collect();
-        if taken.is_empty() && ended.is_empty() && released.is_empty() {
+        let left: Vec<(TeamLibraryKind, String)> = local
+            .moved_in
+            .iter()
+            .filter(|held| live(held.kind, &held.id).is_none() && !waiting(held.kind, &held.id))
+            .map(|held| (held.kind, held.id.clone()))
+            .collect();
+        if taken.is_empty() && ended.is_empty() && released.is_empty() && left.is_empty() {
             return Ok(());
         }
         self.update_local(scope, move |local| {
@@ -391,6 +406,7 @@ impl ServiceSync {
                 .retain(|claim| !named(claim.kind, &claim.id, &taken) && !named(claim.kind, &claim.id, &ended));
             local.declined.retain(|copy| !named(copy.kind, &copy.id, &taken));
             local.published.retain(|held| !named(held.kind, &held.id, &released));
+            local.moved_in.retain(|held| !named(held.kind, &held.id, &left));
             for (kind, id) in taken {
                 if !local.published.iter().any(|held| held.names(kind, &id)) {
                     local.published.push(TeamLibraryRef { kind, id });
@@ -401,26 +417,39 @@ impl ServiceSync {
     }
 }
 
-// The moves a write begins and the ones it ends, in the same save as the items they are about.
-#[derive(Debug, Default)]
-pub(super) struct Arrivals {
-    pub(super) began: Vec<TeamLibraryArrival>,
-    pub(super) ended: Vec<TeamLibraryArrival>,
-}
-
-impl Arrivals {
-    // A moved item has no copy in My Queries, so a later publish of everything there must not take it for one this
-    // device removed.
-    pub(super) fn write(self, local: &mut TeamLibraryLocal) {
-        local.arrivals.retain(|held| !self.ended.contains(held));
-        for arrival in self.began {
-            local.arrivals.retain(|held| !held.names(arrival.kind, &arrival.id));
-            local.published.retain(|held| !arrival.names(held.kind, &held.id));
-            local.claims.retain(|held| !arrival.names(held.kind, &held.id));
-            local.declined.retain(|held| !arrival.names(held.kind, &held.id));
-            local.arrivals.push(arrival);
-        }
-    }
+// This person's edits of copies still arriving here, so the move does not ask about them. One a teammate changed first
+// still asks.
+fn edited_on_the_way(
+    scope: ScopeName,
+    rows: &[TeamLibraryMove],
+    view: &TeamView<'_>,
+    planned: &[Planned],
+) -> Vec<(TeamLibraryMove, TeamLibraryMove)> {
+    let team = scope.wire();
+    planned
+        .iter()
+        .filter_map(|planned| {
+            let Planned::Put { kind, id, fields, .. } = planned else {
+                return None;
+            };
+            let row = rows
+                .iter()
+                .find(|row| row.to.as_deref() == Some(&team) && row.names(*kind, id))?;
+            let held = Placed::of_team(view.held(*kind, id)?)?;
+            let now = Placed::of_team(&TeamLibraryItem {
+                kind: *kind,
+                id: id.clone(),
+                fields: fields.clone(),
+            })?;
+            held.is_expected(row).then(|| {
+                let accepted = TeamLibraryMove {
+                    accepted: Some(now.content()),
+                    ..row.clone()
+                };
+                (row.clone(), accepted)
+            })
+        })
+        .collect()
 }
 
 // What each planned item does to the conflict open on it, or the ask it opens.
@@ -443,25 +472,34 @@ fn conflict_writes(scope: ScopeName, planned: &[Planned], open: &HashMap<RecordK
             mine,
             theirs,
         };
-        let Some(held) = open.get(&key) else {
-            if let Planned::Ask { fields, .. } = planned {
-                questions.push(question(None, Some(fields.clone()), None));
-            }
-            continue;
-        };
         let mine = match planned {
-            Planned::Put { fields, .. } | Planned::Ask { fields, .. } => Some(fields.clone()),
+            Planned::Put { fields, .. } | Planned::Ask { fields, .. } | Planned::Contest { fields, .. } => {
+                Some(fields.clone())
+            }
             Planned::Delete { .. } => None,
         };
-        if mine == held.theirs {
-            questions.push(question(None, None, None));
-            continue;
-        }
-        let row = ConflictRow {
-            key,
-            base: if mine.is_some() { None } else { held.base.clone() },
-            mine,
-            theirs: held.theirs.clone(),
+        let row = match (open.get(&key), planned) {
+            (Some(held), _) if mine == held.theirs => {
+                questions.push(question(None, None, None));
+                continue;
+            }
+            (Some(held), _) => ConflictRow {
+                key,
+                base: if mine.is_some() { None } else { held.base.clone() },
+                mine,
+                theirs: held.theirs.clone(),
+            },
+            (None, Planned::Contest { base, theirs, .. }) => ConflictRow {
+                key,
+                base: Some(base.clone()),
+                mine,
+                theirs: Some(theirs.clone()),
+            },
+            (None, Planned::Ask { .. }) => {
+                questions.push(question(None, mine, None));
+                continue;
+            }
+            (None, _) => continue,
         };
         if let Some(fields) = &row.mine {
             // Against a deletion the store holds nothing until the person answers, as an ask leaves it. A contested
@@ -502,7 +540,7 @@ fn claims_of(planned: &[Planned]) -> Vec<(TeamLibraryKind, String, Option<TeamLi
                     fields: fields.clone(),
                 }),
             ),
-            Planned::Delete { kind, id } => (*kind, id.clone(), None),
+            Planned::Contest { kind, id, .. } | Planned::Delete { kind, id } => (*kind, id.clone(), None),
         })
         .collect()
 }

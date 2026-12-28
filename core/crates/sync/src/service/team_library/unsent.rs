@@ -215,12 +215,9 @@ impl ServiceSync {
             }
             reverted.extend(self.revert(scope).await?);
             self.forget_refusals(scope).await?;
-            let team = scope.wire();
+            // The team never took these, and each source is still where it was.
+            self.forget_moves_into(&scope.wire(), &reverted).await?;
             self.update_local(scope, move |local| {
-                // The team never took these, and each source is still where it was.
-                local.arrivals.retain(|arrival| {
-                    arrival.to.as_deref() != Some(&team) || !reverted.iter().any(|(kind, id)| arrival.names(*kind, id))
-                });
                 local.imports.clear();
                 local.kept_envelopes.clear();
                 local.claims.retain(|claim| {

@@ -546,23 +546,37 @@ fn a_save_is_one_write_with_what_the_state_file_still_needs() {
 fn a_move_that_waits_is_read_back_and_a_file_without_moves_opens() {
     let root = tempfile::tempdir().expect("tempdir");
     let store = TeamLibraryStore::new(&paths(&root), owner("o", "a"));
-    let arrival = TeamLibraryArrival {
+    let row = TeamLibraryMove {
         kind: TeamLibraryKind::Query,
         id: "q1".to_owned(),
         from: None,
         to: Some("team_a".to_owned()),
-        digest: "d".to_owned(),
+        source: "d".to_owned(),
+        wrote: Some("w".to_owned()),
+        accepted: None,
+        brought: Vec::new(),
+        ended: Some("quota_exceeded".to_owned()),
     };
     store
-        .put_items_blocking("team_a", vec![item(TeamLibraryKind::Query, "q1", "a")])
-        .expect("put");
-    store
-        .update_local_blocking("team_a", |local| local.arrivals.push(arrival.clone()))
-        .expect("local");
+        .save_with_ledger_blocking(
+            "team_a",
+            TeamLibrarySave {
+                items: vec![item(TeamLibraryKind::Query, "q1", "a")],
+                ..TeamLibrarySave::default()
+            },
+            |ledger| ledger.moves.push(row.clone()),
+        )
+        .expect("save");
     let reopened = TeamLibraryStore::new(&paths(&root), owner("o", "a"));
 
-    assert_eq!(reopened.local_blocking("team_a").expect("read").arrivals, [arrival]);
-    let old: TeamLibraryLocal = serde_json::from_value(json!({"team_id": "team_a"})).expect("an older file");
-    assert!(old.arrivals.is_empty());
-    assert!(serde_json::to_value(&old).expect("written").get("arrivals").is_none());
+    assert_eq!(reopened.moves_blocking().expect("read"), std::slice::from_ref(&row));
+    reopened.remove_team_blocking("team_a").expect("a lost team");
+    assert_eq!(
+        reopened.moves_blocking().expect("read"),
+        [row],
+        "the team's row outlives it"
+    );
+    let old: TeamLibraryDocument = serde_json::from_value(json!({"owner": owner("o", "a")})).expect("an older file");
+    assert!(old.moves.is_empty());
+    assert!(serde_json::to_value(&old).expect("written").get("moves").is_none());
 }

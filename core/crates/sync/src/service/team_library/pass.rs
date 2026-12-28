@@ -86,7 +86,7 @@ impl ServiceSync {
             .copied()
             .collect();
         // Before a team the account lost goes: an item it never took is back in its source first.
-        if let Err(error) = self.settle_arrivals(session, &pulled).await {
+        if let Err(error) = self.settle_moves(session, &pulled).await {
             tracing::warn!(code = error.code(), "a move waits for the next pass");
         }
         let mut problems = report.team_problems.clone();
@@ -179,6 +179,29 @@ impl ServiceSync {
             .collect())
     }
 
+    // This device's side of each conflict over members.
+    pub(super) async fn mine_in_conflict(&self, scope: ScopeName) -> Result<Vec<TeamLibraryItem>, SyncError> {
+        Ok(begin(&self.state)
+            .await?
+            .scan(&RowRange::Scope(Table::Conflicts, scope))
+            .await?
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Conflict(ConflictRow {
+                    key,
+                    mine: Some(fields),
+                    theirs: Some(_),
+                    ..
+                }) => Some(TeamLibraryItem {
+                    kind: key.kind.known().and_then(library_kind)?,
+                    id: key.record_id,
+                    fields,
+                }),
+                _ => None,
+            })
+            .collect())
+    }
+
     // The device's side of a team library conflict, read before the answer removes it. None for any other record.
     pub(in crate::service) async fn team_conflict_side(
         &self,
@@ -193,18 +216,6 @@ impl ServiceSync {
                 _ => None,
             },
         )
-    }
-
-    // Keep Theirs leaves the team without what this device moved there, so the move ends before the choice lands and the
-    // source stays.
-    async fn turn_down_arrival(&self, scope: ScopeName, kind: TeamLibraryKind, id: &str) -> Result<(), SyncError> {
-        let (team, id) = (scope.wire(), id.to_owned());
-        self.update_local(scope, move |local| {
-            local
-                .arrivals
-                .retain(|arrival| arrival.to.as_deref() != Some(&team) || !arrival.names(kind, &id));
-        })
-        .await
     }
 
     // A choice over a connection settles its envelopes before the conflict goes, under the same session lock, so a
@@ -227,7 +238,10 @@ impl ServiceSync {
             return Err(SyncError::Changed { what: "conflict" });
         }
         if let Some(kind) = kind.filter(|kind| *kind != TeamLibraryKind::Connection) {
-            return self.turn_down_arrival(key.scope, kind, &key.record_id).await;
+            // The team ends without what this device moved there, so the move ends before the choice lands.
+            return self
+                .forget_moves_into(&key.scope.wire(), &[(kind, key.record_id.clone())])
+                .await;
         }
         let kept = settled(&row, keep);
         if let (ConflictChoice::KeepMine, Some(kept)) = (keep, &kept) {

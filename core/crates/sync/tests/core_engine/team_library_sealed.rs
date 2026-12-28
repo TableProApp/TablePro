@@ -15,8 +15,8 @@ use tablepro_sync::api::key_flows::{RecordBody, RecordToOpen, RecordToSeal, Team
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::state::{FloorCopy, HeldReason, HeldRow, Row, RowKey, RowRange, Table};
 use tablepro_sync::api::team_library::{
-    LibraryPlace, QueryMove, TeamConnection, TeamFolder, TeamItemRef, TeamLibraryControl, TeamPublish, TeamQuery,
-    TeamSecret, TeamSecrets,
+    LibraryPlace, QueryMove, QueryMoveState, TeamConnection, TeamFolder, TeamItemRef, TeamLibraryControl, TeamPublish,
+    TeamQuery, TeamSecret, TeamSecrets,
 };
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::{ScopeOwner, StoredRecord};
@@ -1786,4 +1786,49 @@ async fn a_query_moves_in_and_out_of_an_encrypted_team_sealed() {
     assert_eq!((out.moved, out.waiting, out.refused), (1, 0, Vec::new()));
     assert_eq!(sql(&world.viewer, world.team, SECOND), None);
     assert_eq!(queries.get(&mine).unwrap()["query"], json!("select 2"));
+}
+
+// The team's copy is hidden without the key, so a move that only waited would show the query nowhere.
+#[tokio::test]
+async fn a_move_into_a_team_whose_key_this_device_lost_is_blocked_and_can_be_taken_back() {
+    let world = shared_world().await;
+    let account = new_account();
+    world.server.set_role(world.team, account, Some(Role::Editor));
+    let dir = tempfile::tempdir().unwrap();
+    let library = PersonalLibrary::with_saved_queries();
+    let queries = Arc::clone(&library.saved_queries[0]);
+    let editor = Device::with_team_library_over(&world.server, account, "dev_mover", dir.path(), Some(library)).await;
+    editor.genesis().await;
+    editor.pass().await;
+    world.owner.pass().await;
+    world.owner.keys.confirm_member(world.team, account).await.unwrap();
+    let mine = id(SECOND).to_uppercase();
+    queries.put(&mine, json!({"name": "Revenue", "query": "select 2", "sort_order": 0}));
+    editor.pass().await;
+    let request = |from, to| QueryMove {
+        from,
+        to,
+        folder: None,
+        items: vec![TeamItemRef {
+            kind: TeamLibraryKind::Query,
+            id: id(SECOND),
+        }],
+    };
+    let (personal, team) = (LibraryPlace::Personal, LibraryPlace::Team(world.team));
+    editor.wire.set_offline(true);
+    let into = editor.sync.move_queries(request(personal, team)).await.unwrap();
+    let editor = editor.without_its_keys().await;
+    editor.wire.set_offline(false);
+    editor.try_pass().await.ok();
+
+    let shown = editor.sync.query_moves().await.unwrap();
+    let undone = editor.sync.move_queries(request(team, personal)).await.unwrap();
+
+    assert_eq!((into.moved, into.waiting), (0, 1));
+    let code = "sync.team_library.not_confirmed".to_owned();
+    assert_eq!(shown[0].state, QueryMoveState::Blocked { code });
+    assert_eq!((undone.moved, undone.refused), (1, Vec::new()));
+    assert!(editor.sync.query_moves().await.unwrap().is_empty());
+    assert_eq!(queries.get(&mine).unwrap()["query"], json!("select 2"));
+    assert_eq!(sql(&editor, world.team, SECOND), None);
 }

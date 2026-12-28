@@ -90,7 +90,8 @@ pub use table_folders::{
 };
 pub use tag_name_error::TagNameError;
 pub use team_library::{
-    TeamLibraryArrival, TeamLibraryCopy, TeamLibraryEnvelope, TeamLibraryImported, TeamLibraryItem, TeamLibraryKind,
-    TeamLibraryLocal, TeamLibraryOwner, TeamLibraryQuestion, TeamLibraryRef, TeamLibrarySave, TeamLibraryStore,
-    TeamLibraryTeam, TeamLibraryWriter, delete_other_owners_blocking as delete_other_team_library_owners_blocking,
+    TeamLibraryCopy, TeamLibraryEnvelope, TeamLibraryImported, TeamLibraryItem, TeamLibraryKind, TeamLibraryLedger,
+    TeamLibraryLocal, TeamLibraryMove, TeamLibraryOwner, TeamLibraryQuestion, TeamLibraryRef, TeamLibrarySave,
+    TeamLibraryStore, TeamLibraryTeam, TeamLibraryWriter,
+    delete_other_owners_blocking as delete_other_team_library_owners_blocking,
 };

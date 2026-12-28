@@ -24,21 +24,29 @@
 
 - **There is one copy of a query, under one id.** It moves between My Queries and a vault, or between two vaults, and an editor changes it where it is. An id can be in several places at once, so every lookup is by place and id.
 - **A move is a write, a confirmation, then a delete.** The two places are two scopes, so the server cannot do both in one step:
-  1. The device saves the copy in the target and an `arrivals` row: the item, where it came from, where it goes and a digest of its content.
+  1. The device saves the copy in the target and a row in `moves`.
   2. A pass sends the copy.
-  3. Once the target has it and the source still matches the digest, the device deletes the source, then the row.
-- **Into a vault, the copy and the row are one save. Out to My Queries,** which is another file, the row is saved first, and a row whose copy never landed ends with the source as it was.
-- **"The target has it"** means the server took it. My Queries on a device where personal queries don't use TablePro Sync has it once the device saved it.
-- **A source changed during the move keeps both copies** until the person picks one. The answer names the source they saw, and a later change asks again.
-- **A refusal gives the query back.** The source stays, and the copy in the target goes unless someone edited it there. The app is told the code.
+  3. Once the target has it and both copies say what the row expects, the device deletes the source, then the row.
+- **The row says what each side looked like and what the move itself wrote:** the item and its two places, the source's content, and the whole copy the move wrote, or nothing when the target already had one. It also holds a target the person edited or picked since, what a folder held at the start, and, once the move is over, why.
+- **The source goes only when both copies match the row.** Otherwise the move keeps both and asks. The answer names both copies, and one that changed since asks again. A teammate's edit of the target, an edit of the source, a name or keyword that My Queries had to change, and a field that My Queries has no place for all ask.
+- **The target's copy is taken back only when it is still what the move wrote** and the source is there. If not, the undo ends the move and keeps both.
+- **In doubt, both copies stay and the app is told.**
+- **Into a vault, the copy and the row are one save. Out to My Queries,** which is another file, the row is saved first, and a row whose copy never landed ends with the source as it was. A copy that can't be written ends the move with the store's own error.
+- **"The target has it"** means the server took it. With personal queries turned off in TablePro Sync, My Queries has it once the device saved it. A query that would stay on this computer, because its connection isn't on the person's list or doesn't sync, never counts: the vault keeps its copy, and the move is blocked until that changes or is undone.
+- **A move that can't go on is blocked, with a code:** a lapsed plan, a vault this device can't open, an open conflict. Undo still works. A copy that never went up is deleted here only, which needs no plan or key.
+- **A refusal gives the query back.** The source stays, and the copy in the target goes under the rule above. The reason is kept across restarts until the person dismisses it or moves the item again.
 - **A different item already in the target under that id** is never overwritten. The move is refused.
-- **A folder moves with what is in it,** parents first, and is deleted last. A query added to it meanwhile stays, and so does the folder.
+- **A folder moves with what is in it,** parents first, and is deleted last. A query added to it meanwhile stays, and so does the folder. Undo brings back what the move took, into the same folder, and deletes the vault's folder only once it is empty.
 - **Both ends need a role that writes.** A viewer copies a query to My Queries under a new id. So does someone about to leave. Of a vault they no longer reach, only their own unsent edits are there to copy.
 - **A linked connection stays linked.** Someone who doesn't have that connection picks another.
 
+### Editing in place
+
+An editor sends the copy it opened with the edited one. A field the edit left alone keeps what a teammate made of it since. A field both changed is the usual conflict ([0051](0051-sync-protocol-and-record-rules.md)).
+
 ### Publishing everything
 
-The old call stays until the Mac and Windows screens use moves, and goes with its `published` and `claims` lists. Until then a query that moved in is no longer on the lists of the device that moved it, so that device's publish doesn't remove it.
+The old call stays until the Mac and Windows screens use moves, and goes with its `published` and `claims` lists. Until then it leaves out every item that was moving when it was called or has begun since, and every item a move put in that vault (`moved_in`). A move takes its item off the `published` and `claims` lists of every vault, so no publish from that device removes it. An app with its own list of queries leaves out the ones still moving too.
 
 ## What this changes in earlier records
 
@@ -53,11 +61,12 @@ The old call stays until the Mac and Windows screens use moves, and goes with it
 - A person with access to three vaults holds three keys, and losing a computer owes three rotations. The number of vaults per team is limited for that reason.
 - A crash can leave a query in both places, never in none.
 - An older app on another computer can remove a moved query: if it published that query before, its next publish finds the personal copy gone and deletes the team's. That ends when nobody runs a build with the old call.
-- My Queries has no place for a field it doesn't know, so one that a newer app added to a team's query is lost when the query moves out.
+- A person can end up with a query in both places and has to delete one. That is the price of never deleting a copy someone else changed.
 - Moving a query out doesn't make people forget it.
 
 ## Alternatives considered
 
+- **A row with only the source's digest.** It can't tell a copy the move wrote from one that was there, or a teammate's edit from its own, so an undo or a refusal deletes other people's work.
 - **A new scope type, or a `vault_` prefix.** Shipped builds leave out a scope they can't parse, and would drop the key rotations they owe it without a word.
 - **Permissions per folder under one key.** The server would have to enforce who reads what, and it can't see folders.
 - **Several keys in one scope.** Every record would need a key id, and rosters would part from scopes.

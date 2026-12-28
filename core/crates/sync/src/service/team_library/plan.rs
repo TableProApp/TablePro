@@ -13,12 +13,12 @@ use tablepro_records::envelope::{SecretKind, destination};
 use tablepro_records::record_id::{library_id, library_ids_match};
 use tablepro_records::schema::schema;
 use tablepro_records::secret_key::is_secret_key;
-use tablepro_storage::{TeamLibraryArrival, TeamLibraryItem, TeamLibraryKind, TeamLibraryLocal};
+use tablepro_storage::{TeamLibraryItem, TeamLibraryKind, TeamLibraryLocal, TeamLibraryMove};
 use uuid::Uuid;
 
 use super::secrets::{SecretTarget, TEAM_SECRETS, applies};
 use crate::api::state::BaseRow;
-use crate::api::team_library::{TeamConnection, TeamFolder, TeamItemRef, TeamQuery, TeamSecrets};
+use crate::api::team_library::{TeamConnection, TeamEdit, TeamFolder, TeamItemRef, TeamQuery, TeamSecrets};
 use crate::api::transport::DeletedReason;
 
 pub(super) fn kind_of(kind: TeamLibraryKind) -> tablepro_records::Kind {
@@ -36,8 +36,10 @@ pub(super) struct TeamView<'a> {
     pub(super) local: &'a TeamLibraryLocal,
     // What this device keeps against the team's deletion until the person answers, which the store does not hold.
     pub(super) asked: Vec<TeamLibraryItem>,
-    // The items on their way to another team, whose rows are with that team.
-    pub(super) leaving: Vec<TeamLibraryArrival>,
+    // This device's side of each open conflict over members, whose contested ones the store holds as the team has them.
+    pub(super) mine: Vec<TeamLibraryItem>,
+    // Every move not over yet as the publish began, and those begun since.
+    pub(super) moving: Vec<TeamLibraryMove>,
     collided: HashSet<(TeamLibraryKind, String)>,
 }
 
@@ -88,6 +90,14 @@ pub(super) enum Planned {
         fields: Value,
         own: bool,
     },
+    // An edit that changed a member a teammate changed too: the usual conflict, against the team's copy.
+    Contest {
+        kind: TeamLibraryKind,
+        id: String,
+        base: Value,
+        fields: Value,
+        theirs: Value,
+    },
     Delete {
         kind: TeamLibraryKind,
         id: String,
@@ -96,7 +106,10 @@ pub(super) enum Planned {
 
 impl Planned {
     pub(super) fn item(&self) -> TeamItemRef {
-        let (Self::Put { kind, id, .. } | Self::Ask { kind, id, .. } | Self::Delete { kind, id }) = self;
+        let (Self::Put { kind, id, .. }
+        | Self::Ask { kind, id, .. }
+        | Self::Contest { kind, id, .. }
+        | Self::Delete { kind, id }) = self;
         TeamItemRef {
             kind: *kind,
             id: id.clone(),
@@ -143,7 +156,8 @@ impl<'a> TeamView<'a> {
             bases,
             local,
             asked: Vec::new(),
-            leaving: Vec::new(),
+            mine: Vec::new(),
+            moving: Vec::new(),
             collided,
         }
     }
@@ -205,13 +219,9 @@ impl<'a> TeamView<'a> {
         }
     }
 
-    // On its way in or out: its two copies are the move's to settle, not a publish's.
+    // On its way anywhere, or put here by a move: My Queries does not say what becomes of it.
     fn moving(&self, kind: TeamLibraryKind, id: &str) -> bool {
-        self.local
-            .arrivals
-            .iter()
-            .chain(&self.leaving)
-            .any(|arrival| arrival.names(kind, id))
+        self.moving.iter().any(|row| row.names(kind, id)) || self.local.moved_in.iter().any(|held| held.names(kind, id))
     }
 
     fn declines(&self, kind: TeamLibraryKind, id: &str, fields: &Value) -> bool {
@@ -528,40 +538,141 @@ pub(super) fn saved_queries(view: &TeamView<'_>, folders: &[TeamFolder], queries
     planned
 }
 
-// An edit of the team's own copies: each named item as it is now, and nothing else. A reference the app cannot name, one
-// that is not a UUID, stays as the team has it.
-pub(super) fn edits(view: &TeamView<'_>, folders: &[TeamFolder], queries: &[TeamQuery]) -> Vec<Planned> {
+// An edit of the team's own copies: what the person changed since each was opened, over the copy the team has now.
+pub(super) fn edits(
+    view: &TeamView<'_>,
+    folders: &[TeamEdit<TeamFolder>],
+    queries: &[TeamEdit<TeamQuery>],
+) -> Vec<Planned> {
     let known: HashSet<Uuid> = view
         .items
         .iter()
         .filter(|item| item.kind == TeamLibraryKind::Folder)
         .filter_map(|item| Uuid::parse_str(&item.id).ok())
-        .chain(folders.iter().map(|folder| folder.id))
+        .chain(folders.iter().map(|folder| folder.edited.id))
         .collect();
-    let folders = parents_first(folders).into_iter().map(|folder| {
-        let id = view.stored_id(TeamLibraryKind::Folder, folder.id);
-        (TeamLibraryKind::Folder, id, folder_fields(view, folder, &known))
-    });
-    let queries = queries.iter().map(|query| {
-        let id = view.stored_id(TeamLibraryKind::Query, query.id);
-        (TeamLibraryKind::Query, id, query_fields(view, query, &known))
-    });
-    folders
-        .chain(queries)
-        .filter_map(|(kind, id, mut fields)| {
-            let held = view.held(kind, &id).map(|held| &held.fields);
-            for member in ["parent_client_id", "folder_client_id", "connection_client_id"] {
-                let named = held.and_then(|held| text(held, member));
-                if let Some(named) = named.filter(|named| Uuid::parse_str(named).is_err())
-                    && fields.get(member).is_none()
-                {
-                    fields[member] = Value::from(named);
-                }
-            }
-            let unchanged = held.is_some_and(|held| same_item(kind, held, &fields));
-            (!unchanged && !view.tangled(kind, &id, &fields)).then(|| view.upsert(kind, id, fields, false))
+    let edited: Vec<TeamFolder> = folders.iter().map(|folder| folder.edited.clone()).collect();
+    let mut planned: Vec<Planned> = parents_first(&edited)
+        .into_iter()
+        .filter_map(|folder| {
+            let opened = folders
+                .iter()
+                .find(|held| held.edited.id == folder.id)
+                .and_then(|held| held.opened.as_ref());
+            edit(
+                view,
+                TeamLibraryKind::Folder,
+                folder.id,
+                opened.map(|folder| folder_fields(view, folder, &folder.parent.into_iter().collect())),
+                folder_fields(view, folder, &known),
+            )
         })
-        .collect()
+        .collect();
+    planned.extend(queries.iter().filter_map(|query| {
+        edit(
+            view,
+            TeamLibraryKind::Query,
+            query.edited.id,
+            query
+                .opened
+                .as_ref()
+                .map(|query| query_fields(view, query, &query.folder.into_iter().collect())),
+            query_fields(view, &query.edited, &known),
+        )
+    }));
+    planned
+}
+
+fn same_member(name: &str, left: &Value, right: &Value) -> bool {
+    match name {
+        "sort_order" => number(left, name) == number(right, name),
+        "parent_client_id" | "folder_client_id" | "connection_client_id" => {
+            same_reference(text(left, name), text(right, name))
+        }
+        _ => text(left, name) == text(right, name),
+    }
+}
+
+fn edit(
+    view: &TeamView<'_>,
+    kind: TeamLibraryKind,
+    entity: Uuid,
+    opened: Option<Value>,
+    edited: Value,
+) -> Option<Planned> {
+    let id = view.stored_id(kind, entity);
+    if view.tangled(kind, &id, &edited) {
+        return None;
+    }
+    let members = || schema(kind_of(kind)).fields.iter().map(|field| field.key);
+    let unchanged = opened
+        .as_ref()
+        .is_some_and(|opened| members().all(|name| same_member(name, opened, &edited)));
+    if unchanged {
+        return None;
+    }
+    let Some(held) = view.held(kind, &id).map(|held| held.fields.clone()) else {
+        return Some(view.upsert(kind, id, edited, false));
+    };
+    let mine = view
+        .mine
+        .iter()
+        .find(|item| item.kind == kind && library_ids_match(&item.id, &id))
+        .map(|item| item.fields.clone());
+    let mut fields = mine.unwrap_or_else(|| held.clone());
+    let mut base = held.clone();
+    let mut changed = false;
+    let mut contested = false;
+    for name in members() {
+        let left_alone = opened.as_ref().is_some_and(|opened| same_member(name, opened, &edited));
+        if left_alone || same_member(name, &edited, &fields) {
+            continue;
+        }
+        // A reference that is not a UUID has no name in the app, so an editor cannot show it or mean to clear it.
+        let unnamed = name.ends_with("_client_id") && text(&held, name).is_some_and(|id| Uuid::parse_str(id).is_err());
+        if unnamed && edited.get(name).is_none() {
+            continue;
+        }
+        changed = true;
+        put(&mut fields, name, edited.get(name));
+        let as_opened = opened
+            .as_ref()
+            .is_some_and(|opened| same_member(name, opened, &held) || (unnamed && opened.get(name).is_none()));
+        if !as_opened {
+            contested = true;
+            put(&mut base, name, opened.as_ref().and_then(|opened| opened.get(name)));
+        }
+    }
+    if !changed {
+        return None;
+    }
+    if contested {
+        return Some(Planned::Contest {
+            kind,
+            id,
+            base,
+            fields,
+            theirs: held,
+        });
+    }
+    Some(Planned::Put {
+        kind,
+        id,
+        fields,
+        own: false,
+    })
+}
+
+fn put(fields: &mut Value, name: &str, value: Option<&Value>) {
+    let Value::Object(members) = fields else { return };
+    match value {
+        Some(value) => {
+            members.insert(name.to_owned(), value.clone());
+        }
+        None => {
+            members.remove(name);
+        }
+    }
 }
 
 // What this device published that the team still holds and this device no longer has.

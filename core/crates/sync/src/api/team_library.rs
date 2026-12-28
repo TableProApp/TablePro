@@ -64,12 +64,13 @@ pub trait TeamLibraryControl: Send + Sync {
         unimplemented("sync.publish_team_saved_queries")
     }
 
-    // An edit of the team's own copies: only the named folders and queries go up, and nothing is removed.
+    // An edit of the team's own copies: only the named folders and queries go up, and nothing is removed. A field a
+    // teammate changed since the copy was opened stays theirs unless this edit changed it too, which asks.
     async fn save_team_queries(
         &self,
         team: TeamId,
-        folders: Vec<TeamFolder>,
-        queries: Vec<TeamQuery>,
+        folders: Vec<TeamEdit<TeamFolder>>,
+        queries: Vec<TeamEdit<TeamQuery>>,
     ) -> Result<TeamPublish, SyncError> {
         let _ = (team, folders, queries);
         unimplemented("sync.save_team_queries")
@@ -86,15 +87,27 @@ pub trait TeamLibraryControl: Send + Sync {
         unimplemented("sync.move_queries")
     }
 
-    // The moves not finished yet, and those a team refused since the app started.
+    // The moves not finished yet, and those that ended with the source kept, until they are dismissed.
     async fn query_moves(&self) -> Result<Vec<QueryMoveStatus>, SyncError> {
         unimplemented("sync.query_moves")
     }
 
-    // Which copy stays, for a move whose source changed. Keeping the source also takes back a move that still waits.
-    async fn answer_query_move(&self, answer: QueryMoveAnswer) -> Result<(), SyncError> {
+    // Which copy stays, for a move that asks. Keeping the source also takes back a move that waits or is blocked. True
+    // when both copies stay: the target's was there before the move, someone changed it, or this account cannot remove it.
+    async fn answer_query_move(&self, answer: QueryMoveAnswer) -> Result<bool, SyncError> {
         let _ = answer;
         unimplemented("sync.answer_query_move")
+    }
+
+    // The person read why the move ended.
+    async fn dismiss_query_move(
+        &self,
+        item: TeamItemRef,
+        from: LibraryPlace,
+        to: LibraryPlace,
+    ) -> Result<(), SyncError> {
+        let _ = (item, from, to);
+        unimplemented("sync.dismiss_query_move")
     }
 
     // Copies under new ids, for a role that only reads and for a team this account leaves: of a team it no longer
@@ -334,6 +347,13 @@ pub struct TeamQuery {
     pub sort_order: i64,
 }
 
+// `opened` is the item as the editor showed it before the change, None for a new one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TeamEdit<T> {
+    pub opened: Option<T>,
+    pub edited: T,
+}
+
 // A publish ends after the pass it starts: `edits` 0 means the team already holds everything as it would be sent.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TeamPublish {
@@ -390,26 +410,54 @@ pub struct QueryMove {
     pub items: Vec<TeamItemRef>,
 }
 
-// `waiting` items stay in both places until the target has them.
+// Counts every item, those inside a folder too.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct QueryMoved {
+    // In the target, and gone from the source.
     pub moved: u32,
+    // In both places until the move ends, or until the person answers.
     pub waiting: u32,
-    // Each still where it was.
+    // Each still where it was, and only there.
     pub refused: Vec<(TeamItemRef, String)>,
-    // The pass's error code while items wait.
+    // The move is over and each place has a copy: neither could be taken away without losing what someone wrote.
+    pub kept_both: Vec<TeamItemRef>,
+    // Why items wait.
     pub problem: Option<String>,
+}
+
+// One side of a move that asks. `digest` names it in the answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueryCopy {
+    pub digest: String,
+    pub name: String,
+    pub keyword: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QueryMoveState {
     // The target does not have it yet, or its folder still holds something: the app hides the source copy.
     Waiting,
-    // The target has it and the source changed since: both show until the person picks one. `source` names the source
-    // copy the choice is about.
-    SourceChanged { source: String },
-    // It is back where it was.
-    Refused { code: String },
+    // It goes on by itself once `code` no longer holds. The target's copy may be hidden, so the source shows.
+    Blocked {
+        code: String,
+    },
+    // The copies say different things, and both show until the person picks one.
+    Differs {
+        source: QueryCopy,
+        target: QueryCopy,
+        source_changed: bool,
+        // Someone edited the target's copy since the move wrote it.
+        target_changed: bool,
+        // Keeping the source leaves the target's copy too: the move did not write it as it is now.
+        keeps_both: bool,
+        // The source has fields from a newer app that the target has no place for.
+        newer_fields: bool,
+    },
+    // Over, with the source kept, until it is dismissed. `kept_both` when the target has a copy too.
+    Refused {
+        code: String,
+        kept_both: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -421,11 +469,17 @@ pub struct QueryMoveStatus {
     pub state: QueryMoveState,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QueryMoveKeep {
     Source,
-    // The source copy the person saw, as `SourceChanged` named it: one that changed again is asked about again.
-    Target { source: String },
+    Target,
+}
+
+// The copies the person saw, as `Differs` named them. None for a move that did not ask, which only `Source` answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueryMoveSeen {
+    pub source: String,
+    pub target: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -433,6 +487,7 @@ pub struct QueryMoveAnswer {
     pub item: TeamItemRef,
     pub from: LibraryPlace,
     pub to: LibraryPlace,
+    pub seen: Option<QueryMoveSeen>,
     pub keep: QueryMoveKeep,
 }
 
@@ -521,6 +576,9 @@ pub enum TeamLibraryError {
     StillMoving,
     #[error("the item waits for a choice between two versions")]
     InConflict,
+    // Its connection is not on this person's list, or stays on this computer, so personal sync does not carry the query.
+    #[error("the item would stay on this computer only")]
+    OnlyOnThisComputer,
     // An earlier delete did not finish: nothing of the owner's Team Library is read until one does.
     #[error("the Team Library data waits for its delete")]
     DeletePending,
@@ -575,6 +633,7 @@ impl TeamLibraryError {
             Self::ItemDiffers => "sync.team_library.item_differs",
             Self::StillMoving => "sync.team_library.still_moving",
             Self::InConflict => "sync.team_library.in_conflict",
+            Self::OnlyOnThisComputer => "sync.team_library.only_on_this_computer",
             Self::DeletePending => "sync.team_library.delete_pending",
             Self::DeleteFailed { .. } => "sync.team_library.delete_failed",
             Self::IdCaseCollision => "sync.team_library.id_case_collision",
