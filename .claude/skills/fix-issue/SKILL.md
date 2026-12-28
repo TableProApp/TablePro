@@ -14,7 +14,7 @@ description: >-
 
 A run ends with one open, green pull request that fixes the problem at its cause, and a paired docs pull request when people will see the change.
 
-Running the skill covers the whole job: branch, fix, push, open the pull request. Ask only when the expected behavior really could be two things, and keep working on the rest while you wait.
+Running the skill covers the whole job: branch, fix, push, open the pull request. Ask questions once, at the start of step 3.
 
 The report can be wrong, and so can the request. Check the cause it names, the fix it proposes and the behavior it asks for against the code, the platform's docs and what the database really does. If there's a better way to solve the problem, do that and say why in the pull request. If the behavior it asks for is wrong, or the app is already right, don't build it: show the user the evidence, say what you'd do instead, and let them decide.
 
@@ -45,6 +45,15 @@ Talk to the user in their language. Everything in the repo is in English.
 When the cause isn't clear or the fix spans several areas, split the investigation between subagents (`references/agents.md`).
 
 ## 3. Plan and fix
+
+Before you write code, ask the user everything that's still open, in one go:
+
+- Ask only what the code, the docs and a test can't answer: the behavior people should get, how far the change goes, and trade-offs they'll notice.
+- Give each question the answer you'd pick, and why.
+- Wait for the answers before you write the code that depends on them.
+- When nothing is open, don't ask. Start.
+
+Then:
 
 - Decide between a patch and a refactor. Refactor when the current design needs a special case to be right.
 - Read the app's `AGENTS.md` and the `.claude/rules/` files whose `paths:` match what you'll change. Read the worktree's copies. They don't load by themselves when your session started in another checkout.
