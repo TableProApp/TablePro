@@ -1600,6 +1600,9 @@
   <data name="Error_storage_document_upgrade_failed" xml:space="preserve">
     <value>An earlier TablePro wrote this file, and it couldn't be brought up to date.</value>
   </data>
+  <data name="Error_storage_write" xml:space="preserve">
+    <value>TablePro couldn't save the file. Another program may have it open, or the disk may be full.</value>
+  </data>
   <data name="Error_storage_group_name_taken" xml:space="preserve">
     <value>Another group here has this name.</value>
   </data>

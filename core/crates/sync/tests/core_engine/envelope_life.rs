@@ -1051,6 +1051,106 @@ async fn keep_mine_over_a_connection_added_back_elsewhere_leaves_a_password_for_
     }
 }
 
+// A teammate removed the connection, this computer saved over that with no password of its own, and the teammate added it
+// back at 5432 with `back`. `then` happens before Keep Mine.
+async fn keep_mine_over_one_added_back(
+    encrypted: bool,
+    (name, port): (&'static str, u16),
+    back: TeamSecrets,
+    then: Option<TeamConnection>,
+) -> World {
+    let world = shop_world(encrypted).await;
+    remove(&world.owner, &world).await;
+    publish_connection(&world.editor, world.team, connection(name, port, untouched())).await;
+    added_back(&world, connection("Shop", 5432, back)).await;
+    asked_and_unsent(&world, "added back").await;
+    if let Some(then) = then {
+        publish_connection(&world.owner, world.team, then).await;
+        world.editor.pass().await;
+    }
+    answer(&world.editor, ConflictChoice::KeepMine).await;
+    everyone_catches_up(&world).await;
+    world
+}
+
+// What the teammate does after adding the connection back, and the password everyone reads for the place kept.
+#[tokio::test]
+async fn keep_mine_sends_the_password_the_team_has_when_it_is_picked() {
+    let at = |port, secrets| Some(connection("Shop", port, secrets));
+    for encrypted in [false, true] {
+        for (name, port) in [("Mine", 5432), ("Mine", SAVED_PORT)] {
+            for (back, then, value) in [
+                (untouched(), at(5432, setting("newer")), "newer"),
+                (setting("newer"), at(7777, untouched()), "newer"),
+                (setting("newer"), at(5432, setting("newest")), "newest"),
+                (setting("newer"), at(7777, setting("newest")), "newest"),
+            ] {
+                let case = format!("encrypted {encrypted}, {port}, {back:?}, {then:?}");
+                let world = keep_mine_over_one_added_back(encrypted, (name, port), back, then).await;
+                everyone_has(&world, name, port, value, &case).await;
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn keep_mine_sends_no_password_when_the_team_has_none_since_the_connection_came_back() {
+    for encrypted in [false, true] {
+        for (name, port) in [("Mine", 5432), ("Mine", SAVED_PORT)] {
+            for (back, then) in [
+                (untouched(), None),
+                (setting("newer"), Some(connection("Shop", 5432, clearing()))),
+            ] {
+                let case = format!("encrypted {encrypted}, {port}, {back:?}, {then:?}");
+                let world = keep_mine_over_one_added_back(encrypted, (name, port), back, then).await;
+                nobody_has_a_password(&world, &case).await;
+            }
+        }
+    }
+}
+
+async fn nobody_has_a_password(world: &World, case: &str) {
+    assert!(!password_lives(world), "{case}");
+    assert!(nobody_reads_it(world).await, "{case}");
+    for device in [&world.owner, &world.editor, &world.viewer] {
+        assert_eq!(
+            held_here(device, world).unwrap()["name"],
+            json!("Mine"),
+            "{case}, {:?}",
+            device.row
+        );
+        assert_eq!(copies_here(device, world), 0, "{case}, {:?}", device.row);
+    }
+}
+
+// This computer saw the connection come back, then its second removal: Keep Mine sends the password the team had last,
+// which may be none.
+#[tokio::test]
+async fn keep_mine_after_a_second_removal_sends_the_team_s_last_password() {
+    for encrypted in [false, true] {
+        for port in [5432, SAVED_PORT] {
+            for (back, value) in [(untouched(), None), (setting("newer"), Some("newer"))] {
+                let case = format!("encrypted {encrypted}, {port}, {value:?}");
+                let world = shop_world(encrypted).await;
+                remove(&world.owner, &world).await;
+                publish_connection(&world.editor, world.team, connection("Mine", port, untouched())).await;
+                added_back(&world, connection("Shop", 5432, back)).await;
+                asked_and_unsent(&world, &case).await;
+                remove(&world.owner, &world).await;
+                asked_and_unsent(&world, &case).await;
+
+                answer(&world.editor, ConflictChoice::KeepMine).await;
+                everyone_catches_up(&world).await;
+
+                match value {
+                    Some(value) => everyone_has(&world, "Mine", port, value, &case).await,
+                    None => nobody_has_a_password(&world, &case).await,
+                }
+            }
+        }
+    }
+}
+
 // The team takes the editor's new port, and the push of its password is cut. A teammate moves the connection on.
 #[tokio::test]
 async fn a_password_left_behind_by_a_cut_push_goes_over_none_set_for_a_later_move() {
@@ -1492,6 +1592,112 @@ async fn a_connection_added_back_brings_nothing_of_the_removed_one() {
                 }
                 everyone_has(&world, "Shop", 5432, "new", &case).await;
             }
+        }
+    }
+}
+
+fn tunneled(copy: TeamConnection) -> TeamConnection {
+    let mut copy = copy;
+    copy.settings["sshConfig"] = json!({"enabled": true, "host": "bastion.internal", "port": 22, "username": "ops",
+        "authMethod": "Password"});
+    copy
+}
+
+// The question names a tunnel only one side has, and the answer decides it with the rest: beside the other side's
+// password it would leave one that opens for nobody.
+async fn the_answer_decides_the_tunnel(world: &World, choice: ConflictChoice, kept: (&str, u16, &str), case: &str) {
+    let conflicts = world.editor.sync.conflicts().await.unwrap();
+    assert_eq!(conflicts.len(), 1, "{case}");
+    assert!(
+        conflicts[0].fields.contains(&"sshConfig".to_owned()),
+        "{case}: {:?}",
+        conflicts[0].fields
+    );
+    answer(&world.editor, choice).await;
+    everyone_catches_up(world).await;
+
+    let (name, port, value) = kept;
+    everyone_has(world, name, port, value, case).await;
+    for device in [&world.owner, &world.editor, &world.viewer] {
+        let held = held_here(device, world).unwrap();
+        assert!(held["sshConfig"].is_null(), "{case}, {:?}: {held}", device.row);
+    }
+}
+
+#[tokio::test]
+async fn a_question_over_a_connection_added_back_decides_a_tunnel_only_one_side_has() {
+    for encrypted in [false, true] {
+        for renamed in [false, true] {
+            for choice in [ConflictChoice::KeepMine, ConflictChoice::KeepTheirs] {
+                let case = format!("encrypted {encrypted}, renamed {renamed}, {choice:?}");
+                let world = shop_world(encrypted).await;
+                remove(&world.owner, &world).await;
+                let mine = connection("Mine", SAVED_PORT, setting("own"));
+                let theirs = |name| connection(name, 5432, setting("newer"));
+                // The side the person turns down has the tunnel.
+                let (mine, tunnel_there) = match choice {
+                    ConflictChoice::KeepMine => (mine, true),
+                    ConflictChoice::KeepTheirs => (tunneled(mine), false),
+                };
+                let theirs = |name| {
+                    if tunnel_there {
+                        tunneled(theirs(name))
+                    } else {
+                        theirs(name)
+                    }
+                };
+                publish_connection(&world.editor, world.team, mine).await;
+                added_back(&world, theirs("Shop")).await;
+                world.editor.pass().await;
+                if renamed {
+                    publish_connection(&world.owner, world.team, theirs("Again")).await;
+                    world.editor.pass().await;
+                }
+
+                let kept = match choice {
+                    ConflictChoice::KeepMine => ("Mine", SAVED_PORT, "own"),
+                    ConflictChoice::KeepTheirs if renamed => ("Again", 5432, "newer"),
+                    ConflictChoice::KeepTheirs => ("Shop", 5432, "newer"),
+                };
+                the_answer_decides_the_tunnel(&world, choice, kept, &case).await;
+            }
+        }
+    }
+}
+
+// A save over an open question keeps no base, and neither does what the teammate does next.
+#[tokio::test]
+async fn a_save_over_an_open_question_decides_a_tunnel_only_one_side_has() {
+    for encrypted in [false, true] {
+        for renamed in [false, true] {
+            let case = format!("encrypted {encrypted}, renamed {renamed}");
+            let world = shop_world(encrypted).await;
+            world.editor.wire.cut_next_push();
+            publish_connection(
+                &world.editor,
+                world.team,
+                connection("Shop", SAVED_PORT, setting("own")),
+            )
+            .await;
+            publish_connection(
+                &world.owner,
+                world.team,
+                tunneled(connection("Shop", 7777, setting("newer"))),
+            )
+            .await;
+            asked_and_unsent(&world, &case).await;
+            publish_connection(&world.editor, world.team, connection("Mine", 6001, setting("last"))).await;
+            if renamed {
+                publish_connection(
+                    &world.owner,
+                    world.team,
+                    tunneled(connection("Again", 7777, setting("newer"))),
+                )
+                .await;
+                asked_and_unsent(&world, &case).await;
+            }
+
+            the_answer_decides_the_tunnel(&world, ConflictChoice::KeepMine, ("Mine", 6001, "last"), &case).await;
         }
     }
 }

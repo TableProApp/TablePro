@@ -1081,6 +1081,7 @@ async fn full_text_indexes(database: &mut sqlx::SqliteConnection) -> Result<Vec<
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     use std::time::Duration;
 
@@ -1125,6 +1126,7 @@ mod tests {
             .collect()
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn history_open_creates_0600_db_and_wal() {
         let root = tempfile::tempdir().expect("tempdir");

@@ -51,6 +51,13 @@ const UNNAMED_IDENTITIES: &str = "(SELECT c.owner, c.table_name, c.column_name, 
     FROM sys.all_tab_identity_cols c \
     JOIN sys.all_objects o ON o.owner = c.owner AND o.object_name = c.table_name AND o.object_type = 'TABLE')";
 
+// Text columns that compare by the session's settings, in a schema where a new column would compare another way. A LOB's
+// collation is always this one.
+const SESSION_COLLATED_SQL: &str = "SELECT c.owner, c.table_name, c.column_name FROM sys.all_users u \
+    JOIN sys.all_tab_cols c ON c.owner = u.username \
+    WHERE u.default_collation <> 'USING_NLS_COMP' AND c.collation = 'USING_NLS_COMP' \
+        AND c.data_type NOT IN ('CLOB', 'NCLOB') AND c.owner {owner} AND c.table_name {table}";
+
 // What another object makes is left out: the table a materialized view made for itself and its logs, a nested table's
 // storage, an index-organized table's overflow and the tables behind an index of another kind.
 const TABLES_SQL: &str = "SELECT t.owner, t.table_name, t.temporary, t.duration, t.table_type, \
@@ -407,6 +414,21 @@ impl CatalogRead<'_> {
         Ok(identities)
     }
 
+    fn session_collated(&self) -> Result<HashMap<TableKey, HashSet<String>>, DriverError> {
+        let mut columns: HashMap<TableKey, HashSet<String>> = HashMap::new();
+        if !self.server.info.at_least(12, 2, 0) {
+            return Ok(columns);
+        }
+        for row in self.rows(SESSION_COLLATED_SQL)? {
+            let cells = Cells::new(&row, "ALL_TAB_COLS");
+            columns
+                .entry((cells.required_text(0)?, cells.required_text(1)?))
+                .or_default()
+                .insert(cells.required_text(2)?);
+        }
+        Ok(columns)
+    }
+
     fn referenced_keys(&self) -> Result<HashMap<(String, String), References>, DriverError> {
         let mut keys: HashMap<(String, String), References> = HashMap::new();
         for row in self.rows(REFERENCED_KEYS_SQL)? {
@@ -476,6 +498,7 @@ impl CatalogRead<'_> {
 
     fn tables(&mut self) -> Result<AfterData, DriverError> {
         let mut identities = self.identities()?;
+        let mut session_collated = self.session_collated()?;
         let mut constraints = self.constraints()?;
         let mut after = AfterData::default();
         // Asked for by its name, the table a materialized view was made on answers as the view, which has its text.
@@ -505,9 +528,13 @@ impl CatalogRead<'_> {
                 false => Temporary::Transaction,
             });
             let own = constraints.remove(&key).unwrap_or_default();
-            let identity_options = identities.remove(&key).unwrap_or_default();
+            let facts = ColumnFacts {
+                identity_options: identities.remove(&key).unwrap_or_default(),
+                session_collated: session_collated.remove(&key).unwrap_or_default(),
+                ..ColumnFacts::default()
+            };
             let name = key.clone();
-            let written = self.table(key, temporary, own, identity_options, cells.text(7), &mut after)?;
+            let written = self.table(key, temporary, own, facts, cells.text(7), &mut after)?;
             if written && partitioned {
                 let reason = DumpSkipReason::PartitioningNotCarried;
                 self.skip(DumpObjectKind::Table, &name.0, &name.1, reason);
@@ -521,7 +548,7 @@ impl CatalogRead<'_> {
         (owner, name): TableKey,
         temporary: Option<Temporary>,
         constraints: Vec<Constraint>,
-        identity_options: HashMap<String, String>,
+        facts: ColumnFacts,
         comment: Option<String>,
         after: &mut AfterData,
     ) -> Result<bool, DriverError> {
@@ -543,7 +570,7 @@ impl CatalogRead<'_> {
                     Some((column, constraint.chosen_name().map(str::to_owned)))
                 })
                 .collect(),
-            identity_options,
+            ..facts
         };
         let create = match create_table(self.dialect, &table, temporary, &columns, &facts) {
             Ok(create) => Some(DumpStatement::new(create)),

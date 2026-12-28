@@ -219,11 +219,64 @@ impl ServiceSync {
                 _ => None,
             })
             .collect();
-        if !matches!(scope, ScopeName::Team(_)) || back.is_empty() {
+        if !matches!(scope, ScopeName::Team(_)) {
+            return Ok(());
+        }
+        self.drop_older_copies(scope, records).await?;
+        if back.is_empty() {
             return Ok(());
         }
         self.drop_ended_envelopes(scope, Some(&back)).await?;
         self.give_way(scope, records).await
+    }
+
+    // A connection this device saw come back is removed once more: what it kept of the first removal is no longer the
+    // team's last password, which goes with this one or was never set. An envelope here that is only such a copy goes too.
+    async fn drop_older_copies(&self, scope: ScopeName, records: &[PulledRecord]) -> Result<(), SyncError> {
+        let ScopeName::Team(team) = scope else {
+            return Ok(());
+        };
+        let removed: Vec<&str> = records
+            .iter()
+            .filter(|record| {
+                record.kind.known() == Some(Kind::LibraryConnection) && record.deleted == Some(DeletedReason::User)
+            })
+            .map(|record| record.record_id.as_str())
+            .collect();
+        if removed.is_empty() || self.readable().is_err() {
+            return Ok(());
+        }
+        let bases = self.bases_in(scope, Kind::LibraryConnection).await?;
+        let removed_again = |connection: &str| {
+            removed.iter().any(|id| library_ids_match(id, connection))
+                && bases
+                    .iter()
+                    .any(|base| base.deleted.is_none() && library_ids_match(&base.key.record_id, connection))
+        };
+        let live = self.live_envelopes(scope).await?;
+        let mut older = self.team_local(scope).await?.kept_envelopes;
+        older.retain(|copy| {
+            !live.contains_key(&copy.id)
+                && connection_of(&copy.id).is_some_and(|(connection, _)| removed_again(connection))
+        });
+        if older.is_empty() {
+            return Ok(());
+        }
+        let mut writes = EnvelopeWrites::default();
+        for held in self.team_envelopes(scope).await? {
+            if let Some(copy) = older.iter().find(|copy| copy.id == held.id)
+                && self.is_same_secret(team, copy, &held).await?
+            {
+                writes.removes.push(held.id);
+            }
+        }
+        self.write_envelopes(scope, &writes, None).await?;
+        self.update_local(scope, move |local| {
+            local
+                .kept_envelopes
+                .retain(|copy| !older.iter().any(|older| older.id == copy.id));
+        })
+        .await
     }
 
     // An envelope that holds no more than the team's password from before a removal, brought back by Keep Mine or sealed
