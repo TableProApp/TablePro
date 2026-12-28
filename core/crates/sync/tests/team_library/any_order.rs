@@ -233,8 +233,9 @@ struct World {
     marks: Vec<Mark>,
     // Each place a query was taken back from.
     taken_back: BTreeSet<(u128, usize)>,
-    // What the person was told of, and on which device: a copy kept in both places, or a notice they read. A new move of it starts over.
-    dismissed: BTreeSet<(u128, usize)>,
+    // What the person was told of, on which device and of which place: a copy kept in both, or a notice they read. A new
+    // move between those places starts over.
+    dismissed: BTreeSet<(u128, usize, usize)>,
     // Both devices moved these, so a copy taken back by one can be the one the other put there.
     shared: BTreeSet<u128>,
     movers: BTreeSet<(u128, usize)>,
@@ -346,7 +347,7 @@ impl World {
     }
 
     async fn go(&mut self, who: usize, request: QueryMove, is_folder: bool, n: u128) {
-        let to = request.to;
+        let (to, ends) = (request.to, [index(request.from), index(request.to)]);
         let before = self.dismissed.clone();
         let mut held = Vec::new();
         for n in QUERIES {
@@ -354,7 +355,9 @@ impl World {
         }
         for n in QUERIES.filter(|held| is_folder || *held == n) {
             self.taken_back.remove(&(n, index(to)));
-            self.dismissed.remove(&(n, who));
+            for place in ends {
+                self.dismissed.remove(&(n, who, place));
+            }
             self.movers.insert((n, who));
             if self.movers.contains(&(n, 1 - who)) {
                 self.shared.insert(n);
@@ -363,16 +366,14 @@ impl World {
         if let Ok(moved) = self.macs[who].device.sync.move_queries(request).await {
             self.finished += moved.moved;
             let kept = |n: &u128| moved.kept_both.iter().any(|item| item.id == lower(*n));
-            self.dismissed.extend(QUERIES.filter(kept).map(|n| (n, who)));
+            self.know(who, ends, kept);
         }
         // A move that began nothing leaves the person where they were.
         let open = moves(&self.macs[who]).await;
         for (n, held) in held {
-            if before.contains(&(n, who))
-                && held == Self::copies(&self.macs[who], n).await
-                && !open.iter().any(|status| at(status)(n))
-            {
-                self.dismissed.insert((n, who));
+            if held == Self::copies(&self.macs[who], n).await && !open.iter().any(|status| at(status)(n)) {
+                self.dismissed
+                    .extend(before.iter().filter(|(told, by, _)| (*told, *by) == (n, who)));
             }
         }
     }
@@ -404,7 +405,7 @@ impl World {
                 self.took_back(&open);
                 // Back where it never syncs from, as the person asked.
                 if open.from == MINE && at(&open)(LINKED) {
-                    self.dismissed.insert((LINKED, who));
+                    self.dismissed.insert((LINKED, who, index(MINE)));
                 }
             }
         }
@@ -415,7 +416,13 @@ impl World {
         let is = at(status);
         self.taken_back
             .retain(|(n, place)| !(is(*n) && *place == index(status.to)));
-        self.dismissed.extend(QUERIES.filter(|n| is(*n)).map(|n| (n, who)));
+        self.know(who, [index(status.from), index(status.to)], |n| is(*n));
+    }
+
+    fn know(&mut self, who: usize, places: [usize; 2], is: impl Fn(&u128) -> bool) {
+        for n in QUERIES.filter(is) {
+            self.dismissed.extend(places.map(|place| (n, who, place)));
+        }
     }
 
     async fn read_notices(&mut self) {
@@ -426,7 +433,7 @@ impl World {
                     QueryMoveState::CameBack => {
                         let is = at(&status);
                         self.taken_back.retain(|(n, _)| !is(*n));
-                        self.dismissed.extend(QUERIES.filter(|n| is(*n)).map(|n| (n, who)));
+                        self.know(who, [index(status.from), index(status.to)], |n| is(*n));
                     }
                     _ => {}
                 }
@@ -979,7 +986,6 @@ impl World {
             );
             let moving = open.iter().any(|status| at(status)(n));
             let told = moving
-                || self.dismissed.contains(&(n, who))
                 || unsent.iter().any(|edit| edit.item.id == lower(n))
                 || asked.iter().any(|row| row.key.record_id == lower(n));
             for (place, text) in &copies {
@@ -992,6 +998,7 @@ impl World {
                     }
                     LibraryPlace::Personal => elsewhere.contains(&(MINE, text.clone())),
                 };
+                let told = told || self.dismissed.contains(&(n, who, index(*place)));
                 assert!(
                     sent || told,
                     "Q{n} in {place:?} is on device {who} alone and nobody says so, {said}"
