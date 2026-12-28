@@ -89,7 +89,7 @@ private fun CellNodes(
                         Modifier.semantics {
                             contentDescription = scene.describeCell(row, place)
                             collectionItemInfo = CollectionItemInfo(row, 1, place, 1)
-                            selected = isSelected
+                            if (scene.selection.isSelecting) selected = isSelected
                             onClick(openLabel) {
                                 onOpen()
                                 true
@@ -206,7 +206,7 @@ private class GridRowNode(
     override fun SemanticsPropertyReceiver.applySemantics() {
         val open = onOpen ?: return
         contentDescription = scene.describeRow(row)
-        selected = row in scene.selection.rows
+        if (scene.selection.isSelecting) selected = row in scene.selection.rows
         onClick(openLabel) {
             open()
             true

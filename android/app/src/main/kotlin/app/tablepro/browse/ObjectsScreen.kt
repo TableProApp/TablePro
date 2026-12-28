@@ -20,7 +20,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -51,6 +50,7 @@ import app.tablepro.common.LoadingPlaceholder
 import app.tablepro.common.MenuAction
 import app.tablepro.common.MoreMenu
 import app.tablepro.common.PageBar
+import app.tablepro.common.PageItem
 import app.tablepro.common.Placeholder
 import app.tablepro.common.SearchField
 import app.tablepro.common.onSecondaryClick
@@ -256,8 +256,8 @@ private fun ObjectItem(
     val menu = rememberMenuState()
     val copier = rememberCopier()
     val details = keyKind ?: entry.parentTable?.let { stringResource(R.string.objects_on_table, it) }
-    ListItem(
-        selected = isCurrent,
+    PageItem(
+        isCurrent = isCurrent,
         onClick = onOpen,
         modifier = modifier.onSecondaryClick { menu.isOpen = true },
         leadingContent = { Icon(painterResource(entry.kind.icon), contentDescription = null) },
@@ -271,6 +271,6 @@ private fun ObjectItem(
             details?.let { { Text(it, maxLines = 1) } },
         verticalAlignment = Alignment.CenterVertically,
         onLongClick = { menu.isOpen = true },
-        onLongClickLabel = stringResource(R.string.more_options),
+        onLongClickLabel = stringResource(R.string.show_options),
     ) { Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis) }
 }

@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -178,7 +179,8 @@ internal fun SearchField(
     TextField(
         state = field,
         modifier = modifier.onFocusChanged { isFocused = it.isFocused }.semantics { contentDescription = label },
-        placeholder = { Text(label) },
+        // The field has the same name, and it keeps it once there is text.
+        placeholder = { Text(label, Modifier.clearAndSetSemantics {}) },
         leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
         trailingIcon = {
             if (field.text.isNotEmpty()) {

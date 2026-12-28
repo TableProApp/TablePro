@@ -5,9 +5,13 @@ import android.content.Context
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -28,6 +32,7 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.withKeyDown
@@ -38,6 +43,7 @@ import app.tablepro.model.grid.GridCell
 import app.tablepro.model.grid.GridSort
 import app.tablepro.theme.TableProTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -114,6 +120,18 @@ class DataGridTest {
         }
         assertEquals(emptySet<Int>(), selection.rows)
         assertEquals(listOf(2), opened)
+    }
+
+    @Test
+    fun `a keyboard that comes to the grid sees where it is`() {
+        lateinit var keyboard: InputModeManager
+        show { keyboard = LocalInputModeManager.current }
+        compose.runOnIdle { keyboard.requestInputMode(InputMode.Keyboard) }
+        rows.requestFocus()
+        assertEquals(GridCell(0, 0), selection.current)
+
+        rows.performKeyInput { pressKey(Key.Enter) }
+        assertEquals(listOf(0), opened)
     }
 
     @Test
@@ -207,6 +225,7 @@ class DataGridTest {
 
         val place = cell.config[SemanticsProperties.CollectionItemInfo]
         assertEquals(1 to 1, place.rowIndex to place.columnIndex)
+        assertFalse("Not selected, while nothing is", SemanticsProperties.Selected in cell.config)
         val pick = cell.config[SemanticsActions.CustomActions].single()
         assertEquals("Select row", pick.label)
         compose.runOnIdle { pick.action() }
@@ -228,7 +247,7 @@ class DataGridTest {
     private fun show(
         sort: GridSort? = null,
         contentPadding: PaddingValues = PaddingValues(),
-        onState: (DataGridState) -> Unit = {},
+        onState: @Composable (DataGridState) -> Unit = {},
     ) {
         compose.setContent {
             TableProTheme {

@@ -33,10 +33,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.CollectionInfo
@@ -133,6 +136,7 @@ private fun GridBody(
     val focus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
+    val inputMode = LocalInputModeManager.current
     var menu by remember(scene.grid) { mutableStateOf<CellMenu?>(null) }
     val input =
         remember(scene, scope, haptics, copier) {
@@ -183,7 +187,9 @@ private fun GridBody(
                         .rowScrollbar(state.list)
                         .semantics { collectionInfo = CollectionInfo(rowCount, scene.layout.columns.size) }
                         .focusRequester(focus)
-                        .onKeyEvent(input::onKey)
+                        .onFocusChanged {
+                            if (it.isFocused && inputMode.inputMode == InputMode.Keyboard) input.onKeyboardFocus()
+                        }.onKeyEvent(input::onKey)
                         .focusable(interactionSource = interactions)
                         .gridCells(input),
             ) {

@@ -68,6 +68,7 @@ import app.tablepro.common.ErrorPlaceholder
 import app.tablepro.common.LoadingPlaceholder
 import app.tablepro.common.MoreMenu
 import app.tablepro.common.PageBar
+import app.tablepro.common.PageItem
 import app.tablepro.common.PickedBar
 import app.tablepro.common.Placeholder
 import app.tablepro.common.SearchField
@@ -283,8 +284,8 @@ private fun ConnectionRow(
         return
     }
     val menu = rememberMenuState()
-    ListItem(
-        selected = isCurrent,
+    PageItem(
+        isCurrent = isCurrent,
         onClick = onChoose,
         modifier = modifier.onSecondaryClick { menu.isOpen = true },
         supportingContent = { ConnectionSummary(connection) },

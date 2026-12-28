@@ -330,7 +330,7 @@ private fun Entry(
         },
         verticalAlignment = Alignment.CenterVertically,
         onLongClick = { menu.isOpen = true },
-        onLongClickLabel = stringResource(R.string.more_options),
+        onLongClickLabel = stringResource(R.string.show_options),
     ) { Text(entry.sql, fontFamily = FontFamily.Monospace, maxLines = 3, overflow = TextOverflow.Ellipsis) }
 }
 

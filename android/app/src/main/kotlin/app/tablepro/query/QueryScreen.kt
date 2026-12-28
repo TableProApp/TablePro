@@ -75,8 +75,8 @@ import app.tablepro.model.query.TransactionViewModel
 import kotlinx.coroutines.launch
 
 /**
- * Where a query is written and run. [database] is the one picked in the window, where a query begins. [isWide] puts Run in the app bar, since there is no thumb to be near of. [onBack]
- * is null beside the list it was opened from.
+ * Where a query is written and run. [database] is the one picked in the window, where a query begins. [isWide] puts Run
+ * in the app bar, since no thumb holds a wide window. [onBack] is null beside the list it was opened from.
  */
 @Composable
 fun QueryScreen(

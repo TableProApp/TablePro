@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -53,14 +54,22 @@ internal fun EditKeys(
             val label = stringResource(key.label)
             TextButton(
                 onClick = { field.type(key.symbol) },
-                modifier = Modifier.widthIn(min = 48.dp).semantics { contentDescription = label },
+                modifier =
+                    Modifier.widthIn(min = 48.dp).semantics {
+                        if (key != SymbolKey.Tab) contentDescription = label
+                    },
                 contentPadding = PaddingValues(horizontal = 12.dp),
                 colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current),
             ) {
                 if (key == SymbolKey.Tab) {
                     Text(label)
                 } else {
-                    Text(key.symbol, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        key.symbol,
+                        Modifier.clearAndSetSemantics {},
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
                 }
             }
         }

@@ -171,6 +171,12 @@ internal class GridInput(
         }
     }
 
+    /** A key that brings the focus here shows where it is, before the first arrow. */
+    fun onKeyboardFocus() {
+        if (grid.selection.value.current != null || scene.uiState.rowCount == 0) return
+        grid.select { it.moveTo(scene.cellIn(list.firstVisibleItemIndex)) }
+    }
+
     fun onKey(event: KeyEvent): Boolean {
         if (event.type != KeyEventType.KeyDown) return false
         val move = moveOf(event)

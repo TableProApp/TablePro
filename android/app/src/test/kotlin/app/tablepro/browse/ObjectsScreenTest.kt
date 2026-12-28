@@ -5,8 +5,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
@@ -69,6 +72,19 @@ class ObjectsScreenTest {
     }
 
     @Test
+    fun `a row says it is selected only while its page is beside the list`() {
+        val orders =
+            loaded.sections
+                .first()
+                .objects
+                .first { it.name == "orders" }
+        show(ObjectsUiState(list = loaded), current = orders)
+
+        compose.onNodeWithText("orders").assertIsSelected()
+        compose.onNodeWithText("customers").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected))
+    }
+
+    @Test
     fun `a search with no match is told from a place with nothing in it`() {
         show(ObjectsUiState(search = "xyz", list = ObjectList.Loaded(emptyList(), isEmpty = false)))
 
@@ -94,7 +110,7 @@ class ObjectsScreenTest {
         val list = ObjectList.Loaded(listOf(section), isEmpty = false, isCut = true)
         show(ObjectsUiState(hasKeys = true, list = list))
 
-        compose.onNodeWithText("Search keys").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Search keys").assertIsDisplayed()
         compose.onNodeWithText("There are more keys", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Sorted set", substring = true).performClick()
 
@@ -162,27 +178,30 @@ class ObjectsScreenTest {
         table: String? = null,
     ) = ObjectEntry("public", name, kind, table)
 
-    private fun show(state: ObjectsUiState) =
-        compose.setContent {
-            var isChoosing by remember { mutableStateOf(false) }
-            TableProTheme {
-                ObjectsScreen(
-                    bar = WorkspaceBarState(shopConnection, state, isChoosing, info = null),
-                    on =
-                        WorkspaceBarActions(
-                            onChoose = { isChoosing = it },
-                            onOpenDatabase = { asked += "database $it" },
-                        ),
-                    uiState = state,
-                    actions =
-                        ObjectsActions(
-                            onSearch = { asked += "search $it" },
-                            onRetry = { asked += "retry" },
-                            onDismissError = { asked += "dismiss" },
-                        ),
-                    onBack = {},
-                    onOpen = { asked += "open ${it.name}" },
-                )
-            }
+    private fun show(
+        state: ObjectsUiState,
+        current: ObjectEntry? = null,
+    ) = compose.setContent {
+        var isChoosing by remember { mutableStateOf(false) }
+        TableProTheme {
+            ObjectsScreen(
+                bar = WorkspaceBarState(shopConnection, state, isChoosing, info = null),
+                on =
+                    WorkspaceBarActions(
+                        onChoose = { isChoosing = it },
+                        onOpenDatabase = { asked += "database $it" },
+                    ),
+                uiState = state,
+                actions =
+                    ObjectsActions(
+                        onSearch = { asked += "search $it" },
+                        onRetry = { asked += "retry" },
+                        onDismissError = { asked += "dismiss" },
+                    ),
+                onBack = {},
+                onOpen = { asked += "open ${it.name}" },
+                current = current,
+            )
         }
+    }
 }

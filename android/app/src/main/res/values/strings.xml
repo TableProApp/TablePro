@@ -10,6 +10,8 @@
     <string name="yes">Yes</string>
     <string name="no">No</string>
     <string name="more_options">More options</string>
+    <!-- TalkBack says it after "Double-tap and hold to". -->
+    <string name="show_options">show options</string>
     <string name="clear_selection">Clear selection</string>
     <string name="clear_search">Clear search</string>
     <string name="nothing_matches">Nothing matches “%1$s”</string>

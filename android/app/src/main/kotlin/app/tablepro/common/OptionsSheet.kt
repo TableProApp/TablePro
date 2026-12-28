@@ -55,7 +55,8 @@ internal fun OptionsSheet(
         DropdownMenu(expanded = true, onDismissRequest = onClose, modifier) {
             Layout(
                 content = {
-                    Column {
+                    // A sheet has its handle here.
+                    Column(Modifier.padding(top = 8.dp)) {
                         options { then ->
                             onClose()
                             then()

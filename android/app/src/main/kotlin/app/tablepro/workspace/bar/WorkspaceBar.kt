@@ -115,14 +115,15 @@ private fun Heading(
     state: WorkspaceBarState,
     on: WorkspaceBarActions,
 ) = Column(
-    Modifier
-        .clip(MaterialTheme.shapes.small)
-        .clickable(
-            enabled = state.hasPlaces,
-            onClickLabel = stringResource(R.string.place_choose),
-            role = Role.DropdownList,
-        ) { on.onChoose(true) }
-        .heightIn(min = 48.dp),
+    if (state.hasPlaces) {
+        Modifier
+            .clip(MaterialTheme.shapes.small)
+            .clickable(onClickLabel = stringResource(R.string.place_choose), role = Role.DropdownList) {
+                on.onChoose(true)
+            }.heightIn(min = 48.dp)
+    } else {
+        Modifier
+    },
     verticalArrangement = Arrangement.Center,
 ) {
     Text(state.connection?.name.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
@@ -342,8 +343,11 @@ private fun FieldItem(
     val value = field.value
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, end = 4.dp, bottom = 12.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            FieldName(field.name, field.typeName, field.isKey)
-            ValueText(value)
+            // TalkBack reads a name with its value, not one after the other.
+            Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FieldName(field.name, field.typeName, field.isKey)
+                ValueText(value)
+            }
             if (value is FieldValue.Text && value.isCut) {
                 TextButton(onClick = { actions.onShowMore(field.column) }) {
                     Text(stringResource(R.string.row_show_more))

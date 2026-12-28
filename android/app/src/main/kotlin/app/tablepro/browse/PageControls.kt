@@ -171,8 +171,10 @@ internal fun PagesSheet(
                         selected = size == view.size,
                         onClick = { actions.onResize(size) },
                         shape = SegmentedButtonDefaults.itemShape(index, PageView.SIZES.size),
+                        // Large text needs the room.
+                        contentPadding = PaddingValues(horizontal = 4.dp),
                         icon = {},
-                    ) { Text(size.toLong().text()) }
+                    ) { Text(size.toLong().text(), maxLines = 1) }
                 }
             }
             if (canSeek) {

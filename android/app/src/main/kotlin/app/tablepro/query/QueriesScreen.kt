@@ -12,7 +12,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -45,6 +44,7 @@ import app.tablepro.common.LoadingPlaceholder
 import app.tablepro.common.MenuAction
 import app.tablepro.common.MoreMenu
 import app.tablepro.common.PageBar
+import app.tablepro.common.PageItem
 import app.tablepro.common.Placeholder
 import app.tablepro.common.floatingButtonRoom
 import app.tablepro.common.onSecondaryClick
@@ -215,8 +215,8 @@ private fun Query(
     modifier: Modifier = Modifier,
 ) {
     val menu = rememberMenuState()
-    ListItem(
-        selected = isCurrent,
+    PageItem(
+        isCurrent = isCurrent,
         onClick = onOpen,
         modifier = modifier.onSecondaryClick { menu.isOpen = true },
         leadingContent = { Icon(painterResource(query.icon), contentDescription = null) },
@@ -229,7 +229,7 @@ private fun Query(
         supportingContent = { Text(query.status()) },
         verticalAlignment = Alignment.CenterVertically,
         onLongClick = { menu.isOpen = true },
-        onLongClickLabel = stringResource(R.string.more_options),
+        onLongClickLabel = stringResource(R.string.show_options),
     ) { Text(query.title, fontFamily = FontFamily.Monospace, maxLines = 2, overflow = TextOverflow.Ellipsis) }
 }
 
