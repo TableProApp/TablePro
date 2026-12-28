@@ -462,6 +462,27 @@ struct FilterSQLGeneratorColumnTypeTests {
         #expect(try !condition(.dameng, "TIMESTAMP(6)").contains("TO_CHAR"))
     }
 
+    // TO_CHAR writes EUROPE/PARIS where the grid shows Europe/Paris.
+    @Test("A pattern on an Oracle region ignores case, also when asked to match it")
+    func oracleRegionsIgnoreCase() throws {
+        func condition(_ op: FilterOperator, _ rawType: String) throws -> String {
+            let generator = FilterSQLGenerator(
+                dialect: SQLDialectDescriptor(
+                    identifierQuote: "\"", keywords: [], functions: [], dataTypes: [], regexSyntax: .regexpLike,
+                    likeEscapeStyle: .explicit, caseSensitivityStyle: .caseFoldFunction
+                ),
+                columns: ["v"], columnTypes: [.timestamp(rawType: rawType)], databaseType: .oracle
+            )
+            let filter = TableFilter(columnName: "v", filterOperator: op, value: "Paris", isCaseSensitive: true)
+            return try #require(generator.generateCondition(from: filter))
+        }
+        let zoned = "TIMESTAMP(6) WITH TIME ZONE"
+        #expect(try condition(.contains, zoned).hasSuffix(" LIKE LOWER('%Paris%') ESCAPE '!'"))
+        #expect(try condition(.regex, zoned).hasSuffix(", 'Paris', 'i')"))
+        #expect(try !condition(.contains, "TIMESTAMP(6)").contains("LOWER"))
+        #expect(try condition(.regex, "TIMESTAMP(6)").hasSuffix(", 'Paris')"))
+    }
+
     @Test("A server search takes an Oracle date, which a pattern matches as shown, and no other engine's")
     func serverSearchOfADate() {
         func text(_ engine: DatabaseType) -> String? {
