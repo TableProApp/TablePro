@@ -9,8 +9,8 @@ use serde_json::Value;
 use tablepro_keys::encoding::TeamId;
 use tablepro_records::record_id::library_ids_match;
 use tablepro_storage::{
-    TeamLibraryCopy, TeamLibraryItem, TeamLibraryKind, TeamLibraryQuestion, TeamLibraryRef, TeamLibrarySave,
-    TeamLibraryStore,
+    TeamLibraryArrival, TeamLibraryCopy, TeamLibraryItem, TeamLibraryKind, TeamLibraryLocal, TeamLibraryQuestion,
+    TeamLibraryRef, TeamLibrarySave, TeamLibraryStore,
 };
 
 use super::super::library_seal::{CAPABILITY, pinned};
@@ -75,6 +75,9 @@ impl ServiceSync {
         let local = self.team_local(scope).await?;
         let mut view = TeamView::new(&items, &bases, &local);
         view.asked = self.asked_about(scope).await?;
+        let from = scope.wire();
+        view.leaving = self.arrivals().await?.into_iter().map(|(_, row)| row).collect();
+        view.leaving.retain(|row| row.from.as_deref() == Some(&from));
         let targets = secret_targets(&view, &shown, secrets);
         let planned = plan(&view);
         let removed: Vec<String> = planned
@@ -90,7 +93,8 @@ impl ServiceSync {
         // Sealed before the policy read is taken: the keys answer from the state file alone.
         let envelopes = self.envelope_writes(scope, &info, targets, &removed).await?;
         let read = self.policy_read().await?;
-        self.write_planned(scope, &planned, &envelopes, &read).await?;
+        self.write_planned(scope, &planned, &envelopes, Arrivals::default(), &read)
+            .await?;
         drop(read);
         drop(session);
         if planned.is_empty() && envelopes.is_empty() {
@@ -122,7 +126,7 @@ impl ServiceSync {
     }
 
     // An app that can encrypt never starts a team's library unencrypted (0152, New teams).
-    async fn may_start_library(&self, session: &Session, info: &ScopeInfo) -> Result<(), SyncError> {
+    pub(super) async fn may_start_library(&self, session: &Session, info: &ScopeInfo) -> Result<(), SyncError> {
         let listed = session.body.as_ref().is_some_and(|body| body.lists(CAPABILITY));
         let Some(state) = info.library.as_ref().map(|library| library.state).filter(|_| listed) else {
             return Ok(());
@@ -140,7 +144,7 @@ impl ServiceSync {
 
     // The team as the scopes body has it, when this account writes its library and it was pulled at least once: an
     // edit planned against nothing would overwrite what the team holds.
-    async fn writable_team(
+    pub(super) async fn writable_team(
         &self,
         session: &Session,
         scope: ScopeName,
@@ -169,11 +173,12 @@ impl ServiceSync {
     // that older one is turned away by its digest. The old base no longer says which members this device changed, so
     // the new copy stands against the team's whole, and the store holds the agreed members with the team's value in
     // each contested one, as a pull leaves a conflict. Each write checks the sign-in just before it lands.
-    async fn write_planned(
+    pub(super) async fn write_planned(
         &self,
         scope: ScopeName,
         planned: &[Planned],
         envelopes: &EnvelopeWrites,
+        arrivals: Arrivals,
         read: &Arc<tablepro_account::PolicyRead>,
     ) -> Result<(), SyncError> {
         let open: HashMap<RecordKey, ConflictRow> = begin(&self.state)
@@ -240,6 +245,7 @@ impl ServiceSync {
                     local.claims.extend(claim);
                 }
                 local.questions = questions;
+                arrivals.write(local);
             })
         })
         .await?;
@@ -392,6 +398,28 @@ impl ServiceSync {
             }
         })
         .await
+    }
+}
+
+// The moves a write begins and the ones it ends, in the same save as the items they are about.
+#[derive(Debug, Default)]
+pub(super) struct Arrivals {
+    pub(super) began: Vec<TeamLibraryArrival>,
+    pub(super) ended: Vec<TeamLibraryArrival>,
+}
+
+impl Arrivals {
+    // A moved item has no copy in My Queries, so a later publish of everything there must not take it for one this
+    // device removed.
+    pub(super) fn write(self, local: &mut TeamLibraryLocal) {
+        local.arrivals.retain(|held| !self.ended.contains(held));
+        for arrival in self.began {
+            local.arrivals.retain(|held| !held.names(arrival.kind, &arrival.id));
+            local.published.retain(|held| !arrival.names(held.kind, &held.id));
+            local.claims.retain(|held| !arrival.names(held.kind, &held.id));
+            local.declined.retain(|held| !arrival.names(held.kind, &held.id));
+            local.arrivals.push(arrival);
+        }
     }
 }
 

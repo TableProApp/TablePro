@@ -21,7 +21,7 @@ internal final class TableTransferSession: ObservableObject {
     internal struct Reader: Sendable {
         internal var schemas: @MainActor (DatabaseEndpoint, DatabaseConnection) async throws -> [String]
         internal var tables: @MainActor (DatabaseScope, DatabaseConnection) async throws -> [TableInfo]
-        internal var columns: @MainActor (String, DatabaseScope) async throws -> [String]
+        internal var columns: @MainActor (String, DatabaseScope) async throws -> [PluginColumnInfo]
     }
 
     internal enum Phase {
@@ -282,17 +282,18 @@ internal final class TableTransferSession: ObservableObject {
         for name in names where sourceColumns[catalogName: name] == nil {
             let found = await columns(of: name, on: source)
             guard source == sourceScope else { return }
-            sourceColumns[CatalogName(name)] = found
+            sourceColumns[CatalogName(name)] = found.map(\.name)
         }
         for name in names where targetColumns[catalogName: name] == nil {
             let found = await columns(of: name, on: target)
             // A schema or a target picked while this read ran owns the columns now.
             guard source == sourceScope, usableTarget?.scope == target else { return }
-            targetColumns[CatalogName(name)] = found.isEmpty ? nil : found
+            // No server takes a value for a generated column, so none is offered to write to.
+            targetColumns[CatalogName(name)] = found.isEmpty ? nil : found.filter { !$0.isGenerated }.map(\.name)
         }
     }
 
-    private func columns(of table: String, on scope: DatabaseScope) async -> [String] {
+    private func columns(of table: String, on scope: DatabaseScope) async -> [PluginColumnInfo] {
         do {
             return try await reader.columns(table, scope)
         } catch {
@@ -444,7 +445,7 @@ internal extension TableTransferSession.Reader {
         columns: { table, scope in
             try await DatabaseManager.shared.withMetadataDriver(scope: scope, workload: .interactive) { driver in
                 guard let plugin = driver.plugin else { return [] }
-                return try await plugin.fetchColumns(table: table, schema: scope.schema).map(\.name)
+                return try await plugin.fetchColumns(table: table, schema: scope.schema)
             }
         }
     )

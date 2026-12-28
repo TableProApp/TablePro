@@ -53,4 +53,19 @@ struct SQLBuilderExportSelectTests {
             table: "orders", schema: nil, type: .postgresql, keys: [], columns: columns, driver: MockDatabaseDriver()
         ) == "SELECT * FROM \"orders\" WHERE 1 = 0")
     }
+
+    @Test("Every export read names a MySQL table's invisible columns, with a format's own items after them")
+    func exportSelectsNameInvisibleColumns() {
+        let columns = [
+            ColumnInfo(name: "my_row_id", typeName: "bigint", isPrimaryKey: true, ordinalPosition: 0, isInvisible: true),
+            ColumnInfo(name: "name", typeName: "text", ordinalPosition: 1)
+        ]
+        #expect(SQLBuilder.buildExportSelect(
+            table: "orders", schema: nil, type: .mysql, columns: columns, adding: ["1 AS a"]
+        ) == "SELECT `my_row_id`, `name`, 1 AS a FROM `orders`")
+        #expect(SQLBuilder.buildRowsSelect(
+            table: "orders", schema: nil, type: .mysql, keys: [[(column: "my_row_id", value: "7")]],
+            columns: columns, driver: MockDatabaseDriver()
+        ) == "SELECT `my_row_id`, `name` FROM `orders` WHERE (`my_row_id` = 7)")
+    }
 }

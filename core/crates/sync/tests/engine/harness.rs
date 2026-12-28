@@ -354,6 +354,8 @@ impl Clock for TestClock {
 pub struct Wire {
     pub client: FakeClient,
     drop_next_push: AtomicBool,
+    // How many more pushes the network carries.
+    pub pushes_left: AtomicUsize,
     lose_next_answer: AtomicBool,
     expire_next_cursor: AtomicBool,
     new_epoch_before_push: AtomicBool,
@@ -381,6 +383,7 @@ impl Wire {
         Arc::new(Self {
             client,
             drop_next_push: AtomicBool::new(false),
+            pushes_left: AtomicUsize::new(usize::MAX),
             lose_next_answer: AtomicBool::new(false),
             expire_next_cursor: AtomicBool::new(false),
             new_epoch_before_push: AtomicBool::new(false),
@@ -498,6 +501,10 @@ impl Transport for Wire {
         if self.drop_next_push.swap(false, Ordering::SeqCst) {
             return Err(network());
         }
+        if self.pushes_left.load(Ordering::SeqCst) == 0 {
+            return Err(network());
+        }
+        self.pushes_left.fetch_sub(1, Ordering::SeqCst);
         let body: usize = batch.changes.iter().map(tablepro_sync::engine::change_bytes).sum();
         if body > self.proxy_body_bytes.load(Ordering::SeqCst) {
             return Err(TransportError::Server {

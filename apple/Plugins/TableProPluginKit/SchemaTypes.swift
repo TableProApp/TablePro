@@ -49,6 +49,8 @@ public struct PluginColumnDefinition: Sendable {
     public let columnCheck: String?
     // Nil on an identity column leaves the seed and increment to the driver.
     public let identity: PluginIdentityOptions?
+    // Restated by a driver whose server makes the column visible again on a `MODIFY` that leaves it out.
+    public var isInvisible = false
 
     /// The signature published before generated-column detail existed. Kept byte-identical and
     /// disfavoured so already-built plugins keep resolving their own mangled symbol.

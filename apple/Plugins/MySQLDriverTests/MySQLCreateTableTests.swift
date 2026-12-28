@@ -29,6 +29,43 @@ struct MySQLCreateTableTests {
         #expect(sql!.contains("`id` INT NOT NULL"))
     }
 
+    @Test("An invisible column is created invisible, unless the server is too old for it")
+    func invisibleColumn() throws {
+        var note = PluginColumnDefinition(name: "note", dataType: "TEXT")
+        note.isInvisible = true
+        let definition = PluginCreateTableDefinition(
+            tableName: "t", columns: [PluginColumnDefinition(name: "id", dataType: "INT", isNullable: false), note]
+        )
+        let current = try #require(mysqlCreateTableSQL(definition: definition, isMariaDB: false))
+        let old = try #require(mysqlCreateTableSQL(definition: definition, isMariaDB: false, takesInvisible: false))
+        #expect(current.contains("`note` TEXT NULL INVISIBLE"))
+        #expect(old.contains("`note` TEXT NULL"))
+        #expect(!old.contains("INVISIBLE"))
+    }
+
+    @Test("MariaDB gets a required column with no default as a visible one, since it refuses it invisible")
+    func requiredInvisibleColumnOnMariaDB() throws {
+        var tenant = PluginColumnDefinition(name: "tenant_id", dataType: "INT", isNullable: false)
+        tenant.isInvisible = true
+        var region = PluginColumnDefinition(name: "region", dataType: "INT", isNullable: false, defaultValue: "1")
+        region.isInvisible = true
+        let definition = PluginCreateTableDefinition(tableName: "t", columns: [PluginColumnDefinition(name: "id", dataType: "INT"), tenant, region])
+        let mariaDB = try #require(mysqlCreateTableSQL(definition: definition, isMariaDB: true))
+        #expect(mariaDB.contains("`tenant_id` INT NOT NULL,"))
+        #expect(mariaDB.contains("`region` INT NOT NULL DEFAULT 1 INVISIBLE"))
+        let mySQL = try #require(mysqlCreateTableSQL(definition: definition, isMariaDB: false))
+        #expect(mySQL.contains("`tenant_id` INT NOT NULL INVISIBLE"))
+    }
+
+    @Test("A table whose only known columns are invisible is created with them visible")
+    func onlyInvisibleColumns() throws {
+        var id = PluginColumnDefinition(name: "event_id", dataType: "BIGINT")
+        id.isInvisible = true
+        let definition = PluginCreateTableDefinition(tableName: "events", columns: [id])
+        let sql = try #require(mysqlCreateTableSQL(definition: definition, isMariaDB: false))
+        #expect(!sql.contains("INVISIBLE"))
+    }
+
     @Test("empty columns returns nil")
     func emptyColumns() {
         let definition = PluginCreateTableDefinition(tableName: "empty", columns: [])

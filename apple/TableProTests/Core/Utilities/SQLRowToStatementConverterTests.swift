@@ -783,6 +783,21 @@ struct SQLRowToStatementConverterTests {
         #expect(converter.generateUpdates(rows: [row("7")]) == "UPDATE [t] SET [v] = int(7) WHERE [id] = N'1';")
     }
 
+    @Test("A FLOAT read in full finds its row by the double the server compares")
+    func wholeFloatsMatchAsDoubles() throws {
+        let converter = try SQLRowToStatementConverter(
+            tableName: "t",
+            columns: ["ratio", "qty"],
+            primaryKeyColumns: [],
+            databaseType: .mysql,
+            rowMatchPolicy: RowMatchPolicy(floatColumns: ["ratio"]),
+            dialect: Self.mysqlDialect
+        )
+        let result = converter.generateUpdates(rows: plain([["3.1415927", "1"]]))
+        #expect(result.contains("SET `ratio` = '3.1415927'"))
+        #expect(result.contains("WHERE `ratio` = '3.1415927410125732'"))
+    }
+
     // A session with Oracle's own NLS_DATE_FORMAT refuses '2020-01-31 01:00:00' with ORA-01861.
     private func typedConverter(
         keys: [String] = ["d"], rowMatchPolicy: RowMatchPolicy = .none

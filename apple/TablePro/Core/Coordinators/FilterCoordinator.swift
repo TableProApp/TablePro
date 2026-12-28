@@ -57,10 +57,10 @@ final class FilterCoordinator: ObservableObject {
     }
 
     // The caller holds the discard guard: it also records the view the tab leaves, and both land on one side of a refusal.
-    func commitReferenceFilter(_ filter: TableFilter, forTab tabId: UUID) {
+    func commitReferenceFilters(_ filters: [TableFilter], forTab tabId: UUID) {
         guard let tab = existingTab(tabId), let tableName = tab.tableContext.tableName else { return }
         var next = tab.filterState
-        next.setReferenceFilter(filter)
+        next.setReferenceFilters(filters)
         commit(next, forTab: tabId, tableName: tableName)
     }
 
@@ -609,7 +609,8 @@ final class FilterCoordinator: ObservableObject {
             columnTypes: queryColumns?.columnTypes ?? [],
             stringLiteralPrefix: SQLStringLiteralPrefix.forDatabaseType(databaseType),
             databaseType: databaseType,
-            stringEscapes: SQLLexicalResolver.stringEscapes(for: databaseType, connectionId: parent.connectionId)
+            stringEscapes: SQLLexicalResolver.stringEscapes(for: databaseType, connectionId: parent.connectionId),
+            server: parent.serverIdentity
         )
         guard let application = state.checkedApplication else {
             return "-- " + String(localized: "No checked filter is complete. Choose a column and enter a value.")

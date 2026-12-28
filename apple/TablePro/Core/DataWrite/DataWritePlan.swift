@@ -178,6 +178,8 @@ struct RowLookup: Sendable {
     let check: ParameterizedStatement?
     // By position in the query's columns: what the one row found must still hold, or another writer changed it.
     let heldValues: [Int: PluginCellValue]
+    // The columns' types, when `heldValues` were read by a table tab.
+    var heldTypeNames: [String] = []
 
     init(
         query: ParameterizedStatement,
@@ -348,6 +350,9 @@ struct DataWritePlan: Sendable {
 
     // Nil when the plan writes no rows.
     var rowTable: RowWriteTable?
+
+    // The types of the columns the rows were read with, a view's own where they are written through one.
+    var columnTypeNames: [String: String] = [:]
 
     // Runs inside the transaction, before the first step.
     var valueTypeReads: ValueTypeReads?

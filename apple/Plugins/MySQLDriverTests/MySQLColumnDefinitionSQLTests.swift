@@ -752,6 +752,59 @@ struct MySQLColumnDefinitionSQLTests {
         #expect(mysqlColumnDefinitionSQL(column).contains("CHARACTER SET `latin1 NOT NULL` COLLATE latin1_bin"))
     }
 
+    // MARK: - Invisible
+
+    private func hidden(_ column: PluginColumnDefinition) -> PluginColumnDefinition {
+        var hidden = column
+        hidden.isInvisible = true
+        return hidden
+    }
+
+    private var disconnectedDriver: MySQLPluginDriver {
+        MySQLPluginDriver(config: DriverConnectionConfig(host: "", port: 0, username: "", password: "", database: ""))
+    }
+
+    @Test("INVISIBLE is written before the comment and the check, on a generated column too")
+    func invisibleComesBeforeTheComment() {
+        let plain = hidden(PluginColumnDefinition(name: "n", dataType: "INT", comment: "positive"))
+        #expect(mysqlColumnDefinitionSQL(plain, isMariaDB: true, columnCheck: "`n` > 0")
+            == "`n` INT NULL INVISIBLE COMMENT 'positive' CHECK (`n` > 0)")
+
+        let generated = hidden(PluginColumnDefinition(
+            name: "g", dataType: "INT", comment: "sum", generationExpression: "`a` + 1", generationKind: .stored
+        ))
+        #expect(mysqlColumnDefinitionSQL(generated)
+            == "`g` INT GENERATED ALWAYS AS (`a` + 1) STORED INVISIBLE COMMENT 'sum'")
+    }
+
+    @Test("An edit to another attribute keeps a generated invisible primary key invisible")
+    func modifyKeepsInvisible() throws {
+        func key(comment: String?) -> PluginColumnDefinition {
+            hidden(PluginColumnDefinition(
+                name: "my_row_id", dataType: "BIGINT", isNullable: false, autoIncrement: true, comment: comment
+            ))
+        }
+        let sql = try #require(disconnectedDriver.generateModifyColumnSQL(
+            table: "t", oldColumn: key(comment: nil), newColumn: key(comment: "key")
+        ))
+        #expect(sql.contains("MODIFY COLUMN `my_row_id` BIGINT"))
+        #expect(sql.contains("AUTO_INCREMENT INVISIBLE COMMENT 'key'"))
+    }
+
+    @Test("A moved column stays invisible")
+    func moveKeepsInvisible() throws {
+        let column = hidden(PluginColumnDefinition(name: "n", dataType: "INT"))
+        let sql = try #require(disconnectedDriver.generateMoveColumnSQL(table: "t", column: column, afterColumn: "id"))
+        #expect(sql == "ALTER TABLE `t` MODIFY COLUMN `n` INT NULL INVISIBLE AFTER `id`")
+    }
+
+    @Test("A server too old for INVISIBLE gets the column without it")
+    func invisibleIsLeftOutForAnOldServer() {
+        let column = hidden(PluginColumnDefinition(name: "n", dataType: "INT"))
+        #expect(mysqlColumnDefinitionSQL(column.keepingInvisible(false, onMariaDB: false)) == "`n` INT NULL")
+        #expect(mysqlColumnDefinitionSQL(column.keepingInvisible(true, onMariaDB: true)) == "`n` INT NULL INVISIBLE")
+    }
+
     @Test("A backtick in a column name is escaped")
     func backtickEscaping() {
         let column = PluginColumnDefinition(name: "col`name", dataType: "INT")

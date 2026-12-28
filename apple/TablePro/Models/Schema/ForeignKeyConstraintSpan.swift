@@ -4,24 +4,32 @@
 //
 
 import Foundation
-import TableProPluginKit
 
-/// Whether a foreign key column is one of several the same constraint spans.
-///
-/// The value picker writes one column, so on a composite key it would offer a list of keys of which
-/// only some pair with the values the row already holds in the constraint's other columns, and the
-/// save is rejected on a reference the picker presented as valid. Such a column keeps the plain text
-/// editor, which is what it had before the picker existed.
 enum ForeignKeyConstraintSpan {
-    /// Columns of one constraint share its name and its referenced table. A driver that reports no
-    /// name cannot be asked, and an unnamed constraint is read as single-column: the answer there
-    /// costs a picker that would probably have worked, never a write the server refuses.
-    static func isMultiColumn(_ reference: ForeignKeyInfo, among all: [String: ForeignKeyInfo]) -> Bool {
-        guard !reference.name.isEmpty else { return false }
-        return all.values.contains {
-            $0.column != reference.column
-                && $0.name == reference.name
-                && $0.referencedTable == reference.referencedTable
+    private struct Constraint: Hashable {
+        let name: String
+        let referencedTable: String
+        let referencedSchema: String?
+        let referencedDatabase: String?
+
+        init(_ key: ForeignKeyInfo) {
+            name = key.name
+            referencedTable = key.referencedTable
+            referencedSchema = key.referencedSchema
+            referencedDatabase = key.referencedDatabase
+        }
+    }
+
+    // One key per column, the last one listed. A column in two constraints drops one of them here, so each key carries
+    // the rest of its own. A key with no name can't be told from its neighbours and reads as one column.
+    static func byColumn(_ foreignKeys: [ForeignKeyInfo]) -> [String: ForeignKeyInfo] {
+        let constraints = Dictionary(grouping: foreignKeys.filter { !$0.name.isEmpty }, by: Constraint.init)
+        return foreignKeys.reduce(into: [:]) { byColumn, listed in
+            var key = listed
+            key.siblings = (constraints[Constraint(listed)] ?? [])
+                .filter { $0.column != listed.column }
+                .map { ForeignKeyColumnPair(column: $0.column, referencedColumn: $0.referencedColumn) }
+            byColumn[key.column] = key
         }
     }
 }

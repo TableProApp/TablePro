@@ -292,9 +292,12 @@ struct ColumnTypeCorpusRunner: Sendable {
         return rows
     }
 
+    // Sent as a table tab sends its page.
     private func browse(_ table: String, columnNames: [String]) async throws -> Read {
+        var context = PluginStatementContext()
+        context.browse = UUID()
         let result = try await driver.executeUserQuery(
-            query: browseStatement(table, columnNames: columnNames), rowCap: nil, parameters: nil
+            query: browseStatement(table, columnNames: columnNames), rowCap: nil, parameters: nil, context: context
         )
         return Read(
             columns: result.columns,

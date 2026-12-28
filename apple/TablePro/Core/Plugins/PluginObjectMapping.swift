@@ -32,7 +32,8 @@ extension ColumnInfo {
             ddlCollation: column.ddlCollation,
             classificationTypeName: column.classificationTypeName,
             columnCheck: column.columnCheck,
-            identity: column.identity
+            identity: column.identity,
+            isInvisible: column.isInvisible ?? false
         )
     }
 }

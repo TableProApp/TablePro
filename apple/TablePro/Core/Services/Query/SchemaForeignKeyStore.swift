@@ -19,11 +19,7 @@ final class SchemaForeignKeyStore {
     func foreignKeysByColumn(for scope: DatabaseScope, table: String) -> [String: ForeignKeyInfo]? {
         guard let tables = entries[scope.catalogKey] else { return nil }
         guard let foreignKeys = tables[CatalogName(table)] else { return [:] }
-        var byColumn: [String: ForeignKeyInfo] = [:]
-        for foreignKey in foreignKeys {
-            byColumn[foreignKey.column] = foreignKey
-        }
-        return byColumn
+        return ForeignKeyConstraintSpan.byColumn(foreignKeys)
     }
 
     // Nil until the schema's read landed, or for a session's own scope. A name the read does not list has no keys only

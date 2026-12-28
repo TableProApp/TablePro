@@ -325,6 +325,8 @@ final class TableTransferService: ObservableObject {
         let mapping = try await resolveMapping(for: object, request: request, destinationDriver: destinationDriver)
         let columnKinds = try await Self.crossEngineColumnKinds(
             for: object, source: source, request: request, destinationDriver: destinationDriver)
+        // Left to the row stream, this read would run after the destination's rows are deleted.
+        try await source.readColumnsForStar(of: object.name, databaseName: object.databaseName)
         let sink = ImportDataSinkAdapter(
             driver: destinationDriver,
             databaseType: request.destinationType,

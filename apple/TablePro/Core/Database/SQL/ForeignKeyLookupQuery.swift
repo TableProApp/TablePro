@@ -35,7 +35,8 @@ enum ForeignKeyLookupQuery {
             quoteIdentifier: quoteIdentifier,
             stringLiteralPrefix: stringLiteralPrefix,
             databaseType: databaseType,
-            stringEscapes: stringEscapes
+            stringEscapes: stringEscapes,
+            server: driver?.serverIdentity
         )
 
         // A nullable UNIQUE key sorts its NULLs first, and a page of them reads as an empty list.

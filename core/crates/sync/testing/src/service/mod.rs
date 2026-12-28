@@ -121,6 +121,8 @@ pub(crate) struct Team {
     // The `team` and `name` members of its scope, which no server sends yet.
     pub(crate) owned_by: Option<TeamId>,
     pub(crate) name: Option<String>,
+    // How many live items the team's plan takes.
+    pub(crate) item_limit: Option<usize>,
 }
 
 impl Team {
@@ -506,8 +508,16 @@ impl FakeServer {
                 unlisted: false,
                 owned_by: None,
                 name: None,
+                item_limit: None,
             },
         );
+    }
+
+    // None takes any number of items again.
+    pub fn limit_items(&self, team: TeamId, limit: Option<usize>) {
+        if let Some(data) = self.lock().teams.get_mut(&team) {
+            data.item_limit = limit;
+        }
     }
 
     pub fn set_role(&self, team: TeamId, account: AccountId, role: Option<Role>) {
