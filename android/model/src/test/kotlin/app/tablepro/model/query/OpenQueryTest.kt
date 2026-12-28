@@ -95,7 +95,8 @@ class OpenQueryTest {
                 val results = query.state.value.results!!
                 assertTrue(results.isStopped)
                 assertEquals(1, results.rows.size)
-                assertEquals(1, results.notRun)
+                // Two when Stop came before the endless one was sent.
+                assertTrue(results.notRun in 1..2)
                 assertNull(query.state.value.running)
                 assertEquals(
                     1,
