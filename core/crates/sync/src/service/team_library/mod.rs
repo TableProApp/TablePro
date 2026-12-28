@@ -72,15 +72,9 @@ pub(in crate::service) fn against_deletion(row: &crate::api::state::ConflictRow)
     row.mine.is_some() && row.theirs.is_none()
 }
 
-// An edit against a deletion, or one that stays open after a teammate brought the item back.
-// When a deleted item comes back, `conflict::sides` turns `base: None` into `Some({})`.
-pub(super) fn over_removal(row: &crate::api::state::ConflictRow) -> bool {
-    against_deletion(row)
-        || (row.mine.is_some()
-            && row
-                .base
-                .as_ref()
-                .is_none_or(|base| matches!(base, serde_json::Value::Object(members) if members.is_empty())))
+// The same question, also once a teammate brought the item back: it still stands against no agreed copy.
+fn over_removal(row: &crate::api::state::ConflictRow) -> bool {
+    row.mine.is_some() && (row.theirs.is_none() || crate::adapters::conflict::lacks_base(row))
 }
 
 pub(crate) fn library_kind(kind: Kind) -> Option<TeamLibraryKind> {

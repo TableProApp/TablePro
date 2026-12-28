@@ -405,10 +405,6 @@ impl ServiceSync {
             base_of_connection(connection).is_some_and(|base| base.deleted.is_none() || base.revision > at)
         };
         let before = self.bases_in(scope, Kind::SecretEnvelope).await?;
-        let stale_removals = stale_removals(writes, &stored, &before, &deleted);
-        if !stale_removals.is_empty() {
-            self.drop_stale_kept_on_removal(scope, &stale_removals).await?;
-        }
         let here = self.team_envelopes(scope).await?;
         let left = before
             .iter()
@@ -690,32 +686,6 @@ impl ServiceSync {
         }
         Ok(inputs)
     }
-}
-
-// Connections deleted at a newer revision while no live envelope or newer envelope deletion covers them.
-fn stale_removals(writes: &PageWrites, stored: &[BaseRow], before: &[BaseRow], deleted: &[&BaseRow]) -> Vec<String> {
-    writes
-        .bases
-        .iter()
-        .filter(|base| {
-            base.key.kind.known() == Some(Kind::LibraryConnection) && base.deleted == Some(DeletedReason::User)
-        })
-        .filter(|new_base| {
-            let id = &new_base.key.record_id;
-            let previous = stored.iter().find(|old| library_ids_match(&old.key.record_id, id));
-            let is_new_removal = previous.is_some_and(|old| old.deleted.is_none() || new_base.revision > old.revision);
-            let belongs = |env: &BaseRow| {
-                parse_envelope_id(&env.key.record_id)
-                    .is_some_and(|(parent, conn, _)| parent == Kind::LibraryConnection && library_ids_match(conn, id))
-            };
-            let has_live_env = before.iter().any(|env| env.deleted.is_none() && belongs(env));
-            let has_newer_env_deletion = deleted
-                .iter()
-                .any(|env| env.revision >= new_base.revision && belongs(env));
-            is_new_removal && !has_live_env && !has_newer_env_deletion
-        })
-        .map(|base| base.key.record_id.clone())
-        .collect()
 }
 
 fn live_fields(base: Option<&BaseRow>) -> Option<&serde_json::Value> {
