@@ -1198,6 +1198,19 @@ struct DataBrowserViewModelTests {
         #expect(query == "SELECT * FROM `events` ORDER BY `status` ASC LIMIT {limit} OFFSET 0")
     }
 
+    @Test("A key whose name only looks like the sorted column's still breaks its ties")
+    func canonicallyEquivalentKeyBreaksTies() async {
+        let columns = [
+            ColumnInfo(name: "\u{E9}", typeName: "INTEGER", isPrimaryKey: true, ordinalPosition: 0),
+            ColumnInfo(name: "e\u{301}", typeName: "TEXT", ordinalPosition: 1)
+        ]
+        let sort = SortState(columns: [SortColumn(name: "e\u{301}", ascending: false)])
+        let query = await firstPageQuery(.sqlite, columns: columns, sort: sort) ?? ""
+        #expect(query.utf8.elementsEqual(
+            "SELECT * FROM \"events\" ORDER BY \"e\u{301}\" DESC, \"\u{E9}\" DESC LIMIT {limit} OFFSET 0".utf8
+        ))
+    }
+
     @Test("An unsorted MySQL page has no ORDER BY, as before")
     func unsortedMySQLPageHasNoOrder() async {
         let query = await firstPageQuery(.mysql, columns: compositeKey)

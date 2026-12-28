@@ -197,6 +197,20 @@ struct MobileExportDataSourceTests {
         ])
     }
 
+    @Test("A proxy whose INFORMATION_SCHEMA lists no columns is asked through the driver, so none is left out")
+    func emptyCatalogAsksTheDriver() async throws {
+        let driver = RecordingTransferDriver()
+        driver.shownColumns = ["orders": [
+            ColumnInfo(name: "id", typeName: "bigint", ordinalPosition: 0, isInvisible: true),
+            ColumnInfo(name: "total", typeName: "int", ordinalPosition: 1)
+        ]]
+        let source = MobileExportDataSource(
+            catalog: StubExportCatalog(databaseTypeId: "MySQL"), driver: driver, databaseType: .mysql, readOnly: false
+        )
+        _ = try await collect(source.streamRows(for: table("orders", schema: "shop")))
+        #expect(driver.executed == ["SELECT \"id\", \"total\" FROM \"shop\".\"orders\""])
+    }
+
     @Test("An export on any other engine keeps `*`")
     func otherEnginesKeepTheStar() async throws {
         let driver = RecordingTransferDriver()

@@ -173,7 +173,9 @@ public struct ExportDataTool: MCPToolImplementation {
             connectionId: connectionId,
             services: services
         )
-        let named = try await Self.namingEveryColumn(built, maxRows: maxRows, scope: scope, meta: meta, services: services)
+        let named = try await Self.namingColumns(
+            built, format: format, maxRows: maxRows, scope: scope, meta: meta, services: services
+        )
         let statements = try await Self.boundByDriver(
             named, maxRows: maxRows, scope: scope, meta: meta, services: services
         )
@@ -338,9 +340,11 @@ public struct ExportDataTool: MCPToolImplementation {
         }
     }
 
-    // A whole table is labelled by its name, and only a connection can say whether `SELECT *` returns all of it.
-    private static func namingEveryColumn(
+    // A whole table is labelled by its name, and only a connection can say whether `SELECT *` returns what the format
+    // writes.
+    private static func namingColumns(
         _ statements: [ExportStatement],
+        format: MCPExportFormat,
         maxRows: Int,
         scope: DatabaseScope,
         meta: ToolConnectionMetadata,
@@ -350,8 +354,9 @@ public struct ExportDataTool: MCPToolImplementation {
         for index in named.indices where named[index].unlimitedSelect != nil {
             let table = named[index].label
             do {
-                guard let columns = try await services.connectionBridge.namesOfEveryColumn(in: table, scope: scope)
-                else { continue }
+                guard let columns = try await services.connectionBridge.exportedColumnNames(
+                    in: table, scope: scope, forInserts: format == .sql
+                ) else { continue }
                 named[index] = try tableStatement(table, columns: columns, maxRows: maxRows, databaseType: meta.databaseType)
             } catch {
                 throw ToolQueryExecutor.translate(error, secrets: meta.redactionSecrets)

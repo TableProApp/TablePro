@@ -117,7 +117,13 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
     private func columnsForStar(of object: PluginExportTable) async throws -> [String] {
         let key = Self.columnNamesKey(table: object.name, databaseName: object.databaseName)
         if let known = columnNamesForStar.withLock({ $0[key] }) { return known }
-        return Self.namesForStar(try await fetchColumns(table: object.name, databaseName: object.databaseName))
+        let columns = try await fetchColumns(table: object.name, databaseName: object.databaseName)
+        guard columns.isEmpty else { return Self.namesForStar(columns) }
+        // DBLE and ShardingSphere-Proxy list no columns in INFORMATION_SCHEMA and answer `SHOW FULL COLUMNS`.
+        let shown = try await driver.fetchColumns(table: object.name, schema: container(of: object))
+        let names = shown.contains { $0.isInvisible } ? shown.map(\.name) : []
+        columnNamesForStar.withLock { $0[key] = names }
+        return names
     }
 
     private static func namesForStar(_ columns: [PluginColumnInfo]) -> [String] {
@@ -127,7 +133,7 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
     private func rememberColumnNames(_ columnsByTable: [String: [PluginColumnInfo]], databaseName: String) {
         guard hidesColumnsFromStar else { return }
         columnNamesForStar.withLock { known in
-            for (table, columns) in columnsByTable {
+            for (table, columns) in columnsByTable where !columns.isEmpty {
                 known[Self.columnNamesKey(table: table, databaseName: databaseName)] = Self.namesForStar(columns)
             }
         }
@@ -175,10 +181,13 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
 
     // The container the catalog named the object in: its schema, or the database on an engine with no schema layer.
     func qualifiedName(of object: PluginExportTable) -> String {
-        let container = [object.schema, object.databaseName].compactMap { $0 }.first { !$0.isEmpty }
         let name = catalog.quoteIdentifier(object.name)
-        guard let container else { return name }
+        guard let container = self.container(of: object) else { return name }
         return "\(catalog.quoteIdentifier(container)).\(name)"
+    }
+
+    private func container(of object: PluginExportTable) -> String? {
+        [object.schema, object.databaseName].compactMap { $0 }.first { !$0.isEmpty }
     }
 
     // A statement that counts what `rowsQuery` reads, or nil where only the catalog can say.

@@ -19,6 +19,12 @@ enum StarSelectList {
         return columns.filter(\.isReadable).map(\.name)
     }
 
+    // Nil where `*` returns every column an INSERT may give a value, which a generated one is not.
+    static func insertedNames(over columns: [ColumnInfo]) -> [String]? {
+        guard columns.contains(where: { $0.isGenerated }) else { return names(over: columns) }
+        return columns.filter { $0.isReadable && !$0.isGenerated }.map(\.name)
+    }
+
     static func names(over columns: [PluginColumnInfo]) -> [String]? {
         guard columns.contains(where: { $0.isInvisible == true }) else { return nil }
         return names(over: columns.map(ColumnInfo.init))

@@ -413,7 +413,8 @@ final class DataBrowserViewModel {
     private func effectiveSortState() -> SortState {
         let keyColumns = columnDetails.filter(\.isPrimaryKey).map(\.name)
         guard let last = sortState.columns.last else { return unsortedPageOrder(keyColumns: keyColumns) }
-        let tiebreak = keyColumns.filter { key in !sortState.columns.contains { $0.name == key } }
+        let sorted = Set(sortState.columns.map { CatalogName($0.name) })
+        let tiebreak = keyColumns.filter { !sorted.contains(CatalogName($0)) }
         return SortState(columns: sortState.columns + tiebreak.map { SortColumn(name: $0, ascending: last.ascending) })
     }
 

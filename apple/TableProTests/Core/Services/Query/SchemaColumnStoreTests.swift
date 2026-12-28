@@ -113,6 +113,18 @@ struct SchemaColumnStoreTests {
         #expect(!SchemaColumnStore.Entry(fetchedColumns: [visible]).hasInvisibleColumns)
     }
 
+    @Test("An export's INSERTs name an invisible key and leave a generated column out")
+    func insertedNamesLeaveGeneratedColumnsOut() {
+        let visible = ColumnInfo(name: "a", dataType: "INT", isNullable: true, isPrimaryKey: false)
+        let hidden = ColumnInfo(name: "my_row_id", dataType: "BIGINT", isNullable: false, isPrimaryKey: true, isInvisible: true)
+        let generated = ColumnInfo(name: "g", dataType: "INT", isNullable: true, isPrimaryKey: false, isGenerated: true)
+        #expect(StarSelectList.insertedNames(over: [hidden, visible, generated]) == ["my_row_id", "a"])
+        #expect(StarSelectList.insertedNames(over: [visible, generated]) == ["a"])
+        #expect(StarSelectList.insertedNames(over: [hidden, visible]) == ["my_row_id", "a"])
+        #expect(StarSelectList.insertedNames(over: [visible]) == nil)
+        #expect(StarSelectList.names(over: [visible, generated]) == nil)
+    }
+
     @Test("Aligned types follow the order of the names asked for")
     func alignedTypesFollowTheRequestedOrder() {
         let entry = SchemaColumnStore.Entry(
