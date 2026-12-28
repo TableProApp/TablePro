@@ -120,7 +120,9 @@ pub struct TeamPublishInfo {
     // `.rotation_due` or `.passwords_role`. None when every secret went up, or there was none.
     #[uniffi(default = None)]
     pub secrets_left_out: Option<String>,
-    // What a publish of everything did not send, because a move of it is not over: `query_moves` says why.
+    // What a publish of everything did not send: an item whose move is not over, which `query_moves` lists, and one a move
+    // put in this team, also once that move is over and `query_moves` no longer lists it. An edit of the team's copy goes
+    // up through `save_team_queries`.
     #[uniffi(default = [])]
     pub left_out: Vec<TeamLibraryItemRef>,
 }
