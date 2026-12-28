@@ -43,6 +43,7 @@ import app.tablepro.browse.PageBar
 import app.tablepro.common.ErrorPlaceholder
 import app.tablepro.common.LoadingPlaceholder
 import app.tablepro.common.Placeholder
+import app.tablepro.common.floatingButtonRoom
 import app.tablepro.common.onSecondaryClick
 import app.tablepro.common.withRoomForButton
 import app.tablepro.model.query.DeleteQuestion
@@ -115,7 +116,7 @@ fun QueriesScreen(
     Scaffold(
         modifier = modifier.nestedScroll(scrolling.nestedScrollConnection),
         topBar = { PageBar(stringResource(R.string.workspace_queries), connectionName, scrolling = scrolling) },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = floatingButtonRoom())) },
     ) { insets ->
         when (val content = uiState.content) {
             QueriesContent.Loading -> {

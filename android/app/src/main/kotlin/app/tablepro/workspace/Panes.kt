@@ -2,17 +2,24 @@
 
 package app.tablepro.workspace
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.VerticalDragHandle
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.layout.AdaptStrategy
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldDefaults
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
 import androidx.compose.material3.adaptive.layout.PaneAdaptedValue
+import androidx.compose.material3.adaptive.layout.PaneExpansionState
+import androidx.compose.material3.adaptive.layout.ThreePaneScaffoldScope
 import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
 import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigation3.LocalListDetailSceneScope
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.scene.SceneStrategy
 import androidx.window.core.layout.WindowSizeClass
@@ -51,6 +58,17 @@ internal fun rememberPanes(): SceneStrategy<NavKey> {
             ListDetailPaneScaffoldDefaults.adaptStrategies(
                 extraPaneAdaptStrategy = AdaptStrategy.Reflow(ListDetailPaneScaffoldRole.Detail),
             ),
+        paneExpansionDragHandle = { PaneHandle(it) },
+    )
+}
+
+/** Between two pages, to give one of them more room. */
+@Composable
+private fun ThreePaneScaffoldScope.PaneHandle(panes: PaneExpansionState) {
+    val interactions = remember { MutableInteractionSource() }
+    VerticalDragHandle(
+        Modifier.paneExpansionDraggable(panes, LocalMinimumInteractiveComponentSize.current, interactions),
+        interactionSource = interactions,
     )
 }
 

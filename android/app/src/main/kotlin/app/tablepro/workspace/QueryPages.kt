@@ -1,5 +1,6 @@
 package app.tablepro.workspace
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.ui.res.stringResource
@@ -90,7 +91,9 @@ internal class QueryPages(
 
     /** Nothing can be typed in a row of a result, so there is nothing to lose. */
     @Composable
-    private fun RowPage(row: Row) =
+    private fun RowPage(row: Row) {
+        // Back in a wide window skips to the first step that shows other panes, and the results are in this one's place.
+        BackHandler(enabled = hasPaneBeside()) { backStack.leaveAll(row) }
         RowScreen(
             tableName = "",
             place = connectionName.value,
@@ -101,6 +104,7 @@ internal class QueryPages(
             viewModel =
                 hiltViewModel<RowViewModel, RowViewModel.Factory> { it.create(row.address(connectionId)) },
         )
+    }
 
     @Composable
     private fun NothingOpen() =

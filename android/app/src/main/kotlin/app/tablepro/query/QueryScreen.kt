@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
@@ -23,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.window.core.layout.WindowSizeClass
 import app.tablepro.R
 import app.tablepro.background.NotificationsAsk
 import app.tablepro.browse.BarButton
@@ -170,7 +173,12 @@ fun QueryScreen(
     TransactionEnd(transaction.ended, actions.transaction.onEndShown, snackbar)
 
     val canRun = field != null && field.text.isNotBlank()
-    val areKeysShown = WindowInsets.isImeVisible && !hasHardwareKeyboard()
+    // On a phone on its side the keyboard leaves two lines or so, and the text needs them more than the keys do.
+    val hasRoomForKeys =
+        currentWindowAdaptiveInfoV2()
+            .windowSizeClass
+            .isHeightAtLeastBreakpoint(WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND)
+    val areKeysShown = WindowInsets.isImeVisible && !hasHardwareKeyboard() && hasRoomForKeys
     Scaffold(
         modifier = modifier.onPreviewKeyEvent { actions.run.onKey(it) },
         topBar = {
@@ -190,6 +198,7 @@ fun QueryScreen(
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
+        contentWindowInsets = WindowInsets.safeDrawing,
     ) { insets ->
         Column(Modifier.padding(insets).consumeWindowInsets(insets).fillMaxSize()) {
             query.running?.let {
