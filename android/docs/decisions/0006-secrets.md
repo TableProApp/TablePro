@@ -14,6 +14,7 @@ The core also reads a password when nobody is at the phone, for example to recon
 - **One AES-256-GCM key in the Keystore seals the secrets**, in one file in `noBackupFilesDir`. What a record is for is part of what is sealed, so one can't be swapped for another.
 - **The key does not ask for a fingerprint.** App lock is a separate screen gate.
 - **A secret is never** in saved state, in a log, or in a value that prints itself.
+- **An answer is kept once a server took it.** A password typed while connecting waits in memory, and one that was refused never replaces the saved one.
 - **When the key or the file can't be read, the app says so and asks for the password.** It doesn't delete the file, since a Keystore error can pass.
 - **Backup leaves out everything the app keeps.** Its library names hosts and users, and a copy on another phone would also carry this phone's identity.
 

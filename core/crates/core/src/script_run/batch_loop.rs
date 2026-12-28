@@ -9,11 +9,13 @@ use tokio_util::sync::CancellationToken;
 use crate::call_options::CallOptions;
 use crate::editor_session::{EditorSession, EditorSessionState};
 use crate::error::DriverError;
+use crate::loss_phase::LossPhase;
 use crate::plan::ExplainVariant;
 use crate::read_only_refusal::ReadOnlyRefusal;
 use crate::result_event::ResultEvent;
 use crate::result_sink::{ResultSink, SinkFlow};
 use crate::run_options::{RunOptions, ScriptPart};
+use crate::sql_syntax::may_last_unanswered;
 use crate::transaction_state::TransactionState;
 use crate::user_sql::UserSql;
 
@@ -83,12 +85,7 @@ pub async fn run_batches(
                 break 'batches;
             }
             let last = last_sent == Some(index) && time + 1 == repeat;
-            let part = match (std::mem::replace(&mut started, true), last) {
-                (false, true) => ScriptPart::Whole,
-                (false, false) => ScriptPart::First(texts.clone()),
-                (true, false) => ScriptPart::Middle,
-                (true, true) => ScriptPart::Last,
-            };
+            let part = script_part(std::mem::replace(&mut started, true), last, &texts);
             let script_continues = part.continues();
             let sql = UserSql::new(batch.text.as_str());
             let (room, row_limit, byte_limit) = room_after(run, kept.rows, kept.bytes);
@@ -114,6 +111,7 @@ pub async fn run_batches(
             let lost = state == EditorSessionState::Lost;
             let mut outcome = collected.finish(ran, state, &after.held, batch.error_base);
             leave_out_prefix(&mut outcome.entries, run.explain, batch.error_base);
+            note_unknown_outcome(&mut outcome.entries, run, &batch.text);
             let unsaid = outcome.transaction == Some(TransactionState::Unknown);
             unsettled = script_continues && !lost;
             // A lost session's last word describes a connection that is
@@ -158,6 +156,15 @@ pub async fn run_batches(
     after
 }
 
+fn script_part(started: bool, last: bool, texts: &Arc<[String]>) -> ScriptPart {
+    match (started, last) {
+        (false, true) => ScriptPart::Whole,
+        (false, false) => ScriptPart::First(texts.clone()),
+        (true, false) => ScriptPart::Middle,
+        (true, true) => ScriptPart::Last,
+    }
+}
+
 // The server counts an error's position in the text it got, which a prefix variant starts with words the buffer does
 // not have. An error in those words is nowhere in the buffer.
 fn leave_out_prefix(entries: &mut [ScriptEntry], explain: Option<&ExplainVariant>, error_base: usize) {
@@ -169,6 +176,28 @@ fn leave_out_prefix(entries: &mut [ScriptEntry], explain: Option<&ExplainVariant
             *error_char = error_char
                 .and_then(|at| at.checked_sub(before))
                 .filter(|at| *at >= error_base);
+        }
+    }
+}
+
+// A server that answered with an error did not do what it was asked, so only a silent loss leaves it open.
+fn note_unknown_outcome(entries: &mut [ScriptEntry], run: &ScriptRun, text: &str) {
+    if !run.explain.is_none_or(ExplainVariant::runs_statement) {
+        return;
+    }
+    for entry in entries {
+        if let ScriptEntry::Failed {
+            error,
+            lost: true,
+            in_transaction,
+            outcome_unknown,
+            ..
+        } = entry
+            && let DriverError::ConnectionLost {
+                during: LossPhase::Statement | LossPhase::Commit,
+            } = error.cause()
+        {
+            *outcome_unknown = may_last_unanswered(text, run.grammar, *in_transaction);
         }
     }
 }
@@ -213,6 +242,7 @@ pub(super) fn refusal(batch: usize) -> ScriptBatchReport {
             lost: false,
             in_transaction: false,
             session_state: BTreeSet::new(),
+            outcome_unknown: false,
         }],
         verdict: Verdict::Failed,
         transaction: None,

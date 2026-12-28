@@ -18,6 +18,9 @@ public class TableProException(
 
         public fun cancelled(): TableProException = of(CANCELLED, "the call was cancelled")
 
+        /** What the core says of a statement that ran past the connection's limit, for a run that ends with it. */
+        public fun timedOut(): TableProException = of("driver.timeout", "the statement ran past its deadline")
+
         /** What the core says of a session that was closed, for the calls that no longer reach it. */
         internal fun sessionClosed(): TableProException = of("ffi.session_closed", "the session was closed")
 

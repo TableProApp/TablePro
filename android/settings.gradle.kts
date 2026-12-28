@@ -29,4 +29,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "TablePro"
 
-include(":app", ":model", ":interop", ":ffi")
+include(":app", ":model", ":interop", ":ffi", ":benchmark")

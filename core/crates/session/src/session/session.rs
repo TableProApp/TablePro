@@ -44,7 +44,7 @@ pub struct Session {
     workspace_settings: WorkspaceSettings,
     safe_mode: Mutex<SafeModeLevel>,
     // The engine's own, from the connection the session opened on, for SQL read while no connection is current.
-    grammar: SqlGrammar,
+    opened_dialect: Arc<dyn SqlDialect>,
     reachability: Arc<Mutex<ReachabilityTarget>>,
     last_rejection: Arc<Mutex<Option<Arc<ConnectError>>>>,
     trusted_host_key: Arc<Mutex<Option<ReviewedHostKey>>>,
@@ -95,7 +95,7 @@ impl Session {
             &parts.established,
         )));
         let latest_request = Arc::new(Mutex::new(LatestRequest::new(parts.request.for_reconnect())));
-        let grammar = parts.established.connection.dialect().grammar();
+        let opened_dialect = parts.established.connection.dialect();
         let link = Arc::new(ConnectionLink::new(parts.established));
         let last_rejection = Arc::new(Mutex::new(None));
         let trusted_host_key = Arc::new(Mutex::new(None));
@@ -144,7 +144,7 @@ impl Session {
             metadata: parts.request.metadata,
             workspace_settings: parts.request.workspace_settings,
             safe_mode: Mutex::new(parts.request.safe_mode),
-            grammar,
+            opened_dialect,
             reachability,
             last_rejection,
             trusted_host_key,
@@ -256,6 +256,12 @@ impl Session {
         self.link.lease().map(|lease| lease.dialect())
     }
 
+    /// The current connection's dialect, or the one the session opened with once no connection is current, for SQL that
+    /// is only read.
+    pub fn known_dialect(&self) -> Arc<dyn SqlDialect> {
+        self.current_dialect().unwrap_or_else(|| self.opened_dialect.clone())
+    }
+
     /// What the current connection's server said it is, which a
     /// reconnect reads again. `None` once the session shut down.
     pub fn server_info(&self) -> Option<ServerInfo> {
@@ -278,7 +284,7 @@ impl Session {
 
     // Also while the link is down, since an editor tab's own connection can still be up and run what it is sent.
     pub fn grammar(&self) -> SqlGrammar {
-        self.current_dialect().map_or(self.grammar, |dialect| dialect.grammar())
+        self.known_dialect().grammar()
     }
 
     /// Which connection is current. A request issued under an older one

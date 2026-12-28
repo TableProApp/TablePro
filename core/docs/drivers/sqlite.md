@@ -41,7 +41,7 @@ The key comes in the `FileEndpoint` as a `FileKey`: one the user typed, or one k
 
 Each connection to an encrypted file sets `cipher_store_pass = 1` before `cipher_compatibility`. Without it an `ATTACH` with no `KEY` from a version 1 to 3 file makes one its passphrase never opens. Temporary tables of an encrypted file stay in memory; those of a plain file go to a temporary file, as SQLite does by default.
 
-`ATTACH … KEY` and `VACUUM INTO` take their settings from `cipher_default_compatibility`, which SQLCipher keeps for the whole process. `CipherDefault` sets it around those statements under a process-wide lock and puts 4 back. An attached file is tried with the main file's version first, then the others. With no `KEY`, SQLCipher gives an attached file the main file's key, so a plain one needs `KEY ''`.
+`ATTACH … KEY` and `VACUUM INTO` take their settings from `cipher_default_compatibility`, which SQLCipher keeps for the whole process. `CipherDefault` sets it around those statements under a process-wide lock and puts 4 back. An attached file is tried with the main file's version first, then the others. With no `KEY`, SQLCipher gives an attached file the main file's key, so a plain one needs `KEY ''`. Beside a plain main file an attached file needs none, also when the main file keeps bytes at the end of each page, as the ones Apple's SQLite makes do ([0158](../decisions/0158-a-plain-file-with-reserved-bytes-attaches-without-a-key.md)).
 
 `PRAGMA rekey` changes the key of the file. The tab that ran it goes on, and every other connection needs a reconnect with the new key.
 
@@ -68,7 +68,7 @@ The health probe runs `SELECT 1` on the workspace connection when it is free. Wh
 `backup_to_file` copies the whole database with `VACUUM INTO` on a read-only connection of its own, so the workspace connection stays free however long the copy takes. In rollback-journal mode the copy holds a read lock on the file, so a save that commits meanwhile waits for it and can fail as `Busy(FileLocked)`; in WAL mode it does not.
 
 1. An empty file is made beside the destination with mode 0600, so nobody else can read the copy while it is written. Apple's SQLite refuses a file that is there, so on macOS SQLite makes it and the mode is set afterwards.
-2. `VACUUM INTO` fills it, with `CipherDefault` held at the file's own version, so the copy of an encrypted file opens with the same key ([Encrypted files](#encrypted-files)). `synchronous` is off for this connection.
+2. `VACUUM INTO` fills it, with `CipherDefault` held at the file's own version, so the copy of an encrypted file opens with the same key ([Encrypted files](#encrypted-files)). `synchronous` is off for this connection. The copy is then opened and read as the original is: one with no bytes, or one that can't be read, is an error.
 3. The copy is flushed in a step of its own, since nothing interrupts a flush: a stop during it removes the copy and answers, and the flush ends on its own.
 4. It is renamed over the destination, and the sidecars an older database left there are removed. The rename is the point of success. A destination that is a symbolic link stays one, and the file it points to is replaced.
 

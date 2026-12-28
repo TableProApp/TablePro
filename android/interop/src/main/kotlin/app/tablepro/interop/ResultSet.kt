@@ -1,5 +1,8 @@
 package app.tablepro.interop
 
+import app.tablepro.ffi.CellTextHead
+import app.tablepro.ffi.GridCopy
+import app.tablepro.ffi.GridCopyFormat
 import app.tablepro.ffi.ResultColumnInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -48,6 +51,26 @@ public class ResultSet internal constructor(
     ): String? =
         withContext(Dispatchers.Default) {
             translated { handle.borrow { it.cellText(row.toULong(), column.toUInt()) } }
+        }
+
+    /** The beginning of a value that may be too long to show whole. Null for the database's NULL. */
+    public suspend fun cellTextHead(
+        row: Long,
+        column: Int,
+        maxChars: Int,
+    ): CellTextHead? =
+        withContext(Dispatchers.Default) {
+            translated { handle.borrow { it.cellTextHead(row.toULong(), column.toUInt(), maxChars.toUInt()) } }
+        }
+
+    /** Writes [columns] of [rows], in the order given, as text for the clipboard. A cell is never cut. */
+    public suspend fun copy(
+        rows: List<Int>,
+        columns: List<Int>,
+        format: GridCopyFormat,
+    ): GridCopy =
+        withContext(Dispatchers.Default) {
+            translated { handle.borrow { it.copy(rows.map(Int::toULong), columns.map(Int::toUInt), format) } }
         }
 
     override fun close() {

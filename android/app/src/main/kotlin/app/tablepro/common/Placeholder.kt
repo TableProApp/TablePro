@@ -2,6 +2,7 @@ package app.tablepro.common
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -27,7 +28,7 @@ import androidx.compose.ui.unit.dp
 import app.tablepro.R
 import app.tablepro.interop.TableProException
 
-/** What a screen says when it has no content, with the one thing to do about it. */
+/** What a screen says when it has no content, with the one thing to do about it. [more] goes below that. */
 @Composable
 fun Placeholder(
     @DrawableRes icon: Int,
@@ -36,6 +37,7 @@ fun Placeholder(
     body: String? = null,
     actionLabel: String? = null,
     onAction: () -> Unit = {},
+    more: @Composable () -> Unit = {},
 ) {
     CenteredColumn(modifier) {
         Icon(
@@ -62,33 +64,37 @@ fun Placeholder(
         if (actionLabel != null) {
             Button(onClick = onAction) { Text(actionLabel) }
         }
+        more()
     }
 }
 
-/** [title] says what failed. The server's own words follow when it sent some, and the code to report always does. */
+/** [title] says what failed, and [errorDetails] why. */
 @Composable
 fun ErrorPlaceholder(
     title: String,
     error: TableProException,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    more: @Composable () -> Unit = {},
 ) {
-    val code = stringResource(R.string.error_code, error.code)
     Placeholder(
         icon = R.drawable.ic_error,
         title = title,
         modifier = modifier,
-        body = listOfNotNull(error.info.server?.message, code).joinToString("\n\n"),
+        body = errorDetails(error),
         actionLabel = stringResource(R.string.retry),
         onAction = onRetry,
+        more = more,
     )
 }
 
+/** Says nothing at first: most waits are over by then, and a spinner that only flashes is worse than none. */
 @Composable
 fun LoadingPlaceholder(
     label: String,
     modifier: Modifier = Modifier,
 ) {
+    if (!rememberIsLate()) return Box(modifier.fillMaxSize())
     CenteredColumn(modifier) {
         CircularProgressIndicator(Modifier.semantics { contentDescription = label })
     }

@@ -64,7 +64,7 @@ pub use credentials::{
     SecretLabeler, english_item_label, english_secret_label,
 };
 pub use document_problem::{DocumentProblem, DocumentProblemKind};
-pub use drafts::{DraftId, DraftScope, DraftStore};
+pub use drafts::{DraftId, DraftScope, DraftStore, DraftSummary};
 pub use error::StorageError;
 pub use favourites::{
     DatabaseEnvironment, FavouriteContents, FavouriteDatabase, FavouriteDigests, FavouriteTable, FavouriteWrite,

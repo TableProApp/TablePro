@@ -11,9 +11,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use sqlx::AssertSqlSafe;
-use sqlx::Executor as _;
 use sqlx::sqlite::{LockedSqliteHandle, SqliteConnectOptions, SqliteConnection as SqlxConnection};
+use sqlx::{AssertSqlSafe, Connection as _, Executor as _};
 use tablepro_core::{
     CallOptions, DriverError, FileIdentity, LossPhase, OwnedCalls, StopReason, StopRequest, deadline_elapsed,
 };
@@ -107,6 +106,11 @@ async fn copy(
         lock_timeout,
     } = source;
     let version = access.version();
+    let copied = CopiedFile {
+        path: target.partial.0.clone(),
+        options: open.clone().filename(&target.partial.0),
+        access: access.clone(),
+    };
     let (standalone, close) = SqliteStandalone::opening(open_standalone(open, access, path, StandaloneUse::Backup));
     let partial = target.partial.clone();
     let whole = Arc::new(AtomicBool::new(false));
@@ -132,11 +136,13 @@ async fn copy(
             opened = held.connection() => opened,
             () = request.requested() => Err(stopped_before_running(request.reason())),
         };
-        let result = match opened {
-            Ok(mut connection) => match flag.install(&mut connection, lock_timeout).await {
-                Ok(()) => vacuum(&mut connection, sql, version, &chosen, &request).await,
-                Err(error) => Err(error),
-            },
+        let made = async {
+            let mut connection = opened?;
+            flag.install(&mut connection, lock_timeout).await?;
+            vacuum(&mut connection, sql, version, &chosen, &request).await
+        };
+        let result = match made.await {
+            Ok(()) => copied.check().await,
             Err(error) => Err(error),
         };
         copied_whole.store(result.is_ok(), Ordering::SeqCst);
@@ -155,6 +161,33 @@ async fn copy(
             during: LossPhase::Statement,
         }) if options.cancel().is_cancelled() => Err(DriverError::Cancelled),
         copied => copied,
+    }
+}
+
+/// What `VACUUM INTO` wrote, before it takes the place of a file the user may have no other copy of.
+struct CopiedFile {
+    path: PathBuf,
+    options: SqliteConnectOptions,
+    access: Access,
+}
+
+impl CopiedFile {
+    /// Read as the original is. SQLite takes a file of no bytes for an empty database, and a copy
+    /// has a page at the least.
+    async fn check(self) -> Result<(), DriverError> {
+        let path = self.path.clone();
+        let written = blocking(move || std::fs::metadata(&path).map_err(|error| file_error(error.kind(), &path)));
+        if written.await?.len() == 0 {
+            return Err(DriverError::Protocol("SQLite wrote nothing into the copy".to_owned()));
+        }
+        let mut connection = open_standalone(self.options, self.access, self.path, StandaloneUse::Read).await?;
+        let read = connection
+            .execute("SELECT count(*) FROM sqlite_schema")
+            .await
+            .map(|_| ())
+            .map_err(map_error);
+        let _ = connection.close().await;
+        read
     }
 }
 
@@ -382,7 +415,6 @@ fn is_beside(source: &Path, path: &Path) -> bool {
 mod tests {
     #![allow(clippy::disallowed_methods, reason = "a test makes its FIFO with mkfifo")]
 
-    use sqlx::Connection as _;
     use tablepro_core::{ServerCode, ServerDiagnostics};
     use tempfile::TempDir;
     use tokio_util::sync::CancellationToken;
@@ -517,6 +549,24 @@ mod tests {
             assert!(busy.await.unwrap().is_err());
             calls.shutdown().await;
         });
+    }
+
+    #[tokio::test]
+    async fn a_copy_with_nothing_in_it_or_that_is_no_database_is_refused() {
+        let directory = tempfile::tempdir().unwrap();
+        for (bytes, refused) in [(vec![], "SQLite wrote nothing into the copy"), (vec![7; 4096], "")] {
+            let path = directory.path().join("copy.db");
+            std::fs::write(&path, bytes).unwrap();
+            let copied = CopiedFile {
+                path: path.clone(),
+                options: SqliteConnectOptions::new().filename(&path).read_only(true),
+                access: Access::Plain,
+            };
+
+            let error = copied.check().await.unwrap_err();
+
+            assert!(error.to_string().contains(refused), "{error:?}");
+        }
     }
 
     // A write a disk holds up holds up the close too. Here it is the open, of a FIFO nothing writes to.

@@ -318,6 +318,29 @@ async fn a_statement_the_engine_withholds_is_not_stored() {
 }
 
 #[tokio::test]
+async fn a_session_that_ended_records_what_it_ran_and_still_withholds_a_password() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = started(Some(dir.path()));
+    let session = open(&core, &dir.path().join("app.sqlite")).await;
+    let history = core.history().await.unwrap();
+    session.close().await.unwrap();
+
+    let kept = history
+        .record(session.clone(), ran("DELETE FROM people", 1_700_000_000))
+        .await
+        .unwrap();
+    let secret = history
+        .record(session.clone(), ran("ATTACH 'x.db' AS x KEY 's3cret'", 1_700_000_001))
+        .await
+        .unwrap();
+
+    assert!(kept.is_some());
+    assert_eq!(secret, None);
+    let found = history.search(shown("people", None), None, 10).await.unwrap().entries;
+    assert_eq!(found[0].connection_name, session.name());
+}
+
+#[tokio::test]
 async fn every_caller_shares_one_store_and_a_core_without_storage_has_none() {
     let dir = tempfile::tempdir().unwrap();
     let core = started(Some(dir.path()));
