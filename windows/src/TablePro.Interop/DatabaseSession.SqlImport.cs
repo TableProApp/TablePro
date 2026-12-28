@@ -159,12 +159,15 @@ public sealed partial class DatabaseSession
                 : Native.SqlImportErrorPolicyTag.Stop,
             options.OneTransaction);
         using var counter = new Native.SqlImportProgress();
-        var report = await Reporting(
-                counter,
-                progress,
+        var report = await CoreProgress.FollowAsync(
                 CoreCall.RunAsync(
                     token => Handle.ImportSqlFile(path, native, database, confirmed, counter, token),
-                    cancellationToken))
+                    cancellationToken),
+                () => new SqlImportProgress(
+                    Mapping.Count(counter.BytesRead()),
+                    Mapping.Count(counter.Statements()),
+                    Mapping.Count(counter.Failed())),
+                progress)
             .ConfigureAwait(false);
         return new SqlImportReport(
             End(report.End),
@@ -174,36 +177,6 @@ public sealed partial class DatabaseSession
             [.. report.Failures.Select(Failure)],
             Transaction(report.Transaction),
             TimeSpan.FromMilliseconds(report.ElapsedMs));
-    }
-
-    private static async Task<Native.SqlImportReportRecord> Reporting(
-        Native.SqlImportProgress counter,
-        IProgress<SqlImportProgress>? progress,
-        Task<Native.SqlImportReportRecord> import)
-    {
-        if (progress is null)
-        {
-            return await import.ConfigureAwait(false);
-        }
-
-        using var timer = new PeriodicTimer(ProgressInterval);
-        var reported = new SqlImportProgress(-1, -1, -1);
-        while (!import.IsCompleted)
-        {
-            var tick = timer.WaitForNextTickAsync().AsTask();
-            await Task.WhenAny(import, tick).ConfigureAwait(false);
-            var latest = new SqlImportProgress(
-                Mapping.Count(counter.BytesRead()),
-                Mapping.Count(counter.Statements()),
-                Mapping.Count(counter.Failed()));
-            if (latest != reported)
-            {
-                reported = latest;
-                progress.Report(latest);
-            }
-        }
-
-        return await import.ConfigureAwait(false);
     }
 
     private static SqlImportEnd End(Native.SqlImportEndTag end) => end switch
