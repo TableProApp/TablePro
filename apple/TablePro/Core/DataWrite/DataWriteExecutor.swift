@@ -39,6 +39,8 @@ struct DataWriteStepResult: Sendable {
 struct DataWriteRun: Sendable {
     let results: [DataWriteStepResult]
     let sideStatements: [String]
+    // What `DataWritePlan.valueTypeReads` read, by row operation and column.
+    var valueTypes: [Int: [Int: String]] = [:]
 }
 
 /// Some of the batch reached the server and the app cannot take it back.
@@ -231,8 +233,11 @@ enum DataWriteExecutor {
         let closesSegments = endsSegment.contains(true) && owner == .app
         var committedCount = 0
         var lastSegmentClosed = false
+        var valueTypes: [Int: [Int: String]] = [:]
 
         do {
+            // A failure here can end the transaction, so it stops the save rather than let the steps run outside one.
+            valueTypes = try await plan.valueTypeReads?.types(on: driver) ?? [:]
             for (index, step) in steps.enumerated() {
                 let start = Date()
                 var statement = step.statement
@@ -257,13 +262,11 @@ enum DataWriteExecutor {
                     holdsKeyedUpdates: countsMatchedRows && plan.viewTarget == nil && !ranDelete
                 )
                 ranDelete = ranDelete || step.rowKind == .delete || step.kind == .tableOperation
-                results.append(
-                    DataWriteStepResult(
-                        executionTime: Date().timeIntervalSince(start),
-                        rowsAffected: result.rowsAffected,
-                        wasVerified: step.expectedRowCount != nil || step.lookup != nil
-                    )
-                )
+                results.append(DataWriteStepResult(
+                    executionTime: Date().timeIntervalSince(start),
+                    rowsAffected: result.rowsAffected,
+                    wasVerified: step.expectedRowCount != nil || step.lookup != nil
+                ))
                 // Counted as written: a check that fails cannot tell an unapplied write from a copy inserted since.
                 if let check = step.lookup?.check {
                     try await confirmLanded(check, for: step, on: driver)
@@ -325,7 +328,7 @@ enum DataWriteExecutor {
         }
 
         if let loss = await drainEpilogue(after: transaction.ending?.outcome) { throw IdentityInsertSessionClosedError(loss: loss) }
-        return DataWriteRun(results: results, sideStatements: sideStatements)
+        return DataWriteRun(results: results, sideStatements: sideStatements, valueTypes: valueTypes)
     }
 
     // A COMMIT that did not keep the work ends the save as a failure; the catch reads the transaction's settled outcome.
@@ -365,6 +368,10 @@ enum DataWriteExecutor {
             return try await driver.execute(query: statement.sql)
         case (true, let context?):
             return try await driver.execute(query: statement.sql, context: context)
+        case (false, nil) where statement.parameterTypeNames != nil:
+            return try await driver.executeParameterized(
+                query: statement.sql, parameters: statement.parameters, context: statement.context
+            )
         case (false, nil):
             return try await driver.executeParameterized(query: statement.sql, parameters: statement.parameters)
         case (false, let context?):

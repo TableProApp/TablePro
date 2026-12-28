@@ -8,7 +8,11 @@ import TableProSQLGrammar
 import TableProSQLQuoting
 
 nonisolated enum SQLBuilder {
-    static func stringLiteral(_ value: String, for type: DatabaseType, driver: any DatabaseDriver) -> String {
+    // `typeName` is the type of the column the value is written to or compared with.
+    static func literal(
+        _ value: String, typeName: String? = nil, for type: DatabaseType, driver: any DatabaseDriver
+    ) -> String {
+        if let typeName, let literal = driver.literal(for: value, typeName: typeName) { return literal }
         if type == .mssql { return MSSQLStringLiteral.quoted(value) }
         return "'\(driver.escapeStringLiteral(value))'"
     }
@@ -138,11 +142,14 @@ nonisolated enum SQLBuilder {
         let predicate = key.map { pair in
             let column = quoteIdentifier(pair.column, for: type)
             let info = FilterColumnKind.column(named: pair.column, in: columns)
+            if let info, let typed = driver.literal(for: pair.value, typeName: info.typeName) {
+                return "\(column) = \(typed)"
+            }
             switch FilterColumnKind.keyLiteral(pair.value, column: info, databaseType: type) {
             case .number(let value):
                 return "\(column) = \(value)"
             case .text(let value):
-                let literal = stringLiteral(value, for: type, driver: driver)
+                let literal = Self.literal(value, for: type, driver: driver)
                 guard exactText, type == .mssql, MSSQLRowMatch.comparesText(typeName: info?.typeName) else {
                     return "\(column) = \(literal)"
                 }
@@ -224,8 +231,8 @@ nonisolated enum SQLBuilder {
         let assignments = changes.map { col, val in
             let qcol = quoteIdentifier(col, for: type)
             guard let val else { return "\(qcol) = NULL" }
-            let literal = stringLiteral(val, for: type, driver: driver)
             let info = FilterColumnKind.column(named: col, in: columns)
+            let literal = Self.literal(val, typeName: info?.typeName, for: type, driver: driver)
             guard type == .mssql, let info, MSSQLVariantValue.isVariant(typeName: info.typeName),
                   let edit = MSSQLVariantEdit(
                       text: val, value: literal, column: qcol, table: quotedTable, match: predicate,
@@ -248,6 +255,7 @@ nonisolated enum SQLBuilder {
         type: DatabaseType,
         driver: any DatabaseDriver,
         columns: [String],
+        columnTypes: [String: String] = [:],
         values: [String?],
         firstWritableColumn: String? = nil
     ) -> String? {
@@ -256,9 +264,9 @@ nonisolated enum SQLBuilder {
             return buildAllDefaultsInsert(qualifiedTable: qualifiedTable, for: type, firstWritableColumn: firstWritableColumn)
         }
         let cols = columns.map { quoteIdentifier($0, for: type) }.joined(separator: ", ")
-        let vals = values.map { val in
-            if let val { return stringLiteral(val, for: type, driver: driver) }
-            return "NULL"
+        let vals = zip(columns, values).map { column, val in
+            guard let val else { return "NULL" }
+            return Self.literal(val, typeName: columnTypes[column], for: type, driver: driver)
         }.joined(separator: ", ")
         return "INSERT INTO \(qualifiedTable) (\(cols)) VALUES (\(vals))"
     }

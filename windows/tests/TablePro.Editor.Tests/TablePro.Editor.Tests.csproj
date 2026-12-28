@@ -48,6 +48,7 @@
 
   <ItemGroup>
     <Compile Include="../Shared/WinUiApp.cs" Link="WinUiApp.cs" />
+    <Compile Include="../Shared/CrashDump.cs" Link="CrashDump.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -84,6 +84,8 @@ struct RewindPlan: Sendable {
     let statements: [ParameterizedStatement]
     // One per statement.
     let lookups: [RowLookup?]
+    // One per statement, as query history keeps it.
+    let historyStatements: [String]
     /// Run outside the transaction around the statements: SQL Server's `IDENTITY_INSERT`, which a restored row with
     /// its old identity needs.
     let prologue: [String]
@@ -94,6 +96,7 @@ struct RewindPlan: Sendable {
         rows: [RewindRowPlan],
         statements: [ParameterizedStatement],
         lookups: [RowLookup?]? = nil,
+        historyStatements: [String]? = nil,
         prologue: [String] = [],
         epilogue: [String] = []
     ) {
@@ -101,6 +104,7 @@ struct RewindPlan: Sendable {
         self.rows = rows
         self.statements = statements
         self.lookups = lookups ?? Array(repeating: nil, count: statements.count)
+        self.historyStatements = historyStatements ?? statements.map(\.sql)
         self.prologue = prologue
         self.epilogue = epilogue
     }

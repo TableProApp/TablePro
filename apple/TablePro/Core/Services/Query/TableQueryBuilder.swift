@@ -310,6 +310,7 @@ struct TableQueryBuilder {
         columns: [String] = [],
         columnTypes: [ColumnType] = [],
         selectColumns: [String]? = nil,
+        addedSelectItems: [String] = [],
         unloadedValues: UnloadedValuePlan? = nil,
         limit: Int = 200,
         offset: Int = 0,
@@ -324,7 +325,7 @@ struct TableQueryBuilder {
         }
         // A driver reads a column named like the raw row as a raw condition, so a comparison on such a
         // column is written by the host's generator, or by no one.
-        let reachesDriver = !filters.contains { $0.isEnabled && $0.namesRawConditionColumn }
+        let reachesDriver = addedSelectItems.isEmpty && !filters.contains { $0.isEnabled && $0.namesRawConditionColumn }
         if window, let pluginDriver, reachesDriver {
             let targetColumns = selectColumns ?? columns
             let sortCols = SortColumnResolver.resolvedIndices(
@@ -346,7 +347,8 @@ struct TableQueryBuilder {
         guard let dialect else { return nil }
 
         let quotedTable = qualifiedTable(tableName, schema: schemaName)
-        var query = "SELECT \(selectClause(selectColumns, unloadedValues: unloadedValues)) FROM \(quotedTable)"
+        let items = [selectClause(selectColumns, unloadedValues: unloadedValues)] + addedSelectItems
+        var query = "SELECT \(items.joined(separator: ", ")) FROM \(quotedTable)"
 
         let filterGen = FilterSQLGenerator(
             dialect: dialect, columns: columns, columnTypes: columnTypes, quoteIdentifier: dialectQuote,

@@ -170,7 +170,7 @@ public sealed class SettingsKeptFile(string path)
             return new SettingsKept();
         }
 
-        using var stream = File.OpenRead(Path);
+        using var stream = JsonFile.Open(Path);
         return JsonSerializer.Deserialize(stream, ModelJson.Default.SettingsKept)
             ?? throw new JsonException("the kept settings file holds no object");
     }

@@ -152,6 +152,11 @@ extension MainContentCoordinator {
         )
         plan.viewTarget = viewTarget
         plan.rowTable = rowTable
+        if services.featureAccess.isAvailable(.dataRewind) {
+            plan.valueTypeReads = RewindExecutor.valueTypeReads(
+                for: rowOperations, columnTypeNames: changeManager.columnTypeNames, databaseType: dbType, scope: scope
+            )
+        }
         plan.sessionLexicalState = services.databaseManager.sessionDriver(holding: scope)?.sessionLexicalState
         return plan
     }

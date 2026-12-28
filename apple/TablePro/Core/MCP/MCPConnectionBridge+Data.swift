@@ -36,6 +36,13 @@ extension MCPConnectionBridge {
         return driver.windowedStatement(select, columns: [], limit: limit, offset: 0)
     }
 
+    func literalWriter(
+        for connectionId: UUID
+    ) async throws -> @Sendable (_ value: PluginCellValue, _ type: String) -> String? {
+        let (driver, _) = try await resolveDriver(connectionId)
+        return { driver.literal(for: $0, valueType: $1) }
+    }
+
     func browseStatement(
         scope: DatabaseScope,
         request: MCPBrowseRequest

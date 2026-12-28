@@ -298,6 +298,7 @@ nonisolated enum ClipboardExporter {
                     return valueTypes[index].flatMap { MSSQLVariantType.storing(value, properties: $0) }
                         ?? MSSQLStringLiteral.quoted(value)
                 }
+                if let literal = driver?.literal(for: value, typeName: columns[index].typeName) { return literal }
                 return "'\(ClipboardExporter.literalBody(value, databaseType: databaseType, driver: driver))'"
             }.joined(separator: ", ")
             return "INSERT INTO \(quotedTable) (\(cols)) VALUES (\(vals));"

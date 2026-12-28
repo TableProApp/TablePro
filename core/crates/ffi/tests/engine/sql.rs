@@ -73,6 +73,7 @@ async fn the_sql_an_app_asks_for_runs() {
     a_key_of_no_known_type_finds_its_own_row(&session).await;
     a_table_is_made_and_changed(&session, major).await;
     scripts_run_once_they_are_filled_in(&session).await;
+    a_copied_row_goes_in_under_any_settings(&session).await;
 }
 
 async fn pages_follow_each_other(session: &EngineSession, major: u32) {
@@ -535,4 +536,85 @@ async fn scripts_run_once_they_are_filled_in(session: &EngineSession) {
 
     assert_eq!(session.literal(untyped(text("it's"))).unwrap(), "'it''s'");
     assert_eq!(session.quoted("a\"b".to_owned()), "\"a\"\"b\"");
+}
+
+const COPIED: &str = "\
+CREATE TABLE copied (id NUMBER, made DATE, ancient DATE, seen TIMESTAMP(6), exact TIMESTAMP(9),
+  zoned TIMESTAMP(6) WITH TIME ZONE, here TIMESTAMP(6) WITH LOCAL TIME ZONE, price NUMBER(10,2), share_of BINARY_DOUBLE,
+  national NVARCHAR2(40), notes VARCHAR2(80), took INTERVAL DAY(2) TO SECOND(6));
+INSERT INTO copied VALUES (1, DATE '2020-01-31' + 1/24, DATE '-0044-03-15', TIMESTAMP '2020-01-31 01:02:03.456789',
+  TIMESTAMP '2020-01-31 01:02:03.123456789', TIMESTAMP '2020-01-31 01:02:03.5 +07:00',
+  TIMESTAMP '2020-01-31 01:02:03 +00:00', 12.5, 0.1, UNISTR('\\65E5\\672C'), 'it''s' || CHR(10) || 'two',
+  INTERVAL '3 04:05:06.7' DAY TO SECOND);
+COMMIT";
+
+// What the Mac copies: the text of each cell and the type its result names.
+async fn a_copied_row_goes_in_under_any_settings(session: &EngineSession) {
+    run_each(session, COPIED).await;
+    let read = run(session, "SELECT * FROM copied").await;
+    read.completed();
+    let types: Vec<String> = read
+        .run
+        .result_set(0)
+        .unwrap()
+        .columns()
+        .into_iter()
+        .map(|column| column.type_name)
+        .collect();
+    let row: Vec<String> = read.rows(0).remove(0).into_iter().map(Option::unwrap).collect();
+    let literals: Vec<String> = row
+        .iter()
+        .zip(&types)
+        .map(|(value, type_name)| typed_literal(session, value, type_name))
+        .collect();
+    let as_text = run(session, &format!("INSERT INTO copied (made) VALUES ('{}')", row[1])).await;
+    assert_eq!(
+        as_text
+            .failure()
+            .server
+            .as_ref()
+            .and_then(|server| server.code.as_deref()),
+        Some("ORA-01861")
+    );
+    // The Mac classifies a DATE by this name, for its time of day.
+    assert_eq!(typed_literal(session, &row[1], "TIMESTAMP(0)"), literals[1]);
+
+    for setting in ["NLS_TERRITORY = 'GERMANY'", "NLS_DATE_FORMAT = 'YYYY'"] {
+        run(session, &format!("ALTER SESSION SET {setting}")).await.completed();
+        run(session, &format!("INSERT INTO copied VALUES ({})", literals.join(", ")))
+            .await
+            .completed();
+        let stored = run(session, "SELECT * FROM copied").await;
+        for stored in stored.rows(0) {
+            let stored: Vec<String> = stored.into_iter().map(Option::unwrap).collect();
+            assert_eq!(stored, row, "{literals:?}");
+        }
+        let found = format!(
+            "SELECT COUNT(*) FROM copied WHERE made = {} AND zoned = {}",
+            literals[1], literals[5]
+        );
+        assert_ne!(cell(session, &found).await.as_deref(), Some("0"), "{found}");
+    }
+
+    for (type_name, value) in [
+        ("DATE", "2024-05-06"),
+        ("TIMESTAMP(6)", "2024-05-06 07:08:09"),
+        ("TIMESTAMP(6) WITH TIME ZONE", "2024-05-06 07:08:09"),
+        ("TIMESTAMP(6) WITH TIME ZONE", "2024-05-06"),
+        ("TIMESTAMP(6) WITH LOCAL TIME ZONE", "2024-05-06 07:08:09"),
+    ] {
+        let literal = typed_literal(session, value, type_name);
+        run(session, &format!("SELECT CAST({literal} AS {type_name}) FROM dual"))
+            .await
+            .completed();
+    }
+}
+
+fn typed_literal(session: &EngineSession, value: &str, type_name: &str) -> String {
+    session
+        .literal(EngineParameter {
+            type_name: Some(type_name.to_owned()),
+            ..untyped(text(value))
+        })
+        .unwrap()
 }

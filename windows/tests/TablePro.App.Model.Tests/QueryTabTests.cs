@@ -33,6 +33,47 @@ public sealed class QueryTabTests
     }
 
     [Fact]
+    public async Task StopWhileALostConnectionIsLetGoOpensAndSendsNothing()
+    {
+        await _tab.RunAsync();
+        var lost = Assert.Single(_session.Editors);
+        var closing = new Gate();
+        lost.Loss = new SessionLoss(false, []);
+        lost.Disposing = closing;
+
+        var running = _tab.RunAsync();
+        await closing.Reached;
+        _tab.Stop();
+        closing.Open();
+        await running;
+
+        Assert.False(_tab.IsRunning);
+        Assert.Single(_session.Editors);
+    }
+
+    [Fact]
+    public async Task StopWhileTheConnectionOpensSendsNothingAndTheNextRunUsesIt()
+    {
+        var opening = new Gate(honorsCancel: false);
+        _session.Opening = opening;
+
+        var running = _tab.RunAsync();
+        await opening.Reached;
+        _tab.Stop();
+        opening.Open();
+        await running;
+
+        var editor = Assert.Single(_session.Editors);
+        Assert.Empty(editor.Runs);
+        Assert.False(_tab.IsRunning);
+
+        await _tab.RunAsync();
+
+        Assert.Same(editor, Assert.Single(_session.Editors));
+        Assert.Single(editor.Runs);
+    }
+
+    [Fact]
     public async Task AnEditorThatOpensAsTheTabClosesIsDisposedOnceAndRunsNothing()
     {
         var opening = new Gate(honorsCancel: false);
