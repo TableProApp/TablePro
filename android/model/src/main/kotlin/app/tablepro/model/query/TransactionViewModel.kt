@@ -41,30 +41,22 @@ public class TransactionViewModel
     ) : ViewModel() {
         private val query = queries.query(key)
         private val ended = MutableStateFlow<Boolean?>(null)
-        private val failure = MutableStateFlow<TransactionEnd?>(null)
 
         public val uiState: StateFlow<TransactionUiState> =
-            combine(query.state, sessions.state(key.connectionId), ended, failure) { query, session, ended, failure ->
+            combine(query.state, sessions.state(key.connectionId), ended) { query, session, ended ->
                 val isReadOnly = (session as? SessionState.Open)?.session?.isReadOnly == true
                 TransactionUiState(
                     transaction = query.transaction,
                     canCommit = query.transaction == TransactionState.Open && !isReadOnly,
                     isBusy = query.running != null,
                     ended = ended,
-                    failure = failure,
+                    failure = query.notEnded,
                 )
             }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5.seconds), TransactionUiState())
 
         public fun end(commit: Boolean) {
             viewModelScope.launch {
-                when (val end = query.endTransaction(commit)) {
-                    TransactionEnd.Done -> ended.value = commit
-
-                    is TransactionEnd.Refused, is TransactionEnd.Lost -> failure.value = end
-
-                    // The bar stays or goes with the transaction.
-                    TransactionEnd.Unsure -> Unit
-                }
+                if (query.endTransaction(commit) == TransactionEnd.Done) ended.value = commit
             }
         }
 
@@ -72,9 +64,7 @@ public class TransactionViewModel
             ended.value = null
         }
 
-        public fun dismissFailure() {
-            failure.value = null
-        }
+        public fun dismissFailure(): Unit = query.dismissFailure()
 
         @AssistedFactory
         public interface Factory {
