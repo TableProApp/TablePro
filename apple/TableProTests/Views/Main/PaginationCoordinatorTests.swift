@@ -384,6 +384,20 @@ struct PaginationCoordinatorTests {
         #expect(page.coordinator.tableReadExpectsFloats(for: tab, sql: tab.content.query))
     }
 
+    @Test("A table keyed on a FLOAT loads its large values with the page, since the key read back alone is cut")
+    func floatKeyDefersNothing() throws {
+        let page = makeKeyedPage(page: 3)
+        let tab = try #require(page.tabManager.tabs.first { $0.id == page.tabId })
+        func plan(key: ColumnType) -> UnloadedValuePlan? {
+            page.coordinator.unloadedValuePlan(for: tab, schema: SchemaColumnStore.Entry(
+                columns: ["id", "body"], primaryKeys: ["id"],
+                columnTypes: ["id": key, "body": .blob(rawType: "LONGBLOB")]
+            ))
+        }
+        #expect(plan(key: .integer(rawType: "INT")) != nil)
+        #expect(plan(key: .decimal(rawType: "FLOAT")) == nil)
+    }
+
     @Test("A masked key keeps the offset, since its cells hold the mask's text")
     func maskedKeyKeepsTheOffset() async throws {
         let page = makeKeyedPage(page: 3, masksKey: true)

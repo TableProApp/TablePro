@@ -115,7 +115,12 @@ extension MainContentCoordinator {
         selecting columns: [String],
         schema: SchemaColumnStore.Entry
     ) -> UnloadedValuePlan? {
-        UnloadedValuePlan.resolve(
+        // The read that loads a value gets its keys back as text, and a FLOAT cut to six digits can name another row.
+        let keyTypes = schema.primaryKeys.compactMap { schema.columnTypes[$0]?.rawType }
+        guard !MySQLServerValues.expectsFloats(
+            typeNames: keyTypes, databaseType: connection.type, server: serverIdentity
+        ) else { return nil }
+        return UnloadedValuePlan.resolve(
             selectedColumns: columns,
             columnTypes: schema.columnTypes,
             primaryKeys: schema.primaryKeys,
