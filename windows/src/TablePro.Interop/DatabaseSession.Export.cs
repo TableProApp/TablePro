@@ -5,8 +5,6 @@ namespace TablePro.Interop;
 // A file appears whole or not at all: the core writes beside it and renames once the last row is in.
 public sealed partial class DatabaseSession
 {
-    private static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(250);
-
     // Only the first visibleColumns columns, since a table page carries row addresses after them. SqlInsert with no
     // table writes into query_results, as the macOS app names a query result's table.
     public async Task<long> ExportRowsAsync(
@@ -25,9 +23,7 @@ public sealed partial class DatabaseSession
         Utf8Text.RequirePath(path);
         var target = table is null ? null : Mapping.Table(table);
         using var counter = new Native.ExportProgress();
-        var written = await Reporting(
-                counter,
-                progress,
+        var written = await CoreProgress.FollowAsync(
                 CoreCall.RunAsync(
                     token => Handle.ExportRows(
                         rows.Handle,
@@ -38,7 +34,9 @@ public sealed partial class DatabaseSession
                         path,
                         counter,
                         token),
-                    cancellationToken))
+                    cancellationToken),
+                () => Mapping.Count(counter.Rows()),
+                progress)
             .ConfigureAwait(false);
         return Mapping.Count(written);
     }
@@ -60,9 +58,7 @@ public sealed partial class DatabaseSession
         var nativeSort = sort is null ? null : new Native.ColumnSort(checked((uint)sort.Column), sort.Ascending);
         var nativeFilter = filter is null ? null : Mapping.Filter(filter);
         using var counter = new Native.ExportProgress();
-        var written = await Reporting(
-                counter,
-                progress,
+        var written = await CoreProgress.FollowAsync(
                 CoreCall.RunAsync(
                     token => Handle.ExportTable(
                         Mapping.Table(table),
@@ -73,34 +69,11 @@ public sealed partial class DatabaseSession
                         path,
                         counter,
                         token),
-                    cancellationToken))
+                    cancellationToken),
+                () => Mapping.Count(counter.Rows()),
+                progress)
             .ConfigureAwait(false);
         return Mapping.Count(written);
-    }
-
-    // The core counts the rows as it writes them, and the count is read a few times a second until the export ends.
-    private static async Task<ulong> Reporting(Native.ExportProgress counter, IProgress<long>? progress, Task<ulong> export)
-    {
-        if (progress is null)
-        {
-            return await export.ConfigureAwait(false);
-        }
-
-        using var timer = new PeriodicTimer(ProgressInterval);
-        var reported = -1L;
-        while (!export.IsCompleted)
-        {
-            var tick = timer.WaitForNextTickAsync().AsTask();
-            await Task.WhenAny(export, tick).ConfigureAwait(false);
-            var rows = Mapping.Count(counter.Rows());
-            if (rows != reported)
-            {
-                reported = rows;
-                progress.Report(rows);
-            }
-        }
-
-        return await export.ConfigureAwait(false);
     }
 
     private static Native.ExportFormatTag NativeFormat(ExportFormat format) => format switch
