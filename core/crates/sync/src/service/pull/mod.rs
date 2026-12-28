@@ -318,8 +318,9 @@ impl ServiceSync {
         } else if pull.new_waits {
             session.waited.remove(&scope);
         }
-        // One that ended nothing leaves the time of the look before it, or a refill that stays open would never end one.
-        if pull.snapshot && (pull.ends_holds || looked.is_none_or(|before| before.epoch != look.epoch)) {
+        // The scope's first pull held nothing to look for unless it was a snapshot. One that ended nothing leaves the
+        // time of the look before it, or a refill that stays open would never end one.
+        if looked.is_none_or(|before| before.epoch != look.epoch) || (pull.snapshot && pull.ends_holds) {
             session.looked.insert(scope, look);
         }
         if pull.team.pinned_now {

@@ -17,7 +17,7 @@ use tablepro_sync::api::team_encryption::TeamAccess;
 use tablepro_sync::api::team_library::{LibraryPlace, QueryMove, TeamLibraryControl, TeamLibraryError};
 use tablepro_sync::keys::{Clock as _, SystemClock};
 use tablepro_sync_testing::FakeServer;
-use tablepro_sync_testing::service::ScopeOwner;
+use tablepro_sync_testing::service::{ScopeOwner, StoredRecord};
 
 use super::device::Device;
 use super::harness::{new_account, typed_back};
@@ -26,7 +26,7 @@ use super::team_library_sealed::{FIRST, QUERY, World, id, publish, query, shared
 
 const NEWER: &str = "tp2";
 
-async fn held(device: &Device, scope: ScopeName) -> Vec<HeldRow> {
+pub(super) async fn held(device: &Device, scope: ScopeName) -> Vec<HeldRow> {
     device
         .state
         .begin()
@@ -294,6 +294,34 @@ const UPDATE_NEEDED: KeyState = KeyState::Locked {
     cause: LockCause::UpdateNeeded,
 };
 
+// Its id, of a version of the team's key in a suite this build does not know.
+pub(super) fn newer_version(
+    server: &FakeServer,
+    account: AccountId,
+    team: TeamId,
+    version: u32,
+    suite: &str,
+) -> String {
+    let id = format!("{}/team/{version}", uuid_to_wire(team.0));
+    let scope = ScopeName::Team(team);
+    server.plant(
+        owner_of(scope, account),
+        kind_of("key.version"),
+        &id,
+        json!({"suite": suite}),
+    );
+    id
+}
+
+pub(super) fn relabel_newer(server: &FakeServer, scope: ScopeOwner, moved: impl Fn(&StoredRecord) -> bool) {
+    for record in server.records(scope).into_iter().filter(|record| moved(record)) {
+        if let Some(mut fields) = record.fields.filter(|_| record.kind.is_key()) {
+            fields["suite"] = json!(NEWER);
+            server.rewrite(scope, record.kind.as_str(), &record.record_id, fields);
+        }
+    }
+}
+
 fn needs_update<T: std::fmt::Debug>(outcome: Result<T, SyncError>) -> bool {
     matches!(
         outcome,
@@ -433,11 +461,13 @@ async fn a_held_key_the_server_still_serves_costs_one_snapshot_a_start() {
     let mac = mac.restarted().await;
     mac.pass().await;
 
-    // Only a snapshot could show this.
+    // Only a snapshot could show this, as a later record keeps the cursor within what the server holds.
+    let later = format!("{}/3", account.to_wire());
+    plant(&server, account, ScopeName::Personal, "key.account", &later);
     server.lose(ScopeOwner::Personal(account), "key.account", &certificate);
     mac.sync.run_pass(PassReason::Poll).await.unwrap();
 
-    assert_eq!(held(&mac, ScopeName::Personal).await.len(), 1);
+    assert_eq!(held(&mac, ScopeName::Personal).await.len(), 2);
     assert_eq!(mac.key_state().await, UPDATE_NEEDED);
 }
 
@@ -489,6 +519,8 @@ async fn a_team_that_leaves_drops_its_held_keys_and_reads_them_when_it_is_back()
     // Under the revisions the member's cursor had passed.
     rotated.as_signed();
     server.set_role(team, member.account, Some(Role::Member));
+    // Their leaving asked for one, which any holder makes.
+    server.set_rotation_due(team, false);
     member.pass().await;
     let keys = member.keys.team_keys(team).await.unwrap();
     assert_eq!((keys.version, keys.holder), (Version::new(2).ok(), true), "{keys:?}");
@@ -825,10 +857,8 @@ async fn a_due_rotation_goes_through_once_the_made_up_certificate_is_gone() {
     let _ = world.owner.try_pass().await;
     world.owner.pass().await;
 
-    world.owner.keys.rotate_team(world.team, Vec::new()).await.unwrap();
-
     let keys = world.owner.keys.team_keys(world.team).await.unwrap();
-    assert_eq!(keys.version, Version::new(2).ok());
+    assert_eq!((keys.version, keys.rotation_due), (Version::new(2).ok(), false));
     assert_eq!(standing(&keys, world.editor.account), (MemberKeyStatus::Holder, true));
 }
 
