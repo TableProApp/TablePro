@@ -423,6 +423,10 @@ impl Wire {
         self.drop_next_push.store(true, Ordering::SeqCst);
     }
 
+    pub fn lose_no_answer(&self) {
+        self.lose_next_answer.store(false, Ordering::SeqCst);
+    }
+
     pub fn lose_next_answer(&self) {
         self.lose_next_answer.store(true, Ordering::SeqCst);
     }
@@ -589,6 +593,8 @@ pub struct KeyLog {
     // The newest PK version and the root of the PK chain, 1 until a test moves them (0114).
     pk_newest: AtomicU32,
     pk_root: AtomicU32,
+    // Whether this account opens every team's key, for a server that calls a team encrypted.
+    team_opens: Mutex<Option<bool>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -615,6 +621,10 @@ impl KeyLog {
 
     pub fn approved(&self) {
         self.waiting_for_approval.store(false, Ordering::SeqCst);
+    }
+
+    pub fn opens_teams(&self, opens: bool) {
+        *lock(&self.team_opens) = Some(opens);
     }
 
     pub fn needs_approval(&self) {
@@ -915,6 +925,12 @@ impl ResetFlows for KeyLog {
 
 #[async_trait]
 impl TeamFlows for KeyLog {
+    async fn team_opens(&self, _team: TeamId) -> Result<bool, SyncError> {
+        lock(&self.team_opens).ok_or(SyncError::Unimplemented {
+            what: "keys.team_opens",
+        })
+    }
+
     async fn apply_team_objects(&self, arrival: KeyArrival) -> Result<KeyApplied, SyncError> {
         Ok(self.applied(&arrival, "team"))
     }
