@@ -1,6 +1,7 @@
 package app.tablepro.common
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,15 +33,16 @@ internal fun PlaceLine(
     text: String,
     modifier: Modifier = Modifier,
     end: @Composable () -> Unit = {},
-) = Row(
-    modifier,
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-    verticalAlignment = Alignment.CenterVertically,
-) {
-    // The word would take the line from the text when that is large.
-    EnvironmentLabel(environment, isShort = isLargeText())
-    if (text.isNotEmpty()) {
-        Text(text, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+) = BoxWithConstraints(modifier) {
+    // The word of the label would take the line from the text, or be cut itself.
+    val isShort = isLargeText() || maxWidth < LABEL_AND_TEXT
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        EnvironmentLabel(environment, isShort = isShort)
+        if (text.isNotEmpty()) {
+            Text(text, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        end()
     }
-    end()
 }
+
+private val LABEL_AND_TEXT = 160.dp
