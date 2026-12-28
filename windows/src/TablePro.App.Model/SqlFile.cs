@@ -73,6 +73,9 @@ public sealed class SqlFileEncodingException : IOException
     public string Character { get; }
 }
 
+// Another program wrote the file while it was being saved, so its text was left in place.
+public sealed class SqlFileChangedException(string filePath) : IOException($"{filePath} changed while it was being saved.");
+
 // The encoding comes from the byte order mark, else strict UTF-8, else Latin-1, which takes any bytes.
 public static class SqlFile
 {
@@ -158,19 +161,7 @@ public static class SqlFile
                 stream.Flush(flushToDisk: true);
             }
 
-            // Another program that writes the file while this waits is not overwritten: the save fails, and the next one asks.
-            // Replace keeps the file's own attributes and access list, which a move would swap for the folder's.
-            HeldFile.Retry(() =>
-            {
-                if (File.Exists(full))
-                {
-                    File.Replace(temporary, full, destinationBackupFileName: null, ignoreMetadataErrors: false);
-                }
-                else
-                {
-                    File.Move(temporary, full);
-                }
-            }, goesOn: () => Stamp(full) is not { } now || now == replaced);
+            Place(temporary, full, replaced);
             moved = true;
         }
         finally
@@ -184,6 +175,26 @@ public static class SqlFile
 
         return Stamp(full) ?? throw new FileNotFoundException(null, full);
     }
+
+    // Moves the file written beside `full` over it. A `full` that no longer has the stamp `replaced` was written by another
+    // program since, so it stays: the save fails, and the next one asks.
+    public static void Place(string temporary, string full, SqlFileStamp? replaced) => HeldFile.Retry(() =>
+    {
+        if (Stamp(full) is { } now)
+        {
+            if (now != replaced)
+            {
+                throw new SqlFileChangedException(full);
+            }
+
+            // Keeps the file's own attributes and access list, which a move would swap for the folder's.
+            File.Replace(temporary, full, destinationBackupFileName: null, ignoreMetadataErrors: false);
+        }
+        else
+        {
+            File.Move(temporary, full);
+        }
+    });
 
     // On Windows the new bytes take the access list of the file they replace from the first write, not the folder's.
     private static FileStream CreateBeside(string temporary, string destination)
