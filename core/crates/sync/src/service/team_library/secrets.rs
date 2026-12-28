@@ -48,6 +48,14 @@ pub(super) enum InPlace {
     Sealed(Value),
 }
 
+// How Keep Mine treats kept envelopes from before a removal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum KeptRestore {
+    None,
+    AgainstDeletion,
+    AfterRevival,
+}
+
 // What one connection's publish writes of its envelopes, or why this device could not seal them.
 enum TargetWrites {
     Writes {
@@ -238,6 +246,37 @@ impl ServiceSync {
             }
             Err(error) => Err(error),
         }
+    }
+
+    // Whether `other` opens here to the same secret value as `copy`.
+    pub(super) async fn is_same_secret(
+        &self,
+        team: TeamId,
+        copy: &TeamLibraryEnvelope,
+        other: &TeamLibraryEnvelope,
+    ) -> Result<bool, SyncError> {
+        let Ok(id) = EnvelopeId::parse(&copy.id) else {
+            return Ok(false);
+        };
+        let mut opened = Vec::new();
+        for envelope in [copy, other] {
+            self.check_stop()?;
+            match self
+                .keys
+                .open_held_team_envelope(team, id.clone(), envelope.fields.clone())
+                .await
+            {
+                Ok(open) => opened.push(open),
+                Err(error) => {
+                    tracing::debug!(code = error.code(), "a kept team envelope did not open to compare");
+                    return Ok(false);
+                }
+            }
+        }
+        let Ok([copy, other]) = <[_; 2]>::try_from(opened) else {
+            return Ok(false);
+        };
+        Ok(copy.secret.expose_secret() == other.secret.expose_secret())
     }
 
     // What the store takes in place of `mine`, an envelope that may hold no more than `copy`, the team's before a
@@ -751,30 +790,82 @@ impl ServiceSync {
     }
 
     // Keep Mine against a deletion sends back the team's copies the deletion took, each that opens for the kept copy;
-    // one the store holds already is this device's own, which the choice settles as any other.
+    // one the store holds already is this device's own, which the choice settles as any other. After a teammate revived
+    // the connection, only envelopes with a live base come back, re-sealed if the kept copy moved.
     async fn restore_kept(
         &self,
         scope: ScopeName,
         team: TeamId,
         connection: &str,
+        restore: KeptRestore,
         kept: &Value,
         read: Option<&Arc<tablepro_account::PolicyRead>>,
     ) -> Result<(), SyncError> {
         let local = self.team_local(scope).await?;
-        let held: HashSet<String> = self
+        let held: HashMap<String, Value> = self
             .team_envelopes(scope)
             .await?
             .into_iter()
-            .map(|envelope| envelope.id)
+            .map(|envelope| (envelope.id, envelope.fields))
             .collect();
+        let live: HashMap<String, Option<Value>> = if restore == KeptRestore::AfterRevival {
+            self.bases_in(scope, Kind::SecretEnvelope)
+                .await?
+                .into_iter()
+                .filter(|base| base.deleted.is_none())
+                .map(|base| (base.key.record_id, base.fields))
+                .collect()
+        } else {
+            HashMap::new()
+        };
         let mut puts = Vec::new();
         for envelope in local
             .kept_envelopes
             .into_iter()
-            .filter(|envelope| belongs_to(&envelope.id, connection) && !held.contains(&envelope.id))
+            .filter(|envelope| belongs_to(&envelope.id, connection))
         {
+            match (restore, held.get(&envelope.id), live.get(&envelope.id)) {
+                (KeptRestore::AgainstDeletion, Some(_), _)
+                | (KeptRestore::AfterRevival, _, None)
+                | (KeptRestore::AfterRevival, Some(_), Some(None))
+                | (KeptRestore::None, _, _) => continue,
+                (KeptRestore::AfterRevival, Some(mine), Some(Some(theirs))) if mine != theirs => continue,
+                (KeptRestore::AgainstDeletion, None, _) | (KeptRestore::AfterRevival, _, Some(_)) => {}
+            }
             if self.fits(team, &envelope.id, Some(&envelope.fields), Some(kept)).await {
-                puts.push(envelope);
+                if held.get(&envelope.id) != Some(&envelope.fields) {
+                    puts.push(envelope);
+                }
+            } else if restore == KeptRestore::AfterRevival
+                && let Some((_, kind)) = connection_of(&envelope.id)
+                && applies(&kind, kept)
+                && let Ok(id) = EnvelopeId::parse(&envelope.id)
+            {
+                let opened = match self
+                    .keys
+                    .open_held_team_envelope(team, id.clone(), envelope.fields.clone())
+                    .await
+                {
+                    Ok(opened) => opened,
+                    Err(error) => {
+                        tracing::debug!(code = error.code(), "a kept team envelope did not open to seal again");
+                        continue;
+                    }
+                };
+                let dest = destination(Kind::LibraryConnection, &kind, kept);
+                match self
+                    .keys
+                    .seal_team_envelope(team, id, opened.secret, dest, Some(opened.since))
+                    .await
+                {
+                    Ok(fields) => puts.push(TeamLibraryEnvelope {
+                        id: envelope.id,
+                        fields,
+                    }),
+                    Err(error) => {
+                        tracing::debug!(code = error.code(), "a kept team envelope waits for keys that seal it");
+                    }
+                }
             }
         }
         self.write_envelopes(
@@ -797,7 +888,7 @@ impl ServiceSync {
         &self,
         scope: ScopeName,
         connection: &str,
-        against_deletion: bool,
+        restore: KeptRestore,
         kept: Option<&Value>,
         keep: ConflictChoice,
         read: Option<&Arc<tablepro_account::PolicyRead>>,
@@ -805,8 +896,10 @@ impl ServiceSync {
         let ScopeName::Team(team) = scope else {
             return Ok(());
         };
-        if let (true, ConflictChoice::KeepMine, Some(kept)) = (against_deletion, keep, kept) {
-            self.restore_kept(scope, team, connection, kept, read).await?;
+        if let (KeptRestore::AgainstDeletion | KeptRestore::AfterRevival, ConflictChoice::KeepMine, Some(kept)) =
+            (restore, keep, kept)
+        {
+            self.restore_kept(scope, team, connection, restore, kept, read).await?;
         }
         let theirs: HashMap<String, Value> = self
             .bases_in(scope, Kind::SecretEnvelope)
@@ -879,8 +972,15 @@ impl ServiceSync {
                     .find(|base| base.deleted.is_none() && library_ids_match(&base.key.record_id, &connection))
                     .and_then(|base| base.fields.as_ref()),
             };
-            self.settle_envelopes(scope, &connection, false, copy, ConflictChoice::KeepMine, None)
-                .await?;
+            self.settle_envelopes(
+                scope,
+                &connection,
+                KeptRestore::None,
+                copy,
+                ConflictChoice::KeepMine,
+                None,
+            )
+            .await?;
         }
         Ok(())
     }

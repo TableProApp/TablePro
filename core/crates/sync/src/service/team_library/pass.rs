@@ -10,8 +10,8 @@ use tablepro_records::record_id::library_ids_match;
 use tablepro_storage::{TeamLibraryCopy, TeamLibraryItem, TeamLibraryKind};
 
 use super::super::{PassReport, ServiceSync, Session, begin};
-use super::secrets::drop_kept;
-use super::{against_deletion, library_kind, team_of};
+use super::secrets::{KeptRestore, drop_kept};
+use super::{against_deletion, library_kind, over_removal, team_of};
 use crate::adapters::conflict::settled;
 use crate::api::control::{ConflictChoice, conflict_digest};
 use crate::api::error::SyncError;
@@ -113,13 +113,14 @@ impl ServiceSync {
         Ok(())
     }
 
-    // A kept copy waits for the question over its connection, or for the publish about to ask it. After Keep Mine it
-    // stays until the team has the connection again, and says which envelope is only a copy.
+    // A kept copy waits for the question over its connection, including after a teammate brought it back, or for the
+    // publish about to ask it. After Keep Mine it stays until the team has the connection again, and says which
+    // envelope is only a copy.
     pub(super) async fn drop_uncontested(&self, scope: ScopeName) -> Result<(), SyncError> {
         if self.team_local(scope).await?.kept_envelopes.is_empty() {
             return Ok(());
         }
-        let mut contested = self.contested_against_deletion(scope).await?;
+        let mut contested = self.contested_connections(scope).await?;
         contested.extend(self.about_to_ask(scope).await?);
         let connections = self.team_connections(scope).await?;
         self.update_local(scope, move |local| {
@@ -130,13 +131,23 @@ impl ServiceSync {
         .await
     }
 
-    // The connections this device keeps against a teammate's deletion, while the choice waits.
-    async fn contested_against_deletion(&self, scope: ScopeName) -> Result<Vec<String>, SyncError> {
-        let asked = self.asked_about(scope).await?;
-        let connections = asked
+    // The connections with an open conflict that began against a teammate's deletion.
+    async fn contested_connections(&self, scope: ScopeName) -> Result<Vec<String>, SyncError> {
+        Ok(begin(&self.state)
+            .await?
+            .scan(&RowRange::Scope(Table::Conflicts, scope))
+            .await?
             .into_iter()
-            .filter(|item| item.kind == TeamLibraryKind::Connection);
-        Ok(connections.map(|item| item.id).collect())
+            .filter_map(|row| match row {
+                Row::Conflict(row)
+                    if row.key.kind.known().and_then(library_kind) == Some(TeamLibraryKind::Connection)
+                        && over_removal(&row) =>
+                {
+                    Some(row.key.record_id)
+                }
+                _ => None,
+            })
+            .collect())
     }
 
     // The items this device keeps against the team's deletion, as it would send each.
@@ -197,15 +208,15 @@ impl ServiceSync {
             return Err(SyncError::Changed { what: "conflict" });
         }
         let kept = settled(&row, keep);
-        self.settle_envelopes(
-            key.scope,
-            &key.record_id,
-            against_deletion(&row),
-            kept.as_ref(),
-            keep,
-            read,
-        )
-        .await
+        let restore = if against_deletion(&row) {
+            KeptRestore::AgainstDeletion
+        } else if over_removal(&row) {
+            KeptRestore::AfterRevival
+        } else {
+            KeptRestore::None
+        };
+        self.settle_envelopes(key.scope, &key.record_id, restore, kept.as_ref(), keep, read)
+            .await
     }
 
     // Keep Theirs turns this device's copy down, so a later publish leaves the team's alone until the copy here changes,

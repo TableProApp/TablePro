@@ -12,8 +12,8 @@ use tablepro_records::record_id::library_ids_match;
 use tablepro_storage::{TeamLibraryEnvelope, TeamLibraryKind};
 
 use super::super::{ServiceSync, begin};
-use super::TeamLibrarySlot;
 use super::secrets::{EnvelopeWrites, InPlace, connection_of};
+use super::{TeamLibrarySlot, library_kind, over_removal};
 use crate::api::error::SyncError;
 use crate::api::ids::{KindName, RecordKey, ScopeName};
 use crate::api::state::{BaseRow, HeldRow, Row, RowRange, Table};
@@ -219,15 +219,24 @@ impl ServiceSync {
                 _ => None,
             })
             .collect();
-        if !matches!(scope, ScopeName::Team(_)) || back.is_empty() {
+        let cleared = records
+            .iter()
+            .any(|record| record.kind.known() == Some(Kind::SecretEnvelope) && record.deleted.is_some());
+        if !matches!(scope, ScopeName::Team(_)) || (back.is_empty() && !cleared) {
             return Ok(());
         }
-        self.drop_ended_envelopes(scope, Some(&back)).await?;
+        if !back.is_empty() {
+            self.drop_ended_envelopes(scope, Some(&back)).await?;
+        }
         self.give_way(scope, records).await
     }
 
     // An envelope that holds no more than the team's password from before a removal, brought back by Keep Mine or sealed
     // again by a save, gives way to one the team got after that removal. One the person set stays.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "handles newer envelopes, post-revival clears, and empty revivals together"
+    )]
     async fn give_way(&self, scope: ScopeName, records: &[PulledRecord]) -> Result<(), SyncError> {
         let ScopeName::Team(team) = scope else {
             return Ok(());
@@ -244,11 +253,14 @@ impl ServiceSync {
         let bases = self.bases_in(scope, Kind::SecretEnvelope).await?;
         let mut writes = EnvelopeWrites::default();
         let mut copies = Vec::new();
+        let mut dropped_kept = Vec::new();
+        let mut handled = HashSet::new();
         for record in records
             .iter()
             .filter(|record| record.kind.known() == Some(Kind::SecretEnvelope) && record.deleted.is_none())
         {
             let id = &record.record_id;
+            handled.insert(id.clone());
             let here = held.iter().find(|held| held.id == *id);
             let (Some(copy), Some(service), Some((connection, _))) = (
                 kept.iter().find(|kept| kept.id == *id),
@@ -259,9 +271,18 @@ impl ServiceSync {
             };
             // A save that changed neither the place nor the password wrote no envelope: the kept copy is what it has.
             let mine = here.unwrap_or(copy);
-            let since_the_removal = removals.iter().any(|base| {
-                library_ids_match(&base.key.record_id, connection) && Some(service.revision) > base.revision
-            });
+            let connection_base = removals
+                .iter()
+                .find(|base| library_ids_match(&base.key.record_id, connection));
+            let envelope_base = bases.iter().find(|base| base.key.record_id == *id);
+            let since_the_removal = match connection_base {
+                Some(base) if base.deleted.is_some() => Some(service.revision) > base.revision,
+                Some(base) => {
+                    Some(service.revision) > base.revision
+                        || envelope_base.is_some_and(|env| Some(service.revision) > env.revision)
+                }
+                None => false,
+            };
             let Some(theirs) = record
                 .fields
                 .as_ref()
@@ -275,7 +296,7 @@ impl ServiceSync {
             };
             match self.in_place_of(team, copy, mine, &theirs).await? {
                 None => {}
-                Some(InPlace::Theirs) if here.is_none() => {}
+                Some(InPlace::Theirs | InPlace::Sealed(_)) if here.is_none() => copies.push(theirs),
                 Some(InPlace::Sealed(fields)) => {
                     writes.puts.push(TeamLibraryEnvelope { id: id.clone(), fields });
                     copies.push(theirs);
@@ -286,13 +307,166 @@ impl ServiceSync {
                     .find(|base| base.key.record_id == *id && base.deleted.is_none())
                     .and_then(|base| base.fields.clone())
                 {
-                    Some(fields) => writes.puts.push(TeamLibraryEnvelope { id: id.clone(), fields }),
+                    Some(fields) => {
+                        writes.puts.push(TeamLibraryEnvelope { id: id.clone(), fields });
+                        copies.push(theirs);
+                    }
                     None => writes.removes.push(id.clone()),
                 },
             }
         }
+        // An explicit clear after the connection came back drops the kept copy, and any store copy matching it.
+        for record in records
+            .iter()
+            .filter(|record| record.kind.known() == Some(Kind::SecretEnvelope) && record.deleted.is_some())
+        {
+            let id = &record.record_id;
+            let (Some(copy), Some(service), Some((connection, _))) = (
+                kept.iter().find(|kept| kept.id == *id),
+                record.service.as_ref(),
+                connection_of(id),
+            ) else {
+                continue;
+            };
+            let revived_here = records
+                .iter()
+                .find(|other| {
+                    other.kind.known() == Some(Kind::LibraryConnection)
+                        && other.deleted.is_none()
+                        && library_ids_match(&other.record_id, connection)
+                })
+                .and_then(|other| other.service.as_ref().map(|stamp| stamp.revision));
+            let connection_base = removals
+                .iter()
+                .find(|base| library_ids_match(&base.key.record_id, connection));
+            let after_revival = match (revived_here, connection_base) {
+                (Some(revived_at), _) => service.revision > revived_at,
+                (None, Some(base)) if base.deleted.is_none() => Some(service.revision) > base.revision,
+                _ => false,
+            };
+            if !after_revival {
+                continue;
+            }
+            handled.insert(id.clone());
+            match held.iter().find(|held| held.id == *id) {
+                Some(here) if self.is_same_secret(team, copy, here).await? => writes.removes.push(id.clone()),
+                Some(_) => {}
+                None => dropped_kept.push(id.clone()),
+            }
+        }
+        // When a connection returns without a live envelope over an open conflict, clear a store copy that only
+        // repeats the pre-removal secret, but keep `kept_envelopes` in case the teammate's new password arrives on a
+        // later page or pass.
+        let open_over_removal: HashSet<String> = begin(&self.state)
+            .await?
+            .scan(&RowRange::Scope(Table::Conflicts, scope))
+            .await?
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Conflict(row)
+                    if row.key.kind.known().and_then(library_kind) == Some(TeamLibraryKind::Connection)
+                        && over_removal(&row) =>
+                {
+                    Some(row.key.record_id.to_lowercase())
+                }
+                _ => None,
+            })
+            .collect();
+        let mut store_only_removes = Vec::new();
+        for record in records
+            .iter()
+            .filter(|record| record.kind.known() == Some(Kind::LibraryConnection) && record.deleted.is_none())
+        {
+            if !open_over_removal.contains(&record.record_id.to_lowercase()) {
+                continue;
+            }
+            for copy in kept
+                .iter()
+                .filter(|copy| connection_of(&copy.id).is_some_and(|(id, _)| library_ids_match(id, &record.record_id)))
+            {
+                if handled.contains(&copy.id)
+                    || bases
+                        .iter()
+                        .any(|base| base.key.record_id == copy.id && base.deleted.is_none())
+                {
+                    continue;
+                }
+                if let Some(here) = held.iter().find(|held| held.id == copy.id)
+                    && self.is_same_secret(team, copy, here).await?
+                {
+                    store_only_removes.push(copy.id.clone());
+                }
+            }
+        }
         self.write_envelopes(scope, &writes, None).await?;
+        if !store_only_removes.is_empty() {
+            let team_wire = scope.wire();
+            self.team_commit_check()?;
+            self.store_write_holding(None, move |store| {
+                store.remove_envelopes_blocking(&team_wire, &store_only_removes)
+            })
+            .await?;
+        }
+        if !dropped_kept.is_empty() {
+            self.update_local(scope, move |local| {
+                local
+                    .kept_envelopes
+                    .retain(|envelope| !dropped_kept.contains(&envelope.id));
+            })
+            .await?;
+        }
         self.keep_against_deletion(scope, copies).await
+    }
+
+    // A newer removal that arrives while no live envelope stands drops kept copies from an earlier removal, and any
+    // store copy that only repeats one of them.
+    pub(in crate::service) async fn drop_stale_kept_on_removal(
+        &self,
+        scope: ScopeName,
+        new_removals: &[String],
+    ) -> Result<(), SyncError> {
+        let ScopeName::Team(team) = scope else {
+            return Ok(());
+        };
+        if new_removals.is_empty() || self.readable().is_err() {
+            return Ok(());
+        }
+        let kept = self.team_local(scope).await?.kept_envelopes;
+        if kept.is_empty() {
+            return Ok(());
+        }
+        let held = self.team_envelopes(scope).await?;
+        let mut drop_ids = Vec::new();
+        let mut remove_store = Vec::new();
+        for copy in &kept {
+            let Some((connection, _)) = connection_of(&copy.id) else {
+                continue;
+            };
+            if !new_removals.iter().any(|id| library_ids_match(id, connection)) {
+                continue;
+            }
+            drop_ids.push(copy.id.clone());
+            if let Some(here) = held.iter().find(|held| held.id == copy.id)
+                && self.is_same_secret(team, copy, here).await?
+            {
+                remove_store.push(copy.id.clone());
+            }
+        }
+        if !remove_store.is_empty() {
+            let team_wire = scope.wire();
+            self.team_commit_check()?;
+            self.store_write_holding(None, move |store| {
+                store.remove_envelopes_blocking(&team_wire, &remove_store)
+            })
+            .await?;
+        }
+        if !drop_ids.is_empty() {
+            self.update_local(scope, move |local| {
+                local.kept_envelopes.retain(|envelope| !drop_ids.contains(&envelope.id));
+            })
+            .await?;
+        }
+        Ok(())
     }
 
     // The deletions of every envelope the team still has of a connection it removed. One this device could not take goes

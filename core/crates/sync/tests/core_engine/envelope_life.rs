@@ -1495,3 +1495,149 @@ async fn a_connection_added_back_brings_nothing_of_the_removed_one() {
         }
     }
 }
+
+// Issue #5722 Case 1 (separate pass): the revived connection arrives on one pass and the teammate's new password on a
+// later pass, before the editor picks Keep Mine.
+#[tokio::test]
+async fn keep_mine_gets_a_newer_password_that_arrives_on_a_later_pass() {
+    for encrypted in [false, true] {
+        let case = format!("encrypted {encrypted}");
+        let world = shop_world(encrypted).await;
+        remove(&world.owner, &world).await;
+        publish_connection(&world.editor, world.team, connection("Shop", SAVED_PORT, untouched())).await;
+
+        added_back(&world, connection("Shop", 5432, untouched())).await;
+        world.editor.pass().await;
+        assert_eq!(world.editor.sync.conflicts().await.unwrap().len(), 1, "{case}");
+
+        publish_connection(&world.owner, world.team, connection("Shop", 5432, setting("newer"))).await;
+        world.editor.pass().await;
+        answer(&world.editor, ConflictChoice::KeepMine).await;
+        everyone_catches_up(&world).await;
+
+        everyone_has(&world, "Shop", SAVED_PORT, "newer", &case).await;
+    }
+}
+
+// Issue #5722 Case 1 (reordered edit): a newer connection edit raises the connection's base revision above the
+// teammate's new password revision before that password arrives.
+#[tokio::test]
+async fn keep_mine_gets_a_newer_password_after_a_later_edit_raises_the_connection_revision() {
+    for encrypted in [false, true] {
+        let case = format!("encrypted {encrypted}");
+        let world = shop_world(encrypted).await;
+        remove(&world.owner, &world).await;
+        publish_connection(&world.editor, world.team, connection("Shop", SAVED_PORT, untouched())).await;
+
+        added_back(&world, connection("Shop", 5432, untouched())).await;
+        world.editor.pass().await;
+
+        publish_connection(&world.owner, world.team, connection("Shop", 5432, setting("newer"))).await;
+        let pw_rev = world.row("secret_envelope", &envelope()).revision;
+        publish_connection(&world.owner, world.team, connection("Shop v2", 5432, TeamSecrets::Keep)).await;
+        let edit_rev = revision(&world);
+        assert!(edit_rev > pw_rev, "{case}");
+
+        // Simulate the connection edit (r6) already being in the editor's base before the password (r5) arrives.
+        let key = tablepro_sync::api::ids::RecordKey::new(
+            ScopeName::Team(world.team),
+            Kind::LibraryConnection,
+            id(CONNECTION),
+        );
+        let mut txn = world.editor.state.begin().await.unwrap();
+        let Some(Row::Base(mut base)) = txn.get(&tablepro_sync::api::state::RowKey::Base(key)).await.unwrap() else {
+            panic!("missing connection base");
+        };
+        base.revision = Some(edit_rev);
+        txn.put(Row::Base(base)).await.unwrap();
+        txn.commit().await.unwrap();
+
+        world.editor.pass().await;
+        answer(&world.editor, ConflictChoice::KeepMine).await;
+        everyone_catches_up(&world).await;
+
+        for device in [&world.owner, &world.editor, &world.viewer] {
+            let held = held_here(device, &world).unwrap();
+            assert_eq!(held["port"], json!(SAVED_PORT), "{case}, {:?}", device.row);
+            assert_eq!(passwords(device, &world).await, ["newer"], "{case}, {:?}", device.row);
+        }
+    }
+}
+
+// Issue #5722 Case 2: the connection came back without a password (or was removed again after coming back without
+// one), so Keep Mine brings no pre-removal password back.
+#[tokio::test]
+async fn keep_mine_brings_back_no_password_when_the_connection_came_back_without_one() {
+    for encrypted in [false, true] {
+        for (port, removed_again) in [(SAVED_PORT, false), (5432, false), (SAVED_PORT, true)] {
+            let case = format!("encrypted {encrypted}, port {port}, removed_again {removed_again}");
+            let world = shop_world(encrypted).await;
+            remove(&world.owner, &world).await;
+            let name = if port == 5432 { "Shop 2" } else { "Shop" };
+            publish_connection(&world.editor, world.team, connection(name, port, untouched())).await;
+
+            added_back(&world, connection("Shop", 5432, untouched())).await;
+            if removed_again {
+                remove(&world.owner, &world).await;
+            }
+            world.editor.pass().await;
+            answer(&world.editor, ConflictChoice::KeepMine).await;
+            everyone_catches_up(&world).await;
+
+            assert!(!password_lives(&world), "{case}");
+            assert!(nobody_reads_it(&world).await, "{case}");
+            for device in [&world.owner, &world.editor, &world.viewer] {
+                assert_eq!(copies_here(device, &world), 0, "{case}, {:?}", device.row);
+            }
+        }
+    }
+}
+
+// Issue #5722 Case 2: an explicit password clear after the connection came back drops the kept pre-removal password.
+#[tokio::test]
+async fn keep_mine_brings_back_no_password_cleared_after_revival() {
+    for encrypted in [false, true] {
+        let case = format!("encrypted {encrypted}");
+        let world = shop_world(encrypted).await;
+        remove(&world.owner, &world).await;
+        publish_connection(&world.editor, world.team, connection("Shop", SAVED_PORT, untouched())).await;
+
+        added_back(&world, connection("Shop", 5432, setting("newer"))).await;
+        world.editor.pass().await;
+        assert_eq!(world.editor.sync.conflicts().await.unwrap().len(), 1, "{case}");
+
+        publish_connection(&world.owner, world.team, connection("Shop", 5432, clearing())).await;
+        world.editor.pass().await;
+        answer(&world.editor, ConflictChoice::KeepMine).await;
+        everyone_catches_up(&world).await;
+
+        assert!(!password_lives(&world), "{case}");
+        assert!(nobody_reads_it(&world).await, "{case}");
+        for device in [&world.owner, &world.editor, &world.viewer] {
+            assert_eq!(copies_here(device, &world), 0, "{case}, {:?}", device.row);
+        }
+    }
+}
+
+// Issue #5722 Case 4: the editor renames a removed connection without changing the password; the owner adds it back
+// with a new password on 5432, then moves it to 7777 before the editor picks Keep Mine.
+#[tokio::test]
+async fn keep_mine_keeps_the_owner_s_new_password_after_the_connection_came_back_and_moved() {
+    for encrypted in [false, true] {
+        let case = format!("encrypted {encrypted}");
+        let world = shop_world(encrypted).await;
+        remove(&world.owner, &world).await;
+        publish_connection(&world.editor, world.team, connection("Shop 2", 5432, untouched())).await;
+
+        added_back(&world, connection("Shop", 5432, setting("newer"))).await;
+        world.editor.pass().await;
+        assert_eq!(world.editor.sync.conflicts().await.unwrap().len(), 1, "{case}");
+
+        publish_connection(&world.owner, world.team, connection("Shop", 7777, untouched())).await;
+        world.editor.pass().await;
+        answer(&world.editor, ConflictChoice::KeepMine).await;
+        everyone_catches_up(&world).await;
+
+        everyone_has(&world, "Shop 2", 5432, "newer", &case).await;
+    }
+}
