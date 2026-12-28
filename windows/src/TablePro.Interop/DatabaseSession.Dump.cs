@@ -117,10 +117,13 @@ public sealed partial class DatabaseSession
             _ => new Native.DumpScopeArg.Database(),
         };
         using var counter = new Native.DumpProgress();
-        var report = await Reporting(
-                counter,
-                progress,
-                CoreCall.RunAsync(token => Handle.DumpDatabase(native, data, path, gzip, counter, token), cancellationToken))
+        var report = await CoreProgress.FollowAsync(
+                CoreCall.RunAsync(token => Handle.DumpDatabase(native, data, path, gzip, counter, token), cancellationToken),
+                () => new DumpProgress(
+                    Mapping.Count(counter.Rows()),
+                    Mapping.Count(counter.TablesDone()),
+                    Mapping.Count(counter.TablesTotal())),
+                progress)
             .ConfigureAwait(false);
         return new DumpReport(
             Mapping.Count(report.Tables),
@@ -172,34 +175,4 @@ public sealed partial class DatabaseSession
         Native.DumpSkipReasonTag.PartitioningNotCarried => DumpSkipReason.PartitioningNotCarried,
         _ => DumpSkipReason.NotSupported,
     };
-
-    private static async Task<Native.DumpReportRecord> Reporting(
-        Native.DumpProgress counter,
-        IProgress<DumpProgress>? progress,
-        Task<Native.DumpReportRecord> dump)
-    {
-        if (progress is null)
-        {
-            return await dump.ConfigureAwait(false);
-        }
-
-        using var timer = new PeriodicTimer(ProgressInterval);
-        var reported = new DumpProgress(-1, -1, -1);
-        while (!dump.IsCompleted)
-        {
-            var tick = timer.WaitForNextTickAsync().AsTask();
-            await Task.WhenAny(dump, tick).ConfigureAwait(false);
-            var latest = new DumpProgress(
-                Mapping.Count(counter.Rows()),
-                Mapping.Count(counter.TablesDone()),
-                Mapping.Count(counter.TablesTotal()));
-            if (latest != reported)
-            {
-                reported = latest;
-                progress.Report(latest);
-            }
-        }
-
-        return await dump.ConfigureAwait(false);
-    }
 }
