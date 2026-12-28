@@ -129,11 +129,19 @@ class QueryScreenTest {
     @Test
     fun `Stop takes the place of Run while something runs`() {
         show()
-        write(ENDLESS)
+        write("CREATE TEMP TABLE picked (id); $ENDLESS")
 
-        compose.onNodeWithText("Run").performClick()
+        runAll()
         waitFor("Stop")
         compose.onNodeWithText("Run").assertDoesNotExist()
+        // Stopped before that, nothing has run and there is nothing to tell.
+        compose.waitUntil("the first statement ended", WAIT) {
+            compose.runOnIdle {
+                shop
+                    .query()
+                    .state.value.results != null
+            }
+        }
         compose.onNodeWithText("Stop").performClick()
 
         waitFor("Stopped", substring = true)

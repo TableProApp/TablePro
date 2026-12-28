@@ -215,18 +215,22 @@ private fun Connected(
     notice: @Composable () -> Unit,
 ) {
     BackHandler(enabled = current != WorkspaceSection.Objects) { onSelect(WorkspaceSection.Objects) }
+    val hasResults = current == WorkspaceSection.Queries && shown.entries.size > EDITOR_DEPTH
     Column {
         NavDisplay(
             entries = shown.entries,
             // A page keeps clear of the edges it is at, and with a notice below it that is not the bottom one.
             modifier = Modifier.weight(1f),
-            sceneStrategies = listOf(rememberPanes(stacks = current == WorkspaceSection.Queries)),
+            sceneStrategies = listOf(rememberPanes(stacks = hasResults)),
             onBack = shown.onBack,
         )
         // Below the page, so it comes and goes without moving what somebody is about to tap.
         notice()
     }
 }
+
+/** The list of queries and the editor. What is open on top of them came out of a run. */
+private const val EDITOR_DEPTH = 2
 
 /** Left alone Material puts a bar under a phone on its side, where the height is what is short. */
 @Composable

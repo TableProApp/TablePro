@@ -17,6 +17,7 @@ import androidx.compose.material3.adaptive.layout.PaneExpansionState
 import androidx.compose.material3.adaptive.layout.PaneScaffoldDirective
 import androidx.compose.material3.adaptive.layout.ThreePaneScaffoldScope
 import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
+import androidx.compose.material3.adaptive.navigation.BackNavigationBehavior
 import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigation3.LocalListDetailSceneScope
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
@@ -58,7 +59,7 @@ internal class Panes(
 
 /**
  * [isAlone] is a list with nothing to choose. It has the window to itself, since the other half would be blank.
- * [stacks] puts the third page under the second, where the window is high enough for both: rows need its width.
+ * [stacks] puts an open third page under the second where the window is high enough for both: rows need its width.
  */
 @Composable
 internal fun rememberPanes(
@@ -69,13 +70,18 @@ internal fun rememberPanes(
     val material = calculatePaneScaffoldDirective(window)
     val isMedium = window.windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
     val isHigh = LocalWindowInfo.current.containerDpSize.height >= STACKED
+    // Material puts a page under another only where one page fills the width.
+    val isStacked = stacks && isMedium && isHigh
     val isRoomy = window.windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXTRA_LARGE_LOWER_BOUND)
     return rememberListDetailSceneStrategy(
+        // Material takes the list and what is beside it for one place. Results come off the editor they are under.
+        backNavigationBehavior =
+            if (isStacked) BackNavigationBehavior.PopLatest else BackNavigationBehavior.PopUntilScaffoldValueChange,
         directive =
             PaneScaffoldDirective(
                 maxHorizontalPartitions =
                     when {
-                        isAlone -> 1
+                        isAlone || isStacked -> 1
                         isRoomy -> material.maxHorizontalPartitions
                         else -> min(material.maxHorizontalPartitions, 2)
                     },
@@ -84,7 +90,7 @@ internal fun rememberPanes(
                 maxVerticalPartitions =
                     when {
                         !isMedium -> 1
-                        stacks && isHigh -> 2
+                        isStacked -> 2
                         else -> material.maxVerticalPartitions
                     },
                 verticalPartitionSpacerSize = material.verticalPartitionSpacerSize,
