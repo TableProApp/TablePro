@@ -72,9 +72,20 @@ internal struct ForeignKeyWriteOrder: Sendable {
         self.links = links
     }
 
-    // The same tables with these keys read as RESTRICT.
-    internal func restricting(_ restricted: Set<Link>) -> ForeignKeyWriteOrder {
-        ForeignKeyWriteOrder(self, links: links.map { link in
+    // SQLite and PostgreSQL take ON DELETE SET NULL on a column that is NOT NULL, and then refuse the delete. Such a key
+    // in the group is read as RESTRICT.
+    @MainActor
+    internal func restrictingRequiredColumns(
+        in group: Group, schema: String?, on driver: DatabaseDriver
+    ) async throws -> ForeignKeyWriteOrder {
+        var restricted: Set<Link> = []
+        for link in links where link.onDelete == .setNull && group.members.contains(link.child) {
+            let columns = try await driver.fetchColumns(table: tables[link.child], schema: schema)
+            let nullable = ForeignKeyCatalogNames.Lookup(columns.filter(\.isNullable).map(\.name))
+            if link.columns.contains(where: { nullable.canonical($0) == nil }) { restricted.insert(link) }
+        }
+        guard !restricted.isEmpty else { return self }
+        return ForeignKeyWriteOrder(self, links: links.map { link in
             guard restricted.contains(link) else { return link }
             return Link(
                 child: link.child, parent: link.parent, columns: link.columns,
@@ -228,35 +239,39 @@ internal struct ForeignKeyWriteOrder: Sendable {
         _ group: Group, only emptied: Set<Int>, schema: String?, on driver: DatabaseDriver
     ) async -> Emptying {
         let databaseType = driver.connection.type
-        let standing = standingLinks(in: group, emptying: emptied, databaseType: databaseType)
-        guard !standing.isEmpty, await ForeignKeyEnforcement.isOn(driver) else {
+        guard !group.circular.isEmpty || !group.selfReferencing.isEmpty, await ForeignKeyEnforcement.isOn(driver) else {
             return emptying(group, only: emptied, databaseType: databaseType)
         }
-        var clearable: [Int: Set<CatalogName>] = [:]
-        let pointedAt: [Int: Set<String>]
         do {
-            pointedAt = try await columnsPointedAt(schema: schema, on: driver)
+            let order = try await restrictingRequiredColumns(in: group, schema: schema, on: driver)
+            let standing = order.standingLinks(in: group, emptying: emptied, databaseType: databaseType)
+            let clearable = standing.isEmpty ? [:] : try await order.clearableColumns(of: standing, schema: schema, on: driver)
+            return order.emptying(group, only: emptied, clearable: clearable, databaseType: databaseType)
         } catch {
             Self.logger.warning("Emptying linked tables without clearing their keys: \(error.publicLogShape, privacy: .public)")
             return emptying(group, only: emptied, databaseType: databaseType)
         }
+    }
+
+    @MainActor
+    private func clearableColumns(
+        of standing: [Link], schema: String?, on driver: DatabaseDriver
+    ) async throws -> [Int: Set<CatalogName>] {
+        let pointedAt = try await columnsPointedAt(schema: schema, on: driver)
+        var clearable: [Int: Set<CatalogName>] = [:]
         for member in Set(standing.map(\.child)).sorted() {
-            do {
-                let columns = try await driver.fetchColumns(table: tables[member], schema: schema)
-                let names = ForeignKeyCatalogNames.Lookup(
-                    columns.filter { $0.isNullable && !$0.isPrimaryKey && !$0.isGenerated }.map(\.name)
-                )
-                // By the key's own spelling, which SQLite reports as it was written.
-                clearable[member] = Set(
-                    standing.filter { $0.child == member }.flatMap(\.columns)
-                        .filter { names.canonical($0) != nil && pointedAt[member]?.contains($0.lowercased()) != true }
-                        .map { CatalogName($0) }
-                )
-            } catch {
-                Self.logger.warning("Emptying linked tables without clearing their keys: \(error.publicLogShape, privacy: .public)")
-            }
+            let columns = try await driver.fetchColumns(table: tables[member], schema: schema)
+            let names = ForeignKeyCatalogNames.Lookup(
+                columns.filter { $0.isNullable && !$0.isPrimaryKey && !$0.isGenerated }.map(\.name)
+            )
+            // By the key's own spelling, which SQLite reports as it was written.
+            clearable[member] = Set(
+                standing.filter { $0.child == member }.flatMap(\.columns)
+                    .filter { names.canonical($0) != nil && pointedAt[member]?.contains($0.lowercased()) != true }
+                    .map { CatalogName($0) }
+            )
         }
-        return emptying(group, only: emptied, clearable: clearable, databaseType: databaseType)
+        return clearable
     }
 
     // By table, folded. Clearing one of these would run the ON UPDATE of a key that points at it, and change rows the
@@ -278,16 +293,23 @@ internal struct ForeignKeyWriteOrder: Sendable {
         return found
     }
 
-    // Empty when a key cannot be counted, and then the server's own checks stay on.
-    internal func keyChecks(
-        for members: [Int], schema: String?, databaseType: DatabaseType, on driver: DatabaseDriver
-    ) -> [ForeignKeyCheck] {
+    // Empty when a key cannot be read or counted, and then the server's own checks stay on. Each table is read again,
+    // since the read that made the order leaves out a table it failed on.
+    @MainActor
+    internal func keyChecks(for members: [Int], schema: String?, on driver: DatabaseDriver) async -> [ForeignKeyCheck] {
         guard let plugin = driver.plugin else { return [] }
         var checks: [ForeignKeyCheck] = []
         for table in members.map({ tables[$0] }) {
+            let keys: [ForeignKeyInfo]
+            do {
+                keys = try await driver.fetchForeignKeys(table: table, schema: schema)
+            } catch {
+                Self.logger.warning("Writing with foreign key checks on: \(error.publicLogShape, privacy: .public)")
+                return []
+            }
             guard let found = ObjectCopyPlanner.keyChecks(
-                on: table, foreignKeys: EditableForeignKeyDefinition.grouping(foreignKeys[catalogName: table] ?? []),
-                schema: schema, driver: plugin, databaseType: databaseType
+                on: table, foreignKeys: EditableForeignKeyDefinition.grouping(keys),
+                schema: schema, driver: plugin, databaseType: driver.connection.type
             ) else { return [] }
             checks += found.map { ForeignKeyCheck(table: table, check: $0) }
         }

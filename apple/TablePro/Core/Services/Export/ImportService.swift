@@ -467,7 +467,8 @@ final class ImportService: ObservableObject {
                 relaxedUnits = []
                 // Nothing brings a deleted row back here, so everything is read before the first delete.
                 if !order.linkedGroupsToEmpty.isEmpty, try await owner.withImportRead({ await ForeignKeyEnforcement.isOn(driver) }) {
-                    let fill = ImportFillCheck(order: order)
+                    let fill = ImportFillCheck(order: order, databaseType: connection.type)
+                    let stamps = files.map { ImportFileStamp(of: $0.url) }
                     for (index, file) in files.enumerated() {
                         currentIndex = index
                         let sink = rowSink(
@@ -475,17 +476,27 @@ final class ImportService: ObservableObject {
                         let member = order.order.tables.indices.first { order.runs(of: $0).contains(index) }
                         try await readThrough(file, plugin: plugins[index], index: index, owner: owner) { rows in
                             try await owner.importCheckpoint()
-                            try await sink.checkRows(rows)
+                            let sizes = try await sink.checkRows(rows)
                             guard let member else { return }
-                            for row in rows {
+                            var mapped = rows.map { row -> ImportFillCheck.Row in
                                 let (columns, values) = sink.mappedColumnsAndValues(row)
-                                fill.record(columns: columns, values: values, into: member)
+                                return (columns, values)
+                            }[...]
+                            for size in sizes {
+                                fill.record(Array(mapped.prefix(size)), into: member)
+                                mapped = mapped.dropFirst(size)
                             }
                         }
                     }
                     let steps = try await LinkedImportCheck(
                         order: order, schema: schema, fill: fill, driver: driver, owner: owner
                     ).emptyings()
+                    // The rows are read a second time to go in.
+                    for (index, file) in files.enumerated() where ImportFileStamp(of: file.url) != stamps[index] {
+                        currentIndex = index
+                        throw ImportEmptyingRefusal.unreadableFile(
+                            name: file.sourceName, reason: String(localized: "The file changed while it was being checked."))
+                    }
                     try await empty(steps, of: files, in: order, driver: driver, schema: schema, owner: owner, currentIndex: &currentIndex)
                 }
             }
@@ -596,6 +607,7 @@ final class ImportService: ObservableObject {
             targetSchema: schema,
             columnMapping: file.columnMapping,
             joinsTransaction: true,
+            commitMode: DatabaseManager.shared.commitMode(for: connection.id),
             importRun: control,
             fileIndex: index,
             isCancelled: { control.stopChoice != nil }
@@ -619,6 +631,7 @@ final class ImportService: ObservableObject {
             sourceFields: file.sourceFields,
             binaryText: ImportBinaryText(formatId: file.formatId),
             joinsTransaction: true,
+            commitMode: DatabaseManager.shared.commitMode(for: connection.id),
             importRun: run,
             fileIndex: index,
             identityInsert: identityInsert,

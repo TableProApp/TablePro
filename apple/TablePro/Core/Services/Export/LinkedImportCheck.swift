@@ -63,6 +63,20 @@ internal final class DiscardingImportSink: PluginImportDataSink {
     internal func rollbackTransaction() async throws {}
 }
 
+// What tells that a file is still the one that was checked.
+internal struct ImportFileStamp: Equatable {
+    private let size: Int?
+    private let modified: Date?
+    private let fileNumber: Int?
+
+    internal init(of url: URL) {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        size = attributes?[.size] as? Int
+        modified = attributes?[.modificationDate] as? Date
+        fileNumber = attributes?[.systemFileNumber] as? Int
+    }
+}
+
 // Whether a row would go in ahead of the one it points at. Only tables in a circle or that point at themselves can do
 // that, and with the checks on the server refuses the row once its table is already empty.
 internal final class ImportFillCheck: @unchecked Sendable {
@@ -72,12 +86,32 @@ internal final class ImportFillCheck: @unchecked Sendable {
         var parents: Set<[PluginCellValue]> = []
         var waiting: Set<[String]> = []
         var isBroken = false
+
+        mutating func record(_ rows: [Row], into member: Int) {
+            if link.parent == member {
+                for key in rows.compactMap({ ImportFillCheck.values(of: link.referencedColumns, in: $0) }) {
+                    parents.insert(key)
+                    if waiting.contains(ImportFillCheck.folded(key)) { isBroken = true }
+                }
+            }
+            guard link.child == member else { return }
+            for key in rows.compactMap({ ImportFillCheck.values(of: link.columns, in: $0) }) {
+                if link.referencedColumns.contains(where: \.isEmpty) {
+                    isBroken = true
+                } else if !parents.contains(key) {
+                    waiting.insert(ImportFillCheck.folded(key))
+                }
+            }
+        }
     }
 
     private let lock = NSLock()
     private var watches: [Watch]
+    private let checksEachRow: Bool
 
-    internal init(order: RowImportFileOrder) {
+    // MySQL checks a row as it goes in, the others once the INSERT it came in is done.
+    internal init(order: RowImportFileOrder, databaseType: DatabaseType) {
+        checksEachRow = TransactionEngineFamily.of(databaseType) == .mysql
         watches = order.order.links.filter { link in
             guard link.child != link.parent else { return true }
             guard let first = order.runs(of: link.child).min(), let last = order.runs(of: link.parent).max() else { return false }
@@ -90,39 +124,29 @@ internal final class ImportFillCheck: @unchecked Sendable {
         lock.withLock { Set(watches.filter(\.isBroken).map(\.link.child)).sorted() }
     }
 
-    internal func record(columns: [String], values: [PluginCellValue], into member: Int) {
+    internal typealias Row = (columns: [String], values: [PluginCellValue])
+
+    // The rows of one INSERT.
+    internal func record(_ statement: [Row], into member: Int) {
         lock.withLock {
-            for index in watches.indices where !watches[index].isBroken {
-                let link = watches[index].link
-                if link.parent == member, let key = Self.values(of: link.referencedColumns, columns: columns, values: values) {
-                    watches[index].parents.insert(key)
-                    if watches[index].waiting.contains(Self.folded(key)) { watches[index].isBroken = true }
-                }
-                guard link.child == member,
-                      let key = Self.values(of: link.columns, columns: columns, values: values) else { continue }
-                if link.referencedColumns.contains(where: \.isEmpty) {
-                    watches[index].isBroken = true
-                } else if !watches[index].parents.contains(key) {
-                    watches[index].waiting.insert(Self.folded(key))
-                }
+            for rows in checksEachRow ? statement.map({ [$0] }) : [statement] {
+                for index in watches.indices where !watches[index].isBroken { watches[index].record(rows, into: member) }
             }
         }
     }
 
     // Nil where the row leaves one out or NULL, and then it points at nothing.
-    private static func values(
-        of names: [String], columns: [String], values: [PluginCellValue]
-    ) -> [PluginCellValue]? {
+    fileprivate static func values(of names: [String], in row: Row) -> [PluginCellValue]? {
         var found: [PluginCellValue] = []
         for name in names {
-            guard let index = columns.firstIndex(where: { $0.caseInsensitiveCompare(name) == .orderedSame }),
-                  !values[index].isNull else { return nil }
-            found.append(values[index])
+            guard let index = row.columns.firstIndex(where: { $0.caseInsensitiveCompare(name) == .orderedSame }),
+                  !row.values[index].isNull else { return nil }
+            found.append(row.values[index])
         }
         return found
     }
 
-    private static func folded(_ key: [PluginCellValue]) -> [String] {
+    fileprivate static func folded(_ key: [PluginCellValue]) -> [String] {
         key.map(ImportRowWriter.foldedKeyValue)
     }
 }
@@ -157,7 +181,9 @@ internal struct LinkedImportCheck {
     private var emptiedTables: [String] { order.emptied.sorted().map { order.order.tables[$0] } }
 
     private func emptying(_ group: ForeignKeyWriteOrder.Group) async throws -> ForeignKeyWriteOrder.Emptying {
-        let keys = order.order.restricting(try await linksThatCannotBeNull(in: group))
+        let keys = try await read {
+            try await order.order.restrictingRequiredColumns(in: group, schema: schema, on: driver)
+        }
         var idle: Set<ForeignKeyWriteOrder.Link> = []
         for link in keys.standingLinks(in: group, emptying: order.emptied, databaseType: databaseType) {
             let isHeld = try await holdsRows(in: order.order.tables[link.child], schema: schema, columns: link.columns)
@@ -168,21 +194,6 @@ internal struct LinkedImportCheck {
             throw ImportEmptyingRefusal.circle(tables: Set(standing.map(\.child)).sorted().map { order.order.tables[$0] })
         }
         return keys.emptying(group, only: order.emptied, idle: idle, databaseType: databaseType)
-    }
-
-    // SQLite and PostgreSQL take ON DELETE SET NULL on a column that is NOT NULL, and then refuse the delete.
-    private func linksThatCannotBeNull(
-        in group: ForeignKeyWriteOrder.Group
-    ) async throws -> Set<ForeignKeyWriteOrder.Link> {
-        var found: Set<ForeignKeyWriteOrder.Link> = []
-        for link in order.order.links where link.onDelete == .setNull && group.members.contains(link.child) {
-            let columns = try await read {
-                try await driver.fetchColumns(table: order.order.tables[link.child], schema: schema)
-            }
-            let nullable = ForeignKeyCatalogNames.Lookup(columns.filter(\.isNullable).map(\.name))
-            if link.columns.contains(where: { nullable.canonical($0) == nil }) { found.insert(link) }
-        }
-        return found
     }
 
     // Every table that is not emptied and points at one that is, whatever the key does on a delete: a CASCADE would

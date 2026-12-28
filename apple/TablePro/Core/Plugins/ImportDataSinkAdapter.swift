@@ -483,18 +483,22 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
     }
 
     // Takes a row as far as its INSERT and sends nothing, so what only the app refuses comes up before any delete.
-    func checkRows(_ rows: [[String: PluginCellValue]]) async throws {
+    // Answers how many rows each INSERT would hold.
+    func checkRows(_ rows: [[String: PluginCellValue]]) async throws -> [Int] {
         guard let targetTable, let target = try await writingTarget() else {
             throw PluginImportError.importFailed("Could not resolve SQL dialect for \(targetTable ?? "row import")")
         }
+        var sizes: [Int] = []
         try await rowWriter.insertRows(rows, into: target, host: ImportRowWriter.Host(
-            execute: { _, _ in
+            execute: { _, purpose in
                 try await self.importCheckpoint()
+                if case .write(let count) = purpose { sizes.append(count) }
                 return []
             },
             columnsUpdateCannotSet: { [] },
             isCancelled: isCancelled
         ))
+        return sizes
     }
 
     // Rows already in column order, written in the same budgeted batches as a mapped import.

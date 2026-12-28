@@ -61,7 +61,7 @@ private final class LinkedDriver: PluginDriverStub, @unchecked Sendable {
     func quoteIdentifier(_ name: String) -> String { "`\(name)`" }
 
     func execute(query: String) async throws -> PluginQueryResult {
-        if query.hasPrefix("SELECT @@") { return Self.answer(enforcesKeys ? 1 : 0) }
+        if query.hasPrefix("SELECT @@") || query.hasPrefix("PRAGMA") { return Self.answer(enforcesKeys ? 1 : 0) }
         let quoted = query.split(separator: "`", omittingEmptySubsequences: false).map(String.init)
         let table = quoted.count > 4 && quoted[2] == "." ? "\(quoted[1]).\(quoted[3])" : quoted[safe: 1] ?? ""
         guard query.hasPrefix("SELECT COUNT(*)") else {
@@ -204,16 +204,18 @@ private final class LinesPlugin: ImportFormatPlugin {
 private final class LinkedFixture {
     let driver: LinkedDriver
     let service: ImportService
-    private let connection: DatabaseConnection
+    private var connection: DatabaseConnection
     private let policy: RowImportBatchPolicy
     private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("linked-import-\(UUID().uuidString)")
     private var formats: [String] = []
     private static let fields = ["id", "boss", "office", "manager", "band"]
 
-    init(_ driver: LinkedDriver, policy: RowImportBatchPolicy, type: DatabaseType = .mysql) throws {
+    init(_ driver: LinkedDriver, policy: RowImportBatchPolicy, type: DatabaseType = .mysql,
+         commitMode: ConnectionCommitMode = .automatic) throws {
         self.driver = driver
         self.policy = policy
         connection = TestFixtures.makeConnection(database: "shop", type: type)
+        connection.commitMode = commitMode
         var session = ConnectionSession(
             connection: connection, driver: PluginDriverAdapter(connection: connection, pluginDriver: driver)
         )
@@ -237,12 +239,18 @@ private final class LinkedFixture {
             ),
             onRead: onRead
         )
-        let url = folder.appendingPathComponent("\(table).lines")
+        let url = url(of: table)
         try (contents ?? Data("1".utf8)).write(to: url)
         return RowImportRunItem(
             url: url, sourceName: url.lastPathComponent, formatId: format, targetTable: table,
             columnMapping: Dictionary(uniqueKeysWithValues: Self.fields.map { ($0, $0) }), sourceFields: Set(Self.fields)
         )
+    }
+
+    private func url(of table: String) -> URL { folder.appendingPathComponent("\(table).lines") }
+
+    func replaceFile(of table: String, with contents: String) {
+        try? Data(contents.utf8).write(to: url(of: table))
     }
 
     func importFiles(
@@ -684,6 +692,50 @@ struct UnwrappedLinkedImportTests {
         driver.rowCounts = ["Artist": 1]
 
         #expect(try await refusal(driver) == .circle(tables: ["Artist"]))
+    }
+
+    @Test("A file that changes after it was checked stops the run")
+    func fileReplacedDuringTheCheck() async throws {
+        let fixture = try LinkedFixture(albums(), policy: skip)
+        defer { fixture.cleanup() }
+        let report = try await fixture.importFiles(["Album", "Artist"], onRead: {
+            fixture.replaceFile(of: "Artist", with: "another row")
+        })
+
+        guard case .unreadableFile(let name, _) = report.failure as? ImportEmptyingRefusal else {
+            Issue.record("Expected the changed file to be refused, got \(String(describing: report.failure))")
+            return
+        }
+        #expect(name == "Artist.lines")
+        #expect(fixture.driver.writes.isEmpty)
+    }
+
+    @Test("Manual Commit refuses a run that would commit row by row, before the first delete")
+    func manualCommit() async throws {
+        let fixture = try LinkedFixture(albums(), policy: skip, type: .sqlite, commitMode: .manual)
+        defer { fixture.cleanup() }
+        let report = try await fixture.importFiles(["Album", "Artist"])
+
+        #expect(report.failure is ManualCommitUnwrappedImportRefusal)
+        #expect(fixture.driver.writes.isEmpty)
+    }
+
+    @Test("Where the engine checks a whole INSERT, rows in it can point ahead", arguments: [
+        (DatabaseType.mysql, true, true), (.sqlite, true, false), (.sqlite, false, true),
+    ] as [(DatabaseType, Bool, Bool)])
+    func rowsOfOneInsert(type: DatabaseType, isOneInsert: Bool, isRefused: Bool) {
+        let boss = ForeignKeyInfo(name: "fk", column: "boss", referencedTable: "Employee", referencedColumn: "id")
+        let fill = ImportFillCheck(
+            order: RowImportFileOrder(
+                tables: ["Employee"], emptying: [0],
+                order: ForeignKeyWriteOrder(tables: ["Employee"], foreignKeys: ["Employee": [boss]], namespace: nil)
+            ),
+            databaseType: type
+        )
+        let rows: [ImportFillCheck.Row] = [(["id", "boss"], ["1", "2"]), (["id"], ["2"])]
+        if isOneInsert { fill.record(rows, into: 0) } else { rows.forEach { fill.record([$0], into: 0) } }
+
+        #expect(fill.brokenTables == (isRefused ? [0] : []))
     }
 
     @Test("Keys that cannot be read stop the run, even when only one table is emptied", arguments: [[], ["Album"]] as [Set<String>])

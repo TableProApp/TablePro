@@ -288,10 +288,9 @@ final class TableTransferService: ObservableObject {
                     emptying: request.deleteExistingRows
                         ? await emptying(of: unit, in: order, request: request, destinationDriver: destinationDriver)
                         : nil,
-                    keyChecks: unit.needsRelaxedKeys ? order.keyChecks(
-                        for: unit.members, schema: request.destinationSchema, databaseType: request.destinationType,
-                        on: destinationDriver
-                    ) : [],
+                    keyChecks: unit.needsRelaxedKeys && request.wrapInTransaction
+                        ? await order.keyChecks(for: unit.members, schema: request.destinationSchema, on: destinationDriver)
+                        : [],
                     destinationDriver: destinationDriver, unreadableText: unreadableText)
             } catch {
                 // Only a rollback took these rows back. Unwrapped, joined or on an engine with no transactions,

@@ -77,13 +77,16 @@ internal extension ImportService {
         guard owner.commitsAtEnd || SQLTypeFamily.of(driver.connection.type) != .sqlite else { return [] }
         let units = order.order.units(emptyingFirst: false).filter(\.needsRelaxedKeys)
         guard !units.isEmpty, try await owner.withImportRead({ await ForeignKeyEnforcement.isOn(driver) }) else { return [] }
-        return units.compactMap { unit in
+        var relaxed: [RelaxedUnit] = []
+        for unit in units {
             let runs = unit.members.flatMap(order.runs(of:))
-            let checks = order.order.keyChecks(
-                for: unit.members, schema: schema, databaseType: driver.connection.type, on: driver)
-            guard !checks.isEmpty, let first = runs.min(), let last = runs.max() else { return nil }
-            return RelaxedUnit(runs: first...last, checks: checks)
+            let checks = try await owner.withImportRead {
+                await order.order.keyChecks(for: unit.members, schema: schema, on: driver)
+            }
+            guard !checks.isEmpty, let first = runs.min(), let last = runs.max() else { continue }
+            relaxed.append(RelaxedUnit(runs: first...last, checks: checks))
         }
+        return relaxed
     }
 
     func relaxKeys(
