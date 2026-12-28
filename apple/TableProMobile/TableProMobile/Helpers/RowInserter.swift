@@ -26,6 +26,7 @@ nonisolated enum RowInsertPlanner {
                 type: type,
                 driver: driver,
                 columns: values.map(\.column),
+                columnTypes: RowWriteBatch.columnTypes(from: columns),
                 values: values.map(\.value),
                 firstWritableColumn: columns.defaultsRowColumn
             )
