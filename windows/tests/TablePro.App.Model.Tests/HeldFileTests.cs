@@ -60,15 +60,26 @@ public sealed class HeldFileTests : IDisposable
     }
 
     [Fact]
-    public void SettingsAreReadWhileAnotherProgramWritesTheFile()
+    public void AnSqlFileWrittenElsewhereWhileTheSaveWaitsIsNotOverwritten()
     {
         SkipUnlessWindows();
-        var store = new SettingsStore(PathOf("settings.json"));
-        store.Save(Before);
+        var path = PathOf("query.sql");
+        SqlFile.Write(path, "SELECT 1", SqlFileFormat.Utf8);
+        var writer = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+        var saving = new Thread(() =>
+        {
+            Thread.Sleep(50);
+            writer.SetLength(0);
+            writer.Write("SELECT 'theirs'"u8);
+            writer.Dispose();
+        });
+        saving.Start();
 
-        using var writer = new FileStream(store.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+        Assert.True(Refused(() => SqlFile.Write(path, "SELECT 2", SqlFileFormat.Utf8)));
 
-        Assert.Equal(Before, store.Load());
+        saving.Join();
+        Assert.Equal("SELECT 'theirs'", SqlFile.Read(path).Text);
+        Assert.Equal<string>([path], Directory.GetFiles(_directory));
     }
 
     [Theory]

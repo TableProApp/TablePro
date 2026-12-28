@@ -138,6 +138,7 @@ public static class SqlFile
         var temporary = Path.Combine(
             Path.GetDirectoryName(full) ?? string.Empty,
             $".{Path.GetFileName(full)}.{Path.GetRandomFileName()}.tmp");
+        var replaced = Stamp(full);
         var moved = false;
         try
         {
@@ -153,6 +154,7 @@ public static class SqlFile
                 stream.Flush(flushToDisk: true);
             }
 
+            // Another program that writes the file while this waits is not overwritten: the save fails, and the next one asks.
             // Replace keeps the file's own attributes and access list, which a move would swap for the folder's.
             HeldFile.Retry(() =>
             {
@@ -164,12 +166,13 @@ public static class SqlFile
                 {
                     File.Move(temporary, full);
                 }
-            });
+            }, goesOn: () => Stamp(full) is not { } now || now == replaced);
             moved = true;
         }
         finally
         {
-            if (!moved)
+            // A replace that fails halfway can leave the new file as the only copy.
+            if (!moved && (replaced is null || File.Exists(full)))
             {
                 TryDelete(temporary);
             }

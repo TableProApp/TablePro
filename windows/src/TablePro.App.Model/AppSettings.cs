@@ -391,9 +391,9 @@ internal static class JsonFile
         }
     }
 
-    // Shared for everything, so reading a file never makes another program's own open fail.
+    // Not shared with a writer, so a file another program is halfway through writing is waited for, not read cut short.
     public static FileStream Open(string path) => HeldFile.Retry(
-        () => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        () => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete));
 
     // Written beside the file, then moved over it, so a crash mid-write leaves the old file whole.
     public static void Write<T>(string path, T value, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type)
