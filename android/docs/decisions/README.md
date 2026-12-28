@@ -15,3 +15,4 @@ The Status line of each page says what later decisions changed.
 | [0005](0005-local-network.md) | Asking for the local network |
 | [0006](0006-secrets.md) | Passwords in one file sealed by a Keystore key |
 | [0007](0007-data-grid.md) | A data grid of our own |
+| [0008](0008-sql-editor.md) | The SQL editor is a Compose text field |
