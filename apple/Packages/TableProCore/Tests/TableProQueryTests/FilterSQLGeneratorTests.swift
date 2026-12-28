@@ -725,5 +725,7 @@ struct FilterSQLGeneratorTests {
         #expect(FilterColumnKind.cutFloatNames(columns, databaseType: .tidb) == ["f", "h"])
         #expect(FilterColumnKind.cutFloatNames(columns, databaseType: .postgresql).isEmpty)
         #expect(FilterColumnKind.cutFloatNames(columns, databaseType: .oceanbase).isEmpty)
+        let unnamed = [ColumnInfo(name: "café", typeName: "float", isReadOnlyByStar: true)]
+        #expect(FilterColumnKind.cutFloatNames(unnamed, databaseType: .mysql).isEmpty)
     }
 }

@@ -65,9 +65,13 @@ nonisolated enum SQLBuilder {
     // Every column of a table. `*` leaves out a MySQL INVISIBLE one, so only a table with one names its columns, and
     // any other keeps `*`, which a column dropped since `columns` was read cannot break.
     static func everyColumn(_ columns: [ColumnInfo], for type: DatabaseType) -> String {
-        let shown = columns.contains { $0.isInvisible } ? columns.map { quoteIdentifier($0.name, for: type) } : ["*"]
+        let shown = namesEveryColumn(columns) ? columns.map { quoteIdentifier($0.name, for: type) } : ["*"]
         let floats = FilterColumnKind.cutFloatNames(columns, databaseType: type)
         return (shown + wholeFloatItems(floats, for: type)).joined(separator: ", ")
+    }
+
+    static func namesEveryColumn(_ columns: [ColumnInfo]) -> Bool {
+        columns.contains { $0.isInvisible } && !columns.contains { $0.isReadOnlyByStar }
     }
 
     // Selected last. The MySQL driver writes each value into the column it is named after and drops these from the

@@ -318,7 +318,9 @@ nonisolated final class MySQLDriver: DatabaseDriver, SessionDatabaseReporting, C
             banner: serverVersion
         )
         let catalog = await catalogDefaults(table: table, database: schema, source: source)
-        return MySQLColumnListing.columns(fromShowFullColumns: raw.rows, catalogDefaults: catalog, source: source)
+        return MySQLColumnListing.columns(
+            fromShowFullColumns: raw.rows, catalogDefaults: catalog, source: source, encoding: connectionEncoding
+        )
     }
 
     // A catalog that refuses leaves the defaults SHOW FULL COLUMNS reported, as on the Mac.

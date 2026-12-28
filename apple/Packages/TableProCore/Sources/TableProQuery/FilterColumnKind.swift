@@ -66,7 +66,7 @@ nonisolated public enum FilterColumnKind {
     // The columns the server sends cut to six digits, so a read adds each one's whole value.
     public static func cutFloatNames(_ columns: [ColumnInfo], databaseType: DatabaseType) -> [String] {
         guard mysqlServers.contains(databaseType) else { return [] }
-        return columns.filter { MySQLFloatColumn.isCut(typeName: $0.typeName) }.map(\.name)
+        return columns.filter { MySQLFloatColumn.isCut(typeName: $0.typeName) && !$0.isReadOnlyByStar }.map(\.name)
     }
 
     // Without the products that only speak MySQL's protocol and may compare or print a value their own way.

@@ -136,7 +136,7 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
         if let known = knownStarGaps.withLock({ $0[key] }) { return known }
         let columns = try await driver.fetchColumns(table: object.name, schema: container(of: object))
         let gaps = StarGaps(
-            names: columns.contains { $0.isInvisible } ? columns.map(\.name) : [],
+            names: SQLBuilder.namesEveryColumn(columns) ? columns.map(\.name) : [],
             cutFloats: FilterColumnKind.cutFloatNames(columns, databaseType: databaseType)
         )
         knownStarGaps.withLock { $0[key] = gaps }
