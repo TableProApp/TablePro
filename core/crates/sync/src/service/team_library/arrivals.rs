@@ -179,6 +179,17 @@ enum Reach {
     Lost,
 }
 
+fn own(body: Option<&ScopesBody>, pulled: Option<&[ScopeName]>) -> Own {
+    let mine = ScopeName::Personal;
+    if body.is_some_and(|body| !body.scopes.iter().any(|info| info.scope == mine)) {
+        Own::NoScope
+    } else if pulled.is_some_and(|pulled| pulled.contains(&mine)) {
+        Own::Read
+    } else {
+        Own::Unread
+    }
+}
+
 fn named(kind: TeamLibraryKind, id: &str) -> (TeamLibraryKind, String) {
     (kind, id.to_lowercase())
 }
@@ -589,15 +600,7 @@ impl ServiceSync {
             deleted: HashSet::new(),
             synced: Vec::new(),
             elsewhere: self.elsewhere().filter(|_| !is_team),
-            own: (!is_team).then(|| {
-                if body.is_some_and(|body| !body.scopes.iter().any(|info| info.scope == scope)) {
-                    Own::NoScope
-                } else if pulled.is_some_and(|pulled| pulled.contains(&scope)) {
-                    Own::Read
-                } else {
-                    Own::Unread
-                }
-            }),
+            own: (!is_team).then(|| own(body, pulled)),
             agreed: HashSet::new(),
             held_up: self.held_up(place, body).await?,
             unanswered: !pulled.is_some_and(|pulled| pulled.contains(&scope))

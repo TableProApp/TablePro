@@ -548,7 +548,9 @@ impl ServiceSync {
         // With no zone listing, this device's own CloudKit copy stands in when the marker names another (0104).
         let own_base = |marker: &MoveMarker| arrival.is_some_and(|arrival| arrival.meets_own_base(&key, marker));
         let stored_side = stored.and(mine.as_ref());
-        let apart = judgement == Judgement::Merge && written_apart(kind, base_view.as_ref(), stored_side, &record);
+        let apart = marker.is_none()
+            && judgement == Judgement::Merge
+            && written_apart(kind, base_view.as_ref(), stored_side, &record);
         let judgement = if apart { Judgement::PullWins } else { judgement };
         let mut settled = match marker {
             Some(marker) if meets && own_base(&marker) => {
@@ -563,15 +565,7 @@ impl ServiceSync {
         // them, so a value that waits or was refused is never taken for the device's edit. Against a deletion the
         // device keeps its own copy whole.
         if let Some(conflict) = settled.conflict.as_mut() {
-            conflict.mine = if conflict.theirs.is_some() {
-                let names = conflict::contested(conflict);
-                conflict
-                    .mine
-                    .as_ref()
-                    .map(|view| conflict::overlay(view, mine_side.as_ref(), &names))
-            } else {
-                mine_side.clone()
-            };
+            conflict.mine = conflict_side(conflict, mine_side.as_ref());
         }
         let undecided: BTreeSet<String> = rows
             .iter()
@@ -629,13 +623,8 @@ impl ServiceSync {
                 approval::taken_alone(rows, stored_fields, record.fields.as_ref()),
             )),
         }
-        if let Some(stored) = stored.filter(|_| apart) {
-            let copy = LocalChange::Put {
-                record_id: uuid_id(Uuid::new_v4()),
-                fields: stored.fields.clone(),
-            };
-            writes.store.push((index, record.clone(), copy));
-        }
+        let beside = stored.filter(|_| apart).map(under_a_new_id);
+        writes.store.extend(beside.map(|copy| (index, record.clone(), copy)));
         if open.is_some() && settled.base.is_some() && settled.conflict.is_none() {
             writes.resolved.push(key.clone());
         }
@@ -739,6 +728,22 @@ fn from_before_a_return(held: &BaseRow, base: &BaseRow, stored: &[BaseRow], writ
             && base.epoch == removed.epoch
             && base.revision > removed.revision
     })
+}
+
+fn conflict_side(conflict: &ConflictRow, mine: Option<&serde_json::Value>) -> Option<serde_json::Value> {
+    if conflict.theirs.is_none() {
+        return mine.cloned();
+    }
+    let names = conflict::contested(conflict);
+    let view = conflict.mine.as_ref()?;
+    Some(conflict::overlay(view, mine, &names))
+}
+
+fn under_a_new_id(stored: &LocalRecord) -> LocalChange {
+    LocalChange::Put {
+        record_id: uuid_id(Uuid::new_v4()),
+        fields: stored.fields.clone(),
+    }
 }
 
 // A saved query put back over its deletion here, and put back or edited on another device meanwhile: with no copy both
