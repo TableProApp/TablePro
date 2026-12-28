@@ -38,8 +38,7 @@ public sealed partial class ShellTests
         Assert.Equal("25000", app.WaitForCell(app.Find("ResultsGrid"), 0, 0, value => value == "25000"));
 
         var edit = EditFromHome(app, "Rates,");
-        app.Click(app.Find("OptionsExpander", edit), () => app.TryFind("FileAccessSwitch", edit) is { IsOffscreen: false }, edit);
-        Assert.Equal(ToggleState.On, app.Find("FileAccessSwitch", edit).AsToggleButton().ToggleState);
+        Assert.Equal(ToggleState.On, app.OpenOption(edit, "FileAccessSwitch").AsToggleButton().ToggleState);
         app.Screenshot("271-connection-form-file-access", edit);
         app.Find("CancelButton", edit).AsButton().Invoke();
         app.WaitForClose("Edit connection");
@@ -75,8 +74,7 @@ public sealed partial class ShellTests
 
     private static void ToggleFileAccessAndSave(AppSession app, Window edit)
     {
-        app.Click(app.Find("OptionsExpander", edit), () => app.TryFind("FileAccessSwitch", edit) is { IsOffscreen: false }, edit);
-        app.Find("FileAccessSwitch", edit).AsToggleButton().Toggle();
+        app.OpenOption(edit, "FileAccessSwitch").AsToggleButton().Toggle();
         app.Find("SaveButton", edit).AsButton().Invoke();
         app.WaitForClose("Edit connection");
     }
