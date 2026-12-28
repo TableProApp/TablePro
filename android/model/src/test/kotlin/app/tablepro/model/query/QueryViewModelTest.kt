@@ -139,6 +139,7 @@ class QueryViewModelTest {
         range: QueryRange,
     ): List<String> {
         arrivalShown()
+        uiState.reach { it.arrived == null }
         run(text, range)
         return uiState
             .reach { it.arrived != null }
