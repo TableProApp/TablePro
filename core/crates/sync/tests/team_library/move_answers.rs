@@ -302,10 +302,14 @@ async fn a_move_taken_back_that_cannot_go_on_is_listed_and_can_be_dismissed() {
         .dismiss_query_move(item(QUERY, lower(3)), MINE, ours())
         .await
         .unwrap();
+    let left = moves(&mac).await;
+    server.set_library(other_team(), Some(LibraryState::Sealed));
+    *mac.device.keys.team_opens.lock().unwrap() = Some(true);
     let begun = run(&mac, moving(MINE, LibraryPlace::Team(other_team()), &[(QUERY, 3)])).await;
 
+    assert!(left.is_empty(), "{left:?}");
     assert!(
-        matches!(&shown[..], [only] if matches!(only.state, QueryMoveState::Blocked { .. })),
+        matches!(&shown[..], [only] if only.state == code("team_library.no_team_key")),
         "{shown:?}"
     );
     assert!(begun.refused.is_empty(), "{begun:?}");

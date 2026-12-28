@@ -339,8 +339,10 @@ impl Reading {
         if let Some(code) = &self.hidden {
             return Verdict::Blocked(code.clone());
         }
+        // This device cannot read the copy to take back, and no pass changes that by itself.
         if self.held.contains(&named(judged.row.kind, &judged.row.id)) {
-            return Verdict::Waits;
+            let unreadable = || TeamLibraryError::Malformed { what: "item" }.code().to_owned();
+            return Verdict::Blocked(self.held_up.clone().unwrap_or_else(unreadable));
         }
         if judged.target.is_none() {
             return Verdict::Over;

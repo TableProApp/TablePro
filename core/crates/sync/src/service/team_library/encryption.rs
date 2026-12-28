@@ -226,7 +226,8 @@ impl ServiceSync {
         let code = match access {
             TeamAccess::KeyEnded => TeamLibraryError::KeyEnded.code(),
             TeamAccess::KeyStopped => TeamLibraryError::KeyStopped.code(),
-            TeamAccess::RestartHeld => TeamLibraryError::NotConfirmed.code(),
+            TeamAccess::RestartHeld | TeamAccess::WaitingForConfirmation => TeamLibraryError::NotConfirmed.code(),
+            TeamAccess::NoTeamKey => TeamLibraryError::NoTeamKey.code(),
             TeamAccess::RotationDue => ROTATION_DUE,
             _ => {
                 return Ok(self
