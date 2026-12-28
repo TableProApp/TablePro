@@ -7,6 +7,7 @@ mod again;
 mod arrivals;
 mod convert;
 mod delete;
+mod departed;
 mod encryption;
 mod envelope_life;
 mod import;
@@ -50,9 +51,10 @@ use crate::api::team_encryption::{
     TeamRestartPreview,
 };
 use crate::api::team_library::{
-    LibraryPlace, QueryMove, QueryMoveAnswer, QueryMoveStatus, QueryMoved, SignInGuard, TeamConnection, TeamEdit,
-    TeamFolder, TeamItem, TeamItemRef, TeamLibraryControl, TeamLibraryError, TeamLibraryImport, TeamLibraryPolicy,
-    TeamLibraryTeam, TeamPublish, TeamQuery, TeamScopeStatus, TeamSecret, UnsentTeamEdit,
+    LibraryPlace, MyQueriesCarrier, QueryMove, QueryMoveAnswer, QueryMoveStatus, QueryMoved, SignInGuard,
+    TeamConnection, TeamEdit, TeamFolder, TeamItem, TeamItemRef, TeamLibraryControl, TeamLibraryError,
+    TeamLibraryImport, TeamLibraryPolicy, TeamLibraryTeam, TeamPublish, TeamQuery, TeamScopeStatus, TeamSecret,
+    UnsentTeamEdit,
 };
 use crate::engine::Fence;
 
@@ -112,6 +114,8 @@ pub(crate) struct TeamLibrarySlot {
     named_at_ms: Mutex<Option<i64>>,
     // The connections of each publish under way, from before its first pass.
     publishing: Mutex<Vec<(ScopeName, String)>>,
+    // What the app said of My Queries while personal sync is not TablePro Sync's.
+    elsewhere: Mutex<departed::ElsewhereSlot>,
 }
 
 // As often as the Swift app read the profile.
@@ -623,6 +627,14 @@ impl TeamLibraryControl for ServiceSync {
         to: LibraryPlace,
     ) -> Result<(), SyncError> {
         self.dismiss_move(&item, from, to).await
+    }
+
+    async fn icloud_fetch_starts(&self) -> Result<u64, SyncError> {
+        self.icloud_fetch().await
+    }
+
+    async fn my_queries_carried_by(&self, carrier: MyQueriesCarrier) -> Result<bool, SyncError> {
+        self.carried_by(carrier).await
     }
 
     async fn copy_team_items(&self, team: TeamId, items: Vec<TeamItemRef>) -> Result<Vec<TeamItemRef>, SyncError> {

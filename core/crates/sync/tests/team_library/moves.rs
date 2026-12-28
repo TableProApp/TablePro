@@ -676,24 +676,6 @@ async fn a_query_leaves_the_team_only_once_personal_sync_has_it() {
 }
 
 #[tokio::test]
-async fn with_personal_sync_elsewhere_the_copy_on_this_mac_is_enough() {
-    let server = team_server(Role::Editor);
-    let dir = tempfile::tempdir().unwrap();
-    let mac = Mac::teams_only(&server, "dev_mac", dir.path()).await;
-    save(&mac, Vec::new(), vec![personal_query(3, "Revenue", "select 1", None)]).await;
-
-    let into = run(&mac, moving(MINE, ours(), &[(QUERY, 3)])).await;
-    let gone = mine(&mac).await;
-    let out = run(&mac, moving(ours(), MINE, &[(QUERY, 3)])).await;
-    mac.device.sync().await;
-
-    assert_eq!((into, out), (moved(1), moved(1)));
-    assert!(gone.is_empty());
-    assert_eq!(mine(&mac).await.len(), 1);
-    assert_eq!(sql_in(&server, team(), 3), None);
-}
-
-#[tokio::test]
 async fn a_move_undone_while_it_waits_sends_nothing() {
     let server = team_server(Role::Editor);
     let dir = tempfile::tempdir().unwrap();

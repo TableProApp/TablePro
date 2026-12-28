@@ -113,6 +113,12 @@ pub async fn keep_team_pins(files: &dyn StateFiles, identity: StateIdentity) -> 
 impl ServiceSync {
     // A mark that cannot be written keeps nothing back: the delete goes ahead, and fails only if data stays behind.
     pub(super) async fn delete_all(&self) -> Result<(), SyncError> {
+        if let Err(error) = self.keep_departures().await {
+            tracing::warn!(
+                code = error.code(),
+                "a query a move deleted could not be kept in My Queries"
+            );
+        }
         self.team_library.off.store(true, Ordering::SeqCst);
         let database = self.database();
         let marked = self

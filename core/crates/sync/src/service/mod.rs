@@ -216,6 +216,8 @@ struct PassCtx {
     refused_plain: HashSet<ScopeName>,
     // Scopes the network cut off this pass: the others still pull and push, and the pass fails with the first.
     cut_off: Vec<(ScopeName, SyncError)>,
+    // Scopes this pass pulled to the end with their records readable.
+    read_to_end: HashSet<ScopeName>,
     report: PassReport,
 }
 
@@ -416,6 +418,7 @@ impl ServiceSync {
         }
         drop(session);
         if changed {
+            self.forget_carrier();
             self.refresh_counts().await;
             let queued = self.queued_shown();
             self.status_lock().queued_changes = queued;
@@ -639,11 +642,13 @@ impl ServiceSync {
             asked_again: HashSet::new(),
             refused_plain: HashSet::new(),
             cut_off: Vec::new(),
+            read_to_end: HashSet::new(),
             report: PassReport::default(),
         };
         self.read_key_state(&mut ctx).await?;
         self.read_sealing(&mut ctx).await?;
         ctx.report.unsealed_server = ctx.unsealed_server;
+        let departed = self.departures_before_pull().await;
         let mut scopes = self.reachable(&ctx);
         // The session's steps and the approval arrive in the personal scope alone (0056), so the sheet's poll costs the
         // scopes body and one pull whatever the teams (0051, Rate limits).
@@ -660,6 +665,7 @@ impl ServiceSync {
             }
         }
         self.push_back(&mut ctx).await?;
+        self.departures_after_pull(&ctx, &departed).await;
         // A key flow's failure ends the pass only after the rest of it ran, so the records still go up. The sheet's own
         // session moves on at each of its polls (`approval_session`), so its poll resumes no flow.
         let flows = if ctx.approval_poll {
@@ -672,6 +678,7 @@ impl ServiceSync {
             (Err(pushed), Err(flow)) => Err(longer_wait(pushed, flow)),
             (pushed, flows) => pushed.and(flows),
         }?;
+        self.departures_after_push(&departed).await;
         Ok(ctx.report)
     }
 

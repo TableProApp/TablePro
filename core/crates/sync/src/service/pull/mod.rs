@@ -304,6 +304,9 @@ impl ServiceSync {
                     .contains(&(key.kind.as_str().to_owned(), key.record_id.clone()))
         });
         self.read_roster(info, caught_up).await;
+        if !pull.keys_only {
+            ctx.read_to_end.insert(scope);
+        }
         Ok(())
     }
 

@@ -11,6 +11,7 @@ use tablepro_storage::{TeamLibraryKind, TeamLibraryMove, TeamLibrarySave};
 
 use super::super::scopes::kind_off;
 use super::super::{ServiceMode, ServiceSync, Session, begin};
+use super::departed::{Elsewhere, Seen};
 use super::ledger::Ledger;
 use super::moves::{TRIES, place, scope_of, store_changed};
 use super::placed::{self, Placed, inside, personal_kind};
@@ -19,6 +20,7 @@ use super::secrets::EnvelopeWrites;
 use super::unsent::Unsent;
 use super::{UnsentState, writes};
 use crate::api::adapter::LocalChange;
+use crate::api::control::PassReason;
 use crate::api::error::{AdapterError, SyncError};
 use crate::api::ids::{KindName, RecordKey, ScopeName};
 use crate::api::scopes::ScopesBody;
@@ -133,7 +135,7 @@ pub(super) fn status(
 }
 
 // What a place says of the items on their way to or from it.
-struct Reading {
+pub(super) struct Reading {
     reach: Reach,
     // Why this account cannot open the team.
     hidden: Option<String>,
@@ -144,16 +146,28 @@ struct Reading {
     refused: HashMap<(TeamLibraryKind, String), String>,
     held: HashSet<(TeamLibraryKind, String)>,
     based: HashSet<(TeamLibraryKind, String)>,
+    // The items the place once had and deleted.
+    deleted: HashSet<(TeamLibraryKind, String)>,
     // The kinds of My Queries that TablePro Sync carries from here.
     synced: Vec<TeamLibraryKind>,
-    // This engine carries the teams only, so iCloud may carry My Queries, and nothing here says whether it does.
-    elsewhere: bool,
+    // This engine carries the teams only, so iCloud may carry My Queries, and only the app can say whether it does.
+    pub(super) elsewhere: Option<Elsewhere>,
+    // My Queries, once a pull of the personal scope ended in this pass.
+    own: Option<Own>,
     // The items of My Queries its server has as they are here.
     agreed: HashSet<(TeamLibraryKind, String)>,
     // What only a person can change before anything goes up to it.
     held_up: Option<String>,
     // A push to it was never answered, and it was not pulled since.
     unanswered: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Own {
+    Read,
+    Unread,
+    // The account syncs nothing personal.
+    NoScope,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -184,17 +198,75 @@ impl Reading {
         }
     }
 
+    // Only for a place whose last pull ended with this account able to read it, or that no pull brings.
+    pub(super) fn seen(&self, kind: TeamLibraryKind, id: &str) -> Seen {
+        let key = named(kind, id);
+        let here = placed::find(&self.items, kind, id);
+        if self.reach == Reach::Lost {
+            return Seen::Gone;
+        }
+        if let Some(elsewhere) = &self.elsewhere {
+            return match (elsewhere, here) {
+                (Elsewhere::Unsaid, _) => Seen::Unknown,
+                (Elsewhere::ThisComputer, Some(_)) => Seen::Live,
+                (Elsewhere::ThisComputer, None) => Seen::DeletedHere,
+                (Elsewhere::Icloud { held, .. }, here) => match (here.is_some(), held.contains(&key)) {
+                    (true, true) => Seen::Live,
+                    (true, false) => Seen::Here,
+                    (false, true) => Seen::DeletedHere,
+                    (false, false) => Seen::Gone,
+                },
+            };
+        }
+        // Nothing takes from this computer what only this computer keeps.
+        if here.is_some_and(|item| item.standing == Standing::LocalOnly) {
+            return Seen::Live;
+        }
+        let stays = self
+            .own
+            .is_some_and(|own| own == Own::NoScope || !self.synced.contains(&kind));
+        if stays {
+            return match here {
+                Some(_) => Seen::Live,
+                None if self.deleted.contains(&key) => Seen::Gone,
+                None => Seen::DeletedHere,
+            };
+        }
+        if self.own == Some(Own::Unread)
+            || self.reach == Reach::Unread
+            || self.hidden.is_some()
+            || self.held.contains(&key)
+        {
+            return Seen::Unknown;
+        }
+        match (here.is_some(), self.based.contains(&key)) {
+            (true, true) => Seen::Live,
+            (true, false) => Seen::Here,
+            (false, true) => Seen::DeletedHere,
+            (false, false) => Seen::Gone,
+        }
+    }
+
+    pub(super) fn takes_writes(&self) -> bool {
+        self.reach == Reach::Writes && !self.pull_only && self.hidden.is_none()
+    }
+
     // With the category off, My Queries are on this computer by the person's own choice.
     fn personal_target(&self, key: &(TeamLibraryKind, String), item: Option<&Placed>) -> Verdict {
         let Some(item) = item else {
             return Verdict::refused(&TeamLibraryError::ItemGone);
         };
-        let carried = self.synced.contains(&item.kind);
-        if (carried || self.elsewhere) && item.standing != Standing::Syncs {
+        let carried = self.synced.contains(&item.kind) || self.elsewhere.is_some();
+        if self.elsewhere == Some(Elsewhere::ThisComputer) || !carried {
+            return Verdict::Done;
+        }
+        if item.standing != Standing::Syncs {
             return Verdict::blocked(&TeamLibraryError::OnlyOnThisComputer);
         }
-        if !carried {
-            return Verdict::Done;
+        match &self.elsewhere {
+            Some(Elsewhere::Icloud { held, .. }) if held.contains(key) => return Verdict::Done,
+            Some(_) => return Verdict::blocked(&TeamLibraryError::NotInIcloud),
+            None => {}
         }
         if let Some(code) = self.refused.get(key) {
             return Verdict::Refused {
@@ -251,7 +323,7 @@ impl Reading {
             return Verdict::Over;
         }
         if judged.in_doubt || self.reach == Reach::Unread {
-            return Verdict::Waits;
+            return self.waits();
         }
         if let Some(code) = &self.hidden {
             return Verdict::Blocked(code.clone());
@@ -470,7 +542,7 @@ impl ServiceSync {
         Ok(judged)
     }
 
-    async fn reading(
+    pub(super) async fn reading(
         &self,
         place: LibraryPlace,
         body: Option<&ScopesBody>,
@@ -514,8 +586,18 @@ impl ServiceSync {
             refused: HashMap::new(),
             held: HashSet::new(),
             based: HashSet::new(),
+            deleted: HashSet::new(),
             synced: Vec::new(),
-            elsewhere: false,
+            elsewhere: self.elsewhere().filter(|_| !is_team),
+            own: (!is_team).then(|| {
+                if body.is_some_and(|body| !body.scopes.iter().any(|info| info.scope == scope)) {
+                    Own::NoScope
+                } else if pulled.is_some_and(|pulled| pulled.contains(&scope)) {
+                    Own::Read
+                } else {
+                    Own::Unread
+                }
+            }),
             agreed: HashSet::new(),
             held_up: self.held_up(place, body).await?,
             unanswered: !pulled.is_some_and(|pulled| pulled.contains(&scope))
@@ -536,6 +618,12 @@ impl ServiceSync {
                     .filter(|base| live(base))
                     .map(|base| named(kind, &base.key.record_id)),
             );
+            reading.deleted.extend(
+                bases
+                    .iter()
+                    .filter(|base| !live(base))
+                    .map(|base| named(kind, &base.key.record_id)),
+            );
             let name = KindName::of(record);
             reading
                 .held
@@ -546,9 +634,6 @@ impl ServiceSync {
                     .filter(|row| row.key.kind == name)
                     .map(|row| (named(kind, &row.key.record_id), row.code.clone())),
             );
-            if !is_team {
-                reading.elsewhere = self.mode() != ServiceMode::Personal;
-            }
             if !is_team
                 && self.mode() == ServiceMode::Personal
                 && self.categories().syncs(record)
@@ -603,7 +688,10 @@ impl ServiceSync {
                 .iter()
                 .filter(|judged| judged.from == place && judged.verdict == Verdict::Done)
                 .collect();
-            let gone: Vec<&Placed> = done.iter().filter_map(|judged| judged.source.as_ref()).collect();
+            let gone: Vec<(&Placed, LibraryPlace)> = done
+                .iter()
+                .filter_map(|judged| Some((judged.source.as_ref()?, judged.to)))
+                .collect();
             let over = Ledger {
                 over: done.iter().map(|judged| judged.row.clone()).collect(),
                 ..Ledger::default()
@@ -715,7 +803,7 @@ impl ServiceSync {
                 .iter()
                 .any(|base| base.deleted.is_none() && library_ids_match(&base.key.record_id, &target.id));
         if sent {
-            return self.remove(judged.to, &[target], ledger).await;
+            return self.remove(judged.to, &[(target, judged.from)], ledger).await;
         }
         let save = TeamLibrarySave {
             removed_items: vec![(target.kind, target.id.clone())],
@@ -752,12 +840,27 @@ impl ServiceSync {
             .await
     }
 
-    async fn remove(&self, place: LibraryPlace, gone: &[&Placed], ledger: Ledger) -> Result<(), SyncError> {
+    // Each item goes from `place` because the place beside it has it.
+    async fn remove(
+        &self,
+        place: LibraryPlace,
+        gone: &[(&Placed, LibraryPlace)],
+        ledger: Ledger,
+    ) -> Result<(), SyncError> {
+        let departed = self.departing(place, gone);
+        let items: Vec<&Placed> = gone.iter().map(|(item, _)| *item).collect();
+        self.journal.pass_soon(PassReason::Person);
         if place == LibraryPlace::Personal {
-            self.remove_personal(gone).await?;
+            // Another file, so what goes is written down before it does.
+            self.update_ledger(Ledger {
+                departed,
+                ..Ledger::default()
+            })
+            .await?;
+            self.remove_personal(&items).await?;
             return self.update_ledger(ledger).await;
         }
-        let planned: Vec<Planned> = gone
+        let planned: Vec<Planned> = items
             .iter()
             .map(|item| Planned::Delete {
                 kind: item.kind,
@@ -765,6 +868,7 @@ impl ServiceSync {
             })
             .collect();
         let read = self.policy_read().await?;
+        let ledger = Ledger { departed, ..ledger };
         self.write_planned(scope_of(place), &planned, &EnvelopeWrites::default(), ledger, &read)
             .await
     }

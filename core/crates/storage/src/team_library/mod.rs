@@ -173,10 +173,34 @@ impl TeamLibraryMove {
     }
 }
 
-// What a save changes beside a team's items: what this device knows of each team, and the moves between them.
+// A copy that the end of a move or an undo deleted here, with its text, until this device has seen that another copy of
+// the item outlived the deletion (core ADR 0157).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeamLibraryDeparted {
+    pub kind: TeamLibraryKind,
+    pub id: String,
+    // The place it was deleted from: a team, or None for My Queries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    // The place whose copy the deletion counted on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relies_on: Option<String>,
+    // As the place it was deleted from writes it.
+    pub fields: Value,
+}
+
+impl TeamLibraryDeparted {
+    pub fn names(&self, kind: TeamLibraryKind, id: &str) -> bool {
+        self.kind == kind && self.id.to_lowercase() == id.to_lowercase()
+    }
+}
+
+// What a save changes beside a team's items: what this device knows of each team, the moves between them, and the
+// copies those deleted.
 pub struct TeamLibraryLedger<'a> {
     pub locals: &'a mut Vec<TeamLibraryLocal>,
     pub moves: &'a mut Vec<TeamLibraryMove>,
+    pub departed: &'a mut Vec<TeamLibraryDeparted>,
 }
 
 impl TeamLibraryLedger<'_> {
@@ -264,6 +288,8 @@ struct TeamLibraryDocument {
     local: Vec<TeamLibraryLocal>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     moves: Vec<TeamLibraryMove>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    departed: Vec<TeamLibraryDeparted>,
 }
 
 impl VersionedDocument for TeamLibraryDocument {
@@ -450,11 +476,17 @@ impl TeamLibraryStore {
         Ok(self.read()?.moves)
     }
 
+    pub fn departed_blocking(&self) -> Result<Vec<TeamLibraryDeparted>, StorageError> {
+        let _held = self.lock();
+        Ok(self.read()?.departed)
+    }
+
     pub fn update_ledger_blocking(&self, change: impl FnOnce(&mut TeamLibraryLedger<'_>)) -> Result<(), StorageError> {
         self.write(|document| {
             change(&mut TeamLibraryLedger {
                 locals: &mut document.local,
                 moves: &mut document.moves,
+                departed: &mut document.departed,
             });
             Vec::new()
         })
@@ -599,6 +631,7 @@ impl TeamLibraryStore {
             change(&mut TeamLibraryLedger {
                 locals: &mut document.local,
                 moves: &mut document.moves,
+                departed: &mut document.departed,
             });
             let team = team_mut(document, team_id);
             let mut deleted = Vec::new();
@@ -697,6 +730,7 @@ impl TeamLibraryStore {
                     teams: Vec::new(),
                     local: Vec::new(),
                     moves: Vec::new(),
+                    departed: Vec::new(),
                 });
             }
             Err(source) => {

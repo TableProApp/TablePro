@@ -22,4 +22,5 @@ mod publish;
 mod pull;
 mod support;
 mod tunnels;
+mod two_devices;
 mod unsent;

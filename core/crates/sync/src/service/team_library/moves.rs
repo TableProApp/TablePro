@@ -173,7 +173,7 @@ impl ServiceSync {
         Ok(out)
     }
 
-    fn personal_adapter(
+    pub(super) fn personal_adapter(
         &self,
         kind: TeamLibraryKind,
     ) -> Result<std::sync::Arc<dyn crate::api::adapter::RecordAdapter>, SyncError> {
@@ -456,7 +456,7 @@ impl ServiceSync {
     }
 
     // Each try reads the store again, which the write is compared with, and leaves out what an earlier one wrote.
-    async fn put_missing(&self, writes: &[(TeamLibraryKind, Uuid, Value)]) -> Result<(), SyncError> {
+    pub(super) async fn put_missing(&self, writes: &[(TeamLibraryKind, Uuid, Value)]) -> Result<(), SyncError> {
         let mut tries = 0;
         loop {
             tries += 1;
@@ -554,7 +554,8 @@ impl ServiceSync {
         Ok(out)
     }
 
-    // A move whose target has no copy says nothing: the next pass ends it, and the source shows meanwhile.
+    // A move whose target has no copy says nothing: the next pass ends it, and the source shows meanwhile. One that was
+    // taken back may wait for good to know whether the target has a copy, so it is listed.
     pub(super) async fn moves(&self) -> Result<Vec<QueryMoveStatus>, SyncError> {
         self.signed_in()?;
         let session = self.session.lock().await;
@@ -562,12 +563,15 @@ impl ServiceSync {
         let mut out: Vec<QueryMoveStatus> = judged
             .iter()
             .filter_map(|judged| {
-                let target = judged.target.as_ref()?;
+                let is_stuck = judged.row.undone && matches!(judged.verdict, Verdict::Blocked(_));
+                if judged.target.is_none() && !is_stuck {
+                    return None;
+                }
                 let state = match &judged.verdict {
                     Verdict::Over => return None,
                     Verdict::Blocked(code) => QueryMoveState::Blocked { code: code.clone() },
                     Verdict::Differs => {
-                        let source = judged.source.as_ref()?;
+                        let (source, target) = (judged.source.as_ref()?, judged.target.as_ref()?);
                         QueryMoveState::Differs {
                             source: Box::new(source.copy()),
                             target: Box::new(target.copy()),
@@ -595,9 +599,13 @@ impl ServiceSync {
             if source.is_none() {
                 continue;
             }
-            let state = QueryMoveState::Refused {
-                code,
-                kept_both: target.is_some(),
+            let state = if code == TeamLibraryError::CameBack.code() {
+                QueryMoveState::CameBack
+            } else {
+                QueryMoveState::Refused {
+                    code,
+                    kept_both: target.is_some(),
+                }
             };
             out.push(status(&row, (from, to), [&source, &target], state));
         }
@@ -674,12 +682,13 @@ impl ServiceSync {
         over.retain(|row| {
             row.ended.is_some() && row.names(item.kind, &item.id) && (&row.from, &row.to) == (&wire(from), &wire(to))
         });
-        // One whose source is gone has nothing to ask, and may wait for good.
+        // One whose source is gone has nothing to ask, and one taken back was answered. Either may wait for good, and
+        // whatever the target has stays there.
         let judged = self.judge(session.body.as_ref(), None).await?;
         over.extend(
             judged
                 .into_iter()
-                .filter(|judged| judged.is(from, to, item) && !judged.has_source)
+                .filter(|judged| judged.is(from, to, item) && (!judged.has_source || judged.row.undone))
                 .map(|judged| judged.row),
         );
         self.update_ledger(Ledger {

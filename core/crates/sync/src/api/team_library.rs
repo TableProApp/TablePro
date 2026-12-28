@@ -110,6 +110,19 @@ pub trait TeamLibraryControl: Send + Sync {
         unimplemented("sync.dismiss_query_move")
     }
 
+    // Before the app asks iCloud what it has of My Queries. `my_queries_carried_by` names the answer by this number.
+    async fn icloud_fetch_starts(&self) -> Result<u64, SyncError> {
+        unimplemented("sync.icloud_fetch_starts")
+    }
+
+    // While personal sync is not TablePro Sync's, nothing here knows what My Queries are safe with, so a query that
+    // moves into them stays in its team too until this says so. False when a query left My Queries after the fetch
+    // began, or it is not the last one that did: the app fetches again.
+    async fn my_queries_carried_by(&self, carrier: MyQueriesCarrier) -> Result<bool, SyncError> {
+        let _ = carrier;
+        unimplemented("sync.my_queries_carried_by")
+    }
+
     // Copies under new ids, for a role that only reads and for a team this account leaves: of a team it no longer
     // reaches or opens, only its own edits that never went up. Answers the ids of the copies.
     async fn copy_team_items(&self, team: TeamId, items: Vec<TeamItemRef>) -> Result<Vec<TeamItemRef>, SyncError> {
@@ -467,6 +480,17 @@ pub enum QueryMoveState {
         code: String,
         kept_both: bool,
     },
+    // This device had deleted the item from `from`, and then found it nowhere else, so it is in `from` again.
+    CameBack,
+}
+
+// What carries My Queries while personal sync is not TablePro Sync's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MyQueriesCarrier {
+    // Nothing does: they are on this computer by the person's own choice.
+    ThisComputer,
+    // `held` is every folder and query iCloud has as this computer has it, after a fetch that ended.
+    Icloud { fetch: u64, held: Vec<TeamItemRef> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -590,6 +614,12 @@ pub enum TeamLibraryError {
     // Its connection is not on this person's list, or stays on this computer, so personal sync does not carry the query.
     #[error("the item would stay on this computer only")]
     OnlyOnThisComputer,
+    // Personal sync is not TablePro Sync's, and the app has not said that iCloud has the copy.
+    #[error("iCloud is not known to have the item yet")]
+    NotInIcloud,
+    // The notice of a query put back: the copy its move or undo counted on went from the other place too.
+    #[error("the item came back, since its other copy was deleted")]
+    CameBack,
     // An earlier delete did not finish: nothing of the owner's Team Library is read until one does.
     #[error("the Team Library data waits for its delete")]
     DeletePending,
@@ -645,6 +675,8 @@ impl TeamLibraryError {
             Self::StillMoving => "sync.team_library.still_moving",
             Self::InConflict => "sync.team_library.in_conflict",
             Self::OnlyOnThisComputer => "sync.team_library.only_on_this_computer",
+            Self::NotInIcloud => "sync.team_library.not_in_icloud",
+            Self::CameBack => "sync.team_library.came_back",
             Self::DeletePending => "sync.team_library.delete_pending",
             Self::DeleteFailed { .. } => "sync.team_library.delete_failed",
             Self::IdCaseCollision => "sync.team_library.id_case_collision",
