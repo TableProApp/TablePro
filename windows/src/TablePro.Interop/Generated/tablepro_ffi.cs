@@ -74270,7 +74270,7 @@ internal record QueryMoveKeepTag {
     
     
     public record Target (
-        string Source
+        string Shown
     ) : QueryMoveKeepTag {}
     
 
@@ -74301,7 +74301,7 @@ class FfiConverterTypeQueryMoveKeepTag : FfiConverterRustBuffer<QueryMoveKeepTag
                 return 4;
             case QueryMoveKeepTag.Target variant_value:
                 return 4
-                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Source);
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Shown);
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeQueryMoveKeepTag.AllocationSize()", value));
         }
@@ -74314,7 +74314,7 @@ class FfiConverterTypeQueryMoveKeepTag : FfiConverterRustBuffer<QueryMoveKeepTag
                 break;
             case QueryMoveKeepTag.Target variant_value:
                 stream.WriteInt(2);
-                FfiConverterString.INSTANCE.Write(variant_value.Source, stream);
+                FfiConverterString.INSTANCE.Write(variant_value.Shown, stream);
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeQueryMoveKeepTag.Write()", value));
