@@ -40,7 +40,7 @@ Talk to the user in their language. Everything in the repo is in English.
 - Follow the path the report describes through the code until you reach the line that's wrong.
 - Find what else that cause reaches: other inputs, engines, screens and apps.
 - Check the right behavior against the platform's own docs or the library's source at the version we ship. When they don't settle it, write a small test program and measure.
-- Look for the same mistake nearby. Fix a defect in this pull request when you can show how someone would hit it. Leave out the ones that are only theoretical.
+- Look for the same mistake nearby. Fix a defect in this pull request when you can show how someone would hit it, even when it's in another app. `AGENTS.md`, "Defects you find on the way", says when an issue is right instead.
 
 When the cause isn't clear or the fix spans several areas, split the investigation between subagents (`references/agents.md`).
 
@@ -96,4 +96,4 @@ Then watch the checks with `gh pr checks <n> --watch --interval 60`. Read a red 
 
 ## 8. Report
 
-Keep it short: the pull request links, what was wrong, what you fixed, the state of CI, and anything the user has to do.
+Keep it short: the pull request links, what was wrong, what you fixed, the state of CI, and anything the user has to do. If you opened an issue, say what the fix was missing.

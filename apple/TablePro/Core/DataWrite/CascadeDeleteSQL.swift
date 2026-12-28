@@ -3,7 +3,8 @@ import Foundation
 struct CascadeSQLDialect: Sendable {
     let quote: @Sendable (String) -> String
     let qualifiedTable: @Sendable (String) -> String
-    let textLiteral: @Sendable (String) -> String
+    // A key value of the table the rows are deleted from, and the column that holds it.
+    let keyLiteral: @Sendable (_ value: String, _ column: String) -> String
     var nestsChainedConditions = false
 }
 
@@ -89,13 +90,13 @@ enum CascadeDeleteSQL {
                 let target = "\(qualifier).\(dialect.quote(column))"
                 let lists = stride(from: 0, to: values.count, by: CascadeDeleteSQL.inListLimit).map { start in
                     let chunk = values[start..<min(start + CascadeDeleteSQL.inListLimit, values.count)]
-                    return "\(target) IN (" + chunk.compactMap(\.first).map(dialect.textLiteral).joined(separator: ", ") + ")"
+                    return "\(target) IN (" + chunk.compactMap(\.first).map { dialect.keyLiteral($0, column) }.joined(separator: ", ") + ")"
                 }
                 return lists.count == 1 ? lists[0] : lists.map { "(\($0))" }.joined(separator: " OR ")
             }
             let conditions = values.map { tuple in
                 "(" + zip(columns, tuple).map { column, value in
-                    "\(qualifier).\(dialect.quote(column)) = \(dialect.textLiteral(value))"
+                    "\(qualifier).\(dialect.quote(column)) = \(dialect.keyLiteral(value, column))"
                 }.joined(separator: " AND ") + ")"
             }
             return CascadeDeleteSQL.anyRow(conditions, dialect: dialect)

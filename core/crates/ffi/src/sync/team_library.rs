@@ -283,7 +283,7 @@ pub(super) fn item_ref_info(item: TeamItemRef) -> TeamLibraryItemRef {
     }
 }
 
-fn item_info(item: TeamItem, names: DriverNames) -> TeamLibraryItemInfo {
+pub(super) fn item_info(item: TeamItem, names: DriverNames) -> TeamLibraryItemInfo {
     let connection = item_connection(&item, names).map(|saved| LibraryConnectionRecord::from(&saved));
     TeamLibraryItemInfo {
         kind: kind_tag(item.item.kind),
@@ -430,7 +430,7 @@ fn team_secret_arg(secret: TeamSecret) -> TeamSecretArg {
     }
 }
 
-fn folder(arg: TeamFolderArg) -> Result<TeamFolder, CoreError> {
+pub(super) fn folder(arg: TeamFolderArg) -> Result<TeamFolder, CoreError> {
     Ok(TeamFolder {
         id: entity(&arg.id, "folder id")?,
         name: arg.name,
@@ -439,7 +439,7 @@ fn folder(arg: TeamFolderArg) -> Result<TeamFolder, CoreError> {
     })
 }
 
-fn query(arg: TeamQueryArg) -> Result<TeamQuery, CoreError> {
+pub(super) fn query(arg: TeamQueryArg) -> Result<TeamQuery, CoreError> {
     Ok(TeamQuery {
         id: entity(&arg.id, "query id")?,
         name: arg.name,

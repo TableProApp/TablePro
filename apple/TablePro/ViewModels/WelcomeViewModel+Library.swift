@@ -42,6 +42,12 @@ internal enum WelcomeDeleteIntent: Equatable {
     case group(UUID)
     case removeFavorites([UUID])
     case removeRecent([UUID])
+    case teamConnections([UUID])
+
+    // Only a selection this account may delete whole.
+    internal static func team(_ ids: [UUID], editable: Set<UUID>) -> Self? {
+        !ids.isEmpty && editable.isSuperset(of: ids) ? .teamConnections(ids) : nil
+    }
 }
 
 internal struct WelcomeOrganizationState: Equatable {
@@ -118,7 +124,6 @@ extension WelcomeViewModel {
     func deleteIntent(for rows: [LibraryRowID]) -> WelcomeDeleteIntent? {
         let resolved = resolve(rows)
         guard !resolved.hasSectionHeader,
-              resolved.sharedConnectionIds.isEmpty,
               resolved.sections.count == 1,
               let section = resolved.sections.first else { return nil }
         switch section {
@@ -133,7 +138,9 @@ extension WelcomeViewModel {
                 return .group(groupId)
             }
             return resolved.savedConnectionIds.isEmpty ? nil : .connections(resolved.savedConnectionIds)
-        case .linkedFolders, .teamLibrary:
+        case .teamLibrary:
+            return .team(resolved.sharedConnectionIds, editable: editableTeamConnectionIds)
+        case .linkedFolders:
             return nil
         }
     }
@@ -149,6 +156,8 @@ extension WelcomeViewModel {
             setFavorite(ids, false, undoManager: outlineController?.outlineUndoManager)
         case .removeRecent(let ids):
             removeFromRecent(ids)
+        case .teamConnections(let ids):
+            deleteTeamConnections(rowIDs: ids)
         }
     }
 
@@ -454,9 +463,7 @@ extension WelcomeViewModel {
             teamLibraryTeams: services.featureAccess.isAvailable(.teamLibrary) ? TeamLibrary.shared.writableTeams : [],
             hasTeamLibraryConflicts: !TeamLibrary.shared.conflicts.conflicts.isEmpty,
             projects: projects,
-            editableTeamConnectionIds: services.featureAccess.isAvailable(.teamLibrary)
-                ? Set(TeamLibrary.shared.content.connections.filter(\.canWrite).map(\.connection.id))
-                : []
+            editableTeamConnectionIds: editableTeamConnectionIds
         )
     }
 
@@ -480,6 +487,8 @@ extension WelcomeViewModel {
             WindowOpener.shared.openConnectionForm(editing: id)
         case .editTeamConnection(let id):
             editTeamConnection(rowID: id)
+        case .deleteTeamConnections(let ids):
+            deleteTeamConnections(rowIDs: ids)
         case .rename(let row):
             outlineController?.beginRename(row)
         case .duplicate(let id):

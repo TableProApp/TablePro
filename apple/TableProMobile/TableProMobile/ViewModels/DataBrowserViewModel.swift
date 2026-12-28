@@ -377,8 +377,7 @@ final class DataBrowserViewModel {
                 table: table.name, schema: schema, database: database, type: databaseType,
                 searchText: activeSearchText, searchColumns: searchableColumns(),
                 filters: filters, logicMode: filterLogicMode, columns: columnDetails,
-                session: session?.driver.settledLexicalFacts,
-                oracleRelease: oracleRelease,
+                driver: session?.driver,
                 sortState: activeSort,
                 limit: pagination.pageSize, offset: pagination.currentOffset
             )
@@ -387,8 +386,7 @@ final class DataBrowserViewModel {
             return SQLBuilder.buildFilteredSelect(
                 table: table.name, schema: schema, database: database, type: databaseType,
                 filters: filters, logicMode: filterLogicMode, columns: columnDetails,
-                session: session?.driver.settledLexicalFacts,
-                oracleRelease: oracleRelease,
+                driver: session?.driver,
                 sortState: activeSort,
                 limit: pagination.pageSize, offset: pagination.currentOffset
             )
@@ -408,22 +406,29 @@ final class DataBrowserViewModel {
         )
     }
 
-    // The whole key orders the page, after the user's sort as its tiebreak. PostgreSQL and ClickHouse return an
-    // unpredictable subset for LIMIT and OFFSET without an order, so Next Page repeats and skips rows; a ClickHouse key
+    // Rows that tie on the user's sort come back in any order, so Next Page would repeat some and skip others. The key
+    // after it settles them, in the last column's direction, which lets an index that carries the key serve the page.
+    private func effectiveSortState() -> SortState {
+        let keyColumns = columnDetails.filter(\.isPrimaryKey).map(\.name)
+        guard let last = sortState.columns.last else { return unsortedPageOrder(keyColumns: keyColumns) }
+        let sorted = Set(sortState.columns.map { CatalogName($0.name) })
+        let tiebreak = keyColumns.filter { !sorted.contains(CatalogName($0)) }
+        return SortState(columns: sortState.columns + tiebreak.map { SortColumn(name: $0, ascending: last.ascending) })
+    }
+
+    // PostgreSQL and ClickHouse return an unpredictable subset for LIMIT and OFFSET without an order; a ClickHouse key
     // need not be unique, so rows that share one can still trade places. SQL Server's `OFFSET FETCH` needs an ORDER BY,
     // so a keyless table there sorts by its first column, and so does a keyless Oracle table whose first column Oracle
     // can sort: ORDER BY a LOB or XMLTYPE fails on every release. Redshift keys are not enforced and its sort is a full
     // sort, so it pages as it scans.
-    private func effectiveSortState() -> SortState {
-        guard Self.keyOrderedPaging.contains(databaseType) else { return sortState }
-        var keyColumns = columnDetails.filter(\.isPrimaryKey).map(\.name)
-        if keyColumns.isEmpty, !sortState.isSorting, let first = columnDetails.first,
+    private func unsortedPageOrder(keyColumns: [String]) -> SortState {
+        guard Self.keyOrderedPaging.contains(databaseType) else { return SortState() }
+        var order = keyColumns
+        if order.isEmpty, let first = columnDetails.first,
            databaseType == .mssql || (databaseType == .oracle && OracleScalarType.contains(first.typeName)) {
-            keyColumns = [first.name]
+            order = [first.name]
         }
-        let tiebreak = keyColumns.filter { key in !sortState.columns.contains { $0.name == key } }
-        guard !tiebreak.isEmpty else { return sortState }
-        return SortState(columns: sortState.columns + tiebreak.map { SortColumn(name: $0, ascending: true) })
+        return SortState(columns: order.map { SortColumn(name: $0, ascending: true) })
     }
 
     private static let keyOrderedPaging: Set<DatabaseType> = [.postgresql, .clickhouse, .mssql, .oracle]
@@ -463,13 +468,13 @@ final class DataBrowserViewModel {
                     table: table.name, schema: schema, database: database, type: databaseType,
                     searchText: activeSearchText, searchColumns: searchableColumns(),
                     filters: filters, logicMode: filterLogicMode, columns: columnDetails,
-                    session: session.driver.settledLexicalFacts
+                    driver: session.driver
                 )
             } else if hasActiveFilters {
                 countQuery = SQLBuilder.buildFilteredCount(
                     table: table.name, schema: schema, database: database, type: databaseType,
                     filters: filters, logicMode: filterLogicMode, columns: columnDetails,
-                    session: session.driver.settledLexicalFacts
+                    driver: session.driver
                 )
             } else {
                 countQuery = SQLBuilder.buildCount(
@@ -741,7 +746,7 @@ final class DataBrowserViewModel {
             SQLBuilder.buildExportSelect(
                 table: name, schema: schema, database: database, type: type,
                 filters: filters, logicMode: logicMode, columns: columns,
-                session: driver.settledLexicalFacts,
+                driver: driver,
                 searchText: searchText, searchColumns: searchColumns,
                 sortState: sortState, adding: added
             )
@@ -766,7 +771,10 @@ final class DataBrowserViewModel {
             }
         }
         let picked = indices.map(row(at:))
-        return .rows(try ExportRowSet(columns: columns, cells: picked.map(\.cells), valueTypes: picked.map(\.valueTypes)))
+        return .rows(try ExportRowSet(
+            columns: columns, cells: picked.map(\.cells), valueTypes: picked.map(\.valueTypes),
+            generatedColumns: Set(columnDetails.filter(\.isGenerated).map { CatalogName($0.name) })
+        ))
     }
 
     // Each key's literal is written with the escaping of the connection that runs the read, so a key like `a\b` names

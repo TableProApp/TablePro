@@ -125,7 +125,7 @@ extension RowEditingCoordinator {
             }
 
             if deleteConfirmation.isRequired {
-                let preview = await previewCascade(of: plan)
+                let preview = await previewCascade(of: plan, rowMatchPolicy: savingManager.rowMatchPolicy)
                 // The window stays live while counting, and an edit made meanwhile is not in the plan.
                 let planIsCurrent = PlannedEdits(savingManager.pending) == confirmingChanges
                 var choice = BulkDeleteAlert.Choice.cancel
@@ -294,7 +294,9 @@ extension RowEditingCoordinator {
                 recordSideStatementHistory(run.sideStatements, connection: conn, scope: scope)
                 captureRewindRecord(
                     plan: plan,
-                    storedRows: run.storedRows,
+                    operations: StoredRowRead.recording(
+                        run.storedRows, in: plan.rowOperations.recording(valueTypes: run.valueTypes)
+                    ),
                     history: history,
                     connection: conn,
                     serverOwned: serverOwned,
@@ -638,14 +640,13 @@ extension RowEditingCoordinator {
 
     private func captureRewindRecord(
         plan: DataWritePlan,
-        storedRows: StoredRowValues,
+        operations: [RowWriteOperation],
         history: (id: UUID, stored: Task<Bool, Never>)?,
         connection: DatabaseConnection,
         serverOwned: (generated: [String], identity: [String]),
         columnTypeNames: [String: String]
     ) {
         guard keepsRewindRecords else { return }
-        let operations = StoredRowRead.recording(storedRows, in: plan.rowOperations)
         guard !operations.isEmpty, let target = operations.first?.target else { return }
 
         let storage = parent.services.queryHistoryManager
@@ -681,12 +682,14 @@ extension RowEditingCoordinator {
         }
     }
 
-    private func previewCascade(of plan: DataWritePlan) async -> CascadeDeletePreview? {
-        guard var root = CascadeDeleteRoot(operations: plan.rowOperations) else { return nil }
+    private func previewCascade(of plan: DataWritePlan, rowMatchPolicy: RowMatchPolicy) async -> CascadeDeletePreview? {
+        guard var root = CascadeDeleteRoot(operations: plan.rowOperations, rowMatchPolicy: rowMatchPolicy) else { return nil }
         guard let scope = plan.cascadeScope else { return CascadeDeletePreview(outcome: .unavailable) }
+        root.columnTypeNames = plan.columnTypeNames
         if let target = plan.viewTarget { root = root.onBaseTable(of: target) }
-        guard var environment = CascadeDeletePreviewer.Environment.live(scope: scope, databaseType: plan.databaseType)
-        else { return nil }
+        guard var environment = CascadeDeletePreviewer.Environment.live(
+            scope: scope, databaseType: plan.databaseType, columnTypeNames: root.columnTypeNames
+        ) else { return nil }
         // The only prologue a save carries turns foreign key checks off for "Ignore foreign key checks".
         environment.checksTurnedOffBySave = !plan.prologue.isEmpty
         return await CascadeDeletePreviewer.preview(of: root, in: scope, environment: environment)
@@ -698,7 +701,7 @@ extension RowEditingCoordinator {
         parent.promotePreviewTab()
         parent.openTabInNewWindow(
             parent.makeFKReferencePayload(
-                filter: TableFilter.rawCondition(condition),
+                filters: [TableFilter.rawCondition(condition)],
                 referencedTable: line.table,
                 databaseName: scope.database,
                 schemaName: scope.schema

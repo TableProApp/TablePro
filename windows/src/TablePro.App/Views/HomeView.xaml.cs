@@ -567,11 +567,15 @@ public sealed partial class HomeView : UserControl
                 break;
             case VirtualKey.Delete when Selecting:
                 e.Handled = true;
-                await DeleteConnectionsAsync(SelectedConnections()).ConfigureAwait(true);
+                await DeleteSelectedAsync().ConfigureAwait(true);
                 break;
             case VirtualKey.Delete when item.Node.Connection is { } connection:
                 e.Handled = true;
                 await DeleteConnectionsAsync([connection]).ConfigureAwait(true);
+                break;
+            case VirtualKey.Delete when item.Node.TeamConnection is { CanWrite: true } row:
+                e.Handled = true;
+                await DeleteTeamRowsAsync([row]).ConfigureAwait(true);
                 break;
             case VirtualKey.Delete when item.Node.Group is { } group:
                 e.Handled = true;
@@ -594,6 +598,7 @@ public sealed partial class HomeView : UserControl
         }
 
         var menu = new MenuFlyout();
+        var mixed = Selecting && _selection.IsMixed && _selection.IsChecked(item.Node);
         if (item.Node.Connection is { } connection)
         {
             List<SavedConnection> targets = Selecting && _selection.IsChecked(item.Node)
@@ -642,8 +647,11 @@ public sealed partial class HomeView : UserControl
                     async () => await SetLocalOnlyAsync(targets, !kept).ConfigureAwait(true));
             }
 
-            menu.Items.Add(new MenuFlyoutSeparator());
-            AddItem(menu, "MenuDelete", Symbol.Delete, async () => await DeleteConnectionsAsync(targets).ConfigureAwait(true));
+            if (!mixed)
+            {
+                menu.Items.Add(new MenuFlyoutSeparator());
+                AddItem(menu, "MenuDelete", Symbol.Delete, async () => await DeleteConnectionsAsync(targets).ConfigureAwait(true));
+            }
         }
         else if (item.Node.Kind == LibraryNodeKind.TeamLibrary && _workbench.TeamLibrary.Conflicts.Count > 0)
         {
@@ -652,10 +660,25 @@ public sealed partial class HomeView : UserControl
         }
         else if (item.Node.TeamConnection is { } row)
         {
-            AddItem(menu, "MenuConnect", Symbol.Play, () => _shell.Connect(row));
-            if (row.CanWrite)
+            IReadOnlyList<TeamConnectionRow> targets = Selecting && _selection.IsChecked(item.Node)
+                ? SelectedTeamRows()
+                : [row];
+            AddItem(menu, "MenuConnect", Symbol.Play, () =>
+            {
+                foreach (var target in targets)
+                {
+                    _shell.Connect(target);
+                }
+            });
+            if (targets.Count == 1 && row.CanWrite)
             {
                 AddItem(menu, "MenuEdit", Symbol.Edit, () => _shell.EditTeamConnection(row));
+            }
+
+            if (!mixed && TeamConnections.CanDelete(targets))
+            {
+                menu.Items.Add(new MenuFlyoutSeparator());
+                AddItem(menu, "MenuDelete", Symbol.Delete, async () => await DeleteTeamRowsAsync(targets).ConfigureAwait(true));
             }
         }
         else if (item.Node.TeamNotice is { } notice
@@ -818,6 +841,28 @@ public sealed partial class HomeView : UserControl
             destination,
             () => _workbench.TeamLibrary.PublishConnectionsAsync(destination, Ids(targets))).ConfigureAwait(true);
         await ShowTeamOutcomeAsync(outcome).ConfigureAwait(true);
+    }
+
+    private async Task DeleteTeamRowsAsync(IReadOnlyList<TeamConnectionRow> rows)
+    {
+        if (_workbench.TeamLibrary.IsPublishing)
+        {
+            return;
+        }
+
+        var outcomes = await TeamConnectionDialogs.DeleteAsync(this, _workbench, rows).ConfigureAwait(true);
+        var messages = outcomes.Select(TeamText.Deletion).OfType<(string Message, bool IsFailure)>().Distinct().ToList();
+        if (messages.Count > 0)
+        {
+            ShowMessage(
+                Strings.Sentences([.. messages.Select(each => each.Message)]),
+                messages.Any(each => each.IsFailure) ? InfoBarSeverity.Error : InfoBarSeverity.Warning);
+        }
+
+        if (outcomes.Any(outcome => outcome is TeamPublishOutcome.Conflicts))
+        {
+            await TeamDialogs.ResolveConflictsAsync(this, _workbench).ConfigureAwait(true);
+        }
     }
 
     // What a publish or an edit of a team's copy did; what both sides changed is settled next.
@@ -1437,7 +1482,7 @@ public sealed partial class HomeView : UserControl
 
         foreach (var node in Nodes(ConnectionTree.RootNodes))
         {
-            if (node.Content is LibraryItem { Node.Kind: LibraryNodeKind.Connection } item)
+            if (node.Content is LibraryItem { Node.Kind: LibraryNodeKind.Connection or LibraryNodeKind.TeamConnection } item)
             {
                 Check(node, _selection.IsChecked(item.Node));
             }
@@ -1476,13 +1521,36 @@ public sealed partial class HomeView : UserControl
     private void UpdateSelectionCommands()
     {
         var any = Selecting && SelectedConnections().Count > 0;
-        foreach (var command in new Control[] { SelectionConnectButton, SelectionFavoriteButton, SelectionMoveButton, SelectionDeleteButton })
+        foreach (var command in new Control[] { SelectionConnectButton, SelectionFavoriteButton, SelectionMoveButton })
         {
             command.IsEnabled = any;
         }
+
+        SelectionDeleteButton.IsEnabled = Selecting && !_selection.IsMixed
+            && (any || TeamConnections.CanDelete(SelectedTeamRows()));
     }
 
     private List<SavedConnection> SelectedConnections() => [.. _selection.Connections(_snapshot)];
+
+    private IReadOnlyList<TeamConnectionRow> SelectedTeamRows() => _selection.TeamRows(_shownTeamRows);
+
+    private async Task DeleteSelectedAsync()
+    {
+        if (_selection.IsMixed)
+        {
+            return;
+        }
+
+        var rows = SelectedTeamRows();
+        if (rows.Count == 0)
+        {
+            await DeleteConnectionsAsync(SelectedConnections()).ConfigureAwait(true);
+        }
+        else if (TeamConnections.CanDelete(rows))
+        {
+            await DeleteTeamRowsAsync(rows).ConfigureAwait(true);
+        }
+    }
 
     private void OnConnectSelected(object sender, RoutedEventArgs e) => Connect(SelectedConnections());
 
@@ -1493,7 +1561,7 @@ public sealed partial class HomeView : UserControl
         FillMoveMenu(SelectionMoveMenu.Items, SelectedConnections());
 
     private async void OnDeleteSelected(object sender, RoutedEventArgs e) =>
-        await DeleteConnectionsAsync(SelectedConnections()).ConfigureAwait(true);
+        await DeleteSelectedAsync().ConfigureAwait(true);
 
     private void OnDragItemsStarting(TreeView sender, TreeViewDragItemsStartingEventArgs args)
     {

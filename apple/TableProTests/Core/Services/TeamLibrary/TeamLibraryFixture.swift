@@ -32,6 +32,7 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
     private var heldSecrets: [String: [TeamSecretArg]] = [:]
     private var secretsFailure: CoreError?
     private(set) var queryPublishes: [(team: String, folders: [TeamFolderArg], queries: [TeamQueryArg])] = []
+    private(set) var removals: [(team: String, items: [TeamLibraryItemRef])] = []
     private(set) var discards: [String?] = []
     private(set) var deletes = 0
     private(set) var imports: [[TeamLibraryImportArg]] = []
@@ -189,6 +190,30 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
         }
     }
 
+    func removeTeamItems(
+        expectedOwner: TeamLibraryOwnerArg,
+        teamId: String,
+        items: [TeamLibraryItemRef]
+    ) async throws -> TeamPublishInfo {
+        try check(expectedOwner)
+        try signedIn()
+        return try state.withLock {
+            removals.append((teamId, items))
+            let answer = try publishAnswer.get()
+            if answer.edits > 0 {
+                teams = teams.map { team in
+                    guard team.teamId == teamId else { return team }
+                    var left = team
+                    left.items.removeAll { held in
+                        items.contains { $0.kind == held.kind && $0.id == held.id.lowercased() }
+                    }
+                    return left
+                }
+            }
+            return answer
+        }
+    }
+
     func unsentTeamEdits(expectedOwner: TeamLibraryOwnerArg) async throws -> [UnsentTeamEditInfo] {
         try check(expectedOwner)
         return try state.withLock {
@@ -292,6 +317,7 @@ final class TeamLibraryFixture {
     let directory: URL
     let legacy: TeamLibraryLegacyImport
     private(set) var discarded: [[String]] = []
+    private(set) var forgottenRows: [UUID] = []
     private(set) var stepUps: [StepUpChallenge] = []
     var stepUpFailure: AccountError?
     private(set) var library: TeamLibrary!
@@ -332,6 +358,7 @@ final class TeamLibraryFixture {
             account: account.services,
             legacy: legacy,
             reportDiscarded: { [weak self] in self?.discarded.append($0) },
+            forgetRowSecrets: { [weak self] in self?.forgottenRows += $0 },
             stepUp: StepUpRetry { [weak self] challenge in
                 self?.stepUps.append(challenge)
                 if let failure = self?.stepUpFailure { throw failure }

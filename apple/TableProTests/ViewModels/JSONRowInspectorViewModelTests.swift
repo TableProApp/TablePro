@@ -436,6 +436,34 @@ struct JSONRowInspectorViewModelTests {
 
         #expect(keys(in: model) == ["ArtistId", "ArtistId", "Name"])
     }
+
+    private static func tenantReference(_ tenant: PluginCellValue?) -> JSONForeignKeyRef {
+        JSONForeignKeyRef(
+            column: "ArtistId", referencedTable: "Artist", referencedSchema: nil, referencedColumn: "ArtistId",
+            siblings: [.init(column: "TenantId", referencedColumn: "TenantId", columnTypeName: "INT", value: tenant)]
+        )
+    }
+
+    @Test("A key with a column the result lacks says why instead of showing a row")
+    func missingKeyColumnIsExplained() async throws {
+        let missing = ForeignKeyRowFetcher.FetchFailure.missingKeyColumn("TenantId")
+        let model = JSONRowInspectorViewModel { _, _, _, _ in throw missing }
+        model.update(snapshot: Self.snapshot(foreignKeys: ["ArtistId": Self.tenantReference(.none)]))
+        let row = try foreignKeyRow(in: model)
+
+        model.toggle(row: row)
+        await settle()
+
+        #expect(model.states.failures[row.path] == .failed(try #require(missing.errorDescription)))
+        #expect(model.states.fetched.isEmpty)
+    }
+
+    @Test("A key with a NULL in another of its columns is a plain value")
+    func nullKeyColumnReferencesNothing() {
+        let model = makeModel(gate: FetchGate())
+        model.update(snapshot: Self.snapshot(foreignKeys: ["ArtistId": Self.tenantReference(.some(.null))]))
+        #expect(model.displayRows.allSatisfy { $0.foreignKey == nil })
+    }
 }
 
 extension GlobalStateSuites {

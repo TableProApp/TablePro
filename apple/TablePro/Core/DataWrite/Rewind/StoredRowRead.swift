@@ -46,15 +46,18 @@ struct StoredRowRead: Sendable {
               // The table's metadata can load between the plan and the save, and a reordered key would name another row.
               statements.columns == first.columns, statements.primaryKeyColumns == first.primaryKeyColumns
         else { return nil }
+        // MySQL cuts a FLOAT it sends for a statement with parameters, and a restore compares the whole value.
+        let cutFloats = family == .mysql
+            ? Set(first.columns.filter { MySQLServerValues.isFloatWithoutDecimals(columnTypeNames[$0] ?? "") }) : []
+        guard cutFloats.isDisjoint(with: first.primaryKeyColumns) else { return nil }
 
         let keys = operations.map { $0.kind == .delete ? nil : $0.key(in: $0.postImage) }
         let uses = keys.compactMap { $0 }.reduce(into: [[PluginCellValue]: Int]()) { $0[$1, default: 0] += 1 }
         let readable = operations.indices.filter { index in
             let operation = operations[index]
-            guard let key = keys[index], uses[key] == 1, operation.isReversible, operation.rowLocator == nil,
-                  !(family == .mysql && operation.kind == .insert && key.contains(where: \.isZero))
+            guard let key = keys[index], uses[key] == 1, operation.isReversible, operation.rowLocator == nil
             else { return false }
-            return !operation.holdsTypedValue(databaseType: databaseType, columnTypeNames: columnTypeNames)
+            return !(family == .mysql && operation.kind == .insert && key.contains(where: \.isZero))
         }
         guard !Self.mayReuseKeys(operations, reading: Set(readable)) else { return nil }
         tableDefinition = family == .sqlite && operations.contains(where: \.takesNewKey)
@@ -77,7 +80,7 @@ struct StoredRowRead: Sendable {
         }
 
         // Grouped by the columns read, so a large value a row did not write stays on the server.
-        let groups = Dictionary(grouping: readable) { operations[$0].columnsToReadBack }
+        let groups = Dictionary(grouping: readable) { operations[$0].columnsToReadBack(except: cutFloats) }
         self.queries = groups.sorted { $0.value[0] < $1.value[0] }.flatMap { batches(of: $0.value, reading: $0.key) }
         keyColumns = first.primaryKeyColumns.compactMap { first.columns.firstIndex(of: $0) }
         tableName = first.target.table
@@ -151,8 +154,8 @@ private extension RowWriteOperation {
         return key
     }
 
-    var columnsToReadBack: [Int] {
-        let read = Set(primaryKeyColumns + writtenColumns)
+    func columnsToReadBack(except skipped: Set<String>) -> [Int] {
+        let read = Set(primaryKeyColumns + writtenColumns).subtracting(skipped)
         return columns.indices.filter { read.contains(columns[$0]) }
     }
 

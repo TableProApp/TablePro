@@ -34,16 +34,37 @@ public enum MSSQLParameterBatch {
     public static let parameterNamePrefix = "@__tablepro_p"
 
     public static func spExecuteSql(query: String, parameters: [MSSQLParameter]) -> Statement {
-        let replaced = replacePlaceholders(in: query, limit: parameters.count)
+        spExecuteSql(query: query, bound: parameters.map { (type: declaredType(of: $0), literal: literal(for: $0)) })
+    }
+
+    // `typeNames` gives, by position, the type of the column each value is written to. SQL Server converts a declared
+    // type to every other column's by itself.
+    public static func spExecuteSql(
+        query: String,
+        parameters: [MSSQLParameter],
+        typeNames: [String?]?
+    ) throws -> Statement {
+        let bound = try parameters.enumerated().map { index, value -> (type: String, literal: String) in
+            guard let typeNames, typeNames.indices.contains(index), let typeName = typeNames[index],
+                  MSSQLVariantValue.isVariant(typeName: typeName)
+            else { return (declaredType(of: value), literal(for: value)) }
+            guard let literal = MSSQLVariantValue.literal(for: value) else { throw MSSQLVariantTooLongError() }
+            return ("SQL_VARIANT", literal)
+        }
+        return spExecuteSql(query: query, bound: bound)
+    }
+
+    private static func spExecuteSql(query: String, bound: [(type: String, literal: String)]) -> Statement {
+        let replaced = replacePlaceholders(in: query, limit: bound.count)
         guard replaced.placeholderCount > 0 else {
             return Statement(query: replaced.query, declarations: "", assignments: "")
         }
-        let used = parameters.prefix(replaced.placeholderCount)
+        let used = bound.prefix(replaced.placeholderCount)
         let declarations = used.enumerated()
-            .map { "\(parameterName($0.offset)) \(declaredType(of: $0.element))" }
+            .map { "\(parameterName($0.offset)) \($0.element.type)" }
             .joined(separator: ", ")
         let assignments = used.enumerated()
-            .map { "\(parameterName($0.offset)) = \(literal(for: $0.element))" }
+            .map { "\(parameterName($0.offset)) = \($0.element.literal)" }
             .joined(separator: ", ")
         return Statement(query: replaced.query, declarations: declarations, assignments: assignments)
     }
@@ -192,7 +213,7 @@ public enum MSSQLParameterBatch {
         }
     }
 
-    private static func literal(for parameter: MSSQLParameter) -> String {
+    static func literal(for parameter: MSSQLParameter) -> String {
         switch parameter {
         case .null:
             return "NULL"
@@ -205,7 +226,7 @@ public enum MSSQLParameterBatch {
 
     /// `0x` on its own is the empty binary, which is what SQL Server writes for one and what it
     /// reads back. There is no zero-length form to special-case.
-    private static func hexLiteral(_ data: Data) -> String {
+    static func hexLiteral(_ data: Data) -> String {
         var literal = "0x"
         literal.reserveCapacity(2 + data.count * 2)
         for byte in data {

@@ -51,6 +51,12 @@ nonisolated public enum FilterColumnKind {
         databaseType?.isSQLiteFamily == true && kind(of: column, databaseType: databaseType) == nil
     }
 
+    // The catalog's own type answers: MariaDB lists a JSON column as `longtext` and compares it as text.
+    public static func comparesJSONByValue(_ column: ColumnInfo?, databaseType: DatabaseType?) -> Bool {
+        guard let column, let databaseType, [.mysql, .mariadb, .tidb].contains(databaseType) else { return false }
+        return column.typeName.trimmingCharacters(in: .whitespaces).lowercased() == "json"
+    }
+
     // Character.isNumber takes digits of every script, and no engine parses those as a number.
     // An integer column takes a fraction bare too: PostgreSQL and SQL Server reject `int_col > '5.5'`.
     public static func isBareNumber(_ value: String, kind: PluginColumnKind?) -> Bool {

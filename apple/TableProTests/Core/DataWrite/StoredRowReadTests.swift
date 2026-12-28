@@ -323,6 +323,18 @@ struct StoredRowReadTests {
         #expect(try Self.read([insert], databaseType: .postgresql) != nil)
     }
 
+    @Test("A MySQL FLOAT keeps the value that was sent, since the read would cut it")
+    func mysqlFloatIsNotRead() throws {
+        let edit = Self.operation(
+            .update, before: ["1", "3", "n"], after: ["1", "16777216", "m"], wrote: ["price", "note"]
+        )
+        let types = ["id": "INT", "price": "FLOAT", "note": "TEXT"]
+
+        #expect(try Self.read([edit], databaseType: .mysql, types: types)?.queries.first?.columns == [0, 2])
+        #expect(try Self.read([edit], databaseType: .postgresql, types: types)?.queries.first?.columns == [0, 1, 2])
+        #expect(try Self.read([edit], databaseType: .mysql, types: ["id": "FLOAT"]) == nil)
+    }
+
     @Test("Nothing is read when the key columns changed order after the save was planned")
     func reorderedKeyIsNotRead() throws {
         let edit = Self.operation(

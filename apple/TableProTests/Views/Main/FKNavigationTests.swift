@@ -4,7 +4,48 @@ import Testing
 
 @testable import TablePro
 
+private extension MainContentCoordinator {
+    func navigateToFKReference(value: String, fkInfo: ForeignKeyInfo, intent: ReferenceOpenIntent) {
+        navigateToFKReference(value: value, reference: JSONForeignKeyRef(fkInfo) { _ in nil }, intent: intent)
+    }
+}
+
 struct FKNavigationTests {
+    @Test("A key of several columns opens the referenced table filtered on each of them, once")
+    @MainActor
+    func compositeKeyFiltersOnEveryColumn() throws {
+        let connection = TestFixtures.makeConnection(database: "db_a")
+        let tabManager = QueryTabManager()
+        let coordinator = MainContentCoordinator(
+            connection: connection,
+            tabManager: tabManager,
+            toolbarState: ConnectionToolbarState()
+        )
+        defer { coordinator.teardown() }
+        try tabManager.addTableTab(
+            tableName: "orders",
+            databaseType: connection.type,
+            databaseName: coordinator.browseDatabaseName
+        )
+        func reference(_ column: String, with sibling: String, holding value: String) -> JSONForeignKeyRef {
+            JSONForeignKeyRef(
+                column: column, referencedTable: "orders", referencedSchema: nil, referencedColumn: column,
+                siblings: [.init(column: sibling, referencedColumn: sibling, columnTypeName: nil, value: .text(value))]
+            )
+        }
+
+        coordinator.navigateToFKReference(value: "7", reference: reference("id", with: "tenant", holding: "3"), intent: .follow)
+        let applied = try #require(tabManager.selectedTab?.filterState.applied)
+        #expect(applied.logicMode == .and)
+        #expect(applied.filters.map(\.columnName) == ["id", "tenant"])
+        #expect(applied.filters.map(\.value) == ["7", "3"])
+
+        // The same row through the key's other column is no new step for Back.
+        coordinator.navigateToFKReference(value: "3", reference: reference("tenant", with: "id", holding: "7"), intent: .follow)
+        coordinator.navigateBack()
+        #expect(tabManager.selectedTab?.filterState.isFiltering == false)
+    }
+
     @Test("makeFKReferencePayload targets the referenced table and carries the FK filter")
     @MainActor
     func payloadCarriesFilterAndTarget() {
@@ -18,7 +59,7 @@ struct FKNavigationTests {
 
         let filter = TableFilter(columnName: "id", filterOperator: .equal, value: "42")
         let payload = coordinator.makeFKReferencePayload(
-            filter: filter,
+            filters: [filter],
             referencedTable: "users",
             databaseName: "db",
             schemaName: nil

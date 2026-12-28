@@ -36,6 +36,11 @@ nonisolated protocol TeamLibraryEngine: TeamConflictEngine, TeamEncryptionEngine
         folders: [TeamFolderArg],
         queries: [TeamQueryArg]
     ) async throws -> TeamPublishInfo
+    func removeTeamItems(
+        expectedOwner: TeamLibraryOwnerArg,
+        teamId: String,
+        items: [TeamLibraryItemRef]
+    ) async throws -> TeamPublishInfo
     func unsentTeamEdits(expectedOwner: TeamLibraryOwnerArg) async throws -> [UnsentTeamEditInfo]
     func discardTeamEdits(expectedOwner: TeamLibraryOwnerArg, teamId: String?) async throws
     func deleteTeamLibraryData(expectedOwner: TeamLibraryOwnerArg) async throws

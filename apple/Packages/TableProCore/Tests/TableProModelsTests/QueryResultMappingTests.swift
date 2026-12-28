@@ -207,4 +207,13 @@ struct QueryResultMappingTests {
         #expect(fk.referencedSchema == "other_schema")
         #expect(fk.onDelete == "CASCADE")
     }
+
+    @Test("A column `SELECT *` leaves out stays marked, and a driver that says nothing leaves it unmarked")
+    func invisibleColumnMapping() {
+        var plugin = PluginColumnInfo(name: "my_row_id", dataType: "BIGINT")
+        #expect(!ColumnInfo(from: plugin).isInvisible)
+        plugin.isInvisible = true
+        #expect(ColumnInfo(from: plugin).isInvisible)
+        #expect(ColumnInfo(from: plugin).withAllowedValues(["a"]).isInvisible)
+    }
 }

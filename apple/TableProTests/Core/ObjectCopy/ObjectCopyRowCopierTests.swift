@@ -21,6 +21,13 @@ private final class CopyDriver: PluginDriverStub, @unchecked Sendable {
     var quote: (String) -> String = { "`\($0)`" }
     var declaredParameterStyle: ParameterStyle = .questionMark
     var transactionEvents: [String] = []
+    var typedLiterals = false
+
+    func literal(for value: PluginCellValue, valueType: String) -> String? {
+        guard typedLiterals, let text = value.asText else { return nil }
+        return "TYPED('\(text)', \(valueType))"
+    }
+
     // The INSERTs it takes before refusing the rest; nil takes every one.
     var acceptedStatements: Int?
 
@@ -85,7 +92,8 @@ struct ObjectCopyRowCopierTests {
         schema: String? = "public",
         coercer: CrossEngineValueCoercer? = nil,
         serverSideInsert: SyncStatement? = nil,
-        estimatedRows: Int? = nil
+        estimatedRows: Int? = nil,
+        valueTypeColumns: [Int] = []
     ) -> ObjectCopyTableStep {
         ObjectCopyTableStep(
             selection: ObjectCopySelection(kind: .table, name: "orders", schema: schema),
@@ -97,6 +105,7 @@ struct ObjectCopyRowCopierTests {
             targetColumnTypeNames: columnTypeNames,
             primaryKeyColumns: ["id"],
             sourceQuery: "SELECT `id`, `name` FROM `public`.`orders`",
+            valueTypeColumns: valueTypeColumns,
             targetTable: "orders",
             targetSchema: schema,
             estimatedRows: estimatedRows,
@@ -124,6 +133,24 @@ struct ObjectCopyRowCopierTests {
         #expect(outcome.inserted == 5)
         #expect(!outcome.cancelled)
         #expect(target.executedParameters.flatMap { $0 }.count == 10)
+    }
+
+    @Test("A value read with its type is written as that type, and one without is bound to its column's")
+    func valueTypesReachTheInsert() async throws {
+        let source = CopyDriver()
+        source.streamed = [[.text("1"), .text("10"), .text("int")], [.text("2"), .null, .null]]
+        let target = CopyDriver()
+        target.typedLiterals = true
+
+        let outcome = try await ObjectCopyRowCopier(
+            step: step(columnTypeNames: ["id": "int", "name": "sql_variant"], valueTypeColumns: [1]),
+            sourceDatabaseType: .mssql, targetDatabaseType: .mssql
+        ).copy(from: source, to: target) { _ in }
+
+        #expect(outcome.inserted == 2)
+        #expect(target.executedQueries.last?.hasSuffix("VALUES (?, TYPED('10', int)), (?, ?)") == true)
+        #expect(target.executedParameters == [[.text("1"), .text("2"), .null]])
+        #expect(target.executedTypeNames == [["int", "int", "sql_variant"]])
     }
 
     @Test("A copy writes U+FFFD as read and counts it only for a SQL Server source", arguments: [DatabaseType.mssql, .mysql])

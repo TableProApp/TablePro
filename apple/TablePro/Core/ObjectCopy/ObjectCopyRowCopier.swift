@@ -125,7 +125,7 @@ internal struct ObjectCopyRowCopier: Sendable {
         }
         let generator = try makeGenerator(targetDriver: targetDriver)
         let budget = SQLWriteBatchBudget(columnCount: step.columns.count, generator: generator)
-        var filler = SQLWriteBatchFiller<[PluginCellValue]>(budget: budget)
+        var filler = SQLWriteBatchFiller<CopiedRow>(budget: budget)
         let cut = OSAllocatedUnfairLock<Int?>(initialState: nil)
         // The copy's SELECT states no engine ceiling, so only a limit the driver declares applies, as for its own export query.
         let rows = readContext.map { context in
@@ -143,9 +143,9 @@ internal struct ObjectCopyRowCopier: Sendable {
         func outcome(cancelled: Bool, rowCut: Int? = nil) -> Outcome {
             Outcome(inserted: inserted, cancelled: cancelled, rowCut: rowCut, unreadableValues: unreadable)
         }
-        func written(_ batch: [[PluginCellValue]]) async throws {
+        func written(_ batch: [CopiedRow]) async throws {
             inserted += try await write(batch, generator: generator, driver: targetDriver, afterBatch: afterBatch)
-            unreadable += unreadableText.count(in: batch)
+            unreadable += unreadableText.count(in: batch.map(\.values))
             onProgress(inserted)
         }
 
@@ -154,9 +154,9 @@ internal struct ObjectCopyRowCopier: Sendable {
                 if Task.isCancelled { return outcome(cancelled: true) }
                 guard case .rows(let rows) = element else { continue }
                 for row in rows {
-                    let values = try aligned(row)
-                    let rowBytes = budget.byteCount(of: values)
-                    guard let batch = filler.append(values, bytes: rowBytes) else { continue }
+                    let copied = try aligned(row)
+                    let rowBytes = budget.byteCount(of: copied.values)
+                    guard let batch = filler.append(copied, bytes: rowBytes) else { continue }
                     try await written(batch)
                     if Task.isCancelled { return outcome(cancelled: true) }
                 }
@@ -202,6 +202,12 @@ internal struct ObjectCopyRowCopier: Sendable {
 
     // MARK: - Statements
 
+    private struct CopiedRow {
+        let values: [PluginCellValue]
+        // By column index, for the columns `ObjectCopyTableStep.valueTypeColumns` names.
+        let types: [Int: String]
+    }
+
     private func makeGenerator(targetDriver: any PluginDatabaseDriver) throws -> SQLStatementGenerator {
         try SQLStatementGenerator(
             tableName: step.targetTable,
@@ -212,18 +218,21 @@ internal struct ObjectCopyRowCopier: Sendable {
             columnTypeNames: step.targetColumnTypeNames,
             parameterStyle: targetDriver.parameterStyle,
             insertOverridesSystemValue: step.identityInsert == .overridingSystemValue,
-            quoteIdentifier: targetDriver.quoteIdentifier
+            quoteIdentifier: targetDriver.quoteIdentifier,
+            typedLiteral: targetDriver.literal
         )
     }
 
     private func write(
-        _ batch: [[PluginCellValue]],
+        _ batch: [CopiedRow],
         generator: SQLStatementGenerator,
         driver: any PluginDatabaseDriver,
         afterBatch: (@Sendable () async throws -> Void)?
     ) async throws -> Int {
         guard !batch.isEmpty else { return 0 }
-        guard let statement = generator.insertStatement(columns: step.columns, rows: batch) else {
+        guard let statement = generator.insertStatement(
+            columns: step.columns, rows: batch.map(\.values), valueTypes: batch.map(\.types)
+        ) else {
             throw ObjectCopyError.refused(String(
                 format: String(localized: "Could not build an INSERT for %@."), step.qualifiedTargetName
             ))
@@ -248,14 +257,22 @@ internal struct ObjectCopyRowCopier: Sendable {
     // The width is checked before the coercion rather than after, because the coercion is
     // positional: a short row would have every value past the gap reshaped against the wrong
     // column's type.
-    private func aligned(_ row: [PluginCellValue]) throws -> [PluginCellValue] {
-        guard row.count == step.columns.count else {
+    private func aligned(_ row: [PluginCellValue]) throws -> CopiedRow {
+        let columnCount = step.columns.count
+        guard row.count == columnCount + step.valueTypeColumns.count else {
             throw ObjectCopyError.refused(String.localizedStringWithFormat(
                 String(localized: "%1$@ returned %2$lld values for %3$lld columns."),
-                step.selection.qualifiedName, row.count, step.columns.count
+                step.selection.qualifiedName, row.count, columnCount + step.valueTypeColumns.count
             ))
         }
-        guard let coercer = step.coercer else { return row }
-        return coercer.coerce(row)
+        guard !step.valueTypeColumns.isEmpty else {
+            return CopiedRow(values: step.coercer?.coerce(row) ?? row, types: [:])
+        }
+        var types: [Int: String] = [:]
+        for (offset, column) in step.valueTypeColumns.enumerated() {
+            types[column] = row[columnCount + offset].asText
+        }
+        let values = Array(row.prefix(columnCount))
+        return CopiedRow(values: step.coercer?.coerce(values) ?? values, types: types)
     }
 }

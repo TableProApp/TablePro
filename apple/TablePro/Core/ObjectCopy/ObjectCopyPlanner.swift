@@ -580,6 +580,7 @@ internal struct ObjectCopyPlanner {
                 targetColumnTypeNames: draft.targetColumnTypeNames,
                 primaryKeyColumns: draft.snapshot.primaryKeyColumns,
                 sourceQuery: parts?.query ?? "",
+                valueTypeColumns: parts?.valueTypeColumns ?? [],
                 targetTable: draft.targetTable,
                 targetSchema: draft.targetSchema,
                 estimatedRows: parts?.estimatedRows,
@@ -601,6 +602,7 @@ internal struct ObjectCopyPlanner {
 
     private struct SourceParts: Sendable {
         let query: String
+        let valueTypeColumns: [Int]
         let estimatedRows: Int?
         let sequences: [String]
     }
@@ -710,6 +712,7 @@ internal struct ObjectCopyPlanner {
                 table: $0.snapshot.name,
                 schema: $0.sourceSchema,
                 columns: $0.sourceColumns,
+                typedColumns: $0.typedColumns,
                 copiesData: $0.copiesData,
                 // A sequence is read only where its `CREATE SEQUENCE` could run. Across engines it
                 // is the source's own DDL, and the column that defaulted from it already carries
@@ -730,13 +733,20 @@ internal struct ObjectCopyPlanner {
             for input in inputs {
                 try Task.checkCancellation()
                 var query = ""
+                var valueTypeColumns: [Int] = []
                 var estimatedRows: Int?
                 // Only the tables whose rows are actually copied. Teradata implements the row
                 // estimate as `SELECT COUNT(*)`, so preparing every draft made reviewing a
                 // structure-only copy scan every table it named.
                 if input.copiesData {
+                    let types = input.typedColumns.compactMap { column in
+                        plugin.valueTypeExpression(
+                            forColumn: input.columns[column.index], typeName: column.sourceTypeName
+                        ).map { (index: column.index, item: $0) }
+                    }
+                    valueTypeColumns = types.map(\.index)
                     query = ObjectCopySelectQuery.build(
-                        columns: input.columns, table: input.table, schema: input.schema,
+                        columns: input.columns, addedItems: types.map(\.item), table: input.table, schema: input.schema,
                         driver: plugin, databaseType: driver.connection.type, scope: input.scope
                     )
                     let counted = (try? await plugin.fetchApproximateRowCount(
@@ -760,7 +770,8 @@ internal struct ObjectCopyPlanner {
                     }
                 }
                 parts[input.id] = SourceParts(
-                    query: query, estimatedRows: estimatedRows, sequences: sequences
+                    query: query, valueTypeColumns: valueTypeColumns, estimatedRows: estimatedRows,
+                    sequences: sequences
                 )
             }
             return parts

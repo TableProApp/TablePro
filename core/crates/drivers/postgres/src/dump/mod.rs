@@ -11,14 +11,20 @@ mod statements;
 use std::collections::{HashMap, HashSet};
 
 use tablepro_core::DriverError;
+use tablepro_core::column::{ColumnInfo, ResultColumn};
+use tablepro_core::dialect::{LiteralError, SqlDialect};
 use tablepro_core::dump::{
     DumpCatalog, DumpDialect, DumpObject, DumpObjectKind, DumpScope, DumpSection, DumpSkip, DumpSkipReason,
-    DumpStatement, DumpTable,
+    DumpStatement, DumpTable, DumpValue,
 };
 use tablepro_core::meta::TableRef;
+use tablepro_core::value::Value;
+use tokio_postgres::types::Type;
 use tokio_postgres::{Client, Row};
 
 use crate::catalog_release::CatalogRelease;
+use crate::codec::high_char;
+use crate::dialect::ONE_BYTE_CHAR;
 use crate::errors::map_error;
 use crate::metadata::text_rows;
 use catalog_rows::{
@@ -60,6 +66,28 @@ impl DumpDialect for PgDump {
 
     fn transactional_ddl(&self) -> bool {
         true
+    }
+
+    /// A `"char"` above ASCII goes as its number, since PostgreSQL 14 and
+    /// older read its text as a backslash. The read names a domain's
+    /// column by its base type.
+    fn value(
+        &self,
+        dialect: &dyn SqlDialect,
+        value: &Value,
+        column: &ResultColumn,
+        _declared: Option<&ColumnInfo>,
+        _variable: &str,
+    ) -> Result<DumpValue, LiteralError> {
+        let number = match value {
+            Value::Text(text) if column.column_type.name == Type::CHAR.name() => high_char(text),
+            _ => None,
+        };
+        let sql = match number {
+            Some(number) => format!("({number})::{ONE_BYTE_CHAR}"),
+            None => dialect.literal(value, &column.column_type)?,
+        };
+        Ok(DumpValue { sql, variable: None })
     }
 }
 
@@ -762,13 +790,28 @@ fn column_comments(columns: &[&Column]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use tablepro_core::SafeModeLevel;
-    use tablepro_core::dialect::SqlDialect;
+    use tablepro_core::column::ColumnType;
     use tablepro_core::dump::SqlTransfer;
+    use tablepro_core::{SafeModeLevel, ServerInfo};
 
     use super::catalog_rows::{Domain, Partition, SequenceOwner};
     use super::*;
     use crate::dialect::PgDialect;
+
+    #[test]
+    fn a_one_byte_char_above_ascii_is_written_as_its_number() {
+        let dialect = PgDialect::new(&ServerInfo::new("PostgreSQL", "14.0", 14, 0, 0));
+        let written = |type_name: &str, text: &str| {
+            let read = ResultColumn::new("c", ColumnType::untyped_text(type_name));
+            PgDump
+                .value(&dialect, &Value::Text(text.to_owned()), &read, None, "v1")
+                .map(|value| value.sql)
+        };
+
+        assert_eq!(written("char", "\\351"), Ok("(-23)::pg_catalog.\"char\"".to_owned()));
+        assert_eq!(written("char", "r"), Ok("'r'".to_owned()));
+        assert_eq!(written("text", "\\351"), Ok("E'\\\\351'".to_owned()));
+    }
 
     fn table(name: &str, kind: &str) -> Table {
         Table {

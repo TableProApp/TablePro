@@ -318,6 +318,20 @@ struct ExportUnicodeNameTests {
         #expect(output.text.contains("pg_get_serial_sequence('\"app\".\"orders\"', 'id')"))
     }
 
+    @Test("A column group answer with no table in it reads each table alone, so a generated column is left out")
+    func emptyColumnGroupReadsEachTableAlone() async throws {
+        let source = ByteExactCatalog([
+            Relation(schema: "app", name: "orders", columns: [
+                column("id"), PluginColumnInfo(name: "total", dataType: "integer", isGenerated: true),
+            ]),
+        ])
+        source.columnGroupAnswer = [:]
+        let output = try await dump([table("orders", in: "app")], from: source)
+
+        #expect(source.calls == ["all columns app", "columns orders"])
+        #expect(output.text.contains("INSERT INTO \"app\".\"orders\" (\"id\") VALUES"))
+    }
+
     @Test("A column group answer holding a name in another Unicode form reads that table alone")
     func otherSpellingInAColumnAnswerReadsAlone() async throws {
         let source = ByteExactCatalog([

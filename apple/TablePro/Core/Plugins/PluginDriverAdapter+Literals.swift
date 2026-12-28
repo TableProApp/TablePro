@@ -8,4 +8,8 @@ extension PluginDriverAdapter {
     func literal(for value: PluginCellValue, valueType: String) -> String? {
         pluginDriver.literal(for: value, valueType: valueType)
     }
+
+    func valueTypeExpression(forColumn column: String, typeName: String) -> String? {
+        pluginDriver.valueTypeExpression(forColumn: column, typeName: typeName)
+    }
 }

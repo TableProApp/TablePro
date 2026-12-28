@@ -433,6 +433,9 @@ public sealed partial class QueryTabView
 
     void IQueryTabView.ShowSessionLost(SessionLoss loss) => Results.ShowError(SessionLossText.Stopped(loss));
 
+    void IQueryTabView.ShowSessionLeft(string database, IReadOnlyList<SessionStateKind> kinds) =>
+        Results.ShowError(SessionLossText.Left(database, kinds));
+
     void IQueryTabView.ShowRunLost(CoreError failure, SessionLoss loss) =>
         Results.ShowError(SessionLossText.After(failure, loss));
 
@@ -597,9 +600,13 @@ public sealed partial class QueryTabView
     Task IQueryFileView.ShowSaveFailedAsync(string path, Exception failure) => FileDialogs.ShowSaveFailedAsync(
         Owner,
         path,
-        failure is SqlFileEncodingException encoding
-            ? Strings.Format("FileEncodingFailedMessage", encoding.Character, EncodingName(encoding.FileEncoding))
-            : failure.Message);
+        failure switch
+        {
+            SqlFileEncodingException encoding =>
+                Strings.Format("FileEncodingFailedMessage", encoding.Character, EncodingName(encoding.FileEncoding)),
+            SqlFileChangedException => Strings.Get("FileChangedWhileSavingMessage"),
+            _ => failure.Message,
+        });
 
     Task IQueryFileView.ShowReloadFailedAsync(string path, Exception failure) =>
         FileDialogs.ShowReloadFailedAsync(Owner, path, failure.Message);

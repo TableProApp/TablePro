@@ -5,6 +5,8 @@ namespace TablePro.App.Model.Tests;
 
 public sealed class QueryTabDatabaseTests
 {
+    private const string LeavesForAnalytics = "stopped, moves to analytics without TemporaryObjects";
+
     private static readonly CoreError BindsAtConnect = new(
         "driver.unsupported", ["operation.driver", "driver.unsupported"], "refused", null, null);
 
@@ -171,10 +173,218 @@ public sealed class QueryTabDatabaseTests
 
         await tab.RunAsync();
 
+        Assert.DoesNotContain(_view.Shown, shown => shown.StartsWith("stopped", StringComparison.Ordinal));
         Assert.Equal(2, _session.Editors.Count);
         Assert.Equal<string?>([null, "analytics"], _session.EditorDatabases);
         Assert.Single(first.Runs);
         Assert.Single(_session.Editors[1].Runs);
+    }
+
+    [Fact]
+    public async Task AMoveThatEndsWhatTheTabSetUpStopsOneRunToSaySoAndTheNextGoesAhead()
+    {
+        var (tab, shop) = await SetUpInShopAsync();
+
+        await tab.PickDatabaseAsync("analytics");
+        await tab.RunAsync();
+
+        Assert.Contains(LeavesForAnalytics, _view.Shown);
+        Assert.Same(shop, Assert.Single(_session.Editors));
+        Assert.Single(shop.Runs);
+        Assert.Equal(0, shop.Disposals);
+        Assert.Equal("analytics", tab.Database);
+
+        await tab.RunAsync();
+
+        Assert.Single(_view.Shown, shown => shown == LeavesForAnalytics);
+        Assert.Equal<string?>([null, "analytics"], _session.EditorDatabases);
+        Assert.Single(shop.Runs);
+        Assert.Equal(1, shop.Disposals);
+        Assert.Single(_session.Editors[1].Runs);
+    }
+
+    [Fact]
+    public async Task GoingBackKeepsTheEditorAndALaterMoveSaysItAgain()
+    {
+        var (tab, shop) = await SetUpInShopAsync();
+        await tab.PickDatabaseAsync("analytics");
+        await tab.RunAsync();
+
+        await tab.PickDatabaseAsync("shop");
+        await tab.RunAsync();
+
+        Assert.Same(shop, Assert.Single(_session.Editors));
+        Assert.Equal(2, shop.Runs.Count);
+        Assert.Equal(0, shop.Disposals);
+        Assert.Equal("shop", tab.ShownDatabase);
+
+        await tab.PickDatabaseAsync("analytics");
+        await tab.RunAsync();
+
+        Assert.Equal(2, _view.Shown.Count(shown => shown == LeavesForAnalytics));
+        Assert.Equal(2, shop.Runs.Count);
+    }
+
+    [Fact]
+    public async Task AnotherPickBeforeTheMoveSaysWhatGoesForTheDatabasePickedLast()
+    {
+        var (tab, shop) = await SetUpInShopAsync();
+        await tab.PickDatabaseAsync("analytics");
+        await tab.RunAsync();
+
+        await tab.PickDatabaseAsync("reports");
+        await tab.RunAsync();
+
+        Assert.Contains("stopped, moves to reports without TemporaryObjects", _view.Shown);
+        Assert.Equal(0, shop.Disposals);
+        Assert.Single(_session.Editors);
+    }
+
+    // The tab stays where the user put it, so a run again never reaches a database they left.
+    [Fact]
+    public async Task AMoveThatCannotOpenKeepsTheOldEditorToGoBackTo()
+    {
+        var (tab, shop) = await SetUpInShopAsync();
+        await tab.PickDatabaseAsync("analytics");
+        await tab.RunAsync();
+        _session.DatabaseRefusal = Errors.Of("driver.permission_denied");
+
+        await tab.RunAsync();
+
+        Assert.Contains("error driver.permission_denied", _results.Shown);
+        Assert.Equal("analytics", tab.Database);
+        Assert.Equal(0, shop.Disposals);
+        Assert.Single(shop.Runs);
+
+        await tab.PickDatabaseAsync("shop");
+        await tab.RunAsync();
+
+        Assert.Equal(2, shop.Runs.Count);
+        Assert.Single(_session.Editors);
+    }
+
+    [Fact]
+    public async Task AnOldEditorLostAfterTheTabSaidWhatGoesStopsNothingAgain()
+    {
+        var (tab, shop) = await SetUpInShopAsync();
+        await tab.PickDatabaseAsync("analytics");
+        await tab.RunAsync();
+        shop.Loss = new SessionLoss(false, shop.Held);
+
+        await tab.RunAsync();
+
+        Assert.DoesNotContain(_view.Shown, shown => shown.Contains("lost", StringComparison.Ordinal));
+        Assert.Equal(1, shop.Disposals);
+        Assert.Single(_session.Editors[1].Runs);
+    }
+
+    [Fact]
+    public async Task GoingBackToAnEditorLostMeanwhileSaysWhatWentWithIt()
+    {
+        var (tab, shop) = await SetUpInShopAsync();
+        await tab.PickDatabaseAsync("analytics");
+        await tab.RunAsync();
+        shop.Loss = new SessionLoss(false, shop.Held);
+
+        await tab.PickDatabaseAsync("shop");
+        await tab.RunAsync();
+
+        Assert.Contains("stopped, lost no transaction TemporaryObjects", _view.Shown);
+        Assert.Single(shop.Runs);
+        Assert.Equal(1, shop.Disposals);
+        Assert.Single(_session.Editors);
+    }
+
+    [Fact]
+    public async Task GoingBackToALostEditorAfterTheMoveFailedSaysWhatWentWithIt()
+    {
+        var (tab, shop) = await SetUpInShopAsync();
+        await tab.PickDatabaseAsync("analytics");
+        await tab.RunAsync();
+        shop.Loss = new SessionLoss(false, shop.Held);
+        _session.DatabaseRefusal = Errors.Of("driver.connect_failed");
+        await tab.RunAsync();
+
+        await tab.PickDatabaseAsync("shop");
+        await tab.RunAsync();
+
+        Assert.Contains("stopped, lost no transaction TemporaryObjects", _view.Shown);
+        Assert.Single(_session.Editors);
+        Assert.Equal(1, shop.Disposals);
+    }
+
+    // The grid still shows the rows from before the move, whose sort must not send the text the tab held back.
+    [Fact]
+    public async Task ASortAfterTheTabSaidWhatGoesRunsNothing()
+    {
+        _session.Sorted = (sql, columns, column, _) => $"{sql} order by {columns[column]}";
+        var (tab, shop) = await SetUpInShopAsync();
+        await tab.PickDatabaseAsync("analytics");
+        await tab.RunAsync();
+
+        await tab.SortAsync(new GridSort(0, SortDirection.Ascending));
+
+        Assert.Null(tab.LastStatement);
+        Assert.Contains("sort held", _results.Shown);
+        Assert.Single(_session.Editors);
+        Assert.Equal(0, shop.Disposals);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StopWhileTheMoveOpensSendsNothingAndKeepsTheOldEditor(bool endsTheOpen)
+    {
+        var (tab, shop) = await SetUpInShopAsync();
+        await tab.PickDatabaseAsync("analytics");
+        await tab.RunAsync();
+        var opening = new Gate(endsTheOpen);
+        _session.Opening = opening;
+
+        var running = tab.RunAsync();
+        await opening.Reached;
+        tab.Stop();
+        opening.Open();
+        await running;
+
+        Assert.False(tab.IsRunning);
+        Assert.Equal(0, shop.Disposals);
+        Assert.All(_session.Editors.Skip(1), late => Assert.Equal(1, late.Disposals));
+        Assert.DoesNotContain(_results.Shown, shown => shown.StartsWith("error", StringComparison.Ordinal));
+        var runs = shop.Runs.Count;
+
+        await tab.PickDatabaseAsync("shop");
+        await tab.RunAsync();
+
+        Assert.Equal(runs + 1, shop.Runs.Count);
+        Assert.All(_session.Editors.Skip(1), late => Assert.Empty(late.Runs));
+    }
+
+    [Fact]
+    public async Task ARunHeldBackForAMoveLeavesNoOlderFailureToFix()
+    {
+        var (tab, _) = await SetUpInShopAsync();
+        _session.Script = _ => FakeRun.Ending(new QueryOutcome.Failed(Errors.Of("query.syntax")));
+        await tab.RunAsync();
+        var failed = tab.LastFailure;
+        await tab.PickDatabaseAsync("analytics");
+
+        await tab.RunAsync();
+
+        Assert.NotNull(failed);
+        Assert.Null(tab.LastFailure);
+    }
+
+    [Fact]
+    public async Task ATabClosedBeforeItsMoveLetsGoOfTheOldEditor()
+    {
+        var (tab, shop) = await SetUpInShopAsync();
+        await tab.PickDatabaseAsync("analytics");
+
+        await tab.CloseAsync();
+
+        Assert.Equal(1, shop.Disposals);
+        Assert.Equal(1, _session.Releases);
     }
 
     [Fact]
@@ -267,6 +477,19 @@ public sealed class QueryTabDatabaseTests
         await tab.PickDatabaseAsync("shop");
         Assert.Null(tab.Snapshot().Database);
         Assert.Equal("shop", tab.ShownDatabase);
+    }
+
+    // A tab with a temporary table on a connection to shop, on an engine that cannot move it.
+    private async Task<(QueryTab Tab, FakeEditor Editor)> SetUpInShopAsync()
+    {
+        _session.Layout = DatabaseLayout.WithSchemas;
+        _session.Database = "shop";
+        var tab = Tab(null);
+        await tab.RunAsync();
+        var editor = Assert.Single(_session.Editors);
+        editor.Held = [SessionStateKind.TemporaryObjects];
+        editor.DatabaseRefusal = BindsAtConnect;
+        return (tab, editor);
     }
 
     private QueryTab Tab(string? database) =>

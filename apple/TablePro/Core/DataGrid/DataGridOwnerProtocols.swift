@@ -123,7 +123,7 @@ protocol DataGridActions: AnyObject {
     func gridHideColumn(_ column: DataGridColumn)
     func gridShowAllColumns()
     func gridRevealMaskedValues()
-    func gridNavigateForeignKey(value: String, info: ForeignKeyInfo, intent: ReferenceOpenIntent)
+    func gridNavigateForeignKey(value: String, reference: JSONForeignKeyRef, intent: ReferenceOpenIntent)
     func gridShowRowsAsJSON(_ rowIDs: [RowID])
     func gridExportResults()
     func gridShareResult()
@@ -164,7 +164,7 @@ extension DataGridActions {
     func gridHideColumn(_ column: DataGridColumn) {}
     func gridShowAllColumns() {}
     func gridRevealMaskedValues() {}
-    func gridNavigateForeignKey(value: String, info: ForeignKeyInfo, intent: ReferenceOpenIntent) {}
+    func gridNavigateForeignKey(value: String, reference: JSONForeignKeyRef, intent: ReferenceOpenIntent) {}
     func gridShowRowsAsJSON(_ rowIDs: [RowID]) {}
     func gridExportResults() {}
     func gridShareResult() {}

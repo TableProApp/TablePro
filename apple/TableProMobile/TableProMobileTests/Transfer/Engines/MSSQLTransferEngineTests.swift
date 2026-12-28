@@ -7,8 +7,8 @@ import Testing
 
 struct MSSQLTransferEngineTests {
     @Test("Bound values go as sp_executesql parameters typed by their values, as the Mac binds them")
-    func boundStatementUsesSpExecuteSql() {
-        let sql = MSSQLDriver.boundStatement(
+    func boundStatementUsesSpExecuteSql() throws {
+        let sql = try MSSQLDriver.boundStatement(
             "INSERT INTO [dbo].[t] ([a], [b], [c]) VALUES (?, ?, ?)",
             parameters: [.text("it's"), .bytes(Data([0xAB, 0x01])), .null]
         )
@@ -19,10 +19,19 @@ struct MSSQLTransferEngineTests {
             + "@__tablepro_p1 = N'it''s', @__tablepro_p2 = 0xAB01, @__tablepro_p3 = NULL")
     }
 
+    @Test("A value for a sql_variant column is bound as one")
+    func boundVariant() throws {
+        let sql = try MSSQLDriver.boundStatement(
+            "INSERT INTO [t] ([id], [v]) VALUES (?, ?)", parameters: [.text("1"), .text("a")],
+            typeNames: ["int", "sql_variant"]
+        )
+        #expect(sql.contains("N'@__tablepro_p1 NVARCHAR(MAX), @__tablepro_p2 SQL_VARIANT'"))
+    }
+
     @Test("A statement with no values, or no placeholders, goes as it is")
-    func unboundStatementIsUnchanged() {
-        #expect(MSSQLDriver.boundStatement("DELETE FROM [dbo].[t]", parameters: []) == "DELETE FROM [dbo].[t]")
-        #expect(MSSQLDriver.boundStatement("SELECT 1", parameters: [.text("x")]) == "SELECT 1")
+    func unboundStatementIsUnchanged() throws {
+        #expect(try MSSQLDriver.boundStatement("DELETE FROM [dbo].[t]", parameters: []) == "DELETE FROM [dbo].[t]")
+        #expect(try MSSQLDriver.boundStatement("SELECT 1", parameters: [.text("x")]) == "SELECT 1")
     }
 
     private static let salesReplies: [String: [[PluginCellValue]]] = [

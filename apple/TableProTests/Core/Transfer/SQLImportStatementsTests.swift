@@ -79,6 +79,20 @@ struct SQLImportStatementsTests {
         #expect(insert.parameterTypeNames == [nil, "varchar(10)"])
     }
 
+    @Test("A SQL Server key column of type sql_variant is named, and no other engine's or type's")
+    func typedKey() {
+        let types = ["id": "int", "v": "sql_variant"]
+        func statements(_ engine: String) -> SQLImportStatements {
+            SQLImportStatements(
+                databaseTypeId: engine, qualifiedTableName: "t", parameterStyle: .questionMark,
+                quoteIdentifier: { $0 }, columnTypeNames: types
+            )
+        }
+        #expect(statements("SQL Server").keyWithTypedValues(in: ["id", "v"]) == "v")
+        #expect(statements("SQL Server").keyWithTypedValues(in: ["id"]) == nil)
+        #expect(statements("SQLite").keyWithTypedValues(in: ["v"]) == nil)
+    }
+
     @Test("Blank text for a BIT column goes as empty text bound to the column")
     func mysqlBitBlank() throws {
         let insert = try #require(

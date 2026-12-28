@@ -531,6 +531,9 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         return MariaDBSSLClassifier.classifySSLError(code: error.code, message: error.message) ?? error
     }
 
+    // Once per process, since the table it writes is shared by every connection.
+    private static let decodesPreparedVectors: Void = tablepro_mysql_decode_prepared_vectors()
+
     private func attemptConnect(
         mode: SSLMode,
         deadline: MySQLConnectDeadline
@@ -539,6 +542,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         guard let mysql = mysql_init(nil) else {
             throw MariaDBPluginError.initFailed
         }
+        _ = Self.decodesPreparedVectors
 
         var reconnect: my_bool = 0
         mysql_options(mysql, MYSQL_OPT_RECONNECT, &reconnect)
@@ -1142,7 +1146,8 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         byteLimit: Int? = nil,
         ticket: PluginStatementTickets.Ticket? = nil,
         progress: MySQLStatementProgress? = nil,
-        isHostCleanup: Bool = false
+        isHostCleanup: Bool = false,
+        floats: MySQLFloatRead = .serverText
     ) async throws -> MariaDBPluginQueryResult {
         let queryToRun = String(query)
 
@@ -1150,18 +1155,19 @@ final class MariaDBPluginConnection: @unchecked Sendable {
             guard !isShuttingDown else { throw MariaDBPluginError.notConnected }
             return try executeQuerySync(
                 queryToRun, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress,
-                isHostCleanup: isHostCleanup
+                isHostCleanup: isHostCleanup, floats: floats
             )
         }
     }
 
-    // The sink twin of `executeQuery` (#4523): runs the text-protocol read and writes each cell into `sink`.
+    // The sink twin of `executeQuery` (#4523): writes each cell into `sink`.
     func executeQuery(
         _ query: String,
         rowCap: Int? = nil,
         byteLimit: Int? = nil,
         ticket: PluginStatementTickets.Ticket? = nil,
         progress: MySQLStatementProgress? = nil,
+        floats: MySQLFloatRead = .serverText,
         into sink: PluginColumnBatchSink
     ) async throws -> MariaDBSinkedQueryResult {
         let queryToRun = String(query)
@@ -1169,7 +1175,8 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         return try await pluginDispatchAsync(on: queue) { [self] in
             guard !isShuttingDown else { throw MariaDBPluginError.notConnected }
             return try executeQuerySink(
-                queryToRun, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress, into: sink
+                queryToRun, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress, floats: floats,
+                into: sink
             )
         }
     }
@@ -1215,7 +1222,8 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         rowCap: Int? = nil,
         byteLimit: Int? = nil,
         ticket: PluginStatementTickets.Ticket? = nil,
-        progress: MySQLStatementProgress? = nil
+        progress: MySQLStatementProgress? = nil,
+        floats: MySQLFloatRead = .serverText
     ) async throws -> MariaDBPluginQueryResult {
         let queryToRun = String(query)
         let params = parameters
@@ -1224,7 +1232,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
             guard !isShuttingDown else { throw MariaDBPluginError.notConnected }
             return try executeParameterizedQuerySync(
                 queryToRun, parameters: params, kinds: kinds, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket,
-                progress: progress
+                progress: progress, floats: floats
             )
         }
     }
@@ -1237,7 +1245,8 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         byteLimit: Int?,
         scope: MySQLReadOnlyTransaction.Scope,
         ticket: PluginStatementTickets.Ticket? = nil,
-        progress: MySQLStatementProgress? = nil
+        progress: MySQLStatementProgress? = nil,
+        floats: MySQLFloatRead = .serverText
     ) async throws -> MariaDBPluginQueryResult {
         let queryToRun = String(query)
         let params = parameters
@@ -1254,12 +1263,13 @@ final class MariaDBPluginConnection: @unchecked Sendable {
                 statement: {
                     guard let params else {
                         return try executeQuerySync(
-                            queryToRun, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress
+                            queryToRun, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress,
+                            floats: floats
                         )
                     }
                     return try executeParameterizedQuerySync(
                         queryToRun, parameters: params, kinds: kinds, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket,
-                        progress: progress
+                        progress: progress, floats: floats
                     )
                 }
             )
@@ -1274,12 +1284,13 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         byteLimit: Int?,
         scope: MySQLReadOnlyTransaction.Scope,
         ticket: PluginStatementTickets.Ticket?,
-        progress: MySQLStatementProgress
+        progress: MySQLStatementProgress,
+        floats: MySQLFloatRead
     ) async throws -> MariaDBPluginQueryResult {
         let queryToRun = String(query)
         return try await replayingReadOnly(scope: scope) { [self] in
             try executeQuerySync(
-                queryToRun, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress
+                queryToRun, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress, floats: floats
             )
         }
     }
@@ -1291,12 +1302,14 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         scope: MySQLReadOnlyTransaction.Scope,
         ticket: PluginStatementTickets.Ticket?,
         progress: MySQLStatementProgress,
+        floats: MySQLFloatRead,
         into sink: PluginColumnBatchSink
     ) async throws -> MariaDBSinkedQueryResult {
         let queryToRun = String(query)
         return try await replayingReadOnly(scope: scope) { [self] in
             try executeQuerySink(
-                queryToRun, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress, into: sink
+                queryToRun, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress, floats: floats,
+                into: sink
             )
         }
     }
@@ -1335,12 +1348,21 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         byteLimit: Int? = nil,
         ticket: PluginStatementTickets.Ticket? = nil,
         progress: MySQLStatementProgress? = nil,
-        isHostCleanup: Bool = false
+        isHostCleanup: Bool = false,
+        floats: MySQLFloatRead = .serverText
     ) throws -> MariaDBPluginQueryResult {
-        let run = { (mysql: UnsafeMutablePointer<MYSQL>, generation: Int) in
-            try self.runTextStatement(
-                query, rowCap: rowCap, byteLimit: byteLimit, on: mysql, generation: generation, progress: progress
-            )
+        let run = { (mysql: UnsafeMutablePointer<MYSQL>, generation: Int) -> MariaDBPluginQueryResult in
+            try self.readingFloats(floats, of: query, rowCap: rowCap, on: mysql, generation: generation) { refusesCutFloats in
+                try self.runTextStatement(
+                    query, rowCap: rowCap, byteLimit: byteLimit, on: mysql, generation: generation, progress: progress,
+                    refusesCutFloats: refusesCutFloats
+                )
+            } prepared: { stmt, sentAt in
+                try self.runPreparedStatement(
+                    stmt, query: query, parameters: [], kinds: nil, rowCap: rowCap, byteLimit: byteLimit,
+                    generation: generation, progress: progress, sentAt: sentAt, bindsFloats: true
+                )
+            }
         }
         // A kill a Stop sent for the statement before goes out first, so the latch check in `runStatement` sees it.
         if isHostCleanup { pendingKills.wait() }
@@ -1357,13 +1379,21 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         byteLimit: Int?,
         ticket: PluginStatementTickets.Ticket?,
         progress: MySQLStatementProgress?,
+        floats: MySQLFloatRead,
         into sink: PluginColumnBatchSink
     ) throws -> MariaDBSinkedQueryResult {
-        let run = { (mysql: UnsafeMutablePointer<MYSQL>, generation: Int) in
-            try self.runTextStatement(
-                query, rowCap: rowCap, byteLimit: byteLimit, on: mysql, generation: generation, progress: progress,
-                into: sink
-            )
+        let run = { (mysql: UnsafeMutablePointer<MYSQL>, generation: Int) -> MariaDBSinkedQueryResult in
+            try self.readingFloats(floats, of: query, rowCap: rowCap, on: mysql, generation: generation) { refusesCutFloats in
+                try self.runTextStatement(
+                    query, rowCap: rowCap, byteLimit: byteLimit, on: mysql, generation: generation, progress: progress,
+                    refusesCutFloats: refusesCutFloats, into: sink
+                )
+            } prepared: { stmt, sentAt in
+                try self.runPreparedStatement(
+                    stmt, query: query, rowCap: rowCap, byteLimit: byteLimit, generation: generation,
+                    progress: progress, sentAt: sentAt, into: sink
+                )
+            }
         }
         return try runStatement(query) {
             try self.runCancellableStatement(admitting: ticket, run)
@@ -1429,7 +1459,8 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         byteLimit: Int?,
         on mysql: UnsafeMutablePointer<MYSQL>,
         generation: Int,
-        progress: MySQLStatementProgress? = nil
+        progress: MySQLStatementProgress? = nil,
+        refusesCutFloats: Bool = false
     ) throws -> MariaDBPluginQueryResult {
         /// Started before the `SQL_SELECT_LIMIT` reconciliation rather than after it. That
         /// reconciliation is a round trip of its own, and leaving it outside this clock charges it
@@ -1489,6 +1520,9 @@ final class MariaDBPluginConnection: @unchecked Sendable {
             flavor: sessionFlavor,
             binaryStringsAreText: binaryStringsAreText(in: query, flavor: sessionFlavor)
         )
+        if refusesCutFloats, columns.cutsFloats {
+            throw try discardingCutFloats(in: resultPtr, on: mysql, generation: generation)
+        }
         let origins = MySQLColumnOrigins.origins(
             of: mysql_fetch_fields(resultPtr),
             count: Int(mysql_num_fields(resultPtr)),
@@ -1608,6 +1642,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         on mysql: UnsafeMutablePointer<MYSQL>,
         generation: Int,
         progress: MySQLStatementProgress? = nil,
+        refusesCutFloats: Bool = false,
         into sink: PluginColumnBatchSink
     ) throws -> MariaDBSinkedQueryResult {
         let sentAt = Date()
@@ -1655,6 +1690,9 @@ final class MariaDBPluginConnection: @unchecked Sendable {
             flavor: sessionFlavor,
             binaryStringsAreText: binaryStringsAreText(in: query, flavor: sessionFlavor)
         )
+        if refusesCutFloats, columns.cutsFloats {
+            throw try discardingCutFloats(in: resultPtr, on: mysql, generation: generation)
+        }
         let origins = MySQLColumnOrigins.origins(
             of: mysql_fetch_fields(resultPtr),
             count: Int(mysql_num_fields(resultPtr)),
@@ -1759,6 +1797,113 @@ final class MariaDBPluginConnection: @unchecked Sendable {
             columnOrigins: origins,
             resultSetsNotShown: resultSetsNotShown
         )
+    }
+
+    // MARK: - FLOAT Values
+
+    private struct CutFloats: Error {}
+
+    private enum FloatPrepare {
+        case prepared(UnsafeMutablePointer<MYSQL_STMT>)
+        // The result cuts no FLOAT, or the server prepares nothing, saves included.
+        case sendsText
+        // The server prepares, but not this statement, or not now. Its text is good only while it cuts no FLOAT: a save could take
+        // a cut value for a whole one and find another row.
+        case refused(MariaDBPluginError)
+    }
+
+    // Both reads run as one statement: one Stop reaches either, and a lost connection replays them together.
+    private func readingFloats<T>(
+        _ floats: MySQLFloatRead,
+        of query: String,
+        rowCap: Int?,
+        on mysql: UnsafeMutablePointer<MYSQL>,
+        generation: Int,
+        text: (_ refusesCutFloats: Bool) throws -> T,
+        prepared: (UnsafeMutablePointer<MYSQL_STMT>, _ sentAt: Date) throws -> T
+    ) throws -> T {
+        let sentAt = Date()
+        switch floats {
+        case .serverText:
+            return try text(false)
+        case .whole:
+            do {
+                return try text(true)
+            } catch is CutFloats {}
+        case .wholeExpected:
+            try reconcileSelectLimit(rowCap: rowCap, statement: query, on: mysql)
+        }
+        if cancellationGate.isCancelled(generation) { throw CancellationError() }
+        switch try prepareForFloats(query, on: mysql, generation: generation) {
+        case .prepared(let stmt):
+            defer { mysql_stmt_close(stmt) }
+            return try prepared(stmt, sentAt)
+        case .sendsText:
+            return try text(false)
+        case .refused(let refusal):
+            guard floats == .wholeExpected else { throw refusal }
+            do {
+                return try text(true)
+            } catch is CutFloats {
+                throw refusal
+            }
+        }
+    }
+
+    // Runs nothing. The caller closes the statement it gets.
+    private func prepareForFloats(
+        _ query: String,
+        on mysql: UnsafeMutablePointer<MYSQL>,
+        generation: Int
+    ) throws -> FloatPrepare {
+        guard let stmt = mysql_stmt_init(mysql) else {
+            throw MariaDBPluginError(code: 0, message: "Failed to initialize prepared statement", sqlState: nil)
+        }
+        do {
+            guard query.withCString({ mysql_stmt_prepare(stmt, $0, UInt(query.utf8.count)) }) == 0 else {
+                let failure = getStmtError(stmt)
+                let fallback: FloatPrepare
+                switch Int32(clamping: failure.code) {
+                case ER_UNKNOWN_COM_ERROR:
+                    fallback = .sendsText
+                case ER_UNSUPPORTED_PS, ER_MAX_PREPARED_STMT_COUNT_REACHED:
+                    fallback = .refused(failure)
+                default:
+                    throw noting(failure, generation: generation)
+                }
+                mysql_stmt_close(stmt)
+                return fallback
+            }
+            if cancellationGate.isCancelled(generation) { throw CancellationError() }
+        } catch {
+            mysql_stmt_close(stmt)
+            throw error
+        }
+        // Some proxies describe the result only once it runs.
+        guard let metadata = mysql_stmt_result_metadata(stmt) else { return .prepared(stmt) }
+        let columns = MariaDBCharacterSet.describeColumns(
+            of: mysql_fetch_fields(metadata), count: Int(mysql_num_fields(metadata)), encoding: connectionEncoding
+        )
+        mysql_free_result(metadata)
+        guard columns.cutsFloats else {
+            mysql_stmt_close(stmt)
+            return .sendsText
+        }
+        return .prepared(stmt)
+    }
+
+    private func discardingCutFloats(
+        in result: UnsafeMutablePointer<MYSQL_RES>?,
+        on mysql: UnsafeMutablePointer<MYSQL>,
+        generation: Int
+    ) throws -> CutFloats {
+        while mysql_fetch_row(result) != nil {}
+        let failure = mysql_errno(mysql) != 0 ? noting(getError(), generation: generation) : nil
+        mysql_free_result(result)
+        if let failure { throw failure }
+        try consumeTrailingResults(on: mysql, generation: generation)
+        if cancellationGate.isCancelled(generation) { throw CancellationError() }
+        return CutFloats()
     }
 
     // MARK: - One Flight
@@ -1945,15 +2090,24 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         return ParameterBindings(binds: binds, buffers: buffers)
     }
 
-    private func fetchResultSet(
-        from stmt: UnsafeMutablePointer<MYSQL_STMT>,
-        metadata: UnsafeMutablePointer<MYSQL_RES>,
+    // One fetched row. Its bytes are valid until the next fetch.
+    private struct PreparedRow {
+        let binds: [MYSQL_BIND]
+        let buffers: [UnsafeMutableRawPointer]
+
+        func bytes(at column: Int) -> UnsafeRawBufferPointer? {
+            guard binds[column].is_null?.pointee != 1 else { return nil }
+            return UnsafeRawBufferPointer(start: buffers[column], count: Int(binds[column].length?.pointee ?? 0))
+        }
+    }
+
+    // `onRow` answers whether to read on.
+    private func readPreparedRows(
+        of stmt: UnsafeMutablePointer<MYSQL_STMT>,
         columns: MySQLResultColumns,
-        rowCap: Int? = nil,
-        byteLimit: Int?,
         generation: Int,
-        sentAt: Date
-    ) throws -> (rows: [[PluginCellValue]], isTruncated: Bool, firstRowTime: TimeInterval) {
+        onRow: (PreparedRow) throws -> Bool
+    ) throws {
         let numFields = columns.count
         var resultBinds: [MYSQL_BIND] = Array(repeating: MYSQL_BIND(), count: numFields)
         var resultBuffers: [UnsafeMutableRawPointer] = []
@@ -1970,14 +2124,16 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         }
 
         for i in 0..<numFields {
-            let bufferSize = 65_536
-            let buffer = UnsafeMutableRawPointer.allocate(byteCount: bufferSize, alignment: 1)
+            let isFloat = if case .float = columns.decodings[i] { true } else { false }
+            let bufferSize = isFloat ? MemoryLayout<Float>.size : 65_536
+            let buffer = UnsafeMutableRawPointer.allocate(byteCount: bufferSize, alignment: MemoryLayout<Float>.alignment)
             resultBuffers.append(buffer)
 
-            resultBinds[i].buffer_type = MYSQL_TYPE_STRING
+            resultBinds[i].buffer_type = isFloat ? MYSQL_TYPE_FLOAT : MYSQL_TYPE_STRING
             resultBinds[i].buffer = buffer
             resultBinds[i].buffer_length = UInt(bufferSize)
             resultBinds[i].length = UnsafeMutablePointer<UInt>.allocate(capacity: 1)
+            resultBinds[i].length?.initialize(to: isFloat ? UInt(bufferSize) : 0)
             resultBinds[i].is_null = UnsafeMutablePointer<my_bool>.allocate(capacity: 1)
             resultBinds[i].error = UnsafeMutablePointer<my_bool>.allocate(capacity: 1)
         }
@@ -1986,32 +2142,11 @@ final class MariaDBPluginConnection: @unchecked Sendable {
             throw getStmtError(stmt)
         }
 
-        var rows: [[PluginCellValue]] = []
-        let maxRows = mysqlClampedRowCap(rowCap) ?? PluginRowLimits.emergencyMax
-        let fetchLimit = maxRows == PluginRowLimits.emergencyMax ? maxRows : maxRows + 1
-        var serverSentMore = false
-        var bytes = 0
-        var stoppedAtByteLimit = false
-        /// `mysql_stmt_execute` returns once the server has answered with a header, which on an
-        /// unbuffered statement can be long before the first tuple exists. Only a fetch that
-        /// returns a row proves the server produced one.
-        var firstRowTime: TimeInterval?
-
         while true {
             let fetchStatus = mysql_stmt_fetch(stmt)
-            if fetchStatus == MYSQL_NO_DATA { break }
+            if fetchStatus == MYSQL_NO_DATA { return }
             if fetchStatus != 0, fetchStatus != MYSQL_DATA_TRUNCATED {
-                throw getStmtError(stmt)
-            }
-            if firstRowTime == nil { firstRowTime = Date().timeIntervalSince(sentAt) }
-
-            if cancellationGate.isCancelled(generation) {
-                throw CancellationError()
-            }
-
-            if rows.count >= fetchLimit {
-                serverSentMore = true
-                break
+                throw noting(getStmtError(stmt), generation: generation)
             }
 
             if fetchStatus == MYSQL_DATA_TRUNCATED {
@@ -2037,36 +2172,64 @@ final class MariaDBPluginConnection: @unchecked Sendable {
                 }
             }
 
-            let row = columns.row(encoding: connectionEncoding) { index in
-                guard resultBinds[index].is_null?.pointee != 1 else { return nil }
-                let length = Int(resultBinds[index].length?.pointee ?? 0)
-                return UnsafeRawBufferPointer(start: resultBuffers[index], count: length)
+            guard try onRow(PreparedRow(binds: resultBinds, buffers: resultBuffers)) else { return }
+        }
+    }
+
+    private struct PreparedRowTally {
+        let isTruncated: Bool
+        let keptRows: Int
+        let firstRowTime: TimeInterval
+    }
+
+    // `keep` takes each row up to the cap and answers its bytes. One row past the cap is read and not kept: it says the
+    // server had more. `mysql_stmt_next_result` and `mysql_stmt_close` skip the rows left unread.
+    private func readCappedRows(
+        of stmt: UnsafeMutablePointer<MYSQL_STMT>,
+        columns: MySQLResultColumns,
+        rowCap: Int?,
+        byteLimit: Int?,
+        generation: Int,
+        sentAt: Date,
+        keep: (PreparedRow) -> Int
+    ) throws -> PreparedRowTally {
+        let maxRows = mysqlClampedRowCap(rowCap) ?? PluginRowLimits.emergencyMax
+        let fetchLimit = maxRows == PluginRowLimits.emergencyMax ? maxRows : maxRows + 1
+        var fetched = 0
+        var serverSentMore = false
+        var bytes = 0
+        var stoppedAtByteLimit = false
+        /// `mysql_stmt_execute` returns once the server has answered with a header, which on an
+        /// unbuffered statement can be long before the first tuple exists. Only a fetch that
+        /// returns a row proves the server produced one.
+        var firstRowTime: TimeInterval?
+
+        try readPreparedRows(of: stmt, columns: columns, generation: generation) { row in
+            if firstRowTime == nil { firstRowTime = Date().timeIntervalSince(sentAt) }
+            if cancellationGate.isCancelled(generation) { throw CancellationError() }
+            if fetched >= fetchLimit {
+                serverSentMore = true
+                return false
             }
-            rows.append(row)
-            // `mysql_stmt_next_result` and `mysql_stmt_close` skip the rows left unread.
-            if let byteLimit {
-                bytes += mysqlDecodedByteCount(of: row)
-                if bytes > byteLimit {
-                    stoppedAtByteLimit = true
-                    break
-                }
-            }
+            fetched += 1
+            guard fetched <= maxRows else { return true }
+            bytes += keep(row)
+            stoppedAtByteLimit = byteLimit.map { bytes > $0 } ?? false
+            return !stoppedAtByteLimit
         }
 
         let outcome = mysqlBoundedFetchOutcome(
-            fetchedRows: rows.count,
+            fetchedRows: fetched,
             rowCap: maxRows,
             serverSentMore: serverSentMore,
             stoppedAtByteLimit: stoppedAtByteLimit
         )
         if outcome.isTruncated {
             logger.warning("Prepared statement result truncated at \(outcome.keptRows) rows")
-            rows.removeLast(rows.count - outcome.keptRows)
         }
-
-        return (
-            rows: rows,
+        return PreparedRowTally(
             isTruncated: outcome.isTruncated,
+            keptRows: outcome.keptRows,
             firstRowTime: firstRowTime ?? Date().timeIntervalSince(sentAt)
         )
     }
@@ -2078,7 +2241,8 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         rowCap: Int? = nil,
         byteLimit: Int? = nil,
         ticket: PluginStatementTickets.Ticket? = nil,
-        progress: MySQLStatementProgress? = nil
+        progress: MySQLStatementProgress? = nil,
+        floats: MySQLFloatRead = .serverText
     ) throws -> MariaDBPluginQueryResult {
         guard flavor.preparesOnServer else {
             let inlined = flavor.isDatabend
@@ -2088,45 +2252,33 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         }
         return try runStatement(query) {
             try self.runCancellableStatement(admitting: ticket) { mysql, generation in
-                try self.runPreparedStatement(
-                    query, parameters: parameters, kinds: kinds, rowCap: rowCap, byteLimit: byteLimit,
-                    on: mysql, generation: generation, progress: progress
+                /// Ahead of both the reconciliation and the prepare, for the reason the text path gives.
+                let sentAt = Date()
+                try self.reconcileSelectLimit(rowCap: rowCap, statement: query, on: mysql)
+                if self.cancellationGate.isCancelled(generation) { throw CancellationError() }
+
+                guard let stmt = mysql_stmt_init(mysql) else {
+                    throw MariaDBPluginError(code: 0, message: "Failed to initialize prepared statement", sqlState: nil)
+                }
+                defer { mysql_stmt_close(stmt) }
+                guard query.withCString({ mysql_stmt_prepare(stmt, $0, UInt(query.utf8.count)) }) == 0 else {
+                    throw self.getStmtError(stmt)
+                }
+                return try self.runPreparedStatement(
+                    stmt, query: query, parameters: parameters, kinds: kinds, rowCap: rowCap, byteLimit: byteLimit,
+                    generation: generation, progress: progress, sentAt: sentAt, bindsFloats: floats != .serverText
                 )
             }
         }
     }
 
-    private func runPreparedStatement(
-        _ query: String,
+    private func executePrepared(
+        _ stmt: UnsafeMutablePointer<MYSQL_STMT>,
         parameters: [PluginCellValue],
         kinds: [PluginColumnKind?]?,
-        rowCap: Int?,
-        byteLimit: Int?,
-        on mysql: UnsafeMutablePointer<MYSQL>,
         generation: Int,
         progress: MySQLStatementProgress?
-    ) throws -> MariaDBPluginQueryResult {
-        /// Ahead of both the reconciliation and the prepare, for the reason the text path gives.
-        let sentAt = Date()
-        try reconcileSelectLimit(rowCap: rowCap, statement: query, on: mysql)
-        if cancellationGate.isCancelled(generation) { throw CancellationError() }
-
-        guard let stmt = mysql_stmt_init(mysql) else {
-            throw MariaDBPluginError(code: 0, message: "Failed to initialize prepared statement", sqlState: nil)
-        }
-
-        defer {
-            mysql_stmt_close(stmt)
-        }
-
-        let prepareResult = query.withCString { queryPtr in
-            mysql_stmt_prepare(stmt, queryPtr, UInt(query.utf8.count))
-        }
-
-        if prepareResult != 0 {
-            throw getStmtError(stmt)
-        }
-
+    ) throws {
         let paramCount = Int(mysql_stmt_param_count(stmt))
         guard paramCount == parameters.count else {
             throw MariaDBPluginError(
@@ -2136,25 +2288,63 @@ final class MariaDBPluginConnection: @unchecked Sendable {
             )
         }
 
-        if paramCount > 0 {
-            let bindings = try bindParameters(parameters, kinds: kinds, toStatement: stmt)
-            defer { bindings.cleanup() }
+        let bindings = paramCount > 0 ? try bindParameters(parameters, kinds: kinds, toStatement: stmt) : nil
+        defer { bindings?.cleanup() }
 
-            progress?.noteSent()
-            if mysql_stmt_execute(stmt) != 0 {
-                throw noting(getStmtError(stmt), generation: generation)
-            }
-        } else {
-            progress?.noteSent()
-            if mysql_stmt_execute(stmt) != 0 {
-                throw noting(getStmtError(stmt), generation: generation)
-            }
+        progress?.noteSent()
+        if mysql_stmt_execute(stmt) != 0 {
+            throw noting(getStmtError(stmt), generation: generation)
         }
+    }
+
+    // Nil for a statement with no result set.
+    private func describePreparedResult(
+        of stmt: UnsafeMutablePointer<MYSQL_STMT>,
+        query: String,
+        bindsFloats: Bool
+    ) throws -> (columns: MySQLResultColumns, origins: [PluginColumnOrigin?]?)? {
+        guard mysql_stmt_field_count(stmt) > 0 else { return nil }
+        guard let metadata = mysql_stmt_result_metadata(stmt) else {
+            throw MariaDBPluginError(code: 0, message: "Failed to fetch result metadata", sqlState: nil)
+        }
+        defer { mysql_free_result(metadata) }
+
+        let sessionFlavor = flavor
+        let columns = MariaDBCharacterSet.describeColumns(
+            of: mysql_fetch_fields(metadata),
+            count: Int(mysql_num_fields(metadata)),
+            encoding: connectionEncoding,
+            flavor: sessionFlavor,
+            binaryStringsAreText: binaryStringsAreText(in: query, flavor: sessionFlavor),
+            bindsFloats: bindsFloats
+        )
+        let origins = MySQLColumnOrigins.origins(
+            of: mysql_fetch_fields(metadata),
+            count: Int(mysql_num_fields(metadata)),
+            encoding: connectionEncoding,
+            flavor: sessionFlavor,
+            statement: query
+        )
+        return (columns, origins)
+    }
+
+    // The caller prepares the statement and closes it.
+    private func runPreparedStatement(
+        _ stmt: UnsafeMutablePointer<MYSQL_STMT>,
+        query: String,
+        parameters: [PluginCellValue],
+        kinds: [PluginColumnKind?]?,
+        rowCap: Int?,
+        byteLimit: Int?,
+        generation: Int,
+        progress: MySQLStatementProgress?,
+        sentAt: Date,
+        bindsFloats: Bool
+    ) throws -> MariaDBPluginQueryResult {
+        try executePrepared(stmt, parameters: parameters, kinds: kinds, generation: generation, progress: progress)
         let executedAt = Date().timeIntervalSince(sentAt)
 
-        let fieldCount = Int(mysql_stmt_field_count(stmt))
-
-        if fieldCount == 0 {
+        guard let (columns, origins) = try describePreparedResult(of: stmt, query: query, bindsFloats: bindsFloats) else {
             let affected = mysql_stmt_affected_rows(stmt)
             let insertId = mysql_stmt_insert_id(stmt)
             try consumeTrailingResults(of: stmt, generation: generation)
@@ -2166,42 +2356,60 @@ final class MariaDBPluginConnection: @unchecked Sendable {
             )
         }
 
-        guard let metadata = mysql_stmt_result_metadata(stmt) else {
-            throw MariaDBPluginError(code: 0, message: "Failed to fetch result metadata", sqlState: nil)
+        var rows: [[PluginCellValue]] = []
+        let tally = try readCappedRows(
+            of: stmt, columns: columns, rowCap: rowCap, byteLimit: byteLimit, generation: generation, sentAt: sentAt
+        ) { row in
+            let cells = columns.row(encoding: connectionEncoding, value: row.bytes(at:))
+            rows.append(cells)
+            return byteLimit == nil ? 0 : mysqlDecodedByteCount(of: cells)
         }
-
-        defer {
-            mysql_free_result(metadata)
-        }
-
-        let sessionFlavor = flavor
-        let columns = MariaDBCharacterSet.describeColumns(
-            of: mysql_fetch_fields(metadata),
-            count: Int(mysql_num_fields(metadata)),
-            encoding: connectionEncoding,
-            flavor: sessionFlavor,
-            binaryStringsAreText: binaryStringsAreText(in: query, flavor: sessionFlavor)
-        )
-
-        let fetchResult = try fetchResultSet(
-            from: stmt, metadata: metadata,
-            columns: columns, rowCap: rowCap, byteLimit: byteLimit, generation: generation, sentAt: sentAt
-        )
         let resultSetsNotShown = try consumeTrailingResults(of: stmt, generation: generation)
 
         return MariaDBPluginQueryResult(
             columns: columns.names, columnTypes: columns.typeCodes, columnTypeNames: columns.typeNames,
-            rows: fetchResult.rows, affectedRows: UInt64(fetchResult.rows.count),
-            insertId: 0, isTruncated: fetchResult.isTruncated,
+            rows: rows, affectedRows: UInt64(rows.count),
+            insertId: 0, isTruncated: tally.isTruncated,
             columnMeta: columns.metadata,
-            firstRowTime: fetchResult.firstRowTime,
-            columnOrigins: MySQLColumnOrigins.origins(
-                of: mysql_fetch_fields(metadata),
-                count: Int(mysql_num_fields(metadata)),
-                encoding: connectionEncoding,
-                flavor: sessionFlavor,
-                statement: query
-            ),
+            firstRowTime: tally.firstRowTime,
+            columnOrigins: origins,
+            resultSetsNotShown: resultSetsNotShown
+        )
+    }
+
+    // The sink twin of the read above, for a page whose FLOAT columns are read in full.
+    private func runPreparedStatement(
+        _ stmt: UnsafeMutablePointer<MYSQL_STMT>,
+        query: String,
+        rowCap: Int?,
+        byteLimit: Int?,
+        generation: Int,
+        progress: MySQLStatementProgress?,
+        sentAt: Date,
+        into sink: PluginColumnBatchSink
+    ) throws -> MariaDBSinkedQueryResult {
+        try executePrepared(stmt, parameters: [], kinds: nil, generation: generation, progress: progress)
+        guard let (columns, origins) = try describePreparedResult(of: stmt, query: query, bindsFloats: true) else {
+            throw MariaDBPluginError(code: 0, message: "Failed to fetch result metadata", sqlState: nil)
+        }
+
+        sink.begin(columns: columns.names, columnTypeNames: columns.typeNames, columnKinds: nil)
+        let tally = try readCappedRows(
+            of: stmt, columns: columns, rowCap: rowCap, byteLimit: byteLimit, generation: generation, sentAt: sentAt
+        ) { row in
+            let bytes = columns.writeRow(encoding: connectionEncoding, into: sink, value: row.bytes(at:))
+            _ = sink.endRow()
+            return bytes
+        }
+        _ = sink.endBatch()
+        let resultSetsNotShown = try consumeTrailingResults(of: stmt, generation: generation)
+
+        return MariaDBSinkedQueryResult(
+            columns: columns.names, columnTypeNames: columns.typeNames,
+            affectedRows: UInt64(tally.keptRows), isTruncated: tally.isTruncated,
+            columnMeta: columns.metadata,
+            firstRowTime: tally.firstRowTime,
+            columnOrigins: origins,
             resultSetsNotShown: resultSetsNotShown
         )
     }
@@ -2211,7 +2419,8 @@ final class MariaDBPluginConnection: @unchecked Sendable {
     // With `readOnly` the whole stream runs inside `executeReadOnly`'s transaction.
     func streamQuery(
         _ query: String,
-        readOnly: MySQLReadOnlyTransaction.Scope? = nil
+        readOnly: MySQLReadOnlyTransaction.Scope? = nil,
+        floats: MySQLFloatRead = .serverText
     ) -> AsyncThrowingStream<PluginStreamElement, Error> {
         let queryToRun = String(query)
 
@@ -2225,7 +2434,8 @@ final class MariaDBPluginConnection: @unchecked Sendable {
                         try self.runStatement(queryToRun) {
                             try self.runCancellableStatement { mysql, generation in
                                 try self.streamStatement(
-                                    queryToRun, continuation: continuation, abort: abort, on: mysql, generation: generation
+                                    queryToRun, continuation: continuation, abort: abort, on: mysql, generation: generation,
+                                    floats: floats
                                 )
                             }
                         }
@@ -2259,12 +2469,30 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         continuation: AsyncThrowingStream<PluginStreamElement, Error>.Continuation,
         abort: PluginStreamAbort,
         on mysql: UnsafeMutablePointer<MYSQL>,
-        generation: Int
+        generation: Int,
+        floats: MySQLFloatRead
     ) throws {
         guard !abort.isAborted else { return }
 
         try reconcileSelectLimit(rowCap: nil, statement: queryToRun, on: mysql)
         raiseStreamingWriteTimeout(on: mysql)
+
+        // Prepared first rather than read twice: abandoning a whole table costs a kill on a second connection.
+        var refusal: MariaDBPluginError?
+        if floats != .serverText {
+            switch try prepareForFloats(queryToRun, on: mysql, generation: generation) {
+            case .prepared(let stmt):
+                defer { mysql_stmt_close(stmt) }
+                return try streamPreparedStatement(
+                    stmt, query: queryToRun, continuation: continuation, abort: abort, on: mysql, generation: generation
+                )
+            case .sendsText:
+                break
+            case .refused(let failure):
+                refusal = failure
+            }
+            if abort.isAborted || cancellationGate.isCancelled(generation) { throw CancellationError() }
+        }
 
         let queryStatus = queryToRun.withCString { queryPtr in
             mysql_real_query(mysql, queryPtr, UInt(queryToRun.utf8.count))
@@ -2290,6 +2518,13 @@ final class MariaDBPluginConnection: @unchecked Sendable {
             flavor: sessionFlavor,
             binaryStringsAreText: binaryStringsAreText(in: queryToRun, flavor: sessionFlavor)
         )
+        if let refusal, columns.cutsFloats {
+            killStatementOnServer(on: mysql, generation: generation)
+            while mysql_fetch_row(resultPtr) != nil {}
+            mysql_free_result(resultPtr)
+            discardTrailingResults(on: mysql, generation: generation)
+            throw refusal
+        }
 
         let stops = { self.cancellationGate.isCancelled(generation) }
         _ = PluginRowStream.deliverBlocking(.header(PluginStreamHeader(
@@ -2327,6 +2562,53 @@ final class MariaDBPluginConnection: @unchecked Sendable {
 
         mysql_free_result(resultPtr)
         try consumeTrailingResults(on: mysql, generation: generation)
+        guard delivered else { throw CancellationError() }
+    }
+
+    // The prepared twin of `streamStatement`: the same batches, back pressure and Stop.
+    private func streamPreparedStatement(
+        _ stmt: UnsafeMutablePointer<MYSQL_STMT>,
+        query: String,
+        continuation: AsyncThrowingStream<PluginStreamElement, Error>.Continuation,
+        abort: PluginStreamAbort,
+        on mysql: UnsafeMutablePointer<MYSQL>,
+        generation: Int
+    ) throws {
+        if abort.isAborted || cancellationGate.isCancelled(generation) { throw CancellationError() }
+        try executePrepared(stmt, parameters: [], kinds: nil, generation: generation, progress: nil)
+        guard let (columns, _) = try describePreparedResult(of: stmt, query: query, bindsFloats: true) else {
+            throw MariaDBPluginError(code: 0, message: "Failed to fetch result metadata", sqlState: nil)
+        }
+
+        let stops = { self.cancellationGate.isCancelled(generation) }
+        _ = PluginRowStream.deliverBlocking(.header(PluginStreamHeader(
+            columns: columns.names,
+            columnTypeNames: columns.typeNames,
+            estimatedRowCount: nil
+        )), to: continuation, stops: stops)
+
+        var batch = PluginRowBatcher()
+        var isStopping = false
+        do {
+            try readPreparedRows(of: stmt, columns: columns, generation: generation) { row in
+                if isStopping { return true }
+                if abort.isAborted || stops() {
+                    // The rest is read while its buffers are still bound, so no later statement pays for the kill.
+                    isStopping = true
+                    killStatementOnServer(on: mysql, generation: generation)
+                    return true
+                }
+                if batch.append(columns.row(encoding: connectionEncoding, value: row.bytes(at:))),
+                   PluginRowStream.deliverBlocking(.rows(batch.rows), to: continuation, stops: stops) {
+                    batch.removeAll()
+                }
+                return true
+            }
+        } catch where isStopping {}
+        if isStopping || abort.isAborted || stops() { throw CancellationError() }
+        let delivered = batch.isEmpty
+            || PluginRowStream.deliverBlocking(.rows(batch.rows), to: continuation, stops: stops)
+        try consumeTrailingResults(of: stmt, generation: generation)
         guard delivered else { throw CancellationError() }
     }
 

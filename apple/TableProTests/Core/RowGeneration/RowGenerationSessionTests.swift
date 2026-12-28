@@ -50,7 +50,7 @@ private final class RecordingRowSource: RowGenerationDataSource {
         return written
     }
 
-    func insertScript(columns: [String], rows: [[PluginCellValue]]) throws -> String {
+    func insertScript(columns: [String], columnTypeNames: [String?], rows: [[PluginCellValue]]) throws -> String {
         "\(columns.joined(separator: ",")):\(rows.count)"
     }
 }

@@ -115,6 +115,10 @@ final class FakeMySQLServer: @unchecked Sendable {
     private static let textColumnDefinition: [UInt8] = ["def", "", "", "", "n", ""]
         .flatMap { FakeMySQLServer.lengthEncoded($0) }
         + [0x0C, 45, 0x00, 0xFC, 0x03, 0x00, 0x00, 0xFD, 0x00, 0x00, 0x00, 0x00, 0x00]
+    // A BIT(8) named `n`: binary charset 63, length 8, type 0x10, unsigned.
+    private static let bitColumnDefinition: [UInt8] = ["def", "", "", "", "n", ""]
+        .flatMap { FakeMySQLServer.lengthEncoded($0) }
+        + [0x0C, 63, 0x00, 0x08, 0x00, 0x00, 0x00, 0x10, 0x20, 0x00, 0x00, 0x00, 0x00]
 
     let port: Int
     private let listener: Int32
@@ -126,6 +130,7 @@ final class FakeMySQLServer: @unchecked Sendable {
     private let killedQueriesComplete: Bool
     private let streamedPrefix: String?
     private let streamedRows: Int
+    private let streamedBit: UInt8?
     private let serverVersion: String
     private let failures: [String: Failure]
     private let loginRefusal: LoginRefusal?
@@ -163,6 +168,7 @@ final class FakeMySQLServer: @unchecked Sendable {
         killedQueriesComplete: Bool = false,
         streamsRowsStarting streamedPrefix: String? = nil,
         streamedRows: Int = 0,
+        streamedBit: UInt8? = nil,
         serverVersion: String = "8.0.36",
         failures: [String: Failure] = [:],
         refusesLogin loginRefusal: LoginRefusal? = nil
@@ -175,6 +181,7 @@ final class FakeMySQLServer: @unchecked Sendable {
         self.killedQueriesComplete = killedQueriesComplete
         self.streamedPrefix = streamedPrefix
         self.streamedRows = streamedRows
+        self.streamedBit = streamedBit
         self.serverVersion = serverVersion
         self.failures = failures
         self.loginRefusal = loginRefusal
@@ -374,13 +381,14 @@ final class FakeMySQLServer: @unchecked Sendable {
             return channel.send(payload, sequence: next)
         }
         let eof = Self.eofPacket(inTransaction: inTransaction)
-        guard send([1]), send(Self.textColumnDefinition), send(eof) else { return false }
+        let definition = streamedBit == nil ? Self.textColumnDefinition : Self.bitColumnDefinition
+        guard send([1]), send(definition), send(eof) else { return false }
         for index in 0..<streamedRows {
             if kills.takeKill(session.connectionId) {
                 session.streamWasKilled = true
                 return send(Self.interruptedPacket)
             }
-            guard send(Self.lengthEncoded("row \(index)")) else { return false }
+            guard send(streamedBit.map { [1, $0] } ?? Self.lengthEncoded("row \(index)")) else { return false }
             session.streamedRowsSent += 1
         }
         return send(eof)

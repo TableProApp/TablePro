@@ -67,7 +67,10 @@ internal static partial class Mapping
         new(Transaction(summary.Transaction), summary.Lost, summary.LossTold);
 
     public static SessionLoss SessionLoss(bool inTransaction, IEnumerable<Native.SessionStateTag> kinds) =>
-        new(inTransaction, [.. kinds.Select(StateKind)]);
+        new(inTransaction, StateKinds(kinds));
+
+    public static IReadOnlyList<SessionStateKind> StateKinds(IEnumerable<Native.SessionStateTag> kinds) =>
+        [.. kinds.Select(StateKind)];
 
     private static SessionStateKind StateKind(Native.SessionStateTag kind) => kind switch
     {

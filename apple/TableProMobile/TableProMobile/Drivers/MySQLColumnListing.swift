@@ -78,7 +78,8 @@ nonisolated internal enum MySQLColumnListing {
                 characterMaxLength: nil,
                 ordinalPosition: index,
                 isAutoIncrement: ColumnMetadataRules.mySQLIsAutoIncrement(extra: extra),
-                isGenerated: ColumnMetadataRules.mySQLIsGenerated(extra: extra)
+                isGenerated: ColumnMetadataRules.mySQLIsGenerated(extra: extra),
+                isInvisible: mysqlColumnIsInvisible(extra: extra)
             )
         }
     }

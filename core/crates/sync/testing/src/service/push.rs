@@ -330,6 +330,7 @@ impl FakeClient {
         if personal_data && (!self.sealed_header || change.op == ChangeOp::Delete) {
             return Err(RejectedCode::SealedRequired);
         }
+        check_quota(state, owner, change)?;
         check_case(state, owner, change)
     }
 
@@ -829,6 +830,28 @@ fn check_sealed(state: &State, owner: ScopeOwner, kind: &str, fields: &Value) ->
         Some(current) if kv == current => Ok(()),
         _ => Err(RejectedCode::KeyVersionUnknown),
     }
+}
+
+// A new item over the team's limit. An edit of one it holds, and a deletion, always fit.
+fn check_quota(state: &State, owner: ScopeOwner, change: &Change) -> Result<(), RejectedCode> {
+    let ScopeOwner::Team(team) = owner else {
+        return Ok(());
+    };
+    let Some(limit) = state.teams.get(&team).and_then(|data| data.item_limit) else {
+        return Ok(());
+    };
+    let library = |kind: &str| matches!(kind, "library_connection" | "library_folder" | "library_query");
+    let live = state.scopes.get(&owner).map_or(0, |data| {
+        data.records
+            .values()
+            .filter(|record| record.deleted.is_none() && library(record.kind.as_str()))
+            .filter(|record| record.kind != change.kind || record.record_id != change.record_id)
+            .count()
+    });
+    if library(change.kind.as_str()) && change.op != ChangeOp::Delete && live >= limit {
+        return Err(RejectedCode::QuotaExceeded);
+    }
+    Ok(())
 }
 
 // No two team library records of one kind whose ids match once lower-cased, tombstones included.

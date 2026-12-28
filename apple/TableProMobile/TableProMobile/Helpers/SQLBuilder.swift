@@ -8,7 +8,11 @@ import TableProSQLGrammar
 import TableProSQLQuoting
 
 nonisolated enum SQLBuilder {
-    static func stringLiteral(_ value: String, for type: DatabaseType, driver: any DatabaseDriver) -> String {
+    // `typeName` is the type of the column the value is written to or compared with.
+    static func literal(
+        _ value: String, typeName: String? = nil, for type: DatabaseType, driver: any DatabaseDriver
+    ) -> String {
+        if let typeName, let literal = driver.literal(for: value, typeName: typeName) { return literal }
         if type == .mssql { return MSSQLStringLiteral.quoted(value) }
         return "'\(driver.escapeStringLiteral(value))'"
     }
@@ -58,6 +62,13 @@ nonisolated enum SQLBuilder {
         }
     }
 
+    // Every column of a table. `*` leaves out a MySQL INVISIBLE one, so only a table with one names its columns, and
+    // any other keeps `*`, which a column dropped since `columns` was read cannot break.
+    static func everyColumn(_ columns: [ColumnInfo], for type: DatabaseType) -> String {
+        guard columns.contains(where: { $0.isInvisible }) else { return "*" }
+        return columns.map { quoteIdentifier($0.name, for: type) }.joined(separator: ", ")
+    }
+
     // `columns` are the table's, which an 11g page after the first names to leave its row number out.
     private static func pageSelect(
         from quoted: String,
@@ -80,7 +91,7 @@ nonisolated enum SQLBuilder {
                 release: oracleRelease
             )
         }
-        var sql = "SELECT * FROM \(quoted)"
+        var sql = "SELECT \(everyColumn(columns, for: type)) FROM \(quoted)"
         if let condition { sql += " WHERE \(condition)" }
         return "\(sql) \(paginationClause(orderBy: orderBy, limit: limit, offset: offset, for: type))"
     }
@@ -118,7 +129,7 @@ nonisolated enum SQLBuilder {
         let predicate = key.isEmpty
             ? "1 = 0" : keyPredicate(key, columns: columns, type: type, driver: driver, exactText: false)
         return pageSelect(
-            from: quotedTable, where: predicate, orderBy: "", columns: [],
+            from: quotedTable, where: predicate, orderBy: "", columns: columns,
             limit: 1, offset: 0, type: type, oracleRelease: oracleRelease(of: driver)
         )
     }
@@ -138,11 +149,14 @@ nonisolated enum SQLBuilder {
         let predicate = key.map { pair in
             let column = quoteIdentifier(pair.column, for: type)
             let info = FilterColumnKind.column(named: pair.column, in: columns)
+            if let info, let typed = driver.literal(for: pair.value, typeName: info.typeName) {
+                return "\(column) = \(typed)"
+            }
             switch FilterColumnKind.keyLiteral(pair.value, column: info, databaseType: type) {
             case .number(let value):
                 return "\(column) = \(value)"
             case .text(let value):
-                let literal = stringLiteral(value, for: type, driver: driver)
+                let literal = Self.literal(value, for: type, driver: driver)
                 guard exactText, type == .mssql, MSSQLRowMatch.comparesText(typeName: info?.typeName) else {
                     return "\(column) = \(literal)"
                 }
@@ -167,17 +181,18 @@ nonisolated enum SQLBuilder {
         }
     }
 
-    // `session` is what the driver last reported, `DatabaseDriver.settledLexicalFacts`.
+    // The connected driver knows how its session reads a literal and how its server spells a value of a column's type.
     static func filterGenerator(
         dialect: SQLDialectDescriptor,
         type: DatabaseType,
-        session: SQLSessionLexicalFacts? = nil
+        driver: (any DatabaseDriver)? = nil
     ) -> FilterSQLGenerator {
         FilterSQLGenerator(
             dialect: dialect,
             databaseType: type,
             quoteIdentifier: { quoteIdentifier($0, for: type) },
-            session: session
+            session: driver?.settledLexicalFacts,
+            typedLiteral: { driver?.literal(for: $0, typeName: $1) }
         )
     }
 
@@ -224,8 +239,8 @@ nonisolated enum SQLBuilder {
         let assignments = changes.map { col, val in
             let qcol = quoteIdentifier(col, for: type)
             guard let val else { return "\(qcol) = NULL" }
-            let literal = stringLiteral(val, for: type, driver: driver)
             let info = FilterColumnKind.column(named: col, in: columns)
+            let literal = Self.literal(val, typeName: info?.typeName, for: type, driver: driver)
             guard type == .mssql, let info, MSSQLVariantValue.isVariant(typeName: info.typeName),
                   let edit = MSSQLVariantEdit(
                       text: val, value: literal, column: qcol, table: quotedTable, match: predicate,
@@ -248,6 +263,7 @@ nonisolated enum SQLBuilder {
         type: DatabaseType,
         driver: any DatabaseDriver,
         columns: [String],
+        columnTypes: [String: String] = [:],
         values: [String?],
         firstWritableColumn: String? = nil
     ) -> String? {
@@ -256,9 +272,9 @@ nonisolated enum SQLBuilder {
             return buildAllDefaultsInsert(qualifiedTable: qualifiedTable, for: type, firstWritableColumn: firstWritableColumn)
         }
         let cols = columns.map { quoteIdentifier($0, for: type) }.joined(separator: ", ")
-        let vals = values.map { val in
-            if let val { return stringLiteral(val, for: type, driver: driver) }
-            return "NULL"
+        let vals = zip(columns, values).map { column, val in
+            guard let val else { return "NULL" }
+            return Self.literal(val, typeName: columnTypes[column], for: type, driver: driver)
         }.joined(separator: ", ")
         return "INSERT INTO \(qualifiedTable) (\(cols)) VALUES (\(vals))"
     }
@@ -319,14 +335,13 @@ nonisolated enum SQLBuilder {
         table: String, schema: String?, database: String? = nil, type: DatabaseType,
         filters: [TableFilter], logicMode: FilterLogicMode,
         columns: [ColumnInfo] = [],
-        session: SQLSessionLexicalFacts? = nil,
-        oracleRelease: OracleServerRelease? = nil,
+        driver: (any DatabaseDriver)? = nil,
         limit: Int, offset: Int
     ) -> String {
         buildFilteredSelect(
             table: table, schema: schema, database: database, type: type,
-            filters: filters, logicMode: logicMode, columns: columns, session: session,
-            oracleRelease: oracleRelease, sortState: SortState(), limit: limit, offset: offset
+            filters: filters, logicMode: logicMode, columns: columns, driver: driver,
+            sortState: SortState(), limit: limit, offset: offset
         )
     }
 
@@ -334,18 +349,17 @@ nonisolated enum SQLBuilder {
         table: String, schema: String?, database: String? = nil, type: DatabaseType,
         filters: [TableFilter], logicMode: FilterLogicMode,
         columns: [ColumnInfo] = [],
-        session: SQLSessionLexicalFacts? = nil,
-        oracleRelease: OracleServerRelease? = nil,
+        driver: (any DatabaseDriver)? = nil,
         sortState: SortState,
         limit: Int, offset: Int
     ) -> String {
         let quoted = qualifiedIdentifier(table: table, schema: schema, database: database, for: type)
         return pageSelect(
             from: quoted,
-            where: filterConditions(filters: filters, logicMode: logicMode, columns: columns, type: type, session: session),
+            where: filterConditions(filters: filters, logicMode: logicMode, columns: columns, type: type, driver: driver),
             orderBy: buildOrderByClause(sortState, for: type),
             columns: columns,
-            limit: limit, offset: offset, type: type, oracleRelease: oracleRelease
+            limit: limit, offset: offset, type: type, oracleRelease: oracleRelease(of: driver)
         )
     }
 
@@ -353,10 +367,10 @@ nonisolated enum SQLBuilder {
         table: String, schema: String?, database: String? = nil, type: DatabaseType,
         filters: [TableFilter], logicMode: FilterLogicMode,
         columns: [ColumnInfo] = [],
-        session: SQLSessionLexicalFacts? = nil
+        driver: (any DatabaseDriver)? = nil
     ) -> String {
         let dialect = dialectDescriptor(for: type)
-        let generator = filterGenerator(dialect: dialect, type: type, session: session)
+        let generator = filterGenerator(dialect: dialect, type: type, driver: driver)
         let whereClause = generator.generateWhereClause(from: filters, logicMode: logicMode, columns: columns)
         let quoted = qualifiedIdentifier(table: table, schema: schema, database: database, for: type)
         if whereClause.isEmpty {
@@ -377,7 +391,7 @@ nonisolated enum SQLBuilder {
         filters: [TableFilter] = [],
         logicMode: FilterLogicMode = .and,
         columns: [ColumnInfo] = [],
-        session: SQLSessionLexicalFacts? = nil,
+        driver: (any DatabaseDriver)? = nil,
         searchText: String? = nil,
         searchColumns: [ColumnInfo] = [],
         sortState: SortState = SortState(),
@@ -386,10 +400,10 @@ nonisolated enum SQLBuilder {
         let quoted = qualifiedIdentifier(table: table, schema: schema, database: database, for: type)
         let condition = searchCondition(
             searchText: searchText ?? "", searchColumns: searchColumns,
-            filters: filters, logicMode: logicMode, columns: columns, type: type, session: session
+            filters: filters, logicMode: logicMode, columns: columns, type: type, driver: driver
         )
         let orderBy = buildOrderByClause(sortState, for: type)
-        var sql = "SELECT \((["*"] + added).joined(separator: ", ")) FROM \(quoted)"
+        var sql = "SELECT \(([everyColumn(columns, for: type)] + added).joined(separator: ", ")) FROM \(quoted)"
         if let condition { sql += " WHERE \(condition)" }
         if !orderBy.isEmpty { sql += " \(orderBy)" }
         return sql
@@ -412,7 +426,7 @@ nonisolated enum SQLBuilder {
             "(\(keyPredicate(key, columns: columns, type: type, driver: driver)))"
         }
         let condition = predicates.isEmpty ? "1 = 0" : predicates.joined(separator: " OR ")
-        return "SELECT \((["*"] + added).joined(separator: ", ")) FROM \(quoted) WHERE \(condition)"
+        return "SELECT \(([everyColumn(columns, for: type)] + added).joined(separator: ", ")) FROM \(quoted) WHERE \(condition)"
     }
 
     // MARK: - Search
@@ -422,19 +436,18 @@ nonisolated enum SQLBuilder {
         searchText: String, searchColumns: [ColumnInfo],
         filters: [TableFilter] = [], logicMode: FilterLogicMode = .and,
         columns: [ColumnInfo] = [],
-        session: SQLSessionLexicalFacts? = nil,
-        oracleRelease: OracleServerRelease? = nil,
+        driver: (any DatabaseDriver)? = nil,
         sortState: SortState = SortState(),
         limit: Int, offset: Int
     ) -> String {
         let quoted = qualifiedIdentifier(table: table, schema: schema, database: database, for: type)
         let condition = searchCondition(
             searchText: searchText, searchColumns: searchColumns,
-            filters: filters, logicMode: logicMode, columns: columns, type: type, session: session
+            filters: filters, logicMode: logicMode, columns: columns, type: type, driver: driver
         )
         return pageSelect(
             from: quoted, where: condition, orderBy: buildOrderByClause(sortState, for: type), columns: columns,
-            limit: limit, offset: offset, type: type, oracleRelease: oracleRelease
+            limit: limit, offset: offset, type: type, oracleRelease: oracleRelease(of: driver)
         )
     }
 
@@ -443,12 +456,12 @@ nonisolated enum SQLBuilder {
         searchText: String, searchColumns: [ColumnInfo],
         filters: [TableFilter] = [], logicMode: FilterLogicMode = .and,
         columns: [ColumnInfo] = [],
-        session: SQLSessionLexicalFacts? = nil
+        driver: (any DatabaseDriver)? = nil
     ) -> String {
         let quoted = qualifiedIdentifier(table: table, schema: schema, database: database, for: type)
         let condition = searchCondition(
             searchText: searchText, searchColumns: searchColumns,
-            filters: filters, logicMode: logicMode, columns: columns, type: type, session: session
+            filters: filters, logicMode: logicMode, columns: columns, type: type, driver: driver
         )
         var sql = "SELECT COUNT(*) FROM \(quoted)"
         if let condition { sql += " WHERE \(condition)" }
@@ -458,17 +471,17 @@ nonisolated enum SQLBuilder {
     private static func searchCondition(
         searchText: String, searchColumns: [ColumnInfo],
         filters: [TableFilter], logicMode: FilterLogicMode,
-        columns: [ColumnInfo], type: DatabaseType, session: SQLSessionLexicalFacts?
+        columns: [ColumnInfo], type: DatabaseType, driver: (any DatabaseDriver)?
     ) -> String? {
         var whereParts: [String] = []
 
-        let searchClause = buildSearchClause(searchText: searchText, columns: searchColumns, type: type, session: session)
+        let searchClause = buildSearchClause(searchText: searchText, columns: searchColumns, type: type, driver: driver)
         if !searchClause.isEmpty {
             whereParts.append(searchClause)
         }
 
         if let filterConditions = filterConditions(
-            filters: filters, logicMode: logicMode, columns: columns, type: type, session: session
+            filters: filters, logicMode: logicMode, columns: columns, type: type, driver: driver
         ) {
             whereParts.append("(\(filterConditions))")
         }
@@ -479,10 +492,10 @@ nonisolated enum SQLBuilder {
 
     private static func filterConditions(
         filters: [TableFilter], logicMode: FilterLogicMode, columns: [ColumnInfo], type: DatabaseType,
-        session: SQLSessionLexicalFacts?
+        driver: (any DatabaseDriver)?
     ) -> String? {
         let dialect = dialectDescriptor(for: type)
-        let generator = filterGenerator(dialect: dialect, type: type, session: session)
+        let generator = filterGenerator(dialect: dialect, type: type, driver: driver)
         let clause = generator.generateWhereClause(from: filters, logicMode: logicMode, columns: columns)
         guard !clause.isEmpty else { return nil }
         let wherePrefix = "WHERE "
@@ -492,20 +505,20 @@ nonisolated enum SQLBuilder {
     }
 
     private static func buildSearchClause(
-        searchText: String, columns: [ColumnInfo], type: DatabaseType, session: SQLSessionLexicalFacts?
+        searchText: String, columns: [ColumnInfo], type: DatabaseType, driver: (any DatabaseDriver)?
     ) -> String {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !columns.isEmpty else { return "" }
 
         let dialect = dialectDescriptor(for: type)
-        let generator = filterGenerator(dialect: dialect, type: type, session: session)
+        let generator = filterGenerator(dialect: dialect, type: type, driver: driver)
         let pattern = generator.likePatternBody(trimmed)
         // D1 refuses a LIKE pattern this long, so the text is found as a plain substring, folded as its LIKE folds.
         let substring = generator.exceedsLikePatternLimit(pattern, wildcards: 2) ? generator.stringLiteral(trimmed) : nil
 
         let conditions = columns.map { col -> String in
             let quotedCol = quoteIdentifier(col.name, for: type)
-            let castExpr = searchCastExpression(quotedCol, for: type)
+            let castExpr = searchCastExpression(quotedCol, typeName: col.typeName, for: type)
             if let substring {
                 return SQLSubstringMatch.contains(castExpr, literal: substring, fold: dialect.caseFoldFunction)
             }
@@ -517,7 +530,7 @@ nonisolated enum SQLBuilder {
         return "(\(conditions.joined(separator: " OR ")))"
     }
 
-    private static func searchCastExpression(_ quotedColumn: String, for type: DatabaseType) -> String {
+    private static func searchCastExpression(_ quotedColumn: String, typeName: String, for type: DatabaseType) -> String {
         if speaksMySQLDialect(type) {
             return "CAST(\(quotedColumn) AS CHAR)"
         }
@@ -527,7 +540,7 @@ nonisolated enum SQLBuilder {
         case .mssql:
             return "CAST(\(quotedColumn) AS NVARCHAR(MAX))"
         case .oracle:
-            return "CAST(\(quotedColumn) AS VARCHAR2(4000))"
+            return OracleTemporalText.expression(quotedColumn, typeName: typeName) ?? "CAST(\(quotedColumn) AS VARCHAR2(4000))"
         case .clickhouse:
             return "toString(\(quotedColumn))"
         default:

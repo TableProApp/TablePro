@@ -6,6 +6,7 @@
 // A stop holds back passes, not this: Sign Out deletes through the service of the sign-in that ended, which the app
 // closes as the sign-out lands.
 
+use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
 
 use tablepro_records::Kind;
@@ -114,6 +115,11 @@ impl ServiceSync {
     // A mark that cannot be written keeps nothing back: the delete goes ahead, and fails only if data stays behind.
     pub(super) async fn delete_all(&self) -> Result<(), SyncError> {
         self.team_library.off.store(true, Ordering::SeqCst);
+        self.team_library
+            .refused_moves
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
         let database = self.database();
         let marked = self
             .store_write(move |store| store.mark_deleting_blocking(&database))

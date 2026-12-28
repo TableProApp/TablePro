@@ -112,7 +112,7 @@ struct LargeSQLiteRowSetTests {
         try database.run("CREATE TABLE notes (item_id TEXT, item_part TEXT)")
         try database.run("INSERT INTO notes SELECT id, part FROM items")
         let dialect = CascadeSQLDialect(
-            quote: { "\"\($0)\"" }, qualifiedTable: { "\"\($0)\"" }, textLiteral: { "'\($0)'" }, nestsChainedConditions: true
+            quote: { "\"\($0)\"" }, qualifiedTable: { "\"\($0)\"" }, keyLiteral: { value, _ in "'\(value)'" }, nestsChainedConditions: true
         )
         let items = CascadeRowSet.keyed(
             table: "items", columns: key.columns, values: (0..<count).map { ["k\($0)", "p\($0)"] }

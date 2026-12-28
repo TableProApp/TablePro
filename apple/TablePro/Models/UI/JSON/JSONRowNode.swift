@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import TableProPluginKit
 
 struct JSONNodePath: Hashable, Sendable {
     let components: [String]
@@ -55,30 +56,74 @@ enum JSONScalar: Equatable, Sendable {
     }
 }
 
-/// The parts of a `ForeignKeyInfo` an expansion needs, without its per-instance identity.
-///
-/// `ForeignKeyInfo` carries a fresh `UUID` and takes it into `==`, so two descriptions of the same
-/// constraint never compare equal. A node tree that has to diff cleanly cannot hold one.
+// One foreign key and what a row holds in it. `ForeignKeyInfo` can't stand in: it takes a fresh UUID into `==`, and a
+// node tree has to diff cleanly.
 struct JSONForeignKeyRef: Hashable, Sendable {
-    let column: String
-    let referencedTable: String
-    let referencedSchema: String?
-    let referencedColumn: String
-
-    init(column: String, referencedTable: String, referencedSchema: String?, referencedColumn: String) {
-        self.column = column
-        self.referencedTable = referencedTable
-        self.referencedSchema = referencedSchema
-        self.referencedColumn = referencedColumn
+    // Another column of the same constraint. Its value is nil where the result doesn't have it.
+    struct Sibling: Hashable, Sendable {
+        let column: String
+        let referencedColumn: String
+        let columnTypeName: String?
+        let value: PluginCellValue?
     }
 
-    init(_ info: ForeignKeyInfo) {
+    let column: String
+    let referencedTable: String
+    var referencedDatabase: String?
+    let referencedSchema: String?
+    let referencedColumn: String
+    // The type `column` was read as. The referenced row is looked up by a value of it, and Oracle holds both to one type.
+    let columnTypeName: String?
+    let siblings: [Sibling]
+
+    init(
+        column: String,
+        referencedTable: String,
+        referencedDatabase: String? = nil,
+        referencedSchema: String?,
+        referencedColumn: String,
+        columnTypeName: String? = nil,
+        siblings: [Sibling] = []
+    ) {
+        self.column = column
+        self.referencedTable = referencedTable
+        self.referencedDatabase = referencedDatabase
+        self.referencedSchema = referencedSchema
+        self.referencedColumn = referencedColumn
+        self.columnTypeName = columnTypeName
+        self.siblings = siblings
+    }
+
+    init(_ info: ForeignKeyInfo, columnTypeNames: [String: String] = [:], cell: (String) -> PluginCellValue?) {
         self.init(
             column: info.column,
             referencedTable: info.referencedTable,
+            referencedDatabase: info.referencedDatabase,
             referencedSchema: info.referencedSchema,
-            referencedColumn: info.referencedColumn
+            referencedColumn: info.referencedColumn,
+            columnTypeName: columnTypeNames[info.column],
+            siblings: info.siblings.map {
+                Sibling(
+                    column: $0.column,
+                    referencedColumn: $0.referencedColumn,
+                    columnTypeName: columnTypeNames[$0.column],
+                    value: cell($0.column)
+                )
+            }
         )
+    }
+
+    static func references(
+        _ foreignKeys: [String: ForeignKeyInfo],
+        columnTypeNames: [String: String],
+        cell: (String) -> PluginCellValue?
+    ) -> [String: JSONForeignKeyRef] {
+        foreignKeys.mapValues { JSONForeignKeyRef($0, columnTypeNames: columnTypeNames, cell: cell) }
+    }
+
+    // A NULL in any column of the constraint, and the row references nothing.
+    var nullSibling: Sibling? {
+        siblings.first { $0.value == .some(.null) }
     }
 
     var qualifiedTable: String {
