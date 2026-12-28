@@ -10,6 +10,7 @@ import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import app.tablepro.R
 import app.tablepro.browse.DefinitionScreen
+import app.tablepro.browse.Exit
 import app.tablepro.browse.KeyScreen
 import app.tablepro.browse.ObjectsScreen
 import app.tablepro.browse.RowScreen
@@ -31,7 +32,6 @@ import app.tablepro.navigation.Row
 import app.tablepro.navigation.StoredKey
 import app.tablepro.navigation.Table
 import app.tablepro.navigation.TableLook
-import app.tablepro.navigation.closeAfter
 import app.tablepro.navigation.hasPaneBeside
 import app.tablepro.navigation.isListShown
 import app.tablepro.navigation.leaveAll
@@ -41,7 +41,6 @@ import app.tablepro.navigation.openFrom
 internal class ObjectPages(
     private val shared: SharedWorkspace,
     private val backStack: NavBackStack<NavKey>,
-    private val onLeave: () -> Unit,
 ) {
     private val panes = Panes(WorkspaceSection.Objects)
     private val connectionId = shared.connectionId
@@ -64,7 +63,7 @@ internal class ObjectPages(
             on = shared.on,
             uiState = shared.objects,
             actions = shared.onObjects,
-            onBack = { unsaved.leave(onLeave) },
+            onBack = { unsaved.leave(Exit.Workspace) },
             onOpen = { open(ObjectList, it.page(shared.objects.sessionDatabase)) },
             current = backStack.getOrNull(1)?.takeIf { hasPaneBeside() }?.entry(),
             list = shared.lists.getValue(WorkspaceSection.Objects),
@@ -153,15 +152,13 @@ internal class ObjectPages(
     private fun open(
         from: NavKey,
         screen: NavKey,
-    ) = unsaved.leave { backStack.openFrom(from, screen) }
+    ) = unsaved.leave(Exit.Open(from, screen))
 
     /** Beside its list, a page has nowhere to go back to. With a row beside it, back closes the row first. */
     @Composable
     private fun leaving(page: NavKey): (() -> Unit)? {
         if (isListShown()) return null
-        return {
-            unsaved.leave { if (backStack.last() == page) backStack.leaveAll(page) else backStack.closeAfter(page) }
-        }
+        return { unsaved.leave(Exit.Close(page)) }
     }
 }
 

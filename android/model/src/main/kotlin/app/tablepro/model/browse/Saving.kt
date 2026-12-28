@@ -28,6 +28,9 @@ public sealed interface SaveStep {
 
     public data object Saving : SaveStep
 
+    /** The person stopped it, and nothing was written. */
+    public data object Stopped : SaveStep
+
     /** Nothing was written. */
     public data class Failed(
         public val error: TableProException,
@@ -43,6 +46,9 @@ public sealed interface SaveStep {
         public val error: TableProException,
     ) : SaveStep
 }
+
+/** Where a save is that ended before anything was sent. Null when the person ended it, which there is nothing to say of. */
+internal fun TableProException.beforeSaving(): SaveStep? = SaveStep.Failed(this).takeUnless { isCancelled }
 
 /** What to do with the changes [this] has: null to save them at once. */
 internal suspend fun TableEditor.question(): SaveStep? {
@@ -86,7 +92,7 @@ internal class RowSave(
                         try {
                             editor.save(rows, confirmed = true).toResult()
                         } catch (error: TableProException) {
-                            Result.Stopped(SaveStep.Failed(error))
+                            error.toResult()
                         }
                     if (result.mayHaveWritten) changes.tell(table)
                 }
@@ -122,7 +128,11 @@ internal class RowSave(
     private fun RowSaveOutcome.toResult() =
         when (this) {
             is RowSaveOutcome.Saved -> Result.Saved
-            is RowSaveOutcome.RolledBack -> Result.Stopped(SaveStep.Failed(TableProException(error)))
+            is RowSaveOutcome.RolledBack -> TableProException(error).toResult()
             is RowSaveOutcome.Unknown -> Result.Stopped(SaveStep.Unknown(TableProException(error)))
         }
+
+    /** For an error that left nothing in the table. */
+    private fun TableProException.toResult() =
+        Result.Stopped(if (isCancelled) SaveStep.Stopped else SaveStep.Failed(this))
 }

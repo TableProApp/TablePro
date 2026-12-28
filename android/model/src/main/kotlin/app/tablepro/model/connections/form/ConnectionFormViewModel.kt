@@ -285,7 +285,7 @@ public class ConnectionFormViewModel
                             )
                         } catch (error: TableProException) {
                             // Dismissing its question is how people stop a test.
-                            if (error.code == TableProException.CANCELLED) TestStatus.Idle else TestStatus.Failed(error)
+                            if (error.isCancelled) TestStatus.Idle else TestStatus.Failed(error)
                         }
                     editing { it.copy(test = status) }
                 }

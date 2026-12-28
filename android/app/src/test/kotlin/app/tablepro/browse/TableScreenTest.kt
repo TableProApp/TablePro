@@ -1,8 +1,13 @@
 package app.tablepro.browse
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -23,6 +28,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.tablepro.common.Place
@@ -92,6 +99,29 @@ class TableScreenTest {
             table.uiState.value.view.sort
                 ?.ascending == true
         }
+    }
+
+    @Test
+    fun `the options for pages stay open when a phone is put on its side`() {
+        var isUpright by mutableStateOf(true)
+        make("customers")
+        compose.setContent {
+            // One pixel for each dp here.
+            val size = if (isUpright) IntSize(411, 914) else IntSize(914, 411)
+            val window = LocalWindowInfo.current
+            val turned =
+                object : WindowInfo by window {
+                    override val containerSize = size
+                }
+            CompositionLocalProvider(LocalWindowInfo provides turned) { TableProTheme { Content("customers") } }
+        }
+        waitFor("1–100")
+        compose.onNodeWithText("1–100").performClick()
+        waitFor("Rows on a page")
+
+        isUpright = false
+        compose.waitForIdle()
+        compose.onNodeWithText("Rows on a page").assertIsDisplayed()
     }
 
     @Test
@@ -210,6 +240,11 @@ class TableScreenTest {
         }
 
     private fun show(name: String) {
+        make(name)
+        compose.setContent { TableProTheme { Content(name) } }
+    }
+
+    private fun make(name: String) {
         table =
             TableViewModel(
                 TableAddress(shop.connectionId, database = null, schema = null, name),
@@ -221,7 +256,6 @@ class TableScreenTest {
                 changes,
                 shop.saves(changes),
             )
-        compose.setContent { TableProTheme { Content(name) } }
     }
 
     @Composable

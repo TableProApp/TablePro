@@ -13,6 +13,7 @@ import androidx.compose.foundation.text.input.maxLengthTrim
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
@@ -25,10 +26,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.tablepro.R
 import app.tablepro.common.errorDetails
+import app.tablepro.common.forData
 import app.tablepro.ffi.TlsModeTag
 import app.tablepro.model.connections.form.ConnectionFormUiState
 import app.tablepro.model.connections.form.DraftFile
@@ -279,7 +280,7 @@ private fun ChosenFile(
         modifier = Modifier.clip(MaterialTheme.shapes.medium),
         overlineContent = { Text(stringResource(label)) },
         leadingContent = { Icon(painterResource(icon), contentDescription = null) },
-        supportingContent = detail?.let { { Text(it, fontFamily = FontFamily.Monospace) } },
+        supportingContent = detail?.let { { Text(it, style = LocalTextStyle.current.forData()) } },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) { Text(name) }
 }
@@ -295,7 +296,10 @@ private fun FileButtons(
 ) {
     val choose = rememberLauncherForActivityResult(OpenDocument()) { uri -> uri?.let { onPick(it.toString()) } }
     val pasteText = rememberPaste(onPaste, onEmptyPaste)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         OutlinedButton(onClick = { choose.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.file_choose)) }
         OutlinedButton(onClick = pasteText) { Text(stringResource(paste)) }
         more()

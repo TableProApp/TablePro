@@ -136,6 +136,17 @@ struct SQLBuilderFilterLiteralTests {
         #expect(sql.contains("CAST(\"N\" AS VARCHAR2(4000)) LIKE "))
     }
 
+    // TO_CHAR writes EUROPE/PARIS where the grid shows Europe/Paris.
+    @Test("An Oracle search for a region ignores case")
+    func oracleSearchForARegionIgnoresCase() {
+        let sql = SQLBuilder.buildSearchCount(
+            table: "T", schema: nil, type: .oracle, searchText: "Paris",
+            searchColumns: [ColumnInfo(name: "Z", typeName: "TIMESTAMP(6) WITH TIME ZONE")]
+        )
+        #expect(sql.contains("(LOWER(CASE WHEN TO_CHAR(\"Z\", 'TZR')"))
+        #expect(sql.contains(" LIKE LOWER('%Paris%')"))
+    }
+
     // A combining mark joins the quote into one grapheme cluster.
     @Test("A search quote fused with a combining mark is still escaped")
     func searchFusedQuoteIsEscaped() {

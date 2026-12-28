@@ -1,6 +1,10 @@
 package app.tablepro.query
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
@@ -13,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.test.withKeysDown
@@ -53,6 +58,7 @@ class QueryScreenTest {
     private val transactions by lazy { TransactionViewModel(shop.key("a"), shop.sessions, shop.queries) }
     private val asked by lazy { NotificationsAskedViewModel(NoSettings) }
     private val opened = mutableListOf<String>()
+    private val keyboard = Keyboard()
 
     @After
     fun end() = listOf(query, transactions, asked).forEach { it.end() }
@@ -66,6 +72,21 @@ class QueryScreenTest {
 
         waitForResults(1)
         assertEquals(listOf(3L), results().rows.map { it.count })
+    }
+
+    @Test
+    fun `the keyboard makes room for rows, and stays for an error to be put right`() {
+        show()
+        write("SELEC 1")
+        compose.onNodeWithText("Run").performClick()
+        waitFor("Close")
+        assertEquals(0, keyboard.hidden)
+
+        compose.onNodeWithTag(SQL_FIELD).performTextReplacement("SELECT 1")
+        compose.onNodeWithText("Run").performClick()
+
+        waitForResults(1)
+        assertEquals(1, keyboard.hidden)
     }
 
     @Test
@@ -221,7 +242,7 @@ class QueryScreenTest {
         runBlocking { shop.sessions.connect(shop.id) }
         val text = QueryText(SavedStateHandle())
         compose.setContent {
-            TableProTheme {
+            Themed {
                 QueryScreen(
                     place = Place("Shop"),
                     database = null,
@@ -238,6 +259,20 @@ class QueryScreenTest {
         }
         compose.waitUntil("the draft is read", WAIT) {
             compose.onAllNodes(hasText("Run")).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Composable
+    private fun Themed(content: @Composable () -> Unit) =
+        CompositionLocalProvider(LocalSoftwareKeyboardController provides keyboard) { TableProTheme { content() } }
+
+    private class Keyboard : SoftwareKeyboardController {
+        var hidden = 0
+
+        override fun show() = Unit
+
+        override fun hide() {
+            hidden++
         }
     }
 

@@ -93,7 +93,7 @@ class CoreCallTest {
                 runBlocking { coreCall<Unit> { throw CoreException.Cancelled() } }
             }
 
-        assertEquals(TableProException.CANCELLED, error.code)
+        assertTrue(error.isCancelled)
     }
 
     @Test

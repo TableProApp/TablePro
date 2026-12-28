@@ -539,7 +539,10 @@ nonisolated enum SQLBuilder {
             }
             let likeOp = (type == .postgresql || type == .redshift) ? "ILIKE" : "LIKE"
             let prefix = type == .mssql ? "N" : ""
-            let match = "\(castExpr) \(likeOp) \(prefix)'%\(pattern)%'\(generator.likeEscapeClause)"
+            let ignoresCase = type == .oracle && OracleTemporalText.ignoresCase(typeName: col.typeName)
+            let operands = [castExpr, "\(prefix)'%\(pattern)%'"]
+                .map { ignoresCase ? "\(dialect.caseFoldFunction)(\($0))" : $0 }
+            let match = "\(operands[0]) \(likeOp) \(operands[1])\(generator.likeEscapeClause)"
             // The cast cuts a MySQL FLOAT to six digits, so its whole value is compared as well.
             guard FilterColumnKind.comparesAsMySQLFloat(col, databaseType: type),
                   let whole = MySQLFloatColumn.typedValue(trimmed, typeName: col.typeName) else { return [match] }

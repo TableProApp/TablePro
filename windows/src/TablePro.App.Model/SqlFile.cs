@@ -181,9 +181,11 @@ public static class SqlFile
     // program since, so it stays: the save fails, and the next one asks.
     public static void Place(string temporary, string full, SqlFileStamp? replaced) => HeldFile.Retry(() =>
     {
-        if (Stamp(full) is { } now)
+        if (Stamp(full) is not null)
         {
-            if (now != replaced)
+            // Lets no program write the file between the check and the replace, which needs the delete shared.
+            using var unwritten = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            if (Stamp(full) != replaced)
             {
                 throw new SqlFileChangedException(full);
             }

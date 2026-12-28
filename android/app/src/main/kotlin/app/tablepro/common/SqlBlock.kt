@@ -9,7 +9,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 
 /** A statement that can be read and copied, and not changed. [note] is said of it. */
@@ -25,7 +24,7 @@ internal fun SqlBlock(
 ) {
     SelectableContent(Modifier.padding(12.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(sql, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+            Text(sql, style = MaterialTheme.typography.bodySmall.forData())
             if (note != null) Text(note, style = MaterialTheme.typography.bodySmall)
         }
     }

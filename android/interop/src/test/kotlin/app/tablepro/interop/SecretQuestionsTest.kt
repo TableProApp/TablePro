@@ -71,7 +71,7 @@ class SecretQuestionsTest {
         val error =
             assertThrows(TableProException::class.java) { runBlocking { core.sessions.connect(id, answering()) } }
 
-        assertEquals(TableProException.CANCELLED, error.code)
+        assertTrue(error.isCancelled)
     }
 
     @Test

@@ -121,7 +121,7 @@
     <string name="field_ssh_username">SSH user</string>
     <string name="field_ssh_password">SSH password</string>
     <string name="password_new_hint">Leave empty to be asked when you connect</string>
-    <string name="password_saved_hint">Leave empty to keep the saved one</string>
+    <string name="password_saved_hint">Leave empty to change nothing</string>
     <string name="password_show">Show password</string>
     <string name="password_hide">Hide password</string>
     <string name="optional">Optional</string>

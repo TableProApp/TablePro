@@ -17,13 +17,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.tablepro.R
 import app.tablepro.common.ErrorPlaceholder
 import app.tablepro.common.ListHeading
 import app.tablepro.common.LoadingPlaceholder
 import app.tablepro.common.SelectableContent
+import app.tablepro.common.forData
 import app.tablepro.ffi.StructureColumn
 import app.tablepro.ffi.StructureForeignKey
 import app.tablepro.ffi.StructureIndex
@@ -145,7 +145,7 @@ internal fun Sql(
     val copier = rememberCopier()
     Column(modifier.fillMaxWidth()) {
         SelectableContent {
-            Text(sql, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
+            Text(sql, style = MaterialTheme.typography.bodyMedium.forData())
         }
         TextButton(onClick = { copier.copyText(sql) }, Modifier.align(Alignment.End)) {
             Text(stringResource(R.string.definition_copy))

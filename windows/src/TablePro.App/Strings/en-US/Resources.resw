@@ -571,7 +571,7 @@
     <value>Not run.</value>
   </data>
   <data name="ScriptLineCommitUnknown" xml:space="preserve">
-    <value>{0} It is not known whether the transaction was committed. Check the data before you run it again.</value>
+    <value>{0} It isn't known whether the transaction was committed. Check the data before you run it again.</value>
     <comment>{0} is the error and that the connection was lost.</comment>
   </data>
   <data name="ScriptLineWriteUnknown" xml:space="preserve">
@@ -9213,6 +9213,18 @@ New fingerprint: {2}</value>
   </data>
   <data name="Error_sync_team_library_update_needed" xml:space="preserve">
     <value>Keys this team uses may have been changed by a newer version of TablePro, so your edits stay on this computer for now. Update TablePro. If it is already up to date, select Check again under Settings &gt; Sync &gt; Team keys.</value>
+  </data>
+  <data name="Error_sync_team_library_item_gone" xml:space="preserve">
+    <value>This item isn't there anymore. Someone may have moved or deleted it.</value>
+  </data>
+  <data name="Error_sync_team_library_item_differs" xml:space="preserve">
+    <value>A different version of this item is already there, so nothing changed.</value>
+  </data>
+  <data name="Error_sync_team_library_still_moving" xml:space="preserve">
+    <value>This item is still being moved. Try again once it has arrived.</value>
+  </data>
+  <data name="Error_sync_team_library_in_conflict" xml:space="preserve">
+    <value>This item was changed in two places. Choose which version to keep, then try again.</value>
   </data>
   <data name="Error_sync_team_library_conversion_stalled" xml:space="preserve">
     <value>The server keeps asking for items that are already encrypted. Ask your server's administrator, then try again.</value>

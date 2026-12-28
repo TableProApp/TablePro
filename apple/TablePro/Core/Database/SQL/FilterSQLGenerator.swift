@@ -232,7 +232,8 @@ struct FilterSQLGenerator {
         case .regex:
             let operand = patternOperand(quotedColumn, columnType: columnType)
             return generateRegexCondition(
-                column: operand, pattern: filter.value, ignoresCase: !filter.isCaseSensitive
+                column: operand, pattern: filter.value,
+                ignoresCase: !filter.isCaseSensitive || showsOracleRegion(columnType)
             )
         }
     }
@@ -287,6 +288,11 @@ struct FilterSQLGenerator {
         Self.oracleTemporalText(column, columnType: columnType, databaseType: databaseType)
     }
 
+    private func showsOracleRegion(_ columnType: ColumnType?) -> Bool {
+        guard databaseType == .oracle, let typeName = columnType?.rawType else { return false }
+        return OracleTemporalText.ignoresCase(typeName: typeName)
+    }
+
     // Oracle alone: its type family also holds engines that show a date another way.
     static func oracleTemporalText(_ column: String, columnType: ColumnType?, databaseType: DatabaseType?) -> String? {
         guard databaseType == .oracle, let columnType, columnType.isDateType, let typeName = columnType.rawType else { return nil }
@@ -299,7 +305,7 @@ struct FilterSQLGenerator {
         let compares = Self.comparisonOperators.contains(filter.filterOperator)
         // A date matched as text can hold a region's name.
         let matchesDateText = !compares && oracleTemporalText("", columnType: columnType) != nil
-        let matchesCase = filter.isCaseSensitive
+        let matchesCase = filter.isCaseSensitive && !(matchesDateText && showsOracleRegion(columnType))
             || !filter.filterOperator.supportsCaseSensitivity
             || !(allowsCaseFolding(columnType) || matchesDateText)
             || compares && hasNoCase(columnType)

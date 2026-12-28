@@ -40,13 +40,13 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import app.tablepro.R
 import app.tablepro.common.SelectableContent
+import app.tablepro.common.forData
 import app.tablepro.common.isCrampedByKeyboard
 import app.tablepro.ffi.PromptFieldInfo
 import app.tablepro.ffi.PromptPurposeTag
@@ -223,7 +223,7 @@ fun Fingerprint(
     SelectableContent(modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(algorithm, style = MaterialTheme.typography.labelLarge)
-            Text(fingerprint, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
+            Text(fingerprint, style = MaterialTheme.typography.bodyMedium.forData())
         }
     }
 }
