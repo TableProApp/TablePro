@@ -34,6 +34,7 @@
 ## Consequences
 
 - A removal's marks reach every team the account held a key in, whatever rotates the team after it: a replace, a removal or recovery on another Mac, or a rotation by hand.
+- Marks that another device of the account has not written yet are on that device alone. A device that recovers or removes it can rotate a team before that with a marked member kept, who then holds one more version until the marks are written, or for good if that device is gone.
 - A device that first meets another device's rotation of the team only after its account moved past the `av` that rotation was written under stops on it, as 0108 has Advancing do, and the step waits until a later rotation re-confirms the team; the version it then takes counts the marked members its wraps name.
 - A team stopped, held or not pulled yet keeps its step until this device can rotate it; until then the server keeps it `rotation due` and refuses new team envelopes, as for any team owed a rotation.
 - After Sign Out the marks wait in the state file. An approval gives the device only the account's current keys (0056, Approving a device), so a team still wrapped to the older account key waits until a device that holds it, another of the person's or an admin's, rotates the team; the device then rotates it again without the marked members. If no device of the account signs in on this file again, the marks wait for good, and whoever rotates the team decides whom it keeps.
