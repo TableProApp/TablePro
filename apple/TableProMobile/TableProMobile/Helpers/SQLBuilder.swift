@@ -518,7 +518,7 @@ nonisolated enum SQLBuilder {
 
         let conditions = columns.map { col -> String in
             let quotedCol = quoteIdentifier(col.name, for: type)
-            let castExpr = searchCastExpression(quotedCol, for: type)
+            let castExpr = searchCastExpression(quotedCol, typeName: col.typeName, for: type)
             if let substring {
                 return SQLSubstringMatch.contains(castExpr, literal: substring, fold: dialect.caseFoldFunction)
             }
@@ -530,7 +530,7 @@ nonisolated enum SQLBuilder {
         return "(\(conditions.joined(separator: " OR ")))"
     }
 
-    private static func searchCastExpression(_ quotedColumn: String, for type: DatabaseType) -> String {
+    private static func searchCastExpression(_ quotedColumn: String, typeName: String, for type: DatabaseType) -> String {
         if speaksMySQLDialect(type) {
             return "CAST(\(quotedColumn) AS CHAR)"
         }
@@ -540,7 +540,7 @@ nonisolated enum SQLBuilder {
         case .mssql:
             return "CAST(\(quotedColumn) AS NVARCHAR(MAX))"
         case .oracle:
-            return "CAST(\(quotedColumn) AS VARCHAR2(4000))"
+            return OracleTemporalText.expression(quotedColumn, typeName: typeName) ?? "CAST(\(quotedColumn) AS VARCHAR2(4000))"
         case .clickhouse:
             return "toString(\(quotedColumn))"
         default:

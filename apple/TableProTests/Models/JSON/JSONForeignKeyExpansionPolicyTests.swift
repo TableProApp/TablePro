@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import TableProPluginKit
 import Testing
 
 @testable import TablePro
@@ -54,5 +55,20 @@ struct JSONForeignKeyExpansionPolicyTests {
     func reportsCycleBeforeDepth() {
         let chain = (0..<JSONForeignKeyExpansionPolicy.maxChainDepth).map { visit("t\($0)", "\($0)") }
         #expect(JSONForeignKeyExpansionPolicy.decide(chain: chain, next: chain[0]) == .cycle)
+    }
+
+    @Test("A row reached through either column of its key is the same visit, and another tenant's is not")
+    func compositeVisits() {
+        func reference(_ column: String, with sibling: String, holding value: String) -> JSONForeignKeyRef {
+            JSONForeignKeyRef(
+                column: column, referencedTable: "orders", referencedSchema: nil, referencedColumn: column,
+                siblings: [.init(column: sibling, referencedColumn: sibling, columnTypeName: nil, value: .text(value))]
+            )
+        }
+        let byID = JSONForeignKeyVisit(ref: reference("id", with: "tenant", holding: "3"), value: "7")
+        let byTenant = JSONForeignKeyVisit(ref: reference("tenant", with: "id", holding: "7"), value: "3")
+        let elsewhere = JSONForeignKeyVisit(ref: reference("id", with: "tenant", holding: "4"), value: "7")
+        #expect(JSONForeignKeyExpansionPolicy.decide(chain: [byID], next: byTenant) == .cycle)
+        #expect(JSONForeignKeyExpansionPolicy.decide(chain: [byID], next: elsewhere) == .allowed)
     }
 }

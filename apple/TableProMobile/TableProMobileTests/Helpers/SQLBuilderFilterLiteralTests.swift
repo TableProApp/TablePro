@@ -107,6 +107,17 @@ struct SQLBuilderFilterLiteralTests {
         #expect(search(.mssql, "[a]") == "SELECT COUNT(*) FROM [t] WHERE (CAST([name] AS NVARCHAR(MAX)) LIKE N'%![a]%' ESCAPE '!')")
     }
 
+    // CAST reads a DATE by the session's NLS settings, so a search for 2024-01 found no row.
+    @Test("An Oracle search matches a date's text as the grid shows it, and casts any other column")
+    func oracleSearchMatchesTheShownDate() {
+        let sql = SQLBuilder.buildSearchCount(
+            table: "T", schema: nil, type: .oracle, searchText: "2024-01",
+            searchColumns: [ColumnInfo(name: "D", typeName: "DATE"), ColumnInfo(name: "N", typeName: "NUMBER(9)")]
+        )
+        #expect(sql.contains("TO_CHAR(\"D\", 'YYYY-MM-DD HH24:MI:SS') LIKE '%2024-01%'"))
+        #expect(sql.contains("CAST(\"N\" AS VARCHAR2(4000)) LIKE "))
+    }
+
     // A combining mark joins the quote into one grapheme cluster.
     @Test("A search quote fused with a combining mark is still escaped")
     func searchFusedQuoteIsEscaped() {

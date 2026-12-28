@@ -688,7 +688,7 @@ extension RowEditingCoordinator {
         parent.promotePreviewTab()
         parent.openTabInNewWindow(
             parent.makeFKReferencePayload(
-                filter: TableFilter.rawCondition(condition),
+                filters: [TableFilter.rawCondition(condition)],
                 referencedTable: line.table,
                 databaseName: scope.database,
                 schemaName: scope.schema

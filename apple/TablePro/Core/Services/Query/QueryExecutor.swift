@@ -475,14 +475,7 @@ final class QueryExecutor {
             identity[col.name] = col.identityKind
             declaredTypes[col.name] = col.dataType
         }
-        var fks: [String: ForeignKeyInfo]?
-        if let foreignKeys = schema.foreignKeys {
-            var byColumn: [String: ForeignKeyInfo] = [:]
-            for fk in foreignKeys {
-                byColumn[fk.column] = fk
-            }
-            fks = byColumn
-        }
+        let fks = schema.foreignKeys.map(ForeignKeyConstraintSpan.byColumn)
         let viewTarget = schema.viewRowEditing?.writeTarget
         if let viewTarget {
             overlayBaseColumns(of: viewTarget, defaults: &defaults, nullable: &nullable, identity: &identity)

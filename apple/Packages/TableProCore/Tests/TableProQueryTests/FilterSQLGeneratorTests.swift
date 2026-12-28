@@ -69,11 +69,29 @@ struct FilterSQLGeneratorTests {
         #expect(typedClause(.equal, "2020", typeName: "VARCHAR2") == "WHERE \"d\" = '2020'")
     }
 
-    @Test("A pattern stays text whatever its column's type")
-    func patternsAreNotTyped() {
-        #expect(typedClause(.like, "2020%", isCaseSensitive: true) == "WHERE \"d\" LIKE '2020%' ESCAPE '!'")
-        #expect(typedClause(.notLike, "2020%", isCaseSensitive: true) == "WHERE \"d\" NOT LIKE '2020%' ESCAPE '!'")
-        #expect(typedClause(.contains, "2020", isCaseSensitive: true) == "WHERE \"d\" LIKE '%2020%' ESCAPE '!'")
+    // A bare DATE in a LIKE reads as DD-MON-RR, which isn't what the grid shows.
+    @Test("A pattern is matched with the text an Oracle date shows, and its value is not typed")
+    func patternsMatchTheShownDate() {
+        let date = "TO_CHAR(\"d\", 'YYYY-MM-DD HH24:MI:SS')"
+        #expect(typedClause(.like, "2020%", isCaseSensitive: true) == "WHERE \(date) LIKE '2020%' ESCAPE '!'")
+        #expect(typedClause(.notLike, "2020%", isCaseSensitive: true) == "WHERE \(date) NOT LIKE '2020%' ESCAPE '!'")
+        #expect(typedClause(.contains, "2020", isCaseSensitive: true) == "WHERE \(date) LIKE '%2020%' ESCAPE '!'")
+        #expect(typedClause(.startsWith, "2020", isCaseSensitive: true) == "WHERE \(date) LIKE '2020%' ESCAPE '!'")
+        #expect(typedClause(.endsWith, "00", isCaseSensitive: true) == "WHERE \(date) LIKE '%00' ESCAPE '!'")
+        #expect(typedClause(.contains, "2020", typeName: "TIMESTAMP(3)", isCaseSensitive: true)
+            == "WHERE TO_CHAR(\"d\", 'YYYY-MM-DD HH24:MI:SS.FF') LIKE '%2020%' ESCAPE '!'")
+        #expect(typedClause(.contains, "2020", typeName: "VARCHAR2", isCaseSensitive: true)
+            == "WHERE \"d\" LIKE '%2020%' ESCAPE '!'")
+    }
+
+    @Test("A date's pattern on another engine keeps the bare column")
+    func patternsElsewhere() {
+        let filter = TableFilter(columnName: "d", filterOperator: .contains, value: "2020", isCaseSensitive: true)
+        let generator = FilterSQLGenerator(dialect: dialect, databaseType: .mysql)
+        let clause = generator.generateWhereClause(
+            from: [filter], logicMode: .and, columns: [ColumnInfo(name: "d", typeName: "DATE")]
+        )
+        #expect(!clause.contains("TO_CHAR"))
     }
 
     @Test("Numeric values are not quoted")

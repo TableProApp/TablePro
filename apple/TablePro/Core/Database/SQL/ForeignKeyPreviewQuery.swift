@@ -8,19 +8,26 @@ import TableProPluginKit
 
 // The single-row lookup behind Preview Referenced Row, out of the popover so its clause can be tested.
 enum ForeignKeyPreviewQuery {
+    struct KeyColumn {
+        let quotedName: String
+        let escapedValue: String
+        var typedLiteral: String?
+    }
+
     // The connected driver's window first: it knows the server's release (Oracle before 12c has no OFFSET ... FETCH).
     static func singleRow(
         quotedTable: String,
-        quotedColumn: String,
-        escapedValue: String,
+        key: [KeyColumn],
         stringLiteralPrefix: String,
-        typedLiteral: String? = nil,
         dialect: SQLDialectDescriptor?,
         driver: (any PluginDatabaseDriver)? = nil,
         columns: String = "*"
     ) -> String {
-        let literal = typedLiteral ?? "\(stringLiteralPrefix)'\(escapedValue)'"
-        let statement = "SELECT \(columns) FROM \(quotedTable) WHERE \(quotedColumn) = \(literal)"
+        let condition = key.map { column in
+            let literal = column.typedLiteral ?? "\(stringLiteralPrefix)'\(column.escapedValue)'"
+            return "\(column.quotedName) = \(literal)"
+        }.joined(separator: " AND ")
+        let statement = "SELECT \(columns) FROM \(quotedTable) WHERE \(condition)"
         if let windowed = driver?.windowedStatement(statement, columns: [], limit: 1, offset: 0) {
             return windowed
         }

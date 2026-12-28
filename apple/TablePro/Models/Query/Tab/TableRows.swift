@@ -110,6 +110,22 @@ struct TableRows: Sendable {
 
     /// The type each column was read as, by name. A name the result repeats keeps the first column's type, the one a
     /// save addresses by that name, and a column the driver named no type for is left out.
+    func foreignKeyReferences(of row: Row) -> [String: JSONForeignKeyRef] {
+        JSONForeignKeyRef.references(columnForeignKeys, columnTypeNames: columnTypeNames) { heldValue(of: $0, in: row) }
+    }
+
+    func foreignKeyReference(ofColumn column: String, in row: Row) -> JSONForeignKeyRef? {
+        columnForeignKeys[column].map { info in
+            JSONForeignKeyRef(info, columnTypeNames: columnTypeNames) { heldValue(of: $0, in: row) }
+        }
+    }
+
+    private func heldValue(of column: String, in row: Row) -> PluginCellValue? {
+        guard let index = columns.firstIndex(of: column), index < row.values.count,
+              unloadedByteCount(row.id, column: index) == nil else { return nil }
+        return row[index]
+    }
+
     var columnTypeNames: [String: String] {
         var names: [String: String] = [:]
         var seen: Set<String> = []

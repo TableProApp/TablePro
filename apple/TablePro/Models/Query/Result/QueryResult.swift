@@ -436,6 +436,11 @@ struct IndexInfo: Identifiable, Hashable {
 }
 
 /// Information about a foreign key relationship
+struct ForeignKeyColumnPair: Hashable, Sendable {
+    let column: String
+    let referencedColumn: String
+}
+
 struct ForeignKeyInfo: Identifiable, Hashable {
     let id = UUID()
     let name: String
@@ -449,6 +454,8 @@ struct ForeignKeyInfo: Identifiable, Hashable {
     let referencedSchema: String?
     let onDelete: String  // CASCADE, SET NULL, RESTRICT, NO ACTION
     let onUpdate: String
+    // The other columns of the same constraint, which `ForeignKeyConstraintSpan.byColumn` fills in.
+    var siblings: [ForeignKeyColumnPair] = []
 
     init(
         name: String,

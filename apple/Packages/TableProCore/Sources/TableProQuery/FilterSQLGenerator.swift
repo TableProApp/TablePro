@@ -67,6 +67,7 @@ public struct FilterSQLGenerator: Sendable {
         let escapedValue = escapeValue(filter.value, kind: kind)
         let folding = caseFolding(for: filter, column: column)
         let operand = textOperand(quotedColumn, for: column)
+        let matched = oracleTemporalText(quotedColumn, for: column) ?? operand
 
         switch filter.filterOperator {
         case .equal where eitherStorageClass:
@@ -86,9 +87,9 @@ public struct FilterSQLGenerator: Sendable {
         case .lessThanOrEqual:
             return "\(quotedColumn) <= \(escapedValue)"
         case .like:
-            return likeCondition(operand, plainValue(filter.value, kind: kind), negated: false, folding: folding)
+            return likeCondition(matched, plainValue(filter.value, kind: kind), negated: false, folding: folding)
         case .notLike:
-            return likeCondition(operand, plainValue(filter.value, kind: kind), negated: true, folding: folding)
+            return likeCondition(matched, plainValue(filter.value, kind: kind), negated: true, folding: folding)
         case .isNull:
             return "\(quotedColumn) IS NULL"
         case .isNotNull:
@@ -107,21 +108,21 @@ public struct FilterSQLGenerator: Sendable {
         case .contains:
             let pattern = likePatternBody(filter.value)
             if exceedsLikePatternLimit(pattern, wildcards: 2) {
-                return SQLSubstringMatch.contains(operand, literal: stringLiteral(filter.value), fold: dialect.caseFoldFunction)
+                return SQLSubstringMatch.contains(matched, literal: stringLiteral(filter.value), fold: dialect.caseFoldFunction)
             }
-            return likeCondition(operand, "\(stringLiteralPrefix)'%\(pattern)%'", negated: false, folding: folding)
+            return likeCondition(matched, "\(stringLiteralPrefix)'%\(pattern)%'", negated: false, folding: folding)
         case .startsWith:
             let pattern = likePatternBody(filter.value)
             if exceedsLikePatternLimit(pattern, wildcards: 1) {
-                return SQLSubstringMatch.startsWith(operand, literal: stringLiteral(filter.value), fold: dialect.caseFoldFunction)
+                return SQLSubstringMatch.startsWith(matched, literal: stringLiteral(filter.value), fold: dialect.caseFoldFunction)
             }
-            return likeCondition(operand, "\(stringLiteralPrefix)'\(pattern)%'", negated: false, folding: folding)
+            return likeCondition(matched, "\(stringLiteralPrefix)'\(pattern)%'", negated: false, folding: folding)
         case .endsWith:
             let pattern = likePatternBody(filter.value)
             if exceedsLikePatternLimit(pattern, wildcards: 1) {
-                return SQLSubstringMatch.endsWith(operand, literal: stringLiteral(filter.value), fold: dialect.caseFoldFunction)
+                return SQLSubstringMatch.endsWith(matched, literal: stringLiteral(filter.value), fold: dialect.caseFoldFunction)
             }
-            return likeCondition(operand, "\(stringLiteralPrefix)'%\(pattern)'", negated: false, folding: folding)
+            return likeCondition(matched, "\(stringLiteralPrefix)'%\(pattern)'", negated: false, folding: folding)
         }
     }
 
@@ -193,6 +194,11 @@ public struct FilterSQLGenerator: Sendable {
     private func textOperand(_ quotedColumn: String, for column: ColumnInfo?) -> String {
         guard let castType = dialect.textCastTypeName, !FilterColumnKind.isCharacterType(column) else { return quotedColumn }
         return "CAST(\(quotedColumn) AS \(castType))"
+    }
+
+    private func oracleTemporalText(_ quotedColumn: String, for column: ColumnInfo?) -> String? {
+        guard databaseType == .oracle, let column else { return nil }
+        return OracleTemporalText.expression(quotedColumn, typeName: column.typeName)
     }
 
     private func listItems(_ rawValue: String) -> [String] {

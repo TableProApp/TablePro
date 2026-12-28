@@ -12,18 +12,22 @@ extension DataGridViewController {
         model.rows.columnForeignKeys[cell.column.name]
     }
 
+    private func foreignKeyReference(of cell: DataGridEditCell) -> JSONForeignKeyRef? {
+        model.rows.foreignKeyReference(ofColumn: cell.column.name, in: cell.row)
+    }
+
     // MARK: - Follow
 
     func followForeignKey(at coord: GridCoord, opensNewTab: Bool) {
-        guard let cell = editCell(at: coord), let info = foreignKeyInfo(of: cell),
+        guard let cell = editCell(at: coord), let reference = foreignKeyReference(of: cell),
               let value = cell.value.asText, !value.isEmpty else { return }
-        model.actions?.gridNavigateForeignKey(value: value, info: info, intent: opensNewTab ? .newTab : .follow)
+        model.actions?.gridNavigateForeignKey(value: value, reference: reference, intent: opensNewTab ? .newTab : .follow)
     }
 
     func canFollowForeignKey(at coord: GridCoord) -> Bool {
         guard gridCommands.offers(.navigateForeignKey), let cell = editCell(at: coord),
-              foreignKeyInfo(of: cell) != nil else { return false }
-        return cell.value.asText?.isEmpty == false
+              let reference = foreignKeyReference(of: cell) else { return false }
+        return cell.value.asText?.isEmpty == false && reference.nullSibling == nil
     }
 
     // MARK: - Picker
@@ -31,7 +35,7 @@ extension DataGridViewController {
     // The picker writes one column, so a column of a composite key keeps the text editor.
     func canChooseForeignKeyRow(for cell: DataGridEditCell) -> Bool {
         guard let info = foreignKeyInfo(of: cell), textEditableValue(of: cell) != nil else { return false }
-        return !ForeignKeyConstraintSpan.isMultiColumn(info, among: model.rows.columnForeignKeys)
+        return info.siblings.isEmpty
     }
 
     // Choose <table> Row…: the picker, whatever editor the cell's content would otherwise open.
@@ -74,23 +78,21 @@ extension DataGridViewController {
     // MARK: - Preview
 
     func canPreviewForeignKey(at coord: GridCoord) -> Bool {
-        guard let cell = editCell(at: coord), foreignKeyInfo(of: cell) != nil,
-              cell.value.asText?.isEmpty == false else { return false }
+        guard let cell = editCell(at: coord), let reference = foreignKeyReference(of: cell),
+              cell.value.asText?.isEmpty == false, reference.nullSibling == nil else { return false }
         return editingDatabaseType != nil && foreignKeyScope != nil
     }
 
     func previewForeignKey(at coord: GridCoord) {
         guard canPreviewForeignKey(at: coord),
               let cell = editCell(at: coord),
-              let info = foreignKeyInfo(of: cell),
+              let reference = foreignKeyReference(of: cell),
               let databaseType = editingDatabaseType,
               let scope = foreignKeyScope else { return }
         closeForeignKeyPreview()
         reveal(row: coord.row, displayColumn: coord.displayColumn)
         guard let frame = cellFrame(of: coord), frame.pane.tableView.window?.isVisible == true else { return }
-        let previewModel = FKPreviewModel(
-            cellValue: cell.value.asText, fkInfo: info, columnTypeName: cell.column.type?.rawType
-        )
+        let previewModel = FKPreviewModel(cellValue: cell.value.asText, reference: reference)
         let popover = PopoverPresenter.show(
             relativeTo: frame.rect,
             of: frame.pane.tableView
@@ -102,7 +104,9 @@ extension DataGridViewController {
                 onNavigate: { [previewModel] in
                     dismiss()
                     guard let value = previewModel.cellValue else { return }
-                    self?.model.actions?.gridNavigateForeignKey(value: value, info: previewModel.fkInfo, intent: .follow)
+                    self?.model.actions?.gridNavigateForeignKey(
+                        value: value, reference: previewModel.reference, intent: .follow
+                    )
                 },
                 onDismiss: dismiss
             )
@@ -131,14 +135,14 @@ extension DataGridViewController {
               let active = model.selection.activeCell,
               let cell = editCell(at: active),
               cell.column.id == state.foreignKeyPreviewColumn,
-              let info = foreignKeyInfo(of: cell),
+              let reference = foreignKeyReference(of: cell),
               let frame = cellFrame(of: active),
               frame.pane.kind == state.foreignKeyPreviewPane else {
             closeForeignKeyPreview()
             return
         }
         previewModel.cellValue = cell.value.asText
-        previewModel.fkInfo = info
+        previewModel.reference = reference
         popover.positioningRect = frame.rect
     }
 
