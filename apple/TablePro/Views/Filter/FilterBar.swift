@@ -366,7 +366,7 @@ struct FilterBar: View {
                 Text("Conditions").tag(FilterBarMode.conditions)
                 Text(configuration.rawModeLabel).tag(FilterBarMode.raw)
             }
-            .pickerStyle(.segmented)
+            .viewSwitcherStyle()
             .labelsHidden()
             .fixedSize()
             .accessibilityIdentifier("filter-mode")
