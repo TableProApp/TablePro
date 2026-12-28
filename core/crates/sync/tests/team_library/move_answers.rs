@@ -8,9 +8,10 @@ use std::sync::atomic::Ordering;
 use serde_json::json;
 use tablepro_records::Kind;
 use tablepro_sync::api::control::{ConflictChoice, SyncControl};
-use tablepro_sync::api::ids::RecordKey;
+use tablepro_sync::api::ids::{RecordKey, ScopeName};
 use tablepro_sync::api::key_flows::LockCause;
 use tablepro_sync::api::scopes::{LibraryState, Role};
+use tablepro_sync::api::state::{PushWait, Row, RowKey, ScopeRow};
 use tablepro_sync::api::team_library::{
     LibraryPlace, QueryMoveKeep, QueryMoveState, TeamEdit, TeamLibraryControl, TeamPublish, TeamQuery,
 };
@@ -250,6 +251,65 @@ async fn a_move_out_on_a_device_that_cannot_upload_says_why() {
         assert_eq!(begun.problem, Some(format!("sync.{name}")));
         assert_eq!(moves(&mac).await[0].state, code(name));
     }
+}
+
+// Another account signed in here, and the person has not said yet whether it takes the last one's queries.
+#[tokio::test]
+async fn a_move_out_before_the_account_choice_says_so() {
+    let server = team_server(Role::Editor);
+    plant(&server, team(), Kind::LibraryQuery, 3, revenue("select 1"));
+    let dir = tempfile::tempdir().unwrap();
+    let mac = mac_with(&server, dir.path()).await;
+    let mut txn = mac.device.state.begin().await.unwrap();
+    let Some(Row::Scope(row)) = txn.get(&RowKey::Scope(ScopeName::Personal)).await.unwrap() else {
+        unreachable!("the first pull wrote it");
+    };
+    let push_wait = Some(PushWait::AccountChoice { unsent: 1 });
+    txn.put(Row::Scope(ScopeRow { push_wait, ..row })).await.unwrap();
+    txn.commit().await.unwrap();
+
+    let begun = run(&mac, moving(ours(), MINE, &[(QUERY, 3)])).await;
+    mac.device.sync().await;
+
+    assert_eq!(begun.waiting, 1);
+    assert_eq!(moves(&mac).await[0].state, code("account_choice"));
+    assert_eq!(sql_in(&server, team(), 3).as_deref(), Some("select 1"));
+}
+
+// The send was never answered and the team's key is gone, so nothing tells whether the team has a copy to take back.
+#[tokio::test]
+async fn a_move_taken_back_that_cannot_go_on_is_listed_and_can_be_dismissed() {
+    let server = team_server(Role::Editor);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = mac_with_query(&server, dir.path()).await;
+    mac.device.sync().await;
+    mac.device.wire.lose_next_answer();
+    run(&mac, moving(MINE, ours(), &[(QUERY, 3)])).await;
+    server.add_team(other_team(), &[(account(), Role::Editor)]);
+    server.set_sealed_library(true);
+    server.set_library(team(), Some(LibraryState::Sealed));
+    *mac.device.keys.team_opens.lock().unwrap() = Some(false);
+    mac.device
+        .sync
+        .answer_query_move(answer(QueryMoveKeep::Source, None))
+        .await
+        .unwrap();
+    mac.device.sync().await;
+    let shown = moves(&mac).await;
+
+    mac.device
+        .sync
+        .dismiss_query_move(item(QUERY, lower(3)), MINE, ours())
+        .await
+        .unwrap();
+    let begun = run(&mac, moving(MINE, LibraryPlace::Team(other_team()), &[(QUERY, 3)])).await;
+
+    assert!(
+        matches!(&shown[..], [only] if matches!(only.state, QueryMoveState::Blocked { .. })),
+        "{shown:?}"
+    );
+    assert!(begun.refused.is_empty(), "{begun:?}");
+    assert!(sql_in(&server, team(), 3).is_some(), "a dismissal deletes nothing");
 }
 
 #[tokio::test]

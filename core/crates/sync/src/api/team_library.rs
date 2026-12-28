@@ -116,8 +116,8 @@ pub trait TeamLibraryControl: Send + Sync {
     }
 
     // While personal sync is not TablePro Sync's, nothing here knows what My Queries are safe with, so a query that
-    // moves into them stays in its team too until this says so. False when a query left My Queries after the fetch
-    // began, or it is not the last one that did: the app fetches again.
+    // moves into them stays in its team too until this says so. False when another fetch began
+    // since, or one already ended with this number: the app fetches again.
     async fn my_queries_carried_by(&self, carrier: MyQueriesCarrier) -> Result<bool, SyncError> {
         let _ = carrier;
         unimplemented("sync.my_queries_carried_by")
