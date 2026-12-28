@@ -75980,7 +75980,8 @@ internal record ScriptEntryInfo {
         ulong? ErrorChar,
         bool Lost,
         bool InTransaction,
-        SessionStateTag[] SessionState
+        SessionStateTag[] SessionState,
+        bool OutcomeUnknown
     ) : ScriptEntryInfo {}
     
     public record Cancelled: ScriptEntryInfo {}
@@ -76029,7 +76030,8 @@ class FfiConverterTypeScriptEntryInfo : FfiConverterRustBuffer<ScriptEntryInfo>{
                     FfiConverterOptionalUInt64.INSTANCE.Read(stream),
                     FfiConverterBoolean.INSTANCE.Read(stream),
                     FfiConverterBoolean.INSTANCE.Read(stream),
-                    FfiConverterSequenceTypeSessionStateTag.INSTANCE.Read(stream)
+                    FfiConverterSequenceTypeSessionStateTag.INSTANCE.Read(stream),
+                    FfiConverterBoolean.INSTANCE.Read(stream)
                 );
             case 6:
                 return new ScriptEntryInfo.Cancelled(
@@ -76070,7 +76072,8 @@ class FfiConverterTypeScriptEntryInfo : FfiConverterRustBuffer<ScriptEntryInfo>{
                     + FfiConverterOptionalUInt64.INSTANCE.AllocationSize(variant_value.ErrorChar)
                     + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.Lost)
                     + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.InTransaction)
-                    + FfiConverterSequenceTypeSessionStateTag.INSTANCE.AllocationSize(variant_value.SessionState);
+                    + FfiConverterSequenceTypeSessionStateTag.INSTANCE.AllocationSize(variant_value.SessionState)
+                    + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.OutcomeUnknown);
             case ScriptEntryInfo.Cancelled variant_value:
                 return 4;
             case ScriptEntryInfo.TimedOut variant_value:
@@ -76113,6 +76116,7 @@ class FfiConverterTypeScriptEntryInfo : FfiConverterRustBuffer<ScriptEntryInfo>{
                 FfiConverterBoolean.INSTANCE.Write(variant_value.Lost, stream);
                 FfiConverterBoolean.INSTANCE.Write(variant_value.InTransaction, stream);
                 FfiConverterSequenceTypeSessionStateTag.INSTANCE.Write(variant_value.SessionState, stream);
+                FfiConverterBoolean.INSTANCE.Write(variant_value.OutcomeUnknown, stream);
                 break;
             case ScriptEntryInfo.Cancelled variant_value:
                 stream.WriteInt(6);
