@@ -42,7 +42,8 @@ extension MCPConnectionBridge {
         let databaseType = try await ensureConnected(scope.connectionId)
         guard StarSelectList.canLeaveColumnsOut(databaseType) else { return nil }
         let parts = table.split(separator: ".").map(String.init)
-        let columns = try await DatabaseManager.shared.withMetadataDriver(scope: scope) { driver in
+        // On the session the SELECT runs on, where a temporary table can stand in front of a permanent one.
+        let columns = try await DatabaseManager.shared.withMetadataRead(scope: scope.sessionBound) { driver in
             try await driver.fetchColumns(table: parts.last ?? table, schema: parts.dropLast().last ?? scope.schema)
         }
         return forInserts ? StarSelectList.insertedNames(over: columns) : StarSelectList.names(over: columns)

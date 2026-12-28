@@ -318,6 +318,20 @@ struct MobileExportDataSourceTests {
         #expect(try await source.fetchApproximateRowCount(table: "q", databaseName: "") == 1_200)
     }
 
+    @Test("Held rows of a table name its generated columns, which an INSERT leaves out")
+    func rowsSourceNamesGeneratedColumns() async throws {
+        let columns = ["a", "g"].map { ColumnInfo(name: $0, typeName: "int", ordinalPosition: 0) }
+        let source = MobileRowsExportDataSource(
+            rows: try ExportRowSet(
+                columns: columns, cells: [[.text("1"), .text("2")]], generatedColumns: [CatalogName("g")]
+            ),
+            databaseType: .mysql, sessionDriver: nil
+        )
+        let generated = try await source.fetchColumns(table: "t", databaseName: "")
+        #expect(generated.map(\.name) == ["g"])
+        #expect(generated.allSatisfy { $0.isGenerated })
+    }
+
     private static func result(readsValueTypes: Bool, adding added: [String] = []) -> PluginExportTable {
         var table = PluginExportTable(
             name: "q", databaseName: "", tableType: "query", optionValues: [], schema: nil, kind: .table

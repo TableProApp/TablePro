@@ -773,7 +773,10 @@ final class DataBrowserViewModel {
             }
         }
         let picked = indices.map(row(at:))
-        return .rows(try ExportRowSet(columns: columns, cells: picked.map(\.cells), valueTypes: picked.map(\.valueTypes)))
+        return .rows(try ExportRowSet(
+            columns: columns, cells: picked.map(\.cells), valueTypes: picked.map(\.valueTypes),
+            generatedColumns: Set(columnDetails.filter(\.isGenerated).map { CatalogName($0.name) })
+        ))
     }
 
     // Each key's literal is written with the escaping of the connection that runs the read, so a key like `a\b` names
