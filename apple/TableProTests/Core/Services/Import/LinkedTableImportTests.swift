@@ -42,6 +42,7 @@ private final class LinkedDriver: PluginDriverStub, @unchecked Sendable {
     var booleanColumns: Set<String> = []
     var endsTransactionOnKeyRead = false
     var endsTransactionOnMetadataRead = false
+    var endsTransactionOnColumnRead = false
     var supportsTransactions = true
     private let lock = NSLock()
     private var log: [String] = []
@@ -93,6 +94,7 @@ private final class LinkedDriver: PluginDriverStub, @unchecked Sendable {
     }
 
     func fetchColumns(table: String, schema: String?) async throws -> [PluginColumnInfo] {
+        if endsTransactionOnColumnRead { lock.withLock { state = .idle } }
         let names = Set(["id"] + keys.filter { $0.child == table }.map(\.column)).sorted()
         return names.map {
             PluginColumnInfo(
@@ -323,6 +325,8 @@ private func offices() -> LinkedDriver {
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct CircularImportTests {
+    enum CatalogRead: CaseIterable { case keys, metadata, columns }
+
     private static let employeeImport = [
         "begin", "update Employee", "delete Employee", "checks off", "check Employee", "insert Employee",
         "check Employee", "checks on", "commit",
@@ -451,11 +455,12 @@ struct CircularImportTests {
         #expect(driver.events.contains("delete Employee"))
     }
 
-    @Test("A catalog read that ends the transaction stops the import before the delete", arguments: [true, false])
-    func catalogReadThatEndsTheTransaction(isKeyRead: Bool) async throws {
+    @Test("A catalog read that ends the transaction stops the import before the delete", arguments: CatalogRead.allCases)
+    func catalogReadThatEndsTheTransaction(read: CatalogRead) async throws {
         let driver = employees()
-        driver.endsTransactionOnKeyRead = isKeyRead
-        driver.endsTransactionOnMetadataRead = !isKeyRead
+        driver.endsTransactionOnKeyRead = read == .keys
+        driver.endsTransactionOnMetadataRead = read == .metadata
+        driver.endsTransactionOnColumnRead = read == .columns
         let fixture = try LinkedFixture(driver, policy: rollBack)
         defer { fixture.cleanup() }
         let report = try await fixture.importFiles(["Employee"])
@@ -618,6 +623,17 @@ struct UnwrappedLinkedImportTests {
         driver.rowCounts = ["Album_2025": 5]
 
         #expect(try await writes(driver) == Self.everyWrite)
+    }
+
+    @Test("A key only a partition has stops the run, since its table is not emptied ahead of the parent for it")
+    func keyOnlyAPartitionHas() async throws {
+        let driver = albums()
+        driver.keys.append(.init(child: "Orders_2025", parent: "Artist"))
+        driver.partitions = ["Orders": ["Orders_2025"]]
+        driver.rowCounts = ["Orders_2025": 5]
+
+        #expect(try await refusal(driver, tables: ["Album", "Artist", "Orders"])
+            == .pointedAt(table: "Artist", by: "Orders_2025"))
     }
 
     @Test("Rows that point at each other stop the run, and an unused key does not")

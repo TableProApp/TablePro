@@ -240,10 +240,15 @@ internal struct LinkedImportCheck {
             }
             for key in EditableForeignKeyDefinition.grouping(pointing) {
                 guard try await holdsRows(in: child.text, schema: childSchema, columns: key.columns) else { continue }
-                // A partition holds the rows of its table, which is emptied with it.
-                if try await isPartitionOfEmptiedTable(child, in: childSchema, own: namespaces.own) { break }
+                let parent = parents.canonical(key.referencedTable) ?? key.referencedTable
+                // A partition is emptied with its table, which goes before the parent only if it has the key too.
+                if let root = try await emptiedTable(withPartition: child, in: childSchema, own: namespaces.own),
+                   order.order.links.contains(where: {
+                       CatalogName.same(order.order.tables[$0.child], root)
+                           && CatalogName.same(order.order.tables[$0.parent], parent)
+                   }) { continue }
                 throw ImportEmptyingRefusal.pointedAt(
-                    table: parents.canonical(key.referencedTable) ?? key.referencedTable,
+                    table: parent,
                     by: isOwnNamespace ? child.text : [childSchema, child.text].compactMap { $0 }.joined(separator: ".")
                 )
             }
@@ -269,23 +274,23 @@ internal struct LinkedImportCheck {
         return count > 0
     }
 
-    private func isPartitionOfEmptiedTable(
-        _ table: CatalogName, in tableSchema: String?, own: String?
-    ) async throws -> Bool {
-        guard let plugin = driver.plugin else { return false }
-        var waiting: [(table: String, schema: String?)] = emptiedTables.map { ($0, schema) }
+    private func emptiedTable(
+        withPartition table: CatalogName, in tableSchema: String?, own: String?
+    ) async throws -> String? {
+        guard let plugin = driver.plugin else { return nil }
+        var waiting: [(table: String, schema: String?, root: String)] = emptiedTables.map { ($0, schema, $0) }
         var seen: Set<[String]> = []
         while let parent = waiting.popLast() {
             guard seen.insert([parent.schema ?? "", parent.table]).inserted else { continue }
             for partition in try await read({ try await plugin.fetchPartitions(table: parent.table, schema: parent.schema) }) {
                 let partitionSchema = partition.schema ?? parent.schema
                 if CatalogName.same(partition.name, table.text), CatalogName.same(partitionSchema ?? own, tableSchema ?? own) {
-                    return true
+                    return parent.root
                 }
-                waiting.append((partition.name, partitionSchema))
+                waiting.append((partition.name, partitionSchema, parent.root))
             }
         }
-        return false
+        return nil
     }
 
     // Each its own admission, so a Stop asked during a long check pauses it between two reads.
