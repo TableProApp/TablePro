@@ -45,23 +45,28 @@ pub struct QueryMoveInfo {
 pub struct QueryCopyInfo {
     pub digest: String,
     pub name: String,
+    pub query: String,
     pub keyword: Option<String>,
+    pub connection_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum QueryMoveStateTag {
     // The app hides the copy in `from`, and leaves the item out of a publish of everything.
     Waiting,
-    // Goes on by itself once `code` no longer holds; both copies show. `sync.team_library.only_on_this_computer` is a
-    // copy in My Queries that does not sync, as when its connection is not on this person's list.
+    // Goes on by itself once `code` no longer holds, which may take the person or the team's owner; both copies show.
+    // `sync.team_library.only_on_this_computer` is a copy in My Queries that does not sync, as when its connection is not
+    // on this person's list. The rest are the team's own problem code, `sync.locked`, or a `sync.` code of the account.
     Blocked {
         code: String,
     },
-    // Both copies show until `answer_query_move`. Compare the names and keywords: My Queries renames a second query of
-    // one name and drops a keyword in use.
+    // Both copies show until `answer_query_move`. `fields` names what they disagree on: `name`, `query`, `keyword`,
+    // `connection_client_id`, or a field of a newer app. My Queries renames a second query of one name and drops a
+    // keyword in use.
     Differs {
         source: QueryCopyInfo,
         target: QueryCopyInfo,
+        fields: Vec<String>,
         source_changed: bool,
         // Someone edited the copy in `to` since the move.
         target_changed: bool,
@@ -84,6 +89,8 @@ pub struct QueryMoveStatusInfo {
     pub name: Option<String>,
     pub from: QueryPlaceTag,
     pub to: QueryPlaceTag,
+    // False once `from` no longer has the item. Offer `dismiss_query_move` then: there is nothing to take back.
+    pub has_source: bool,
     pub state: QueryMoveStateTag,
 }
 
@@ -152,7 +159,9 @@ fn copy_info(copy: QueryCopy) -> QueryCopyInfo {
     QueryCopyInfo {
         digest: copy.digest,
         name: copy.name,
+        query: copy.query,
         keyword: copy.keyword,
+        connection_id: copy.connection,
     }
 }
 
@@ -162,12 +171,14 @@ fn status_info(status: QueryMoveStatus) -> QueryMoveStatusInfo {
         name: status.name,
         from: place_tag(status.from),
         to: place_tag(status.to),
+        has_source: status.has_source,
         state: match status.state {
             QueryMoveState::Waiting => QueryMoveStateTag::Waiting,
             QueryMoveState::Blocked { code } => QueryMoveStateTag::Blocked { code },
             QueryMoveState::Differs {
                 source,
                 target,
+                fields,
                 source_changed,
                 target_changed,
                 keeps_both,
@@ -175,6 +186,7 @@ fn status_info(status: QueryMoveStatus) -> QueryMoveStatusInfo {
             } => QueryMoveStateTag::Differs {
                 source: copy_info(source),
                 target: copy_info(target),
+                fields,
                 source_changed,
                 target_changed,
                 keeps_both,
@@ -264,6 +276,7 @@ impl SyncService {
         .await
     }
 
+    // Ends a `Refused` one, and any whose `has_source` is false. No copy is deleted. Any other move goes on.
     pub async fn dismiss_query_move(
         &self,
         expected_owner: TeamLibraryOwnerArg,
@@ -280,6 +293,7 @@ impl SyncService {
 
     // An editor's save of a team's own query, or a folder's rename: only the named items go up. A field this edit left
     // alone keeps what a teammate made of it since; one both changed is a conflict, as `conflicts` counts.
+    // A field an open conflict asks about fails the save with `sync.team_library.in_conflict`, and nothing is saved.
     pub async fn save_team_queries(
         &self,
         expected_owner: TeamLibraryOwnerArg,
@@ -383,16 +397,20 @@ mod tests {
         let copy = |digest: &str, name: &str| QueryCopy {
             digest: digest.to_owned(),
             name: name.to_owned(),
+            query: "SELECT 1".to_owned(),
             keyword: None,
+            connection: Some("c".to_owned()),
         };
         let shown = status_info(QueryMoveStatus {
             item: item_ref(item.clone()),
             name: Some("Revenue".to_owned()),
             from: LibraryPlace::Personal,
             to: TEAM,
+            has_source: true,
             state: QueryMoveState::Differs {
                 source: copy("s", "Revenue"),
                 target: copy("t", "Revenue 2"),
+                fields: vec!["name".to_owned()],
                 source_changed: true,
                 target_changed: false,
                 keeps_both: false,
@@ -401,9 +419,11 @@ mod tests {
         });
 
         assert_eq!((shown.item, shown.from), (item, QueryPlaceTag::MyQueries));
+        assert!(shown.has_source);
         let QueryMoveStateTag::Differs {
             source,
             target,
+            fields,
             source_changed: true,
             target_changed: false,
             keeps_both: false,
@@ -412,6 +432,11 @@ mod tests {
         else {
             panic!("{:?}", shown.state);
         };
+        assert_eq!(fields, ["name"]);
+        assert_eq!(
+            (source.query.as_str(), source.connection_id.as_deref()),
+            ("SELECT 1", Some("c"))
+        );
         assert_eq!((source.digest.as_str(), source.name.as_str()), ("s", "Revenue"));
         assert_eq!((target.digest.as_str(), target.name.as_str()), ("t", "Revenue 2"));
     }
