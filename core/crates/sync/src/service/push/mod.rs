@@ -35,7 +35,7 @@ use crate::api::transport::{
 };
 use crate::engine::{
     Diffed, JournalIds, KeptOff, Pending, PendingOp, change_bytes, diff, forget_kept_off, hold_kept_off,
-    hold_left_behind, kept_off_connections, split,
+    hold_left_behind, kept_off_connections, last_fields, split,
 };
 
 pub(super) use seal::{next_rv, sent_floor};
@@ -1201,7 +1201,7 @@ impl ServiceSync {
                             revision: service.map(|stamp| stamp.revision),
                             epoch: Some(epoch),
                             deleted: Some(DeletedReason::User),
-                            fields: None,
+                            fields: kind.and_then(|kind| last_fields(kind, pending.base.as_ref())),
                             created_ms: None,
                         }),
                         (PendingOp::Delete, None) => drops.push(pending.key.clone()),

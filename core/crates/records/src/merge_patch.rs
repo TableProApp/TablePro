@@ -1,4 +1,6 @@
-use serde_json::Value;
+use serde_json::{Map, Value};
+
+use crate::schema::{Field, Type};
 
 // RFC 7396, section 2, MergePatch(Target, Patch).
 pub fn apply(target: &Value, patch: &Value) -> Value {
@@ -35,7 +37,7 @@ fn changes(from: &Value, to: &Value) -> Option<Value> {
     let (Value::Object(old), Value::Object(new)) = (from, to) else {
         return (from != to).then(|| to.clone());
     };
-    let mut patch = serde_json::Map::new();
+    let mut patch = Map::new();
     for key in old.keys().filter(|key| !new.contains_key(*key)) {
         patch.insert(key.clone(), Value::Null);
     }
@@ -52,6 +54,40 @@ fn changes(from: &Value, to: &Value) -> Option<Value> {
         }
     }
     Some(Value::Object(patch))
+}
+
+// A patch that brings a record back over a deletion whose fields nobody sent: a null goes for each member `fields` lack
+// that the deletion may still hold, one `known` names or, inside a member, one of `last`, the last fields seen. A
+// member of the record's own that `known` does not name stays, since a newer build wrote it.
+pub fn over_deletion(fields: &Value, known: &[Field], last: Option<&Value>) -> Value {
+    let mut patch = whole(fields, known, last);
+    if let Value::Object(members) = &mut patch {
+        members.retain(|name, value| !value.is_null() || known.iter().any(|field| field.key == name));
+    }
+    patch
+}
+
+fn whole(fields: &Value, known: &[Field], last: Option<&Value>) -> Value {
+    let Value::Object(members) = fields else {
+        return fields.clone();
+    };
+    let held = match last {
+        Some(Value::Object(held)) => held,
+        _ => &Map::new(),
+    };
+    let names = known
+        .iter()
+        .map(|field| field.key)
+        .chain(held.keys().map(String::as_str));
+    let mut patch: Map<String, Value> = names.map(|name| (name.to_owned(), Value::Null)).collect();
+    for (name, value) in members {
+        let inside = match known.iter().find(|field| field.key == name).map(|field| field.ty) {
+            Some(Type::Object(inside)) => inside,
+            _ => &[],
+        };
+        patch.insert(name.clone(), whole(value, inside, held.get(name)));
+    }
+    Value::Object(patch)
 }
 
 pub fn without_nulls(value: &Value) -> Value {
