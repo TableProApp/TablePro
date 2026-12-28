@@ -1,1 +1,1 @@
-Browse a database: its objects, the rows and structure of a table, and the keys of a Redis database.
+Browse a database: its tables, views and other objects, and the rows and structure of a table.
