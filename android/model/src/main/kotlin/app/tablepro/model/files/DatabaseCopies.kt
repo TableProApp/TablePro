@@ -137,6 +137,7 @@ public class DatabaseCopies(
     /** Takes away the copies the app was still writing when it ended. For the start, before there is a new one. */
     public suspend fun discardUnended() {
         if (hasDiscarded.getAndSet(true)) return
+        files.discardOutgoing()
         files.unendedCopies().forEach { uri ->
             documents.delete(uri)
             files.endCopy(uri)
@@ -156,7 +157,7 @@ public class DatabaseCopies(
         write: suspend (File) -> Unit,
     ): Unit =
         writes.during(RunningWrite(RunningWrite.Kind.File, connectionId)) {
-            val copy = files.stageNew("copy")
+            val copy = files.newOutgoing()
             try {
                 sessions.hold(connectionId).use { sessions.connect(connectionId).backUpFile(copy.path) }
                 write(copy)

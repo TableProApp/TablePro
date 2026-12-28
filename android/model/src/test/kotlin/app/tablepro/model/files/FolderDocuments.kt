@@ -6,6 +6,9 @@ import java.io.File
 class FolderDocuments : Documents {
     val kept = mutableSetOf<String>()
 
+    /** What Android does while it makes room for a document. */
+    var makeRoom: () -> Unit = {}
+
     /** What the next writes fail with. */
     var failure: FileException? = null
 
@@ -27,6 +30,7 @@ class FolderDocuments : Documents {
         source: File,
         uri: String,
     ) {
+        makeRoom()
         failure?.let { failure ->
             // As far as a write gets that fails half way.
             if (failure.isPartial) File(uri).writeBytes(source.readBytes().copyOf(source.length().toInt() / 2))

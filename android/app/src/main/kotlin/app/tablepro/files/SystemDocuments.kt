@@ -73,17 +73,19 @@ class SystemDocuments(
         var isPartial = false
         try {
             reaching(FileProblem.Unwritable) {
-                val document =
-                    openWhole(uri.toUri())?.also { makeRoom(it, source.length()) }
-                        ?: resolver.openFileDescriptor(uri.toUri(), "wt")
-                        ?: throw FileException(FileProblem.Gone)
-                isPartial = true
-                ParcelFileDescriptor.AutoCloseOutputStream(document).use { target ->
-                    val size = source.inputStream().use { it.copyTo(target) }
-                    if (document.isFile) {
-                        // A document that was longer would keep its old end.
-                        target.channel.truncate(size)
-                        target.fd.sync()
+                source.inputStream().use { whole ->
+                    val document =
+                        openWhole(uri.toUri())?.also { makeRoom(it, source.length()) }
+                            ?: resolver.openFileDescriptor(uri.toUri(), "wt")
+                            ?: throw FileException(FileProblem.Gone)
+                    isPartial = true
+                    ParcelFileDescriptor.AutoCloseOutputStream(document).use { target ->
+                        val size = whole.copyTo(target)
+                        if (document.isFile) {
+                            // A document that was longer would keep its old end.
+                            target.channel.truncate(size)
+                            target.fd.sync()
+                        }
                     }
                 }
             }

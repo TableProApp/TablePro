@@ -83,6 +83,12 @@ public class AppFiles(
     /** An empty place for a file that is still to be made. */
     public suspend fun stageNew(name: String): File = onDisk { newFile(safeName(name)) }
 
+    /**
+     * An empty place for a file on its way out. Not in [staging]: Android empties the caches when it makes room for a
+     * document, and would take away what is about to be written there.
+     */
+    internal suspend fun newOutgoing(): File = onDisk { File(newFolder(outgoing()), "copy") }
+
     /** Moves a staged file to stay, and gives its new path. */
     public suspend fun keep(
         path: String,
@@ -143,6 +149,11 @@ public class AppFiles(
     /** The documents whose copy never ended. */
     internal suspend fun unendedCopies(): List<String> = onDisk { copies().listFiles().orEmpty().map(File::readText) }
 
+    /** Takes away what was on its way out when the app ended. */
+    internal suspend fun discardOutgoing(): Unit = onDisk { outgoing().deleteRecursively() }
+
+    private fun outgoing() = File(storage, "outgoing")
+
     private fun copies() = File(storage, "copies")
 
     private fun copyNote(uri: String) = File(copies(), uri.byteInputStream().digest())
@@ -152,9 +163,13 @@ public class AppFiles(
 
     private fun newFile(name: String): File {
         discardAbandoned()
-        val folder = File(staging, UUID.randomUUID().toString())
+        return File(newFolder(staging), name)
+    }
+
+    private fun newFolder(parent: File): File {
+        val folder = File(parent, UUID.randomUUID().toString())
         if (!folder.mkdirs()) throw FileException(FileProblem.NoSpace)
-        return File(folder, name)
+        return folder
     }
 
     // A form that was swiped away never says it is done with its file.

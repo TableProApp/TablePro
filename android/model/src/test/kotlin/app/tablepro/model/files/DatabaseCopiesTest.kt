@@ -182,6 +182,28 @@ class DatabaseCopiesTest {
         }
 
     @Test
+    fun `room made from the app's own caches does not take away what is written`() =
+        runBlocking<Unit> {
+            val document = database("shop.db", "CREATE TABLE first (id INTEGER)")
+            val connection = kept(document)
+            documents.makeRoom = { staging.listFiles().orEmpty().forEach { it.deleteRecursively() } }
+
+            assertTrue(copies.saveBack(connection.id, connection.path, replaceChanged = false))
+
+            assertEquals(listOf("first"), tables(document))
+        }
+
+    @Test
+    fun `what was on its way out when the app ended is taken away`() =
+        runBlocking<Unit> {
+            val left = files.newOutgoing().apply { writeText("half") }
+
+            copies.discardUnended()
+
+            assertFalse(left.exists())
+        }
+
+    @Test
     fun `half a copy does not stay, now or after the app ended`() =
         runBlocking<Unit> {
             val connection = kept(database("shop.db", "CREATE TABLE first (id INTEGER)"))
