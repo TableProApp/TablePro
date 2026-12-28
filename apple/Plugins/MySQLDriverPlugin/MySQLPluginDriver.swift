@@ -1478,7 +1478,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     func generateColumnDefinitionSQL(column: PluginColumnDefinition) -> String? {
         guard !flavor.isDatabend else { return DatabendCatalog.columnDefinitionSQL(column) }
         return mysqlColumnDefinitionSQL(
-            column.keepingInvisible(serverHasInvisibleColumns), isMariaDB: flavor.isMariaDB
+            column.keepingInvisible(serverHasInvisibleColumns, onMariaDB: flavor.isMariaDB), isMariaDB: flavor.isMariaDB
         )
     }
 
@@ -1498,7 +1498,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         let definition = flavor.isDatabend
             ? DatabendCatalog.columnDefinitionSQL(column)
             : mysqlColumnDefinitionSQL(
-                column.keepingInvisible(serverHasInvisibleColumns), isMariaDB: flavor.isMariaDB
+                column.keepingInvisible(serverHasInvisibleColumns, onMariaDB: flavor.isMariaDB), isMariaDB: flavor.isMariaDB
             )
         return literalSpelling.respelled("ALTER TABLE \(quoteIdentifier(table)) ADD COLUMN \(definition)")
     }
@@ -1522,9 +1522,12 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         let check = isMariaDB
             ? MySQLColumnChecks.restated(newColumn.columnCheck, renaming: oldColumn.name, to: newColumn.name)
             : nil
-        // A proxy can report an older version than its server, so a column that already is invisible settles it.
+        // A proxy can report an older version than its server, so a column that already is invisible settles it. It stays
+        // so in an edit MariaDB refuses, which says why, rather than turn visible unasked.
         let definition = mysqlColumnDefinitionSQL(
-            newColumn.keepingInvisible(oldColumn.isInvisible || serverHasInvisibleColumns),
+            newColumn.keepingInvisible(
+                oldColumn.isInvisible || serverHasInvisibleColumns, onMariaDB: isMariaDB && !oldColumn.isInvisible
+            ),
             isMariaDB: isMariaDB,
             columnCheck: check
         )

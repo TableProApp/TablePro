@@ -135,9 +135,11 @@ nonisolated internal func mysqlCharacterSetClauses(_ column: PluginColumnDefinit
 }
 
 internal extension PluginColumnDefinition {
-    // A column copied from a newer server is written without the INVISIBLE this one cannot read.
-    nonisolated func keepingInvisible(_ serverTakesIt: Bool) -> PluginColumnDefinition {
-        guard isInvisible, !serverTakesIt else { return self }
+    // A column copied from another server is written without the INVISIBLE this one cannot read. MariaDB also refuses it
+    // on a required column with no default (4108), which MySQL creates.
+    nonisolated func keepingInvisible(_ serverTakesIt: Bool, onMariaDB: Bool) -> PluginColumnDefinition {
+        let mariaDBTakesIt = isNullable || autoIncrement || defaultValue != nil || generationExpression?.isEmpty == false
+        guard isInvisible, !serverTakesIt || (onMariaDB && !mariaDBTakesIt) else { return self }
         var visible = self
         visible.isInvisible = false
         return visible

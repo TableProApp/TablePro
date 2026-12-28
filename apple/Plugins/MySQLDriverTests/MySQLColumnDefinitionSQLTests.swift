@@ -801,8 +801,8 @@ struct MySQLColumnDefinitionSQLTests {
     @Test("A server too old for INVISIBLE gets the column without it")
     func invisibleIsLeftOutForAnOldServer() {
         let column = hidden(PluginColumnDefinition(name: "n", dataType: "INT"))
-        #expect(mysqlColumnDefinitionSQL(column.keepingInvisible(false)) == "`n` INT NULL")
-        #expect(mysqlColumnDefinitionSQL(column.keepingInvisible(true)) == "`n` INT NULL INVISIBLE")
+        #expect(mysqlColumnDefinitionSQL(column.keepingInvisible(false, onMariaDB: false)) == "`n` INT NULL")
+        #expect(mysqlColumnDefinitionSQL(column.keepingInvisible(true, onMariaDB: true)) == "`n` INT NULL INVISIBLE")
     }
 
     @Test("A backtick in a column name is escaped")

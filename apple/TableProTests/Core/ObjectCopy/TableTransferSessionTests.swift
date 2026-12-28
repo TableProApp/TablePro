@@ -43,7 +43,8 @@ struct TableTransferSessionTests {
         source: DatabaseEndpoint? = nil,
         schemas: [String] = [],
         tables: @escaping @MainActor (String?) throws -> [String] = { _ in ["clicks", "orders", "users"] },
-        columns: @escaping @MainActor (String, String) -> [String] = { _, _ in ["id", "name"] }
+        columns: @escaping @MainActor (String, String) -> [String] = { _, _ in ["id", "name"] },
+        generated: Set<String> = []
     ) -> TableTransferSession {
         let source = source ?? Self.source
         return TableTransferSession(
@@ -58,7 +59,11 @@ struct TableTransferSessionTests {
                     return names.map { TableInfo(name: $0, type: .table, rowCount: nil) }
                         + [TableInfo(name: "recent", type: .view, rowCount: nil)]
                 },
-                columns: { table, scope in columns(table, scope.database) }
+                columns: { table, scope in
+                    columns(table, scope.database).map {
+                        PluginColumnInfo(name: $0, dataType: "TEXT", isGenerated: generated.contains($0))
+                    }
+                }
             )
         )
     }
@@ -119,6 +124,14 @@ struct TableTransferSessionTests {
         await transfer.adopt(TableTransferInput(seed: seed, target: Self.warehouse))
         #expect(transfer.disabledReason == nil)
         #expect(transfer.canCopy)
+    }
+
+    @Test("A generated column of the destination is not written to")
+    func generatedTargetColumnIsNotMapped() async {
+        let transfer = Self.session(columns: { _, _ in ["n", "doubled"] }, generated: ["doubled"])
+        await transfer.adopt(TableTransferInput(seed: Self.ticked("orders"), target: Self.warehouse))
+        #expect(transfer.mapping(for: "orders") == ["n": "n"])
+        #expect(transfer.match(for: "orders") == .mapped(count: 1, skipped: 1))
     }
 
     @Test("Each ticked table says how its columns pair, and a new target pairs them again")

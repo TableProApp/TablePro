@@ -19,9 +19,12 @@ nonisolated internal func mysqlCreateTableSQL(
 ) -> String? {
     guard !definition.columns.isEmpty else { return nil }
 
+    // Neither server creates a table with no visible column, which is what an account that reads only the invisible
+    // ones sees.
+    let hasVisibleColumn = definition.columns.contains { !$0.isInvisible }
     var parts = definition.columns.map {
         mysqlColumnDefinitionSQL(
-            $0.keepingInvisible(takesInvisible && (!isMariaDB || mariaDBTakesInvisible($0))), isMariaDB: isMariaDB
+            $0.keepingInvisible(takesInvisible && hasVisibleColumn, onMariaDB: isMariaDB), isMariaDB: isMariaDB
         )
     }
 
@@ -56,12 +59,6 @@ nonisolated internal func mysqlCreateTableSQL(
     }
 
     return sql + ";"
-}
-
-// MariaDB refuses a required invisible column with no default (4108), which MySQL creates.
-nonisolated private func mariaDBTakesInvisible(_ column: PluginColumnDefinition) -> Bool {
-    column.isNullable || column.autoIncrement || column.defaultValue != nil
-        || column.generationExpression?.isEmpty == false
 }
 
 nonisolated internal enum MySQLIndexKeyPart: Equatable {
