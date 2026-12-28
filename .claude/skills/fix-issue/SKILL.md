@@ -14,7 +14,9 @@ description: >-
 
 A run ends with one open, green pull request that fixes the problem at its cause, and a paired docs pull request when people will see the change.
 
-Running the skill covers the whole job: branch, fix, push, open the pull request. Ask only when the expected behavior really could be two things, and keep working on the rest while you wait. A proposed fix in the report is a hint. If research shows a better way, do that and say why.
+Running the skill covers the whole job: branch, fix, push, open the pull request. Ask only when the expected behavior really could be two things, and keep working on the rest while you wait.
+
+The report can be wrong, and so can the request. Check the cause it names, the fix it proposes and the behavior it asks for against the code, the platform's docs and what the database really does. If there's a better way to solve the problem, do that and say why in the pull request. If the behavior it asks for is wrong, or the app is already right, don't build it: show the user the evidence, say what you'd do instead, and let them decide.
 
 Don't force-push, rewrite published history, touch tags or `release/*` branches, publish plugins or libraries, deploy a CloudKit schema, or discard changes you didn't make. If the fix needs one of those, do everything up to it and name the step in the pull request.
 
