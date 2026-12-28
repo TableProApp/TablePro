@@ -34,7 +34,7 @@ use crate::server_product::ServerProduct;
 const BIT_CAST: &str = "varbit";
 
 /// `"char"` as the catalogue read names a cast to it.
-const ONE_BYTE_CHAR: &str = "pg_catalog.\"char\"";
+pub(crate) const ONE_BYTE_CHAR: &str = "pg_catalog.\"char\"";
 
 /// How PostgreSQL spells the SQL the app generates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
