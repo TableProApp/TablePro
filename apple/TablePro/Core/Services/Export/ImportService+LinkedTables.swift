@@ -121,7 +121,6 @@ internal extension ImportService {
         currentIndex: inout Int
     ) async throws {
         var sinks: [Int: ImportDataSinkAdapter] = [:]
-        let heldTransaction = run.snapshot.currentState.holdsTransaction
         for index in steps.flatMap(\.deletes).flatMap(order.emptyingRuns(of:)) {
             currentIndex = index
             let sink = emptyingSink(for: files[index], index: index, driver: driver, schema: schema)
@@ -130,8 +129,6 @@ internal extension ImportService {
             try await sink.prepareRowWrites()
             sinks[index] = sink
         }
-        // A driver can answer the columns after one of its reads ended the transaction.
-        if heldTransaction, run.snapshot.currentState == .idle { throw ImportTransactionLostError() }
         var unverified = stamps
         for step in steps {
             if !step.unlinks.isEmpty { run.record { $0.clearsKeys = true } }

@@ -469,6 +469,19 @@ struct CircularImportTests {
         #expect(driver.writes.isEmpty)
     }
 
+    @Test("A column read that ends the transaction as a file starts writes no row")
+    func columnReadThatEndsTheTransactionOfAFile() async throws {
+        let driver = employees()
+        driver.enforcesKeys = false
+        driver.endsTransactionOnColumnRead = true
+        let fixture = try LinkedFixture(driver, policy: rollBack)
+        defer { fixture.cleanup() }
+        let report = try await fixture.importFiles(["Employee"], keeping: ["Employee"])
+
+        #expect(report.ending == .failed(file: 0))
+        #expect(driver.writes.isEmpty)
+    }
+
     @Test("Checks that cannot be turned back on take the import with them", arguments: [[0], [3]])
     func failedRestoreIsRolledBack(brokenRowCounts: [Int]) async throws {
         let driver = employees()

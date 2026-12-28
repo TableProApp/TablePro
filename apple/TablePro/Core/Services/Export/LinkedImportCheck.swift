@@ -70,7 +70,7 @@ internal struct ImportFileStamp: Equatable {
     private let fileNumber: Int?
 
     internal init(of url: URL) {
-        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.resolvingSymlinksInPath().path)
         size = attributes?[.size] as? Int
         modified = attributes?[.modificationDate] as? Date
         fileNumber = attributes?[.systemFileNumber] as? Int

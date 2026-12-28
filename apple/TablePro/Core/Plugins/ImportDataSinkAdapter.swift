@@ -186,6 +186,8 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
             }
         }
         if let skippedFailure, await readEndedTransaction(heldBefore: heldTransaction) { throw skippedFailure }
+        // A driver can answer the columns after one of its reads ended the transaction.
+        if heldTransaction, importControl?.run.snapshot.currentState == .idle { throw ImportTransactionLostError() }
         let values = ImportTargetValues(
             columns: (read ?? []).map {
                 (name: $0.name, typeName: $0.typeNameForClassification, isGenerated: $0.isGenerated)
