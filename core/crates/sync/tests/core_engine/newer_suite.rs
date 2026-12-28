@@ -14,7 +14,7 @@ use tablepro_sync::api::key_flows::{
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{HeldRow, KeyVersionState, Row, RowKey, RowRange, StoppedCause, Table};
 use tablepro_sync::api::team_encryption::TeamAccess;
-use tablepro_sync::api::team_library::{TeamLibraryControl, TeamLibraryError};
+use tablepro_sync::api::team_library::{LibraryPlace, QueryMove, TeamLibraryControl, TeamLibraryError};
 use tablepro_sync::keys::{Clock as _, SystemClock};
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::ScopeOwner;
@@ -870,6 +870,37 @@ async fn an_encrypted_team_past_this_suite_still_shows_and_sends_nothing() {
     let library = world.editor.sync.team_library().await.unwrap().remove(0);
     assert_eq!(library.access, Some(TeamAccess::UpdateNeeded));
     assert!(world.editor.keys.team_keys(team).await.unwrap().needs_update);
+}
+
+#[tokio::test]
+async fn a_move_from_a_team_this_account_opens_nothing_of_says_to_update() {
+    let world = shared_world().await;
+    let (editor, team) = (&world.editor, world.team);
+    world.owner.keys.rotate_team(team, vec![editor.account]).await.unwrap();
+    editor.pass().await;
+    assert_eq!(access(editor).await, Some(TeamAccess::WaitingForConfirmation));
+    let version = format!("{}/team/3", uuid_to_wire(team.0));
+    plant(
+        &world.server,
+        editor.account,
+        ScopeName::Team(team),
+        "key.version",
+        &version,
+    );
+    editor.pass().await;
+
+    let refused = editor
+        .sync
+        .move_queries(QueryMove {
+            from: LibraryPlace::Team(team),
+            to: LibraryPlace::Personal,
+            folder: None,
+            items: Vec::new(),
+        })
+        .await;
+
+    assert_eq!(access(editor).await, Some(TeamAccess::UpdateNeeded));
+    assert_eq!(refused.unwrap_err().code(), TeamLibraryError::UpdateNeeded.code());
 }
 
 #[tokio::test]
