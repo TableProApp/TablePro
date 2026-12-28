@@ -12,9 +12,17 @@ public class TableProException(
 ) : Exception("${info.code}: ${info.message}") {
     public val code: String get() = info.code
 
+    /**
+     * Whether it is the person's own choice and no failure: they stopped it, dismissed its question or closed its
+     * connection.
+     */
+    public val isCancelled: Boolean get() = code == CANCELLED || code == STATEMENT_CANCELLED
+
     public companion object {
-        /** The code of a call that ended because a question was dismissed, or its connection closed by someone else. */
-        public const val CANCELLED: String = "cancelled"
+        private const val CANCELLED = "cancelled"
+
+        /** What the core gives as the cause of a save that was stopped after its first statement. */
+        private const val STATEMENT_CANCELLED = "driver.cancelled"
 
         public fun cancelled(): TableProException = of(CANCELLED, "the call was cancelled")
 

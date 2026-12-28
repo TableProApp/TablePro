@@ -19,6 +19,8 @@ public data class QueryState(
     /** What went with a connection that was lost since the last run. */
     public val lost: SessionLoss? = null,
     public val transaction: TransactionState = TransactionState.None,
+    /** Why the transaction did not end the way the person asked: [TransactionEnd.Refused] or [TransactionEnd.Lost]. */
+    public val notEnded: TransactionEnd? = null,
     /** The database the next statement runs in, once the query has a connection. */
     public val database: String? = null,
 )

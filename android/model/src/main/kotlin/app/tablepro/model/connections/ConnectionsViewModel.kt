@@ -183,8 +183,7 @@ public class ConnectionsViewModel
                         work()
                     } catch (error: TableProException) {
                         // Dismissing the question for a password is an answer, not a failure.
-                        val isDismissed = error.code == TableProException.CANCELLED
-                        CommandOutcome.Failed(command, name, error).takeUnless { isDismissed }
+                        CommandOutcome.Failed(command, name, error).takeUnless { error.isCancelled }
                     } catch (error: IOException) {
                         CommandOutcome.Failed(command, name, error)
                     } finally {

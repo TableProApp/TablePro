@@ -222,13 +222,38 @@ class RowScreenTest {
 
     @Test
     fun `on a phone the ways to the rows around are at the bottom, and where the row is stays readable`() {
-        val row = RowUiState.Viewing(2, hasPrevious = true, hasNext = true, emptyList(), isInTable = true, lock = null)
-        show(row)
+        show(viewing)
 
         val bar = compose.onNodeWithText("customers · Shop").getUnclippedBoundsInRoot()
         val next = compose.onNodeWithContentDescription("Next row").getUnclippedBoundsInRoot()
         assertTrue("$next is below $bar", next.top > bar.bottom)
     }
+
+    @Test
+    fun `a save that was stopped is no error`() {
+        show(editing(step = SaveStep.Stopped))
+
+        compose.onNodeWithText("Nothing was saved").assertIsDisplayed()
+        compose.onNodeWithText("Error code", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a delete that was stopped is no error`() {
+        show(viewing.copy(delete = SaveStep.Stopped))
+
+        compose.onNodeWithText("Nothing was deleted").assertIsDisplayed()
+        compose.onNodeWithText("Error code", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a row that was saved but not read again is not called unsaved`() {
+        show(RowUiState.Failed(TableProException.timedOut(), wasSaved = true))
+
+        compose.onNodeWithText("The row was saved, but it couldn’t be read again").assertIsDisplayed()
+    }
+
+    private val viewing =
+        RowUiState.Viewing(2, hasPrevious = true, hasNext = true, emptyList(), isInTable = true, lock = null)
 
     private fun editing(
         field: EditField? = null,
