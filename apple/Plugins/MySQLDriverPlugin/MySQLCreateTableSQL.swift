@@ -20,7 +20,9 @@ nonisolated internal func mysqlCreateTableSQL(
     guard !definition.columns.isEmpty else { return nil }
 
     var parts = definition.columns.map {
-        mysqlColumnDefinitionSQL($0.keepingInvisible(takesInvisible), isMariaDB: isMariaDB)
+        mysqlColumnDefinitionSQL(
+            $0.keepingInvisible(takesInvisible && (!isMariaDB || mariaDBTakesInvisible($0))), isMariaDB: isMariaDB
+        )
     }
 
     var keyColumns = definition.primaryKeyColumns
@@ -54,6 +56,12 @@ nonisolated internal func mysqlCreateTableSQL(
     }
 
     return sql + ";"
+}
+
+// MariaDB refuses a required invisible column with no default (4108), which MySQL creates.
+nonisolated private func mariaDBTakesInvisible(_ column: PluginColumnDefinition) -> Bool {
+    column.isNullable || column.autoIncrement || column.defaultValue != nil
+        || column.generationExpression?.isEmpty == false
 }
 
 nonisolated internal enum MySQLIndexKeyPart: Equatable {

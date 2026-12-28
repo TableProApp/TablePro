@@ -43,6 +43,20 @@ struct MySQLCreateTableTests {
         #expect(!old.contains("INVISIBLE"))
     }
 
+    @Test("MariaDB gets a required column with no default as a visible one, since it refuses it invisible")
+    func requiredInvisibleColumnOnMariaDB() throws {
+        var tenant = PluginColumnDefinition(name: "tenant_id", dataType: "INT", isNullable: false)
+        tenant.isInvisible = true
+        var region = PluginColumnDefinition(name: "region", dataType: "INT", isNullable: false, defaultValue: "1")
+        region.isInvisible = true
+        let definition = PluginCreateTableDefinition(tableName: "t", columns: [tenant, region])
+        let mariaDB = try #require(mysqlCreateTableSQL(definition: definition, isMariaDB: true))
+        #expect(mariaDB.contains("`tenant_id` INT NOT NULL,"))
+        #expect(mariaDB.contains("`region` INT NOT NULL DEFAULT 1 INVISIBLE"))
+        let mySQL = try #require(mysqlCreateTableSQL(definition: definition, isMariaDB: false))
+        #expect(mySQL.contains("`tenant_id` INT NOT NULL INVISIBLE"))
+    }
+
     @Test("empty columns returns nil")
     func emptyColumns() {
         let definition = PluginCreateTableDefinition(tableName: "empty", columns: [])
