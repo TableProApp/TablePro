@@ -28,6 +28,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -45,12 +47,22 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.ui.NavDisplay
 import app.tablepro.R
+import app.tablepro.browse.ObjectsActions
+import app.tablepro.browse.UnsavedChangesDialog
+import app.tablepro.browse.rememberUnsavedChanges
+import app.tablepro.common.PageBar
+import app.tablepro.common.Place
 import app.tablepro.common.hasRail
 import app.tablepro.ffi.SessionHealthTag
+import app.tablepro.interop.Environment
+import app.tablepro.model.browse.ObjectsViewModel
+import app.tablepro.model.connections.ConnectionItem
 import app.tablepro.model.workspace.DisconnectViewModel
 import app.tablepro.model.workspace.WorkspaceStatus
 import app.tablepro.model.workspace.WorkspaceUiState
 import app.tablepro.model.workspace.WorkspaceViewModel
+import app.tablepro.navigation.rememberPanes
+import app.tablepro.workspace.bar.WorkspaceBarActions
 
 enum class WorkspaceSection(
     @StringRes val label: Int,
@@ -67,20 +79,41 @@ fun WorkspaceScreen(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     viewModel: WorkspaceViewModel,
+    objects: ObjectsViewModel,
     disconnecting: DisconnectViewModel,
 ) {
     var current by rememberSaveable { mutableStateOf(WorkspaceSection.Objects) }
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val isChoosing = rememberSaveable { mutableStateOf(false) }
+    val uiState = viewModel.uiState.collectAsStateWithLifecycle()
+    val objectsState = objects.uiState.collectAsStateWithLifecycle()
+    val unsaved = rememberUnsavedChanges()
+    val on =
+        remember(viewModel, objects, disconnecting, unsaved) {
+            WorkspaceBarActions(
+                onChoose = { isChoosing.value = it },
+                onOpenDatabase = objects::openDatabase,
+                onOpenSchema = objects::openSchema,
+                onShowInfo = viewModel::showInfo,
+                onCloseInfo = viewModel::closeInfo,
+                onDisconnect = { unsaved.leave(disconnecting::disconnect) },
+            )
+        }
+    val onObjects =
+        remember(objects) {
+            ObjectsActions(
+                onSearch = objects::search,
+                onRefresh = objects::refresh,
+                onRetry = objects::retry,
+                onDismissError = objects::dismissError,
+            )
+        }
+    val shared =
+        remember(connectionId, on, onObjects) {
+            SharedWorkspace(connectionId, unsaved, on, onObjects, uiState, objectsState, isChoosing)
+        }
     WorkspaceScreen(
-        uiState = uiState,
-        sections =
-            rememberSections(
-                connectionId,
-                uiState.name.orEmpty(),
-                onLeave = onBack,
-                onDisconnect = disconnecting::disconnect,
-                onShow = { current = it },
-            ),
+        uiState = uiState.value,
+        sections = rememberSections(shared, onLeave = onBack, onShow = { current = it }),
         current = current,
         onSelect = { current = it },
         onBack = onBack,
@@ -89,9 +122,12 @@ fun WorkspaceScreen(
         onForgetHostKey = viewModel::forgetHostKey,
         onEdit = onEdit,
     )
+    UnsavedChangesDialog(unsaved)
     val question by disconnecting.question.collectAsStateWithLifecycle()
     DisconnectDialog(
-        uiState.name.orEmpty(),
+        uiState.value.connection
+            ?.name
+            .orEmpty(),
         question,
         DisconnectActions(
             onDisconnect = disconnecting::disconnectNow,
@@ -99,6 +135,9 @@ fun WorkspaceScreen(
             onDismiss = disconnecting::dismiss,
         ),
     )
+    val isDone by disconnecting.isDone.collectAsStateWithLifecycle()
+    val currentOnBack by rememberUpdatedState(onBack)
+    if (isDone) LaunchedEffect(Unit) { currentOnBack() }
 }
 
 @Composable
@@ -140,7 +179,7 @@ internal fun WorkspaceScreen(
         if (status is WorkspaceStatus.Connected) {
             Connected(status, shown, current, onSelect, onReconnect, onForgetHostKey)
         } else {
-            NotOpen(uiState.name, onBack) {
+            NotOpen(uiState.connection, onBack) {
                 ConnectStatus(status, onConnect, onForgetHostKey, onEdit, it)
             }
         }
@@ -156,7 +195,6 @@ private fun Connected(
     onReconnect: () -> Unit,
     onForgetHostKey: () -> Unit,
 ) {
-    // The other sections are one step from Objects, and Objects is one step from the connections.
     BackHandler(enabled = current != WorkspaceSection.Objects) { onSelect(WorkspaceSection.Objects) }
     Column {
         val isHealthy = status.health == SessionHealthTag.Online
@@ -180,21 +218,18 @@ private fun NewQueryButton(onClick: () -> Unit) =
 private val KeyEvent.isNewQuery get() = type == KeyEventType.KeyDown && isCtrlPressed && key == Key.N
 
 /** The connection is not there yet, or no more, so there is no section to show. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NotOpen(
-    name: String?,
+    connection: ConnectionItem?,
     onBack: () -> Unit,
     content: @Composable (Modifier) -> Unit,
 ) = Scaffold(
     topBar = {
-        TopAppBar(
-            title = { Text(name.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            navigationIcon = {
-                IconButton(onClick = onBack) {
-                    Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back))
-                }
-            },
+        PageBar(
+            title = connection?.name.orEmpty(),
+            place = Place(environment = connection?.environment ?: Environment.None),
+            detail = connection?.address.orEmpty(),
+            onBack = onBack,
         )
     },
 ) { insets -> content(Modifier.padding(insets)) }

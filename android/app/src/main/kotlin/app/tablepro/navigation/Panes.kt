@@ -1,6 +1,6 @@
 @file:OptIn(ExperimentalMaterial3AdaptiveApi::class)
 
-package app.tablepro.workspace
+package app.tablepro.navigation
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -27,21 +27,25 @@ import kotlin.math.min
 
 // Which pages share a wide window: one below 840 dp, two from there, and three from 1600. Material's scaffold lays them
 // out. Left alone it takes three from 1200, where a table between a list and a row is a few columns wide.
+//
+// Material still marks this API as experimental, so the rest of the app reaches it only through this file.
 
-internal object Panes {
+/** What a page is to the ones beside it. Only pages of one [group] share a window. */
+internal class Panes(
+    private val group: Any,
+) {
     /** [nothingOpen] is beside the list until something is opened from it. */
-    fun list(
-        section: WorkspaceSection,
-        nothingOpen: @Composable () -> Unit,
-    ): Map<String, Any> = ListDetailSceneStrategy.listPane(section) { nothingOpen() }
+    fun list(nothingOpen: @Composable () -> Unit): Map<String, Any> =
+        ListDetailSceneStrategy.listPane(group) { nothingOpen() }
 
-    fun detail(section: WorkspaceSection): Map<String, Any> = ListDetailSceneStrategy.detailPane(section)
+    fun detail(): Map<String, Any> = ListDetailSceneStrategy.detailPane(group)
 
-    fun extra(section: WorkspaceSection): Map<String, Any> = ListDetailSceneStrategy.extraPane(section)
+    fun extra(): Map<String, Any> = ListDetailSceneStrategy.extraPane(group)
 }
 
+/** [isAlone] is a list with nothing to choose. It has the window to itself, since the other half would be blank. */
 @Composable
-internal fun rememberPanes(): SceneStrategy<NavKey> {
+internal fun rememberPanes(isAlone: Boolean = false): SceneStrategy<NavKey> {
     val window = currentWindowAdaptiveInfoV2()
     val material = calculatePaneScaffoldDirective(window)
     val isMedium = window.windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
@@ -50,7 +54,11 @@ internal fun rememberPanes(): SceneStrategy<NavKey> {
         directive =
             material.copy(
                 maxHorizontalPartitions =
-                    if (isRoomy) material.maxHorizontalPartitions else min(material.maxHorizontalPartitions, 2),
+                    when {
+                        isAlone -> 1
+                        isRoomy -> material.maxHorizontalPartitions
+                        else -> min(material.maxHorizontalPartitions, 2)
+                    },
                 // A tall phone would get two half pages, one over the other.
                 maxVerticalPartitions = if (isMedium) material.maxVerticalPartitions else 1,
             ),
@@ -71,13 +79,6 @@ private fun ThreePaneScaffoldScope.PaneHandle(panes: PaneExpansionState) {
         interactionSource = interactions,
     )
 }
-
-/** Whether two pages fit beside each other. */
-@Composable
-internal fun isWideWindow(): Boolean =
-    currentWindowAdaptiveInfoV2()
-        .windowSizeClass
-        .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND)
 
 /** Whether the page this is called from shares the window with others. */
 @Composable

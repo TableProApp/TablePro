@@ -67,15 +67,19 @@ public class OpenQuery internal constructor(
             }
         }
 
-    /** Sends [plan], whose text starts at [offset] in the query. Null when something runs already. */
+    /**
+     * Sends [plan], whose text starts at [offset] in the query. [database] is where a query begins that has no line to
+     * the server yet, and null the one its connection was saved with. Null when something runs already.
+     */
     public fun run(
         plan: ScriptPlanInfo,
         sql: String,
         offset: Int,
+        database: String? = null,
     ): Job? =
         start {
             try {
-                perform(plan, offset, ::show)?.let { ended -> record(sql, ended) }
+                perform(plan, offset, database, ::show)?.let { ended -> record(sql, ended) }
             } catch (error: TableProException) {
                 mutableState.update { it.copy(failure = error) }
             }
@@ -97,7 +101,7 @@ public class OpenQuery internal constructor(
                     val session = sessions.connect(key.connectionId)
                     val engine = core.await().engines.find { it.id == session.driverId }
                     val plan = session.plan(endTransactionSql(engine?.dataModel, commit))
-                    val results = perform(plan, offset = 0) { _, _ -> }?.results
+                    val results = perform(plan, offset = 0, database = null) { _, _ -> }?.results
                     when (val failure = results?.failure) {
                         is QueryEntry.Failed -> TransactionEnd.Refused(failure.error)
                         null -> if (results == null || results.isStopped) TransactionEnd.Unsure else TransactionEnd.Done
@@ -158,13 +162,14 @@ public class OpenQuery internal constructor(
     private suspend fun perform(
         plan: ScriptPlanInfo,
         offset: Int,
+        database: String?,
         progress: (RunRows, QueryResults) -> Unit,
     ): EndedRun? =
         // The connection stays open until this ends, also when the last window goes.
         sessions.hold(key.connectionId).use {
             val session = sessions.connect(key.connectionId)
-            val line = line(session) ?: return null
-            val database = line.editor.database ?: session.database
+            val line = line(session, database) ?: return null
+            val ranIn = line.editor.database ?: session.database
             val startedAtMs = System.currentTimeMillis()
             currentCoroutineContext().ensureActive()
             val run =
@@ -187,17 +192,20 @@ public class OpenQuery internal constructor(
                 } finally {
                     if (shown !== rows) rows.close()
                 }
-                EndedRun(session, database, startedAtMs, reader.results)
+                EndedRun(session, ranIn, startedAtMs, reader.results)
             }
         }
 
-    private suspend fun line(session: DatabaseSession): Line? {
+    private suspend fun line(
+        session: DatabaseSession,
+        database: String?,
+    ): Line? {
         line?.let { line ->
             if (line.session === session && line.editor.loss() == null) return line
             lose(line)
             if (state.value.lost != null) return null
         }
-        return Line(session, session.openEditor()).also { line = it }
+        return Line(session, session.openEditor(database)).also { line = it }
     }
 
     private suspend fun finish(

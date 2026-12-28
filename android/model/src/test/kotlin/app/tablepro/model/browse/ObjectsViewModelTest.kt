@@ -69,4 +69,23 @@ class ObjectsViewModelTest {
                 list?.sections?.any { section -> section.objects.any { it.name == "refunds" } } == true
             }
         }
+
+    @Test
+    fun `a query begins in the picked database, and the one the connection was saved with needs no name`() {
+        val apart = ObjectsUiState(databases = Places(listOf("shop", "archive"), 0, "archive"), savedDatabase = "shop")
+        assertEquals("archive", apart.queryDatabase)
+        assertEquals("archive", apart.sessionDatabase)
+
+        val saved = apart.copy(databases = Places(listOf("shop", "archive"), 0, "shop"))
+        assertNull(saved.queryDatabase)
+        assertNull(saved.sessionDatabase)
+    }
+
+    @Test
+    fun `databases that are schemas share the connection's session`() {
+        val picked = ObjectsUiState(databases = Places(listOf("shop"), 0, "shop"), databasesAreSchemas = true)
+
+        assertEquals("shop", picked.queryDatabase)
+        assertNull(picked.sessionDatabase)
+    }
 }

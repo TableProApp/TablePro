@@ -10,11 +10,26 @@
     <string name="yes">Yes</string>
     <string name="no">No</string>
     <string name="more_options">More options</string>
+    <string name="clear_selection">Clear selection</string>
+    <string name="clear_search">Clear search</string>
+    <string name="nothing_matches">Nothing matches “%1$s”</string>
+    <string name="open">Open</string>
+    <string name="copy">Copy</string>
+    <string name="delete">Delete</string>
+    <string name="save">Save</string>
+    <string name="stop">Stop</string>
+    <string name="discard">Discard</string>
+    <string name="keep_editing">Keep editing</string>
+    <string name="undo">Undo</string>
+    <string name="options_for">Options for %1$s</string>
     <string name="error_code">Error code: %1$s</string>
 
     <string name="workspace_objects">Objects</string>
     <string name="workspace_queries">Queries</string>
     <string name="workspace_history">History</string>
+    <!-- The line under a connection's name in the bar, which opens the list of databases. -->
+    <string name="place_choose">Choose another place</string>
+    <string name="connection_info">Connection info</string>
     <string name="workspace_connecting">Connecting</string>
     <string name="workspace_connect_failed">Couldn’t connect</string>
     <string name="workspace_disconnected">Disconnected</string>

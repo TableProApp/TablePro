@@ -50,12 +50,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.core.layout.WindowSizeClass
 import app.tablepro.R
 import app.tablepro.background.NotificationsAsk
-import app.tablepro.browse.BarButton
-import app.tablepro.browse.PageBar
+import app.tablepro.common.BarButton
 import app.tablepro.common.ErrorNotice
 import app.tablepro.common.LoadingPlaceholder
+import app.tablepro.common.Notice
+import app.tablepro.common.NoticeAction
+import app.tablepro.common.PageBar
+import app.tablepro.common.Place
 import app.tablepro.common.Placeholder
 import app.tablepro.common.errorDetails
+import app.tablepro.common.isTallWindow
 import app.tablepro.common.rememberIsLate
 import app.tablepro.interop.TableProException
 import app.tablepro.model.query.DraftState
@@ -71,12 +75,13 @@ import app.tablepro.model.query.TransactionViewModel
 import kotlinx.coroutines.launch
 
 /**
- * Where a query is written and run. [isWide] puts Run in the app bar, since there is no thumb to be near of. [onBack]
+ * Where a query is written and run. [database] is the one picked in the window, where a query begins. [isWide] puts Run in the app bar, since there is no thumb to be near of. [onBack]
  * is null beside the list it was opened from.
  */
 @Composable
 fun QueryScreen(
-    connectionName: String,
+    place: Place,
+    database: String?,
     isWide: Boolean,
     onBack: (() -> Unit)?,
     onShowResults: () -> Unit,
@@ -95,11 +100,12 @@ fun QueryScreen(
     val run = { range: QueryRange ->
         text.field?.let {
             text.runs()
-            viewModel.run(it.text, range)
+            viewModel.run(it.text, range, database)
         }
         Unit
     }
     QueryScreen(
+        place = place.copy(database = uiState.query.database ?: database ?: uiState.database),
         uiState = uiState,
         transaction = transaction,
         text = text,
@@ -133,7 +139,6 @@ fun QueryScreen(
                     },
             ),
         modifier = modifier,
-        connectionName = connectionName,
         wasAskedForNotifications = wasAsked,
     )
 }
@@ -156,6 +161,7 @@ class QueryActions(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun QueryScreen(
+    place: Place,
     uiState: QueryUiState,
     transaction: TransactionUiState,
     text: QueryText,
@@ -163,7 +169,6 @@ fun QueryScreen(
     areResultsShown: Boolean,
     actions: QueryActions,
     modifier: Modifier = Modifier,
-    connectionName: String = "",
     wasAskedForNotifications: Boolean = true,
 ) {
     val snackbar = remember { SnackbarHostState() }
@@ -174,16 +179,11 @@ fun QueryScreen(
 
     val canRun = field != null && field.text.isNotBlank()
     // On a phone on its side the keyboard leaves two lines or so, and the text needs them more than the keys do.
-    val hasRoomForKeys =
-        currentWindowAdaptiveInfoV2()
-            .windowSizeClass
-            .isHeightAtLeastBreakpoint(WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND)
-    val areKeysShown = WindowInsets.isImeVisible && !hasHardwareKeyboard() && hasRoomForKeys
+    val areKeysShown = WindowInsets.isImeVisible && !hasHardwareKeyboard() && isTallWindow()
     Scaffold(
         modifier = modifier.onPreviewKeyEvent { actions.run.onKey(it) },
         topBar = {
-            val place = listOfNotNull(uiState.connection?.name ?: connectionName, uiState.connection?.database)
-            PageBar(stringResource(R.string.query_title), place.joinToString(" · "), onBack = actions.onBack) {
+            PageBar(stringResource(R.string.query_title), place = place, onBack = actions.onBack) {
                 if (query.results != null && !areResultsShown) {
                     BarButton(R.drawable.ic_table, stringResource(R.string.query_show_results), actions.onShowResults)
                 }
@@ -300,7 +300,7 @@ private fun RunError(
 ) {
     if (onShowResults != null) NoticeAction(stringResource(R.string.query_show_results), onClick = onShowResults)
     if (line != null) NoticeAction(stringResource(R.string.query_go_to_line, line), onClick = onShow)
-    NoticeAction(stringResource(R.string.notice_close), onClick = onClose)
+    NoticeAction(stringResource(R.string.close), onClick = onClose)
 }
 
 /** Above the keyboard while it is open, else at the bottom of the window. */

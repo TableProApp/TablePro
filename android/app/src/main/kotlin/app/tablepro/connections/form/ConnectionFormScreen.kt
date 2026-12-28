@@ -45,9 +45,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tablepro.R
+import app.tablepro.common.DiscardDialog
 import app.tablepro.common.ErrorPlaceholder
 import app.tablepro.common.LoadingPlaceholder
+import app.tablepro.common.PageBar
 import app.tablepro.common.Placeholder
+import app.tablepro.common.SayDialog
 import app.tablepro.common.errorDetails
 import app.tablepro.common.rememberMessages
 import app.tablepro.common.scrollingContent
@@ -126,28 +129,24 @@ fun ConnectionFormScreen(
         modifier = modifier.nestedScroll(scrolling.nestedScrollConnection),
         topBar = {
             Column {
-                TopAppBar(
-                    title = { if (form != null) Text(stringResource(form.title)) },
-                    subtitle = { if (form != null) Text(form.engine.displayName) },
-                    navigationIcon = {
-                        IconButton(onClick = { if (form?.isChanged == true) asksToDiscard = true else onClose() }) {
-                            Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close))
-                        }
-                    },
-                    actions = {
-                        if (form != null) {
-                            Button(
-                                onClick = {
-                                    actions.save()
-                                    showProblem()
-                                },
-                                modifier = Modifier.padding(end = 8.dp),
-                                enabled = !form.isSaving && form.copying == null,
-                            ) { Text(stringResource(R.string.form_save)) }
-                        }
-                    },
-                    scrollBehavior = scrolling,
-                )
+                PageBar(
+                    title = if (form == null) "" else stringResource(form.title),
+                    detail = form?.engine?.displayName.orEmpty(),
+                    onBack = { if (form?.isChanged == true) asksToDiscard = true else onClose() },
+                    closes = true,
+                    scrolling = scrolling,
+                ) {
+                    if (form != null) {
+                        Button(
+                            onClick = {
+                                actions.save()
+                                showProblem()
+                            },
+                            modifier = Modifier.padding(end = 8.dp),
+                            enabled = !form.isSaving && form.copying == null,
+                        ) { Text(stringResource(R.string.save)) }
+                    }
+                }
                 if (form?.isSaving == true) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         },
@@ -194,25 +193,14 @@ fun ConnectionFormScreen(
     }
 
     form?.saveFailure?.let { error ->
-        AlertDialog(
-            onDismissRequest = actions.saveFailureShown,
-            icon = { Icon(painterResource(R.drawable.ic_error), contentDescription = null) },
-            title = { Text(stringResource(R.string.form_save_failed)) },
-            text = { Text(errorDetails(error), Modifier.verticalScroll(rememberScrollState())) },
-            confirmButton = {
-                TextButton(onClick = actions.saveFailureShown) { Text(stringResource(R.string.close)) }
-            },
-        )
+        SayDialog(stringResource(R.string.form_save_failed), errorDetails(error), actions.saveFailureShown)
     }
     if (asksToDiscard) {
-        AlertDialog(
-            onDismissRequest = { asksToDiscard = false },
-            title = { Text(stringResource(R.string.form_discard_title)) },
-            text = { Text(stringResource(R.string.form_discard_body)) },
-            confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.form_discard)) } },
-            dismissButton = {
-                TextButton(onClick = { asksToDiscard = false }) { Text(stringResource(R.string.form_keep_editing)) }
-            },
+        DiscardDialog(
+            R.string.form_discard_title,
+            onDiscard = onClose,
+            onKeep = { asksToDiscard = false },
+            body = R.string.form_discard_body,
         )
     }
 }

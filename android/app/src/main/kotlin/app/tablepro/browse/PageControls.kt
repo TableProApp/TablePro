@@ -50,6 +50,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.tablepro.R
+import app.tablepro.common.BarButton
+import app.tablepro.common.OptionsSheet
 import app.tablepro.model.browse.PageView
 import app.tablepro.model.browse.RowCount
 

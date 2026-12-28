@@ -12,7 +12,6 @@
     <string name="queries_edited_now">Edited just now</string>
     <string name="queries_delete">Delete query</string>
     <string name="queries_deleted">Query deleted</string>
-    <string name="queries_undo">Undo</string>
     <string name="queries_delete_title">Delete this query?</string>
     <string name="queries_delete_running">It’s running. Deleting it stops it.</string>
     <string name="queries_delete_transaction">It has an open transaction. Deleting it rolls the transaction back.</string>
@@ -26,12 +25,10 @@
     <!-- In the system's list of keyboard shortcuts. -->
     <string name="query_run_statement">Run the selection or the statement at the cursor</string>
     <string name="query_run_all">Run all</string>
-    <string name="query_stop">Stop</string>
     <string name="query_stopping">Stopping</string>
     <string name="query_running">Running</string>
     <!-- For a screen reader. %1$s is minutes and seconds, such as "00:12". -->
     <string name="query_running_for">Running for %1$s</string>
-    <string name="query_undo">Undo</string>
     <string name="query_redo">Redo</string>
     <string name="query_key_tab">Tab</string>
     <string name="query_key_comma">Comma</string>
@@ -45,7 +42,6 @@
     <string name="query_unreadable">Couldn’t read this query</string>
     <string name="query_unreadable_body">You can start over with no text. The file stays where it is, under another name.</string>
     <string name="query_start_over">Start over</string>
-    <string name="query_cancel">Cancel</string>
 
     <!-- %1$s is the connection. -->
     <string name="query_confirm_title">Run on %1$s?</string>
@@ -145,7 +141,6 @@
     </plurals>
     <!-- %1$s is the connection. -->
     <string name="disconnect_transaction_body">%1$s has an open transaction. Disconnecting ends it, so its changes are kept only if you commit.</string>
-    <string name="disconnect_refused">Couldn’t end the transaction</string>
 
     <string name="results_title">Results</string>
     <!-- One set of rows of several. -->
@@ -168,8 +163,6 @@
     <string name="history_yesterday">Yesterday</string>
     <string name="history_entry_failed">Failed</string>
     <string name="history_open">Open in a new query</string>
-    <string name="history_copy">Copy</string>
-    <string name="history_delete">Delete</string>
     <string name="history_clear">Clear history</string>
     <!-- %1$s is the connection. -->
     <string name="history_clear_title">Clear the history of %1$s?</string>

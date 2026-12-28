@@ -3,6 +3,7 @@ package app.tablepro.connections
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -29,7 +30,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tablepro.R
+import app.tablepro.common.CancelButton
+import app.tablepro.common.DialogButton
+import app.tablepro.common.MenuAction
 import app.tablepro.common.Messages
+import app.tablepro.common.SayDialog
 import app.tablepro.common.errorDetails
 import app.tablepro.model.connections.CommandOutcome
 import app.tablepro.model.connections.ConnectionCommand
@@ -168,18 +173,11 @@ internal fun CommandResult(
         }
 
         is CommandOutcome.Failed -> {
-            AlertDialog(
-                onDismissRequest = onShow,
-                icon = { Icon(painterResource(R.drawable.ic_error), contentDescription = null) },
-                title = { Text(stringResource(result.command.failure, result.name)) },
-                text = {
-                    val hint = R.string.save_back_instead.takeIf { result.command == ConnectionCommand.SaveBack }
-                    val text = listOfNotNull(errorDetails(result.cause), hint?.let { stringResource(it) })
-                    Text(text.joinToString("\n\n"), Modifier.verticalScroll(rememberScrollState()))
-                },
-                confirmButton = {
-                    TextButton(onClick = onShow) { Text(stringResource(R.string.close)) }
-                },
+            val hint = R.string.save_back_instead.takeIf { result.command == ConnectionCommand.SaveBack }
+            SayDialog(
+                stringResource(result.command.failure, result.name),
+                listOfNotNull(errorDetails(result.cause), hint?.let { stringResource(it) }).joinToString("\n\n"),
+                onShow,
             )
         }
     }
@@ -201,15 +199,8 @@ private fun DeleteDialog(
     onDismiss: () -> Unit,
 ) {
     val count = connections.size
-    val body =
-        if (connections.any {
-                it.isFile
-            }
-        ) {
-            R.plurals.delete_connections_file_body
-        } else {
-            R.plurals.delete_connections_body
-        }
+    val hasFile = connections.any(ConnectionItem::isFile)
+    val body = if (hasFile) R.plurals.delete_connections_file_body else R.plurals.delete_connections_body
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(painterResource(R.drawable.ic_delete), contentDescription = null) },
@@ -224,11 +215,13 @@ private fun DeleteDialog(
         },
         text = { Text(pluralStringResource(body, count), Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = {
-            TextButton(onClick = onDelete) {
-                Text(pluralStringResource(R.plurals.delete_connections_action, count, count))
-            }
+            DialogButton(
+                pluralStringResource(R.plurals.delete_connections_action, count, count),
+                onDelete,
+                isDestructive = true,
+            )
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+        dismissButton = { CancelButton(onDismiss) },
     )
 }
 
@@ -244,64 +237,44 @@ private fun SaveBackDialog(
         icon = { Icon(painterResource(R.drawable.ic_file_save), contentDescription = null) },
         title = { Text(stringResource(title)) },
         text = { Text(body, Modifier.verticalScroll(rememberScrollState())) },
-        confirmButton = { TextButton(onClick = onReplace) { Text(stringResource(R.string.save_back_action)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+        confirmButton = { DialogButton(stringResource(R.string.save_back_action), onReplace) },
+        dismissButton = { CancelButton(onDismiss) },
     )
 }
 
 /** Every command on [connection]. [onSelect] starts a selection with it, in a list. */
 @Composable
-fun ConnectionMenu(
+internal fun ColumnScope.ConnectionMenu(
     connection: ConnectionItem,
     commands: ConnectionCommands,
-    expanded: Boolean,
-    onDismiss: () -> Unit,
+    close: () -> Unit,
     onSelect: (() -> Unit)? = null,
 ) {
-    val canSaveBack by produceState(false, connection, expanded) {
-        value = expanded && commands.canSaveBack(connection)
+    val canSaveBack by produceState(false, connection) { value = commands.canSaveBack(connection) }
+    if (onSelect != null) {
+        MenuAction(stringResource(R.string.open), close, R.drawable.ic_file_open) { commands.open(connection) }
     }
-
-    fun choosing(command: () -> Unit): () -> Unit =
-        {
-            onDismiss()
-            command()
-        }
-    DropdownMenu(expanded, onDismissRequest = onDismiss) {
-        if (onSelect != null) {
-            MenuItem(R.string.connection_open, R.drawable.ic_file_open, choosing { commands.open(connection) })
-        }
-        MenuItem(R.string.connection_edit, R.drawable.ic_edit, choosing { commands.edit(connection) })
-        MenuItem(R.string.connection_duplicate, R.drawable.ic_content_copy, choosing { commands.duplicate(connection) })
-        if (onSelect != null) MenuItem(R.string.connection_select, R.drawable.ic_check, choosing(onSelect))
-        if (connection.isFile) {
-            HorizontalDivider()
-            MenuItem(R.string.connection_save_copy, R.drawable.ic_save_as, choosing { commands.saveCopy(connection) })
-            MenuItem(
-                R.string.connection_save_back,
-                R.drawable.ic_file_save,
-                choosing { commands.saveBack(connection) },
-                enabled = canSaveBack,
-            )
-        }
+    MenuAction(stringResource(R.string.connection_edit), close, R.drawable.ic_edit) { commands.edit(connection) }
+    MenuAction(stringResource(R.string.connection_duplicate), close, R.drawable.ic_content_copy) {
+        commands.duplicate(connection)
+    }
+    if (onSelect != null) {
+        MenuAction(stringResource(R.string.connection_select), close, R.drawable.ic_check, onClick = onSelect)
+    }
+    if (connection.isFile) {
         HorizontalDivider()
-        MenuItem(R.string.connection_delete, R.drawable.ic_delete, choosing { commands.delete(listOf(connection)) })
+        MenuAction(stringResource(R.string.connection_save_copy), close, R.drawable.ic_save_as) {
+            commands.saveCopy(connection)
+        }
+        MenuAction(
+            stringResource(R.string.connection_save_back),
+            close,
+            R.drawable.ic_file_save,
+            enabled = canSaveBack,
+        ) { commands.saveBack(connection) }
     }
-}
-
-@Composable
-private fun MenuItem(
-    @StringRes label: Int,
-    icon: Int,
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-) {
-    DropdownMenuItem(
-        text = { Text(stringResource(label)) },
-        onClick = onClick,
-        leadingIcon = { Icon(painterResource(icon), contentDescription = null) },
-        enabled = enabled,
-    )
+    HorizontalDivider()
+    MenuAction(stringResource(R.string.delete), close, R.drawable.ic_delete) { commands.delete(listOf(connection)) }
 }
 
 // The type SQLite's makers registered. An app without it would name the copy after another type.

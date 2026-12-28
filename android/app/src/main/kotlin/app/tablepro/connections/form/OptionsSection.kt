@@ -12,7 +12,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.tablepro.R
-import app.tablepro.connections.label
+import app.tablepro.common.label
 import app.tablepro.ffi.SafeModeTag
 import app.tablepro.interop.Environment
 import app.tablepro.model.connections.ConnectionColor

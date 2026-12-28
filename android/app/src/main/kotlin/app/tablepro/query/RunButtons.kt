@@ -124,7 +124,7 @@ private fun StopButton(
     FilledTonalButton(onClick = onStop, enabled = !running.isStopping) {
         Icon(painterResource(R.drawable.ic_stop), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
         Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-        Text(stringResource(if (running.isStopping) R.string.query_stopping else R.string.query_stop))
+        Text(stringResource(if (running.isStopping) R.string.query_stopping else R.string.stop))
     }
 }
 

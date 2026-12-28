@@ -1,4 +1,4 @@
-package app.tablepro.connections
+package app.tablepro.common
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes

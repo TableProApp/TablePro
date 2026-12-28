@@ -6,9 +6,6 @@
     <string name="connections_empty_body">Add a server, or open a database file.</string>
     <string name="connections_failed">Couldn’t read your connections</string>
     <string name="connections_search">Search connections</string>
-    <string name="connections_search_clear">Clear search</string>
-    <!-- %1$s is what was searched for. -->
-    <string name="connections_none_found">Nothing matches “%1$s”</string>
     <string name="connections_choose">Choose a connection</string>
     <!-- %1$s is the database engine, %2$s its address or file. -->
     <string name="connection_engine_and_address">%1$s · %2$s</string>
@@ -16,19 +13,14 @@
         <item quantity="one">%1$d selected</item>
         <item quantity="other">%1$d selected</item>
     </plurals>
-    <string name="connections_clear_selection">Clear selection</string>
 
     <!-- Commands on a connection -->
     <string name="connection_new">New connection</string>
-    <string name="connection_open">Open</string>
     <string name="connection_edit">Edit connection</string>
     <string name="connection_duplicate">Duplicate</string>
-    <string name="connection_delete">Delete</string>
     <string name="connection_select">Select</string>
     <string name="connection_save_copy">Save a copy</string>
     <string name="connection_save_back">Save back to the original</string>
-    <!-- For a screen reader. %1$s is the connection's name. -->
-    <string name="connection_more">More options for %1$s</string>
     <!-- The name of a duplicate. %1$s is the original's name. -->
     <string name="connection_copy_name">%1$s copy</string>
 
@@ -99,13 +91,10 @@
     <string name="form_edit_title">Edit connection</string>
     <string name="form_failed">Couldn’t open this connection</string>
     <string name="form_gone">This connection was deleted</string>
-    <string name="form_save">Save</string>
     <string name="form_save_failed">Couldn’t save the connection</string>
     <string name="form_lost_secrets">Android closed TablePro in the background. Passwords and keys you entered weren’t kept, so enter them again.</string>
     <string name="form_discard_title">Discard your changes?</string>
     <string name="form_discard_body">What you entered here isn’t saved.</string>
-    <string name="form_discard">Discard</string>
-    <string name="form_keep_editing">Keep editing</string>
 
     <string name="section_server">Server</string>
     <string name="section_encryption">Encryption</string>
@@ -184,7 +173,6 @@
     <string name="safe_mode_read_only_note">Nothing in this database can be changed from here.</string>
 
     <string name="test">Test connection</string>
-    <string name="test_stop">Stop</string>
     <string name="test_running">Testing the connection</string>
     <string name="test_passed">Connected. These settings work.</string>
     <string name="test_warning_tls">The server doesn’t encrypt the connection.</string>

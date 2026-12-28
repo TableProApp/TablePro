@@ -1,4 +1,4 @@
-package app.tablepro.browse
+package app.tablepro.common
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row

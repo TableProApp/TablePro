@@ -198,7 +198,7 @@ public class ConnectionsViewModel
 // The sort is stable, so connections never opened keep the core's order.
 private fun List<SavedConnection>.byLastOpened() = sortedByDescending { it.record.lastOpenedMs ?: Long.MIN_VALUE }
 
-private fun SavedConnection.toItem(engines: Map<String, DriverInfo>): ConnectionItem {
+internal fun SavedConnection.toItem(engines: Map<String, DriverInfo>): ConnectionItem {
     val engine = engines[record.driverId]
     val isFile = engine?.endpoint is EndpointInfo.File
     return ConnectionItem(

@@ -124,7 +124,7 @@ class WorkspaceScreenTest {
             var current by remember { mutableStateOf(WorkspaceSection.Objects) }
             TableProTheme {
                 WorkspaceScreen(
-                    uiState = WorkspaceUiState("Shop", status),
+                    uiState = WorkspaceUiState(shopConnection, status),
                     sections =
                         Sections(WorkspaceSection.entries.associateWith { pages(it) }) { asked += "new query" },
                     current = current,

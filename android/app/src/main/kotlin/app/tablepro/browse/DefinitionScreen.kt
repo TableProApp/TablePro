@@ -13,6 +13,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tablepro.R
 import app.tablepro.common.ErrorPlaceholder
 import app.tablepro.common.LoadingPlaceholder
+import app.tablepro.common.PageBar
+import app.tablepro.common.Place
 import app.tablepro.common.Placeholder
 import app.tablepro.model.browse.DefinitionUiState
 import app.tablepro.model.browse.DefinitionViewModel
@@ -20,7 +22,7 @@ import app.tablepro.model.browse.DefinitionViewModel
 @Composable
 fun DefinitionScreen(
     name: String,
-    place: String,
+    place: Place,
     onBack: (() -> Unit)?,
     viewModel: DefinitionViewModel,
 ) {
@@ -31,13 +33,13 @@ fun DefinitionScreen(
 @Composable
 fun DefinitionScreen(
     name: String,
-    place: String,
+    place: Place,
     uiState: DefinitionUiState,
     onBack: (() -> Unit)?,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Scaffold(modifier, topBar = { PageBar(name, place, onBack = onBack) }) { insets ->
+    Scaffold(modifier, topBar = { PageBar(name, place = place, onBack = onBack) }) { insets ->
         val content = Modifier.padding(insets)
         when (uiState) {
             DefinitionUiState.Loading -> {

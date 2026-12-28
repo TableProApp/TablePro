@@ -1,6 +1,7 @@
 package app.tablepro.interop
 
 import app.tablepro.ffi.ColumnSort
+import app.tablepro.ffi.ConnectionWarningTag
 import app.tablepro.ffi.DataModelTag
 import app.tablepro.ffi.DatabaseLayoutTag
 import app.tablepro.ffi.KeyListingInfo
@@ -11,6 +12,7 @@ import app.tablepro.ffi.ObjectSource
 import app.tablepro.ffi.RowEstimate
 import app.tablepro.ffi.SchemaEntry
 import app.tablepro.ffi.ScriptPlanInfo
+import app.tablepro.ffi.ServerIdentity
 import app.tablepro.ffi.SessionHealthTag
 import app.tablepro.ffi.StatementSpan
 import app.tablepro.ffi.TableFilterArg
@@ -70,6 +72,13 @@ public class DatabaseSession internal constructor(
 
     /** A key-value store, which has [keys] and neither tables nor views. */
     public val hasKeys: Boolean = dataModel == DataModelTag.KEY_VALUE
+
+    /** The product and the release the connection reached. Null once it is closed. */
+    public suspend fun server(): ServerIdentity? = withContext(Dispatchers.Default) { handle.borrow { it.server() } }
+
+    /** What a person should know about how the connection opened. */
+    public suspend fun warnings(): List<ConnectionWarningTag> =
+        withContext(Dispatchers.Default) { handle.borrow { it.warnings() } }
 
     override val health: Flow<SessionHealthTag> =
         flow {

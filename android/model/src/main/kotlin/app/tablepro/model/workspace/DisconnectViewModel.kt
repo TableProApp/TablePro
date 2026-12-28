@@ -46,6 +46,11 @@ public class DisconnectViewModel
         private val mutableQuestion = MutableStateFlow<DisconnectQuestion?>(null)
         public val question: StateFlow<DisconnectQuestion?> = mutableQuestion.asStateFlow()
 
+        private val mutableIsDone = MutableStateFlow(false)
+
+        /** The person closed the connection here, so there is nothing to stay for. */
+        public val isDone: StateFlow<Boolean> = mutableIsDone.asStateFlow()
+
         public fun disconnect() {
             mutableQuestion.value = ask() ?: return disconnectNow()
         }
@@ -53,7 +58,7 @@ public class DisconnectViewModel
         /** The person said the running query may stop. */
         public fun disconnectNow() {
             mutableQuestion.value = null
-            viewModelScope.launch { sessions.disconnect(connectionId) }
+            viewModelScope.launch { close() }
         }
 
         /** Ends every open transaction, then disconnects. */
@@ -76,12 +81,17 @@ public class DisconnectViewModel
                     }
                     return@launch
                 }
-                sessions.disconnect(connectionId)
+                close()
             }
         }
 
         public fun dismiss() {
             mutableQuestion.value = null
+        }
+
+        private suspend fun close() {
+            mutableIsDone.value = true
+            sessions.disconnect(connectionId)
         }
 
         private fun ask(): DisconnectQuestion? {

@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.tablepro.common.Place
 import app.tablepro.ffi.PlannedStatement
 import app.tablepro.ffi.ValueKind
 import app.tablepro.interop.TableProException
@@ -197,8 +198,7 @@ class RowScreenTest {
             TableProTheme {
                 RowScreen(
                     tableName = "customers",
-                    place = "Shop",
-                    connectionName = "Shop",
+                    place = Place("Shop"),
                     uiState = state,
                     actions = RowActions(form = FormActions(onCheckAgain = { asked += "check" })),
                 )
@@ -227,7 +227,7 @@ class RowScreenTest {
         goBack = { dispatcher?.onBackPressed() }
         val unsaved = rememberUnsavedChanges()
         UnsavedChangesDialog(unsaved)
-        RowScreen(name, "Shop", "Shop", unsaved, isBeside = false, onClose = { asked += "close" }, row)
+        RowScreen(name, Place("Shop"), unsaved, isBeside = false, onClose = { asked += "close" }, row)
     }
 
     private companion object {

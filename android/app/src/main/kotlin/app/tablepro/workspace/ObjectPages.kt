@@ -28,48 +28,52 @@ import app.tablepro.model.browse.RowViewModel
 import app.tablepro.model.browse.TableViewModel
 import app.tablepro.navigation.Definition
 import app.tablepro.navigation.ObjectList
+import app.tablepro.navigation.Panes
 import app.tablepro.navigation.Row
 import app.tablepro.navigation.StoredKey
 import app.tablepro.navigation.Table
 import app.tablepro.navigation.closeAfter
+import app.tablepro.navigation.hasPaneBeside
+import app.tablepro.navigation.isListShown
 import app.tablepro.navigation.leaveAll
 import app.tablepro.navigation.openFrom
 
 /** The Objects section: its list, and what is opened from it. */
 internal class ObjectPages(
-    private val connectionId: String,
-    private val connectionName: State<String>,
+    private val shared: SharedWorkspace,
     private val backStack: NavBackStack<NavKey>,
-    private val unsaved: UnsavedChanges,
     private val onLeave: () -> Unit,
-    private val onDisconnect: () -> Unit,
 ) {
+    private val panes = Panes(WorkspaceSection.Objects)
+    private val connectionId = shared.connectionId
+    private val unsaved = shared.unsaved
+
     fun entries(scope: EntryProviderScope<NavKey>): Unit =
         with(scope) {
-            entry<ObjectList>(metadata = Panes.list(WorkspaceSection.Objects) { NothingOpen() }) { Objects() }
-            entry<Table>(metadata = Panes.detail(WorkspaceSection.Objects)) { TablePage(it) }
-            entry<Definition>(metadata = Panes.detail(WorkspaceSection.Objects)) { DefinitionPage(it) }
-            entry<StoredKey>(metadata = Panes.detail(WorkspaceSection.Objects)) { KeyPage(it) }
-            entry<Row>(metadata = Panes.extra(WorkspaceSection.Objects)) { RowPage(it) }
+            entry<ObjectList>(metadata = panes.list { NothingOpen() }) { Objects() }
+            entry<Table>(metadata = panes.detail()) { TablePage(it) }
+            entry<Definition>(metadata = panes.detail()) { DefinitionPage(it) }
+            entry<StoredKey>(metadata = panes.detail()) { KeyPage(it) }
+            entry<Row>(metadata = panes.extra()) { RowPage(it) }
         }
 
     @Composable
     private fun Objects() =
         ObjectsScreen(
-            connectionName = connectionName.value,
-            current = backStack.getOrNull(1)?.takeIf { hasPaneBeside() }?.entry(),
+            bar = shared.bar,
+            on = shared.on,
+            uiState = shared.objects,
+            actions = shared.onObjects,
             onBack = { unsaved.leave(onLeave) },
-            onDisconnect = { unsaved.leave(onDisconnect) },
-            onOpen = { database, entry -> open(ObjectList, entry.page(database)) },
-            viewModel =
-                hiltViewModel<ObjectsViewModel, ObjectsViewModel.Factory> { it.create(connectionId) },
+            onOpen = { open(ObjectList, it.page(shared.objects.sessionDatabase)) },
+            current = backStack.getOrNull(1)?.takeIf { hasPaneBeside() }?.entry(),
         )
 
     @Composable
     private fun TablePage(table: Table) =
         TableScreen(
             name = table.name,
-            place = place(table.database, table.schema),
+            place = shared.place(table.database, table.schema),
             onBack = leaving(table),
             onOpenRow = { sourceId, view, place -> open(table, Row(table, sourceId, view, place)) },
             viewModel =
@@ -83,7 +87,7 @@ internal class ObjectPages(
     private fun DefinitionPage(definition: Definition) =
         DefinitionScreen(
             name = definition.name,
-            place = place(definition.database, definition.schema),
+            place = shared.place(definition.database, definition.schema),
             onBack = leaving(definition),
             viewModel =
                 hiltViewModel<DefinitionViewModel, DefinitionViewModel.Factory> {
@@ -95,7 +99,7 @@ internal class ObjectPages(
     private fun KeyPage(key: StoredKey) =
         KeyScreen(
             name = key.key,
-            place = place(key.database, schema = null),
+            place = shared.place(key.database, schema = null),
             onBack = leaving(key),
             onOpenRow = { sourceId, place -> open(key, Row(table = null, sourceId, PageView(), place)) },
             viewModel =
@@ -109,8 +113,7 @@ internal class ObjectPages(
     private fun RowPage(row: Row) =
         RowScreen(
             tableName = row.table?.name.orEmpty(),
-            place = row.table?.let { place(it.database, it.schema) }.orEmpty(),
-            connectionName = connectionName.value,
+            place = shared.place(row.table?.database, row.table?.schema),
             unsaved = unsaved,
             isBeside = hasPaneBeside(),
             onClose = { backStack.leaveAll(row) },
@@ -139,11 +142,6 @@ internal class ObjectPages(
             unsaved.leave { if (backStack.last() == page) backStack.leaveAll(page) else backStack.closeAfter(page) }
         }
     }
-
-    private fun place(
-        database: String?,
-        schema: String?,
-    ) = listOfNotNull(connectionName.value, database, schema).joinToString(" · ")
 }
 
 private fun ObjectEntry.page(database: String?): NavKey =

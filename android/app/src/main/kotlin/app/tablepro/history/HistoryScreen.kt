@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -43,19 +46,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tablepro.R
-import app.tablepro.browse.BarButton
-import app.tablepro.browse.ListHeading
-import app.tablepro.browse.MenuAction
-import app.tablepro.browse.MoreMenu
-import app.tablepro.browse.PageBar
-import app.tablepro.browse.SearchField
-import app.tablepro.browse.withoutTop
+import app.tablepro.common.BarButton
+import app.tablepro.common.CancelButton
+import app.tablepro.common.DialogButton
 import app.tablepro.common.ErrorNotice
 import app.tablepro.common.ErrorPlaceholder
+import app.tablepro.common.ListHeading
 import app.tablepro.common.LoadingPlaceholder
+import app.tablepro.common.MenuAction
+import app.tablepro.common.MoreMenu
+import app.tablepro.common.PageBar
 import app.tablepro.common.Placeholder
+import app.tablepro.common.SEPARATOR
+import app.tablepro.common.SearchField
 import app.tablepro.common.onSecondaryClick
+import app.tablepro.common.rememberMenuState
 import app.tablepro.common.withRoomForButton
+import app.tablepro.common.withoutTop
 import app.tablepro.ffi.HistoryOutcomeTag
 import app.tablepro.grid.rememberCopier
 import app.tablepro.model.history.HistoryContent
@@ -65,13 +72,18 @@ import app.tablepro.model.history.HistoryUiState
 import app.tablepro.model.history.HistoryViewModel
 import app.tablepro.query.countText
 import app.tablepro.query.text
+import app.tablepro.workspace.bar.WorkspaceBar
+import app.tablepro.workspace.bar.WorkspaceBarActions
+import app.tablepro.workspace.bar.WorkspaceBarState
 import java.time.LocalDate
 import java.time.ZoneId
 
 /** What was run on one connection. A tap opens a statement in the editor and never runs it. */
 @Composable
 fun HistoryScreen(
-    connectionName: String,
+    bar: WorkspaceBarState,
+    on: WorkspaceBarActions,
+    onBack: () -> Unit,
     onOpen: (queryId: String) -> Unit,
     viewModel: HistoryViewModel,
     modifier: Modifier = Modifier,
@@ -85,10 +97,12 @@ fun HistoryScreen(
         }
     }
     HistoryScreen(
-        connectionName = connectionName,
+        bar = bar,
+        on = on,
         uiState = uiState,
         actions =
             HistoryActions(
+                onBack = onBack,
                 onSearch = viewModel::search,
                 onOnlyFailed = viewModel::showOnlyFailed,
                 onOpen = viewModel::open,
@@ -104,6 +118,7 @@ fun HistoryScreen(
 
 /** What a person can do in the history. */
 class HistoryActions(
+    val onBack: () -> Unit = {},
     val onSearch: (String) -> Unit = {},
     val onOnlyFailed: (Boolean) -> Unit = {},
     val onOpen: (sql: String) -> Unit = {},
@@ -117,25 +132,31 @@ class HistoryActions(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(
-    connectionName: String,
+    bar: WorkspaceBarState,
+    on: WorkspaceBarActions,
     uiState: HistoryUiState,
     actions: HistoryActions,
     modifier: Modifier = Modifier,
 ) {
     val scrolling = TopAppBarDefaults.pinnedScrollBehavior()
     var asksToClear by rememberSaveable { mutableStateOf(false) }
+    val search = rememberTextFieldState(uiState.filter.text)
     val content = uiState.content
     val hasEntries = content is HistoryContent.Loaded && content.days.isNotEmpty()
     Scaffold(
         modifier = modifier.nestedScroll(scrolling.nestedScrollConnection),
         topBar = {
-            PageBar(stringResource(R.string.workspace_history), connectionName, scrolling = scrolling) {
-                if (hasEntries || !uiState.filter.isEmpty) {
-                    MoreMenu { close ->
+            WorkspaceBar(
+                bar,
+                on,
+                actions.onBack,
+                scrolling,
+                items = { close ->
+                    if (hasEntries || !uiState.filter.isEmpty) {
                         MenuAction(stringResource(R.string.history_clear), close) { asksToClear = true }
                     }
-                }
-            }
+                },
+            )
         },
     ) { insets ->
         val sides = insets.withoutTop()
@@ -143,7 +164,7 @@ fun HistoryScreen(
             uiState.failure?.let {
                 ErrorNotice(stringResource(R.string.history_change_failed), it, onClose = actions.onDismissFailure)
             }
-            if (hasEntries || !uiState.filter.isEmpty) Filters(uiState.filter, actions)
+            if (hasEntries || !uiState.filter.isEmpty) Filters(uiState.filter, search, actions)
             when (content) {
                 HistoryContent.Loading -> {
                     LoadingPlaceholder(stringResource(R.string.loading), Modifier.padding(sides))
@@ -160,9 +181,23 @@ fun HistoryScreen(
 
                 is HistoryContent.Loaded -> {
                     when {
-                        hasEntries -> Entries(content, actions, sides.withRoomForButton())
-                        uiState.filter.isEmpty -> NothingRan(Modifier.padding(sides))
-                        else -> NothingMatches(actions, Modifier.padding(sides))
+                        hasEntries -> {
+                            Entries(content, actions, sides.withRoomForButton())
+                        }
+
+                        uiState.filter.isEmpty -> {
+                            NothingRan(Modifier.padding(sides))
+                        }
+
+                        else -> {
+                            NothingMatches(
+                                onShowAll = {
+                                    search.clearText()
+                                    actions.onOnlyFailed(false)
+                                },
+                                Modifier.padding(sides),
+                            )
+                        }
                     }
                 }
             }
@@ -170,7 +205,7 @@ fun HistoryScreen(
     }
     if (asksToClear) {
         ClearDialog(
-            connectionName,
+            bar.connection?.name.orEmpty(),
             onClear = {
                 asksToClear = false
                 actions.onClear()
@@ -183,13 +218,14 @@ fun HistoryScreen(
 @Composable
 private fun Filters(
     filter: HistoryFilter,
+    search: TextFieldState,
     actions: HistoryActions,
 ) = Column(Modifier.padding(horizontal = 16.dp)) {
     SearchField(
-        filter.text,
-        actions.onSearch,
+        search,
         stringResource(R.string.history_search),
         Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        actions.onSearch,
     )
     FilterChip(
         selected = filter.onlyFailed,
@@ -221,17 +257,14 @@ private fun NothingRan(modifier: Modifier = Modifier) =
 
 @Composable
 private fun NothingMatches(
-    actions: HistoryActions,
+    onShowAll: () -> Unit,
     modifier: Modifier = Modifier,
 ) = Placeholder(
     icon = R.drawable.ic_search,
     title = stringResource(R.string.history_no_match),
     modifier = modifier,
     actionLabel = stringResource(R.string.history_clear_filter),
-    onAction = {
-        actions.onSearch("")
-        actions.onOnlyFailed(false)
-    },
+    onAction = onShowAll,
 )
 
 @Composable
@@ -267,12 +300,12 @@ private fun Entry(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var isMenuOpen by remember { mutableStateOf(false) }
+    val menu = rememberMenuState()
     val copier = rememberCopier()
     val hasFailed = entry.outcome is HistoryOutcomeTag.Failed
     ListItem(
         onClick = onOpen,
-        modifier = modifier.onSecondaryClick { isMenuOpen = true },
+        modifier = modifier.onSecondaryClick { menu.isOpen = true },
         leadingContent = {
             Icon(
                 painterResource(if (hasFailed) R.drawable.ic_error else R.drawable.ic_history),
@@ -281,18 +314,10 @@ private fun Entry(
             )
         },
         trailingContent = {
-            Box {
-                BarButton(
-                    R.drawable.ic_more_vert,
-                    stringResource(R.string.objects_options, entry.sql.take(MAX_LABEL)),
-                    onClick = { isMenuOpen = true },
-                )
-                DropdownMenu(expanded = isMenuOpen, onDismissRequest = { isMenuOpen = false }) {
-                    val close = { isMenuOpen = false }
-                    MenuAction(stringResource(R.string.history_open), close, onOpen)
-                    MenuAction(stringResource(R.string.history_copy), close) { copier.copyText(entry.sql) }
-                    MenuAction(stringResource(R.string.history_delete), close, onDelete)
-                }
+            MoreMenu(label = stringResource(R.string.options_for, entry.sql.take(MAX_LABEL)), state = menu) { close ->
+                MenuAction(stringResource(R.string.history_open), close, onClick = onOpen)
+                MenuAction(stringResource(R.string.copy), close) { copier.copyText(entry.sql) }
+                MenuAction(stringResource(R.string.delete), close, onClick = onDelete)
             }
         },
         supportingContent = {
@@ -304,8 +329,8 @@ private fun Entry(
             }
         },
         verticalAlignment = Alignment.CenterVertically,
-        onLongClick = { isMenuOpen = true },
-        onLongClickLabel = stringResource(R.string.grid_more),
+        onLongClick = { menu.isOpen = true },
+        onLongClickLabel = stringResource(R.string.more_options),
     ) { Text(entry.sql, fontFamily = FontFamily.Monospace, maxLines = 3, overflow = TextOverflow.Ellipsis) }
 }
 
@@ -321,7 +346,7 @@ private fun HistoryItem.facts(): String =
         },
         took?.text(),
         rowsAffected?.let { countText(R.plurals.query_rows_changed, it) },
-    ).joinToString(" · ")
+    ).joinToString(SEPARATOR)
 
 @Composable
 private fun dayText(date: LocalDate): String {
@@ -356,12 +381,9 @@ private fun ClearDialog(
     title = { Text(stringResource(R.string.history_clear_title, connectionName)) },
     text = { Text(stringResource(R.string.history_clear_body)) },
     confirmButton = {
-        TextButton(
-            onClick = onClear,
-            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-        ) { Text(stringResource(R.string.history_clear)) }
+        DialogButton(stringResource(R.string.history_clear), onClear, isDestructive = true)
     },
-    dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.query_cancel)) } },
+    dismissButton = { CancelButton(onDismiss) },
 )
 
 /** TalkBack reads this much of a statement to say whose menu it is. */

@@ -20,6 +20,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.tablepro.R
+import app.tablepro.common.CancelButton
+import app.tablepro.common.DialogButton
+import app.tablepro.common.SayDialog
+import app.tablepro.common.SqlBlock
 import app.tablepro.model.query.QueryQuestion
 
 /** What stands between Run and the server. */
@@ -86,56 +90,16 @@ private fun ConfirmDialog(
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = onConfirm,
-                colors =
-                    if (question.isDestructive) {
-                        ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                    } else {
-                        ButtonDefaults.textButtonColors()
-                    },
-            ) {
-                Text(
-                    if (question.isDestructive) {
-                        stringResource(R.string.query_destroy_confirm)
-                    } else {
-                        pluralStringResource(R.plurals.query_confirm, count, count)
-                    },
-                )
-            }
+            DialogButton(
+                if (question.isDestructive) {
+                    stringResource(R.string.query_destroy_confirm)
+                } else {
+                    pluralStringResource(R.plurals.query_confirm, count, count)
+                },
+                onConfirm,
+                isDestructive = question.isDestructive,
+            )
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.query_cancel)) } },
+        dismissButton = { CancelButton(onDismiss) },
     )
-}
-
-@Composable
-internal fun SayDialog(
-    title: String,
-    body: String,
-    onClose: () -> Unit,
-) = AlertDialog(
-    onDismissRequest = onClose,
-    title = { Text(title) },
-    text = { Text(body, Modifier.verticalScroll(rememberScrollState())) },
-    confirmButton = { TextButton(onClick = onClose) { Text(stringResource(android.R.string.ok)) } },
-)
-
-/** A statement that can be read and copied, and not changed. */
-@Composable
-internal fun SqlBlock(
-    sql: String,
-    modifier: Modifier = Modifier,
-) = Surface(
-    modifier.fillMaxWidth(),
-    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-    shape = MaterialTheme.shapes.small,
-) {
-    SelectionContainer {
-        Text(
-            sql,
-            Modifier.padding(12.dp),
-            fontFamily = FontFamily.Monospace,
-            style = MaterialTheme.typography.bodySmall,
-        )
-    }
 }

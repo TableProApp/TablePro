@@ -41,6 +41,9 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.tablepro.R
+import app.tablepro.common.MenuAction
+import app.tablepro.common.MoreMenu
+import app.tablepro.common.SEPARATOR
 import app.tablepro.common.fieldProblem
 import app.tablepro.ffi.ValueKind
 import app.tablepro.model.browse.EditField
@@ -262,7 +265,7 @@ private fun EditField.choices(): List<Choice> {
 
 @Composable
 private fun Label(field: EditField) =
-    Text(listOf(field.name, field.typeName).filter(String::isNotEmpty).joinToString(" · "))
+    Text(listOf(field.name, field.typeName).filter(String::isNotEmpty).joinToString(SEPARATOR))
 
 @Composable
 private fun EditField.supporting(): (@Composable () -> Unit)? {
@@ -331,7 +334,7 @@ private fun FieldMenu(
 ) {
     val hasDraft = field.draft != null
     if (!field.takesNull && !field.takesEmpty && !field.takesDefault && !hasDraft) return
-    MoreMenu(label = stringResource(R.string.row_field_options, field.name)) { close ->
+    MoreMenu(label = stringResource(R.string.options_for, field.name)) { close ->
         if (field.takesNull && field.current != FieldDraft.Null) {
             MenuAction(stringResource(R.string.row_set_null), close) { onPick(FieldDraft.Null) }
         }

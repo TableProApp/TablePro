@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,97 +43,71 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tablepro.R
+import app.tablepro.common.BarButton
 import app.tablepro.common.ErrorNotice
 import app.tablepro.common.ErrorPlaceholder
+import app.tablepro.common.ListHeading
 import app.tablepro.common.LoadingPlaceholder
+import app.tablepro.common.MenuAction
+import app.tablepro.common.MoreMenu
+import app.tablepro.common.PageBar
 import app.tablepro.common.Placeholder
+import app.tablepro.common.SearchField
 import app.tablepro.common.onSecondaryClick
 import app.tablepro.common.rememberIsLate
+import app.tablepro.common.rememberMenuState
+import app.tablepro.common.sides
 import app.tablepro.common.withRoomForButton
+import app.tablepro.common.withoutTop
 import app.tablepro.ffi.ObjectEntry
 import app.tablepro.grid.rememberCopier
 import app.tablepro.model.browse.ObjectList
 import app.tablepro.model.browse.ObjectsUiState
 import app.tablepro.model.browse.ObjectsViewModel
 import app.tablepro.model.browse.Places
+import app.tablepro.workspace.bar.WorkspaceBar
+import app.tablepro.workspace.bar.WorkspaceBarActions
+import app.tablepro.workspace.bar.WorkspaceBarState
 
-/** [current] is what is open beside the list. */
-@Composable
-fun ObjectsScreen(
-    connectionName: String,
-    current: ObjectEntry?,
-    onBack: () -> Unit,
-    onDisconnect: () -> Unit,
-    onOpen: (database: String?, ObjectEntry) -> Unit,
-    viewModel: ObjectsViewModel,
-) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    ObjectsScreen(
-        connectionName = connectionName,
-        uiState = uiState,
-        current = current,
-        actions =
-            ObjectsActions(
-                onBack = onBack,
-                onOpen = { onOpen(viewModel.database, it) },
-                onSearch = viewModel::search,
-                onOpenDatabase = viewModel::openDatabase,
-                onOpenSchema = viewModel::openSchema,
-                onRefresh = viewModel::refresh,
-                onDisconnect = onDisconnect,
-                onRetry = viewModel::retry,
-                onDismissError = viewModel::dismissError,
-            ),
-    )
-}
-
-/** What a person can do in the list. */
+/** What a person can do in the list, beside opening something. */
 class ObjectsActions(
-    val onBack: () -> Unit = {},
-    val onOpen: (ObjectEntry) -> Unit = {},
     val onSearch: (String) -> Unit = {},
-    val onOpenDatabase: (String) -> Unit = {},
-    val onOpenSchema: (String) -> Unit = {},
     val onRefresh: () -> Unit = {},
-    val onDisconnect: () -> Unit = {},
     val onRetry: () -> Unit = {},
     val onDismissError: () -> Unit = {},
 )
 
-private enum class PlaceKind { Database, Schema }
-
+/** Everything the place picked in the bar holds. [current] is what is open beside the list. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ObjectsScreen(
-    connectionName: String,
+    bar: WorkspaceBarState,
+    on: WorkspaceBarActions,
     uiState: ObjectsUiState,
     actions: ObjectsActions,
+    onBack: () -> Unit,
+    onOpen: (ObjectEntry) -> Unit,
     modifier: Modifier = Modifier,
     current: ObjectEntry? = null,
 ) {
     val scrolling = TopAppBarDefaults.pinnedScrollBehavior()
-    var choosing by rememberSaveable { mutableStateOf<PlaceKind?>(null) }
     Scaffold(
         modifier = modifier.nestedScroll(scrolling.nestedScrollConnection),
         topBar = {
-            PageBar(connectionName, subtitle = "", onBack = actions.onBack, scrolling = scrolling) {
+            WorkspaceBar(bar, on, onBack, scrolling) {
                 BarButton(R.drawable.ic_refresh, stringResource(R.string.objects_refresh), actions.onRefresh)
-                MoreMenu { close ->
-                    MenuAction(stringResource(R.string.workspace_disconnect), close, actions.onDisconnect)
-                }
             }
         },
     ) { insets ->
         val sides = insets.withoutTop()
         Column(Modifier.padding(top = insets.calculateTopPadding()).consumeWindowInsets(insets).imePadding()) {
-            PlaceChips(uiState, choosing, onChoose = { choosing = it }, actions, Modifier.padding(sides.sides()))
             when (val list = uiState.list) {
                 ObjectList.Loading -> {
                     LoadingPlaceholder(stringResource(R.string.loading), Modifier.padding(sides))
                 }
 
                 ObjectList.NoPlace -> {
-                    NoPlace(uiState, onChoose = { choosing = it }, Modifier.padding(sides))
+                    NoPlace(uiState, onChoose = { on.onChoose(true) }, Modifier.padding(sides))
                 }
 
                 is ObjectList.Failed -> {
@@ -146,7 +121,7 @@ fun ObjectsScreen(
 
                 is ObjectList.Loaded -> {
                     PullToRefreshBox(list.isRefreshing, actions.onRefresh) {
-                        Objects(uiState, list, current, actions, sides.withRoomForButton())
+                        Objects(uiState, list, current, actions, onOpen, sides.withRoomForButton())
                     }
                 }
             }
@@ -154,69 +129,10 @@ fun ObjectsScreen(
     }
 }
 
-/** Where the list is from, for an engine that has more than one place. */
-@Composable
-private fun PlaceChips(
-    uiState: ObjectsUiState,
-    choosing: PlaceKind?,
-    onChoose: (PlaceKind?) -> Unit,
-    actions: ObjectsActions,
-    modifier: Modifier = Modifier,
-) {
-    if (uiState.databases == null && uiState.schemas == null) return
-    FlowRow(modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        uiState.databases?.let { places ->
-            PlaceChip(places, R.string.objects_database, R.string.objects_database_is, onChoose, PlaceKind.Database) {
-                if (choosing == PlaceKind.Database) {
-                    val title = stringResource(R.string.objects_choose_database)
-                    PlaceSheet(title, places, actions.onOpenDatabase, onClose = { onChoose(null) })
-                }
-            }
-        }
-        uiState.schemas?.let { places ->
-            PlaceChip(places, R.string.objects_schema, R.string.objects_schema_is, onChoose, PlaceKind.Schema) {
-                if (choosing == PlaceKind.Schema) {
-                    val title = stringResource(R.string.objects_choose_schema)
-                    PlaceSheet(title, places, actions.onOpenSchema, onClose = { onChoose(null) })
-                }
-            }
-        }
-    }
-}
-
-/** [sheet] opens at the chip. */
-@Composable
-private fun PlaceChip(
-    places: Places,
-    @StringRes none: Int,
-    @StringRes some: Int,
-    onChoose: (PlaceKind) -> Unit,
-    kind: PlaceKind,
-    sheet: @Composable () -> Unit,
-) {
-    val name = places.current
-    val label = if (name == null) stringResource(none) else stringResource(some, name)
-    Box {
-        AssistChip(
-            onClick = { onChoose(kind) },
-            label = {
-                Text(
-                    name ?: label,
-                    Modifier.semantics { contentDescription = label },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
-            trailingIcon = { Icon(painterResource(R.drawable.ic_arrow_drop_down), contentDescription = null) },
-        )
-        sheet()
-    }
-}
-
 @Composable
 private fun NoPlace(
     uiState: ObjectsUiState,
-    onChoose: (PlaceKind) -> Unit,
+    onChoose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isDatabase = uiState.schemas == null
@@ -227,7 +143,7 @@ private fun NoPlace(
         body = stringResource(R.string.objects_no_place_body),
         actionLabel =
             stringResource(if (isDatabase) R.string.objects_choose_database else R.string.objects_choose_schema),
-        onAction = { onChoose(if (isDatabase) PlaceKind.Database else PlaceKind.Schema) },
+        onAction = onChoose,
     )
 }
 
@@ -237,6 +153,7 @@ private fun Objects(
     list: ObjectList.Loaded,
     current: ObjectEntry?,
     actions: ObjectsActions,
+    onOpen: (ObjectEntry) -> Unit,
     insets: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
@@ -251,6 +168,7 @@ private fun Objects(
         return
     }
     val isSlow = list.isSearching && rememberIsLate()
+    val search = rememberTextFieldState(uiState.search)
     LazyColumn(modifier.fillMaxSize(), contentPadding = insets) {
         list.refreshError?.let { error ->
             item(key = "error", contentType = "error") {
@@ -265,10 +183,10 @@ private fun Objects(
         }
         item(key = "search", contentType = "search") {
             SearchField(
-                uiState.search,
-                actions.onSearch,
+                search,
                 stringResource(if (hasKeys) R.string.objects_search_keys else R.string.objects_search),
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                actions.onSearch,
             )
             if (isSlow) SearchingLine()
         }
@@ -285,12 +203,12 @@ private fun Objects(
         if (list.sections.isEmpty() && !list.isSearching) {
             item(key = "none", contentType = "none") {
                 Text(
-                    stringResource(R.string.objects_not_found, uiState.search.trim()),
+                    stringResource(R.string.nothing_matches, uiState.search.trim()),
                     Modifier.padding(horizontal = 16.dp, vertical = 24.dp),
                 )
             }
         }
-        sections(list, current, actions)
+        sections(list, current, onOpen)
     }
 }
 
@@ -305,7 +223,7 @@ private fun SearchingLine() {
 private fun LazyListScope.sections(
     list: ObjectList.Loaded,
     current: ObjectEntry?,
-    actions: ObjectsActions,
+    onOpen: (ObjectEntry) -> Unit,
 ) = list.sections.forEach { section ->
     item(key = section.kind, contentType = "heading") {
         ListHeading(
@@ -317,7 +235,7 @@ private fun LazyListScope.sections(
     items(section.objects.size, contentType = { "object" }) { index ->
         val entry = section.objects[index]
         val keyKind = section.keyKinds?.let { stringResource(it[index].label) }
-        ObjectItem(entry, isCurrent = entry == current, keyKind, onOpen = { actions.onOpen(entry) })
+        ObjectItem(entry, isCurrent = entry == current, keyKind, onOpen = { onOpen(entry) })
     }
 }
 
@@ -329,32 +247,24 @@ private fun ObjectItem(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var isMenuOpen by remember { mutableStateOf(false) }
+    val menu = rememberMenuState()
     val copier = rememberCopier()
     val details = keyKind ?: entry.parentTable?.let { stringResource(R.string.objects_on_table, it) }
     ListItem(
         selected = isCurrent,
         onClick = onOpen,
-        modifier = modifier.onSecondaryClick { isMenuOpen = true },
+        modifier = modifier.onSecondaryClick { menu.isOpen = true },
         leadingContent = { Icon(painterResource(entry.kind.icon), contentDescription = null) },
         trailingContent = {
-            Box {
-                BarButton(
-                    R.drawable.ic_more_vert,
-                    stringResource(R.string.objects_options, entry.name),
-                    onClick = { isMenuOpen = true },
-                )
-                DropdownMenu(expanded = isMenuOpen, onDismissRequest = { isMenuOpen = false }) {
-                    val close = { isMenuOpen = false }
-                    MenuAction(stringResource(R.string.objects_open), close, onOpen)
-                    MenuAction(stringResource(R.string.grid_copy_name), close) { copier.copyText(entry.name) }
-                }
+            MoreMenu(label = stringResource(R.string.options_for, entry.name), state = menu) { close ->
+                MenuAction(stringResource(R.string.open), close, onClick = onOpen)
+                MenuAction(stringResource(R.string.grid_copy_name), close) { copier.copyText(entry.name) }
             }
         },
         supportingContent =
             details?.let { { Text(it, maxLines = 1) } },
         verticalAlignment = Alignment.CenterVertically,
-        onLongClick = { isMenuOpen = true },
-        onLongClickLabel = stringResource(R.string.grid_more),
+        onLongClick = { menu.isOpen = true },
+        onLongClickLabel = stringResource(R.string.more_options),
     ) { Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis) }
 }

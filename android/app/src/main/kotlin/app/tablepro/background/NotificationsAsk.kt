@@ -14,9 +14,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import app.tablepro.R
+import app.tablepro.common.Notice
+import app.tablepro.common.NoticeAction
 import app.tablepro.model.query.QueryProgress
-import app.tablepro.query.Notice
-import app.tablepro.query.NoticeAction
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.seconds
 

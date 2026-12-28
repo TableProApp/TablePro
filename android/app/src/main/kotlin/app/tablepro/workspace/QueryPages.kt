@@ -12,6 +12,7 @@ import app.tablepro.R
 import app.tablepro.browse.RowScreen
 import app.tablepro.browse.rememberUnsavedChanges
 import app.tablepro.common.Placeholder
+import app.tablepro.common.isWideWindow
 import app.tablepro.model.browse.PageView
 import app.tablepro.model.browse.RowViewModel
 import app.tablepro.model.query.QueriesViewModel
@@ -19,11 +20,14 @@ import app.tablepro.model.query.QueryKey
 import app.tablepro.model.query.QueryViewModel
 import app.tablepro.model.query.ResultsViewModel
 import app.tablepro.model.query.TransactionViewModel
+import app.tablepro.navigation.Panes
 import app.tablepro.navigation.Query
 import app.tablepro.navigation.QueryList
 import app.tablepro.navigation.Results
 import app.tablepro.navigation.Row
 import app.tablepro.navigation.closeAfter
+import app.tablepro.navigation.hasPaneBeside
+import app.tablepro.navigation.isListShown
 import app.tablepro.navigation.leaveAll
 import app.tablepro.navigation.openFrom
 import app.tablepro.query.QueriesScreen
@@ -32,16 +36,19 @@ import app.tablepro.query.ResultsScreen
 
 /** The Queries section: the list, the editor, what a run gave, and one row of it. */
 internal class QueryPages(
-    private val connectionId: String,
-    private val connectionName: State<String>,
+    private val shared: SharedWorkspace,
     private val backStack: NavBackStack<NavKey>,
+    private val onBack: () -> Unit,
 ) {
+    private val panes = Panes(WorkspaceSection.Queries)
+    private val connectionId = shared.connectionId
+
     fun entries(scope: EntryProviderScope<NavKey>): Unit =
         with(scope) {
-            entry<QueryList>(metadata = Panes.list(WorkspaceSection.Queries) { NothingOpen() }) { Queries() }
-            entry<Query>(metadata = Panes.detail(WorkspaceSection.Queries)) { Editor(it) }
-            entry<Results>(metadata = Panes.extra(WorkspaceSection.Queries)) { ResultsPage(it) }
-            entry<Row>(metadata = Panes.extra(WorkspaceSection.Queries)) { RowPage(it) }
+            entry<QueryList>(metadata = panes.list { NothingOpen() }) { Queries() }
+            entry<Query>(metadata = panes.detail()) { Editor(it) }
+            entry<Results>(metadata = panes.extra()) { ResultsPage(it) }
+            entry<Row>(metadata = panes.extra()) { RowPage(it) }
         }
 
     fun open(id: String) = backStack.openFrom(QueryList, Query(id))
@@ -49,7 +56,9 @@ internal class QueryPages(
     @Composable
     private fun Queries() =
         QueriesScreen(
-            connectionName = connectionName.value,
+            bar = shared.bar,
+            on = shared.on,
+            onBack = onBack,
             current = (backStack.getOrNull(1) as? Query)?.id.takeIf { hasPaneBeside() },
             onOpen = ::open,
             onDelete = { backStack.leaveAll(Query(it)) },
@@ -61,7 +70,8 @@ internal class QueryPages(
     private fun Editor(query: Query) {
         val results = Results(query.id)
         QueryScreen(
-            connectionName = connectionName.value,
+            place = shared.place(),
+            database = shared.objects.queryDatabase,
             isWide = isWideWindow(),
             onBack = leaving(query),
             onShowResults = { backStack.openFrom(query, results) },
@@ -77,7 +87,7 @@ internal class QueryPages(
     @Composable
     private fun ResultsPage(results: Results) =
         ResultsScreen(
-            place = connectionName.value,
+            place = shared.place(),
             isAlone = !hasPaneBeside(),
             onClose = { backStack.leaveAll(results) },
             onOpenRow = { sourceId, place ->
@@ -96,8 +106,7 @@ internal class QueryPages(
         BackHandler(enabled = hasPaneBeside()) { backStack.leaveAll(row) }
         RowScreen(
             tableName = "",
-            place = connectionName.value,
-            connectionName = connectionName.value,
+            place = shared.place(),
             unsaved = rememberUnsavedChanges(),
             isBeside = hasPaneBeside(),
             onClose = { backStack.leaveAll(row) },

@@ -44,21 +44,17 @@ internal class Sections(
 /** Each section keeps its pages while another one is on the screen. */
 @Composable
 internal fun rememberSections(
-    connectionId: String,
-    connectionName: String,
+    shared: SharedWorkspace,
     onLeave: () -> Unit,
-    onDisconnect: () -> Unit,
     onShow: (WorkspaceSection) -> Unit,
 ): Sections {
-    val name = rememberUpdatedState(connectionName)
-    val unsaved = rememberUnsavedChanges()
-    UnsavedChangesDialog(unsaved)
-
     val objects = rememberNavBackStack(ObjectList)
     val queries = rememberNavBackStack(QueryList)
     val history = rememberNavBackStack(HistoryList)
-    val objectPages = ObjectPages(connectionId, name, objects, unsaved, onLeave, onDisconnect)
-    val queryPages = QueryPages(connectionId, name, queries)
+    val objectPages = ObjectPages(shared, objects, onLeave)
+    // The other sections are one step from Objects, and Objects is one step from the connections.
+    val toObjects = { onShow(WorkspaceSection.Objects) }
+    val queryPages = QueryPages(shared, queries, toObjects)
 
     // A query is only ever open in Queries, so there is one text field for one draft.
     fun showQuery(id: String) {
@@ -72,7 +68,7 @@ internal fun rememberSections(
             WorkspaceSection.Queries to
                 rememberPages(queries, entryProvider { queryPages.entries(this) }),
             WorkspaceSection.History to
-                rememberPages(history, entryProvider { historyEntry(connectionId, name, ::showQuery) }),
+                rememberPages(history, entryProvider { historyEntry(shared, toObjects, ::showQuery) }),
         )
     return Sections(pages, onNewQuery = { showQuery(UUID.randomUUID().toString()) })
 }
@@ -96,15 +92,17 @@ private fun rememberPages(
 }
 
 private fun EntryProviderScope<NavKey>.historyEntry(
-    connectionId: String,
-    connectionName: State<String>,
+    shared: SharedWorkspace,
+    onBack: () -> Unit,
     onOpenQuery: (id: String) -> Unit,
 ) = entry<HistoryList> {
     HistoryScreen(
-        connectionName = connectionName.value,
+        bar = shared.bar,
+        on = shared.on,
+        onBack = onBack,
         onOpen = onOpenQuery,
         viewModel =
-            hiltViewModel<HistoryViewModel, HistoryViewModel.Factory> { it.create(connectionId) },
+            hiltViewModel<HistoryViewModel, HistoryViewModel.Factory> { it.create(shared.connectionId) },
     )
 }
 

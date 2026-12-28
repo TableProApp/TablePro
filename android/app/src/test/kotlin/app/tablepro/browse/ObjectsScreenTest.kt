@@ -1,5 +1,9 @@
 package app.tablepro.browse
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -23,6 +27,9 @@ import app.tablepro.model.browse.ObjectSection
 import app.tablepro.model.browse.ObjectsUiState
 import app.tablepro.model.browse.Places
 import app.tablepro.theme.TableProTheme
+import app.tablepro.workspace.bar.WorkspaceBarActions
+import app.tablepro.workspace.bar.WorkspaceBarState
+import app.tablepro.workspace.shopConnection
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -68,8 +75,9 @@ class ObjectsScreenTest {
         compose.onNodeWithText("Nothing matches “xyz”").assertIsDisplayed()
         compose.onNodeWithContentDescription("Clear search").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("o")
+        compose.waitForIdle()
 
-        assertEquals(listOf("search ", "search oxyz"), asked)
+        assertEquals(listOf("search ", "search o"), asked)
     }
 
     @Test
@@ -99,12 +107,29 @@ class ObjectsScreenTest {
         show(ObjectsUiState(databases = databases, list = ObjectList.NoPlace))
 
         compose.onNodeWithText("No database chosen").assertIsDisplayed()
-        compose.onNode(hasText("Choose database") and hasClick).performClick()
+        compose.onNode(hasText("Choose database") and hasClick and hasText("Shop").not()).performClick()
         compose.onNodeWithText("Used by the server").assertIsDisplayed()
         compose.onNodeWithText("shop").performClick()
         compose.waitForIdle()
 
         assertEquals(listOf("database shop"), asked)
+    }
+
+    @Test
+    fun `the bar says where the list is from, and picks another place`() {
+        val databases = Places(listOf("shop", "archive"), systemCount = 0, current = "shop")
+        val schemas = Places(listOf("public", "audit"), systemCount = 0, current = "public")
+        show(ObjectsUiState(databases = databases, schemas = schemas, list = loaded))
+
+        compose.onNodeWithText("Production").assertIsDisplayed()
+        compose.onNodeWithText("shop · public").performClick()
+        compose.onNodeWithText("Schema").performClick()
+        compose.onNodeWithText("audit").assertIsDisplayed()
+        compose.onNodeWithText("Database").performClick()
+        compose.onNodeWithText("archive").performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf("database archive"), asked)
     }
 
     @Test
@@ -139,18 +164,24 @@ class ObjectsScreenTest {
 
     private fun show(state: ObjectsUiState) =
         compose.setContent {
+            var isChoosing by remember { mutableStateOf(false) }
             TableProTheme {
                 ObjectsScreen(
-                    connectionName = "Shop",
+                    bar = WorkspaceBarState(shopConnection, state, isChoosing, info = null),
+                    on =
+                        WorkspaceBarActions(
+                            onChoose = { isChoosing = it },
+                            onOpenDatabase = { asked += "database $it" },
+                        ),
                     uiState = state,
                     actions =
                         ObjectsActions(
-                            onOpen = { asked += "open ${it.name}" },
                             onSearch = { asked += "search $it" },
-                            onOpenDatabase = { asked += "database $it" },
                             onRetry = { asked += "retry" },
                             onDismissError = { asked += "dismiss" },
                         ),
+                    onBack = {},
+                    onOpen = { asked += "open ${it.name}" },
                 )
             }
         }

@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import app.tablepro.R
+import app.tablepro.common.SEPARATOR
 import app.tablepro.model.query.OpenQuery
 import app.tablepro.model.query.QueryEntry
 import app.tablepro.model.query.QueryResults
@@ -63,7 +64,7 @@ class QueryNotifications
                 .setUsesChronometer(startedAt != null)
                 .setShowWhen(startedAt != null)
                 .setWhen(System.currentTimeMillis() - (startedAt?.elapsedNow()?.inWholeMilliseconds ?: 0))
-                .addAction(R.drawable.ic_stop, words.getString(R.string.query_stop), stop)
+                .addAction(R.drawable.ic_stop, words.getString(R.string.stop), stop)
                 .build()
         }
 
@@ -98,7 +99,7 @@ class QueryNotifications
             val notification =
                 builder(ENDED_CHANNEL)
                     .setContentTitle(words.getString(title))
-                    .setContentText(listOfNotNull(name, body).joinToString(" · "))
+                    .setContentText(listOfNotNull(name, body).joinToString(SEPARATOR))
                     .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                     .setAutoCancel(true)
                     .build()
@@ -115,7 +116,7 @@ class QueryNotifications
                     else -> results.rowsAffected?.let { count(R.plurals.query_rows_changed, it) }
                 }
             return listOfNotNull(end, results.elapsed.text(context.resources.configuration.locales[0]))
-                .joinToString(" · ")
+                .joinToString(SEPARATOR)
         }
 
         private fun count(

@@ -21,7 +21,10 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import app.tablepro.R
+import app.tablepro.common.SayDialog
+import app.tablepro.common.errorDetails
 import app.tablepro.ffi.GridCopyFormat
+import app.tablepro.interop.TableProException
 import app.tablepro.model.grid.GridCopied
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -78,20 +81,13 @@ fun rememberCopier(): Copier {
 @Composable
 fun CopyProblemDialog(copier: Copier) {
     val problem = copier.problem ?: return
-    AlertDialog(
-        onDismissRequest = { copier.problem = null },
-        confirmButton = {
-            TextButton(onClick = { copier.problem = null }) { Text(stringResource(android.R.string.ok)) }
+    SayDialog(
+        stringResource(R.string.grid_copy_failed),
+        when (problem) {
+            is GridCopied.Failed -> errorDetails(problem.error)
+            else -> stringResource(R.string.grid_copy_too_large)
         },
-        title = { Text(stringResource(R.string.grid_copy_failed)) },
-        text = {
-            Text(
-                when (problem) {
-                    is GridCopied.Failed -> stringResource(R.string.error_code, problem.error.code)
-                    else -> stringResource(R.string.grid_copy_too_large)
-                },
-            )
-        },
+        onClose = { copier.problem = null },
     )
 }
 

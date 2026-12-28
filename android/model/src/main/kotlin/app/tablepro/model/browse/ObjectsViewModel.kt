@@ -76,13 +76,21 @@ public data class ObjectsUiState(
     /** Null for an engine that has none, such as a file. */
     public val databases: Places? = null,
     public val schemas: Places? = null,
+    /** The one the connection was saved with, where each database is a session of its own. */
+    public val savedDatabase: String? = null,
     /** The engine's databases are the schemas of one session, as in MySQL. */
     internal val databasesAreSchemas: Boolean = false,
     /** A key-value store, where the server does the search. */
     public val hasKeys: Boolean = false,
     public val search: String = "",
     public val list: ObjectList = ObjectList.Loading,
-)
+) {
+    /** Where a new query begins. Null for the database the connection was saved with. */
+    public val queryDatabase: String? get() = databases?.current?.takeIf { it != savedDatabase }
+
+    /** The database whose session has these objects. Null for the one the connection was saved with. */
+    public val sessionDatabase: String? get() = queryDatabase.takeUnless { databasesAreSchemas }
+}
 
 /** Everything one database of a connection holds. The database and the schema picked last as long as the workspace. */
 @HiltViewModel(assistedFactory = ObjectsViewModel.Factory::class)
@@ -98,15 +106,11 @@ public class ObjectsViewModel
         private val wanted = MutableStateFlow(Wanted(savedState[DATABASE], savedState[SCHEMA]))
         private var hold: AutoCloseable? = null
 
-        /** What the connection was saved with. Its session goes by no name. */
-        private var savedDatabase: String? = null
-
         public val uiState: StateFlow<ObjectsUiState> =
             combine(known, search) { known, search -> known.matching(search) }
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5.seconds), ObjectsUiState())
 
-        /** The database whose session has these objects. Null for the one the connection was saved with. */
-        public val database: String? get() = wanted.value.database
+        private val database: String? get() = wanted.value.database
 
         init {
             viewModelScope.launch { wanted.collectLatest(::load) }
@@ -134,7 +138,7 @@ public class ObjectsViewModel
                     list = ObjectList.Loading,
                 )
             }
-            if (isSchema) want(database, schema = name) else want(name.takeIf { it != savedDatabase }, schema = null)
+            if (isSchema) want(database, schema = name) else want(known.value.queryDatabase, schema = null)
         }
 
         public fun openSchema(name: String) {
@@ -179,9 +183,9 @@ public class ObjectsViewModel
             if (wanted.isTyped) delay(TYPING_PAUSE)
             try {
                 holdOnly(wanted.database)
-                val session = sessions.connect(connectionId, wanted.database)
-                if (wanted.database == null) savedDatabase = session.database
-                val state = if (wanted.isTyped) known.value else session.places(wanted)
+                val saved = sessions.connect(connectionId)
+                val session = wanted.database?.let { sessions.connect(connectionId, it) } ?: saved
+                val state = if (wanted.isTyped) known.value else session.places(wanted, saved.database)
                 known.value = state
                 val schema = (state.schemas ?: state.databases.takeIf { state.databasesAreSchemas })?.current
                 if (state.hasKeys) {
@@ -204,25 +208,31 @@ public class ObjectsViewModel
             hold = next
         }
 
-        private suspend fun DatabaseSession.places(wanted: Wanted): ObjectsUiState {
+        private suspend fun DatabaseSession.places(
+            wanted: Wanted,
+            savedDatabase: String?,
+        ): ObjectsUiState {
             val all = schemas(wanted.refresh)
             val current = (all.find { it.name == wanted.schema } ?: all.start())?.name
             val schemas = Places(all, current).takeIf { all.isNotEmpty() }
             val list = known.value.list
-            val next = ObjectsUiState(list = if (schemas != null && current == null) ObjectList.NoPlace else list)
+            val next =
+                ObjectsUiState(
+                    savedDatabase = savedDatabase,
+                    list = if (schemas != null && current == null) ObjectList.NoPlace else list,
+                )
             if (hasKeys) return next.copy(databases = Places(databases(), database), hasKeys = true)
             return when (databaseLayout) {
                 DatabaseLayoutTag.AS_SCHEMAS -> {
-                    next.copy(databases = schemas, databasesAreSchemas = true)
+                    next.copy(databases = schemas, savedDatabase = null, databasesAreSchemas = true)
                 }
 
                 DatabaseLayoutTag.WITH_SCHEMAS -> {
-                    next
-                        .copy(databases = Places(databases(), database), schemas = schemas)
+                    next.copy(databases = Places(databases(), database), schemas = schemas)
                 }
 
                 DatabaseLayoutTag.SINGLE -> {
-                    next.copy(schemas = schemas?.takeIf { it.names.size > 1 })
+                    next.copy(savedDatabase = null, schemas = schemas?.takeIf { it.names.size > 1 })
                 }
             }
         }

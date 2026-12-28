@@ -28,11 +28,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tablepro.R
+import app.tablepro.common.BarButton
 import app.tablepro.common.ErrorNotice
 import app.tablepro.common.ErrorPlaceholder
 import app.tablepro.common.LoadingPlaceholder
+import app.tablepro.common.PageBar
+import app.tablepro.common.Place
 import app.tablepro.common.Placeholder
 import app.tablepro.common.rememberIsLate
+import app.tablepro.common.withoutTop
 import app.tablepro.ffi.KeyKindTag
 import app.tablepro.ffi.KeyTtlTag
 import app.tablepro.ffi.KeyWindowInfo
@@ -51,7 +55,7 @@ import java.util.Locale
 @Composable
 fun KeyScreen(
     name: String,
-    place: String,
+    place: Place,
     onBack: (() -> Unit)?,
     onOpenRow: (sourceId: String, row: Int) -> Unit,
     viewModel: KeyViewModel,
@@ -87,7 +91,7 @@ class KeyActions(
 @Composable
 fun KeyScreen(
     name: String,
-    place: String,
+    place: Place,
     uiState: KeyUiState,
     layout: RowLayout,
     actions: KeyActions,
@@ -102,7 +106,7 @@ fun KeyScreen(
             if (selection.isSelecting && grid != null) {
                 SelectionBar(grid)
             } else {
-                PageBar(name, place, onBack = actions.onBack) {
+                PageBar(name, place = place, onBack = actions.onBack) {
                     if (grid != null) RowLayoutButton(layout, actions.onChooseLayout)
                     BarButton(R.drawable.ic_refresh, stringResource(R.string.objects_refresh), actions.onRefresh)
                 }

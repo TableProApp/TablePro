@@ -21,7 +21,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.tablepro.R
-import app.tablepro.browse.BarButton
+import app.tablepro.common.BarButton
 
 /** What SQL needs often and a phone's keyboard hides behind another page of keys. */
 private enum class SymbolKey(
@@ -66,7 +66,7 @@ internal fun EditKeys(
         }
     }
     val undo = field.undoState
-    BarButton(R.drawable.ic_undo, stringResource(R.string.query_undo), undo::undo, enabled = undo.canUndo)
+    BarButton(R.drawable.ic_undo, stringResource(R.string.undo), undo::undo, enabled = undo.canUndo)
     BarButton(R.drawable.ic_redo, stringResource(R.string.query_redo), undo::redo, enabled = undo.canRedo)
 }
 

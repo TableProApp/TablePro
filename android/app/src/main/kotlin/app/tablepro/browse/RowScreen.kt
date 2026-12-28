@@ -40,10 +40,16 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tablepro.R
+import app.tablepro.common.BarButton
 import app.tablepro.common.ErrorNotice
 import app.tablepro.common.ErrorPlaceholder
 import app.tablepro.common.LoadingPlaceholder
+import app.tablepro.common.MenuAction
+import app.tablepro.common.MoreMenu
+import app.tablepro.common.PageBar
+import app.tablepro.common.Place
 import app.tablepro.common.Placeholder
+import app.tablepro.common.withoutTop
 import app.tablepro.ffi.EditLock
 import app.tablepro.grid.Copier
 import app.tablepro.grid.CopyProblemDialog
@@ -60,8 +66,7 @@ import app.tablepro.model.grid.GridCopied
 @Composable
 fun RowScreen(
     tableName: String,
-    place: String,
-    connectionName: String,
+    place: Place,
     unsaved: UnsavedChanges,
     isBeside: Boolean,
     onClose: () -> Unit,
@@ -77,7 +82,6 @@ fun RowScreen(
     RowScreen(
         tableName = tableName,
         place = place,
-        connectionName = connectionName,
         isBeside = isBeside,
         uiState = uiState,
         actions =
@@ -139,8 +143,7 @@ class FormActions(
 @Composable
 fun RowScreen(
     tableName: String,
-    place: String,
-    connectionName: String,
+    place: Place,
     uiState: RowUiState,
     actions: RowActions,
     modifier: Modifier = Modifier,
@@ -154,7 +157,8 @@ fun RowScreen(
             val editing = uiState as? RowUiState.Editing
             PageBar(
                 title = rowTitle(uiState, tableName),
-                subtitle = listOf(tableName, place).filter(String::isNotEmpty).joinToString(" · "),
+                place = place,
+                detail = tableName,
                 onBack = actions.onClose,
                 closes = isBeside || editing != null,
                 scrolling = scrolling,
@@ -170,7 +174,7 @@ fun RowScreen(
                             onClick = actions.form.onSave,
                             modifier = Modifier.padding(end = 8.dp),
                             enabled = canSave && uiState.step !is SaveStep.Saving,
-                        ) { Text(stringResource(R.string.row_save)) }
+                        ) { Text(stringResource(R.string.save)) }
                     }
 
                     else -> {}
@@ -216,7 +220,7 @@ fun RowScreen(
     if (uiState is RowUiState.Editing) {
         when (val step = uiState.step) {
             is SaveStep.Asking -> {
-                SaveDialog(step, connectionName, actions.save)
+                SaveDialog(step, place.connection, actions.save)
             }
 
             SaveStep.Saving -> {
@@ -268,7 +272,7 @@ private fun ViewingButtons(
     )
     if (canChange) {
         BarButton(R.drawable.ic_edit, stringResource(R.string.row_edit), actions.onEdit)
-        MoreMenu { close -> MenuAction(stringResource(R.string.row_delete), close, actions.onDelete) }
+        MoreMenu { close -> MenuAction(stringResource(R.string.row_delete), close, onClick = actions.onDelete) }
     }
 }
 

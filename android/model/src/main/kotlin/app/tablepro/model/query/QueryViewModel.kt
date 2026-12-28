@@ -32,18 +32,13 @@ import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.seconds
 
 public data class QueryUiState(
-    public val connection: QueryConnection? = null,
+    /** The one the connection was opened with. */
+    public val database: String? = null,
     public val draft: DraftState = DraftState.Loading,
     public val query: QueryState = QueryState(),
     public val question: QueryQuestion? = null,
     /** What a run started here gave, until the screen has shown it. */
     public val arrived: QueryResults? = null,
-)
-
-/** Where the next statement goes. */
-public data class QueryConnection(
-    public val name: String,
-    public val database: String?,
 )
 
 public sealed interface QueryQuestion {
@@ -115,7 +110,7 @@ public class QueryViewModel
                 ->
                 val connected = (session as? SessionState.Open)?.session
                 QueryUiState(
-                    connection = connected?.let { QueryConnection(it.name, query.database ?: it.database) },
+                    database = connected?.database,
                     draft = draft,
                     query = query,
                     question = asked?.question,
@@ -156,16 +151,17 @@ public class QueryViewModel
             }
         }
 
-        /** Runs a part of [text], or asks first. */
+        /** Runs a part of [text], or asks first. [database] is the one picked in the window. */
         public fun run(
             text: CharSequence,
             range: QueryRange,
+            database: String? = null,
         ) {
             if (starting?.isActive == true || query.state.value.running != null) return
             starting =
                 viewModelScope.launch {
                     try {
-                        prepare(text.toString(), range)
+                        prepare(text.toString(), range, database)
                     } catch (_: TableProException) {
                         // The connection went, and the workspace says so.
                     }
@@ -196,6 +192,7 @@ public class QueryViewModel
         private suspend fun prepare(
             text: String,
             range: QueryRange,
+            database: String?,
         ) {
             val session = sessions.connect(key.connectionId)
             val (start, end) =
@@ -215,7 +212,7 @@ public class QueryViewModel
                 }
             val sql = text.substring(start, end)
             val plan = session.plan(sql)
-            val run = PlannedRun(plan, sql, start)
+            val run = PlannedRun(plan, sql, start, database)
             when {
                 plan.batches.isEmpty() -> ask(QueryQuestion.NoStatement)
                 plan.batches.all { it.batch.refused } -> ask(QueryQuestion.ReadOnly(session.name))
@@ -232,7 +229,7 @@ public class QueryViewModel
         }
 
         private fun start(run: PlannedRun) {
-            val running = query.run(run.plan, run.sql, run.offset) ?: return
+            val running = query.run(run.plan, run.sql, run.offset, run.database) ?: return
             viewModelScope.launch {
                 running.join()
                 val state = query.state.value
@@ -244,6 +241,7 @@ public class QueryViewModel
             val plan: ScriptPlanInfo,
             val sql: String,
             val offset: Int,
+            val database: String?,
         )
 
         private class Asked(

@@ -1,0 +1,45 @@
+package app.tablepro.common
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.tablepro.interop.Environment
+
+/** Where a page of a workspace is. It goes under each title, so nobody takes production for another database. */
+@Immutable
+data class Place(
+    val connection: String = "",
+    val environment: Environment = Environment.None,
+    val database: String? = null,
+    val schema: String? = null,
+) {
+    val text: String get() = listOfNotNull(connection.ifEmpty { null }, database, schema).joinToString(SEPARATOR)
+}
+
+/** Between the facts of one line. */
+internal const val SEPARATOR = " · "
+
+/** One line of a bar: what the connection is for, then [text]. [end] is what it can do. */
+@Composable
+internal fun PlaceLine(
+    environment: Environment,
+    text: String,
+    modifier: Modifier = Modifier,
+    end: @Composable () -> Unit = {},
+) = Row(
+    modifier,
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    EnvironmentLabel(environment)
+    if (text.isNotEmpty()) {
+        Text(text, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    end()
+}

@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.tablepro.R
 import app.tablepro.common.ErrorPlaceholder
+import app.tablepro.common.ListHeading
 import app.tablepro.common.LoadingPlaceholder
 import app.tablepro.ffi.StructureColumn
 import app.tablepro.ffi.StructureForeignKey

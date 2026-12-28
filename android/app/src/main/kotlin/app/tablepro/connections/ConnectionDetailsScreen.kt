@@ -11,6 +11,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -22,12 +23,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.tablepro.R
+import app.tablepro.common.EnvironmentLabel
+import app.tablepro.common.MoreMenu
+import app.tablepro.common.PageBar
 import app.tablepro.common.Placeholder
 import app.tablepro.common.scrollingContent
 import app.tablepro.interop.Environment
@@ -43,28 +48,12 @@ fun ConnectionDetailsScreen(
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    var isMenuOpen by remember { mutableStateOf(false) }
     Scaffold(
         modifier = modifier,
         topBar = {
-            TopAppBar(
-                title = {},
-                navigationIcon = {
-                    if (onBack != null) {
-                        IconButton(onClick = onBack) {
-                            Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back))
-                        }
-                    }
-                },
-                actions = {
-                    Box {
-                        IconButton(onClick = { isMenuOpen = true }) {
-                            Icon(painterResource(R.drawable.ic_more_vert), stringResource(R.string.more_options))
-                        }
-                        ConnectionMenu(connection, commands, isMenuOpen, { isMenuOpen = false })
-                    }
-                },
-            )
+            PageBar(title = "", onBack = onBack) {
+                MoreMenu { close -> ConnectionMenu(connection, commands, close) }
+            }
         },
     ) { insets ->
         Column(
@@ -84,28 +73,29 @@ fun ConnectionDetailsScreen(
                 )
                 if (connection.environment != Environment.None) EnvironmentLabel(connection.environment)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { commands.open(connection) }) { Text(stringResource(R.string.connection_open)) }
+                    Button(onClick = { commands.open(connection) }) { Text(stringResource(R.string.open)) }
                     FilledTonalButton(onClick = { commands.edit(connection) }) {
                         Text(stringResource(R.string.connection_edit))
                     }
                 }
             }
-            Facts(connection)
+            ConnectionFacts(connection)
         }
     }
 }
 
+/** What is saved about [connection]. [engine] says more than its name where the release is known. */
 @Composable
-private fun Facts(connection: ConnectionItem) {
+internal fun ConnectionFacts(
+    connection: ConnectionItem,
+    engine: String = connection.engine,
+) {
     Column {
+        val address = "$engine\n${connection.address}"
         if (connection.isFile) {
-            Fact(
-                stringResource(R.string.section_file),
-                connection.address,
-                note = stringResource(R.string.details_file_note),
-            )
+            Fact(stringResource(R.string.section_file), address, note = stringResource(R.string.details_file_note))
         } else {
-            Fact(stringResource(R.string.section_server), "${connection.engine}\n${connection.address}")
+            Fact(stringResource(R.string.section_server), address)
             Fact(stringResource(R.string.field_database), connection.database)
             Fact(stringResource(R.string.field_username), connection.username)
             Fact(stringResource(R.string.details_ssh), connection.sshHost.orEmpty())
@@ -128,6 +118,7 @@ private fun Fact(
     ListItem(
         overlineContent = { Text(label) },
         supportingContent = note?.let { { Text(it) } },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     ) { Text(value) }
 }
 

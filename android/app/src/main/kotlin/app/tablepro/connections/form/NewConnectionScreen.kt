@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tablepro.R
+import app.tablepro.common.ListHeading
+import app.tablepro.common.PageBar
 import app.tablepro.common.scrollingContent
 import app.tablepro.connections.EngineIcon
 import app.tablepro.model.connections.form.EngineChoice
@@ -38,7 +40,6 @@ fun NewConnectionScreen(
     NewConnectionScreen(engines, onBack, onChoose)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewConnectionScreen(
     engines: List<EngineChoice>,
@@ -48,24 +49,10 @@ fun NewConnectionScreen(
 ) {
     Scaffold(
         modifier = modifier,
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.connection_new)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close))
-                    }
-                },
-            )
-        },
+        topBar = { PageBar(stringResource(R.string.connection_new), onBack = onBack, closes = true) },
     ) { insets ->
         Column(Modifier.scrollingContent(insets).wrapContentWidth().widthIn(max = 640.dp)) {
-            Text(
-                stringResource(R.string.form_new_engine),
-                Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() },
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.titleSmall,
-            )
+            ListHeading(stringResource(R.string.form_new_engine))
             engines.forEach { engine ->
                 ListItem(
                     onClick = { onChoose(engine.id) },

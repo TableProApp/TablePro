@@ -22,6 +22,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tablepro.R
+import app.tablepro.common.OptionsSheet
+import app.tablepro.common.SheetTitle
 import app.tablepro.model.grid.GridModel
 import app.tablepro.model.grid.GridSort
 

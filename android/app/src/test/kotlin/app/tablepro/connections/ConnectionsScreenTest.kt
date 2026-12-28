@@ -85,11 +85,11 @@ class ConnectionsScreenTest {
     fun `a file can be saved out from its menu, and a server cannot`() {
         show(ConnectionsUiState.Loaded(listOf(shop, notes)))
 
-        compose.onNodeWithContentDescription("More options for Shop").performClick()
+        compose.onNodeWithContentDescription("Options for Shop").performClick()
         compose.onNodeWithText("Duplicate").assertIsDisplayed()
         compose.onNodeWithText("Save a copy").assertDoesNotExist()
         compose.onNodeWithText("Edit connection").performClick()
-        compose.onNodeWithContentDescription("More options for Notes").performClick()
+        compose.onNodeWithContentDescription("Options for Notes").performClick()
         compose.onNodeWithText("Save a copy").performClick()
 
         assertEquals(listOf("edit Shop", "copy Notes"), done)
@@ -152,7 +152,7 @@ class ConnectionsScreenTest {
         show(ConnectionsUiState.Loaded(listOf(shop)), fontScale = 2f)
 
         compose.onNodeWithText("Production", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithContentDescription("More options for Shop").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Options for Shop").assertIsDisplayed()
     }
 
     private fun show(

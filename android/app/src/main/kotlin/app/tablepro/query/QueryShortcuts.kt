@@ -13,7 +13,7 @@ internal fun queryShortcuts(resources: Resources): KeyboardShortcutGroup {
             Triple(R.string.query_new, KeyEvent.KEYCODE_N, KeyEvent.META_CTRL_ON),
             Triple(R.string.query_run_statement, KeyEvent.KEYCODE_ENTER, KeyEvent.META_CTRL_ON),
             Triple(R.string.query_run_all, KeyEvent.KEYCODE_ENTER, KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON),
-            Triple(R.string.query_stop, KeyEvent.KEYCODE_PERIOD, KeyEvent.META_CTRL_ON),
+            Triple(R.string.stop, KeyEvent.KEYCODE_PERIOD, KeyEvent.META_CTRL_ON),
         )
     return KeyboardShortcutGroup(
         resources.getString(R.string.workspace_queries),

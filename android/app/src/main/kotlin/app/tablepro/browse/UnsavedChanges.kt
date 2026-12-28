@@ -8,6 +8,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import app.tablepro.R
+import app.tablepro.common.DiscardDialog
 
 /** Whether a row has something typed in it, for every way out of it: back, and whatever else is open beside it. */
 @Stable
@@ -34,6 +36,7 @@ fun rememberUnsavedChanges(): UnsavedChanges {
 fun UnsavedChangesDialog(unsaved: UnsavedChanges) {
     val leaving = unsaved.leaving ?: return
     DiscardDialog(
+        R.string.row_discard_title,
         onDiscard = {
             unsaved.leaving = null
             unsaved.hasChanges = false

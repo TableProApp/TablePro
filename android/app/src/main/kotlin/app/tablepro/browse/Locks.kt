@@ -11,7 +11,7 @@ import app.tablepro.model.browse.FieldLock
 @Composable
 internal fun lockReason(lock: EditLock): String =
     when (lock) {
-        EditLock.ReadOnlyConnection -> stringResource(R.string.lock_read_only)
+        EditLock.ReadOnlyConnection -> stringResource(R.string.error_read_only)
 
         EditLock.NoPrimaryKey -> stringResource(R.string.lock_no_key)
 

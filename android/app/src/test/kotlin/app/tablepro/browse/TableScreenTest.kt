@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.tablepro.common.Place
 import app.tablepro.ffi.ObjectKindTag
 import app.tablepro.model.browse.RowSources
 import app.tablepro.model.browse.Shop
@@ -159,7 +160,7 @@ class TableScreenTest {
         val structure by table.structure.collectAsState()
         TableScreen(
             name = name,
-            place = "Shop",
+            place = Place("Shop"),
             uiState = uiState,
             structure = structure,
             layout = RowLayout.Cards,

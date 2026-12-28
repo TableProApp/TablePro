@@ -1,4 +1,4 @@
-package app.tablepro.browse
+package app.tablepro.common
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -51,8 +51,7 @@ internal fun OptionsSheet(
         remember {
             movableContentWithReceiverOf<ColumnScope, (() -> Unit) -> Unit> { close -> currentContent(close) }
         }
-    val window = currentWindowAdaptiveInfoV2().windowSizeClass
-    if (window.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND)) {
+    if (isWideWindow()) {
         DropdownMenu(expanded = true, onDismissRequest = onClose, modifier) {
             Layout(
                 content = {

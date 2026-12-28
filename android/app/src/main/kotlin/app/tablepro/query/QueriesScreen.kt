@@ -37,14 +37,18 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tablepro.R
-import app.tablepro.browse.BarButton
-import app.tablepro.browse.MenuAction
-import app.tablepro.browse.PageBar
+import app.tablepro.common.BarButton
+import app.tablepro.common.CancelButton
+import app.tablepro.common.DialogButton
 import app.tablepro.common.ErrorPlaceholder
 import app.tablepro.common.LoadingPlaceholder
+import app.tablepro.common.MenuAction
+import app.tablepro.common.MoreMenu
+import app.tablepro.common.PageBar
 import app.tablepro.common.Placeholder
 import app.tablepro.common.floatingButtonRoom
 import app.tablepro.common.onSecondaryClick
+import app.tablepro.common.rememberMenuState
 import app.tablepro.common.withRoomForButton
 import app.tablepro.model.query.DeleteQuestion
 import app.tablepro.model.query.DeletedQuery
@@ -53,13 +57,18 @@ import app.tablepro.model.query.QueriesUiState
 import app.tablepro.model.query.QueriesViewModel
 import app.tablepro.model.query.QueryItem
 import app.tablepro.model.query.TransactionState
+import app.tablepro.workspace.bar.WorkspaceBar
+import app.tablepro.workspace.bar.WorkspaceBarActions
+import app.tablepro.workspace.bar.WorkspaceBarState
 
 /**
  * The queries of one connection that were not deleted. [current] is the one open beside the list, and [onDelete] closes it.
  */
 @Composable
 fun QueriesScreen(
-    connectionName: String,
+    bar: WorkspaceBarState,
+    on: WorkspaceBarActions,
+    onBack: () -> Unit,
     current: String?,
     onOpen: (id: String) -> Unit,
     onDelete: (id: String) -> Unit,
@@ -68,10 +77,12 @@ fun QueriesScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     QueriesScreen(
-        connectionName = connectionName,
+        bar = bar,
+        on = on,
         uiState = uiState,
         actions =
             QueriesActions(
+                onBack = onBack,
                 onOpen = onOpen,
                 onNew = { onOpen(viewModel.newId()) },
                 onDelete = { if (viewModel.delete(it)) onDelete(it) },
@@ -91,6 +102,7 @@ fun QueriesScreen(
 
 /** What a person can do in the list. */
 class QueriesActions(
+    val onBack: () -> Unit = {},
     val onOpen: (id: String) -> Unit = {},
     val onNew: () -> Unit = {},
     val onDelete: (id: String) -> Unit = {},
@@ -104,7 +116,8 @@ class QueriesActions(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QueriesScreen(
-    connectionName: String,
+    bar: WorkspaceBarState,
+    on: WorkspaceBarActions,
     uiState: QueriesUiState,
     actions: QueriesActions,
     modifier: Modifier = Modifier,
@@ -115,7 +128,7 @@ fun QueriesScreen(
     DeletedSnackbar(uiState.deleted, actions, snackbar)
     Scaffold(
         modifier = modifier.nestedScroll(scrolling.nestedScrollConnection),
-        topBar = { PageBar(stringResource(R.string.workspace_queries), connectionName, scrolling = scrolling) },
+        topBar = { WorkspaceBar(bar, on, actions.onBack, scrolling) },
         snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = floatingButtonRoom())) },
     ) { insets ->
         when (val content = uiState.content) {
@@ -166,7 +179,7 @@ private fun DeletedSnackbar(
     if (deleted == null) return
     val currentActions by rememberUpdatedState(actions)
     val words = stringResource(R.string.queries_deleted)
-    val undo = stringResource(R.string.queries_undo)
+    val undo = stringResource(R.string.undo)
     LaunchedEffect(deleted) {
         when (snackbar.showSnackbar(words, actionLabel = undo)) {
             SnackbarResult.ActionPerformed -> currentActions.onUndoDelete()
@@ -201,30 +214,22 @@ private fun Query(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var isMenuOpen by remember { mutableStateOf(false) }
+    val menu = rememberMenuState()
     ListItem(
         selected = isCurrent,
         onClick = onOpen,
-        modifier = modifier.onSecondaryClick { isMenuOpen = true },
+        modifier = modifier.onSecondaryClick { menu.isOpen = true },
         leadingContent = { Icon(painterResource(query.icon), contentDescription = null) },
         trailingContent = {
-            Box {
-                BarButton(
-                    R.drawable.ic_more_vert,
-                    stringResource(R.string.objects_options, query.title),
-                    onClick = { isMenuOpen = true },
-                )
-                DropdownMenu(expanded = isMenuOpen, onDismissRequest = { isMenuOpen = false }) {
-                    val close = { isMenuOpen = false }
-                    MenuAction(stringResource(R.string.objects_open), close, onOpen)
-                    MenuAction(stringResource(R.string.queries_delete), close, onDelete)
-                }
+            MoreMenu(label = stringResource(R.string.options_for, query.title), state = menu) { close ->
+                MenuAction(stringResource(R.string.open), close, onClick = onOpen)
+                MenuAction(stringResource(R.string.queries_delete), close, onClick = onDelete)
             }
         },
         supportingContent = { Text(query.status()) },
         verticalAlignment = Alignment.CenterVertically,
-        onLongClick = { isMenuOpen = true },
-        onLongClickLabel = stringResource(R.string.grid_more),
+        onLongClick = { menu.isOpen = true },
+        onLongClickLabel = stringResource(R.string.more_options),
     ) { Text(query.title, fontFamily = FontFamily.Monospace, maxLines = 2, overflow = TextOverflow.Ellipsis) }
 }
 
@@ -262,10 +267,7 @@ private fun DeleteDialog(
         )
     },
     confirmButton = {
-        TextButton(
-            onClick = onDelete,
-            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-        ) { Text(stringResource(R.string.queries_delete)) }
+        DialogButton(stringResource(R.string.queries_delete), onDelete, isDestructive = true)
     },
-    dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.query_cancel)) } },
+    dismissButton = { CancelButton(onDismiss) },
 )

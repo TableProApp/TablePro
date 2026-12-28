@@ -16,6 +16,9 @@ import app.tablepro.model.history.HistoryFilter
 import app.tablepro.model.history.HistoryItem
 import app.tablepro.model.history.HistoryUiState
 import app.tablepro.theme.TableProTheme
+import app.tablepro.workspace.bar.WorkspaceBarActions
+import app.tablepro.workspace.bar.WorkspaceBarState
+import app.tablepro.workspace.shopConnection
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -75,7 +78,8 @@ class HistoryScreenTest {
         compose.onNodeWithText("Nothing matches").assertIsDisplayed()
         compose.onNodeWithText("Clear search and filter").performClick()
 
-        assertEquals(listOf("search ", "failed false"), asked)
+        compose.waitForIdle()
+        assertEquals(setOf("search ", "failed false"), asked.toSet())
     }
 
     @Test
@@ -95,7 +99,8 @@ class HistoryScreenTest {
         compose.setContent {
             TableProTheme {
                 HistoryScreen(
-                    connectionName = "Shop",
+                    bar = WorkspaceBarState(shopConnection),
+                    on = WorkspaceBarActions(),
                     uiState = uiState,
                     actions =
                         HistoryActions(

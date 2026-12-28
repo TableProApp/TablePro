@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import app.tablepro.R
 import app.tablepro.common.errorDetails
 import app.tablepro.common.text
+import app.tablepro.connections.words
 import app.tablepro.ffi.ConnectionWarningTag
 import app.tablepro.ffi.HostKeyFailure
 import app.tablepro.ffi.NetworkAddress
@@ -49,7 +50,7 @@ fun TestSection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (status == TestStatus.Running) {
-                OutlinedButton(onClick = onCancel) { Text(stringResource(R.string.test_stop)) }
+                OutlinedButton(onClick = onCancel) { Text(stringResource(R.string.stop)) }
                 val label = stringResource(R.string.test_running)
                 CircularProgressIndicator(Modifier.size(24.dp).semantics { contentDescription = label })
             } else {
@@ -97,24 +98,3 @@ private fun HostKeyChanged(
         TextButton(onClick = onForgetHostKey) { Text(stringResource(R.string.host_key_accept)) }
     }
 }
-
-@Composable
-private fun ConnectionWarningTag.words(): String =
-    when (this) {
-        is ConnectionWarningTag.TlsNotUsed -> {
-            stringResource(R.string.test_warning_tls)
-        }
-
-        is ConnectionWarningTag.EncryptionKeyNotUsed -> {
-            stringResource(R.string.test_warning_key)
-        }
-
-        is ConnectionWarningTag.PasswordExpires -> {
-            val days = days?.toInt() ?: 0
-            if (days > 0) {
-                pluralStringResource(R.plurals.test_warning_expires, days, days)
-            } else {
-                stringResource(R.string.test_warning_expired)
-            }
-        }
-    }

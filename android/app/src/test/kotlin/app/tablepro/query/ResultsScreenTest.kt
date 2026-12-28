@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.tablepro.common.Place
 import app.tablepro.model.grid.RowLayout
 import app.tablepro.model.query.QueryResults
 import app.tablepro.model.query.Shop
@@ -81,7 +82,7 @@ class ResultsScreenTest {
         compose.setContent {
             TableProTheme {
                 ResultsScreen(
-                    place = "Shop",
+                    place = Place("Shop"),
                     isAlone = true,
                     results = results,
                     transaction = TransactionUiState(),

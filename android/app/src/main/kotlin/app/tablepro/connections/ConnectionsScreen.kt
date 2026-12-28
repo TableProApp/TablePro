@@ -62,10 +62,17 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.tablepro.R
+import app.tablepro.common.BarButton
+import app.tablepro.common.EnvironmentLabel
 import app.tablepro.common.ErrorPlaceholder
 import app.tablepro.common.LoadingPlaceholder
+import app.tablepro.common.MoreMenu
+import app.tablepro.common.PageBar
+import app.tablepro.common.PickedBar
 import app.tablepro.common.Placeholder
+import app.tablepro.common.SearchField
 import app.tablepro.common.onSecondaryClick
+import app.tablepro.common.rememberMenuState
 import app.tablepro.interop.Environment
 import app.tablepro.model.connections.ConnectionCommand
 import app.tablepro.model.connections.ConnectionItem
@@ -110,10 +117,7 @@ fun ConnectionsScreen(
                     }
 
                     else -> {
-                        TopAppBar(
-                            title = { Text(stringResource(R.string.connections_title)) },
-                            scrollBehavior = scrolling,
-                        )
+                        PageBar(stringResource(R.string.connections_title), scrolling = scrolling)
                     }
                 }
                 if (running != null) {
@@ -163,7 +167,7 @@ fun ConnectionsScreen(
                     uiState.shown.isEmpty() -> {
                         Placeholder(
                             icon = R.drawable.ic_search,
-                            title = stringResource(R.string.connections_none_found, uiState.query.trim()),
+                            title = stringResource(R.string.nothing_matches, uiState.query.trim()),
                             modifier = Modifier.padding(insets),
                         )
                     }
@@ -177,7 +181,6 @@ fun ConnectionsScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SelectionBar(
     uiState: ConnectionsUiState.Loaded,
@@ -185,91 +188,48 @@ private fun SelectionBar(
     onClear: () -> Unit,
 ) {
     val selected = uiState.connections.filter { it.id in uiState.selected }
-    TopAppBar(
-        title = { Text(pluralStringResource(R.plurals.connections_selected, selected.size, selected.size)) },
-        navigationIcon = {
-            IconButton(onClick = onClear) {
-                Icon(painterResource(R.drawable.ic_close), stringResource(R.string.connections_clear_selection))
-            }
-        },
-        actions = {
-            selected.singleOrNull()?.let { connection ->
-                IconButton(
-                    onClick = {
-                        onClear()
-                        commands.edit(connection)
-                    },
-                ) { Icon(painterResource(R.drawable.ic_edit), stringResource(R.string.connection_edit)) }
-                IconButton(
-                    onClick = {
-                        onClear()
-                        commands.duplicate(connection)
-                    },
-                ) { Icon(painterResource(R.drawable.ic_content_copy), stringResource(R.string.connection_duplicate)) }
-            }
-            IconButton(onClick = { commands.delete(selected) }) {
-                Icon(painterResource(R.drawable.ic_delete), stringResource(R.string.connection_delete))
-            }
-        },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = SearchBarDefaults.colors().containerColor),
-    )
+    PickedBar(pluralStringResource(R.plurals.connections_selected, selected.size, selected.size), onClear) {
+        selected.singleOrNull()?.let { connection ->
+            BarButton(
+                R.drawable.ic_edit,
+                stringResource(R.string.connection_edit),
+                onClick = {
+                    onClear()
+                    commands.edit(connection)
+                },
+            )
+            BarButton(
+                R.drawable.ic_content_copy,
+                stringResource(R.string.connection_duplicate),
+                onClick = {
+                    onClear()
+                    commands.duplicate(connection)
+                },
+            )
+        }
+        BarButton(R.drawable.ic_delete, stringResource(R.string.delete), onClick = { commands.delete(selected) })
+    }
 }
 
-/** Filters the list below it. Material's own search bar opens over the screen, and here the list is the result. */
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+/** In the place of the bar, since the list needs no title. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ConnectionSearch(
     query: String,
     onSearch: (String) -> Unit,
     modifier: Modifier = Modifier,
+) = Box(
+    modifier
+        .fillMaxWidth()
+        .windowInsetsPadding(TopAppBarDefaults.windowInsets)
+        .padding(horizontal = 16.dp, vertical = 8.dp),
+    Alignment.Center,
 ) {
-    val text = rememberTextFieldState(query)
-    val currentOnSearch by rememberUpdatedState(onSearch)
-    val focus = LocalFocusManager.current
-    val label = stringResource(R.string.connections_search)
-    LaunchedEffect(text) { snapshotFlow { text.text.toString() }.drop(1).collect { currentOnSearch(it) } }
-    // Back closes the keyboard first, as it does everywhere.
-    BackHandler(text.text.isNotEmpty() && !WindowInsets.isImeVisible) { text.clearText() }
-    Box(
-        modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(TopAppBarDefaults.windowInsets)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        Alignment.Center,
-    ) {
-        TextField(
-            state = text,
-            modifier =
-                Modifier
-                    .widthIn(max = 720.dp)
-                    .fillMaxWidth()
-                    .semantics { contentDescription = label },
-            placeholder = { Text(label) },
-            leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
-            trailingIcon = {
-                if (text.text.isNotEmpty()) {
-                    IconButton(onClick = { text.clearText() }) {
-                        Icon(painterResource(R.drawable.ic_close), stringResource(R.string.connections_search_clear))
-                    }
-                }
-            },
-            lineLimits = TextFieldLineLimits.SingleLine,
-            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
-            onKeyboardAction = { focus.clearFocus() },
-            shape = SearchBarDefaults.inputFieldShape,
-            colors = searchColors(),
-        )
-    }
-}
-
-@Composable
-private fun searchColors(): TextFieldColors {
-    val ground = MaterialTheme.colorScheme.surfaceContainerHigh
-    return TextFieldDefaults.colors(
-        focusedContainerColor = ground,
-        unfocusedContainerColor = ground,
-        focusedIndicatorColor = Color.Transparent,
-        unfocusedIndicatorColor = Color.Transparent,
+    SearchField(
+        rememberTextFieldState(query),
+        stringResource(R.string.connections_search),
+        Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+        onSearch,
     )
 }
 
@@ -322,22 +282,16 @@ private fun ConnectionRow(
         ) { ConnectionName(connection) }
         return
     }
-    var isMenuOpen by remember { mutableStateOf(false) }
+    val menu = rememberMenuState()
     ListItem(
         selected = isCurrent,
         onClick = onChoose,
-        modifier = modifier.onSecondaryClick { isMenuOpen = true },
+        modifier = modifier.onSecondaryClick { menu.isOpen = true },
         supportingContent = { ConnectionSummary(connection) },
         leadingContent = { EngineIcon(connection.engineId, connection.color) },
         trailingContent = {
-            Box {
-                IconButton(onClick = { isMenuOpen = true }) {
-                    Icon(
-                        painterResource(R.drawable.ic_more_vert),
-                        stringResource(R.string.connection_more, connection.name),
-                    )
-                }
-                ConnectionMenu(connection, commands, isMenuOpen, { isMenuOpen = false }, onToggle)
+            MoreMenu(label = stringResource(R.string.options_for, connection.name), state = menu) { close ->
+                ConnectionMenu(connection, commands, close, onToggle)
             }
         },
         onLongClick = onToggle,

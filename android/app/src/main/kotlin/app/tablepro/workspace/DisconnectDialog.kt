@@ -8,10 +8,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import app.tablepro.R
+import app.tablepro.common.CancelButton
+import app.tablepro.common.DialogButton
+import app.tablepro.common.SayDialog
 import app.tablepro.common.errorDetails
 import app.tablepro.interop.TableProException
 import app.tablepro.model.workspace.DisconnectQuestion
-import app.tablepro.query.SayDialog
 
 /** The answers to [DisconnectDialog]. */
 internal class DisconnectActions(
@@ -38,9 +40,7 @@ internal fun DisconnectDialog(
                 body = stringResource(R.string.disconnect_running_body, connectionName),
                 onDismiss = actions.onDismiss,
             ) {
-                TextButton(onClick = actions.onDisconnect) {
-                    Text(stringResource(R.string.disconnect_running_confirm))
-                }
+                DialogButton(stringResource(R.string.disconnect_running_confirm), actions.onDisconnect)
             }
         }
 
@@ -51,20 +51,16 @@ internal fun DisconnectDialog(
                 body = stringResource(R.string.disconnect_transaction_body, connectionName),
                 onDismiss = actions.onDismiss,
             ) {
-                TextButton(onClick = { actions.onEnd(false) }) {
-                    Text(stringResource(R.string.transaction_roll_back))
-                }
+                DialogButton(stringResource(R.string.transaction_roll_back), { actions.onEnd(false) })
                 if (question.canCommit) {
-                    TextButton(onClick = { actions.onEnd(true) }) {
-                        Text(stringResource(R.string.transaction_commit))
-                    }
+                    DialogButton(stringResource(R.string.transaction_commit), { actions.onEnd(true) })
                 }
             }
         }
 
         is DisconnectQuestion.Refused -> {
             SayDialog(
-                stringResource(R.string.disconnect_refused),
+                stringResource(R.string.transaction_refused),
                 errorDetails(TableProException(question.error)),
                 actions.onDismiss,
             )
@@ -84,7 +80,7 @@ private fun Ask(
     text = { Text(body) },
     confirmButton = {
         FlowRow {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.query_cancel)) }
+            CancelButton(onDismiss)
             answers()
         }
     },

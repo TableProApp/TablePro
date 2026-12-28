@@ -1,6 +1,7 @@
 package app.tablepro.workspace
 
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -9,6 +10,8 @@ import androidx.compose.ui.res.stringResource
 import app.tablepro.R
 import app.tablepro.common.ErrorPlaceholder
 import app.tablepro.common.LoadingPlaceholder
+import app.tablepro.common.Notice
+import app.tablepro.common.NoticeAction
 import app.tablepro.common.Placeholder
 import app.tablepro.common.errorWords
 import app.tablepro.common.text
@@ -134,22 +137,23 @@ internal fun HealthNotice(
             is SessionHealthTag.Failed -> R.string.workspace_lost
         }
     val reason = (health as? SessionHealthTag.Failed)?.reason
-    val acceptsHostKey = reason?.hostKey?.trustAllowed == true
-    ListItem(
+    val action =
+        when {
+            reason?.hostKey?.trustAllowed == true -> R.string.host_key_accept to onForgetHostKey
+            health is SessionHealthTag.Failed -> R.string.workspace_reconnect to onReconnect
+            else -> null
+        }
+    val said = stringResource(message)
+    Notice(
+        body = reason?.let { errorWords(it) } ?: said,
+        color =
+            if (health is SessionHealthTag.Failed) {
+                MaterialTheme.colorScheme.errorContainer
+            } else {
+                MaterialTheme.colorScheme.secondaryContainer
+            },
         modifier = modifier,
-        supportingContent = reason?.let { { Text(errorWords(it)) } },
-        trailingContent = {
-            when {
-                acceptsHostKey -> {
-                    TextButton(onClick = onForgetHostKey) { Text(stringResource(R.string.host_key_accept)) }
-                }
-
-                health is SessionHealthTag.Failed -> {
-                    TextButton(onClick = onReconnect) { Text(stringResource(R.string.workspace_reconnect)) }
-                }
-            }
-        },
-    ) {
-        Text(stringResource(message))
-    }
+        title = said.takeIf { reason != null },
+        actions = action?.let { (label, onClick) -> { NoticeAction(stringResource(label), onClick = onClick) } },
+    )
 }

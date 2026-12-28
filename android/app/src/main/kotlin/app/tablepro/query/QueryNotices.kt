@@ -25,6 +25,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.tablepro.R
 import app.tablepro.common.ErrorNotice
+import app.tablepro.common.Notice
+import app.tablepro.common.NoticeAction
 import app.tablepro.common.errorDetails
 import app.tablepro.ffi.SessionLoss
 import app.tablepro.ffi.SessionStateTag
@@ -87,7 +89,7 @@ internal fun LossNotice(
     color = MaterialTheme.colorScheme.errorContainer,
     modifier = modifier,
 ) {
-    NoticeAction(stringResource(R.string.notice_close), onClick = onClose)
+    NoticeAction(stringResource(R.string.close), onClick = onClose)
 }
 
 @Composable
@@ -150,48 +152,3 @@ internal fun runErrorText(failed: QueryEntry.Failed): String {
 @Composable
 internal fun notRunText(results: QueryResults): String? =
     results.notRun.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.query_not_run, it, it) }
-
-/** Something to know that stays on the page until it is dealt with. [isShort] puts the actions beside the text. */
-@Composable
-internal fun Notice(
-    body: String,
-    color: Color,
-    modifier: Modifier = Modifier,
-    title: String? = null,
-    isShort: Boolean = false,
-    actions: (@Composable () -> Unit)? = null,
-) = Surface(
-    modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-    color = color,
-) {
-    if (isShort && LocalDensity.current.fontScale <= LARGE_TEXT) {
-        Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(body, Modifier.weight(1f).padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium)
-            actions?.invoke()
-        }
-        return@Surface
-    }
-    Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = if (actions == null) 12.dp else 0.dp)) {
-        Column(Modifier.padding(end = 8.dp)) {
-            if (title != null) Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(body, style = MaterialTheme.typography.bodyMedium)
-        }
-        if (actions != null) {
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { actions() }
-        }
-    }
-}
-
-/** From here on a line of text does not fit beside two buttons on a phone. */
-private const val LARGE_TEXT = 1.3f
-
-@Composable
-internal fun NoticeAction(
-    label: String,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) = TextButton(
-    onClick = onClick,
-    enabled = enabled,
-    colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current),
-) { Text(label) }

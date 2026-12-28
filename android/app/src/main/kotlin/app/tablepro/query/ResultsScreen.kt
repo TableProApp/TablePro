@@ -33,10 +33,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tablepro.R
-import app.tablepro.browse.BarButton
-import app.tablepro.browse.PageBar
-import app.tablepro.browse.withoutTop
+import app.tablepro.common.BarButton
+import app.tablepro.common.Notice
+import app.tablepro.common.NoticeAction
+import app.tablepro.common.PageBar
+import app.tablepro.common.Place
 import app.tablepro.common.Placeholder
+import app.tablepro.common.withoutTop
 import app.tablepro.grid.CopyProblemDialog
 import app.tablepro.grid.DataRows
 import app.tablepro.grid.RowLayoutButton
@@ -59,7 +62,7 @@ import app.tablepro.model.query.TransactionViewModel
  */
 @Composable
 fun ResultsScreen(
-    place: String,
+    place: Place,
     isAlone: Boolean,
     onClose: () -> Unit,
     onOpenRow: (sourceId: String, row: Int) -> Unit,
@@ -72,7 +75,7 @@ fun ResultsScreen(
     val transaction by transactions.uiState.collectAsStateWithLifecycle()
     val layout by layouts.chosen.collectAsStateWithLifecycle()
     ResultsScreen(
-        place = place,
+        place = place.copy(database = query.database),
         isAlone = isAlone,
         results = query.results,
         transaction = transaction,
@@ -99,7 +102,7 @@ class ResultsActions(
 
 @Composable
 fun ResultsScreen(
-    place: String,
+    place: Place,
     isAlone: Boolean,
     results: QueryResults?,
     transaction: TransactionUiState,
@@ -125,7 +128,8 @@ fun ResultsScreen(
                 } else {
                     PageBar(
                         title = if (rows == null) stringResource(R.string.results_title) else rowsText(rows),
-                        subtitle = listOfNotNull(results?.elapsed?.text(), place).joinToString(" · "),
+                        place = place,
+                        detail = results?.elapsed?.text().orEmpty(),
                         onBack = actions.onClose,
                         closes = !isAlone,
                     ) {

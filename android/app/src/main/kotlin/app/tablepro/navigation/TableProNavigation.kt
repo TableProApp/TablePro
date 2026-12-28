@@ -16,6 +16,7 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import app.tablepro.R
+import app.tablepro.common.isWideWindow
 import app.tablepro.common.rememberMessages
 import app.tablepro.connections.ConnectionDetailsScreen
 import app.tablepro.connections.ConnectionsScreen
@@ -23,6 +24,7 @@ import app.tablepro.connections.NoConnectionChosen
 import app.tablepro.connections.form.ConnectionFormScreen
 import app.tablepro.connections.form.NewConnectionScreen
 import app.tablepro.connections.rememberConnectionCommands
+import app.tablepro.model.browse.ObjectsViewModel
 import app.tablepro.model.connections.ConnectionItem
 import app.tablepro.model.connections.ConnectionsUiState
 import app.tablepro.model.connections.ConnectionsViewModel
@@ -46,7 +48,8 @@ fun TableProNavigation(
     val messages = rememberMessages()
     val resources = LocalResources.current
     val library by connections.uiState.collectAsStateWithLifecycle()
-    val listDetail = rememberListDetail<NavKey>(isEmpty = library.isEmpty)
+    val panes = remember { Panes(Connections) }
+    val showsBoth = isWideWindow()
     val command by connections.command.collectAsStateWithLifecycle()
     val question by window.question.collectAsStateWithLifecycle()
 
@@ -73,12 +76,12 @@ fun TableProNavigation(
     ) {
         backStack.leave(form)
         backStack.leave(NewConnection)
-        if (listDetail.showsBoth && backStack.last() !is Workspace) showDetails(saved.connectionId)
+        if (showsBoth && backStack.last() !is Workspace) showDetails(saved.connectionId)
         val text = if (saved.isOpen) R.string.connection_saved_open else R.string.connection_saved
         val action =
             when {
                 saved.isOpen -> R.string.workspace_reconnect
-                saved.isNew -> R.string.connection_open
+                saved.isNew -> R.string.open
                 else -> null
             }
         messages.show(resources.getString(text, saved.name), action?.let(resources::getString)) {
@@ -90,7 +93,7 @@ fun TableProNavigation(
     Surface(modifier) {
         NavDisplay(
             backStack = backStack,
-            sceneStrategies = listOf(listDetail.scenes),
+            sceneStrategies = listOf(rememberPanes(isAlone = library.isEmpty)),
             entryDecorators =
                 listOf(
                     rememberSaveableStateHolderNavEntryDecorator(),
@@ -98,11 +101,11 @@ fun TableProNavigation(
                 ),
             entryProvider =
                 entryProvider {
-                    entry<Connections>(metadata = listDetail.list { NoConnectionChosen() }) {
+                    entry<Connections>(metadata = panes.list { NoConnectionChosen() }) {
                         ConnectionsScreen(
                             uiState = library,
                             commands = commands,
-                            onChoose = { if (listDetail.showsBoth) showDetails(it.id) else commands.open(it) },
+                            onChoose = { if (showsBoth) showDetails(it.id) else commands.open(it) },
                             onNew = { backStack.open(NewConnection) },
                             onSearch = connections::search,
                             onToggle = connections::toggleSelected,
@@ -115,16 +118,16 @@ fun TableProNavigation(
                                     .filterIsInstance<ConnectionDetails>()
                                     .lastOrNull()
                                     ?.connectionId
-                                    ?.takeIf { listDetail.showsBoth },
+                                    ?.takeIf { showsBoth },
                         )
                     }
-                    entry<ConnectionDetails>(metadata = listDetail.detail()) { key ->
+                    entry<ConnectionDetails>(metadata = panes.detail()) { key ->
                         val connection = library.find(key.connectionId)
                         if (connection != null) {
                             ConnectionDetailsScreen(
                                 connection,
                                 commands,
-                                onBack = { backStack.leave(key) }.takeUnless { listDetail.showsBoth },
+                                onBack = { backStack.leave(key) }.takeUnless { showsBoth },
                             )
                         } else if (library is ConnectionsUiState.Loaded) {
                             // It was deleted, here or in another window.
@@ -156,6 +159,10 @@ fun TableProNavigation(
                             onEdit = { backStack.open(ConnectionForm(connectionId = key.connectionId)) },
                             viewModel =
                                 hiltViewModel<WorkspaceViewModel, WorkspaceViewModel.Factory> {
+                                    it.create(key.connectionId)
+                                },
+                            objects =
+                                hiltViewModel<ObjectsViewModel, ObjectsViewModel.Factory> {
                                     it.create(key.connectionId)
                                 },
                             disconnecting =

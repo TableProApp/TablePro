@@ -23,6 +23,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import app.tablepro.R
+import app.tablepro.common.CancelButton
+import app.tablepro.common.DialogButton
+import app.tablepro.common.SayDialog
+import app.tablepro.common.SqlBlock
 import app.tablepro.common.errorDetails
 import app.tablepro.common.rememberIsLate
 import app.tablepro.ffi.PlannedStatement
@@ -61,10 +65,11 @@ internal fun DeleteDialog(
                     }
                 },
                 confirmButton = {
-                    TextButton(
-                        onClick = actions.onConfirm,
-                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    ) { Text(pluralStringResource(R.plurals.delete_rows_confirm, step.deletes, step.deletes)) }
+                    DialogButton(
+                        pluralStringResource(R.plurals.delete_rows_confirm, step.deletes, step.deletes),
+                        actions.onConfirm,
+                        isDestructive = true,
+                    )
                 },
                 dismissButton = { CancelButton(actions.onDismiss) },
             )
@@ -75,11 +80,11 @@ internal fun DeleteDialog(
         }
 
         is SaveStep.Failed -> {
-            EndDialog(stringResource(R.string.delete_rows_failed), errorDetails(step.error), actions.onDismiss)
+            SayDialog(stringResource(R.string.delete_rows_failed), errorDetails(step.error), actions.onDismiss)
         }
 
         is SaveStep.Unknown -> {
-            EndDialog(
+            SayDialog(
                 stringResource(R.string.delete_rows_unknown),
                 stringResource(R.string.delete_rows_unknown_body),
                 actions.onDismiss,
@@ -108,7 +113,7 @@ internal fun SaveDialog(
                 Statements(step.statements)
             }
         },
-        confirmButton = { TextButton(onClick = actions.onConfirm) { Text(stringResource(R.string.row_save)) } },
+        confirmButton = { DialogButton(stringResource(R.string.save), actions.onConfirm) },
         dismissButton = { CancelButton(actions.onDismiss) },
     )
 }
@@ -125,61 +130,13 @@ internal fun SavingDialog(
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
         title = { Text(label) },
         text = { LinearProgressIndicator(Modifier.fillMaxWidth()) },
-        confirmButton = { TextButton(onClick = onStop) { Text(stringResource(R.string.row_stop)) } },
+        confirmButton = { DialogButton(stringResource(R.string.stop), onStop) },
     )
 }
 
-/** Leaving a form with something typed in it. */
 @Composable
-internal fun DiscardDialog(
-    onDiscard: () -> Unit,
-    onKeep: () -> Unit,
-) = AlertDialog(
-    onDismissRequest = onKeep,
-    title = { Text(stringResource(R.string.row_discard_title)) },
-    confirmButton = { TextButton(onClick = onDiscard) { Text(stringResource(R.string.row_discard)) } },
-    dismissButton = { TextButton(onClick = onKeep) { Text(stringResource(R.string.row_keep_editing)) } },
-)
-
-@Composable
-private fun EndDialog(
-    title: String,
-    body: String,
-    onClose: () -> Unit,
-) = AlertDialog(
-    onDismissRequest = onClose,
-    title = { Text(title) },
-    text = { Text(body, Modifier.verticalScroll(rememberScrollState())) },
-    confirmButton = { TextButton(onClick = onClose) { Text(stringResource(android.R.string.ok)) } },
-)
-
-@Composable
-private fun CancelButton(onClick: () -> Unit) =
-    TextButton(onClick = onClick) { Text(stringResource(R.string.cancel_change)) }
-
-@Composable
-private fun Statements(statements: List<PlannedStatement>) {
-    if (statements.isEmpty()) return
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = MaterialTheme.shapes.small) {
-        SelectionContainer {
-            Column(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                statements.forEach { statement ->
-                    Text(
-                        statement.sql,
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    if (statement.values.isNotEmpty()) {
-                        Text(
-                            stringResource(R.string.save_values, statement.values.joinToString()),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-            }
-        }
+private fun Statements(statements: List<PlannedStatement>) =
+    statements.forEach { statement ->
+        val values = statement.values.takeIf { it.isNotEmpty() }?.joinToString()
+        SqlBlock(statement.sql, note = values?.let { stringResource(R.string.save_values, it) })
     }
-}

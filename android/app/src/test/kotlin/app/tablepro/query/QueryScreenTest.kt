@@ -21,6 +21,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.tablepro.common.Place
 import app.tablepro.ffi.SafeModeTag
 import app.tablepro.model.browse.end
 import app.tablepro.model.query.ENDLESS
@@ -214,7 +215,8 @@ class QueryScreenTest {
         compose.setContent {
             TableProTheme {
                 QueryScreen(
-                    connectionName = "Shop",
+                    place = Place("Shop"),
+                    database = null,
                     isWide = false,
                     onBack = {},
                     onShowResults = { opened += "results" },

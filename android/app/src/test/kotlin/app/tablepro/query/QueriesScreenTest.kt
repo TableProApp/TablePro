@@ -14,6 +14,9 @@ import app.tablepro.model.query.QueriesUiState
 import app.tablepro.model.query.QueryItem
 import app.tablepro.model.query.TransactionState
 import app.tablepro.theme.TableProTheme
+import app.tablepro.workspace.bar.WorkspaceBarActions
+import app.tablepro.workspace.bar.WorkspaceBarState
+import app.tablepro.workspace.shopConnection
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -96,7 +99,8 @@ class QueriesScreenTest {
         compose.setContent {
             TableProTheme {
                 QueriesScreen(
-                    connectionName = "Shop",
+                    bar = WorkspaceBarState(shopConnection),
+                    on = WorkspaceBarActions(),
                     uiState = uiState,
                     actions =
                         QueriesActions(

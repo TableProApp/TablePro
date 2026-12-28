@@ -30,11 +30,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tablepro.R
+import app.tablepro.common.BarButton
 import app.tablepro.common.ErrorNotice
 import app.tablepro.common.ErrorPlaceholder
 import app.tablepro.common.LoadingPlaceholder
+import app.tablepro.common.MenuAction
+import app.tablepro.common.MoreMenu
+import app.tablepro.common.PageBar
+import app.tablepro.common.Place
 import app.tablepro.common.Placeholder
 import app.tablepro.common.rememberIsLate
+import app.tablepro.common.withoutTop
 import app.tablepro.grid.DataRows
 import app.tablepro.grid.RowLayoutButton
 import app.tablepro.grid.SelectionBar
@@ -53,7 +59,7 @@ import app.tablepro.model.grid.RowLayoutViewModel
 @Composable
 fun TableScreen(
     name: String,
-    place: String,
+    place: Place,
     onBack: (() -> Unit)?,
     onOpenRow: (sourceId: String?, view: PageView, place: Int?) -> Unit,
     viewModel: TableViewModel,
@@ -125,7 +131,7 @@ private enum class TableTab(
 @Composable
 fun TableScreen(
     name: String,
-    place: String,
+    place: Place,
     uiState: TableUiState,
     structure: StructureState,
     layout: RowLayout,
@@ -163,15 +169,15 @@ fun TableScreen(
                 if (isSelecting && page != null) {
                     SelectionBar(page.grid) {
                         if (canChange) {
-                            BarButton(R.drawable.ic_delete, stringResource(R.string.table_delete), actions.onDelete)
+                            BarButton(R.drawable.ic_delete, stringResource(R.string.delete), actions.onDelete)
                         }
                     }
                 } else {
-                    PageBar(name, place, onBack = actions.onBack) {
+                    PageBar(name, place = place, onBack = actions.onBack) {
                         if (tab == TableTab.Rows) RowLayoutButton(layout, actions.onChooseLayout)
                         Box {
                             MoreMenu { close ->
-                                MenuAction(stringResource(R.string.objects_refresh), close, actions.onRefresh)
+                                MenuAction(stringResource(R.string.objects_refresh), close, onClick = actions.onRefresh)
                                 if (tab == TableTab.Rows) {
                                     MenuAction(stringResource(R.string.table_sort), close) { picksSort = true }
                                 }
