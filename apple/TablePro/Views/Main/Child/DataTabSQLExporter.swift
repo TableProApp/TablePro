@@ -86,7 +86,8 @@ final class DataTabSQLExporter: DataGridSQLExporting {
     private func rowMatchPolicy(for rows: TableRows) -> RowMatchPolicy {
         RowMatchPolicy(
             excludedColumns: rows.rowMatchPolicy.excludedColumns.union(rows.maskedColumnNames),
-            textColumns: rows.rowMatchPolicy.textColumns
+            textColumns: rows.rowMatchPolicy.textColumns,
+            floatColumns: rows.rowMatchPolicy.floatColumns
         )
     }
 

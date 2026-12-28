@@ -16,14 +16,15 @@ struct SQLStatementGeneratorRowMatchTextTests {
 
     private func generator(
         primaryKeyColumns: [String] = [],
-        textColumns: Set<String>
+        textColumns: Set<String>,
+        floatColumns: Set<String> = []
     ) throws -> SQLStatementGenerator {
         try SQLStatementGenerator(
             tableName: "t",
             columns: columns,
             primaryKeyColumns: primaryKeyColumns,
             databaseType: .mysql,
-            rowMatchPolicy: RowMatchPolicy(textColumns: textColumns),
+            rowMatchPolicy: RowMatchPolicy(textColumns: textColumns, floatColumns: floatColumns),
             quoteIdentifier: { "`\($0)`" }
         )
     }
@@ -108,5 +109,28 @@ struct SQLStatementGeneratorRowMatchTextTests {
         )
         let sql = try #require(statements.first?.sql)
         #expect(!sql.contains("CONCAT"))
+    }
+
+    @Test("A FLOAT read in full is matched by the double the server compares it as, keyed or not")
+    func wholeFloatsMatchAsDoubles() throws {
+        let keyless = try #require(
+            try generator(textColumns: ["price", "doc"], floatColumns: ["ratio"]).generateUpdateSQL(for: update())
+        )
+        #expect(keyless.sql == """
+            UPDATE `t` SET `qty` = ? WHERE CONCAT(`price`) = ? AND `ratio` = ? AND CONCAT(`doc`) = ? AND `qty` = ?
+            """)
+        #expect(keyless.parameters[2] as? String == "0.30000001192092896")
+
+        let keyed = try generator(primaryKeyColumns: ["ratio"], textColumns: [], floatColumns: ["ratio"])
+        let byKey = try #require(try keyed.generateUpdateSQL(for: update()))
+        #expect(byKey.sql == "UPDATE `t` SET `qty` = ? WHERE `ratio` = ?")
+        #expect(byKey.parameters.count == 2)
+        #expect(byKey.parameters[1] as? String == "0.30000001192092896")
+
+        let delete = RowChange(rowID: .existing(0), type: .delete, cellChanges: [], originalRow: originalRow)
+        let deletes = try keyed.generateStatements(
+            from: [delete], insertedRowData: [:], deletedRowIDs: [.existing(0)], insertedRowIDs: []
+        )
+        #expect(deletes.first?.parameters[0] as? String == "0.30000001192092896")
     }
 }

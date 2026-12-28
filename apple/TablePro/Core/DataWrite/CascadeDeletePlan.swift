@@ -132,14 +132,17 @@ struct CascadeDeleteRoot: Equatable, Sendable {
         self.editedColumns = editedColumns
     }
 
-    init?(operations: [RowWriteOperation]) {
+    // The counts have to find the rows the save's own DELETE does, so a value is matched the same way.
+    init?(operations: [RowWriteOperation], rowMatchPolicy: RowMatchPolicy = .none) {
         let deletes = operations.filter { $0.kind == .delete }
         guard let first = deletes.first else { return nil }
         self.init(
             table: first.target.table,
             columns: first.columns,
             primaryKeyColumns: first.primaryKeyColumns,
-            rows: deletes.compactMap(\.preImage),
+            rows: deletes.compactMap(\.preImage).map { row in
+                zip(first.columns, row).map { rowMatchPolicy.matchedValue($1, for: $0) }
+            },
             isComplete: deletes.allSatisfy { $0.preImage != nil },
             editedColumns: Set(operations.filter { $0.kind != .delete }.flatMap(\.writtenColumns))
         )
