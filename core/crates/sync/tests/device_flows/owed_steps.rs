@@ -710,7 +710,11 @@ async fn a_device_that_cannot_open_the_team_key_asks_once_and_then_leaves_out_th
     }
     let asked = reports(&s.server, s.team);
     let shown = s.d.service.team_keys(s.team).await.unwrap().stopped.len();
-    let team_pushes = s.d.wire.pushed.lock().unwrap().len() - pushed;
+    // The step first copies this device's own new certificate into the team, which rotates nothing.
+    let rotations = s.d.wire.pushed.lock().unwrap()[pushed..]
+        .iter()
+        .filter(|push| push.iter().any(|change| change.kind.as_str() != "key.member"))
+        .count();
 
     team_pass(&s.o, s.team).await;
     let kept_by_o = wrapped_to(&s.server, s.team, 2, s.member);
@@ -722,7 +726,7 @@ async fn a_device_that_cannot_open_the_team_key_asks_once_and_then_leaves_out_th
     assert_eq!(before_its_step, [], "the answer ends the step only once it ran");
     assert_eq!(asked, [(s.d.account, 1)]);
     assert_eq!(shown, 0, "the person has nothing to do about their own report");
-    assert_eq!(team_pushes, 0, "no rotation it cannot make is tried");
+    assert_eq!(rotations, 0, "no rotation it cannot make is tried");
     assert!(kept_by_o);
     assert_eq!(taken_back, []);
     assert!(stored_in_team(&s.server, s.team, "key.version", &version_id(s.team, 3)));
