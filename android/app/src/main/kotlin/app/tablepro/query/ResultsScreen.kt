@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
@@ -31,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,6 +43,7 @@ import app.tablepro.common.PageBar
 import app.tablepro.common.Place
 import app.tablepro.common.Placeholder
 import app.tablepro.common.barScrolling
+import app.tablepro.common.forData
 import app.tablepro.common.withoutTop
 import app.tablepro.grid.CopyProblemDialog
 import app.tablepro.grid.DataRows
@@ -263,7 +264,7 @@ private fun Messages(
             supportingContent = {
                 Text(
                     entry.statement.text,
-                    fontFamily = FontFamily.Monospace,
+                    style = LocalTextStyle.current.forData(),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )

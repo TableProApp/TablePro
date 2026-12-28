@@ -45,6 +45,8 @@ public sealed interface RowUiState {
 
     public data class Failed(
         public val error: TableProException,
+        /** What was typed is in the table, and only the row as it is now could not be read. */
+        public val wasSaved: Boolean = false,
     ) : RowUiState
 
     /** The row is not in the table any more. */
@@ -123,7 +125,7 @@ public class RowViewModel
 
         public fun retry() {
             address.table?.let { sessions.reconnectIfLost(it.connectionId, it.database) }
-            load()
+            load(wasSaved = (uiState.value as? RowUiState.Failed)?.wasSaved == true)
         }
 
         public fun previous(): Unit = move(place - 1)
@@ -210,7 +212,8 @@ public class RowViewModel
 
         public fun confirmDelete(): Unit = delete(isConfirmed = true)
 
-        private fun load() {
+        /** [wasSaved] is for the read after a save, which stands even if the row can't be read again. */
+        private fun load(wasSaved: Boolean = false) {
             viewModelScope.launch {
                 // What is on the screen stays until the row was read again.
                 mutableUiState.update { if (it is RowUiState.Failed) RowUiState.Loading else it }
@@ -218,10 +221,10 @@ public class RowViewModel
                     read()?.let { if (savedState.get<Boolean>(IS_EDITING) == true) startEditing(it) else show(it) }
                 } catch (error: TableProException) {
                     mutableUiState.update {
-                        if (it is RowUiState.Editing) {
+                        if (it is RowUiState.Editing && !wasSaved) {
                             it.copy(step = SaveStep.NotChecked(error))
                         } else {
-                            RowUiState.Failed(error)
+                            RowUiState.Failed(error, wasSaved)
                         }
                     }
                 }
@@ -344,7 +347,10 @@ public class RowViewModel
 
         private fun number() = (address.view.offset + place + 1).takeUnless { isNew || isAlone }
 
-        private suspend fun show(source: RowSource) {
+        private suspend fun show(
+            source: RowSource,
+            delete: SaveStep? = null,
+        ) {
             val keys = keyColumns().mapNotNull { editor?.columns?.get(it)?.name }.toSet()
             mutableUiState.value =
                 RowUiState.Viewing(
@@ -354,6 +360,7 @@ public class RowViewModel
                     fields = source.rows.readFields(place.toLong(), source.columnCount, keys),
                     isInTable = address.table != null,
                     lock = editor?.lock(source.rows),
+                    delete = delete,
                 )
         }
 
@@ -379,14 +386,18 @@ public class RowViewModel
             savedState[IS_SENT] = false
         }
 
-        /** The rows and the editor of the session that is open now. One that was closed takes no save. */
+        /** The rows and the editor of the session that is open now. One that was closed takes no change. */
         private suspend fun current(): RowSource? {
             val table = address.table ?: return null
             if (connect(table) === session) return source
-            val step = (uiState.value as? RowUiState.Editing)?.step
+            val before = uiState.value
             return read()?.also { source ->
-                startEditing(source)
-                updateEditing { it.copy(step = step) }
+                if (before is RowUiState.Editing) {
+                    startEditing(source)
+                    updateEditing { it.copy(step = before.step) }
+                } else {
+                    show(source, delete = (before as? RowUiState.Viewing)?.delete)
+                }
             }
         }
 
@@ -413,9 +424,7 @@ public class RowViewModel
                         savedState[IS_SENT] = true
                         settle(save.save(editor, source.rows))
                     } catch (error: TableProException) {
-                        // Dismissing the question for a password is an answer, not a failure.
-                        val isDismissed = error.code == TableProException.CANCELLED
-                        updateEditing { it.copy(step = SaveStep.Failed(error).takeUnless { isDismissed }) }
+                        updateEditing { it.copy(step = error.beforeSaving()) }
                     }
                 }
             preparing = job
@@ -465,7 +474,7 @@ public class RowViewModel
 
                 RowSave.Result.Saved -> {
                     endEditing()
-                    if (isNew) mutableUiState.value = RowUiState.Done else load()
+                    if (isNew) mutableUiState.value = RowUiState.Done else load(wasSaved = true)
                 }
             }
         }
@@ -474,35 +483,40 @@ public class RowViewModel
             val save = save ?: return
             if ((uiState.value as? RowUiState.Viewing)?.delete is SaveStep.Saving) return
             if (isConfirmed) updateViewing { it.copy(delete = SaveStep.Saving) }
-            reading { source ->
-                val editor = editor ?: return@reading
-                val step =
-                    try {
-                        editor.discard()
-                        editor.deleteRows(source.rows, listOf(place.toLong()))
-                        if (!isConfirmed) {
-                            editor.question()
-                        } else {
-                            when (val result = save.save(editor, source.rows)) {
-                                is RowSave.Result.Stopped -> {
-                                    result.step
-                                }
+            val job =
+                viewModelScope.launch {
+                    val step =
+                        try {
+                            val source = current() ?: return@launch
+                            val editor = editor ?: return@launch
+                            editor.discard()
+                            editor.deleteRows(source.rows, listOf(place.toLong()))
+                            if (!isConfirmed) {
+                                editor.question()
+                            } else {
+                                when (val result = save.save(editor, source.rows)) {
+                                    is RowSave.Result.Stopped -> {
+                                        result.step
+                                    }
 
-                                RowSave.Result.NotSent -> {
-                                    null
-                                }
+                                    RowSave.Result.NotSent -> {
+                                        null
+                                    }
 
-                                RowSave.Result.Saved -> {
-                                    mutableUiState.value = RowUiState.Done
-                                    return@reading
+                                    RowSave.Result.Saved -> {
+                                        mutableUiState.value = RowUiState.Done
+                                        return@launch
+                                    }
                                 }
                             }
+                        } catch (error: TableProException) {
+                            error.beforeSaving()
                         }
-                    } catch (error: TableProException) {
-                        SaveStep.Failed(error)
-                    }
-                updateViewing { it.copy(delete = step) }
-            }
+                    updateViewing { it.copy(delete = step) }
+                }
+            preparing = job
+            // Stopped before anything was sent.
+            job.invokeOnCompletion { cause -> if (cause != null) updateViewing { it.copy(delete = null) } }
         }
 
         private fun reading(work: suspend (RowSource) -> Unit) {

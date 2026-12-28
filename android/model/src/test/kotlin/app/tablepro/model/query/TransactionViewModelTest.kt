@@ -1,12 +1,14 @@
 package app.tablepro.model.query
 
 import app.tablepro.model.MainDispatcherRule
+import app.tablepro.model.browse.end
 import app.tablepro.model.session.SessionState
 import app.tablepro.model.workspace.DisconnectQuestion
 import app.tablepro.model.workspace.DisconnectViewModel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -44,6 +46,39 @@ class TransactionViewModelTest {
                 assertNotNull(failure.error.server)
                 bar.dismissFailure()
                 bar.uiState.reach { it.failure == null }
+            }
+        }
+
+    @Test
+    fun `a commit that failed after the page was left says so when it is opened again`() =
+        runBlocking<Unit> {
+            with(shop) {
+                val left = TransactionViewModel(key("a"), sessions, queries)
+                left.end(commit = true)
+                left.end()
+
+                val bar = TransactionViewModel(key("a"), sessions, queries)
+
+                assertTrue(bar.uiState.reach { it.failure != null }.failure is TransactionEnd.Refused)
+            }
+        }
+
+    @Test
+    fun `what a disconnect says of a transaction is not said again by its query`() =
+        runBlocking<Unit> {
+            with(shop) {
+                query().run(
+                    "PRAGMA foreign_keys = ON; " +
+                        "CREATE TABLE items (order_id REFERENCES orders DEFERRABLE INITIALLY DEFERRED); " +
+                        "BEGIN; INSERT INTO items VALUES (99)",
+                )
+                val menu = DisconnectViewModel(id, sessions, queries)
+                menu.disconnect()
+
+                menu.endTransactions(commit = true)
+
+                menu.question.reach { it is DisconnectQuestion.NotEnded }
+                assertNull(query().state.value.notEnded)
             }
         }
 

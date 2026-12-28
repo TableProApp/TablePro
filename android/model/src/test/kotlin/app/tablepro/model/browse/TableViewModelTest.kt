@@ -8,6 +8,7 @@ import app.tablepro.model.grid.CellContent
 import app.tablepro.model.grid.GridCell
 import app.tablepro.model.grid.GridCopied
 import app.tablepro.model.grid.GridSort
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.map
@@ -176,6 +177,44 @@ class TableViewModelTest {
                         ?.message
                         .orEmpty(),
             )
+            assertEquals(3, shop.read("SELECT total FROM orders").size)
+        }
+
+    @Test
+    fun `a delete stopped while it connects deletes nothing`() =
+        runBlocking<Unit> {
+            val table = open("orders")
+            checkNotNull(table.read().page).grid.select { it.selectAll(2) }
+            table.askToDelete()
+            table.uiState.reach { it.delete is SaveStep.Asking }
+            val isBack = CompletableDeferred<Unit>()
+            shop.beforeConnect = isBack::await
+            shop.sessions.disconnect(shop.connectionId)
+
+            table.confirmDelete()
+            table.uiState.reach { it.delete == SaveStep.Saving }
+            table.stopDelete()
+
+            table.uiState.reach { it.delete == null }
+            isBack.complete(Unit)
+            shop.sessions.connect(shop.connectionId)
+            assertEquals(3, shop.read("SELECT total FROM orders").size)
+        }
+
+    @Test
+    fun `a delete that is stopped says only that`() =
+        runBlocking<Unit> {
+            shop.slowDown("DELETE ON orders")
+            val table = open("orders")
+            checkNotNull(table.read().page).grid.select { it.selectAll(2) }
+            table.askToDelete()
+            table.uiState.reach { it.delete is SaveStep.Asking }
+
+            table.confirmDelete()
+            shop.waitForWrite()
+            table.stopDelete()
+
+            table.uiState.reach { it.delete == SaveStep.Stopped }
             assertEquals(3, shop.read("SELECT total FROM orders").size)
         }
 

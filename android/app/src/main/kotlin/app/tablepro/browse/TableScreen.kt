@@ -145,6 +145,7 @@ fun TableScreen(
     modifier: Modifier = Modifier,
 ) {
     var tab by rememberSaveable { mutableStateOf(TableTab.Rows) }
+    var arePageOptionsOpen by rememberSaveable { mutableStateOf(false) }
     val page = uiState.page
     val selection =
         page
@@ -182,7 +183,9 @@ fun TableScreen(
                     SelectionBar(page.grid, actions = listOfNotNull(deleteAction(selection, actions, onAdd != null)))
                 } else {
                     PageBar(name, place = place, onBack = actions.onBack, scrolling = scrolling) {
-                        if (isLow && pages != null) PageButtons(pages, actions.pages)
+                        if (isLow && pages != null) {
+                            PageButtons(pages, actions.pages, arePageOptionsOpen, { arePageOptionsOpen = it })
+                        }
                         TableActionButtons(tab, uiState, layout, actions, onAdd.takeIf { isLow && pages != null })
                     }
                 }
@@ -198,7 +201,11 @@ fun TableScreen(
                 }
             }
         },
-        bottomBar = { if (!isLow && pages != null) PagesBar(pages, actions.pages, onAdd) },
+        bottomBar = {
+            if (!isLow && pages != null) {
+                PagesBar(pages, actions.pages, arePageOptionsOpen, { arePageOptionsOpen = it }, onAdd)
+            }
+        },
     ) { insets ->
         // Each tab keeps its place while the other one is on the screen.
         val tabs = rememberSaveableStateHolder()

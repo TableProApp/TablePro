@@ -37,7 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
@@ -56,7 +56,9 @@ import app.tablepro.common.Place
 import app.tablepro.common.Placeholder
 import app.tablepro.common.ProgressLine
 import app.tablepro.common.errorDetails
+import app.tablepro.common.hasHardwareKeyboard
 import app.tablepro.common.isCrampedByKeyboard
+import app.tablepro.common.windowShortcuts
 import app.tablepro.interop.TableProException
 import app.tablepro.model.query.DraftState
 import app.tablepro.model.query.NotificationsAskedViewModel
@@ -93,6 +95,7 @@ fun QueryScreen(
     val transaction by transactions.uiState.collectAsStateWithLifecycle()
     (uiState.draft as? DraftState.Ready)?.let { LaunchedEffect(it) { text.start(it, viewModel::textChanged) } }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.saveDraft() }
+    val keyboard = LocalSoftwareKeyboardController.current
     val run = { range: QueryRange ->
         text.field?.let {
             text.runs()
@@ -110,7 +113,11 @@ fun QueryScreen(
         actions =
             QueryActions(
                 onBack = onBack,
-                onShowResults = onShowResults,
+                onShowResults = {
+                    // In a high window they open below the text, where the keyboard would cover them.
+                    keyboard?.hide()
+                    onShowResults()
+                },
                 run =
                     RunActions(
                         onRun = {
@@ -179,7 +186,7 @@ fun QueryScreen(
     val isCramped = isCrampedByKeyboard()
     val hasRunAtTop = isWide && !isCramped
     Scaffold(
-        modifier = modifier.onPreviewKeyEvent { actions.run.onKey(it) },
+        modifier = modifier.windowShortcuts(actions.run::onKey),
         topBar = {
             if (isCramped) return@Scaffold
             PageBar(stringResource(R.string.query_title), place = place, onBack = actions.onBack) {

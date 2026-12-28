@@ -3,12 +3,16 @@ package app.tablepro.common
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.tablepro.interop.Environment
 
@@ -34,8 +38,8 @@ internal fun PlaceLine(
     modifier: Modifier = Modifier,
     end: @Composable () -> Unit = {},
 ) = BoxWithConstraints(modifier) {
-    // The word of the label would take the line from the text, or be cut itself.
-    val isShort = isLargeText() || maxWidth < LABEL_AND_TEXT
+    // Where the word of the label would cut the text, or be cut itself, its symbol is enough.
+    val isShort = isLargeText() || maxWidth < LABEL + widthOf(text)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         EnvironmentLabel(environment, isShort = isShort)
         if (text.isNotEmpty()) {
@@ -45,4 +49,17 @@ internal fun PlaceLine(
     }
 }
 
-private val LABEL_AND_TEXT = 160.dp
+@Composable
+private fun widthOf(text: String): Dp {
+    val measurer = rememberTextMeasurer()
+    val style = LocalTextStyle.current
+    return with(LocalDensity.current) {
+        measurer
+            .measure(text, style, maxLines = 1)
+            .size.width
+            .toDp()
+    }
+}
+
+/** The longest label with its word, and the space after it. */
+private val LABEL = 112.dp

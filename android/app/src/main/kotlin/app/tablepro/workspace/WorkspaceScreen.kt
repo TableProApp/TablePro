@@ -13,13 +13,10 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldValue.Hidden
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldValue.Visible
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.material3.adaptive.navigationsuite.rememberNavigationSuiteScaffoldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,7 +34,6 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -45,14 +41,18 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import app.tablepro.R
+import app.tablepro.browse.Exit
 import app.tablepro.browse.ObjectsActions
 import app.tablepro.browse.UnsavedChangesDialog
 import app.tablepro.browse.rememberUnsavedChanges
 import app.tablepro.common.PageBar
 import app.tablepro.common.Place
-import app.tablepro.common.isWideWindow
+import app.tablepro.common.isRail
+import app.tablepro.common.navigationType
+import app.tablepro.common.windowShortcuts
 import app.tablepro.interop.Environment
 import app.tablepro.model.browse.ObjectsViewModel
 import app.tablepro.model.connections.ConnectionItem
@@ -60,6 +60,9 @@ import app.tablepro.model.workspace.DisconnectViewModel
 import app.tablepro.model.workspace.WorkspaceStatus
 import app.tablepro.model.workspace.WorkspaceUiState
 import app.tablepro.model.workspace.WorkspaceViewModel
+import app.tablepro.navigation.ObjectList
+import app.tablepro.navigation.close
+import app.tablepro.navigation.openFrom
 import app.tablepro.navigation.rememberPanes
 import app.tablepro.workspace.bar.WorkspaceBarActions
 
@@ -85,7 +88,17 @@ fun WorkspaceScreen(
     val isChoosing = rememberSaveable { mutableStateOf(false) }
     val uiState = viewModel.uiState.collectAsStateWithLifecycle()
     val objectsState = objects.uiState.collectAsStateWithLifecycle()
-    val unsaved = rememberUnsavedChanges()
+    val pages = rememberNavBackStack(ObjectList)
+    val unsaved =
+        rememberUnsavedChanges { exit ->
+            when (exit) {
+                Exit.Form -> Unit
+                Exit.Workspace -> onBack()
+                Exit.Disconnect -> disconnecting.disconnect()
+                is Exit.Open -> pages.openFrom(exit.from, exit.page)
+                is Exit.Close -> pages.close(exit.page)
+            }
+        }
     val on =
         remember(viewModel, objects, disconnecting, unsaved) {
             WorkspaceBarActions(
@@ -94,7 +107,7 @@ fun WorkspaceScreen(
                 onOpenSchema = objects::openSchema,
                 onShowInfo = viewModel::showInfo,
                 onCloseInfo = viewModel::closeInfo,
-                onDisconnect = { unsaved.leave(disconnecting::disconnect) },
+                onDisconnect = { unsaved.leave(Exit.Disconnect) },
             )
         }
     val onObjects =
@@ -113,7 +126,7 @@ fun WorkspaceScreen(
         }
     WorkspaceScreen(
         uiState = uiState.value,
-        sections = rememberSections(shared, onLeave = onBack, onShow = { current = it }),
+        sections = rememberSections(shared, pages, onShow = { current = it }),
         current = current,
         onSelect = { current = it },
         onBack = onBack,
@@ -156,8 +169,8 @@ internal fun WorkspaceScreen(
     val shown = sections.pages.getValue(current)
     val status = uiState.status
     val isConnected = status is WorkspaceStatus.Connected
-    val hasRail = isWideWindow()
-    val suite = suiteType(hasRail)
+    val suite = navigationType()
+    val hasRail = suite.isRail
     // A page needs the room the bar takes. The rail takes none it needs.
     val hasBar = hasRail || shown.entries.size == 1 || !isConnected
     val bar = rememberNavigationSuiteScaffoldState(if (hasBar) Visible else Hidden)
@@ -166,12 +179,13 @@ internal fun WorkspaceScreen(
     // The button floats over the notice below a page too, which has buttons of its own.
     var noticeHeight by remember { mutableStateOf(0.dp) }
     NavigationSuiteScaffold(
-        modifier = modifier.onPreviewKeyEvent { isConnected && it.isNewQuery && true.also { sections.onNewQuery() } },
+        modifier = modifier.windowShortcuts { isConnected && it.isNewQuery && true.also { sections.onNewQuery() } },
         navigationSuiteType = suite,
         state = bar,
         primaryActionContent = {
             if (hasBar && isConnected) {
                 NewQueryButton(
+                    hasRail,
                     sections.lists.getValue(current),
                     sections.onNewQuery,
                     Modifier.padding(bottom = if (hasRail) 0.dp else noticeHeight),
@@ -232,25 +246,17 @@ private fun Connected(
 /** The list of queries and the editor. What is open on top of them came out of a run. */
 private const val EDITOR_DEPTH = 2
 
-/** Left alone Material puts a bar under a phone on its side, where the height is what is short. */
-@Composable
-private fun suiteType(hasRail: Boolean) =
-    if (hasRail) {
-        NavigationSuiteType.WideNavigationRailCollapsed
-    } else {
-        NavigationSuiteScaffoldDefaults.navigationSuiteType(currentWindowAdaptiveInfoV2())
-    }
-
-/** Over [list] it says what it does, until something is scrolled out from under it. */
+/** Over [list] it says what it does, until something is scrolled out from under it. A rail has no room for words. */
 @Composable
 private fun NewQueryButton(
+    isInRail: Boolean,
     list: LazyListState,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val label = stringResource(R.string.query_new)
     val icon = @Composable { Icon(painterResource(R.drawable.ic_add), label) }
-    if (isWideWindow()) {
+    if (isInRail) {
         // A rail does not center it over the sections by itself.
         FloatingActionButton(onClick, modifier.padding(start = 20.dp), content = icon)
         return

@@ -9,11 +9,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import app.tablepro.R
+import app.tablepro.common.forData
 import app.tablepro.ffi.ValueKind
 import app.tablepro.model.grid.GridColumn
 
@@ -56,11 +55,10 @@ internal fun rememberGridStyle(
     return remember(density, colors, typography, textScale, measurer, nullWord, unreadableWord) {
         with(density) {
             val text =
-                typography.bodyMedium.scaled(textScale).copy(
-                    color = colors.onSurface,
-                    fontFamily = FontFamily.Monospace,
-                    textDirection = TextDirection.Content,
-                )
+                typography.bodyMedium
+                    .scaled(textScale)
+                    .forData()
+                    .copy(color = colors.onSurface)
             val textHeight = measurer.measure("Ag", text).size.height
             val sizes = textScale * fontScale
             GridStyle(

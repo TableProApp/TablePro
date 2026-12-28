@@ -2,22 +2,23 @@ use super::SqlGrammar;
 use super::script::{ScriptPlan, ScriptTokenKind};
 use super::statement_access::{StatementAccess, statement_access};
 
-/// Words that commit an open transaction by running, on the engines that do so.
+/// First words that commit an open transaction by running, on MySQL and Oracle.
 const COMMITTING_VERBS: [&str; 10] = [
     "CREATE", "ALTER", "DROP", "RENAME", "TRUNCATE", "GRANT", "REVOKE", "ANALYZE", "LOCK", "COMMENT",
 ];
 
+/// The same on MySQL alone. A procedure may commit, and so does the start of another transaction.
+const MYSQL_COMMITTING: [&str; 5] = ["START", "BEGIN", "CALL", "XA", "UNLOCK"];
+
+/// A block or a procedure on Oracle, which may commit inside.
+const ORACLE_COMMITTING: [&str; 5] = ["BEGIN", "DECLARE", "CALL", "EXEC", "EXECUTE"];
+
 /// Whether the server may have kept what `text` does when the connection went before it answered. Inside a transaction
-/// only what commits it can last, and outside of one every write can. A batch counts when any of its statements does.
+/// only what commits it can last, or what may do so out of sight, and outside of one every write can. A batch counts when any of its statements does.
 pub fn may_last_unanswered(text: &str, grammar: SqlGrammar, in_transaction: bool) -> bool {
     if !in_transaction {
         return statement_access(text, grammar) != StatementAccess::Read;
     }
-    let commits: &[&str] = match grammar {
-        SqlGrammar::Redis => &["EXEC"],
-        _ => &["COMMIT", "END"],
-    };
-    let commits_by_itself = matches!(grammar, SqlGrammar::MySql | SqlGrammar::Oracle);
     ScriptPlan::server_readings(text, grammar).is_none_or(|mut plans| {
         plans.any(|plan| {
             plan.statements().iter().any(|statement| {
@@ -25,17 +26,35 @@ pub fn may_last_unanswered(text: &str, grammar: SqlGrammar, in_transaction: bool
                     .tokens(statement.range.clone())
                     .filter(|token| token.kind == ScriptTokenKind::Word)
                     .filter_map(|token| text.get(token.range));
-                let is = |word: &str, set: &[&str]| set.iter().any(|verb| word.eq_ignore_ascii_case(verb));
-                match grammar {
-                    // A batch needs no `;` between its statements.
-                    SqlGrammar::MsSql => words.any(|word| is(word, &["COMMIT"])),
-                    _ => words
-                        .next()
-                        .is_some_and(|first| is(first, commits) || (commits_by_itself && is(first, &COMMITTING_VERBS))),
-                }
+                may_commit(&mut words, grammar)
             })
         })
     })
+}
+
+fn may_commit<'a>(words: &mut impl Iterator<Item = &'a str>, grammar: SqlGrammar) -> bool {
+    let is = |word: &str, set: &[&str]| set.iter().any(|verb| word.eq_ignore_ascii_case(verb));
+    // A batch needs no `;` between its statements, and a procedure in it may commit.
+    if grammar == SqlGrammar::MsSql {
+        return words.any(|word| is(word, &["COMMIT", "EXEC", "EXECUTE"]));
+    }
+    let Some(first) = words.next() else { return false };
+    match grammar {
+        SqlGrammar::Redis => is(first, &["EXEC"]),
+        SqlGrammar::MySql => {
+            is(first, &["COMMIT"])
+                || is(first, &COMMITTING_VERBS)
+                || is(first, &MYSQL_COMMITTING)
+                || (is(first, &["SET"]) && words.any(|word| is(word, &["AUTOCOMMIT"])))
+        }
+        SqlGrammar::Oracle => is(first, &["COMMIT"]) || is(first, &COMMITTING_VERBS) || is(first, &ORACLE_COMMITTING),
+        // A prepared transaction outlives its connection.
+        SqlGrammar::PostgreSql => {
+            is(first, &["COMMIT", "END"])
+                || (is(first, &["PREPARE"]) && words.next().is_some_and(|word| is(word, &["TRANSACTION"])))
+        }
+        _ => is(first, &["COMMIT", "END"]),
+    }
 }
 
 #[cfg(test)]
@@ -69,6 +88,19 @@ mod tests {
             ("ALTER TABLE t ADD b int", SqlGrammar::MySql, true),
             ("UPDATE t SET a = 1 COMMIT", SqlGrammar::MsSql, true),
             ("UPDATE t SET a = 1", SqlGrammar::MsSql, false),
+            ("EXEC dbo.close_month", SqlGrammar::MsSql, true),
+            ("PREPARE TRANSACTION 'a'", SqlGrammar::PostgreSql, true),
+            ("PREPARE a AS SELECT 1", SqlGrammar::PostgreSql, false),
+            ("START TRANSACTION", SqlGrammar::MySql, true),
+            ("BEGIN", SqlGrammar::MySql, true),
+            ("CALL close_month()", SqlGrammar::MySql, true),
+            ("SET autocommit = 1", SqlGrammar::MySql, true),
+            ("SET @@session.autocommit = 1", SqlGrammar::MySql, true),
+            ("SET @a = 1", SqlGrammar::MySql, false),
+            ("UPDATE t SET autocommit = 1", SqlGrammar::MySql, false),
+            ("BEGIN UPDATE t SET a = 1; COMMIT; END;", SqlGrammar::Oracle, true),
+            ("CALL close_month()", SqlGrammar::Oracle, true),
+            ("UPDATE t SET a = 1", SqlGrammar::Oracle, false),
             ("EXEC", SqlGrammar::Redis, true),
             ("SET a 1", SqlGrammar::Redis, false),
         ] {

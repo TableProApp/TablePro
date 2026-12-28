@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -26,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tablepro.R
@@ -40,6 +40,7 @@ import app.tablepro.common.PageItem
 import app.tablepro.common.Placeholder
 import app.tablepro.common.UndoSnackbar
 import app.tablepro.common.floatingButtonRoom
+import app.tablepro.common.forData
 import app.tablepro.common.onSecondaryClick
 import app.tablepro.common.rememberBarScrolling
 import app.tablepro.common.rememberMenuState
@@ -232,7 +233,7 @@ private fun Query(
         verticalAlignment = Alignment.CenterVertically,
         onLongClick = { menu.isOpen = true },
         onLongClickLabel = stringResource(R.string.show_options),
-    ) { Text(query.title, fontFamily = FontFamily.Monospace, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+    ) { Text(query.title, style = LocalTextStyle.current.forData(), maxLines = 2, overflow = TextOverflow.Ellipsis) }
 }
 
 private val QueryItem.icon: Int get() = if (isRunning) R.drawable.ic_play else R.drawable.ic_queries

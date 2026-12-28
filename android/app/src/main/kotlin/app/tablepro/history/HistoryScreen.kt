@@ -21,6 +21,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -40,7 +41,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -61,6 +61,7 @@ import app.tablepro.common.SearchField
 import app.tablepro.common.UndoSnackbar
 import app.tablepro.common.aboveKeyboard
 import app.tablepro.common.floatingButtonRoom
+import app.tablepro.common.forData
 import app.tablepro.common.onSecondaryClick
 import app.tablepro.common.rememberBarScrolling
 import app.tablepro.common.rememberMenuState
@@ -351,7 +352,7 @@ private fun Entry(
         verticalAlignment = Alignment.CenterVertically,
         onLongClick = { menu.isOpen = true },
         onLongClickLabel = stringResource(R.string.show_options),
-    ) { Text(entry.sql, fontFamily = FontFamily.Monospace, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+    ) { Text(entry.sql, style = LocalTextStyle.current.forData(), maxLines = 3, overflow = TextOverflow.Ellipsis) }
 }
 
 /** When it ran, how it ended, how long it took and how many rows it was about. */
