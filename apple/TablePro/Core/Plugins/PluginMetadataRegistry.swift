@@ -194,6 +194,10 @@ struct PluginMetadataSnapshot: Sendable {
         // Set, a table page reads a large value's size and the start of its text through them, and loads the value on demand.
         var largeValueFunctions: LargeValueFunctions?
 
+        // Whether `SELECT *` can leave out a column the table has, as MySQL's does an INVISIBLE one, so a read of every
+        // column looks for one and names the columns when it finds it.
+        var leavesColumnsOutOfStar: Bool = false
+
         // Whether a table's DDL can state a CHECK value list in the form `QuerySqlParser` reads. False where the
         // server rewrites the clause into another shape, or where the driver fills `allowedValues` itself.
         var readsCheckListsFromDDL: Bool = true
@@ -912,6 +916,7 @@ final class PluginMetadataRegistry: @unchecked Sendable {
                 supportsPrincipalPassword: existingSnapshot?.capabilities.supportsPrincipalPassword ?? true,
                 supportsRoleLogin: existingSnapshot?.capabilities.supportsRoleLogin ?? true,
                 largeValueFunctions: existingSnapshot?.capabilities.largeValueFunctions,
+                leavesColumnsOutOfStar: existingSnapshot?.capabilities.leavesColumnsOutOfStar ?? false,
                 readsCheckListsFromDDL: existingSnapshot?.capabilities.readsCheckListsFromDDL ?? true,
                 hostNamesInstance: existingSnapshot?.capabilities.hostNamesInstance ?? false,
                 readOnlyEnforcement: existingSnapshot?.capabilities.readOnlyEnforcement ?? .loginPrivileges,

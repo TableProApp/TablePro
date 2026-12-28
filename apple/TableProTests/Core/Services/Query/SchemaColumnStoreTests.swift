@@ -1,4 +1,5 @@
 import Foundation
+import TableProPluginKit
 import Testing
 
 @testable import TablePro
@@ -103,6 +104,33 @@ struct SchemaColumnStoreTests {
         #expect(entry.columnTypes["id"] == .integer(rawType: "INT UNSIGNED"))
         #expect(entry.columnTypes["code"] == .text(rawType: "character varying"))
         #expect(entry.columnTypes["active"] == .boolean(rawType: "boolean"))
+    }
+
+    @Test("An entry says when `SELECT *` would leave one of its columns out")
+    func entryKnowsAnInvisibleColumn() {
+        let visible = ColumnInfo(name: "total", dataType: "INT", isNullable: true, isPrimaryKey: false)
+        let hidden = ColumnInfo(name: "my_row_id", dataType: "BIGINT", isNullable: false, isPrimaryKey: true, isInvisible: true)
+        #expect(SchemaColumnStore.Entry(fetchedColumns: [hidden, visible]).hasInvisibleColumns)
+        #expect(!SchemaColumnStore.Entry(fetchedColumns: [visible]).hasInvisibleColumns)
+    }
+
+    @Test("An entry names generated columns, and no identity column with them")
+    func entryKnowsGeneratedColumns() {
+        let key = ColumnInfo(name: "id", dataType: "INT", isNullable: false, isPrimaryKey: true, identityKind: .always)
+        let generated = ColumnInfo(name: "g", dataType: "INT", isNullable: true, isPrimaryKey: false, isGenerated: true)
+        #expect(SchemaColumnStore.Entry(fetchedColumns: [key, generated]).generatedColumns == ["g"])
+    }
+
+    @Test("An export's INSERTs name an invisible key and leave a generated column out")
+    func insertedNamesLeaveGeneratedColumnsOut() {
+        let visible = ColumnInfo(name: "a", dataType: "INT", isNullable: true, isPrimaryKey: false)
+        let hidden = ColumnInfo(name: "my_row_id", dataType: "BIGINT", isNullable: false, isPrimaryKey: true, isInvisible: true)
+        let generated = ColumnInfo(name: "g", dataType: "INT", isNullable: true, isPrimaryKey: false, isGenerated: true)
+        #expect(StarSelectList.insertedNames(over: [hidden, visible, generated]) == ["my_row_id", "a"])
+        #expect(StarSelectList.insertedNames(over: [visible, generated]) == ["a"])
+        #expect(StarSelectList.insertedNames(over: [hidden, visible]) == ["my_row_id", "a"])
+        #expect(StarSelectList.insertedNames(over: [visible]) == nil)
+        #expect(StarSelectList.names(over: [visible, generated]) == nil)
     }
 
     @Test("Aligned types follow the order of the names asked for")

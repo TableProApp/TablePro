@@ -14,11 +14,19 @@ import TableProPluginKit
 /// default here would silently give every MariaDB table MySQL's parentheses.
 nonisolated internal func mysqlCreateTableSQL(
     definition: PluginCreateTableDefinition,
-    isMariaDB: Bool
+    isMariaDB: Bool,
+    takesInvisible: Bool = true
 ) -> String? {
     guard !definition.columns.isEmpty else { return nil }
 
-    var parts = definition.columns.map { mysqlColumnDefinitionSQL($0, isMariaDB: isMariaDB) }
+    // Neither server creates a table with no visible column, which is what an account that reads only the invisible
+    // ones sees.
+    let hasVisibleColumn = definition.columns.contains { !$0.isInvisible }
+    var parts = definition.columns.map {
+        mysqlColumnDefinitionSQL(
+            $0.keepingInvisible(takesInvisible && hasVisibleColumn, onMariaDB: isMariaDB), isMariaDB: isMariaDB
+        )
+    }
 
     var keyColumns = definition.primaryKeyColumns
     if keyColumns.isEmpty {

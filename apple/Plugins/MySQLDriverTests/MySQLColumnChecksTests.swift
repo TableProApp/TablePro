@@ -105,6 +105,13 @@ struct MySQLColumnChecksTests {
         #expect(enumerated.allowedValues == ["a", "b"])
     }
 
+    @Test("A column read with its own check stays invisible")
+    func ownCheckKeepsInvisible() {
+        var hidden = PluginColumnInfo(name: "n", dataType: "INT")
+        hidden.isInvisible = true
+        #expect(hidden.withColumnCheck("`n` > 0").isInvisible == true)
+    }
+
     @Test("The read asks for column-level checks only")
     func clausesQueryFiltersLevel() {
         let sql = MySQLColumnChecks.clausesQuery(schema: "shop", table: "orders")

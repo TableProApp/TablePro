@@ -130,11 +130,10 @@ nonisolated struct PluginTransferCatalog: MobileExportCatalog {
         let context = readOnlyContext
         let plugin = plugin
         let target = database(of: object.databaseName)
-        let pull = PluginExportPull { [self] in
+        return DeferredExportRows.opening { [self] in
             try await moveIfNeeded(to: target)
             return plugin.streamExportRows(query: query, context: context)
         }
-        return AsyncThrowingStream(unfolding: { try await pull.next() })
     }
 
     func quoteIdentifier(_ identifier: String) -> String {
@@ -328,23 +327,6 @@ nonisolated struct PluginTransferCatalog: MobileExportCatalog {
 
     func scriptText(for ddl: String) -> String {
         script.scriptText(for: ddl)
-    }
-}
-
-// Opens the plugin's stream on the first pull, after the move it waits on, and reads it one element per pull.
-nonisolated private final class PluginExportPull: @unchecked Sendable {
-    private let open: @Sendable () async throws -> AsyncThrowingStream<PluginExportStreamElement, Error>
-    private var iterator: AsyncThrowingStream<PluginExportStreamElement, Error>.AsyncIterator?
-
-    init(open: @escaping @Sendable () async throws -> AsyncThrowingStream<PluginExportStreamElement, Error>) {
-        self.open = open
-    }
-
-    func next() async throws -> PluginExportStreamElement? {
-        if iterator == nil {
-            iterator = try await open().makeAsyncIterator()
-        }
-        return try await iterator?.next()
     }
 }
 
