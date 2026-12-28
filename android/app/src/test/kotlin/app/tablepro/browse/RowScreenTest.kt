@@ -2,25 +2,37 @@ package app.tablepro.browse
 
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.withKeyDown
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.tablepro.common.Place
@@ -60,6 +72,7 @@ class RowScreenTest {
 
     private lateinit var row: RowViewModel
     private lateinit var goBack: () -> Unit
+    private lateinit var inputs: InputModeManager
     private val asked = mutableListOf<String>()
 
     @After
@@ -81,6 +94,61 @@ class RowScreenTest {
         waitFor("Row 2")
         scrollTo("ADA")
         runBlocking { assertEquals(listOf("Ada"), shop.read("SELECT name FROM customers WHERE id = 2")) }
+    }
+
+    @Test
+    fun `the form begins in its first field that can be changed, and says that it opened`() {
+        show("customers", place = 1)
+        openForm()
+
+        field("Customer 2").assertIsFocused()
+        compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Edit row 2")).assertExists()
+    }
+
+    @Test
+    fun `with a keyboard, closing or saving the form goes back to the button that opened it`() {
+        show("customers", place = 1)
+        openForm()
+        useKeyboard()
+        compose.onNodeWithContentDescription("Close").performClick()
+        waitFor("Row 2")
+        compose.onNodeWithContentDescription("Edit row").assertIsFocused().performClick()
+
+        waitFor("Edit row 2")
+        field("Customer 2").performTextReplacement("Ada")
+        compose.onNodeWithText("Save").performClick()
+
+        waitFor("Row 2")
+        compose.onNodeWithContentDescription("Edit row").assertIsFocused()
+    }
+
+    @Test
+    fun `Tab goes from field to field, and Enter begins a new line`() {
+        val text = textField(0, "note", "a")
+        show(editing(text, textField(1, "remark", "b")))
+
+        val note = compose.onAllNodes(hasSetTextAction())[0]
+        note.requestFocus()
+        note.performKeyInput {
+            pressKey(Key.MoveEnd)
+            pressKey(Key.Enter)
+            pressKey(Key.Tab)
+        }
+        field("b").assertIsFocused().performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Tab) } }
+
+        note.assertIsFocused().assertTextContains("a\n")
+    }
+
+    @Test
+    fun `turning the device does not take somebody back to the first field`() {
+        val state = editing(textField(0, "note", "a"), textField(1, "remark", "b"))
+        val window = StateRestorationTester(compose)
+        window.setContent { TableProTheme { RowScreen("customers", Place("Shop"), state, RowActions()) } }
+        field("a").assertIsFocused()
+
+        window.emulateSavedInstanceStateRestore()
+
+        field("a").assertIsNotFocused()
     }
 
     @Test
@@ -255,12 +323,35 @@ class RowScreenTest {
     private val viewing =
         RowUiState.Viewing(2, hasPrevious = true, hasNext = true, emptyList(), isInTable = true, lock = null)
 
+    private fun openForm() {
+        waitFor("Row 2")
+        compose.onNodeWithContentDescription("Edit row").performClick()
+        waitFor("Edit row 2")
+    }
+
+    private fun useKeyboard() = compose.runOnUiThread { inputs.requestInputMode(InputMode.Keyboard) }
+
+    private fun textField(
+        column: Int,
+        name: String,
+        text: String,
+    ) = EditField(
+        column = column,
+        name = name,
+        typeName = "text",
+        kind = ValueKind.TEXT,
+        start = FieldDraft.Text(text),
+        takesNull = false,
+        takesEmpty = false,
+        takesDefault = false,
+    )
+
     private fun editing(
-        field: EditField? = null,
+        vararg fields: EditField,
         step: SaveStep? = null,
         isNew: Boolean = false,
         isUnsure: Boolean = false,
-    ) = RowUiState.Editing(isNew, if (isNew) null else 1, listOfNotNull(field), isUnsure, step)
+    ) = RowUiState.Editing(isNew, if (isNew) null else 1, fields.toList(), isUnsure, step)
 
     private fun draft(name: String) = (row.uiState.value as RowUiState.Editing).fields.single { it.name == name }.draft
 
@@ -315,6 +406,7 @@ class RowScreenTest {
     private fun Page(name: String) {
         val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
         goBack = { dispatcher?.onBackPressed() }
+        inputs = LocalInputModeManager.current
         val unsaved = rememberUnsavedChanges()
         UnsavedChangesDialog(unsaved)
         RowScreen(name, Place("Shop"), unsaved, isBeside = false, onClose = { asked += "close" }, row)

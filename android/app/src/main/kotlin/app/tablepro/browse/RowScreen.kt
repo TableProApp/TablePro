@@ -28,13 +28,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
@@ -168,12 +174,19 @@ fun RowScreen(
     val isLow = isWindowOnItsSide()
     val scrolling = if (uiState is RowUiState.Editing) formBarScrolling() else barScrolling()
     val viewing = (uiState as? RowUiState.Viewing)?.takeIf { it.hasPrevious || it.hasNext }
+    val title = rowTitle(uiState, tableName)
+    var wasEditing by remember { mutableStateOf(false) }
+    if (uiState is RowUiState.Editing) SideEffect { wasEditing = true }
     Scaffold(
-        modifier = modifier.nestedScroll(scrolling.nestedScrollConnection),
+        modifier =
+            modifier.nestedScroll(scrolling.nestedScrollConnection).semantics {
+                // The form takes the place of the row, which TalkBack can't see.
+                if (uiState is RowUiState.Editing) paneTitle = title
+            },
         topBar = {
             val editing = uiState as? RowUiState.Editing
             PageBar(
-                title = rowTitle(uiState, tableName),
+                title = title,
                 place = place,
                 detail = tableName,
                 onBack = actions.onClose,
@@ -183,7 +196,7 @@ fun RowScreen(
                 when (uiState) {
                     is RowUiState.Viewing -> {
                         if (isLow && viewing != null) RowButtons(viewing, actions)
-                        ViewingActions(uiState, actions)
+                        ViewingActions(uiState, actions, takesFocus = wasEditing, onFocus = { wasEditing = false })
                     }
 
                     is RowUiState.Editing -> {
@@ -309,9 +322,20 @@ private fun RowButtons(
 private fun ViewingActions(
     uiState: RowUiState.Viewing,
     actions: RowActions,
+    takesFocus: Boolean,
+    onFocus: () -> Unit,
 ) {
     if (!uiState.isInTable || uiState.lock != null) return
-    BarButton(R.drawable.ic_edit, stringResource(R.string.row_edit), actions.onEdit)
+    val focus = remember { FocusRequester() }
+    BarButton(R.drawable.ic_edit, stringResource(R.string.row_edit), actions.onEdit, Modifier.focusRequester(focus))
+    // The form is gone, and the focus with it.
+    val currentOnFocus by rememberUpdatedState(onFocus)
+    if (takesFocus) {
+        LaunchedEffect(Unit) {
+            focus.requestFocus()
+            currentOnFocus()
+        }
+    }
     MoreMenu { close -> MenuAction(stringResource(R.string.row_delete), close, onClick = actions.onDelete) }
 }
 
