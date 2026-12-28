@@ -531,6 +531,9 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         return MariaDBSSLClassifier.classifySSLError(code: error.code, message: error.message) ?? error
     }
 
+    // Once per process, since the table it writes is shared by every connection.
+    private static let decodesPreparedVectors: Void = tablepro_mysql_decode_prepared_vectors()
+
     private func attemptConnect(
         mode: SSLMode,
         deadline: MySQLConnectDeadline
@@ -539,6 +542,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         guard let mysql = mysql_init(nil) else {
             throw MariaDBPluginError.initFailed
         }
+        _ = Self.decodesPreparedVectors
 
         var reconnect: my_bool = 0
         mysql_options(mysql, MYSQL_OPT_RECONNECT, &reconnect)
@@ -1803,7 +1807,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         case prepared(UnsafeMutablePointer<MYSQL_STMT>)
         // The result cuts no FLOAT, or the server prepares nothing, saves included.
         case sendsText
-        // The server prepares, but not this statement. Its text is good only while it cuts no FLOAT: a save could take
+        // The server prepares, but not this statement, or not now. Its text is good only while it cuts no FLOAT: a save could take
         // a cut value for a whole one and find another row.
         case refused(MariaDBPluginError)
     }
@@ -1858,11 +1862,17 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         do {
             guard query.withCString({ mysql_stmt_prepare(stmt, $0, UInt(query.utf8.count)) }) == 0 else {
                 let failure = getStmtError(stmt)
-                guard failure.code == ER_UNKNOWN_COM_ERROR || failure.code == ER_UNSUPPORTED_PS else {
+                let fallback: FloatPrepare
+                switch Int32(clamping: failure.code) {
+                case ER_UNKNOWN_COM_ERROR:
+                    fallback = .sendsText
+                case ER_UNSUPPORTED_PS, ER_MAX_PREPARED_STMT_COUNT_REACHED:
+                    fallback = .refused(failure)
+                default:
                     throw noting(failure, generation: generation)
                 }
                 mysql_stmt_close(stmt)
-                return failure.code == ER_UNKNOWN_COM_ERROR ? .sendsText : .refused(failure)
+                return fallback
             }
             if cancellationGate.isCancelled(generation) { throw CancellationError() }
         } catch {
