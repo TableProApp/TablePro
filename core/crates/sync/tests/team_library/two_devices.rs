@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use tablepro_records::Kind;
 use tablepro_storage::{TeamLibraryDeparted, TeamLibraryItem};
-use tablepro_sync::api::control::{ConflictChoice, SyncControl};
-use tablepro_sync::api::ids::{RecordKey, ScopeName};
+use tablepro_sync::api::control::{ConflictChoice, SyncCategories, SyncControl};
+use tablepro_sync::api::ids::{KindName, RecordKey, ScopeName};
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::team_library::{
     LibraryPlace, MyQueriesCarrier, QueryMoveKeep, QueryMoveState, TeamEdit, TeamItemRef, TeamLibraryControl, TeamQuery,
@@ -494,6 +494,38 @@ async fn a_folder_comes_back_with_the_query_in_it() {
         assert_eq!(held.folders.len(), 1);
         assert_eq!(held.queries[0].folder_id, Some(uuid(1)));
     }
+}
+
+// Turned off in TablePro Sync, My Queries are on this computer alone, and nothing goes up from them.
+#[tokio::test]
+async fn with_personal_queries_turned_off_a_move_out_and_back_ends_with_one_copy() {
+    let off = |off: bool| SyncCategories {
+        off: [Kind::SavedQuery, Kind::SavedQueryFolder]
+            .into_iter()
+            .filter(|_| off)
+            .map(KindName::of)
+            .collect(),
+        passwords: true,
+    };
+    let server = two_teams();
+    plant(&server, team(), Kind::LibraryQuery, 3, revenue("select 1"));
+    let dir = tempfile::tempdir().unwrap();
+    let mac = mac_with(&server, dir.path()).await;
+    mac.device.sync.set_categories(off(true)).await.unwrap();
+
+    let out = run(&mac, moving(ours(), MINE, &[(QUERY, 3)])).await;
+    passes(&[&mac]).await;
+    let watched = departed(&mac);
+    let back = run(&mac, moving(MINE, ours(), &[(QUERY, 3)])).await;
+    passes(&[&mac]).await;
+    mac.device.sync.set_categories(off(false)).await.unwrap();
+    passes(&[&mac]).await;
+
+    assert_eq!((out.moved, back.moved), (1, 1));
+    assert_eq!(watched, []);
+    assert_eq!(texts(&mac).await, ["select 1"]);
+    assert_eq!(sql_in(&server, team(), 3).as_deref(), Some("select 1"));
+    assert!(departed(&mac).is_empty() && moves(&mac).await.is_empty());
 }
 
 async fn held_in_icloud(mac: &Mac, held: &[u128]) -> bool {

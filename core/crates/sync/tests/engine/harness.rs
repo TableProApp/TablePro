@@ -357,6 +357,8 @@ pub struct Wire {
     // How many more pushes the network carries.
     pub pushes_left: AtomicUsize,
     pub lose_next_answer: AtomicBool,
+    // No call reaches the server.
+    pub offline: AtomicBool,
     expire_next_cursor: AtomicBool,
     new_epoch_before_push: AtomicBool,
     new_epoch_before_pull: AtomicBool,
@@ -385,6 +387,7 @@ impl Wire {
             drop_next_push: AtomicBool::new(false),
             pushes_left: AtomicUsize::new(usize::MAX),
             lose_next_answer: AtomicBool::new(false),
+            offline: AtomicBool::new(false),
             expire_next_cursor: AtomicBool::new(false),
             new_epoch_before_push: AtomicBool::new(false),
             new_epoch_before_pull: AtomicBool::new(false),
@@ -458,6 +461,9 @@ fn network() -> TransportError {
 impl Transport for Wire {
     async fn pull(&self, request: PullRequest) -> Result<PulledPage, TransportError> {
         self.pulls.fetch_add(1, Ordering::SeqCst);
+        if self.offline.load(Ordering::SeqCst) {
+            return Err(network());
+        }
         if self.new_epoch_before_pull.swap(false, Ordering::SeqCst) {
             self.client.server().new_epoch();
         }
@@ -501,7 +507,7 @@ impl Transport for Wire {
         if self.drop_next_push.swap(false, Ordering::SeqCst) {
             return Err(network());
         }
-        if self.pushes_left.load(Ordering::SeqCst) == 0 {
+        if self.offline.load(Ordering::SeqCst) || self.pushes_left.load(Ordering::SeqCst) == 0 {
             return Err(network());
         }
         self.pushes_left.fetch_sub(1, Ordering::SeqCst);
@@ -532,6 +538,9 @@ impl Transport for Wire {
 #[async_trait]
 impl ServiceTransport for Wire {
     async fn scopes(&self, if_none_match: Option<String>, proof: Proof) -> Result<ScopesAnswer, TransportError> {
+        if self.offline.load(Ordering::SeqCst) {
+            return Err(network());
+        }
         self.client.scopes(if_none_match, proof).await
     }
 
