@@ -6,9 +6,11 @@
 import Foundation
 
 /// The session scopes of SQLite and libSQL's local file, which run every statement on the one connection the driver
-/// holds. Only `PRAGMA foreign_keys` is held there; the verbatim purposes open none.
+/// holds. Only `PRAGMA foreign_keys` is held there, or `defer_foreign_keys` inside a transaction; the verbatim
+/// purposes open none.
 public enum SQLiteSessionScope {
     private static let foreignKeys = "foreign_keys"
+    private static let deferForeignKeys = "defer_foreign_keys"
     private static let on = "1"
     private static let off = "0"
 
@@ -31,7 +33,13 @@ public enum SQLiteSessionScope {
                 _ = try? await execute(assignment(on))
                 throw error
             }
-            // The pragma is a no-op while a transaction is open, and says so only when read back.
+            // The pragma is a no-op while a transaction is open, and says so only when read back. There a key can wait
+            // for the COMMIT instead, which refuses rows that still break it and ends the wait. RESTRICT never waits.
+            if readBack?.value == on {
+                _ = try await execute("PRAGMA \(deferForeignKeys) = ON")
+                let applied = PluginSessionSetting(name: deferForeignKeys, value: on)
+                return PluginSessionScope(purpose: purpose, saved: [saved], applied: [applied])
+            }
             guard readBack?.value == off else {
                 _ = try? await execute(assignment(on))
                 return nil

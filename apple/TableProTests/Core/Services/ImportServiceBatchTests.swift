@@ -382,7 +382,7 @@ struct ImportServiceBatchTests {
         #expect(run.report.tablesSpared.isEmpty)
     }
 
-    @Test("Where nothing rolls back, a file that cannot be read leaves its table as it was", arguments: [
+    @Test("Where nothing rolls back, a file that cannot be read leaves every linked table as it was", arguments: [
         RowImportBatchPolicy(errorHandling: .skipAndContinue, wrapInTransaction: true),
         RowImportBatchPolicy(errorHandling: .stopAndRollback, wrapInTransaction: false),
     ])
@@ -392,22 +392,22 @@ struct ImportServiceBatchTests {
             foreignKeys: Self.childAndParent, unreadableFile: 2
         )
 
-        // Skip and Continue goes on to the child's file, which was read before it emptied its own table.
-        #expect(run.driver.writes == (policy.errorHandling == .skipAndContinue ? ["DELETE 1", "INSERT 1"] : []))
+        #expect(run.driver.writes.isEmpty)
+        #expect(run.report.failure is ImportEmptyingRefusal)
     }
 
-    @Test("An engine without transactions leaves each table to its own file")
-    func enginesWithoutTransactionsEmptyNothingAhead() async throws {
+    @Test("An engine without transactions empties linked tables children first too")
+    func enginesWithoutTransactionsEmptyChildrenFirst() async throws {
         let run = try await runFiles(
             ["child", "parent"], policy: Self.rollback, configuration: Self.emptying(.stopAndRollback),
             foreignKeys: Self.childAndParent, supportsTransactions: false
         )
 
-        #expect(run.driver.writes == ["DELETE 2", "INSERT 2", "DELETE 1", "INSERT 1"])
+        #expect(run.driver.writes == ["DELETE 1", "DELETE 2", "INSERT 2", "INSERT 1"])
     }
 
-    @Test("Skip and Continue leaves out the file whose table cannot be emptied and goes on")
-    func skipAndContinuePassesARefusedDelete() async throws {
+    @Test("Skip and Continue stops at a linked table that cannot be emptied, and names the ones it emptied")
+    func skipAndContinueStopsAtARefusedDelete() async throws {
         let run = try await runFiles(
             ["child", "parent"],
             policy: RowImportBatchPolicy(errorHandling: .skipAndContinue, wrapInTransaction: true),
@@ -415,9 +415,9 @@ struct ImportServiceBatchTests {
             failingStatement: "table2", foreignKeys: ["table1": ["table2"]]
         )
 
-        #expect(run.report.ending == .completed)
-        #expect(run.report.hasFailures)
-        #expect(run.driver.writes == ["DELETE 2", "DELETE 1", "INSERT 1"])
+        #expect(run.report.ending == .failed(file: 0))
+        #expect(run.driver.writes == ["DELETE 1", "DELETE 2"])
+        #expect(run.report.tablesLeftEmpty == ["table1"])
     }
 
     /// The progress sheet is up while the new tables are created, before any file's progress exists to cancel.

@@ -7,6 +7,12 @@ import Foundation
 import TableProPluginKit
 import TableProSQLGrammar
 
+internal struct ImportTransactionLostError: LocalizedError, Equatable {
+    internal var errorDescription: String? {
+        String(localized: "The server ended the import's transaction, so the import stopped.")
+    }
+}
+
 internal final class ImportSinkRun: @unchecked Sendable {
     internal let run: ImportRun
     private let driver: DatabaseDriver
@@ -26,6 +32,7 @@ internal final class ImportSinkRun: @unchecked Sendable {
     private var acknowledgedEnding: ImportTransactionOutcome = .untracked
     private var fileCommittedEarly = false
     private var fileRolledBack = false
+    private var commitCheck: (@Sendable () async throws -> Void)?
 
     internal var transactionOutcome: ImportTransactionOutcome {
         lock.withLock {
@@ -78,11 +85,13 @@ internal final class ImportSinkRun: @unchecked Sendable {
             }
             // A file whose table was emptied ahead of the rows already has its entry, with the delete in it.
             guard let fileIndex = self.fileIndex, self.run.snapshot.effects[fileIndex] == nil else { return }
+            let heldTransaction = self.run.snapshot.currentState.holdsTransaction
             let rollback = await self.tableRollback()
             self.run.record {
                 $0.effects[fileIndex] = ImportFileEffect(index: fileIndex, table: self.targetTable, rollback: rollback)
             }
             await self.observe()
+            if heldTransaction, self.run.snapshot.currentState == .idle { throw ImportTransactionLostError() }
         }
     }
 
@@ -284,6 +293,13 @@ internal final class ImportSinkRun: @unchecked Sendable {
         lock.withLock { disabledForeignKeys = true }
     }
 
+    // False under Manual Commit, where the transaction this sink opened is the user's once the import ends.
+    internal var commitsAtEnd: Bool { lock.withLock { !leavesTransactionOpen } }
+
+    internal func checkBeforeCommit(_ check: @escaping @Sendable () async throws -> Void) {
+        lock.withLock { commitCheck = check }
+    }
+
     internal func begin() async throws {
         guard !joinsTransaction else { return }
         try await admitted(.begin) {
@@ -341,6 +357,16 @@ internal final class ImportSinkRun: @unchecked Sendable {
             lock.withLock { acknowledgedEnding = .endedByServer }
             markFinalized()
             return true
+        }
+        if let commitCheck = lock.withLock({ commitCheck }) {
+            do {
+                try await commitCheck()
+            } catch {
+                // Here and not by the caller: after a Stop answered with Commit, the gate takes no rollback.
+                try await finishRollback()
+                throw error
+            }
+            guard Self.admitsCommit(run.currentPhase) else { return false }
         }
         // Manual Commit: the rows stay pending in a transaction that is now the user's, as a joined one is.
         if lock.withLock({ leavesTransactionOpen }) {

@@ -238,7 +238,8 @@ extension CascadeDeletePreviewer.Environment {
             keyLiteral: { value, column in
                 columnTypeNames[column].flatMap { driver.literal(for: .text(value), valueType: $0) }
                     ?? "\(prefix)'\(driver.escapeStringLiteral(value))'"
-            }
+            },
+            nestsChainedConditions: SQLTypeFamily.of(databaseType) == .sqlite
         )
 
         @MainActor

@@ -26,6 +26,11 @@ protocol DatabaseDriver: AnyObject, Sendable {
     // The table this session holds IDENTITY_INSERT for, as far as the texts sent through this driver tell.
     var identityInsertHolder: ExplicitIdentityInsert.Holder { get }
 
+    // Whether this session's server takes a SAVEPOINT, nil until one was tried. A server that refuses one aborts the
+    // transaction it was sent in.
+    var takesSavepoints: Bool? { get }
+    func noteTakesSavepoints(_ takes: Bool)
+
     // The raw string the server reported, which version checks parse. What people read is `serverIdentity`.
     var serverVersion: String? { get }
 
@@ -1218,6 +1223,10 @@ extension DatabaseDriver {
     var hasLostConnection: Bool { false }
 
     var identityInsertHolder: ExplicitIdentityInsert.Holder { .none }
+
+    var takesSavepoints: Bool? { nil }
+
+    func noteTakesSavepoints(_ takes: Bool) {}
 
     func cancelQuery() throws {
     }

@@ -261,7 +261,15 @@ extension RowEditingCoordinator {
         let route = DatabaseManager.shared.executionRoute(for: scope)
         let commitMode = DatabaseManager.shared.commitMode(for: conn.id)
         let serverOwned = serverOwnedColumns(of: savingTabId)
-        let columnTypeNames = savingTabId.flatMap(parent.existingChangeManager(forTab:))?.columnTypeNames ?? [:]
+        let changeManager = savingTabId.flatMap(parent.existingChangeManager(forTab:))
+        let columnTypeNames = changeManager?.columnTypeNames ?? [:]
+        var readingPlan = plan
+        // Through a view the rows are whatever its rule or trigger wrote.
+        if keepsRewindRecords, plan.viewTarget == nil, !plan.rowOperations.isEmpty {
+            readingPlan.storedRowRead = try? changeManager?.statementFactory()
+                .storedRowRead(for: plan.rowOperations, identityColumns: serverOwned.identity)
+        }
+        let runPlan = readingPlan
 
         Task { [weak self, parent] in
             guard let self else {
@@ -277,7 +285,7 @@ extension RowEditingCoordinator {
                     route: route,
                     cancellation: .protectedWrite
                 ) { driver in
-                    try await DataWriteExecutor.run(plan, mode: .readWrite, commitMode: commitMode, on: driver)
+                    try await DataWriteExecutor.run(runPlan, mode: .readWrite, commitMode: commitMode, on: driver)
                 }
 
                 let history = recordSuccessHistory(
@@ -286,7 +294,9 @@ extension RowEditingCoordinator {
                 recordSideStatementHistory(run.sideStatements, connection: conn, scope: scope)
                 captureRewindRecord(
                     plan: plan,
-                    operations: plan.rowOperations.recording(valueTypes: run.valueTypes),
+                    operations: StoredRowRead.recording(
+                        run.storedRows, in: plan.rowOperations.recording(valueTypes: run.valueTypes)
+                    ),
                     history: history,
                     connection: conn,
                     serverOwned: serverOwned,
@@ -624,6 +634,10 @@ extension RowEditingCoordinator {
         return (generated, identity)
     }
 
+    private var keepsRewindRecords: Bool {
+        parent.services.featureAccess.isAvailable(.dataRewind) && AppSettingsManager.shared.history.keepRewindHistory
+    }
+
     private func captureRewindRecord(
         plan: DataWritePlan,
         operations: [RowWriteOperation],
@@ -632,8 +646,7 @@ extension RowEditingCoordinator {
         serverOwned: (generated: [String], identity: [String]),
         columnTypeNames: [String: String]
     ) {
-        guard parent.services.featureAccess.isAvailable(.dataRewind) else { return }
-        guard AppSettingsManager.shared.history.keepRewindHistory else { return }
+        guard keepsRewindRecords else { return }
         guard !operations.isEmpty, let target = operations.first?.target else { return }
 
         let storage = parent.services.queryHistoryManager
