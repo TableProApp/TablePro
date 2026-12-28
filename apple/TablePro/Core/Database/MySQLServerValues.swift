@@ -26,6 +26,16 @@ enum MySQLServerValues {
         sendsWholeFloats(databaseType, server: server) && typeNames.contains(where: isFloatWithoutDecimals)
     }
 
+    // The columns of a row a table tab read that hold a FLOAT in full, by the type each was read as.
+    static func wholeFloatColumns(
+        typeNames: [String: String],
+        databaseType: DatabaseType,
+        server: PluginServerIdentity?
+    ) -> Set<String> {
+        guard sendsWholeFloats(databaseType, server: server) else { return [] }
+        return Set(typeNames.filter { isFloatWithoutDecimals($0.value) }.keys)
+    }
+
     // Reads rows as a table tab does, so a FLOAT compares equal to the value the tab showed.
     static func execute(query: String, typeNames: [String], on driver: DatabaseDriver) async throws -> QueryResult {
         guard expectsFloats(

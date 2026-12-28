@@ -27,6 +27,8 @@ nonisolated public enum MySQLFloatText {
 
     // The value is `0.<digits>` times ten to the power of `point`. `Float.description` gives the shortest digits.
     private static func shortestDigits(of value: Float) -> (digits: String, point: Int) {
+        // Swift rounds the largest FLOAT up to 3.4028235e38, which the server refuses as out of range.
+        guard value != .greatestFiniteMagnitude else { return ("34028234", 39) }
         let parts = value.description.split(separator: "e", maxSplits: 1)
         let mantissa = parts[0].split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
         let exponent = parts.count > 1 ? Int(parts[1]) ?? 0 : 0

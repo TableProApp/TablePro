@@ -18,7 +18,8 @@ struct MySQLFloatTextTests {
         (1e15, "1e15"),
         (1.2345679e17, "1.2345679e17"),
         (-3.4e38, "-3.4e38"),
-        (Float.greatestFiniteMagnitude, "3.4028235e38"),
+        (Float.greatestFiniteMagnitude, "3.4028234e38"),
+        (-Float.greatestFiniteMagnitude, "-3.4028234e38"),
         (Float.leastNormalMagnitude, "1.1754944e-38"),
         (Float.leastNonzeroMagnitude, "1e-45")
     ] as [(Float, String)])
@@ -33,6 +34,13 @@ struct MySQLFloatTextTests {
             guard value.isFinite else { continue }
             #expect(Float(MySQLFloatText.text(of: value))?.bitPattern == value.bitPattern)
         }
+    }
+
+    @Test("The largest FLOAT reads as a number the server takes back")
+    func largestFloatStaysInRange() throws {
+        let text = MySQLFloatText.text(of: .greatestFiniteMagnitude)
+        #expect(Float(text) == .greatestFiniteMagnitude)
+        #expect(try #require(Double(text)) <= Double(Float.greatestFiniteMagnitude))
     }
 
     @Test("A ZEROFILL column keeps its width")

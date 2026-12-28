@@ -21,6 +21,13 @@ struct MySQLServerValuesTests {
         ) == expected)
     }
 
+    @Test("Only the columns of a FLOAT read in full are matched by its double")
+    func wholeFloatColumns() {
+        let typeNames = ["a": "FLOAT", "b": "float(7,2)", "c": "DOUBLE"]
+        #expect(MySQLServerValues.wholeFloatColumns(typeNames: typeNames, databaseType: .mysql, server: nil) == ["a"])
+        #expect(MySQLServerValues.wholeFloatColumns(typeNames: typeNames, databaseType: .sqlite, server: nil).isEmpty)
+    }
+
     @Test("The server answers before the connection's type does")
     func theServerAnswers() {
         #expect(MySQLServerValues.comparesJSONByValue(.mysql, server: nil))

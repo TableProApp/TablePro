@@ -98,7 +98,7 @@ extension QueryExecutionCoordinator {
         let safeModeIsReadOnly = parent.runsAtReadOnly
         let held = parent.manualCommitRun(skipped: isTableTab || isAutoLoad)
         let bound = request.bound
-        let expectsFloats = parent.tableReadExpectsFloats(for: tab)
+        let expectsFloats = parent.tableReadExpectsFloats(for: tab, sql: sql)
         let failureOutput = ServerOutputBox()
 
         run.launch { [weak self] run in

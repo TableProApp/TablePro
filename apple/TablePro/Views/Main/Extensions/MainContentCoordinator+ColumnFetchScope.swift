@@ -249,15 +249,18 @@ extension MainContentCoordinator {
         services.databaseManager.driver(for: connectionId)?.serverIdentity
     }
 
-    // A view not read before counts, since the driver would run it twice to find a FLOAT, and a view can write.
-    func tableReadExpectsFloats(for tab: QueryTab) -> Bool {
+    // Columns not read yet count, since the driver would run the page twice to find a FLOAT, and a view or a function
+    // in a filter can write.
+    func tableReadExpectsFloats(for tab: QueryTab, sql: String) -> Bool {
         guard tab.tabType == .table else { return false }
-        guard let columns = cachedSchemaColumns(for: tab) else {
-            return tab.tableContext.knowsView(named: tab.tableContext.tableName)
-                && MySQLServerValues.sendsWholeFloats(connection.type, server: serverIdentity)
+        let schema = catalogPageList(of: tab, sql: sql) ?? cachedSchemaColumns(for: tab)
+        var types = schema.map { Array($0.columnTypes.values) } ?? []
+        if types.isEmpty { types = tabSessionRegistry.tableRows(for: tab.id).columnTypes }
+        guard !types.isEmpty else {
+            return MySQLServerValues.sendsWholeFloats(connection.type, server: serverIdentity)
         }
         return MySQLServerValues.expectsFloats(
-            typeNames: columns.columnTypes.values.compactMap(\.rawType), databaseType: connection.type, server: serverIdentity
+            typeNames: types.compactMap(\.rawType), databaseType: connection.type, server: serverIdentity
         )
     }
 

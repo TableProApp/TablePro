@@ -39,7 +39,7 @@ extension PaginationCoordinator {
         let isTableTab = tab.tabType == .table
         let unloadedLayout = isTableTab ? parent.unloadedValueLayout(for: tab, sql: query) : nil
         let safeModeIsReadOnly = parent.runsAtReadOnly
-        let expectsFloats = parent.tableReadExpectsFloats(for: tab)
+        let expectsFloats = parent.tableReadExpectsFloats(for: tab, sql: query)
         return try await parent.withExecutionDriver(scope: scope, isTableTab: isTableTab, lease: DriverLeaseOwner()) { driver in
             let values: [Any?]? = parameters.map { $0.map { $0 as Any? } } ?? (expectsFloats ? [] : nil)
             var result: QueryResult

@@ -1799,6 +1799,15 @@ final class MariaDBPluginConnection: @unchecked Sendable {
 
     private struct CutFloats: Error {}
 
+    private enum FloatPrepare {
+        case prepared(UnsafeMutablePointer<MYSQL_STMT>)
+        // The result cuts no FLOAT, or the server prepares nothing, saves included.
+        case sendsText
+        // The server prepares, but not this statement. Its text is good only while it cuts no FLOAT: a save could take
+        // a cut value for a whole one and find another row.
+        case refused(MariaDBPluginError)
+    }
+
     // Both reads run as one statement: one Stop reaches either, and a lost connection replays them together.
     private func readingFloats<T>(
         _ floats: MySQLFloatRead,
@@ -1821,30 +1830,39 @@ final class MariaDBPluginConnection: @unchecked Sendable {
             try reconcileSelectLimit(rowCap: rowCap, statement: query, on: mysql)
         }
         if cancellationGate.isCancelled(generation) { throw CancellationError() }
-        guard let stmt = try prepareWithCutFloats(query, on: mysql, generation: generation) else { return try text(false) }
-        defer { mysql_stmt_close(stmt) }
-        return try prepared(stmt, sentAt)
+        switch try prepareForFloats(query, on: mysql, generation: generation) {
+        case .prepared(let stmt):
+            defer { mysql_stmt_close(stmt) }
+            return try prepared(stmt, sentAt)
+        case .sendsText:
+            return try text(false)
+        case .refused(let refusal):
+            guard floats == .wholeExpected else { throw refusal }
+            do {
+                return try text(true)
+            } catch is CutFloats {
+                throw refusal
+            }
+        }
     }
 
-    // Only a server or a proxy that prepares nothing: text in place of any other refusal would pass a cut value off as
-    // whole, and a save could then find another row. A save there is refused as well, since it is prepared too.
-    private static let unpreparedServerCodes: Set<UInt32> = [UInt32(ER_UNSUPPORTED_PS), UInt32(ER_UNKNOWN_COM_ERROR)]
-
-    // Nil, with nothing run, for a result with no such column. The caller closes the statement it gets.
-    private func prepareWithCutFloats(
+    // Runs nothing. The caller closes the statement it gets.
+    private func prepareForFloats(
         _ query: String,
         on mysql: UnsafeMutablePointer<MYSQL>,
         generation: Int
-    ) throws -> UnsafeMutablePointer<MYSQL_STMT>? {
+    ) throws -> FloatPrepare {
         guard let stmt = mysql_stmt_init(mysql) else {
             throw MariaDBPluginError(code: 0, message: "Failed to initialize prepared statement", sqlState: nil)
         }
         do {
             guard query.withCString({ mysql_stmt_prepare(stmt, $0, UInt(query.utf8.count)) }) == 0 else {
                 let failure = getStmtError(stmt)
-                guard Self.unpreparedServerCodes.contains(failure.code) else { throw noting(failure, generation: generation) }
+                guard failure.code == ER_UNKNOWN_COM_ERROR || failure.code == ER_UNSUPPORTED_PS else {
+                    throw noting(failure, generation: generation)
+                }
                 mysql_stmt_close(stmt)
-                return nil
+                return failure.code == ER_UNKNOWN_COM_ERROR ? .sendsText : .refused(failure)
             }
             if cancellationGate.isCancelled(generation) { throw CancellationError() }
         } catch {
@@ -1852,16 +1870,16 @@ final class MariaDBPluginConnection: @unchecked Sendable {
             throw error
         }
         // Some proxies describe the result only once it runs.
-        guard let metadata = mysql_stmt_result_metadata(stmt) else { return stmt }
+        guard let metadata = mysql_stmt_result_metadata(stmt) else { return .prepared(stmt) }
         let columns = MariaDBCharacterSet.describeColumns(
             of: mysql_fetch_fields(metadata), count: Int(mysql_num_fields(metadata)), encoding: connectionEncoding
         )
         mysql_free_result(metadata)
         guard columns.cutsFloats else {
             mysql_stmt_close(stmt)
-            return nil
+            return .sendsText
         }
-        return stmt
+        return .prepared(stmt)
     }
 
     private func discardingCutFloats(
@@ -2450,11 +2468,20 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         raiseStreamingWriteTimeout(on: mysql)
 
         // Prepared first rather than read twice: abandoning a whole table costs a kill on a second connection.
-        if floats != .serverText, let stmt = try prepareWithCutFloats(queryToRun, on: mysql, generation: generation) {
-            defer { mysql_stmt_close(stmt) }
-            return try streamPreparedStatement(
-                stmt, query: queryToRun, continuation: continuation, abort: abort, on: mysql, generation: generation
-            )
+        var refusal: MariaDBPluginError?
+        if floats != .serverText {
+            switch try prepareForFloats(queryToRun, on: mysql, generation: generation) {
+            case .prepared(let stmt):
+                defer { mysql_stmt_close(stmt) }
+                return try streamPreparedStatement(
+                    stmt, query: queryToRun, continuation: continuation, abort: abort, on: mysql, generation: generation
+                )
+            case .sendsText:
+                break
+            case .refused(let failure):
+                refusal = failure
+            }
+            if abort.isAborted || cancellationGate.isCancelled(generation) { throw CancellationError() }
         }
 
         let queryStatus = queryToRun.withCString { queryPtr in
@@ -2481,6 +2508,13 @@ final class MariaDBPluginConnection: @unchecked Sendable {
             flavor: sessionFlavor,
             binaryStringsAreText: binaryStringsAreText(in: queryToRun, flavor: sessionFlavor)
         )
+        if let refusal, columns.cutsFloats {
+            killStatementOnServer(on: mysql, generation: generation)
+            while mysql_fetch_row(resultPtr) != nil {}
+            mysql_free_result(resultPtr)
+            discardTrailingResults(on: mysql, generation: generation)
+            throw refusal
+        }
 
         let stops = { self.cancellationGate.isCancelled(generation) }
         _ = PluginRowStream.deliverBlocking(.header(PluginStreamHeader(
@@ -2530,7 +2564,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         on mysql: UnsafeMutablePointer<MYSQL>,
         generation: Int
     ) throws {
-        if cancellationGate.isCancelled(generation) { throw CancellationError() }
+        if abort.isAborted || cancellationGate.isCancelled(generation) { throw CancellationError() }
         try executePrepared(stmt, parameters: [], kinds: nil, generation: generation, progress: nil)
         guard let (columns, _) = try describePreparedResult(of: stmt, query: query, bindsFloats: true) else {
             throw MariaDBPluginError(code: 0, message: "Failed to fetch result metadata", sqlState: nil)

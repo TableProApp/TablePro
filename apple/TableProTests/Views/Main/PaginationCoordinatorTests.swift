@@ -368,6 +368,22 @@ struct PaginationCoordinatorTests {
         #expect(read.sql.hasSuffix("LIMIT 10 OFFSET 30"))
     }
 
+    @Test("A page with a FLOAT is read with an empty parameter list, which tells the MySQL driver to expect one")
+    func floatPageIsReadWithNoParameters() async throws {
+        let page = makeKeyedPage(page: 3, pageHasLanded: false, idType: .decimal(rawType: "FLOAT"))
+        page.coordinator.goToNextPage()
+        #expect(try await pageRead(page).parameters == [])
+    }
+
+    @Test("Columns nobody read yet may hold a FLOAT, so the page is not run twice to find out")
+    func unreadColumnsMayHoldAFloat() throws {
+        let page = makeKeyedPage(page: 3)
+        let tab = try #require(page.tabManager.tabs.first { $0.id == page.tabId })
+        #expect(!page.coordinator.tableReadExpectsFloats(for: tab, sql: tab.content.query))
+        page.coordinator.setActiveTableRows(TableRows.from(queryRows: [], columns: [], columnTypes: []), for: tab.id)
+        #expect(page.coordinator.tableReadExpectsFloats(for: tab, sql: tab.content.query))
+    }
+
     @Test("A masked key keeps the offset, since its cells hold the mask's text")
     func maskedKeyKeepsTheOffset() async throws {
         let page = makeKeyedPage(page: 3, masksKey: true)

@@ -227,10 +227,7 @@ struct RewindPlanner {
 
         if keyColumns.count == 1, let keyColumn = keyColumns.first {
             let filters = operations.flatMap { operation in
-                readImages(of: operation).compactMap { image -> TableFilter? in
-                    guard let value = keyValue(in: image, of: operation, column: keyColumn) else { return nil }
-                    return TableFilter(columnName: keyColumn, filterOperator: .equal, value: value)
-                }
+                readImages(of: operation).compactMap { keyFilter(in: $0, of: operation, column: keyColumn) }
             }
             let maxRows = SQLImportStatements.maxChainedRowConditions(forDatabaseTypeId: record.databaseType.rawValue)
             return stride(from: 0, to: filters.count, by: maxRows).compactMap { start in
@@ -241,10 +238,7 @@ struct RewindPlanner {
 
         return operations.flatMap { operation in
             readImages(of: operation).compactMap { image -> String? in
-                let filters = keyColumns.compactMap { column -> TableFilter? in
-                    guard let value = keyValue(in: image, of: operation, column: column) else { return nil }
-                    return TableFilter(columnName: column, filterOperator: .equal, value: value)
-                }
+                let filters = keyColumns.compactMap { keyFilter(in: image, of: operation, column: $0) }
                 guard filters.count == keyColumns.count else { return nil }
                 return keyQuery(filters, logicMode: .and, columns: columns, limit: 1)
             }
@@ -353,10 +347,7 @@ struct RewindPlanner {
     }
 
     private func keyedRead(of image: [PluginCellValue], for operation: RowWriteOperation) -> String? {
-        let filters = operation.primaryKeyColumns.compactMap { column -> TableFilter? in
-            guard let value = keyValue(in: image, of: operation, column: column) else { return nil }
-            return TableFilter(columnName: column, filterOperator: .equal, value: value)
-        }
+        let filters = operation.primaryKeyColumns.compactMap { keyFilter(in: image, of: operation, column: $0) }
         guard !filters.isEmpty, filters.count == operation.primaryKeyColumns.count else { return nil }
         return keyQuery(filters, logicMode: .and, columns: operation.columns, limit: 1)
     }
@@ -484,6 +475,13 @@ struct RewindPlanner {
             && operation.primaryKeyColumns.allSatisfy {
                 keyValue(in: savedImage(of: operation), of: operation, column: $0) != nil
             }
+    }
+
+    private func keyFilter(in image: [PluginCellValue], of operation: RowWriteOperation, column: String) -> TableFilter? {
+        guard let value = keyValue(in: image, of: operation, column: column),
+              let matched = factory.rowMatchPolicy.matchedValue(.text(value), for: column).asText
+        else { return nil }
+        return TableFilter(columnName: column, filterOperator: .equal, value: matched)
     }
 
     private func keyValue(in image: [PluginCellValue]?, of operation: RowWriteOperation, column: String) -> String? {
