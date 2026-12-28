@@ -28,12 +28,14 @@
   2. A pass sends the copy.
   3. Once the target has it and both copies say what the row expects, the device deletes the source, then the row.
 - **The row says what each side looked like and what the move itself wrote:** the item and its two places, the source's content, and the whole copy the move wrote, or nothing when the target already had one. It also holds a target the person edited or picked since, what a folder held at the start, and, once the move is over, why.
-- **The source goes only when both copies match the row.** Otherwise the move keeps both and asks. The answer names both copies, and one that changed since asks again. A teammate's edit of the target, an edit of the source, a name or keyword that My Queries had to change, and a field that My Queries has no place for all ask.
-- **The target's copy is taken back only when it is still what the move wrote** and the source is there. If not, the undo ends the move and keeps both.
+- **The source goes only when both copies match the row.** Otherwise the move keeps both and asks. The answer names both copies, and one that changed since asks again. A teammate's edit of the target, an edit of the source, a name or keyword that My Queries had to change, and a field that My Queries has no place for all ask. The question names the fields that differ and carries both texts.
+- **The target's copy is taken back only when it is still what the move wrote** and the person can read the source here. If this device can't open the source's vault, the undo ends the move and keeps both.
+- **An undo waits for the server when a send was never answered.** The copy goes from this device at once. The row stays until a pull says whether the target has it, and only then deletes it there or ends.
+- **A move whose source is gone has nothing to take back.** The status says so, and a dismissal ends it with the target's copy kept. The item can also move back to where it came from.
 - **In doubt, both copies stay and the app is told.**
 - **Into a vault, the copy and the row are one save. Out to My Queries,** which is another file, the row is saved first, and a row whose copy never landed ends with the source as it was. A copy that can't be written ends the move with the store's own error.
 - **"The target has it"** means the server took it. With personal queries turned off in TablePro Sync, My Queries has it once the device saved it. A query that would stay on this computer, because its connection isn't on the person's list or doesn't sync, never counts: the vault keeps its copy, and the move is blocked until that changes or is undone.
-- **A move that can't go on is blocked, with a code:** a lapsed plan, a vault this device can't open, an open conflict. Undo still works. A copy that never went up is deleted here only, which needs no plan or key.
+- **A move that can't go on is blocked, with a code:** a lapsed plan, a vault this device can't open, an open conflict, a key that has to be changed or confirmed, an account that is locked or a device not approved yet. It waits without a code only for what passes by itself, as the network does. Undo still works. A copy that never went up is deleted here only, which needs no plan or key.
 - **A refusal gives the query back.** The source stays, and the copy in the target goes under the rule above. The reason is kept across restarts until the person dismisses it or moves the item again.
 - **A different item already in the target under that id** is never overwritten. The move is refused.
 - **A folder moves with what is in it,** parents first, and is deleted last. A query added to it meanwhile stays, and so does the folder. Undo brings back what the move took, into the same folder, and deletes the vault's folder only once it is empty.
@@ -44,9 +46,13 @@
 
 An editor sends the copy it opened with the edited one. A field the edit left alone keeps what a teammate made of it since. A field both changed is the usual conflict ([0051](0051-sync-protocol-and-record-rules.md)).
 
+While a conflict is open, an edit of a field it asks about is refused, and so is any edit of an item one side deleted. The conflict holds the only copy of what the person wrote before. Its other fields can still be edited.
+
+A save writes its questions in the library first and in the state file after. The next save, answer or pass finishes an interrupted one before it does anything else.
+
 ### Publishing everything
 
-The old call stays until the Mac and Windows screens use moves, and goes with its `published` and `claims` lists. Until then it leaves out every item that was moving when it was called or has begun since, and every item a move put in that vault (`moved_in`). A move takes its item off the `published` and `claims` lists of every vault, so no publish from that device removes it. An app with its own list of queries leaves out the ones still moving too.
+The old call stays until the Mac and Windows screens use moves, and goes with its `published` and `claims` lists. Until then it leaves out every item that was moving when it was called or has begun since, and every item a move put in that vault (`moved_in`). The answer names the items it left out because a move of them isn't over. A move takes its item off the `published` and `claims` lists of every vault, so no publish from that device removes it. An app with its own list of queries leaves out the ones still moving too.
 
 ## What this changes in earlier records
 
@@ -60,6 +66,7 @@ The old call stays until the Mac and Windows screens use moves, and goes with it
 
 - A person with access to three vaults holds three keys, and losing a computer owes three rotations. The number of vaults per team is limited for that reason.
 - A crash can leave a query in both places, never in none.
+- Two devices that move one query at the same time can still end with none, when one goes the other way or takes its move back: each deletes the copy the other counts on, and nothing conflicts across two scopes ([#5787](https://github.com/TableProApp/TablePro/issues/5787)).
 - An older app on another computer can remove a moved query: if it published that query before, its next publish finds the personal copy gone and deletes the team's. That ends when nobody runs a build with the old call.
 - A person can end up with a query in both places and has to delete one. That is the price of never deleting a copy someone else changed.
 - Moving a query out doesn't make people forget it.
