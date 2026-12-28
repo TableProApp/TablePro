@@ -305,7 +305,7 @@ fn seen(state: &QueryMoveState) -> Option<(QueryCopy, QueryCopy, QueryMoveSeen)>
         source: source.digest.clone(),
         target: target.digest.clone(),
     };
-    Some((source.clone(), target.clone(), seen))
+    Some((source.as_ref().clone(), target.as_ref().clone(), seen))
 }
 
 pub async fn asked(mac: &Mac) -> QueryMoveSeen {

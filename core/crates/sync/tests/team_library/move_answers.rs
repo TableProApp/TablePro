@@ -232,15 +232,17 @@ async fn a_query_whose_source_a_teammate_deleted_can_go_back_to_the_team() {
 
 #[tokio::test]
 async fn a_move_out_on_a_device_that_cannot_upload_says_why() {
-    let locked = |mac: &Mac| mac.device.keys.lock_for(Some(LockCause::DeviceRemoved), false);
-    let unapproved = |mac: &Mac| mac.device.keys.needs_approval();
-    let cases: [(&dyn Fn(&Mac), &str); 2] = [(&locked, "locked"), (&unapproved, "device_not_approved")];
-    for (hold, name) in cases {
+    for name in ["locked", "device_not_approved"] {
         let server = team_server(Role::Editor);
         plant(&server, team(), Kind::LibraryQuery, 3, revenue("select 1"));
         let dir = tempfile::tempdir().unwrap();
         let mac = mac_with(&server, dir.path()).await;
-        hold(&mac);
+        let keys = &mac.device.keys;
+        if name == "locked" {
+            keys.lock_for(Some(LockCause::DeviceRemoved), false);
+        } else {
+            keys.waiting_for_approval.store(true, Ordering::SeqCst);
+        }
 
         let begun = run(&mac, moving(ours(), MINE, &[(QUERY, 3)])).await;
 

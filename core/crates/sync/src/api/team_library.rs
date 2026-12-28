@@ -449,8 +449,8 @@ pub enum QueryMoveState {
     },
     // The copies say different things, and both show until the person picks one.
     Differs {
-        source: QueryCopy,
-        target: QueryCopy,
+        source: Box<QueryCopy>,
+        target: Box<QueryCopy>,
         // Each member the copies disagree on, by its name in a team's record: `name`, `query`, `keyword`,
         // `connection_client_id`, or one from a newer app.
         fields: Vec<String>,

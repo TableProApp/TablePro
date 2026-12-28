@@ -184,8 +184,8 @@ fn status_info(status: QueryMoveStatus) -> QueryMoveStatusInfo {
                 keeps_both,
                 newer_fields,
             } => QueryMoveStateTag::Differs {
-                source: copy_info(source),
-                target: copy_info(target),
+                source: copy_info(*source),
+                target: copy_info(*target),
                 fields,
                 source_changed,
                 target_changed,
@@ -408,8 +408,8 @@ mod tests {
             to: TEAM,
             has_source: true,
             state: QueryMoveState::Differs {
-                source: copy("s", "Revenue"),
-                target: copy("t", "Revenue 2"),
+                source: Box::new(copy("s", "Revenue")),
+                target: Box::new(copy("t", "Revenue 2")),
                 fields: vec!["name".to_owned()],
                 source_changed: true,
                 target_changed: false,

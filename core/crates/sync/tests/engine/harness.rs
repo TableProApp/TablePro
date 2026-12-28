@@ -356,7 +356,7 @@ pub struct Wire {
     drop_next_push: AtomicBool,
     // How many more pushes the network carries.
     pub pushes_left: AtomicUsize,
-    lose_next_answer: AtomicBool,
+    pub lose_next_answer: AtomicBool,
     expire_next_cursor: AtomicBool,
     new_epoch_before_push: AtomicBool,
     new_epoch_before_pull: AtomicBool,
@@ -421,10 +421,6 @@ impl Wire {
 
     pub fn drop_next_push(&self) {
         self.drop_next_push.store(true, Ordering::SeqCst);
-    }
-
-    pub fn lose_no_answer(&self) {
-        self.lose_next_answer.store(false, Ordering::SeqCst);
     }
 
     pub fn lose_next_answer(&self) {
@@ -577,7 +573,7 @@ pub struct KeyLog {
     answered: Mutex<Vec<Vec<ChangeOutcome>>>,
     verdict: Mutex<Option<PushBackVerdict>>,
     newest: Mutex<BTreeMap<String, u32>>,
-    waiting_for_approval: AtomicBool,
+    pub waiting_for_approval: AtomicBool,
     rebuilding: AtomicBool,
     // A lock the flows report, and whether this device's own approval session runs meanwhile.
     locked: Mutex<Option<LockCause>>,
@@ -594,7 +590,7 @@ pub struct KeyLog {
     pk_newest: AtomicU32,
     pk_root: AtomicU32,
     // Whether this account opens every team's key, for a server that calls a team encrypted.
-    team_opens: Mutex<Option<bool>>,
+    pub team_opens: Mutex<Option<bool>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -621,14 +617,6 @@ impl KeyLog {
 
     pub fn approved(&self) {
         self.waiting_for_approval.store(false, Ordering::SeqCst);
-    }
-
-    pub fn opens_teams(&self, opens: bool) {
-        *lock(&self.team_opens) = Some(opens);
-    }
-
-    pub fn needs_approval(&self) {
-        self.waiting_for_approval.store(true, Ordering::SeqCst);
     }
 
     // Locked for `cause`, asking to be approved again when `asking`; `None` clears the lock as an approval does.

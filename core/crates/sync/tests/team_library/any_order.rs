@@ -534,7 +534,7 @@ impl World {
     fn lose_keys(&mut self, lost: bool) {
         self.keys_lost = lost;
         for mac in [&self.mac, &self.mini] {
-            mac.device.keys.opens_teams(!lost);
+            *mac.device.keys.team_opens.lock().unwrap() = Some(!lost);
         }
     }
 
@@ -559,7 +559,7 @@ impl World {
             Action::Cut => self.cut.store(true, Ordering::SeqCst),
             _ => {
                 carry_pushes(&self.mac, usize::MAX);
-                self.mac.device.wire.lose_no_answer();
+                self.mac.device.wire.lose_next_answer.store(false, Ordering::SeqCst);
                 self.server.limit_items(team(), None);
                 self.server.set_role(other_team(), account(), Some(Role::Editor));
                 self.server.set_library(team(), None);

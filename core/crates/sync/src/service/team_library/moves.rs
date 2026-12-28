@@ -569,8 +569,8 @@ impl ServiceSync {
                     Verdict::Differs => {
                         let source = judged.source.as_ref()?;
                         QueryMoveState::Differs {
-                            source: source.copy(),
-                            target: target.copy(),
+                            source: Box::new(source.copy()),
+                            target: Box::new(target.copy()),
                             fields: source.differing(target),
                             source_changed: judged.source_changed(),
                             target_changed: !target.is_expected(&judged.row) && !target.is_written_by(&judged.row),
