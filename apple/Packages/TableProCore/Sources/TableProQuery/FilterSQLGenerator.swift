@@ -64,7 +64,8 @@ public struct FilterSQLGenerator: Sendable {
         let column = FilterColumnKind.column(named: filter.columnName, in: columns)
         let kind = FilterColumnKind.kind(of: column, databaseType: databaseType)
         let eitherStorageClass = FilterColumnKind.comparesEitherStorageClass(column, databaseType: databaseType)
-        let escapedValue = escapeValue(filter.value, kind: kind)
+        let comparesJSON = FilterColumnKind.comparesJSONByValue(column, databaseType: databaseType)
+        let escapedValue = comparedValue(filter.value, kind: kind, comparesJSON: comparesJSON)
         let folding = caseFolding(for: filter, column: column)
         let operand = textOperand(quotedColumn, for: column)
         let matched = oracleTemporalText(quotedColumn, for: column) ?? operand
@@ -86,10 +87,10 @@ public struct FilterSQLGenerator: Sendable {
             return "\(quotedColumn) < \(escapedValue)"
         case .lessThanOrEqual:
             return "\(quotedColumn) <= \(escapedValue)"
-        case .like:
-            return likeCondition(matched, plainValue(filter.value, kind: kind), negated: false, folding: folding)
-        case .notLike:
-            return likeCondition(matched, plainValue(filter.value, kind: kind), negated: true, folding: folding)
+        case .like, .notLike:
+            return likeCondition(
+                matched, plainValue(filter.value, kind: kind), negated: filter.filterOperator == .notLike, folding: folding
+            )
         case .isNull:
             return "\(quotedColumn) IS NULL"
         case .isNotNull:
@@ -98,12 +99,16 @@ public struct FilterSQLGenerator: Sendable {
             return eitherStorageList(quotedColumn, listItems(filter.value), negated: false)
         case .notIn where eitherStorageClass:
             return eitherStorageList(quotedColumn, listItems(filter.value), negated: true)
-        case .in:
-            return listCondition(quotedColumn, operand, filter.value, kind: kind, negated: false, folding: folding)
-        case .notIn:
-            return listCondition(quotedColumn, operand, filter.value, kind: kind, negated: true, folding: folding)
+        case .in, .notIn:
+            let items = comparesJSON ? MySQLJSONLiteral.listItems(filter.value) : listItems(filter.value)
+            return listCondition(
+                quotedColumn, operand, items.map { comparedValue($0, kind: kind, comparesJSON: comparesJSON) },
+                negated: filter.filterOperator == .notIn, folding: folding
+            )
         case .between:
-            let escapedSecond = escapeValue(filter.secondValue, kind: kind)
+            let escapedSecond = comparedValue(filter.secondValue, kind: kind, comparesJSON: comparesJSON)
+            // MySQL's BETWEEN reads both ends of a JSON range as strings.
+            if comparesJSON { return "(\(quotedColumn) >= \(escapedValue) AND \(quotedColumn) <= \(escapedSecond))" }
             return "\(quotedColumn) BETWEEN \(escapedValue) AND \(escapedSecond)"
         case .contains:
             let pattern = likePatternBody(filter.value)
@@ -215,13 +220,11 @@ public struct FilterSQLGenerator: Sendable {
     private func listCondition(
         _ column: String,
         _ operand: String,
-        _ rawValue: String,
-        kind: PluginColumnKind?,
+        _ items: [String],
         negated: Bool,
         folding: PluginSQLCaseFolding
     ) -> String {
         let keyword = negated ? "NOT IN" : "IN"
-        let items = listItems(rawValue).map { escapeValue($0, kind: kind) }
         let foldable = folding.foldsComparisonOperands && items.allSatisfy(isStringLiteral)
         let rendered = foldable ? items.map { folding.fold($0) } : items
         let subject = foldable ? folding.fold(operand) : column
@@ -271,6 +274,12 @@ public struct FilterSQLGenerator: Sendable {
             return value
         }
         return "\(stringLiteralPrefix)'\(literalBody(value))'"
+    }
+
+    private func comparedValue(_ value: String, kind: PluginColumnKind?, comparesJSON: Bool) -> String {
+        comparesJSON && MySQLJSONLiteral.isJSON(value)
+            ? MySQLJSONLiteral.cast(stringLiteral(value))
+            : escapeValue(value, kind: kind)
     }
 
     private func literalBody(_ value: String) -> String {

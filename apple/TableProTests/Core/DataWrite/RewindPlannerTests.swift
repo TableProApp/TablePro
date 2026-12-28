@@ -49,6 +49,7 @@ struct RewindPlannerTests {
         writtenThroughView: Bool? = nil,
         databaseType: DatabaseType = .sqlite,
         columnTypeNames: [String: String]? = nil,
+        rowMatchPolicy: RowMatchPolicy = .none,
         queryBuilder: TableQueryBuilder? = nil
     ) -> RewindPlanner {
         let record = RewindRecord(
@@ -71,6 +72,7 @@ struct RewindPlannerTests {
                 schemaName: nil,
                 columns: columns,
                 primaryKeyColumns: ["id"],
+                rowMatchPolicy: rowMatchPolicy,
                 databaseType: .sqlite,
                 pluginDriver: nil
             ),
@@ -375,6 +377,17 @@ struct RewindPlannerTests {
         let query = try #require(planner.readQueries().first)
         #expect(query.contains("SELECT \"name\", \"code\", \"part\""))
         #expect(query.contains("\"code\" = '007' AND \"part\" = 3"))
+    }
+
+    @Test("A FLOAT key is looked up and restored by the double the server compares, and its image is not")
+    func floatKeyIsMatchedByItsDouble() throws {
+        let edited = operation(kind: .update, preImage: ["0.3", "Ada"], postImage: ["0.3", "Grace"], writtenColumns: ["name"])
+        let rewind = planner(operations: [edited], rowMatchPolicy: RowMatchPolicy(floatColumns: ["id"]))
+
+        #expect(rewind.readQueries().first?.contains("0.30000001192092896") == true)
+        let plan = try rewind.plan(currentRows: [RewindCurrentRow(values: ["0.3", "Grace"])])
+        #expect(plan.rows.map { $0.outcome } == [.willRestore])
+        #expect(plan.statements.first?.parameters.compactMap { $0 as? String }.contains("0.30000001192092896") == true)
     }
 
     @Test("An edit that changed the key is read and restored under the key the save gave it")

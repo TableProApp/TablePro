@@ -38,6 +38,8 @@ struct FilterSQLGenerator {
     private let stringEscapes: SQLStringEscapes
     private let databaseType: DatabaseType?
     private let regexFilters: RegexFilterSyntax
+    private let castsJSON: Bool
+    private let widensFloats: Bool
 
     init(
         dialect: SQLDialectDescriptor,
@@ -46,10 +48,13 @@ struct FilterSQLGenerator {
         quoteIdentifier: ((String) -> String)? = nil,
         stringLiteralPrefix: String = "",
         databaseType: DatabaseType? = nil,
-        stringEscapes: SQLStringEscapes? = nil
+        stringEscapes: SQLStringEscapes? = nil,
+        server: PluginServerIdentity? = nil
     ) {
         self.dialect = dialect
         self.databaseType = databaseType
+        self.widensFloats = databaseType.map { MySQLServerValues.sendsWholeFloats($0, server: server) } ?? false
+        self.castsJSON = databaseType.map { MySQLServerValues.comparesJSONByValue($0, server: server) } ?? false
         self.regexFilters = databaseType
             .flatMap { PluginMetadataRegistry.shared.snapshot(for: $0) }?.capabilities.regexFilters ?? .dialect
         self.quoteIdentifierFn = quoteIdentifier ?? quoteIdentifierFromDialect(dialect, databaseType: databaseType)
@@ -220,6 +225,8 @@ struct FilterSQLGenerator {
             guard let secondValue = filter.secondValue, !secondValue.isEmpty else { return nil }
             let lower = renderLiteral(filter.value, columnType: columnType).sqlText
             let upper = renderLiteral(secondValue, columnType: columnType).sqlText
+            // MySQL's BETWEEN reads both ends of a JSON range as strings.
+            if comparesJSONByValue(columnType) { return "(\(quotedColumn) >= \(lower) AND \(quotedColumn) <= \(upper))" }
             return "\(quotedColumn) BETWEEN \(lower) AND \(upper)"
 
         case .regex:
@@ -337,7 +344,9 @@ struct FilterSQLGenerator {
         negated: Bool,
         folding: PluginSQLCaseFolding
     ) -> String? {
-        let parsed = FilterOperand.listItems(values)
+        let parsed = comparesJSONByValue(columnType)
+            ? MySQLJSONLiteral.listItems(values)
+            : FilterOperand.listItems(values)
         guard !parsed.isEmpty else { return nil }
 
         var literals: [String] = []
@@ -531,11 +540,19 @@ struct FilterSQLGenerator {
     // MARK: - Value Escaping
 
     private func renderLiteral(_ value: String, columnType: ColumnType?) -> RenderedLiteral {
-        guard !FilterOperand.readsAsNullLiteral(value, columnType: columnType) else { return .null }
         let trimmed = value.trimmingCharacters(in: .whitespaces)
+        // Ahead of the NULL keyword: `null` is a JSON value, and not the same as a column that holds NULL.
+        if comparesJSONByValue(columnType), MySQLJSONLiteral.isJSON(trimmed) {
+            return .value(MySQLJSONLiteral.cast(quotedLiteral(escapeStringValue(trimmed))))
+        }
+        guard !FilterOperand.readsAsNullLiteral(value, columnType: columnType) else { return .null }
 
         if let booleanLiteral = booleanLiteral(for: trimmed, columnType: columnType) {
             return .value(booleanLiteral)
+        }
+
+        if let compared = comparedFloat(trimmed, columnType: columnType) {
+            return .value(quotedLiteral(compared))
         }
 
         if ColumnTypeSQLQuoting.isNumericLiteral(trimmed, for: columnType) && !quotesNumbers(of: columnType) {
@@ -551,6 +568,20 @@ struct FilterSQLGenerator {
         }
 
         return .value(quotedLiteral(escapeStringValue(trimmed)))
+    }
+
+    // Only a number spelled as the grid shows a FLOAT: 16777217 is not one, and rounding it would move a range's end.
+    private func comparedFloat(_ value: String, columnType: ColumnType?) -> String? {
+        guard widensFloats, let type = columnType?.rawType, MySQLServerValues.isFloatWithoutDecimals(type),
+              let float = Float(value),
+              Double(float.description) == Double(value) || float.magnitude == .greatestFiniteMagnitude
+        else { return nil }
+        return MySQLServerValues.comparedFloat(value)
+    }
+
+    private func comparesJSONByValue(_ columnType: ColumnType?) -> Bool {
+        guard castsJSON, case .json? = columnType else { return false }
+        return true
     }
 
     // Oracle reads a quoted date through NLS_DATE_FORMAT, `DD-MON-RR` by default, and rejects

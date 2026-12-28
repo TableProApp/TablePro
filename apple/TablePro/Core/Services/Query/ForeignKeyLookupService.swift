@@ -85,7 +85,10 @@ enum ForeignKeyLookupService {
             ) else {
                 return .termNotSearchable
             }
-            let result = try await driver.execute(query: query)
+            // The picked key is written into the cell, so a FLOAT one is read in full.
+            let result = try await MySQLServerValues.execute(
+                query: query, typeNames: ([key] + labels).compactMap(\.type.rawType), on: driver
+            )
             return .rows(rows(from: result, key: key, labels: labels, databaseType: databaseType))
         }
     }

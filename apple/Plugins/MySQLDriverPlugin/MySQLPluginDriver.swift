@@ -505,21 +505,35 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         parameters: [PluginCellValue]?,
         kinds: [PluginColumnKind?]? = nil,
         byteLimit: Int?,
-        ticket: PluginStatementTickets.Ticket? = nil
+        ticket: PluginStatementTickets.Ticket? = nil,
+        floats: MySQLFloatRead = .serverText
     ) async throws -> PluginQueryResult {
         let cap = rowCap.flatMap { $0 > 0 ? $0 : nil }
         guard let parameters else {
             return try await retryingAfterStop {
                 try await self.executeWithReconnect(
-                    query: query, isRetry: false, rowCap: cap, byteLimit: byteLimit, ticket: ticket
+                    query: query, isRetry: false, rowCap: cap, byteLimit: byteLimit, ticket: ticket, floats: floats
                 )
             }
         }
         return try await retryingAfterStop {
             try await self.executeParameterizedOnce(
-                query: query, parameters: parameters, kinds: kinds, rowCap: cap, byteLimit: byteLimit, ticket: ticket
+                query: query, parameters: parameters, kinds: kinds, rowCap: cap, byteLimit: byteLimit, ticket: ticket,
+                floats: floats
             )
         }
+    }
+
+    // A grid tab's own page shows each FLOAT in full, as does any read the host sends with an empty parameter list,
+    // which is how it says that it knows of such a column. The rest, the statements people type among them, keep the
+    // server's text.
+    private func floatRead(
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext
+    ) -> (parameters: [PluginCellValue]?, floats: MySQLFloatRead) {
+        guard flavor.sendsWholeFloats, !context.isTyped else { return (parameters, .serverText) }
+        if let parameters, parameters.isEmpty { return (nil, .wholeExpected) }
+        return (parameters, context.browse == nil ? .serverText : .whole)
     }
 
     /// The read is already bounded at its source: the connection caps the statement with
@@ -555,7 +569,8 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         kinds: [PluginColumnKind?]? = nil,
         rowCap: Int?,
         byteLimit: Int?,
-        ticket: PluginStatementTickets.Ticket? = nil
+        ticket: PluginStatementTickets.Ticket? = nil,
+        floats: MySQLFloatRead = .serverText
     ) async throws -> PluginQueryResult {
         let conn = try await requireConnection()
         defer { endOperation(on: conn) }
@@ -566,7 +581,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         do {
             result = try await conn.executeParameterizedQuery(
                 query, parameters: parameters, kinds: kinds, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket,
-                progress: progress
+                progress: progress, floats: floats
             )
         } catch {
             noteFailure(query, noted: noted, wasSent: progress.wasSent)
@@ -626,7 +641,8 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         byteLimit: Int? = nil,
         countsAsActivity: Bool = true,
         ticket: PluginStatementTickets.Ticket? = nil,
-        isHostCleanup: Bool = false
+        isHostCleanup: Bool = false,
+        floats: MySQLFloatRead = .serverText
     ) async throws -> PluginQueryResult {
         let startTime = Date()
 
@@ -638,12 +654,13 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         do {
             let result = if lost != nil, let scope = replayScope {
                 try await conn.replayReadOnly(
-                    query, rowCap: rowCap, byteLimit: byteLimit, scope: scope, ticket: ticket, progress: progress
+                    query, rowCap: rowCap, byteLimit: byteLimit, scope: scope, ticket: ticket, progress: progress,
+                    floats: floats
                 )
             } else {
                 try await conn.executeQuery(
                     query, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress,
-                    isHostCleanup: isHostCleanup
+                    isHostCleanup: isHostCleanup, floats: floats
                 )
             }
             return Self.pluginResult(result, startedAt: startTime)
@@ -659,7 +676,8 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
                 byteLimit: byteLimit,
                 countsAsActivity: countsAsActivity,
                 ticket: ticket,
-                isHostCleanup: isHostCleanup
+                isHostCleanup: isHostCleanup,
+                floats: floats
             )
         } catch {
             if let noted {
@@ -680,6 +698,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         rowCap: Int?,
         byteLimit: Int?,
         ticket: PluginStatementTickets.Ticket?,
+        floats: MySQLFloatRead,
         into sink: PluginColumnBatchSink
     ) async throws -> PluginSinkedResult {
         let startTime = Date()
@@ -693,11 +712,12 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             let result = if lost != nil, let scope = replayScope {
                 try await conn.replayReadOnly(
                     query, rowCap: rowCap, byteLimit: byteLimit, scope: scope, ticket: ticket, progress: progress,
-                    into: sink
+                    floats: floats, into: sink
                 )
             } else {
                 try await conn.executeQuery(
-                    query, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress, into: sink
+                    query, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress, floats: floats,
+                    into: sink
                 )
             }
             return Self.sinkedResult(result, startedAt: startTime)
@@ -707,7 +727,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             retire(conn)
             return try await executeSinkWithReconnect(
                 query: query, isRetry: true, replaying: progress.outcome == .unknown ? error : nil,
-                rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, into: sink
+                rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, floats: floats, into: sink
             )
         } catch {
             noteFailure(query, noted: noted, wasSent: progress.wasSent)
@@ -1233,12 +1253,15 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     // MARK: - Streaming
 
     func streamRows(query: String) -> AsyncThrowingStream<PluginStreamElement, Error> {
-        streamRows(query: query, readOnly: nil)
+        streamRows(query: query, context: PluginStatementContext())
     }
 
     func streamRows(query: String, context: PluginStatementContext) -> AsyncThrowingStream<PluginStreamElement, Error> {
-        guard let scope = readOnlyScope(context) else { return streamRows(query: query) }
-        return streamRows(query: query, readOnly: scope)
+        streamRows(
+            query: query,
+            readOnly: readOnlyScope(context),
+            floats: flavor.sendsWholeFloats && !context.isTyped ? .wholeExpected : .serverText
+        )
     }
 
     /// The bridge task is retained and cancelled from `onTermination`. Without that, a consumer
@@ -1247,7 +1270,8 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     /// nothing ever cancels the task awaiting it.
     private func streamRows(
         query: String,
-        readOnly: MySQLReadOnlyTransaction.Scope?
+        readOnly: MySQLReadOnlyTransaction.Scope?,
+        floats: MySQLFloatRead
     ) -> AsyncThrowingStream<PluginStreamElement, Error> {
         // Bounded like the connection's own stream, or this relay would read it dry into an unbounded buffer.
         AsyncThrowingStream(bufferingPolicy: .bufferingOldest(PluginRowStream.boundedBufferBatches)) { continuation in
@@ -1257,7 +1281,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
                         let conn = try await requireConnection()
                         defer { self.endOperation(on: conn) }
                         noteActivity(query)
-                        for try await element in conn.streamQuery(query, readOnly: readOnly) {
+                        for try await element in conn.streamQuery(query, readOnly: readOnly, floats: floats) {
                             guard await PluginRowStream.deliver(element, to: continuation) else { break }
                         }
                     }
@@ -1702,16 +1726,17 @@ extension MySQLPluginDriver {
         parameters: [PluginCellValue]?,
         context: PluginStatementContext
     ) async throws -> PluginQueryResult {
-        try await statementTickets.ticketed { ticket in
+        let (parameters, floats) = floatRead(parameters: parameters, context: context)
+        return try await statementTickets.ticketed { ticket in
             guard let scope = readOnlyScope(context) else {
                 return try await runUserQuery(
                     query: query, rowCap: rowCap, parameters: parameters, kinds: context.parameterKinds,
-                    byteLimit: context.resultByteLimit, ticket: ticket
+                    byteLimit: context.resultByteLimit, ticket: ticket, floats: floats
                 )
             }
             return try await readOnlyRead(
                 query: query, parameters: parameters, kinds: context.parameterKinds, rowCap: rowCap,
-                byteLimit: context.resultByteLimit, scope: scope, ticket: ticket
+                byteLimit: context.resultByteLimit, scope: scope, ticket: ticket, floats: floats
             )
         }
     }
@@ -1719,8 +1744,8 @@ extension MySQLPluginDriver {
     var providesColumnBatchSink: Bool { true }
 
     // The column-batch sink read (#4523): a plain user statement (no parameters, no read-only transaction, not Databend)
-    // runs the text protocol and writes each cell straight into the store, byte-identical to the row path. Every other
-    // shape keeps the frozen `[[PluginCellValue]]` path and replays it through the sink, so nothing regresses.
+    // writes each cell straight into the store, byte-identical to the row path. Every other shape keeps the frozen
+    // `[[PluginCellValue]]` path and replays it through the sink, so nothing regresses.
     func executeUserQuery(
         query: String,
         rowCap: Int?,
@@ -1728,7 +1753,8 @@ extension MySQLPluginDriver {
         context: PluginStatementContext,
         into sink: PluginColumnBatchSink
     ) async throws -> PluginSinkedResult {
-        guard parameters == nil, readOnlyScope(context) == nil, !flavor.isDatabend else {
+        let (values, floats) = floatRead(parameters: parameters, context: context)
+        guard values == nil, readOnlyScope(context) == nil, !flavor.isDatabend else {
             let result = try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters, context: context)
             sink.append(result: result)
             return PluginSinkedResult(from: result)
@@ -1738,7 +1764,7 @@ extension MySQLPluginDriver {
             try await self.retryingAfterStop {
                 try await self.executeSinkWithReconnect(
                     query: query, isRetry: false, rowCap: cap, byteLimit: context.resultByteLimit, ticket: ticket,
-                    into: sink
+                    floats: floats, into: sink
                 )
             }
         }
@@ -1799,20 +1825,22 @@ extension MySQLPluginDriver {
         rowCap: Int,
         context: PluginStatementContext
     ) async throws -> PluginQueryResult? {
+        let floats = floatRead(parameters: nil, context: context).floats
         guard let scope = readOnlyScope(context) else {
             guard !context.enforcesReadOnly, !context.readOnly, !context.readsCatalog,
                   context.allowsDestructive, context.allowsServerCode
             else { return nil }
             return try await statementTickets.ticketed { ticket in
                 try await runUserQuery(
-                    query: query, rowCap: rowCap, parameters: nil, byteLimit: context.resultByteLimit, ticket: ticket
+                    query: query, rowCap: rowCap, parameters: nil, byteLimit: context.resultByteLimit, ticket: ticket,
+                    floats: floats
                 )
             }
         }
         return try await statementTickets.ticketed { ticket in
             try await readOnlyRead(
                 query: query, parameters: nil, rowCap: rowCap, byteLimit: context.resultByteLimit, scope: scope,
-                ticket: ticket
+                ticket: ticket, floats: floats
             )
         }
     }
@@ -1848,13 +1876,14 @@ extension MySQLPluginDriver {
         rowCap: Int?,
         byteLimit: Int?,
         scope: MySQLReadOnlyTransaction.Scope,
-        ticket: PluginStatementTickets.Ticket? = nil
+        ticket: PluginStatementTickets.Ticket? = nil,
+        floats: MySQLFloatRead = .serverText
     ) async throws -> PluginQueryResult {
         let cap = rowCap.flatMap { $0 > 0 ? $0 : nil }
         return try await retryingAfterStop {
             try await self.executeReadOnly(
                 query: query, parameters: parameters, kinds: kinds, rowCap: cap, byteLimit: byteLimit, scope: scope,
-                isRetry: false, ticket: ticket
+                isRetry: false, ticket: ticket, floats: floats
             )
         }
     }
@@ -1868,7 +1897,8 @@ extension MySQLPluginDriver {
         byteLimit: Int?,
         scope: MySQLReadOnlyTransaction.Scope,
         isRetry: Bool,
-        ticket: PluginStatementTickets.Ticket?
+        ticket: PluginStatementTickets.Ticket?,
+        floats: MySQLFloatRead
     ) async throws -> PluginQueryResult {
         let startTime = Date()
 
@@ -1880,7 +1910,7 @@ extension MySQLPluginDriver {
         do {
             let result = try await conn.executeReadOnly(
                 query, parameters: parameters, kinds: kinds, rowCap: rowCap, byteLimit: byteLimit, scope: scope,
-                ticket: ticket, progress: progress
+                ticket: ticket, progress: progress, floats: floats
             )
             return Self.pluginResult(result, startedAt: startTime)
         } catch let error as MariaDBPluginError where !isRetry
@@ -1890,7 +1920,7 @@ extension MySQLPluginDriver {
             retire(conn)
             return try await executeReadOnly(
                 query: query, parameters: nil, rowCap: rowCap, byteLimit: byteLimit, scope: scope, isRetry: true,
-                ticket: ticket
+                ticket: ticket, floats: floats
             )
         } catch {
             noteFailure(query, noted: noted, wasSent: progress.wasSent)

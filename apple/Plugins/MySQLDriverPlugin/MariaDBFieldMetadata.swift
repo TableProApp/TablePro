@@ -8,6 +8,7 @@ import TableProPluginKit
 
 nonisolated internal let mysqlNotNullFlag: UInt = 0x0001
 nonisolated internal let mysqlPriKeyFlag: UInt = 0x0002
+nonisolated internal let mysqlZerofillFlag: UInt = 0x0040
 nonisolated internal let mysqlBinaryFlag: UInt = 0x0080
 nonisolated internal let mysqlEnumFlag: UInt = 0x0100
 nonisolated internal let mysqlAutoIncrementFlag: UInt = 0x0200
