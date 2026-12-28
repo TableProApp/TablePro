@@ -276,6 +276,37 @@ struct SQLStatementGenerator {
         importStatements.keyMatchCountStatement(keyColumns: keyColumns, keys: keys).map(ParameterizedStatement.init)
     }
 
+    // Each row led by the position of the key it holds, every key matched as an UPDATE matches it.
+    func keyedRowsStatement(keys: [[PluginCellValue]], selectColumns: [String]) -> ParameterizedStatement? {
+        guard !primaryKeyColumns.isEmpty, !keys.isEmpty,
+              keys.allSatisfy({ $0.count == primaryKeyColumns.count }) else { return nil }
+
+        var parameters = Bindings()
+        func condition(_ key: [PluginCellValue]) -> String {
+            let terms = zip(primaryKeyColumns, key).map { column, value in
+                RowMatchTerm(matched: quoteIdentifierFn(column), value: value, column: column)
+            }
+            return "(\(conditions(terms, parameters: &parameters)))"
+        }
+        // In the order the text holds them, since a `?` is matched by its place.
+        let cases = keys.enumerated().map { "WHEN \(condition($0.element)) THEN \($0.offset)" }.joined(separator: " ")
+        let matches = keys.map(condition).joined(separator: " OR ")
+        let selected = ["CASE \(cases) END AS tablepro_key"] + selectColumns.map(quoteIdentifierFn)
+        return statement(
+            "SELECT \(selected.joined(separator: ", ")) FROM \(qualifiedTableName) WHERE \(matches)", parameters
+        )
+    }
+
+    func sqliteTableDefinitionStatement() -> ParameterizedStatement {
+        // A temporary table hides the one it shares its name with, so an unqualified name may be either.
+        let catalogs = schemaName.map { [quoteIdentifierFn($0) + ".sqlite_master"] } ?? ["sqlite_temp_master", "sqlite_master"]
+        return ParameterizedStatement(
+            sql: catalogs.map { "SELECT sql FROM \($0) WHERE type = 'table' AND name = ? COLLATE NOCASE" }
+                .joined(separator: " UNION ALL "),
+            parameters: catalogs.map { _ in tableName }
+        )
+    }
+
     func keyedUpdateStatement(
         columns setColumns: [String],
         values: [PluginCellValue],

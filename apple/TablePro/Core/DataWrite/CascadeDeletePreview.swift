@@ -233,7 +233,8 @@ extension CascadeDeletePreviewer.Environment {
                     name: $0, schema: schema, implicitSchemaName: implicitSchema, quote: driver.quoteIdentifier
                 )
             },
-            textLiteral: { "\(prefix)'\(driver.escapeStringLiteral($0))'" }
+            textLiteral: { "\(prefix)'\(driver.escapeStringLiteral($0))'" },
+            nestsChainedConditions: SQLTypeFamily.of(databaseType) == .sqlite
         )
 
         @MainActor

@@ -11,9 +11,7 @@ import TableProSQLGrammar
 // What an agent's statement or script may do to the transaction its session holds, decided inside the lease.
 internal struct AgentTransactionGuard: Sendable {
     nonisolated private static let logger = Logger(subsystem: "com.TablePro", category: "AgentTransactionGuard")
-    internal static let savepointStatement = "SAVEPOINT tablepro_agent"
-    internal static let releaseStatement = "RELEASE SAVEPOINT tablepro_agent"
-    internal static let rollbackStatement = "ROLLBACK TO SAVEPOINT tablepro_agent"
+    nonisolated private static let savepointName = "tablepro_agent"
 
     let commitMode: ConnectionCommitMode
     let databaseType: DatabaseType
@@ -26,31 +24,6 @@ internal struct AgentTransactionGuard: Sendable {
         case refuse
     }
 
-    internal struct Savepoint: Equatable, Sendable {
-        let open: String
-        let release: String?
-        let rollback: String
-
-        static let standard = Savepoint(open: savepointStatement, release: releaseStatement, rollback: rollbackStatement)
-
-        // SQL Server and Oracle have no RELEASE; a savepoint lasts until the transaction ends.
-        nonisolated static func of(_ family: TransactionEngineFamily) -> Savepoint? {
-            switch family {
-            case .postgres, .cockroach, .mysql, .sqlite:
-                return .standard
-            case .sqlServer:
-                return Savepoint(
-                    open: "SAVE TRANSACTION tablepro_agent", release: nil, rollback: "ROLLBACK TRANSACTION tablepro_agent"
-                )
-            case .oracle:
-                return Savepoint(open: savepointStatement, release: nil, rollback: rollbackStatement)
-            // Teradata has no savepoint.
-            case .redshift, .duckdb, .redis, .teradata, .dameng, .other:
-                return nil
-            }
-        }
-    }
-
     // A call of several writes joining the user's open transaction is taken back whole when one fails, so no half
     // of it waits for the user's Commit.
     nonisolated internal static func savepoint(
@@ -58,14 +31,15 @@ internal struct AgentTransactionGuard: Sendable {
         protection: Protection,
         sessionState: PluginSessionTransactionState,
         asOneUnit: Bool
-    ) -> Savepoint? {
+    ) -> TransactionSavepoint? {
         switch protection {
         case .savepoint:
-            return Savepoint.of(family)
+            return TransactionSavepoint.of(family, name: savepointName)
         case .refuse:
             return nil
         case .none:
-            return asOneUnit && sessionState == .inTransaction ? Savepoint.of(family) : nil
+            return asOneUnit && sessionState == .inTransaction
+                ? TransactionSavepoint.of(family, name: savepointName) : nil
         }
     }
 
@@ -150,7 +124,7 @@ internal struct AgentTransactionGuard: Sendable {
     }
 
     nonisolated private func savepointed<T>(
-        _ savepoint: Savepoint,
+        _ savepoint: TransactionSavepoint,
         on driver: DatabaseDriver,
         _ body: () async throws -> T
     ) async throws -> T {
@@ -172,7 +146,7 @@ internal struct AgentTransactionGuard: Sendable {
     }
 
     @MainActor
-    private static func rollBack(to savepoint: Savepoint, on driver: DatabaseDriver, connectionId: UUID) async {
+    private static func rollBack(to savepoint: TransactionSavepoint, on driver: DatabaseDriver, connectionId: UUID) async {
         let token = DatabaseManager.shared.beginProtectedWrite(on: driver, for: connectionId)
         defer { DatabaseManager.shared.endProtectedWrite(token, for: connectionId) }
         do {

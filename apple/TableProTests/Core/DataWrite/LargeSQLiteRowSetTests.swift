@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import SQLite3
 @testable import TablePro
 import TableProPluginKit
 import Testing
@@ -38,7 +37,7 @@ struct LargeSQLiteRowSetTests {
 
     @Test("Every selected row is deleted, however many there are", arguments: LargeSQLiteRowSetTests.Key.allCases, LargeSQLiteRowSetTests.rowCounts)
     func deletesEveryRow(key: Key, count: Int) throws {
-        let database = try Database(key.definition, rows: (0..<count).map(key.row))
+        let database = try SQLiteItemsTable(key.definition, rows: (0..<count).map(key.row))
         let generator = try SQLStatementGenerator(
             tableName: "items", columns: columns, primaryKeyColumns: key.columns, databaseType: .sqlite
         )
@@ -63,7 +62,7 @@ struct LargeSQLiteRowSetTests {
     func deletesRowsThatReferenceEachOther() throws {
         let count = 1_000
         // Every row's parent is the next one, so no statement can take only some of them.
-        let database = try Database(
+        let database = try SQLiteItemsTable(
             "id TEXT PRIMARY KEY, part TEXT REFERENCES items(id), name TEXT",
             rows: (0..<count).reversed().map { index -> [PluginCellValue] in
                 [.text("k\(index)"), index == count - 1 ? .null : .text("k\(index + 1)"), "new"]
@@ -93,7 +92,7 @@ struct LargeSQLiteRowSetTests {
         arguments: [LargeSQLiteRowSetTests.Key.text, .integer], LargeSQLiteRowSetTests.rowCounts
     )
     func readsEveryRowBack(key: Key, count: Int) throws {
-        let database = try Database(key.definition, rows: (0..<count).map(key.row))
+        let database = try SQLiteItemsTable(key.definition, rows: (0..<count).map(key.row))
         for types in [nil, ["id": key == .integer ? "INTEGER" : "TEXT", "name": "TEXT"]] as [[String: String]?] {
             let planner = restorePlanner(key: key, count: count, types: types)
 
@@ -101,6 +100,37 @@ struct LargeSQLiteRowSetTests {
 
             #expect(current.count == count)
             #expect(try planner.plan(currentRows: current).restorableCount == count)
+        }
+    }
+
+    @Test("A delete counts what goes with it, however many two-column keys it holds", arguments: LargeSQLiteRowSetTests.rowCounts)
+    func countsRowsReferencingTwoColumnKeys(count: Int) throws {
+        let key = Key.twoColumns
+        let database = try SQLiteItemsTable(key.definition, rows: (0..<count).map(key.row))
+        try database.run("CREATE TABLE lines (item_id TEXT, item_part TEXT)")
+        try database.run("INSERT INTO lines SELECT id, part FROM items")
+        try database.run("CREATE TABLE notes (item_id TEXT, item_part TEXT)")
+        try database.run("INSERT INTO notes SELECT id, part FROM items")
+        let dialect = CascadeSQLDialect(
+            quote: { "\"\($0)\"" }, qualifiedTable: { "\"\($0)\"" }, textLiteral: { "'\($0)'" }, nestsChainedConditions: true
+        )
+        let items = CascadeRowSet.keyed(
+            table: "items", columns: key.columns, values: (0..<count).map { ["k\($0)", "p\($0)"] }
+        )
+        let lines = CascadeRowSet.referencing(
+            table: "lines", columns: ["item_id", "item_part"], parentColumns: key.columns, parent: items
+        )
+        let notes = CascadeRowSet.referencing(
+            table: "notes", columns: ["item_id", "item_part"], parentColumns: ["item_id", "item_part"], parent: lines
+        )
+
+        for (table, rows) in [("lines", lines), ("notes", notes)] {
+            let effect = CascadeEffect(
+                table: table, kind: .delete, constraints: [], paths: [rows], hasUnexpressiblePath: false
+            )
+            let condition = try #require(CascadeDeleteSQL.condition(for: effect, dialect: dialect))
+            let counted = try database.run(CascadeDeleteSQL.countQuery(table: table, condition: condition, dialect: dialect))
+            #expect(counted == [[.text("\(count)")]])
         }
     }
 
@@ -130,59 +160,5 @@ struct LargeSQLiteRowSetTests {
                 dialectQuote: SQLEscaping.quoteIdentifier
             )
         )
-    }
-}
-
-private struct SQLiteFailure: Error {
-    let message: String
-}
-
-private final class Database {
-    private var handle: OpaquePointer?
-
-    init(_ definition: String, rows: [[PluginCellValue]]) throws {
-        guard sqlite3_open(":memory:", &handle) == SQLITE_OK else { throw SQLiteFailure(message: "open") }
-        try run("CREATE TABLE items (\(definition))")
-        try run("BEGIN")
-        for row in rows {
-            try run("INSERT INTO items VALUES (?, ?, ?)", row.map(\.asAny))
-        }
-        try run("COMMIT")
-    }
-
-    deinit {
-        sqlite3_close_v2(handle)
-    }
-
-    @discardableResult
-    func run(_ sql: String, _ parameters: [Any?] = []) throws -> [[PluginCellValue]] {
-        var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK else { throw failure() }
-        defer { sqlite3_finalize(statement) }
-        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
-        for (offset, parameter) in parameters.enumerated() {
-            guard let text = parameter as? String else {
-                sqlite3_bind_null(statement, Int32(offset + 1))
-                continue
-            }
-            sqlite3_bind_text(statement, Int32(offset + 1), text, -1, transient)
-        }
-        var rows: [[PluginCellValue]] = []
-        while true {
-            switch sqlite3_step(statement) {
-            case SQLITE_ROW:
-                rows.append((0..<sqlite3_column_count(statement)).map { column in
-                    sqlite3_column_text(statement, column).map { PluginCellValue.text(String(cString: $0)) } ?? .null
-                })
-            case SQLITE_DONE:
-                return rows
-            default:
-                throw failure()
-            }
-        }
-    }
-
-    private func failure() -> SQLiteFailure {
-        SQLiteFailure(message: String(cString: sqlite3_errmsg(handle)))
     }
 }
