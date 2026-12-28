@@ -148,15 +148,22 @@ pub(crate) async fn rotation_recipients(
 // A team due a rotation because a member's account rotated after a device removal or a recovery is rotated by the
 // device of that member that ran the review of whom to leave out, through its own pending flow; any other holder,
 // another device of the same account included, would keep them. A replace, a reset or a member's removal leaves it to
-// any holder (0056, Teams, Removing a member; A member's account keys rotate). Only certificates the pins accept
-// count, so one a server makes up for a member cannot hold the rotation back.
+// any holder (0056, Teams, Removing a member; A member's account keys rotate), and so does a member whose device
+// reported that it cannot open the version in force or reach it from an older one (0100). Only certificates the pins
+// accept count, so one a server makes up for a member cannot hold the rotation back.
 pub(crate) async fn rotation_left_to_a_member(
     book: &TeamBook,
     facts: &mut dyn TeamFacts,
     roster: &Roster,
 ) -> Result<bool, SyncError> {
     let Some(row) = book.row() else { return Ok(false) };
-    for member in &roster.members {
+    let given_up = |account: AccountId| {
+        roster
+            .stopped
+            .iter()
+            .any(|report| report.account == account && report.version <= row.version)
+    };
+    for member in roster.members.iter().filter(|member| !given_up(member.account)) {
         let signed = book
             .version_record(row.version)
             .filter(|record| record.signer == member.account)
