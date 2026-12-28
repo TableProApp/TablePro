@@ -448,7 +448,11 @@ final class DataBrowserViewModel {
     }
 
     private func searchableColumns() -> [ColumnInfo] {
-        columns.filter { !Cell.holdsBytes(typeName: $0.typeName) }
+        columns.filter { column in
+            // MySQL refuses to cast a VECTOR to text, which would fail the whole search.
+            let isMySQLVector = SQLBuilder.speaksMySQLDialect(databaseType) && column.typeName.uppercased() == "VECTOR"
+            return !isMySQLVector && !Cell.holdsBytes(typeName: column.typeName)
+        }
     }
 
     private func fetchTotalRows(session: ConnectionSession, table: TableInfo) async {
@@ -896,7 +900,11 @@ final class DataBrowserViewModel {
                 oracleRelease: SQLBuilder.oracleRelease(of: driver)
             )
         default:
-            query = "SELECT \(column) FROM \(table) WHERE \(predicate) LIMIT 1"
+            let floats = FilterColumnKind.cutFloatNames(
+                columnDetails.filter { $0.name == ref.column }, databaseType: databaseType
+            )
+            let items = [column] + SQLBuilder.wholeFloatItems(floats, for: databaseType)
+            query = "SELECT \(items.joined(separator: ", ")) FROM \(table) WHERE \(predicate) LIMIT 1"
         }
 
         let result = try await driver.execute(query: query)

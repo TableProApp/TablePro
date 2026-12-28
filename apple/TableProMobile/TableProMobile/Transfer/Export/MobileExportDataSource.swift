@@ -3,6 +3,8 @@ import os
 import TableProDatabase
 import TableProModels
 import TableProPluginKit
+import TableProQuery
+import TableProSQLQuoting
 
 // The iOS counterpart of macOS `ExportDataSourceAdapter`: the engine's catalog answers every question about an object,
 // and the driver streams its rows.
@@ -15,8 +17,15 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
     private let readOnly: Bool
     private let skipsSnapshotStatements: Bool
     private let unreadableText: UnreadableTextTally
-    // What each table's rows are selected by, from the column reads of this run. Empty where `*` returns every column.
-    private let columnNamesForStar = OSAllocatedUnfairLock<[CatalogName: [String]]>(initialState: [:])
+    // From the column reads of this run.
+    private let knownStarGaps = OSAllocatedUnfairLock<[CatalogName: StarGaps]>(initialState: [:])
+
+    // What a table's `*` leaves out. `names` are every column to name instead, empty where `*` returns them all;
+    // `cutFloats` are the FLOAT columns it returns as six digits.
+    private struct StarGaps {
+        var names: [String] = []
+        var cutFloats: [String] = []
+    }
 
     // `readOnly`: the connection runs at Read-Only. `skipsSnapshotStatements`: the rows are read on the session that
     // holds the user's transaction.
@@ -82,12 +91,18 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
         guard let rows = driver as? any ExportRowStreaming else {
             return MobileExportStreams.failing(DatabaseDriverCapabilityError.unsupported(.exportRows))
         }
-        guard hidesColumnsFromStar, object.rowScope.columns.isEmpty else {
-            return queriedRows(for: object, from: source, columns: object.rowScope.columns, on: rows)
+        let chosen = object.rowScope.columns
+        guard starLeavesGaps else {
+            return queriedRows(for: object, from: source, columns: chosen, cutFloats: [], on: rows)
         }
         return DeferredExportRows.opening { [self] in
-            let names = try await columnsForStar(of: object)
-            return queriedRows(for: object, from: source, columns: names, on: rows)
+            let gaps = try await starGaps(of: object)
+            guard !chosen.isEmpty else {
+                return queriedRows(for: object, from: source, columns: gaps.names, cutFloats: gaps.cutFloats, on: rows)
+            }
+            let names = Set(chosen.map { CatalogName($0) })
+            let cutFloats = gaps.cutFloats.filter { names.contains(CatalogName($0)) }
+            return queriedRows(for: object, from: source, columns: chosen, cutFloats: cutFloats, on: rows)
         }
     }
 
@@ -95,11 +110,12 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
         for object: PluginExportTable,
         from source: PluginRowSource?,
         columns: [String],
+        cutFloats: [String],
         on rows: any ExportRowStreaming
     ) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
         let query: String
         do {
-            query = try rowsQuery(for: object, from: source, columns: columns)
+            query = try rowsQuery(for: object, from: source, columns: columns, cutFloats: cutFloats)
         } catch {
             return MobileExportStreams.failing(error)
         }
@@ -109,29 +125,33 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
         )
     }
 
-    private var hidesColumnsFromStar: Bool {
-        databaseType == .mysql || databaseType == .mariadb
+    private var starLeavesGaps: Bool {
+        databaseType == .mysql || databaseType == .mariadb || databaseType == .tidb
     }
 
     // Asked of the driver, whose `SHOW FULL COLUMNS` DBLE, MyCat and ShardingSphere-Proxy answer where their
     // INFORMATION_SCHEMA does not. A failed read fails the table's export, so no file is written with a column missing.
-    private func columnsForStar(of object: PluginExportTable) async throws -> [String] {
+    private func starGaps(of object: PluginExportTable) async throws -> StarGaps {
         let key = Self.columnNamesKey(table: object.name, databaseName: object.databaseName)
-        if let known = columnNamesForStar.withLock({ $0[key] }) { return known }
+        if let known = knownStarGaps.withLock({ $0[key] }) { return known }
         let columns = try await driver.fetchColumns(table: object.name, schema: container(of: object))
-        let names = columns.contains { $0.isInvisible } ? columns.map(\.name) : []
-        columnNamesForStar.withLock { $0[key] = names }
-        return names
+        let gaps = StarGaps(
+            names: columns.contains { $0.isInvisible } ? columns.map(\.name) : [],
+            cutFloats: FilterColumnKind.cutFloatNames(columns, databaseType: databaseType)
+        )
+        knownStarGaps.withLock { $0[key] = gaps }
+        return gaps
     }
 
-    // A catalog describes the permanent table where the session has a temporary one of its name, so a table with a
-    // column to name is read again through the driver.
+    // A catalog describes the permanent table where the session has a temporary one of its name, so a table whose `*`
+    // leaves something out is read again through the driver.
     private func rememberTablesReadByStar(_ columnsByTable: [String: [PluginColumnInfo]], databaseName: String) {
-        guard hidesColumnsFromStar else { return }
-        columnNamesForStar.withLock { known in
-            for (table, columns) in columnsByTable
-            where !columns.isEmpty && !columns.contains(where: { $0.isInvisible == true }) {
-                known[Self.columnNamesKey(table: table, databaseName: databaseName)] = []
+        guard starLeavesGaps else { return }
+        knownStarGaps.withLock { known in
+            for (table, columns) in columnsByTable where !columns.isEmpty && !columns.contains(where: {
+                $0.isInvisible == true || MySQLFloatColumn.isCut(typeName: $0.dataType)
+            }) {
+                known[Self.columnNamesKey(table: table, databaseName: databaseName)] = StarGaps()
             }
         }
     }
@@ -142,11 +162,12 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
 
     // The engine's own statement when it has one; otherwise the `columns` of the object by its qualified name, or `*`
     // with none, narrowed to the row scope the way the macOS adapter narrows it. `source` replaces that name, and the
-    // engine's statement.
+    // engine's statement. The whole values of `cutFloats` come last, where the driver takes them out of the result.
     func rowsQuery(
         for object: PluginExportTable,
         from source: PluginRowSource? = nil,
-        columns selected: [String]? = nil
+        columns selected: [String]? = nil,
+        cutFloats: [String] = []
     ) throws -> String {
         let scope = object.rowScope
         let selected = selected ?? scope.columns
@@ -160,7 +181,8 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
             ))
         }
         let columns = selected.isEmpty ? ["*"] : selected.map { catalog.quoteIdentifier($0) }
-        let projection = (columns + object.addedSelectItems).joined(separator: ", ")
+        let wholeFloats = SQLBuilder.wholeFloatItems(cutFloats, for: databaseType)
+        let projection = (columns + object.addedSelectItems + wholeFloats).joined(separator: ", ")
         var sql = "SELECT \(projection) FROM \(source?.from ?? qualifiedName(of: object))"
         let conditions = [source?.condition, scope.sanitizedFilter.isEmpty ? nil : scope.sanitizedFilter].compactMap { $0 }
         if conditions.count > 1 {

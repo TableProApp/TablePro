@@ -1,0 +1,51 @@
+import Foundation
+
+// MySQL sends a FLOAT with no declared decimals as six digits of text, and compares one with a literal as doubles, so
+// neither the shown text nor the stored value finds the row by itself.
+nonisolated public enum MySQLFloatColumn {
+    private static let widePrefix = "tablepro_whole_float_"
+
+    // By the catalog's name for the type, such as `float`, `float unsigned` or `float(7,2)`.
+    public static func isFloat(typeName: String) -> Bool {
+        words(of: typeName).first?.prefix { $0 != "(" } == "float"
+    }
+
+    // `float(7,2)` prints both of its decimals, so the server sends all of it.
+    public static func isCut(typeName: String) -> Bool {
+        words(of: typeName).first == "float"
+    }
+
+    // The column a read adds beside a cut one, holding the same value as a DOUBLE, which the server prints in full.
+    public static func wideName(of column: String) -> String {
+        widePrefix + column
+    }
+
+    public static func column(ofWideName name: String) -> String? {
+        let scalars = name.unicodeScalars
+        guard scalars.starts(with: widePrefix.unicodeScalars) else { return nil }
+        return String(scalars.dropFirst(widePrefix.unicodeScalars.count))
+    }
+
+    // `3.1415927` finds no row and `3.1415927410125732` does.
+    public static func storedValue(_ text: String) -> String? {
+        float(text).map { Double($0).description }
+    }
+
+    // Only for a value that names a FLOAT. 16777217 has none, and rounding it to 16777216 would find rows below it.
+    public static func typedValue(_ text: String) -> String? {
+        guard let float = float(text), let typed = Double(text) else { return nil }
+        // Swift prints the largest FLOAT above its value, as 3.4028235e38.
+        guard Double(float.description) == typed || float.magnitude == .greatestFiniteMagnitude else { return nil }
+        return Double(float).description
+    }
+
+    // Swift also reads `inf`, `nan` and `0x1p3`, which MySQL does not.
+    private static func float(_ text: String) -> Float? {
+        guard !text.utf8.contains(where: { $0 | 0x20 == UInt8(ascii: "x") }) else { return nil }
+        return Float(text).flatMap { $0.isFinite ? $0 : nil }
+    }
+
+    private static func words(of typeName: String) -> [Substring] {
+        typeName.lowercased().split(whereSeparator: \.isWhitespace)
+    }
+}

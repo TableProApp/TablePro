@@ -14,7 +14,7 @@ import TableProTLSTestFixtures
 // or after `release`, it succeeds. A query starting with `streamsRowsStarting` returns `streamedRows` one-column rows,
 // cut by a kill for its session with 1317. A cleartext password passed to `refuse` is answered with 1045, as an expired
 // token is. With `refusesLogin` every login gets that error, as a refused sign-in or database does. A query in
-// `failures` is answered with its error, after its rows when it has any. Replies carry SERVER_STATUS_IN_TRANS from a
+// `failures` is answered with its error, after its rows when it has any, and one in `results` with its rows. Replies carry SERVER_STATUS_IN_TRANS from a
 // BEGIN or START TRANSACTION to the COMMIT or ROLLBACK that ends it.
 final class FakeMySQLServer: @unchecked Sendable {
     struct SetupFailure: Error {}
@@ -32,6 +32,28 @@ final class FakeMySQLServer: @unchecked Sendable {
                 rowsFirst: rowsFirst
             )
         }
+    }
+
+    struct TextColumn: Sendable {
+        let name: String
+        let type: UInt8
+        var length: UInt32 = 12
+        var flags: UInt16 = 0
+        var decimals: UInt8 = 0
+
+        // Binary charset 63, as numbers and binary values have.
+        fileprivate var definition: [UInt8] {
+            var packet = ["def", "", "", "", name, ""].flatMap { FakeMySQLServer.lengthEncoded($0) }
+            packet += [0x0C, 63, 0x00]
+            packet += (0..<4).map { UInt8((length >> ($0 * 8)) & 0xFF) }
+            packet += [type, UInt8(flags & 0xFF), UInt8(flags >> 8), decimals, 0x00, 0x00]
+            return packet
+        }
+    }
+
+    struct TextResult: Sendable {
+        let columns: [TextColumn]
+        let rows: [[String?]]
     }
 
     struct LoginRefusal {
@@ -133,6 +155,7 @@ final class FakeMySQLServer: @unchecked Sendable {
     private let streamedBit: UInt8?
     private let serverVersion: String
     private let failures: [String: Failure]
+    private let results: [String: TextResult]
     private let loginRefusal: LoginRefusal?
     private let fixtures: URL?
     private let kills = KillBoard()
@@ -171,6 +194,7 @@ final class FakeMySQLServer: @unchecked Sendable {
         streamedBit: UInt8? = nil,
         serverVersion: String = "8.0.36",
         failures: [String: Failure] = [:],
+        results: [String: TextResult] = [:],
         refusesLogin loginRefusal: LoginRefusal? = nil
     ) throws {
         self.asksForCleartext = asksForCleartext
@@ -184,6 +208,7 @@ final class FakeMySQLServer: @unchecked Sendable {
         self.streamedBit = streamedBit
         self.serverVersion = serverVersion
         self.failures = failures
+        self.results = results
         self.loginRefusal = loginRefusal
         if let identity {
             let directory = FileManager.default.temporaryDirectory
@@ -351,6 +376,10 @@ final class FakeMySQLServer: @unchecked Sendable {
                     guard fail(with: failure, on: channel, after: command.sequence, inTransaction: inTransaction) else { return }
                     continue
                 }
+                if let result = results[query] {
+                    guard sendResult(result, on: channel, after: command.sequence, inTransaction: inTransaction) else { return }
+                    continue
+                }
                 if let streamedPrefix, query.hasPrefix(streamedPrefix) {
                     guard streamRows(on: channel, after: command.sequence, inTransaction: inTransaction, into: &session)
                     else { return }
@@ -392,6 +421,26 @@ final class FakeMySQLServer: @unchecked Sendable {
             session.streamedRowsSent += 1
         }
         return send(eof)
+    }
+
+    private func sendResult(
+        _ result: TextResult, on channel: ServerChannel, after sequence: UInt8, inTransaction: Bool
+    ) -> Bool {
+        let eof = Self.eofPacket(inTransaction: inTransaction)
+        var packets: [[UInt8]] = [[UInt8(result.columns.count)]]
+        packets += result.columns.map { $0.definition }
+        packets.append(eof)
+        for row in result.rows {
+            var packet: [UInt8] = []
+            for cell in row { packet += cell.map { Self.lengthEncoded($0) } ?? [0xFB] }
+            packets.append(packet)
+        }
+        packets.append(eof)
+        var next = sequence
+        return packets.allSatisfy { packet in
+            next &+= 1
+            return channel.send(packet, sequence: next)
+        }
     }
 
     // Its rows first when it has any, then the error in place of the closing EOF.

@@ -65,8 +65,17 @@ nonisolated enum SQLBuilder {
     // Every column of a table. `*` leaves out a MySQL INVISIBLE one, so only a table with one names its columns, and
     // any other keeps `*`, which a column dropped since `columns` was read cannot break.
     static func everyColumn(_ columns: [ColumnInfo], for type: DatabaseType) -> String {
-        guard columns.contains(where: { $0.isInvisible }) else { return "*" }
-        return columns.map { quoteIdentifier($0.name, for: type) }.joined(separator: ", ")
+        let shown = columns.contains { $0.isInvisible } ? columns.map { quoteIdentifier($0.name, for: type) } : ["*"]
+        let floats = FilterColumnKind.cutFloatNames(columns, databaseType: type)
+        return (shown + wholeFloatItems(floats, for: type)).joined(separator: ", ")
+    }
+
+    // Selected last. The MySQL driver writes each value into the column it is named after and drops these from the
+    // result. `0e0` has no declared decimals, so the sum prints every digit.
+    static func wholeFloatItems(_ columns: [String], for type: DatabaseType) -> [String] {
+        columns.map { name in
+            "\(quoteIdentifier(name, for: type)) + 0e0 AS \(quoteIdentifier(MySQLFloatColumn.wideName(of: name), for: type))"
+        }
     }
 
     // `columns` are the table's, which an 11g page after the first names to leave its row number out.
