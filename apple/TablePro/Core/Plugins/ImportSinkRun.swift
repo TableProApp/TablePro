@@ -7,6 +7,12 @@ import Foundation
 import TableProPluginKit
 import TableProSQLGrammar
 
+internal struct ImportTransactionLostError: LocalizedError, Equatable {
+    internal var errorDescription: String? {
+        String(localized: "The server ended the import's transaction, so the import stopped.")
+    }
+}
+
 internal final class ImportSinkRun: @unchecked Sendable {
     internal let run: ImportRun
     private let driver: DatabaseDriver
@@ -79,11 +85,13 @@ internal final class ImportSinkRun: @unchecked Sendable {
             }
             // A file whose table was emptied ahead of the rows already has its entry, with the delete in it.
             guard let fileIndex = self.fileIndex, self.run.snapshot.effects[fileIndex] == nil else { return }
+            let heldTransaction = self.run.snapshot.currentState.holdsTransaction
             let rollback = await self.tableRollback()
             self.run.record {
                 $0.effects[fileIndex] = ImportFileEffect(index: fileIndex, table: self.targetTable, rollback: rollback)
             }
             await self.observe()
+            if heldTransaction, self.run.snapshot.currentState == .idle { throw ImportTransactionLostError() }
         }
     }
 

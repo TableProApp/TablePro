@@ -41,6 +41,7 @@ private final class LinkedDriver: PluginDriverStub, @unchecked Sendable {
     var refusesKeyReads = false
     var booleanColumns: Set<String> = []
     var endsTransactionOnKeyRead = false
+    var endsTransactionOnMetadataRead = false
     var supportsTransactions = true
     private let lock = NSLock()
     private var log: [String] = []
@@ -123,6 +124,7 @@ private final class LinkedDriver: PluginDriverStub, @unchecked Sendable {
     }
 
     func fetchTableMetadata(table: String, schema: String?) async throws -> PluginTableMetadata {
+        if endsTransactionOnMetadataRead { lock.withLock { state = .idle } }
         PluginTableMetadata(tableName: table, engine: "InnoDB")
     }
 
@@ -449,10 +451,11 @@ struct CircularImportTests {
         #expect(driver.events.contains("delete Employee"))
     }
 
-    @Test("A key read that ends the transaction stops the import before the delete")
-    func keyReadThatEndsTheTransaction() async throws {
+    @Test("A catalog read that ends the transaction stops the import before the delete", arguments: [true, false])
+    func catalogReadThatEndsTheTransaction(isKeyRead: Bool) async throws {
         let driver = employees()
-        driver.endsTransactionOnKeyRead = true
+        driver.endsTransactionOnKeyRead = isKeyRead
+        driver.endsTransactionOnMetadataRead = !isKeyRead
         let fixture = try LinkedFixture(driver, policy: rollBack)
         defer { fixture.cleanup() }
         let report = try await fixture.importFiles(["Employee"])
@@ -754,6 +757,22 @@ struct UnwrappedLinkedImportTests {
 
         #expect(report.failure is ManualCommitUnwrappedImportRefusal)
         #expect(fixture.driver.writes.isEmpty)
+    }
+
+    @Test("A key column is found by its exact name first")
+    func columnsThatDifferByCase() {
+        let boss = ForeignKeyInfo(name: "fk", column: "boss", referencedTable: "Employee", referencedColumn: "id")
+        let fill = ImportFillCheck(
+            order: RowImportFileOrder(
+                tables: ["Employee"], emptying: [0],
+                order: ForeignKeyWriteOrder(tables: ["Employee"], foreignKeys: ["Employee": [boss]], namespace: nil)
+            ),
+            databaseType: .postgresql
+        )
+        fill.record([(["Boss", "boss", "id"], [.null, "2", "1"])], into: 0)
+        fill.record([(["id"], ["2"])], into: 0)
+
+        #expect(fill.brokenTables == [0])
     }
 
     @Test("Where the engine checks a whole INSERT, rows in it can point ahead", arguments: [

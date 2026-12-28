@@ -72,7 +72,8 @@ internal struct ForeignKeyWriteOrder: Sendable {
         self.links = links
     }
 
-    // SQLite and PostgreSQL take ON DELETE SET NULL on a column that is NOT NULL, and then refuse the delete. Such a key
+    // SQLite and PostgreSQL take ON DELETE SET NULL on a column that is NOT NULL, and then refuse the delete. So does
+    // SQLite for a rowid, which it reports as nullable. Such a key
     // in the group is read as RESTRICT.
     @MainActor
     internal func restrictingRequiredColumns(
@@ -81,7 +82,7 @@ internal struct ForeignKeyWriteOrder: Sendable {
         var restricted: Set<Link> = []
         for link in links where link.onDelete == .setNull && group.members.contains(link.child) {
             let columns = try await driver.fetchColumns(table: tables[link.child], schema: schema)
-            let nullable = ForeignKeyCatalogNames.Lookup(columns.filter(\.isNullable).map(\.name))
+            let nullable = ForeignKeyCatalogNames.Lookup(columns.filter { $0.isNullable && !$0.isPrimaryKey }.map(\.name))
             if link.columns.contains(where: { nullable.canonical($0) == nil }) { restricted.insert(link) }
         }
         guard !restricted.isEmpty else { return self }

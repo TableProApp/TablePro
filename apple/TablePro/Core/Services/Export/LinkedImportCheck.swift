@@ -139,7 +139,8 @@ internal final class ImportFillCheck: @unchecked Sendable {
     fileprivate static func values(of names: [String], in row: Row) -> [PluginCellValue]? {
         var found: [PluginCellValue] = []
         for name in names {
-            guard let index = row.columns.firstIndex(where: { $0.caseInsensitiveCompare(name) == .orderedSame }),
+            guard let index = row.columns.firstIndex(where: { CatalogName.same($0, name) })
+                    ?? row.columns.firstIndex(where: { $0.caseInsensitiveCompare(name) == .orderedSame }),
                   !row.values[index].isNull else { return nil }
             found.append(row.values[index])
         }

@@ -129,12 +129,7 @@ internal extension ImportService {
             try await sink.prepareRowWrites()
             sinks[index] = sink
         }
-        // The rows of a checked file are read a second time to go in.
-        for (index, stamp) in stamps.enumerated() where ImportFileStamp(of: files[index].url) != stamp {
-            currentIndex = index
-            throw ImportEmptyingRefusal.unreadableFile(
-                name: files[index].sourceName, reason: String(localized: "The file changed while it was being checked."))
-        }
+        var unverified = stamps
         for step in steps {
             if !step.unlinks.isEmpty { run.record { $0.clearsKeys = true } }
             for unlink in step.unlinks {
@@ -146,6 +141,14 @@ internal extension ImportService {
             for index in step.deletes.flatMap(order.emptyingRuns(of:)) {
                 currentIndex = index
                 try await owner.importCheckpoint()
+                // The rows of a checked file are read a second time to go in, and a Stop can have waited here for long.
+                for (file, stamp) in unverified.enumerated() where ImportFileStamp(of: files[file].url) != stamp {
+                    currentIndex = file
+                    throw ImportEmptyingRefusal.unreadableFile(
+                        name: files[file].sourceName,
+                        reason: String(localized: "The file changed while it was being checked."))
+                }
+                unverified = []
                 state.fileIndex = index
                 state.fileName = files[index].sourceName
                 // Before the delete, so a Stop asked while it runs already knows the table waits for its file.

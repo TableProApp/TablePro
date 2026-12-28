@@ -725,7 +725,7 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
         let value = try await importedData(operation: operation)
         // A read that failed quietly can have ended the transaction, and the deletes after it would commit one by one.
         if await readEndedTransaction(heldBefore: heldTransaction) {
-            throw PluginImportError.importFailed(String(localized: "The server ended the import's transaction, so the import stopped."))
+            throw ImportTransactionLostError()
         }
         return value
     }
