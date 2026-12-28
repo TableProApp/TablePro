@@ -1,4 +1,4 @@
-# 0007: A data grid of our own
+# 0008: A data grid of our own
 
 - **Status**: Accepted. Not yet measured on a phone
 - **Date**: 2026-12-28

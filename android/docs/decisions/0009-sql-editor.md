@@ -1,4 +1,4 @@
-# 0008: The SQL editor is a Compose text field
+# 0009: The SQL editor is a Compose text field
 
 - **Status**: Accepted. Not yet measured on a phone
 - **Date**: 2026-12-28
