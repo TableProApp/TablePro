@@ -152,6 +152,15 @@ nonisolated struct SQLImportStatements {
         rowDelete?(qualifiedTableName, nil) ?? "DELETE FROM \(qualifiedTableName)"
     }
 
+    // Only the rows that hold a value, so a table with nothing to clear costs a scan and no write.
+    func clearColumnsStatement(_ columns: [String]) -> String? {
+        guard !columns.isEmpty else { return nil }
+        let assignments = columns.map { "\(quoteIdentifier($0)) = NULL" }.joined(separator: ", ")
+        let conditions = columns.map { "\(quoteIdentifier($0)) IS NOT NULL" }.joined(separator: " OR ")
+        return rowUpdate?(qualifiedTableName, assignments, conditions)
+            ?? "UPDATE \(qualifiedTableName) SET \(assignments) WHERE \(conditions)"
+    }
+
     // MARK: - Binding
 
     nonisolated struct Bindings {

@@ -71,6 +71,9 @@ internal struct ImportLedger: Equatable, Sendable {
     internal var uncertainHistory = false
     internal var unseenStatements = false
     internal var ending: Ending?
+    // From the first key cleared in a circle until its last table is emptied. A commit in between would keep the rows
+    // without the keys they had.
+    internal var clearsKeys = false
     internal var effects: [Int: ImportFileEffect] = [:]
     internal var preparations: [UUID: ImportPreparationEffect] = [:]
     internal var errors: [String] = []
@@ -112,7 +115,7 @@ internal struct ImportLedger: Equatable, Sendable {
 
     internal var canChooseCommit: Bool {
         hasWrites && holder == .owned && currentState == .open && ending == nil
-            && !uncertainHistory && !unseenStatements
+            && !uncertainHistory && !unseenStatements && !clearsKeys
             && !hasUncertainEffects
     }
 
@@ -132,7 +135,7 @@ internal struct ImportLedger: Equatable, Sendable {
         }
         if uncertainHistory || unseenStatements || currentState == .unknown
             || hasUncertainEffects {
-            return String(localized: "Anything already imported may stay.") + openTransactionNote
+            return String(localized: "Anything already imported may stay.") + openTransactionNote + stayEmptyNote
         }
         if holder != .owned, currentState.holdsTransaction {
             return (currentState == .aborted
@@ -143,6 +146,10 @@ internal struct ImportLedger: Equatable, Sendable {
         }
         if currentState == .aborted {
             return String(localized: "The import's transaction failed and can only be rolled back.") + nontransactionalNote
+        }
+        if clearsKeys, holder == .owned, ending == nil {
+            return String(localized: "The import is emptying tables whose rows point at each other, so it can only be rolled back.")
+                + nontransactionalNote
         }
         if canChooseCommit {
             return String(localized: "Choose whether to roll back or commit the import's open transaction.")
@@ -157,7 +164,7 @@ internal struct ImportLedger: Equatable, Sendable {
             return String(localized: "Anything already imported may stay.") + openTransactionNote
         case nil:
             return String(localized: "The statements already ran outside an import transaction. Their changes stay.")
-                + secondaryEffectsNote
+                + stayEmptyNote + secondaryEffectsNote
         }
     }
 
@@ -198,6 +205,15 @@ internal struct ImportLedger: Equatable, Sendable {
         guard !tables.isEmpty else { return "" }
         return "\n\n" + String(
             format: String(localized: "These tables were emptied and have no new rows yet, so a commit leaves them empty: %@."),
+            ListFormatter.localizedString(byJoining: tables)
+        )
+    }
+
+    private var stayEmptyNote: String {
+        let tables = tablesLeftEmpty
+        guard holder == .none, !tables.isEmpty else { return "" }
+        return "\n\n" + String(
+            format: String(localized: "These tables were emptied and have no new rows yet, so stopping now leaves them empty: %@."),
             ListFormatter.localizedString(byJoining: tables)
         )
     }

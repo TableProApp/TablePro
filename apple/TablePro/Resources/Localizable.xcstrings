@@ -105162,6 +105162,9 @@
         }
       }
     },
+    "Checking the file before any row is deleted" : {
+
+    },
     "Checking the license key" : {
       "localizations" : {
         "fr" : {
@@ -302118,6 +302121,18 @@
         }
       }
     },
+    "Nothing was deleted, because %1$@ could not be read. %2$@" : {
+
+    },
+    "Nothing was deleted, because rows in %@ point at each other, and that needs an import with a transaction." : {
+
+    },
+    "Nothing was deleted, because rows in %1$@ point at %2$@, and this import does not empty %1$@." : {
+
+    },
+    "Nothing was deleted, because the foreign keys that point at these tables could not be checked. %@" : {
+
+    },
     "Nothing was imported." : {
       "localizations" : {
         "fr" : {
@@ -458162,6 +458177,9 @@
         }
       }
     },
+    "The import is emptying tables whose rows point at each other, so it can only be rolled back." : {
+
+    },
     "The import's transaction failed and can only be rolled back." : {
       "localizations" : {
         "fr" : {
@@ -489018,7 +489036,13 @@
         }
       }
     },
+    "These tables were emptied and got no new rows: %@." : {
+
+    },
     "These tables were emptied and have no new rows yet, so a commit leaves them empty: %@." : {
+
+    },
+    "These tables were emptied and have no new rows yet, so stopping now leaves them empty: %@." : {
 
     },
     "These theme keys need theme format %1$d: %2$@." : {

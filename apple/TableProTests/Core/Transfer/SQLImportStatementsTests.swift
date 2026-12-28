@@ -134,4 +134,12 @@ struct SQLImportStatementsTests {
         let truncating = statements(rowDelete: { table, _ in "TRUNCATE TABLE \(table)" })
         #expect(truncating.deleteAllRowsStatement() == "TRUNCATE TABLE \"t\"")
     }
+
+    @Test("Clearing columns touches only the rows that hold a value")
+    func clearColumns() {
+        #expect(statements().clearColumnsStatement(["a"]) == "UPDATE \"t\" SET \"a\" = NULL WHERE \"a\" IS NOT NULL")
+        #expect(statements().clearColumnsStatement(["a", "b"])
+            == "UPDATE \"t\" SET \"a\" = NULL, \"b\" = NULL WHERE \"a\" IS NOT NULL OR \"b\" IS NOT NULL")
+        #expect(statements().clearColumnsStatement([]) == nil)
+    }
 }

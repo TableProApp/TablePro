@@ -217,10 +217,12 @@ internal enum TransferResults {
                 Int64(report.importedRowCount),
                 Int64(report.files.count),
                 seconds
-            ) + (report.stopResult.map { $0.completionNotes.isEmpty ? "" : "\n" + $0.completionNotes } ?? "")
+            ) + [leftEmptyTables(in: report), report.stopResult?.completionNotes ?? ""]
+                .filter { !$0.isEmpty }.map { "\n" + $0 }.joined()
         case .failed(let index):
+            if let refusal = report.failure as? ImportEmptyingRefusal { return refusal.localizedDescription }
             if let result = report.stopResult {
-                return [result.completionNotes, sparedTables(in: report),
+                return [result.completionNotes, sparedTables(in: report), leftEmptyTables(in: report),
                         String(localized: "Each file below reports what happened to its changes."),
                         String(localized: "Changes a rollback cannot undo stay either way."), result.failureText]
                     .filter { !$0.isEmpty }.joined(separator: "\n")
@@ -232,7 +234,7 @@ internal enum TransferResults {
             return String(format: template, report.files[index].sourceName, failure)
         case .stopped(let index):
             if let result = report.stopResult {
-                return [result.completionNotes,
+                return [result.completionNotes, leftEmptyTables(in: report),
                         String(localized: "Each file below reports what happened to its changes."),
                         String(localized: "Changes a rollback cannot undo stay either way."), result.failureText]
                     .filter { !$0.isEmpty }.joined(separator: "\n")
@@ -249,6 +251,14 @@ internal enum TransferResults {
         return String(
             format: String(localized: "Everything was rolled back, because a commit would have left these tables empty: %@."),
             ListFormatter.localizedString(byJoining: report.tablesSpared)
+        )
+    }
+
+    private static func leftEmptyTables(in report: RowImportBatchReport) -> String {
+        guard !report.tablesLeftEmpty.isEmpty else { return "" }
+        return String(
+            format: String(localized: "These tables were emptied and got no new rows: %@."),
+            ListFormatter.localizedString(byJoining: report.tablesLeftEmpty)
         )
     }
 

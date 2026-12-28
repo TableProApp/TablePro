@@ -77,6 +77,85 @@ struct ForeignKeyWriteOrderTests {
         #expect(order(tables, ["Album": [key(to: "Artist", schema: "old")]], namespace: "shop").groups.count == 2)
         #expect(order(tables, ["Album": [key(to: "Artist", database: "old")]]).groups.count == 2)
     }
+
+    // MARK: - Emptying
+
+    private func link(_ child: String, _ parent: String, column: String, onDelete: String = "NO ACTION") -> ForeignKeyInfo {
+        ForeignKeyInfo(
+            name: "fk_\(child)_\(column)", column: column, referencedTable: parent, referencedColumn: "id", onDelete: onDelete
+        )
+    }
+
+    private func offices(managerOnDelete: String = "NO ACTION") -> ForeignKeyWriteOrder {
+        order(["Employee", "Office"], [
+            "Employee": [link("Employee", "Office", column: "office")],
+            "Office": [link("Office", "Employee", column: "manager", onDelete: managerOnDelete)],
+        ])
+    }
+
+    private func emptying(
+        _ order: ForeignKeyWriteOrder,
+        only emptied: Set<Int>? = nil,
+        clearable: [Int: Set<CatalogName>] = [:],
+        on type: DatabaseType = .postgresql
+    ) -> ForeignKeyWriteOrder.Emptying {
+        order.emptying(
+            order.groups[0], only: emptied ?? Set(order.tables.indices), clearable: clearable, databaseType: type
+        )
+    }
+
+    @Test("A circle opens at the one key that can be NULL")
+    func circleOpensAtANullableKey() {
+        #expect(emptying(offices(), clearable: [1: ["manager"]])
+            == .init(unlinks: [.init(member: 1, columns: ["manager"])], deletes: [0, 1]))
+        #expect(emptying(offices(), clearable: [0: ["office"]])
+            == .init(unlinks: [.init(member: 0, columns: ["office"])], deletes: [1, 0]))
+    }
+
+    @Test("A circle no NULL can open keeps the plain order, with nothing cleared")
+    func closedCircleClearsNothing() {
+        #expect(emptying(offices()) == .init(unlinks: [], deletes: [1, 0]))
+    }
+
+    @Test("SET NULL opens a circle by itself")
+    func setNullOpensACircle() {
+        let order = offices(managerOnDelete: "SET NULL")
+        #expect(order.standingLinks(in: order.groups[0], emptying: [0, 1], databaseType: .mysql).isEmpty)
+        #expect(emptying(order) == .init(unlinks: [], deletes: [0, 1]))
+    }
+
+    @Test("CASCADE opens a circle only when no key can be cleared")
+    func cascadeIsTheLastWay() {
+        let order = offices(managerOnDelete: "CASCADE")
+        #expect(emptying(order) == .init(unlinks: [], deletes: [0, 1]))
+        #expect(emptying(order, clearable: [1: ["manager"]]).unlinks == [.init(member: 1, columns: ["manager"])])
+        #expect(order.standingLinks(in: order.groups[0], emptying: [0, 1], databaseType: .mysql).count == 2)
+    }
+
+    @Test("A table that keeps its rows keeps its keys")
+    func tablesThatStayAreNotCleared() {
+        #expect(emptying(offices(), only: [0], clearable: [0: ["office"], 1: ["manager"]]) == .init(unlinks: [], deletes: [0]))
+    }
+
+    @Test("A self reference is cleared only where the engine checks each deleted row", arguments: [
+        (.mysql, "NO ACTION", true), (.mysql, "CASCADE", true), (.mysql, "SET NULL", false),
+        (.mariadb, "RESTRICT", true), (.sqlite, "NO ACTION", false), (.sqlite, "RESTRICT", true),
+        (.cloudflareD1, "RESTRICT", true), (.postgresql, "RESTRICT", false), (.mssql, "NO ACTION", false),
+    ] as [(DatabaseType, String, Bool)])
+    func selfReferences(type: DatabaseType, onDelete: String, isCleared: Bool) {
+        let staff = order(["Employee"], ["Employee": [link("Employee", "Employee", column: "boss", onDelete: onDelete)]])
+        let result = emptying(staff, clearable: [0: ["boss"]], on: type)
+        #expect(result.deletes == [0])
+        #expect(result.unlinks == (isCleared ? [.init(member: 0, columns: ["boss"])] : []))
+    }
+
+    @Test("A key of two columns is one link")
+    func compositeKey() {
+        let rows = ["tenant", "office"].map {
+            ForeignKeyInfo(name: "fk", column: $0, referencedTable: "Office", referencedColumn: $0)
+        }
+        #expect(order(["Employee", "Office"], ["Employee": rows]).links.map(\.columns) == [["tenant", "office"]])
+    }
 }
 
 struct RowImportFileOrderTests {
@@ -94,24 +173,34 @@ struct RowImportFileOrderTests {
 
     @Test("Two files of one table stay together and in their order, after the file of its parent")
     func filesOfOneTableStayInOrder() {
-        #expect(order(["Album", "Artist", "Album"], albumPointsTo: "Artist") == RowImportFileOrder(files: [1, 0, 2]))
+        let order = order(["Album", "Artist", "Album"], albumPointsTo: "Artist")
+        #expect(order.files == [1, 0, 2])
+        #expect(order.runs(of: 0) == [1, 2])
+        #expect(order.runs(of: 1) == [0])
     }
 
     @Test("Files whose tables no key links run as they were listed, and nothing is emptied up front")
     func unlinkedFilesKeepTheirOrder() {
         let order = order(["Album", "Genre", "Album"], emptying: [0, 1, 2], albumPointsTo: nil)
-        #expect(order == RowImportFileOrder(files: [0, 1, 2]))
+        #expect(order.files == [0, 1, 2])
+        #expect(order.linkedGroupsToEmpty.isEmpty)
     }
 
-    @Test("Only the linked tables that ask for it are emptied up front, children first")
-    func childrenAreEmptiedFirst() {
-        #expect(
-            order(["Album", "Artist", "Genre"], emptying: [0, 1, 2], albumPointsTo: "Artist")
-                == RowImportFileOrder(files: [1, 0, 2], emptiedFirst: [0, 1])
-        )
-        #expect(
-            order(["Album", "Artist"], emptying: [0], albumPointsTo: "Artist")
-                == RowImportFileOrder(files: [1, 0], emptiedFirst: [0])
-        )
+    // The checks are off from the first of them to the last, and a table between the two would go in unchecked.
+    @Test("Two files of a table that points at itself run next to each other")
+    func filesOfASelfReferenceStayTogether() {
+        #expect(order(["Album", "Genre", "Album"], albumPointsTo: "Album").files == [0, 2, 1])
+    }
+
+    @Test("Only the linked tables that ask for it are emptied up front")
+    func onlyLinkedTablesAreEmptiedFirst() {
+        let all = order(["Album", "Artist", "Genre"], emptying: [0, 1, 2], albumPointsTo: "Artist")
+        #expect(all.linkedGroupsToEmpty.map(\.members) == [[1, 0]])
+        #expect(all.emptied == [0, 1, 2])
+
+        let child = order(["Album", "Artist"], emptying: [0], albumPointsTo: "Artist")
+        #expect(child.emptied == [0])
+        #expect(child.emptyingRuns(of: 0) == [1])
+        #expect(child.emptyingRuns(of: 1).isEmpty)
     }
 }
