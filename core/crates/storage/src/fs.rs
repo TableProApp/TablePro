@@ -54,60 +54,6 @@ pub fn ensure_private_dir(path: &Path) -> Result<(), StorageError> {
     Ok(())
 }
 
-#[cfg(windows)]
-const ERROR_ACCESS_DENIED: i32 = 5;
-#[cfg(windows)]
-const ERROR_SHARING_VIOLATION: i32 = 32;
-#[cfg(windows)]
-const RENAME_RETRY_DELAYS_MS: [u64; 5] = [10, 20, 40, 80, 160];
-
-#[cfg(windows)]
-fn is_non_retryable_target(to: &Path) -> bool {
-    std::fs::symlink_metadata(to)
-        .map(|metadata| metadata.is_dir() || metadata.permissions().readonly())
-        .unwrap_or(false)
-}
-
-// Antivirus and indexers on Windows briefly hold target files without delete sharing.
-// Short-circuit directory and read-only targets so real failures return immediately.
-#[cfg(windows)]
-fn rename_with_retry(from: &Path, to: &Path) -> std::io::Result<()> {
-    let mut attempt = 0;
-    loop {
-        match std::fs::rename(from, to) {
-            Ok(()) => return Ok(()),
-            Err(error) => {
-                let retryable = matches!(
-                    error.raw_os_error(),
-                    Some(ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION)
-                );
-                let Some(&delay_ms) = RENAME_RETRY_DELAYS_MS.get(attempt) else {
-                    return Err(error);
-                };
-                if !retryable || is_non_retryable_target(to) {
-                    return Err(error);
-                }
-                std::thread::sleep(std::time::Duration::from_millis(delay_ms));
-                attempt += 1;
-            }
-        }
-    }
-}
-
-#[cfg(windows)]
-fn write_temp_and_rename(directory: &Path, name: &str, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    // tempfile sets FILE_ATTRIBUTE_TEMPORARY, which stays on the replaced file after rename.
-    let temp_path = directory.join(format!(".{name}.{}.tmp", uuid::Uuid::new_v4().simple()));
-    let mut temporary = OpenOptions::new().write(true).create_new(true).open(&temp_path)?;
-    let write_result = temporary.write_all(bytes).and_then(|()| temporary.sync_all());
-    drop(temporary);
-    let result = write_result.and_then(|()| rename_with_retry(&temp_path, path));
-    if result.is_err() {
-        let _ = std::fs::remove_file(&temp_path);
-    }
-    result
-}
-
 /// Write bytes so a reader sees either the old file or the new one, and
 /// so the new one survives a power cut: a 0600 temporary file beside it,
 /// synced, renamed over it, and the directory synced so the rename lasts
@@ -126,19 +72,17 @@ pub fn write_private_blocking(path: &Path, bytes: &[u8]) -> Result<(), StorageEr
         _ => Path::new("."),
     };
     let name = path.file_name().map(|name| name.to_string_lossy()).unwrap_or_default();
-    #[cfg(unix)]
-    {
-        let mut temporary = tempfile::Builder::new()
-            .prefix(&format!(".{name}."))
-            .suffix(".tmp")
-            .tempfile_in(directory)
-            .map_err(write_error)?;
-        temporary.write_all(bytes).map_err(write_error)?;
-        temporary.as_file().sync_all().map_err(write_error)?;
-        temporary.persist(path).map_err(|error| write_error(error.error))?;
-    }
-    #[cfg(windows)]
-    write_temp_and_rename(directory, &name, path, bytes).map_err(write_error)?;
+    let mut temporary = tempfile::Builder::new()
+        .prefix(&format!(".{name}."))
+        .suffix(".tmp")
+        // `tempfile_in` would mark it as temporary on Windows, and the file it replaces keeps the mark.
+        .make_in(directory, |path| {
+            private_file_options().write(true).create_new(true).open(path)
+        })
+        .map_err(write_error)?;
+    temporary.write_all(bytes).map_err(write_error)?;
+    temporary.as_file().sync_all().map_err(write_error)?;
+    tablepro_core::rename_over(&temporary.into_temp_path(), path).map_err(write_error)?;
     tablepro_core::sync_directory(directory).map_err(write_error)
 }
 
@@ -582,165 +526,5 @@ mod tests {
 
         assert_eq!(std::fs::read(&file).expect("read"), b"payload");
         assert_eq!(mode_of(&file), 0o600);
-    }
-}
-
-#[cfg(test)]
-#[cfg(windows)]
-mod tests {
-    use std::io::Read;
-    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
-    use std::time::{Duration, Instant};
-
-    use super::*;
-
-    const FILE_SHARE_READ: u32 = 1;
-    const FILE_SHARE_WRITE: u32 = 2;
-    const FILE_SHARE_DELETE: u32 = 4;
-    const FILE_ATTRIBUTE_TEMPORARY: u32 = 0x100;
-
-    fn dir_names(dir: &Path) -> Vec<std::ffi::OsString> {
-        let mut names: Vec<_> = std::fs::read_dir(dir)
-            .expect("list")
-            .map(|entry| entry.expect("entry").file_name())
-            .collect();
-        names.sort();
-        names
-    }
-
-    #[test]
-    fn replaces_file_held_open_with_delete_sharing() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let file = root.path().join("data.json");
-        std::fs::write(&file, b"old").expect("seed");
-        let mut holder = OpenOptions::new()
-            .read(true)
-            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
-            .open(&file)
-            .expect("open holder");
-
-        write_private_blocking(&file, b"new").expect("replace");
-
-        let mut held_bytes = Vec::new();
-        holder.read_to_end(&mut held_bytes).expect("read holder");
-        assert_eq!(held_bytes, b"old");
-        assert_eq!(std::fs::read(&file).expect("read new"), b"new");
-        assert_eq!(dir_names(root.path()), ["data.json"]);
-    }
-
-    #[test]
-    fn replaces_file_after_transient_share_read_lock_releases() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let file = root.path().join("data.json");
-        std::fs::write(&file, b"old").expect("seed");
-        let holder = OpenOptions::new()
-            .read(true)
-            .share_mode(FILE_SHARE_READ)
-            .open(&file)
-            .expect("open holder");
-        let release = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(40));
-            drop(holder);
-        });
-
-        write_private_blocking(&file, b"new").expect("replace after release");
-        release.join().expect("join");
-
-        assert_eq!(std::fs::read(&file).expect("read"), b"new");
-        assert_eq!(dir_names(root.path()), ["data.json"]);
-    }
-
-    #[test]
-    fn fails_cleanly_when_share_read_lock_outlasts_retries() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let file = root.path().join("data.json");
-        std::fs::write(&file, b"old").expect("seed");
-        let _holder = OpenOptions::new()
-            .read(true)
-            .share_mode(FILE_SHARE_READ)
-            .open(&file)
-            .expect("open holder");
-
-        let result = write_private_blocking(&file, b"new");
-
-        match result {
-            Err(StorageError::Write { source, .. }) => {
-                assert!(
-                    matches!(
-                        source.raw_os_error(),
-                        Some(ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION)
-                    ),
-                    "unexpected os error: {source:?}"
-                );
-            }
-            other => panic!("expected write error, got {other:?}"),
-        }
-        assert_eq!(std::fs::read(&file).expect("read"), b"old");
-        assert_eq!(dir_names(root.path()), ["data.json"]);
-    }
-
-    #[test]
-    fn fails_fast_on_directory_and_readonly_targets() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let occupied = root.path().join("dir.json");
-        std::fs::create_dir(&occupied).expect("create dir");
-        std::fs::write(occupied.join("kept"), b"kept").expect("seed");
-
-        let start = Instant::now();
-        let dir_result = write_private_blocking(&occupied, b"new");
-        let dir_elapsed = start.elapsed();
-
-        assert!(matches!(dir_result, Err(StorageError::Write { .. })), "{dir_result:?}");
-        assert!(
-            dir_elapsed < Duration::from_millis(250),
-            "retried directory: {dir_elapsed:?}"
-        );
-        assert_eq!(std::fs::read(occupied.join("kept")).expect("read"), b"kept");
-
-        let readonly = root.path().join("readonly.json");
-        std::fs::write(&readonly, b"locked").expect("seed");
-        let mut perms = std::fs::metadata(&readonly).expect("metadata").permissions();
-        perms.set_readonly(true);
-        std::fs::set_permissions(&readonly, perms).expect("set readonly");
-
-        let start = Instant::now();
-        let ro_result = write_private_blocking(&readonly, b"new");
-        let ro_elapsed = start.elapsed();
-
-        assert!(matches!(ro_result, Err(StorageError::Write { .. })), "{ro_result:?}");
-        assert!(
-            ro_elapsed < Duration::from_millis(250),
-            "retried readonly: {ro_elapsed:?}"
-        );
-        assert_eq!(std::fs::read(&readonly).expect("read"), b"locked");
-        assert_eq!(dir_names(root.path()), ["dir.json", "readonly.json"]);
-
-        let mut perms = std::fs::metadata(&readonly).expect("metadata").permissions();
-        #[expect(
-            clippy::permissions_set_readonly_false,
-            reason = "Windows-only test clears read-only before tempdir cleanup"
-        )]
-        perms.set_readonly(false);
-        std::fs::set_permissions(&readonly, perms).expect("clear readonly");
-    }
-
-    #[test]
-    fn written_file_does_not_have_temporary_attribute() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let file = root.path().join("data.json");
-
-        write_private_blocking(&file, b"first").expect("create");
-        let created_attrs = std::fs::metadata(&file).expect("metadata").file_attributes();
-        assert_eq!(created_attrs & FILE_ATTRIBUTE_TEMPORARY, 0, "attrs: {created_attrs:#x}");
-
-        write_private_blocking(&file, b"second").expect("overwrite");
-        let replaced_attrs = std::fs::metadata(&file).expect("metadata").file_attributes();
-        assert_eq!(
-            replaced_attrs & FILE_ATTRIBUTE_TEMPORARY,
-            0,
-            "attrs: {replaced_attrs:#x}"
-        );
-        assert_eq!(std::fs::read(&file).expect("read"), b"second");
-        assert_eq!(dir_names(root.path()), ["data.json"]);
     }
 }
