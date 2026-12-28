@@ -41,6 +41,8 @@ struct DataWriteRun: Sendable {
     let sideStatements: [String]
     // What `DataWritePlan.valueTypeReads` read, by row operation and column.
     var valueTypes: [Int: [Int: String]] = [:]
+    // Empty when the plan asked for no read, or it failed.
+    var storedRows: StoredRowValues = [:]
 }
 
 /// Some of the batch reached the server and the app cannot take it back.
@@ -218,15 +220,22 @@ enum DataWriteExecutor {
         }
 
         // Asked inside the lease that runs the statements, so nothing opens a transaction before the first write.
+        let begin = { try await AppWriteTransaction.begin(on: .host(driver), commitMode: commitMode, mode: mode) }
+        var storedRows = StoredRowReader(plan)
         var transaction: AppWriteTransaction
         do {
-            transaction = try await AppWriteTransaction.begin(on: .host(driver), commitMode: commitMode, mode: mode)
+            if let storedRows {
+                transaction = try await storedRows.begin(begin, on: driver)
+            } else {
+                transaction = try await begin()
+            }
         } catch {
             if let loss = await drainEpilogue() { throw IdentityInsertSessionClosedError(loss: loss, firstFailure: error) }
             throw error
         }
         let owner = transaction.owner
         var results: [DataWriteStepResult] = []
+        var storedValues: StoredRowValues = [:]
         let engineCountsMatchedRows = DataWriteRowCounts.countsMatchedRows(for: plan.databaseType)
         // A delete earlier in the save can cascade to a row a later update edits, which then matches nothing.
         var ranDelete = false
@@ -261,6 +270,7 @@ enum DataWriteExecutor {
                     // Through a view the count is whatever its trigger or rule reports.
                     holdsKeyedUpdates: countsMatchedRows && plan.viewTarget == nil && !ranDelete
                 )
+                storedRows?.ran(step, rowsAffected: result.rowsAffected)
                 ranDelete = ranDelete || step.rowKind == .delete || step.kind == .tableOperation
                 results.append(DataWriteStepResult(
                     executionTime: Date().timeIntervalSince(start),
@@ -277,15 +287,14 @@ enum DataWriteExecutor {
                     committedCount = results.count
                     lastSegmentClosed = index == steps.count - 1
                     if !lastSegmentClosed {
-                        transaction = try await AppWriteTransaction.begin(
-                            on: .host(driver), commitMode: commitMode, mode: mode
-                        )
+                        transaction = try await begin()
                     }
                 }
             }
 
             // Teradata mode answers an END TRANSACTION with no BT open with an error.
             if !lastSegmentClosed {
+                storedValues = try await storedRows?.values(in: transaction, on: driver) ?? [:]
                 try Self.settled(await transaction.commit())
             }
         } catch {
@@ -295,40 +304,57 @@ enum DataWriteExecutor {
                 throw IdentityInsertSessionClosedError(loss: loss, firstFailure: error)
             }
             let reported = error is DataWriteUnconfirmedCommit ? (ended.failure ?? error) : error
-            switch ended.outcome {
-            case .unconfirmed:
-                throw DataWritePartialCommitError(
-                    committed: Array(results.prefix(committedCount)),
-                    totalStatements: steps.count,
-                    engine: plan.databaseType.rawValue,
-                    disposition: .unconfirmed,
-                    underlying: reported
-                )
-            case .rolledBack where committedCount > 0:
-                throw DataWritePartialCommitError(
-                    committed: Array(results.prefix(committedCount)),
-                    totalStatements: steps.count,
-                    engine: plan.databaseType.rawValue,
-                    disposition: .written,
-                    underlying: reported
-                )
-            case .rolledBack:
-                throw reported
-            // What ran stays written, or pending in a transaction only the user ends, so a plain failure would invite a retry.
-            case .committed, .stillOpen:
-                guard !results.isEmpty else { throw Self.failure(reported, keptBy: ended) }
-                throw DataWritePartialCommitError(
-                    committed: results,
-                    totalStatements: steps.count,
-                    engine: plan.databaseType.rawValue,
-                    disposition: ended.outcome == .stillOpen && committedCount == 0 ? .pendingInSessionTransaction : .written,
-                    underlying: reported
-                )
-            }
+            throw Self.outcomeError(
+                reported, ended: ended, results: results, committedCount: committedCount,
+                totalStatements: steps.count, engine: plan.databaseType.rawValue
+            )
         }
 
         if let loss = await drainEpilogue(after: transaction.ending?.outcome) { throw IdentityInsertSessionClosedError(loss: loss) }
-        return DataWriteRun(results: results, sideStatements: sideStatements, valueTypes: valueTypes)
+        return DataWriteRun(
+            results: results, sideStatements: sideStatements, valueTypes: valueTypes, storedRows: storedValues
+        )
+    }
+
+    // What a failed save says about the statements that ran, by what became of them.
+    private static func outcomeError(
+        _ reported: any Error,
+        ended: WriteTransactionEnding,
+        results: [DataWriteStepResult],
+        committedCount: Int,
+        totalStatements: Int,
+        engine: String
+    ) -> any Error {
+        switch ended.outcome {
+        case .unconfirmed:
+            return DataWritePartialCommitError(
+                committed: Array(results.prefix(committedCount)),
+                totalStatements: totalStatements,
+                engine: engine,
+                disposition: .unconfirmed,
+                underlying: reported
+            )
+        case .rolledBack where committedCount > 0:
+            return DataWritePartialCommitError(
+                committed: Array(results.prefix(committedCount)),
+                totalStatements: totalStatements,
+                engine: engine,
+                disposition: .written,
+                underlying: reported
+            )
+        case .rolledBack:
+            return reported
+        // What ran stays written, or pending in a transaction only the user ends, so a plain failure would invite a retry.
+        case .committed, .stillOpen:
+            guard !results.isEmpty else { return failure(reported, keptBy: ended) }
+            return DataWritePartialCommitError(
+                committed: results,
+                totalStatements: totalStatements,
+                engine: engine,
+                disposition: ended.outcome == .stillOpen && committedCount == 0 ? .pendingInSessionTransaction : .written,
+                underlying: reported
+            )
+        }
     }
 
     // A COMMIT that did not keep the work ends the save as a failure; the catch reads the transaction's settled outcome.

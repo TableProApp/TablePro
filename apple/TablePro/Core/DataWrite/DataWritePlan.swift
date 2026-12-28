@@ -52,7 +52,7 @@ struct RowWriteOperation: Codable, Sendable, Equatable {
     // The row as it stood before the write. Absent for an insert, which had no before.
     let preImage: [PluginCellValue]?
     // The row as it should stand after the write. Absent for a delete, which has no after.
-    let postImage: [PluginCellValue]?
+    var postImage: [PluginCellValue]?
     // The columns this write actually set. A rewind compares only these, so a trigger touching
     // some other column does not read as a conflict.
     let writtenColumns: [String]
@@ -359,6 +359,9 @@ struct DataWritePlan: Sendable {
 
     // The session's literal rules for the shown values; the MySQL family is shown in its own set instead.
     var sessionLexicalState: PluginSessionLexicalState?
+
+    // Nil when nothing is kept for a restore.
+    var storedRowRead: StoredRowRead?
 
     init(
         scope: DatabaseScope,
