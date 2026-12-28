@@ -249,6 +249,35 @@ async fn a_text_edited_in_the_copy_the_other_device_deleted_is_kept() {
     assert_eq!(texts(&mac).await, texts(&mini).await);
 }
 
+// The query came back here while the network took no push, and the other device's edit of the deleted copy went up first.
+#[tokio::test]
+async fn a_text_put_back_never_writes_over_one_that_arrived_meanwhile() {
+    let server = two_teams();
+    let dir = tempfile::tempdir().unwrap();
+    let (mac, mini) = moved_in_unsent(&server, dir.path()).await;
+    mac.device.sync().await;
+    server.delete_as_user(ScopeOwner::Team(team()), "library_query", &lower(3));
+    carry_pushes(&mac, 0);
+    let _ = mac.device.pass().await;
+    let put_back = mine(&mac).await;
+    mini.saved
+        .saved_queries()
+        .set_query(uuid(3), "select 'newer'")
+        .await
+        .unwrap();
+    mini.device.sync().await;
+    carry_pushes(&mac, usize::MAX);
+
+    passes(&[&mac, &mini]).await;
+
+    assert_eq!(sqls(&put_back), ["select 1"]);
+    for mac in [&mac, &mini] {
+        let mut both = texts(mac).await;
+        both.sort();
+        assert_eq!(both, ["select 'newer'", "select 1"]);
+    }
+}
+
 // Someone edited the query in the place it left while the deletion waited to go up.
 #[tokio::test]
 async fn an_edit_of_the_copy_a_move_deleted_brings_it_back_beside_the_moved_one() {

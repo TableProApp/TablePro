@@ -5,8 +5,9 @@ use std::sync::Arc;
 
 use tablepro_records::Kind;
 use tablepro_records::move_marker::MoveMarker;
-use tablepro_records::record_id::{library_ids_match, parse_envelope_id};
+use tablepro_records::record_id::{library_ids_match, parse_envelope_id, uuid_id};
 use tablepro_storage::{TeamLibraryEnvelope, TeamLibraryKind};
+use uuid::Uuid;
 
 use super::super::library_seal::is_team_data;
 use super::super::team_library::{against_deletion, colliding_ids, library_kind};
@@ -547,6 +548,8 @@ impl ServiceSync {
         // With no zone listing, this device's own CloudKit copy stands in when the marker names another (0104).
         let own_base = |marker: &MoveMarker| arrival.is_some_and(|arrival| arrival.meets_own_base(&key, marker));
         let stored_side = stored.and(mine.as_ref());
+        let apart = judgement == Judgement::Merge && written_apart(kind, base_view.as_ref(), stored_side, &record);
+        let judgement = if apart { Judgement::PullWins } else { judgement };
         let mut settled = match marker {
             Some(marker) if meets && own_base(&marker) => {
                 settle(&key, kind, Judgement::Merge, base_view.as_ref(), stored_side, &record)
@@ -625,6 +628,13 @@ impl ServiceSync {
                 key.clone(),
                 approval::taken_alone(rows, stored_fields, record.fields.as_ref()),
             )),
+        }
+        if let Some(stored) = stored.filter(|_| apart) {
+            let copy = LocalChange::Put {
+                record_id: uuid_id(Uuid::new_v4()),
+                fields: stored.fields.clone(),
+            };
+            writes.store.push((index, record.clone(), copy));
         }
         if open.is_some() && settled.base.is_some() && settled.conflict.is_none() {
             writes.resolved.push(key.clone());
@@ -729,6 +739,18 @@ fn from_before_a_return(held: &BaseRow, base: &BaseRow, stored: &[BaseRow], writ
             && base.epoch == removed.epoch
             && base.revision > removed.revision
     })
+}
+
+// A saved query put back over its deletion here, and put back or edited on another device meanwhile: with no copy both
+// sides had, nothing says which text is newer, so this device's stays beside the server's under a new id (0157).
+fn written_apart(kind: Kind, base: Option<&BaseRow>, mine: Option<&LocalRecord>, theirs: &PulledRecord) -> bool {
+    let (Kind::SavedQuery, None, Some(mine), Some(theirs)) = (kind, theirs.deleted, mine, &theirs.fields) else {
+        return false;
+    };
+    base.is_some_and(|base| base.deleted.is_some())
+        && ["name", "query", "keyword", "connection_id"]
+            .iter()
+            .any(|member| mine.fields.get(member) != theirs.get(member))
 }
 
 fn live_fields(base: Option<&BaseRow>) -> Option<&serde_json::Value> {
