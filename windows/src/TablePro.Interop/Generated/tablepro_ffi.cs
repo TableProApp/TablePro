@@ -2885,6 +2885,10 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -10213,7 +10217,29 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_icloud_fetch_starts(ulong @ptr,RustBuffer @expectedOwner
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_tablepro_ffi_fn_method_syncservice_move_saved_queries(ulong @ptr,RustBuffer @expectedOwner,RustBuffer @from,RustBuffer @to,RustBuffer @toFolder,RustBuffer @items
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_my_queries_carried_by(ulong @ptr,RustBuffer @expectedOwner,RustBuffer @carrier
     );
 
     #if NET8_0_OR_GREATER
@@ -20146,7 +20172,29 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_syncservice_icloud_fetch_starts(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_syncservice_move_saved_queries(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_syncservice_my_queries_carried_by(
     );
 
     #if NET8_0_OR_GREATER
@@ -25721,9 +25769,21 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_icloud_fetch_starts();
+            if (checksum != 35821) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_icloud_fetch_starts` checksum `35821`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_move_saved_queries();
             if (checksum != 23275) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_move_saved_queries` checksum `23275`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_my_queries_carried_by();
+            if (checksum != 23274) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_my_queries_carried_by` checksum `23274`, library returned `{checksum}`");
             }
         }
         {
@@ -40855,7 +40915,11 @@ internal interface ISyncService {
     /// <exception cref="CoreException"></exception>
     Task DismissQueryMove(TeamLibraryOwnerArg @expectedOwner, TeamLibraryItemRef @item, QueryPlaceTag @from, QueryPlaceTag @to);
     /// <exception cref="CoreException"></exception>
+    Task<ulong> IcloudFetchStarts(TeamLibraryOwnerArg @expectedOwner);
+    /// <exception cref="CoreException"></exception>
     Task<QueryMoveInfo> MoveSavedQueries(TeamLibraryOwnerArg @expectedOwner, QueryPlaceTag @from, QueryPlaceTag @to, string? @toFolder, TeamLibraryItemRef[] @items);
+    /// <exception cref="CoreException"></exception>
+    Task<bool> MyQueriesCarriedBy(TeamLibraryOwnerArg @expectedOwner, MyQueriesCarrierArg @carrier);
     /// <exception cref="CoreException"></exception>
     Task<QueryMoveStatusInfo[]> QueryMoves(TeamLibraryOwnerArg @expectedOwner);
     /// <exception cref="CoreException"></exception>
@@ -42146,6 +42210,28 @@ internal class SyncService : ISyncService, IDisposable {
     }
     
     /// <exception cref="CoreException"></exception>
+    public async Task<ulong> IcloudFetchStarts(TeamLibraryOwnerArg @expectedOwner) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_icloud_fetch_starts(thisPtr, FfiConverterTypeTeamLibraryOwnerArg.INSTANCE.Lower(@expectedOwner));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_u64(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_u64(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_u64(future),
+        // Lift
+        (result) => FfiConverterUInt64.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
     public async Task<QueryMoveInfo> MoveSavedQueries(TeamLibraryOwnerArg @expectedOwner, QueryPlaceTag @from, QueryPlaceTag @to, string? @toFolder, TeamLibraryItemRef[] @items) {
     return await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
@@ -42162,6 +42248,28 @@ internal class SyncService : ISyncService, IDisposable {
         (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
         // Lift
         (result) => FfiConverterTypeQueryMoveInfo.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<bool> MyQueriesCarriedBy(TeamLibraryOwnerArg @expectedOwner, MyQueriesCarrierArg @carrier) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_my_queries_carried_by(thisPtr, FfiConverterTypeTeamLibraryOwnerArg.INSTANCE.Lower(@expectedOwner), FfiConverterTypeMyQueriesCarrierArg.INSTANCE.Lower(@carrier));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_i8(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_i8(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_i8(future),
+        // Lift
+        (result) => FfiConverterBoolean.INSTANCE.Lift(result),
         // Error
         FfiConverterTypeCoreError.INSTANCE
     );
@@ -72880,6 +72988,74 @@ class FfiConverterTypeMemberKeyStatusTag: FfiConverterRustBuffer<MemberKeyStatus
 
 
 
+internal record MyQueriesCarrierArg {
+    
+    public record ThisComputer: MyQueriesCarrierArg {}
+    
+    
+    public record Icloud (
+        ulong Fetch,
+        TeamLibraryItemRef[] Held
+    ) : MyQueriesCarrierArg {}
+    
+
+    
+}
+
+class FfiConverterTypeMyQueriesCarrierArg : FfiConverterRustBuffer<MyQueriesCarrierArg>{
+    public static FfiConverterRustBuffer<MyQueriesCarrierArg> INSTANCE = new FfiConverterTypeMyQueriesCarrierArg();
+
+    public override MyQueriesCarrierArg Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1:
+                return new MyQueriesCarrierArg.ThisComputer(
+                );
+            case 2:
+                return new MyQueriesCarrierArg.Icloud(
+                    FfiConverterUInt64.INSTANCE.Read(stream),
+                    FfiConverterSequenceTypeTeamLibraryItemRef.INSTANCE.Read(stream)
+                );
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeMyQueriesCarrierArg.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(MyQueriesCarrierArg value) {
+        switch (value) {
+            case MyQueriesCarrierArg.ThisComputer variant_value:
+                return 4;
+            case MyQueriesCarrierArg.Icloud variant_value:
+                return 4
+                    + FfiConverterUInt64.INSTANCE.AllocationSize(variant_value.Fetch)
+                    + FfiConverterSequenceTypeTeamLibraryItemRef.INSTANCE.AllocationSize(variant_value.Held);
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeMyQueriesCarrierArg.AllocationSize()", value));
+        }
+    }
+
+    public override void Write(MyQueriesCarrierArg value, BigEndianStream stream) {
+        switch (value) {
+            case MyQueriesCarrierArg.ThisComputer variant_value:
+                stream.WriteInt(1);
+                break;
+            case MyQueriesCarrierArg.Icloud variant_value:
+                stream.WriteInt(2);
+                FfiConverterUInt64.INSTANCE.Write(variant_value.Fetch, stream);
+                FfiConverterSequenceTypeTeamLibraryItemRef.INSTANCE.Write(variant_value.Held, stream);
+                break;
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeMyQueriesCarrierArg.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
 internal enum NewIdentityChoiceTag: int {
     MoveMyData,
     StartEmpty
@@ -74522,6 +74698,9 @@ internal record QueryMoveStateTag {
         bool KeptBoth
     ) : QueryMoveStateTag {}
     
+    public record CameBack: QueryMoveStateTag {}
+    
+    
 
     
 }
@@ -74554,6 +74733,9 @@ class FfiConverterTypeQueryMoveStateTag : FfiConverterRustBuffer<QueryMoveStateT
                     FfiConverterString.INSTANCE.Read(stream),
                     FfiConverterBoolean.INSTANCE.Read(stream)
                 );
+            case 5:
+                return new QueryMoveStateTag.CameBack(
+                );
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeQueryMoveStateTag.Read()", value));
         }
@@ -74579,6 +74761,8 @@ class FfiConverterTypeQueryMoveStateTag : FfiConverterRustBuffer<QueryMoveStateT
                 return 4
                     + FfiConverterString.INSTANCE.AllocationSize(variant_value.Code)
                     + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.KeptBoth);
+            case QueryMoveStateTag.CameBack variant_value:
+                return 4;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeQueryMoveStateTag.AllocationSize()", value));
         }
@@ -74607,6 +74791,9 @@ class FfiConverterTypeQueryMoveStateTag : FfiConverterRustBuffer<QueryMoveStateT
                 stream.WriteInt(4);
                 FfiConverterString.INSTANCE.Write(variant_value.Code, stream);
                 FfiConverterBoolean.INSTANCE.Write(variant_value.KeptBoth, stream);
+                break;
+            case QueryMoveStateTag.CameBack variant_value:
+                stream.WriteInt(5);
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeQueryMoveStateTag.Write()", value));
