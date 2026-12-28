@@ -120,6 +120,26 @@ pub struct TeamLibraryQuestion {
     pub theirs: Option<Value>,
 }
 
+// A query or folder on its way between two places (core ADR 0157), kept with the team it goes to, or with the team it
+// leaves for My Queries. The source goes once the target has the item and the source still reads as `digest`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeamLibraryArrival {
+    pub kind: TeamLibraryKind,
+    pub id: String,
+    // Each a team, or None for My Queries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    pub digest: String,
+}
+
+impl TeamLibraryArrival {
+    pub fn names(&self, kind: TeamLibraryKind, id: &str) -> bool {
+        self.kind == kind && self.id.to_lowercase() == id.to_lowercase()
+    }
+}
+
 // What one save writes of a team's items and envelopes.
 #[derive(Debug, Clone, Default)]
 pub struct TeamLibrarySave {
@@ -143,8 +163,8 @@ pub struct TeamLibraryWriter {
 // this device put there (so a later publish removes only those), the copies a publish wrote that the team has not taken
 // yet, the copies Keep Theirs turned down, 0.88's edits still to apply, who last wrote each item, and the team's
 // envelopes of a connection kept against a teammate's deletion, sealed as the team held them, for Keep Mine (core ADR
-// 0085), the questions a save raised that the state file does not have yet, and whether sync already asked about the
-// tunnel commands a build before core ADR 0126 kept out of the store.
+// 0085), the questions a save raised that the state file does not have yet, whether sync already asked about the
+// tunnel commands a build before core ADR 0126 kept out of the store, and the moves not finished yet.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TeamLibraryLocal {
     pub team_id: String,
@@ -168,6 +188,8 @@ pub struct TeamLibraryLocal {
     pub questions: Vec<TeamLibraryQuestion>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tunnels_asked: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arrivals: Vec<TeamLibraryArrival>,
 }
 
 impl TeamLibraryLocal {

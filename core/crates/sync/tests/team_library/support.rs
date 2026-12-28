@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde_json::{Value, json};
 use tablepro_keys::encoding::TeamId;
 use tablepro_storage::TeamLibraryKind;
-use tablepro_storage::{StoragePaths, TeamLibraryOwner, TeamLibraryStore};
+use tablepro_storage::{SavedQueryDatabase, StoragePaths, TeamLibraryOwner, TeamLibraryStore};
+use tablepro_sync::adapters::saved_queries::SavedQueryAdapter;
 use tablepro_sync::adapters::team_library::TeamLibraryAdapter;
 use tablepro_sync::api::control::{ConflictChoice, SyncControl};
 use tablepro_sync::api::ids::{RecordKey, ScopeName};
@@ -50,6 +51,8 @@ impl SignInGuard for Toggle {
 pub struct Mac {
     pub device: Device,
     pub store: TeamLibraryStore,
+    // My Queries.
+    pub saved: SavedQueryDatabase,
     pub sign_in: Arc<Toggle>,
     // What the managed policy says of this sign-in's server.
     pub policy_allows: Arc<AtomicBool>,
@@ -114,6 +117,10 @@ impl Mac {
         for adapter in TeamLibraryAdapter::all(&store) {
             builder = builder.extra_adapter(adapter);
         }
+        let saved = SavedQueryDatabase::open(&paths).await.unwrap();
+        for adapter in SavedQueryAdapter::all(&saved, None) {
+            builder = builder.extra_adapter(adapter);
+        }
         if let Some(state) = state {
             builder = builder.state(state);
         }
@@ -133,6 +140,7 @@ impl Mac {
         Self {
             device,
             store,
+            saved,
             sign_in,
             policy_allows,
             paths,
