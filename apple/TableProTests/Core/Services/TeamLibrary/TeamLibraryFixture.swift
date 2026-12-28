@@ -317,6 +317,7 @@ final class TeamLibraryFixture {
     let directory: URL
     let legacy: TeamLibraryLegacyImport
     private(set) var discarded: [[String]] = []
+    private(set) var forgottenRows: [UUID] = []
     private(set) var stepUps: [StepUpChallenge] = []
     var stepUpFailure: AccountError?
     private(set) var library: TeamLibrary!
@@ -357,6 +358,7 @@ final class TeamLibraryFixture {
             account: account.services,
             legacy: legacy,
             reportDiscarded: { [weak self] in self?.discarded.append($0) },
+            forgetRowSecrets: { [weak self] in self?.forgottenRows += $0 },
             stepUp: StepUpRetry { [weak self] challenge in
                 self?.stepUps.append(challenge)
                 if let failure = self?.stepUpFailure { throw failure }
