@@ -41,7 +41,8 @@ struct PluginStructureMappingTests {
 
     @Test("A foreign key carries every field of the plugin's foreign key")
     func foreignKeyCarriesEveryField() {
-        expectCovered(PluginStructureFixtures.foreignKeys) { ForeignKeyInfo($0) }
+        // The other columns of a key are filled in once all its rows are read.
+        expectCovered(PluginStructureFixtures.foreignKeys, appOnly: ["id", "siblings"]) { ForeignKeyInfo($0) }
     }
 
     @Test("A check constraint carries every field of the plugin's check constraint")
