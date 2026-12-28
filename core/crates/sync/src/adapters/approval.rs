@@ -395,6 +395,15 @@ impl Held {
         out
     }
 
+    // `copy` with every value a row still holds back in it.
+    pub fn with_held_back(&self, kind: &KindName, record_id: &str, copy: &Value) -> Value {
+        let mut out = copy.clone();
+        for row in self.rows(kind, record_id).filter(|row| holds_back(row, Some(copy))) {
+            set(&mut out, &row.field, as_member(&row.pulled));
+        }
+        out
+    }
+
     pub fn contains(&self, kind: &KindName, record_id: &str) -> bool {
         self.0.contains_key(&(kind.clone(), record_id.to_owned()))
     }

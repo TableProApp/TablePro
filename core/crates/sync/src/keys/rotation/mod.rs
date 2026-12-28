@@ -71,6 +71,10 @@ impl DeviceFlows for KeyService {
         }
     }
 
+    fn is_this_device(&self, device: &DeviceRowId) -> bool {
+        self.device_row() == device
+    }
+
     async fn row_key_device(&self, device: DeviceRowId) -> Result<Option<KeyDeviceId>, SyncError> {
         let rows = self.transport().rows_with_key_devices().await?;
         Ok(rows

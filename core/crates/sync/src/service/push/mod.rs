@@ -509,6 +509,7 @@ impl ServiceSync {
         }
         let waiting = envelopes_after_connections(&mut pending) | self.leaves_envelopes(row.scope, &pending).await?;
         pending.retain(|pending| connections.lets(pending));
+        self.drop_strays(row.scope, &mut pending).await?;
         deletes_last(&mut pending);
         // Ordered as plaintext, since a sealed deletion is a write on the wire.
         if let TeamPush::Sealed(kv) = mode {
@@ -534,7 +535,7 @@ impl ServiceSync {
         mut removed: Vec<Pending>,
     ) -> Result<Vec<Pending>, SyncError> {
         let scope = row.scope;
-        let skip = self.skipped(scope).await?;
+        let mut skip = self.skipped(scope).await?;
         let held = approval::held_members(begin(&self.state).await?.as_mut(), scope).await?;
         let (refused, lapsed) = standing_refusals(self.refused_in(scope).await?, row);
         let categories = ctx.categories_in(scope);
@@ -567,6 +568,10 @@ impl ServiceSync {
                 || (matches!(mode, TeamPush::Sealed(_) | TeamPush::Waits(_)) && library_kind(kind).is_some())
             {
                 continue;
+            }
+            if kind == Kind::SecretEnvelope {
+                let out_of_place = self.envelopes_out_of_place(scope).await?;
+                skip.entry(KindName::of(kind)).or_default().extend(out_of_place);
             }
             // A journal pass diffs only what the journal named, and a kind it named nothing of not at all (0060).
             let named = match &ctx.named {
@@ -1304,6 +1309,7 @@ impl ServiceSync {
                 .any(|pending| pending.key.kind.known() == Some(Kind::SecretEnvelope))
         {
             self.drop_removed_envelopes(scope).await?;
+            self.drop_agreed(scope, batch).await?;
         }
         Ok(Sent::Answered { conflicts, again })
     }

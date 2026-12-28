@@ -17,6 +17,7 @@ mod plan;
 mod publish;
 mod secrets;
 mod send;
+mod settling;
 mod shown;
 mod tunnels;
 mod turn_on;

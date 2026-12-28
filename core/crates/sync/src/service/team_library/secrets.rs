@@ -14,7 +14,7 @@ use tablepro_keys::envelope::EnvelopeId;
 use tablepro_records::Kind;
 use tablepro_records::envelope::{SecretKind, destination};
 use tablepro_records::record_id::{library_ids_match, parse_envelope_id};
-use tablepro_storage::{TeamLibraryEnvelope, TeamLibraryKind};
+use tablepro_storage::{TeamLibraryEnvelope, TeamLibraryKind, TeamLibraryLeft};
 
 use super::super::scopes::kind_off;
 use super::super::{ServiceSync, begin};
@@ -25,7 +25,7 @@ use crate::api::ids::{KindName, ScopeName};
 use crate::api::key_flows::{HeldEnvelope, OpenedEnvelope};
 use crate::api::scopes::{Role, ScopeInfo};
 use crate::api::state::{Row, RowKey, RowRange, Table};
-use crate::api::team_library::{SecretsLeftOut, TeamSecret, UnsentState};
+use crate::api::team_library::{SecretsLeftOut, TeamSecret};
 use crate::api::transport::RejectedCode;
 
 // A connection a publish carries secrets for: the id the team stores it under, the fields it goes up with, the secrets
@@ -77,6 +77,9 @@ pub(super) struct EnvelopeWrites {
     pub(super) with_connection: Vec<String>,
     // Those the person set in this save, which no copy of the team's stands for.
     pub(super) set: Vec<String>,
+    // Those the save leaves for the place they are sealed for, and those whose connection it brings back to theirs.
+    pub(super) left: Vec<TeamLibraryLeft>,
+    pub(super) back: Vec<String>,
     pub(super) left_out: Option<SecretsLeftOut>,
 }
 
@@ -542,10 +545,12 @@ impl ServiceSync {
             return Ok(0);
         }
         let live = self.live_envelopes(scope).await?;
+        // The push may have sealed one again, for the team's current key or in place of an older password.
+        let unsent = self.unsent_envelopes(scope).await?;
         let puts = writes
             .puts
             .iter()
-            .filter(|put| live.get(&put.id) != Some(&put.fields))
+            .filter(|put| unsent.iter().any(|envelope| envelope.id == put.id))
             .count();
         let removes = writes.removes.iter().chain(&writes.with_connection);
         let removes = removes.filter(|id| live.contains_key(*id)).count();
@@ -564,7 +569,7 @@ impl ServiceSync {
         if self.readable().is_err() {
             return Ok(());
         }
-        self.drop_outdated_envelopes(scope).await?;
+        self.settle_unsent_envelopes(scope, None).await?;
         let held = self.team_envelopes(scope).await?;
         if held.is_empty() {
             return Ok(());
@@ -704,6 +709,22 @@ impl ServiceSync {
             read,
         )
         .await?;
+        // What is here is the team's again, so nothing waits to be told apart from it.
+        if self
+            .team_local(scope)
+            .await?
+            .agreed_envelopes
+            .iter()
+            .any(|agreed| named(&agreed.id))
+        {
+            let only = only.cloned();
+            self.update_local(scope, move |local| {
+                local
+                    .agreed_envelopes
+                    .retain(|agreed| only.as_ref().is_some_and(|only| !only.contains(&agreed.id)));
+            })
+            .await?;
+        }
         // A refusal goes with what it refused.
         let refused: Vec<RowKey> = begin(&self.state)
             .await?
@@ -835,7 +856,13 @@ impl ServiceSync {
 
     // The team's envelope sealed for `place`, or as the team has it when this device cannot seal it: the app then asks for
     // the password, and no older one goes over it.
-    async fn sealed_for(&self, team: TeamId, id: EnvelopeId, theirs: &Value, place: Value) -> Result<Value, SyncError> {
+    pub(super) async fn sealed_for(
+        &self,
+        team: TeamId,
+        id: EnvelopeId,
+        theirs: &Value,
+        place: Value,
+    ) -> Result<Value, SyncError> {
         self.check_stop()?;
         let sealed = match self
             .keys
@@ -890,12 +917,20 @@ impl ServiceSync {
         &self,
         scope: ScopeName,
         connection: &str,
-        kept: Option<&Value>,
+        (kept, turned_down): (Option<&Value>, Option<&Value>),
         keep: ConflictChoice,
         read: Option<&Arc<tablepro_account::PolicyRead>>,
     ) -> Result<(), SyncError> {
         let ScopeName::Team(team) = scope else {
             return Ok(());
+        };
+        // Whether the choice decides where the secret goes: then the side turned down takes its password with it.
+        let decides_the_place = |id: &str| {
+            let place = |fields: &Value, kind: &SecretKind| destination(Kind::LibraryConnection, kind, fields);
+            match (kept, turned_down, connection_of(id)) {
+                (Some(kept), Some(turned_down), Some((_, kind))) => place(kept, &kind) != place(turned_down, &kind),
+                _ => true,
+            }
         };
         let theirs: HashMap<String, Value> = self
             .bases_in(scope, Kind::SecretEnvelope)
@@ -911,6 +946,12 @@ impl ServiceSync {
             .filter(|envelope| belongs_to(&envelope.id, connection))
             .map(|envelope| (envelope.id, envelope.fields))
             .collect();
+        let here = self
+            .team_items(scope)
+            .await?
+            .into_iter()
+            .find(|item| item.kind == TeamLibraryKind::Connection && library_ids_match(&item.id, connection));
+        let here = here.as_ref().map(|item| &item.fields);
         let ids: BTreeSet<&String> = theirs.keys().chain(mine.keys()).collect();
         let mut reverting = HashSet::new();
         for id in ids {
@@ -920,7 +961,21 @@ impl ServiceSync {
             }
             let mine_fits = self.fits(team, id, held, kept).await;
             let theirs_fit = self.fits(team, id, team_held, kept).await;
+            let waits = !mine_fits
+                && (self.fits(team, id, held, here).await
+                    || match held {
+                        // An answer to part of a review moved the connection from under it.
+                        Some(held) if !theirs_fit && !decides_the_place(id) => {
+                            self.open_here(team, id, held).await?.is_some()
+                        }
+                        _ => false,
+                    });
             let take_theirs = match keep {
+                // One that opens here waits for the review that holds the team's place back, and when neither side's
+                // fits, `settle_unsent_envelopes` seals one of them for the place both make.
+                _ if kept.is_some() && waits => {
+                    keep == ConflictChoice::KeepTheirs && (theirs_fit || decides_the_place(id))
+                }
                 ConflictChoice::KeepTheirs => theirs_fit || !mine_fits,
                 ConflictChoice::KeepMine => held.is_some() && theirs_fit && !mine_fits,
             };
@@ -932,46 +987,6 @@ impl ServiceSync {
             return Ok(());
         }
         self.revert_envelopes(scope, Some(&reverting), read).await
-    }
-
-    // An envelope still to go up that was sealed for a place the team's connection no longer names, as when a teammate
-    // moved it after this device's push was cut. It gives way to the team's own that fits. A move that waits for the
-    // person's approval is already the team's.
-    async fn drop_outdated_envelopes(&self, scope: ScopeName) -> Result<(), SyncError> {
-        let held = self.team_envelopes(scope).await?;
-        let waiting: BTreeSet<String> = self
-            .bases_in(scope, Kind::SecretEnvelope)
-            .await?
-            .iter()
-            .filter(|base| base.deleted.is_none())
-            .filter(|base| {
-                held.iter()
-                    .any(|envelope| envelope.id == base.key.record_id && Some(&envelope.fields) != base.fields.as_ref())
-            })
-            .filter_map(|base| Some(connection_of(&base.key.record_id)?.0.to_owned()))
-            .collect();
-        if waiting.is_empty() {
-            return Ok(());
-        }
-        let unsent = self.team_diff(scope).await?;
-        let bases = self.bases_in(scope, Kind::LibraryConnection).await?;
-        for connection in waiting {
-            let edit = unsent.iter().find(|unsent| {
-                unsent.kind == TeamLibraryKind::Connection && library_ids_match(&unsent.key.record_id, &connection)
-            });
-            let copy = match edit {
-                // Its envelopes wait for the answer.
-                Some(edit) if edit.state == UnsentState::Conflict => continue,
-                Some(edit) => edit.fields.as_ref(),
-                None => bases
-                    .iter()
-                    .find(|base| base.deleted.is_none() && library_ids_match(&base.key.record_id, &connection))
-                    .and_then(|base| base.fields.as_ref()),
-            };
-            self.settle_envelopes(scope, &connection, copy, ConflictChoice::KeepMine, None)
-                .await?;
-        }
-        Ok(())
     }
 
     // Whether a sealed copy opens here for the copy a choice leaves. A deletion fits nothing.

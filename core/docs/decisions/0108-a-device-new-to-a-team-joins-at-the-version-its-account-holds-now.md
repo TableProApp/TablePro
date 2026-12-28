@@ -1,6 +1,6 @@
 # 0108: A device new to a team joins at the version its account holds now
 
-- **Status**: Accepted; amends 0056
+- **Status**: Accepted; amends 0056; a device that opens nothing of the version it holds amended by 0100
 - **Date**: 2026-11-30
 
 ## Context

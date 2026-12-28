@@ -394,8 +394,25 @@ impl KeyService {
         Ok(())
     }
 
-    // Moves the team's row and, when a stop it reported clears or ends, queues the report's withdrawal in the same
-    // commit, which the stop flow sends until the server answers (0054, `key_pending`).
+    // Whether this device cannot open the team key this account holds (0100). A Sign Out under way hides every key and
+    // says nothing.
+    pub(crate) async fn team_key_out_of_reach(&self, txn: &mut dyn StateTxn, team: TeamId) -> Result<bool, SyncError> {
+        if self.signing_out().await?.is_some() {
+            return Ok(false);
+        }
+        let book = self.load_team(&mut *txn, team).await?;
+        let mut cache = service_facts::FactsCache::default();
+        let mut facts = service_facts::ServiceFacts {
+            service: self,
+            txn,
+            scope: ScopeName::Team(team),
+            cache: &mut cache,
+        };
+        secrets::out_of_reach(self, &book, &mut facts).await
+    }
+
+    // Moves the team's row and, when what this device reported of it clears or ends, queues the report's withdrawal in
+    // the same commit, which the stop flow sends until the server answers (0054, `key_pending`).
     async fn put_team_row(
         &self,
         txn: &mut dyn StateTxn,
@@ -410,11 +427,20 @@ impl KeyService {
                 what: "keep a team row outside a team",
             });
         };
-        // Only a catch-up stop is reported, so only its end has a report to withdraw (0062).
-        let reported = before.is_some_and(|before| {
-            before.state == KeyVersionState::Stopped && before.stopped_cause == Some(StoppedCause::CatchUp)
-        });
+        // Only a catch-up stop and a version out of this device's reach are reported (0062, 0100). A withdrawal of a
+        // report that never went is harmless, so one this device cannot tell now goes too.
         let still_reported = row.state == KeyVersionState::Stopped && row.stopped_cause == Some(StoppedCause::CatchUp);
+        let reported = match before {
+            Some(before) if before.state == KeyVersionState::Stopped => {
+                before.stopped_cause == Some(StoppedCause::CatchUp)
+            }
+            Some(before) if before.state == KeyVersionState::Ok => {
+                !still_reported
+                    && (row.version != before.version || row.state != KeyVersionState::Ok)
+                    && self.team_key_out_of_reach(&mut *txn, team).await.unwrap_or(true)
+            }
+            _ => false,
+        };
         if reported && !still_reported {
             txn.put(Row::KeyPending(KeyPendingRow {
                 flow: PendingFlow::StopWithdrawal { team },

@@ -6,8 +6,8 @@ use tablepro_keys::wrap::Recipient;
 
 use super::book::{TeamBook, account_holds};
 use super::facts::{Certificate, TeamFacts};
-use super::roster;
 use super::service_facts::{FactsCache, ServiceFacts};
+use super::{roster, secrets};
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::key_flows::{MemberKeyStatus, MemberKeys, Roster, StoppedDevice, TeamKeys};
@@ -38,9 +38,18 @@ impl KeyService {
             .and_then(|roster| roster.role)
             .is_some_and(Role::manages_keys);
         let mut stopped = Vec::new();
-        for report in roster.iter().flat_map(|roster| &roster.stopped) {
-            let can_reconfirm =
-                manages && held_version(self.origin(), &book, &mut facts, self.account(), report.version).await?;
+        // This device's own report of a version it cannot open is for another owner or admin: a rotation from here
+        // cannot answer it.
+        let working = book.row().is_some_and(|row| row.state == KeyVersionState::Ok);
+        for report in roster
+            .iter()
+            .flat_map(|roster| &roster.stopped)
+            .filter(|report| !(working && report.device == *self.device_row()))
+        {
+            // A rotation opens the version in force first.
+            let can_reconfirm = manages
+                && !secrets::out_of_reach(self, &book, &mut facts).await?
+                && held_version(self.origin(), &book, &mut facts, self.account(), report.version).await?;
             stopped.push(StoppedDevice {
                 account: report.account,
                 device: report.device.clone(),

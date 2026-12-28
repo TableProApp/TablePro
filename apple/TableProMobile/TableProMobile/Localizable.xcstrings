@@ -52014,6 +52014,34 @@
         }
       }
     },
+    "Rows in %1$@ break the foreign key %2$@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@의 행이 외래 키 %2$@을(를) 위반합니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Các dòng trong %1$@ vi phạm khóa ngoại %2$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 中的行违反了外键 %2$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 中有列違反外鍵 %2$@。"
+          }
+        }
+      }
+    },
     "Rows Not Loaded" : {
       "localizations" : {
         "ko" : {

@@ -119,6 +119,7 @@ impl SyncControl for ServiceSync {
             });
         }
         self.queue().decide(&key, &field, seen, approve).await?;
+        self.team_decided(&key).await;
         drop(session);
         self.refresh_counts().await;
         self.decided(&key);
@@ -133,6 +134,7 @@ impl SyncControl for ServiceSync {
             });
         }
         self.queue().decide_record(&key, seen, approve).await?;
+        self.team_decided(&key).await;
         drop(session);
         self.refresh_counts().await;
         self.decided(&key);

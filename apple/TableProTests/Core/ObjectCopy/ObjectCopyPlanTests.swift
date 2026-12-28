@@ -90,14 +90,16 @@ struct ObjectCopyPlanTests {
     private func plan(
         _ steps: [ObjectCopyTableStep],
         request: ObjectCopyRequest? = nil,
-        schemaStatements: [SyncStatement] = []
+        schemaStatements: [SyncStatement] = [],
+        emptying: ObjectCopyEmptying? = nil
     ) -> ObjectCopyPlan {
         ObjectCopyPlan(
             request: request ?? self.request(),
             createsDatabase: false,
             tableSteps: steps,
             definitionSteps: [],
-            schemaStatements: schemaStatements
+            schemaStatements: schemaStatements,
+            emptying: emptying
         )
     }
 
@@ -168,6 +170,23 @@ struct ObjectCopyPlanTests {
         #expect(lastDelete < firstSelect)
         /// Children first there too, or the script and the run disagree about the cascade.
         #expect(lines.filter { $0.hasPrefix("DELETE FROM") } == ["DELETE FROM orders;", "DELETE FROM customers;"])
+    }
+
+    @Test("Tables that point at each other are emptied in the order their keys allow, after the key between them is cleared")
+    func aCircleIsEmptiedInItsOwnOrder() {
+        let labels = step("labels")
+        let staff = step("staff")
+        let built = plan([staff, labels], emptying: ObjectCopyEmptying(
+            unlinks: [ObjectCopyStatementGroup(labels.selection, [statement("UPDATE labels SET lead = NULL", "labels")])],
+            deletes: [staff.id, labels.id],
+            keyChecks: []
+        ))
+
+        #expect(built.clearGroups.map(\.selection.name) == ["staff", "labels"])
+        let lines = built.scriptText.components(separatedBy: "\n")
+        #expect(lines.filter { $0.hasPrefix("UPDATE") || $0.hasPrefix("DELETE") } == [
+            "UPDATE labels SET lead = NULL;", "DELETE FROM staff;", "DELETE FROM labels;",
+        ])
     }
 
     /// A new database carries only whatever schema its engine gives it, so the rest are created

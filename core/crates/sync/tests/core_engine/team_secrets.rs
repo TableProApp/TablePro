@@ -1053,10 +1053,10 @@ async fn keep_theirs_keeps_the_password_sealed_for_a_move_of_mine_that_outlives_
     assert_eq!(secrets(&world.viewer, world.team).await, expected);
 }
 
-// Only the name is contested and the editor moved the port: Keep Mine leaves the editor's port, so the team's password
-// sealed for it stays and the owner's, sealed for the old port, does not go up.
+// Only the name is contested and the editor moved the port: Keep Mine leaves the editor's port, and the password the
+// owner typed goes there once they approve it.
 #[tokio::test]
-async fn keep_mine_keeps_the_team_s_password_when_only_it_fits_the_copy() {
+async fn keep_mine_over_the_name_sends_the_typed_password_to_the_port_the_team_moved_to() {
     let world = world().await;
     world
         .owner
@@ -1079,7 +1079,7 @@ async fn keep_mine_keeps_the_team_s_password_when_only_it_fits_the_copy() {
     decide(&world.owner, ConflictChoice::KeepMine).await;
     pulled(&world.viewer).await;
 
-    let expected = vec![(SecretKind::Password, "s3cret".to_owned())];
+    let expected = vec![(SecretKind::Password, "changed".to_owned())];
     assert_eq!(port(&world), Some(json!(7000)));
     assert_eq!(secrets(&world.owner, world.team).await, expected);
     assert_eq!(secrets(&world.viewer, world.team).await, expected);
