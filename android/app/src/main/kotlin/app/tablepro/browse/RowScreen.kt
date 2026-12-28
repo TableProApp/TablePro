@@ -213,7 +213,8 @@ fun RowScreen(
             }
 
             is RowUiState.Failed -> {
-                ErrorPlaceholder(stringResource(R.string.row_failed), uiState.error, actions.onRetry, whole)
+                val title = if (uiState.wasSaved) R.string.row_saved_unread else R.string.row_failed
+                ErrorPlaceholder(stringResource(title), uiState.error, actions.onRetry, whole)
             }
 
             is RowUiState.Gone -> {
@@ -332,6 +333,15 @@ private fun FormNotices(
             } else {
                 NoticeAction(stringResource(R.string.save_check), onClick = actions.form.onCheckAgain)
             }
+        }
+    }
+    if (step == SaveStep.Stopped) {
+        Notice(
+            body = stringResource(R.string.save_failed),
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            isShort = true,
+        ) {
+            NoticeAction(stringResource(R.string.close), onClick = actions.save.onDismiss)
         }
     }
     if (step is SaveStep.Failed) {

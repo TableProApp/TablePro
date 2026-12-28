@@ -2,9 +2,11 @@ package app.tablepro.model.browse
 
 import androidx.lifecycle.SavedStateHandle
 import app.tablepro.ffi.EditLock
+import app.tablepro.interop.TableProException
 import app.tablepro.model.MainDispatcherRule
 import app.tablepro.model.grid.GridCopied
 import app.tablepro.model.grid.GridSort
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
@@ -377,6 +379,87 @@ class RowViewModelTest {
 
             row.save()
 
+            assertEquals("Ada", row.view().text("name"))
+        }
+
+    @Test
+    fun `a delete goes to the connection that is open now`() =
+        runBlocking<Unit> {
+            val row = open("orders", place = 1)
+            row.view()
+            shop.sessions.disconnect(shop.connectionId)
+            row.askToDelete()
+            row.view { it.delete is SaveStep.Asking }
+            shop.sessions.disconnect(shop.connectionId)
+
+            row.confirmDelete()
+
+            row.uiState.reach { it == RowUiState.Done }
+            assertEquals(listOf("9.5", "3.25"), shop.read("SELECT total FROM orders ORDER BY customer_id"))
+        }
+
+    @Test
+    fun `a delete stopped while it connects deletes nothing`() =
+        runBlocking<Unit> {
+            val row = open("orders", place = 1)
+            row.view()
+            row.askToDelete()
+            row.view { it.delete is SaveStep.Asking }
+            val isBack = CompletableDeferred<Unit>()
+            shop.beforeConnect = isBack::await
+            shop.sessions.disconnect(shop.connectionId)
+
+            row.confirmDelete()
+            row.view { it.delete == SaveStep.Saving }
+            row.stopSaving()
+
+            row.view { it.delete == null }
+            isBack.complete(Unit)
+            shop.sessions.connect(shop.connectionId)
+            assertEquals(3, shop.read("SELECT total FROM orders").size)
+        }
+
+    @Test
+    fun `a save that is stopped says only that, and keeps what was typed`() =
+        runBlocking<Unit> {
+            shop.slowDown("UPDATE ON customers")
+            val row = open("customers", place = 0)
+            row.startEditing()
+            row.type("name", "Ada")
+
+            row.save()
+            shop.waitForWrite()
+            row.stopSaving()
+
+            val state = row.editing { it.step == SaveStep.Stopped }
+            assertEquals(FieldDraft.Text("Ada"), state.field("name").draft)
+            assertFalse(state.isUnsure)
+            assertEquals(listOf("Customer 1"), shop.read("SELECT name FROM customers WHERE id = 1"))
+        }
+
+    @Test
+    fun `a row that was saved says so when it can't be read again`() =
+        runBlocking<Unit> {
+            val row = open("customers", place = 0)
+            row.startEditing()
+            row.type("name", "Ada")
+            // The table is told once the row is written, before the form has the answer.
+            val losing =
+                launch(Dispatchers.Unconfined) {
+                    changes.of(address("customers")).first()
+                    shop.beforeConnect = { throw TableProException.timedOut() }
+                    runBlocking { shop.sessions.disconnect(shop.connectionId) }
+                }
+
+            row.save()
+
+            losing.join()
+            assertTrue((row.uiState.reach { it is RowUiState.Failed } as RowUiState.Failed).wasSaved)
+            shop.beforeConnect = { throw TableProException.cancelled() }
+            row.retry()
+            row.uiState.reach { it is RowUiState.Failed && it.error.isCancelled && it.wasSaved }
+            shop.beforeConnect = {}
+            row.retry()
             assertEquals("Ada", row.view().text("name"))
         }
 

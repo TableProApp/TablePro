@@ -174,12 +174,6 @@ private fun SessionState<DatabaseSession>.toStatus(): WorkspaceStatus =
 
         is SessionState.Failed -> {
             // Whoever dismisses a question has decided not to connect.
-            if (error.code ==
-                TableProException.CANCELLED
-            ) {
-                WorkspaceStatus.Disconnected
-            } else {
-                WorkspaceStatus.Failed(error)
-            }
+            if (error.isCancelled) WorkspaceStatus.Disconnected else WorkspaceStatus.Failed(error)
         }
     }

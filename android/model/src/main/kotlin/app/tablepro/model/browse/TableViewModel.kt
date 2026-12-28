@@ -127,6 +127,7 @@ public class TableViewModel
         private val wanted = MutableStateFlow(Wanted(savedState.view()))
         private val save = checkNotNull(saves.of(address))
         private var deleting: Deleting? = null
+        private var preparing: Job? = null
         private var counting: Job? = null
         private var describing: Job? = null
 
@@ -221,7 +222,8 @@ public class TableViewModel
 
         /** Stops a delete under way, which still says whether the rows are gone. */
         public fun stopDelete() {
-            save.stop()
+            // Once it is sent, the rows may be gone, and only the answer says so.
+            if (!save.stop()) preparing?.cancel()
         }
 
         public fun dismissDelete(): Unit = endDelete(null)
@@ -230,22 +232,26 @@ public class TableViewModel
             val deleting = deleting ?: return
             if (uiState.value.delete is SaveStep.Saving) return
             if (isConfirmed) mutableUiState.update { it.copy(delete = SaveStep.Saving) }
-            viewModelScope.launch {
-                try {
-                    val rows = deleting.page.source.rows
-                    session().openTableEditor(address.table).use { editor ->
-                        editor.deleteRows(rows, deleting.places)
-                        if (isConfirmed) {
-                            endDelete(deleted(save.save(editor, rows), deleting.page))
-                        } else {
-                            val question = editor.question()
-                            mutableUiState.update { it.copy(delete = question) }
+            val job =
+                viewModelScope.launch {
+                    try {
+                        val rows = deleting.page.source.rows
+                        session().openTableEditor(address.table).use { editor ->
+                            editor.deleteRows(rows, deleting.places)
+                            if (isConfirmed) {
+                                endDelete(deleted(save.save(editor, rows), deleting.page))
+                            } else {
+                                val question = editor.question()
+                                mutableUiState.update { it.copy(delete = question) }
+                            }
                         }
+                    } catch (error: TableProException) {
+                        endDelete(error.beforeSaving())
                     }
-                } catch (error: TableProException) {
-                    endDelete(SaveStep.Failed(error))
                 }
-            }
+            preparing = job
+            // Stopped before anything was sent.
+            job.invokeOnCompletion { cause -> if (cause != null) endDelete(null) }
         }
 
         private fun endDelete(step: SaveStep?) {

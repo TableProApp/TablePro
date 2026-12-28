@@ -197,6 +197,7 @@
     <string name="row_edit_title">Edit row %1$s</string>
     <string name="row_new_title">New row</string>
     <string name="row_failed">Couldn’t read the row</string>
+    <string name="row_saved_unread">The row was saved, but it couldn’t be read again</string>
     <string name="row_gone">This row is no longer here</string>
     <string name="row_gone_body">It was deleted, or its key was changed.</string>
     <!-- Heads what was put in a form before its row was gone. -->

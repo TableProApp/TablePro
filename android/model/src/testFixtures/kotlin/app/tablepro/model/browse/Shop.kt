@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -40,12 +41,16 @@ public class Shop : ExternalResource() {
     public lateinit var connectionId: String
         private set
 
+    /** What a connection waits for or fails with before it is made. */
+    public var beforeConnect: suspend () -> Unit = {}
+
     override fun before() {
         folder.create()
         core = hostCore(folder.newFolder())
         file = File(folder.root, "shop.sqlite")
         sessions =
             SessionStore(process) { id, database ->
+                beforeConnect()
                 core.sessions.connect(id, Prompter { error("nothing should be asked") }, database)
             }
         runBlocking {
@@ -63,6 +68,17 @@ public class Shop : ExternalResource() {
 
     /** What the process has for saving rows, which tells [changes]. */
     public fun saves(changes: TableChanges): RowSaves = RowSaves(process, RunningWrites(), changes)
+
+    /** Makes [change], such as "UPDATE ON orders", go on until it is stopped. */
+    public suspend fun slowDown(change: String): Unit =
+        run(
+            "CREATE VIEW endless AS WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT i FROM n",
+            "CREATE TRIGGER slow AFTER $change BEGIN SELECT count(*) FROM endless; END",
+        )
+
+    /** Until a statement has written something it can still take back. SQLite keeps a journal from then on. */
+    public suspend fun waitForWrite(): Unit =
+        withTimeout(10.seconds) { while (!File("${file.path}-journal").exists()) delay(10) }
 
     /** Runs statements as another program would, past the session under test. */
     public suspend fun run(vararg statements: String) {

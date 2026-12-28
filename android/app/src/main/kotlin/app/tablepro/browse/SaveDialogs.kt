@@ -80,6 +80,10 @@ internal fun DeleteDialog(
             SavingDialog(stringResource(R.string.row_deleting), actions.onStop)
         }
 
+        SaveStep.Stopped -> {
+            SayDialog(stringResource(R.string.delete_rows_failed), body = null, actions.onDismiss)
+        }
+
         is SaveStep.Failed -> {
             SayDialog(stringResource(R.string.delete_rows_failed), errorDetails(step.error), actions.onDismiss)
         }
