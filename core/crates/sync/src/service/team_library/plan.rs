@@ -18,7 +18,9 @@ use uuid::Uuid;
 
 use super::secrets::{SecretTarget, TEAM_SECRETS, applies};
 use crate::api::state::BaseRow;
-use crate::api::team_library::{TeamConnection, TeamEdit, TeamFolder, TeamItemRef, TeamQuery, TeamSecrets};
+use crate::api::team_library::{
+    TeamConnection, TeamEdit, TeamFolder, TeamItemRef, TeamLibraryError, TeamQuery, TeamSecrets,
+};
 use crate::api::transport::DeletedReason;
 
 pub(super) fn kind_of(kind: TeamLibraryKind) -> tablepro_records::Kind {
@@ -38,9 +40,33 @@ pub(super) struct TeamView<'a> {
     pub(super) asked: Vec<TeamLibraryItem>,
     // This device's side of each open conflict over members, whose contested ones the store holds as the team has them.
     pub(super) mine: Vec<TeamLibraryItem>,
+    pub(super) contested: Vec<Contested>,
     // Every move not over yet as the publish began, and those begun since.
     pub(super) moving: Vec<TeamLibraryMove>,
     collided: HashSet<(TeamLibraryKind, String)>,
+}
+
+// What the open conflict on an item asks about; `members` is None when one side deleted the item.
+pub(super) struct Contested {
+    pub(super) kind: TeamLibraryKind,
+    pub(super) id: String,
+    pub(super) members: Option<Vec<String>>,
+}
+
+// What a publish writes, and what a publish of everything leaves to the moves.
+#[derive(Default)]
+pub(super) struct Plan {
+    pub(super) writes: Vec<Planned>,
+    pub(super) left_out: Vec<TeamItemRef>,
+}
+
+impl From<Vec<Planned>> for Plan {
+    fn from(writes: Vec<Planned>) -> Self {
+        Self {
+            writes,
+            ..Self::default()
+        }
+    }
 }
 
 // The ids of the bases the team still has: an item that was deleted collides with nothing.
@@ -157,6 +183,7 @@ impl<'a> TeamView<'a> {
             local,
             asked: Vec::new(),
             mine: Vec::new(),
+            contested: Vec::new(),
             moving: Vec::new(),
             collided,
         }
@@ -538,12 +565,26 @@ pub(super) fn saved_queries(view: &TeamView<'_>, folders: &[TeamFolder], queries
     planned
 }
 
+// What `saved_queries` skips: the moves say what becomes of these.
+pub(super) fn left_to_moves(view: &TeamView<'_>, folders: &[TeamFolder], queries: &[TeamQuery]) -> Vec<TeamItemRef> {
+    let folders = folders.iter().map(|folder| (TeamLibraryKind::Folder, folder.id));
+    let queries = queries.iter().map(|query| (TeamLibraryKind::Query, query.id));
+    folders
+        .chain(queries)
+        .map(|(kind, entity)| TeamItemRef {
+            kind,
+            id: view.stored_id(kind, entity),
+        })
+        .filter(|item| view.moving(item.kind, &item.id))
+        .collect()
+}
+
 // An edit of the team's own copies: what the person changed since each was opened, over the copy the team has now.
 pub(super) fn edits(
     view: &TeamView<'_>,
     folders: &[TeamEdit<TeamFolder>],
     queries: &[TeamEdit<TeamQuery>],
-) -> Vec<Planned> {
+) -> Result<Vec<Planned>, TeamLibraryError> {
     let known: HashSet<Uuid> = view
         .items
         .iter()
@@ -552,35 +593,31 @@ pub(super) fn edits(
         .chain(folders.iter().map(|folder| folder.edited.id))
         .collect();
     let edited: Vec<TeamFolder> = folders.iter().map(|folder| folder.edited.clone()).collect();
-    let mut planned: Vec<Planned> = parents_first(&edited)
-        .into_iter()
-        .filter_map(|folder| {
-            let opened = folders
-                .iter()
-                .find(|held| held.edited.id == folder.id)
-                .and_then(|held| held.opened.as_ref());
-            edit(
-                view,
-                TeamLibraryKind::Folder,
-                folder.id,
-                opened.map(|folder| folder_fields(view, folder, &folder.parent.into_iter().collect())),
-                folder_fields(view, folder, &known),
-            )
-        })
-        .collect();
-    planned.extend(queries.iter().filter_map(|query| {
-        edit(
+    let mut planned = Vec::new();
+    for folder in parents_first(&edited) {
+        let opened = folders
+            .iter()
+            .find(|held| held.edited.id == folder.id)
+            .and_then(|held| held.opened.as_ref());
+        planned.extend(edit(
+            view,
+            TeamLibraryKind::Folder,
+            folder.id,
+            opened.map(|folder| folder_fields(view, folder, &folder.parent.into_iter().collect())),
+            folder_fields(view, folder, &known),
+        )?);
+    }
+    for query in queries {
+        let opened = query.opened.as_ref();
+        planned.extend(edit(
             view,
             TeamLibraryKind::Query,
             query.edited.id,
-            query
-                .opened
-                .as_ref()
-                .map(|query| query_fields(view, query, &query.folder.into_iter().collect())),
+            opened.map(|query| query_fields(view, query, &query.folder.into_iter().collect())),
             query_fields(view, &query.edited, &known),
-        )
-    }));
-    planned
+        )?);
+    }
+    Ok(planned)
 }
 
 fn same_member(name: &str, left: &Value, right: &Value) -> bool {
@@ -593,33 +630,43 @@ fn same_member(name: &str, left: &Value, right: &Value) -> bool {
     }
 }
 
+// An open conflict's row has the only copy of what this person wrote before, so a member it asks about waits for the
+// choice.
 fn edit(
     view: &TeamView<'_>,
     kind: TeamLibraryKind,
     entity: Uuid,
     opened: Option<Value>,
     edited: Value,
-) -> Option<Planned> {
+) -> Result<Option<Planned>, TeamLibraryError> {
     let id = view.stored_id(kind, entity);
     if view.tangled(kind, &id, &edited) {
-        return None;
+        return Ok(None);
     }
     let members = || schema(kind_of(kind)).fields.iter().map(|field| field.key);
-    let unchanged = opened
-        .as_ref()
-        .is_some_and(|opened| members().all(|name| same_member(name, opened, &edited)));
-    if unchanged {
-        return None;
+    let same = |copy: &Value| members().all(|name| same_member(name, copy, &edited));
+    if opened.as_ref().is_some_and(&same) {
+        return Ok(None);
     }
-    let Some(held) = view.held(kind, &id).map(|held| held.fields.clone()) else {
-        return Some(view.upsert(kind, id, edited, false));
-    };
-    let mine = view
-        .mine
+    let named = |item: &&TeamLibraryItem| item.kind == kind && library_ids_match(&item.id, &id);
+    let conflict = view
+        .contested
         .iter()
-        .find(|item| item.kind == kind && library_ids_match(&item.id, &id))
-        .map(|item| item.fields.clone());
-    let mut fields = mine.unwrap_or_else(|| held.clone());
+        .find(|held| held.kind == kind && library_ids_match(&held.id, &id));
+    let mine = view.mine.iter().chain(&view.asked).find(named).map(|item| &item.fields);
+    let held = view.held(kind, &id).map(|held| held.fields.clone());
+    let held = match (held, conflict) {
+        (Some(held), None | Some(Contested { members: Some(_), .. })) => held,
+        (None, None) => return Ok(Some(view.upsert(kind, id, edited, false))),
+        _ if mine.is_some_and(same) => return Ok(None),
+        _ => return Err(TeamLibraryError::InConflict),
+    };
+    let asked = |name: &str| {
+        conflict
+            .and_then(|conflict| conflict.members.as_ref())
+            .is_some_and(|members| members.iter().any(|member| member == name))
+    };
+    let mut fields = mine.unwrap_or(&held).clone();
     let mut base = held.clone();
     let mut changed = false;
     let mut contested = false;
@@ -633,6 +680,9 @@ fn edit(
         if unnamed && edited.get(name).is_none() {
             continue;
         }
+        if asked(name) {
+            return Err(TeamLibraryError::InConflict);
+        }
         changed = true;
         put(&mut fields, name, edited.get(name));
         let as_opened = opened
@@ -644,23 +694,23 @@ fn edit(
         }
     }
     if !changed {
-        return None;
+        return Ok(None);
     }
     if contested {
-        return Some(Planned::Contest {
+        return Ok(Some(Planned::Contest {
             kind,
             id,
             base,
             fields,
             theirs: held,
-        });
+        }));
     }
-    Some(Planned::Put {
+    Ok(Some(Planned::Put {
         kind,
         id,
         fields,
         own: false,
-    })
+    }))
 }
 
 fn put(fields: &mut Value, name: &str, value: Option<&Value>) {

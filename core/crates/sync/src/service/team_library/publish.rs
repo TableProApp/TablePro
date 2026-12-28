@@ -17,7 +17,7 @@ use super::super::library_seal::{CAPABILITY, pinned};
 use super::super::{ServiceSync, Session, begin};
 use super::ledger::Ledger;
 use super::placed::Placed;
-use super::plan::{Planned, TeamView, kind_of, same_item, secret_targets};
+use super::plan::{Plan, Planned, TeamView, kind_of, same_item, secret_targets};
 use super::secrets::{EnvelopeWrites, drop_kept};
 use super::unsent::{Unsent, settled};
 use super::writes;
@@ -35,7 +35,7 @@ impl ServiceSync {
     pub(super) async fn publish(
         &self,
         team: TeamId,
-        plan: impl FnOnce(&TeamView<'_>) -> Vec<Planned> + Send,
+        plan: impl FnOnce(&TeamView<'_>) -> Result<Plan, TeamLibraryError> + Send,
         secrets: &[TeamConnection],
     ) -> Result<TeamPublish, SyncError> {
         let scope = ScopeName::Team(team);
@@ -61,7 +61,7 @@ impl ServiceSync {
     async fn publish_named(
         &self,
         scope: ScopeName,
-        plan: impl FnOnce(&TeamView<'_>) -> Vec<Planned> + Send,
+        plan: impl FnOnce(&TeamView<'_>) -> Result<Plan, TeamLibraryError> + Send,
         secrets: &[TeamConnection],
     ) -> Result<TeamPublish, SyncError> {
         let shown = self.team_items(scope).await?;
@@ -80,10 +80,14 @@ impl ServiceSync {
         let mut view = TeamView::new(&items, &bases, &local);
         view.asked = self.asked_about(scope).await?;
         view.mine = self.mine_in_conflict(scope).await?;
+        view.contested = self.contested_in(scope).await?;
         let rows = self.live_rows().await?;
         view.moving = moving.into_iter().chain(rows.iter().cloned()).collect();
         let targets = secret_targets(&view, &shown, secrets);
-        let planned = plan(&view);
+        let Plan {
+            writes: planned,
+            left_out,
+        } = plan(&view)?;
         let ledger = Ledger {
             changed: edited_on_the_way(scope, &rows, &view, &planned),
             ..Ledger::default()
@@ -108,6 +112,7 @@ impl ServiceSync {
         if planned.is_empty() && envelopes.is_empty() {
             return Ok(TeamPublish {
                 secrets_left_out: envelopes.left_out,
+                left_out,
                 ..TeamPublish::default()
             });
         }
@@ -130,6 +135,7 @@ impl ServiceSync {
             publish.problem = self.envelope_refusal(scope, &envelopes).await?;
         }
         publish.secrets_left_out = envelopes.left_out;
+        publish.left_out = left_out;
         Ok(publish)
     }
 
@@ -189,6 +195,8 @@ impl ServiceSync {
         moves: Ledger,
         read: &Arc<tablepro_account::PolicyRead>,
     ) -> Result<(), SyncError> {
+        // This save's questions take the place of an earlier save's, whose answers may be nowhere else yet.
+        self.ask_saved(scope, Some(read)).await?;
         let open: HashMap<RecordKey, ConflictRow> = begin(&self.state)
             .await?
             .scan(&RowRange::Scope(Table::Conflicts, scope))

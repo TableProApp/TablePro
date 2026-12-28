@@ -11,9 +11,10 @@ use tablepro_records::record_id::library_ids_match;
 use tablepro_storage::{TeamLibraryCopy, TeamLibraryItem, TeamLibraryKind};
 
 use super::super::{PassReport, ServiceSync, Session, begin};
+use super::plan::Contested;
 use super::secrets::{connection_of, drop_kept};
 use super::{against_deletion, library_kind, over_removal, team_of};
-use crate::adapters::conflict::settled;
+use crate::adapters::conflict::{contested, settled};
 use crate::api::control::{ConflictChoice, conflict_digest};
 use crate::api::error::SyncError;
 use crate::api::ids::{KindName, RecordKey, ScopeName};
@@ -217,6 +218,24 @@ impl ServiceSync {
                     kind: key.kind.known().and_then(library_kind)?,
                     id: key.record_id,
                     fields,
+                }),
+                _ => None,
+            })
+            .collect())
+    }
+
+    // What each open conflict asks about: the members, or None for the whole item, which one side deleted.
+    pub(super) async fn contested_in(&self, scope: ScopeName) -> Result<Vec<Contested>, SyncError> {
+        Ok(begin(&self.state)
+            .await?
+            .scan(&RowRange::Scope(Table::Conflicts, scope))
+            .await?
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Conflict(row) => Some(Contested {
+                    kind: row.key.kind.known().and_then(library_kind)?,
+                    members: (row.mine.is_some() && row.theirs.is_some()).then(|| contested(&row)),
+                    id: row.key.record_id,
                 }),
                 _ => None,
             })

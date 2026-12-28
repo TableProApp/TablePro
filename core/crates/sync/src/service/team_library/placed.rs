@@ -5,7 +5,7 @@
     reason = "record fields compare as JSON values, as Postgres jsonb does, so member order carries nothing"
 )]
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -185,6 +185,29 @@ impl Placed {
             keyword: self.keyword.clone(),
             connection: self.connection.clone(),
         }
+    }
+
+    // The members `content` reads that the copies disagree on, by their names in a team's record.
+    pub(super) fn differing(&self, other: &Self) -> Vec<String> {
+        let connection = |item: &Self| item.connection.as_ref().map(|id| id.to_lowercase());
+        let known = [
+            ("name", self.name != other.name),
+            ("query", self.query != other.query),
+            ("keyword", self.keyword != other.keyword),
+            ("connection_client_id", connection(self) != connection(other)),
+        ];
+        let (mine, theirs) = (self.newer(), other.newer());
+        let newer: BTreeSet<&String> = mine
+            .keys()
+            .chain(theirs.keys())
+            .filter(|name| mine.get(*name) != theirs.get(*name))
+            .collect();
+        known
+            .into_iter()
+            .filter(|(_, differs)| *differs)
+            .map(|(name, _)| name.to_owned())
+            .chain(newer.into_iter().cloned())
+            .collect()
     }
 
     fn team_fields(&self, parent: Option<&str>) -> Value {

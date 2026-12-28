@@ -34,7 +34,7 @@ use crate::api::transport::RejectedCode;
 pub(super) const CAPABILITY: &str = "sealed_library";
 
 // What a pinned team on a server from before sealed libraries reports.
-const SERVER_TOO_OLD: &str = "sync.server_too_old";
+pub(super) const SERVER_TOO_OLD: &str = "sync.server_too_old";
 
 pub(super) const ROTATION_DUE: &str = "sync.team_library.rotation_due";
 

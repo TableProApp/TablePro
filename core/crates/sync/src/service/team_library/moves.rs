@@ -240,12 +240,14 @@ impl ServiceSync {
         let mut fresh = Vec::new();
         let mut folders = Vec::new();
         for item in items {
-            let row = rows.iter().find(|row| row.row.names(item.kind, &item.id));
+            // With its source gone, a move has nothing left to end, and the copy in the target is the query.
+            let row = rows
+                .iter()
+                .find(|row| row.row.names(item.kind, &item.id))
+                .filter(|row| row.has_source || row.to != request.from);
             match row {
                 Some(row) if row.is(request.to, request.from, &item.item()) => {
-                    if row.source.is_none() {
-                        begun.refused.push(refusal(item.item(), &TeamLibraryError::StillMoving));
-                    } else if row.source_changed() || item.content() != row.row.source {
+                    if row.source_changed() || item.content() != row.row.source {
                         begun.refused.push(refusal(item.item(), &TeamLibraryError::ItemDiffers));
                     } else if item.kind == TeamLibraryKind::Folder {
                         folders.push((item, row));
@@ -299,6 +301,9 @@ impl ServiceSync {
     }
 
     async fn undone(&self, row: &Judged) -> Result<bool, SyncError> {
+        if row.row.undone && row.target.is_none() {
+            return Ok(true);
+        }
         let goes = row.can_take_back();
         if goes {
             self.take_back(row, Ledger::over(&row.row)).await?;
@@ -566,14 +571,14 @@ impl ServiceSync {
                         QueryMoveState::Differs {
                             source: source.copy(),
                             target: target.copy(),
-                            fields: Vec::new(),
+                            fields: source.differing(target),
                             source_changed: judged.source_changed(),
                             target_changed: !target.is_expected(&judged.row) && !target.is_written_by(&judged.row),
                             keeps_both: !judged.can_take_back(),
                             newer_fields: judged.to == LibraryPlace::Personal && !source.newer().is_empty(),
                         }
                     }
-                    Verdict::Waits | Verdict::Done | Verdict::Refused { .. } | Verdict::Stays(_) => {
+                    Verdict::Waits | Verdict::Done | Verdict::Refused { .. } | Verdict::Stays(_) | Verdict::Undo => {
                         QueryMoveState::Waiting
                     }
                 };
@@ -603,6 +608,7 @@ impl ServiceSync {
     pub(super) async fn answer_move(&self, answer: QueryMoveAnswer) -> Result<bool, SyncError> {
         self.signed_in()?;
         let session = self.session.lock().await;
+        self.finish_saves().await?;
         let judged = self.judge(session.body.as_ref(), None).await?;
         let judged = judged
             .into_iter()
@@ -663,11 +669,19 @@ impl ServiceSync {
         to: LibraryPlace,
     ) -> Result<(), SyncError> {
         self.signed_in()?;
-        let _session = self.session.lock().await;
+        let session = self.session.lock().await;
         let mut over = self.move_rows().await?;
         over.retain(|row| {
             row.ended.is_some() && row.names(item.kind, &item.id) && (&row.from, &row.to) == (&wire(from), &wire(to))
         });
+        // One whose source is gone has nothing to ask, and may wait for good.
+        let judged = self.judge(session.body.as_ref(), None).await?;
+        over.extend(
+            judged
+                .into_iter()
+                .filter(|judged| judged.is(from, to, item) && !judged.has_source)
+                .map(|judged| judged.row),
+        );
         self.update_ledger(Ledger {
             over,
             ..Ledger::default()
