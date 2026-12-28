@@ -22,9 +22,13 @@ private final class KeyedDriver: PluginDriverStub, @unchecked Sendable {
     private let keys: [String: [String]]
     private let relaxes: Bool
     private let refusesInsertsInto: String?
+    private let hasNullableKeys: Bool
+    private let unreadableKeysOf: String?
 
     init(
         keys: [String: [String]] = [:],
+        hasNullableKeys: Bool = false,
+        unreadableKeysOf: String? = nil,
         relaxes: Bool = false,
         // What each count of a key's broken rows answers, in turn. The last one repeats.
         brokenRowCounts: [Int] = [0],
@@ -34,6 +38,8 @@ private final class KeyedDriver: PluginDriverStub, @unchecked Sendable {
     ) {
         self.supportsTransactions = supportsTransactions
         self.keys = keys
+        self.hasNullableKeys = hasNullableKeys
+        self.unreadableKeysOf = unreadableKeysOf
         self.relaxes = relaxes
         self.brokenRowCounts = brokenRowCounts
         self.refusesInsertsInto = refusesInsertsInto
@@ -53,16 +59,24 @@ private final class KeyedDriver: PluginDriverStub, @unchecked Sendable {
     func quoteIdentifier(_ name: String) -> String { "`\(name)`" }
 
     func fetchForeignKeys(table: String, schema: String?) async throws -> [PluginForeignKeyInfo] {
-        (keys[table] ?? []).map {
+        if table == unreadableKeysOf { throw DatabaseError.queryFailed("no access") }
+        return (keys[table] ?? []).map {
             PluginForeignKeyInfo(
-                name: "fk_\(table)_\($0)", column: "id", referencedTable: $0, referencedColumn: "id",
+                name: "fk_\(table)_\($0)", column: "\($0)_id", referencedTable: $0, referencedColumn: "id",
                 referencedDatabase: nil, referencedSchema: "shop"
             )
         }
     }
 
     func fetchColumns(table: String, schema: String?) async throws -> [PluginColumnInfo] {
-        [PluginColumnInfo(name: "id", dataType: "int")]
+        [PluginColumnInfo(name: "id", dataType: "int", isNullable: false, isPrimaryKey: true)]
+            + (keys[table] ?? []).map { PluginColumnInfo(name: "\($0)_id", dataType: "int", isNullable: hasNullableKeys) }
+    }
+
+    func fetchAllForeignKeys(schema: String?) async throws -> [String: [PluginForeignKeyInfo]] {
+        var found: [String: [PluginForeignKeyInfo]] = [:]
+        for table in keys.keys { found[table] = try await fetchForeignKeys(table: table, schema: schema) }
+        return found
     }
 
     func sessionTransactionState() async -> PluginSessionTransactionState {
@@ -92,6 +106,7 @@ private final class KeyedDriver: PluginDriverStub, @unchecked Sendable {
     }
 
     func execute(query: String) async throws -> PluginQueryResult {
+        guard !query.hasPrefix("SELECT @@") else { return .empty }
         guard query.hasPrefix("SELECT COUNT(*)") else {
             record(Self.event(of: query))
             return .empty
@@ -207,9 +222,49 @@ struct TableTransferKeyOrderTests {
         _ = try await transfer(["labels", "staff"], into: destination)
 
         #expect(destination.events == [
-            "begin", "relax", "count", "count", "check again",
-            "relax", "insert labels", "insert staff", "count", "count", "check again", "commit",
+            "begin", "relax", "count", "count", "insert labels", "insert staff",
+            "count", "count", "check again", "commit",
         ])
+    }
+
+    @Test("A table whose keys cannot be read keeps the checks on for the tables written with it")
+    func unreadableKeysKeepTheChecks() async throws {
+        let destination = KeyedDriver(
+            keys: ["Employee": ["Employee", "Department"]], unreadableKeysOf: "Department", relaxes: true)
+        _ = try await transfer(["Employee", "Department"], into: destination, deleteExistingRows: true)
+
+        #expect(!destination.events.contains("relax"))
+        #expect(destination.events.last == "commit")
+    }
+
+    @Test("A table that points at itself is emptied key first, in the transaction that fills it again")
+    func selfReferenceIsClearedFirst() async throws {
+        let destination = KeyedDriver(keys: ["Employee": ["Employee"]], hasNullableKeys: true, relaxes: true)
+        _ = try await transfer(["Employee"], into: destination, deleteExistingRows: true)
+
+        #expect(destination.events == [
+            "begin", "update Employee", "delete Employee", "relax", "count", "insert Employee", "count", "check again", "commit",
+        ])
+    }
+
+    @Test("Tables that point at each other are emptied after one key between them is cleared")
+    func circleIsClearedFirst() async throws {
+        let destination = KeyedDriver(keys: ["labels": ["staff"], "staff": ["labels"]], hasNullableKeys: true)
+        _ = try await transfer(["labels", "staff"], into: destination, deleteExistingRows: true)
+
+        #expect(destination.events == [
+            "begin", "update labels", "delete staff", "delete labels", "insert labels", "insert staff", "commit",
+        ])
+    }
+
+    @Test("No key is cleared where nothing could put it back", arguments: [true, false])
+    func nothingIsClearedWithoutARollback(joinsUserTransaction: Bool) async throws {
+        let destination = KeyedDriver(
+            keys: ["Employee": ["Employee"]], hasNullableKeys: true, inUserTransaction: joinsUserTransaction)
+        _ = try await transfer(
+            ["Employee"], into: destination, deleteExistingRows: true, wrapInTransaction: joinsUserTransaction)
+
+        #expect(destination.events == ["delete Employee", "insert Employee"])
     }
 
     @Test("Rows a key would have refused are taken back")

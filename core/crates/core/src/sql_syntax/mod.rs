@@ -31,6 +31,7 @@ mod source_table;
 mod state_changing_functions;
 mod statement_access;
 mod statement_tokens;
+mod unanswered;
 
 pub use builtin_snippet::{BuiltinSnippet, builtin_snippets};
 pub use catalog_change::{changes_catalog, may_change_database, used_database};
@@ -54,3 +55,4 @@ pub use source_table::{
     SourceItem, SourceName, SourceRefusal, SourceTable, same_name, source_columns_for_result, source_table,
 };
 pub use statement_access::{StatementAccess, sqlite_pragma_reports, statement_access};
+pub use unanswered::may_last_unanswered;

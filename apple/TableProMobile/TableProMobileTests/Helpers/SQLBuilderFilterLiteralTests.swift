@@ -97,6 +97,24 @@ struct SQLBuilderFilterLiteralTests {
         )
     }
 
+    @Test("A search for a whole FLOAT compares the stored value beside the server's six digits")
+    func mysqlSearchFindsAWholeFloat() {
+        let float = [ColumnInfo(name: "f", typeName: "FLOAT")]
+        let count = { (text: String, type: DatabaseType) in
+            SQLBuilder.buildSearchCount(table: "t", schema: nil, type: type, searchText: text, searchColumns: float)
+        }
+        #expect(count("3.1415927", .mysql)
+            == "SELECT COUNT(*) FROM `t` WHERE (CAST(`f` AS CHAR) LIKE '%3.1415927%' OR `f` = 3.1415927410125732)")
+        #expect(count("pi", .mysql) == "SELECT COUNT(*) FROM `t` WHERE (CAST(`f` AS CHAR) LIKE '%pi%')")
+        #expect(count("0.1", .duckdb).contains("0.10000000149011612") == false)
+    }
+
+    @Test("A search with no column to look in finds nothing")
+    func searchWithoutColumnsFindsNothing() {
+        #expect(SQLBuilder.buildSearchCount(table: "t", schema: nil, type: .mysql, searchText: "a", searchColumns: [])
+            == "SELECT COUNT(*) FROM `t` WHERE (1 = 0)")
+    }
+
     @Test("A MySQL search keeps a backslash literal through the string and the pattern")
     func mysqlSearchBackslashIsLiteral() {
         #expect(search(.mysql, #"a\b"#) == #"SELECT COUNT(*) FROM `t` WHERE (CAST(`name` AS CHAR) LIKE '%a\\\\b%')"#)

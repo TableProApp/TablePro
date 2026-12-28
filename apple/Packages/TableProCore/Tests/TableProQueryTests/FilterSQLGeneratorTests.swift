@@ -686,4 +686,46 @@ struct FilterSQLGeneratorTests {
             #expect(mysqlJSONClause(.equal, "5", typeName: "longtext", databaseType: databaseType) == "WHERE `doc` = '5'")
         }
     }
+
+    @Test("A FLOAT filter on MySQL compares the stored value, and a pattern keeps its text",
+          arguments: [DatabaseType.mysql, .mariadb, .tidb])
+    func mysqlFloatFilter(type: DatabaseType) {
+        let column = ColumnInfo(name: "f", typeName: "float")
+        #expect(engineClause(type, column, "3.1415927") == "WHERE \"f\" = 3.1415927410125732")
+        #expect(engineClause(type, column, "0.1", op: .greaterThan) == "WHERE \"f\" > 0.10000000149011612")
+        #expect(engineClause(type, column, "0.1, 16777217, abc", op: .in)
+            == "WHERE \"f\" IN (0.10000000149011612, 16777217, 'abc')")
+        #expect(engineClause(type, ColumnInfo(name: "f", typeName: "float(20,10)"), "3.1415927410, 2", op: .in)
+            == "WHERE \"f\" IN (3.1415927410125732, 2.0)")
+        #expect(engineClause(type, column, "0.1", op: .contains).contains("0.1%"))
+        #expect(engineClause(type, ColumnInfo(name: "f", typeName: "double"), "0.1") == "WHERE \"f\" = 0.1")
+    }
+
+    @Test("Another engine's FLOAT keeps the number as typed", arguments: [DatabaseType.oceanbase, .starrocks, .duckdb])
+    func otherFloatFilters(type: DatabaseType) {
+        #expect(engineClause(type, ColumnInfo(name: "f", typeName: "float"), "0.1") == "WHERE \"f\" = 0.1")
+    }
+
+    @Test("A FLOAT key compares the stored value, whatever text it was shown as")
+    func mysqlFloatKey() {
+        let float = ColumnInfo(name: "f", typeName: "float")
+        let scaled = ColumnInfo(name: "f", typeName: "float(20,10)")
+        #expect(FilterColumnKind.keyLiteral("3.1415927", column: float, databaseType: .mysql) == .number("3.1415927410125732"))
+        #expect(FilterColumnKind.keyLiteral("3.1415927410", column: scaled, databaseType: .mariadb)
+            == .number("3.1415927410125732"))
+        #expect(FilterColumnKind.keyLiteral("0.1", column: float, databaseType: .oceanbase) == .number("0.1"))
+        // Shown by a column that became a DOUBLE since its type was read. 16777216.0 would be another row.
+        #expect(FilterColumnKind.keyLiteral("16777217", column: float, databaseType: .mysql) == .number("16777217"))
+    }
+
+    @Test("Only a MySQL, MariaDB or TiDB table has cut FLOAT columns")
+    func cutFloatNames() {
+        let columns = [("id", "int"), ("f", "float"), ("g", "float(7,2)"), ("h", "FLOAT UNSIGNED")]
+            .map { ColumnInfo(name: $0.0, typeName: $0.1) }
+        #expect(FilterColumnKind.cutFloatNames(columns, databaseType: .tidb) == ["f", "h"])
+        #expect(FilterColumnKind.cutFloatNames(columns, databaseType: .postgresql).isEmpty)
+        #expect(FilterColumnKind.cutFloatNames(columns, databaseType: .oceanbase).isEmpty)
+        let unnamed = [ColumnInfo(name: "café", typeName: "float", isReadOnlyByStar: true)]
+        #expect(FilterColumnKind.cutFloatNames(unnamed, databaseType: .mysql).isEmpty)
+    }
 }

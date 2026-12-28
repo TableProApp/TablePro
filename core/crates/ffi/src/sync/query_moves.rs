@@ -61,8 +61,9 @@ pub struct QueryMoveStatusInfo {
 pub enum QueryMoveKeepTag {
     // Also takes back a move that still waits.
     Source,
-    // `sync.changed` when the source is no longer the copy the person was shown.
-    Target { source: String },
+    // `shown` is the source as the person saw it, and `sync.changed` says it is another by now. Not `source`: C# takes a
+    // field and a variant of one name for the same thing.
+    Target { shown: String },
 }
 
 fn place(tag: QueryPlaceTag) -> Result<LibraryPlace, CoreError> {
@@ -114,7 +115,7 @@ fn status_info(status: QueryMoveStatus) -> QueryMoveStatusInfo {
 fn keep(tag: QueryMoveKeepTag) -> QueryMoveKeep {
     match tag {
         QueryMoveKeepTag::Source => QueryMoveKeep::Source,
-        QueryMoveKeepTag::Target { source } => QueryMoveKeep::Target { source },
+        QueryMoveKeepTag::Target { shown } => QueryMoveKeep::Target { source: shown },
     }
 }
 
@@ -280,7 +281,7 @@ mod tests {
             panic!("{:?}", shown.state);
         };
         assert_eq!(
-            keep(QueryMoveKeepTag::Target { source }),
+            keep(QueryMoveKeepTag::Target { shown: source }),
             QueryMoveKeep::Target {
                 source: "seen".to_owned()
             }

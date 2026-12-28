@@ -74,6 +74,9 @@ pub enum ScriptEntry {
         in_transaction: bool,
         /// What else the session held when the batch was sent.
         session_state: BTreeSet<SessionStateKind>,
+        /// The connection went before the server answered, and what the batch did may have lasted: it commits the open
+        /// transaction, or it writes outside of one.
+        outcome_unknown: bool,
     },
     Cancelled,
     TimedOut {

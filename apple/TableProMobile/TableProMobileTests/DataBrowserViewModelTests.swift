@@ -1255,6 +1255,57 @@ struct DataBrowserViewModelTests {
         #expect(query == "SELECT `my_row_id`, `status` FROM `events` LIMIT {limit} OFFSET 0")
     }
 
+    @Test("A MySQL page sorts and pages a FLOAT column by the column itself")
+    func pageSelectsWholeFloats() async {
+        let columns = [
+            ColumnInfo(name: "id", typeName: "int", isPrimaryKey: true, ordinalPosition: 0),
+            ColumnInfo(name: "f", typeName: "float", ordinalPosition: 1)
+        ]
+        let sort = SortState(columns: [SortColumn(name: "f", ascending: true)])
+        let query = await firstPageQuery(.mysql, columns: columns, sort: sort)
+        #expect(query == "SELECT *, `f` + 0e0 AS `tablepro_whole_float_f` FROM `events` "
+            + "ORDER BY `f` ASC, `id` ASC LIMIT {limit} OFFSET 0")
+    }
+
+    @Test("A FLOAT column dropped elsewhere fails one page, and the next load reads the columns again")
+    func failedPageReadsTheColumnsAgain() async {
+        let id = ColumnInfo(name: "id", typeName: "int", isPrimaryKey: true, ordinalPosition: 0)
+        let driver = MockDatabaseDriver()
+        driver.scriptedColumns = [id, ColumnInfo(name: "f", typeName: "float", ordinalPosition: 1)]
+        driver.scriptedExecuteResults = [.failure(MockDatabaseDriver.MockError.scripted)]
+        let vm = DataBrowserViewModel()
+        vm.attach(session: makeSession(driver: driver), table: TableInfo(name: "users"), databaseType: .mysql, host: "localhost")
+        await vm.load(isInitial: true)
+        #expect(vm.loadError != nil)
+
+        driver.scriptedColumns = [id]
+        driver.scriptedExecuteResults = [
+            .success(QueryResult(columns: [id], rows: [["1"]], rowsAffected: 0, executionTime: 0))
+        ]
+        await vm.load()
+        #expect(vm.loadError == nil)
+        #expect(driver.executedQueries.contains { $0.hasPrefix("SELECT * FROM `users` LIMIT") })
+    }
+
+    // A save reads the column back this way, and showed six digits again.
+    @Test("A MySQL FLOAT read back by its key is read whole")
+    func storedFloatIsReadWhole() async throws {
+        let driver = MockDatabaseDriver()
+        driver.scriptedColumns = [
+            ColumnInfo(name: "id", typeName: "int", isPrimaryKey: true, ordinalPosition: 0),
+            ColumnInfo(name: "f", typeName: "float", ordinalPosition: 1)
+        ]
+        let vm = DataBrowserViewModel()
+        vm.attach(session: makeSession(driver: driver), table: TableInfo(name: "users"), databaseType: .mysql, host: "localhost")
+        await vm.load(isInitial: true)
+        driver.scriptedExecuteResults = [
+            .success(QueryResult(columns: [], rows: [["3.1415927"]], rowsAffected: 0, executionTime: 0))
+        ]
+        #expect(try await vm.loadFullValue(driver: driver, ref: bodyRef("f"), databaseType: .mysql, schema: nil) == "3.1415927")
+        #expect(driver.executedQueries.last
+            == "SELECT `f`, `f` + 0e0 AS `tablepro_whole_float_f` FROM `users` WHERE `id` = 1 LIMIT 1")
+    }
+
     @Test("A key column the user sorts by is not repeated")
     func userSortOnAKeyColumnIsNotRepeated() async {
         let sort = SortState(columns: [SortColumn(name: "id", ascending: false)])

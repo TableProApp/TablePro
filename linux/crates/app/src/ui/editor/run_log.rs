@@ -217,9 +217,13 @@ pub(super) fn entry_kind(entry: ScriptEntry, views: &ResultViews, statement: &Us
             lost,
             in_transaction,
             session_state,
+            outcome_unknown,
         } => EntryKind::Failed {
             file_access_off: matches!(error.cause(), DriverError::FileAccessOff { .. }),
-            message: failed_message(&error, lost, in_transaction, &session_state),
+            message: match outcome_unknown {
+                true => unknown_outcome_message(&error, in_transaction, &session_state),
+                false => failed_message(&error, lost, in_transaction, &session_state),
+            },
             error_char,
         },
         ScriptEntry::Cancelled => EntryKind::Cancelled,
@@ -227,6 +231,25 @@ pub(super) fn entry_kind(entry: ScriptEntry, views: &ResultViews, statement: &Us
             limit,
             server_cancelled,
         },
+    }
+}
+
+// The server may have done what it was sent, so the message may say neither that it failed nor that it was undone.
+fn unknown_outcome_message(
+    error: &DriverError,
+    in_transaction: bool,
+    session_state: &BTreeSet<SessionStateKind>,
+) -> String {
+    let lost = failed_message(error, true, false, session_state);
+    match in_transaction {
+        true => crate::i18n::gettext_f(
+            "{error} It is not known whether the transaction was committed. Check the data before you run it again.",
+            &[("error", &lost)],
+        ),
+        false => crate::i18n::gettext_f(
+            "{error} The server may have run the statement. Check the data before you run it again.",
+            &[("error", &lost)],
+        ),
     }
 }
 

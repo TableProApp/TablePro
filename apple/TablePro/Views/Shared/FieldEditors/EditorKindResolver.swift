@@ -46,7 +46,8 @@ internal enum EditorKindResolver {
         isBinaryValue: Bool = false,
         revealsInvisibleCharacters: Bool = false
     ) -> FieldEditorKind {
-        // Ahead of the display format: a vector column offers none to choose.
+        // Ahead of the display format: a vector column offers none to choose. MySQL sends a vector as bytes.
+        if type.isVectorType, isBinaryValue { return .blobHex }
         if opensVectorEditor(columnType: type, value: originalValue) {
             return .vector
         }

@@ -49,7 +49,7 @@ pub use config::{SshAuth, SshConfig};
 pub use destination::SshDestination;
 pub use forget_error::ForgetHostKeyError;
 #[cfg(feature = "in-process")]
-pub use in_process::{InProcessForward, InProcessSession, InProcessSsh};
+pub use in_process::{AppKey, AppKeyPublicHalf, InProcessForward, InProcessSession, InProcessSsh, app_key};
 pub use prompt::AskpassPrompt;
 pub use shell::{ShellPermit, SshShellError};
 

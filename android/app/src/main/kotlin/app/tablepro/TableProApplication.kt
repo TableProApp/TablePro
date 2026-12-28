@@ -2,6 +2,8 @@ package app.tablepro
 
 import android.app.Application
 import android.os.StrictMode
+import androidx.lifecycle.ProcessLifecycleOwner
+import app.tablepro.background.BackgroundWork
 import app.tablepro.interop.TableProCore
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.Deferred
@@ -13,8 +15,16 @@ class TableProApplication : Application() {
     @Inject
     lateinit var core: Deferred<TableProCore>
 
+    @Inject
+    lateinit var signals: PlatformSignals
+
+    @Inject
+    lateinit var background: BackgroundWork
+
     override fun onCreate() {
         super.onCreate()
         if (BuildConfig.DEBUG) StrictMode.enableDefaults()
+        signals.follow(ProcessLifecycleOwner.get())
+        background.watch()
     }
 }

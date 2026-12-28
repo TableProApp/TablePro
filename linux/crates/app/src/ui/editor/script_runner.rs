@@ -736,6 +736,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_loss_before_the_answer_does_not_say_what_the_server_did() {
+        for (sql, transaction, told) in [
+            (
+                "COMMIT",
+                TransactionState::InTransaction,
+                "It is not known whether the transaction was committed.",
+            ),
+            (
+                "UPDATE a SET x = 1",
+                TransactionState::Idle,
+                "The server may have run the statement.",
+            ),
+        ] {
+            let mut runs = Replies::default();
+            runs.once(FakeRun::completed(Vec::new()).leaving(transaction));
+            runs.always(FakeRun::session_error(DriverError::ConnectionLost {
+                during: LossPhase::Statement,
+            }));
+            let (session, _) = session_opening(vec![Arc::new(FakeEditorSession::new(runs))]);
+            let slot = Arc::new(EditorSessionSlot::new());
+
+            run_in_slot(&session, &slot, "BEGIN").await;
+            let lost = run_in_slot(&session, &slot, sql).await;
+
+            let failure = first_failure(&lost);
+            assert!(failure.contains(told), "{failure}");
+            assert!(!failure.contains("rolled back"), "{failure}");
+        }
+    }
+
+    #[tokio::test]
     async fn a_move_to_another_database_says_once_what_goes_with_the_connection() {
         let shop = opening(TransactionState::Idle);
         shop.set_database(Some("shop"));

@@ -156,19 +156,24 @@ struct ManualCommitTests {
     @Test("A call of several writes joining an open transaction takes the engine's savepoint, and nothing else does")
     func oneUnitSavepointFollowsTheFamily() {
         func savepoint(_ family: TransactionEngineFamily, _ state: PluginSessionTransactionState, unit: Bool)
-            -> AgentTransactionGuard.Savepoint? {
+            -> TransactionSavepoint? {
             let protection = AgentTransactionGuard.protection(family: family, sessionState: state, controlsTransaction: false)
             return AgentTransactionGuard.savepoint(family: family, protection: protection, sessionState: state, asOneUnit: unit)
         }
-        #expect(savepoint(.sqlite, .inTransaction, unit: true) == .standard)
-        #expect(savepoint(.mysql, .inTransaction, unit: true) == .standard)
+        let standard = TransactionSavepoint(
+            open: "SAVEPOINT tablepro_agent",
+            release: "RELEASE SAVEPOINT tablepro_agent",
+            rollback: "ROLLBACK TO SAVEPOINT tablepro_agent"
+        )
+        #expect(savepoint(.sqlite, .inTransaction, unit: true) == standard)
+        #expect(savepoint(.mysql, .inTransaction, unit: true) == standard)
         #expect(savepoint(.sqlServer, .inTransaction, unit: true)?.open == "SAVE TRANSACTION tablepro_agent")
         #expect(savepoint(.sqlServer, .inTransaction, unit: true)?.release == nil)
         #expect(savepoint(.oracle, .inTransaction, unit: true)?.release == nil)
         #expect(savepoint(.sqlite, .inTransaction, unit: false) == nil)
         #expect(savepoint(.sqlite, .idle, unit: true) == nil)
         #expect(savepoint(.other, .inTransaction, unit: true) == nil)
-        #expect(savepoint(.postgres, .inTransaction, unit: false) == .standard)
+        #expect(savepoint(.postgres, .inTransaction, unit: false) == standard)
         #expect(savepoint(.duckdb, .inTransaction, unit: true) == nil)
     }
 

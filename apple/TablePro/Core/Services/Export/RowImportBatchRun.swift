@@ -34,33 +34,38 @@ internal struct RowImportBatchPolicy: Sendable, Equatable {
 }
 
 // The order the files run in, so a file's rows find the rows they point to already there.
-internal struct RowImportFileOrder: Equatable, Sendable {
+internal struct RowImportFileOrder: Sendable {
     // Positions in the chosen files. The files stay in the order they were listed where no key links their tables.
     internal let files: [Int]
-    // The files whose tables have to be emptied before any row goes in, children first. A table no key links is left
-    // to its own file, so a file that cannot run leaves it as it was.
-    internal let emptiedFirst: [Int]
+    // Made from `distinctTables(in:)`, so its members are tables and not files.
+    internal let order: ForeignKeyWriteOrder
+    // The members a file asks to empty.
+    internal let emptied: Set<Int>
+    private let runs: [[Int]]
+    private let emptyingRuns: [[Int]]
 
-    internal init(files: [Int], emptiedFirst: [Int] = []) {
+    // `tables` holds each file's table, which two files can share.
+    internal init(tables: [String], emptying: Set<Int>, order: ForeignKeyWriteOrder) {
+        let filesByTable = Dictionary(grouping: tables.indices) { CatalogName(tables[$0]) }
+        let filesOfMember = order.tables.map { filesByTable[CatalogName($0)] ?? [] }
+        let linked = order.groups.contains { $0.members.count > 1 || !$0.selfReferencing.isEmpty }
+        let files = linked ? order.groups.flatMap { $0.members.flatMap { filesOfMember[$0] } } : Array(tables.indices)
+        let runOfFile = Dictionary(uniqueKeysWithValues: files.enumerated().map { ($1, $0) })
         self.files = files
-        self.emptiedFirst = emptiedFirst
+        self.order = order
+        runs = filesOfMember.map { $0.compactMap { runOfFile[$0] } }
+        emptyingRuns = filesOfMember.map { $0.filter(emptying.contains).compactMap { runOfFile[$0] } }
+        emptied = Set(order.tables.indices.filter { filesOfMember[$0].contains(where: emptying.contains) })
     }
 
-    // `tables` holds each file's table, which two files can share, and `order` is made from `distinctTables(in:)`.
-    internal init(tables: [String], emptying: Set<Int>, order: ForeignKeyWriteOrder) {
-        guard order.groups.contains(where: { $0.members.count > 1 }) else {
-            self.init(files: Array(tables.indices))
-            return
-        }
-        let filesByTable = Dictionary(grouping: tables.indices) { CatalogName(tables[$0]) }
-        let distinct = Self.distinctTables(in: tables)
-        func files(of member: Int) -> [Int] { filesByTable[CatalogName(distinct[member])] ?? [] }
-        self.init(
-            files: order.groups.flatMap { $0.members.flatMap(files(of:)) },
-            emptiedFirst: order.groups.filter { $0.members.count > 1 }.flatMap { group in
-                group.members.reversed().flatMap(files(of:)).filter(emptying.contains)
-            }
-        )
+    // Where a table's files are in the run.
+    internal func runs(of member: Int) -> [Int] { runs[member] }
+    internal func emptyingRuns(of member: Int) -> [Int] { emptyingRuns[member] }
+
+    // Emptied before any row goes in, children first. A table no key links is left to its own file, so a file that
+    // cannot run leaves it as it was.
+    internal var linkedGroupsToEmpty: [ForeignKeyWriteOrder.Group] {
+        order.groups.filter { $0.members.count > 1 && !emptied.isDisjoint(with: $0.members) }
     }
 
     internal static func distinctTables(in tables: [String]) -> [String] {
@@ -91,6 +96,8 @@ internal struct RowImportBatchReport: Sendable {
     internal var stopResult: ImportStopResult?
     // Rolled back under Stop and Commit, since the commit would have left these tables empty.
     internal var tablesSpared: [String] = []
+    // Emptied for files that never filled them, with no transaction to bring the rows back.
+    internal var tablesLeftEmpty: [String] = []
 
     internal var rowsKept: Bool {
         switch transaction {
