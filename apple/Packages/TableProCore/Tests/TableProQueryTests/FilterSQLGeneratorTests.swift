@@ -84,6 +84,16 @@ struct FilterSQLGeneratorTests {
             == "WHERE \"d\" LIKE '%2020%' ESCAPE '!'")
     }
 
+    // TO_CHAR writes EUROPE/PARIS where the grid shows Europe/Paris.
+    @Test("A pattern on an Oracle region ignores case, also when asked to match it")
+    func patternsOnARegionIgnoreCase() {
+        let type = "TIMESTAMP(6) WITH TIME ZONE"
+        let clause = typedClause(.contains, "Paris", typeName: type, isCaseSensitive: true)
+        #expect(clause.hasPrefix("WHERE LOWER(CASE WHEN TO_CHAR("))
+        #expect(clause.hasSuffix(" LIKE LOWER('%Paris%') ESCAPE '!'"))
+        #expect(!typedClause(.equal, "2020", typeName: type, isCaseSensitive: true).contains("LOWER"))
+    }
+
     @Test("A date's pattern on another engine keeps the bare column")
     func patternsElsewhere() {
         let filter = TableFilter(columnName: "d", filterOperator: .contains, value: "2020", isCaseSensitive: true)

@@ -153,10 +153,12 @@ public struct FilterSQLGenerator: Sendable {
     private func caseFolding(for filter: TableFilter, column: ColumnInfo?) -> PluginSQLCaseFolding {
         let comparesWithoutCase = Self.comparisonOperators.contains(filter.filterOperator)
             && FilterColumnKind.kind(of: column).map { $0 != .text } ?? false
+        let matchesRegion = !Self.comparisonOperators.contains(filter.filterOperator) && databaseType == .oracle
+            && column.map { OracleTemporalText.ignoresCase(typeName: $0.typeName) } ?? false
         return PluginSQLCaseFolding.resolve(
             style: dialect.caseSensitivityStyle,
             foldFunction: dialect.caseFoldFunction,
-            isCaseSensitive: filter.isCaseSensitive || !filter.filterOperator.supportsCaseSensitivity
+            isCaseSensitive: filter.isCaseSensitive && !matchesRegion || !filter.filterOperator.supportsCaseSensitivity
                 || comparesWithoutCase
         )
     }
