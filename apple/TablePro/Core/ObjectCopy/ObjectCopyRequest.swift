@@ -195,6 +195,12 @@ internal struct ObjectCopyRequest: Sendable {
 
     internal var target: DatabaseEndpoint { destination.endpoint }
 
+    // Only Stop and roll back promises an untouched target. PostgreSQL commits an aborted transaction as a ROLLBACK,
+    // so the other modes commit each batch.
+    internal var runsDataInOneTransaction: Bool {
+        wrapEachTableInTransaction && errorHandling == .stopAndRollback
+    }
+
     internal var tables: [ObjectCopySelection] {
         objects.filter { $0.kind.carriesRows }
     }

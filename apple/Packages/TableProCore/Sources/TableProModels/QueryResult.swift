@@ -46,6 +46,8 @@ public struct ColumnInfo: Sendable, Identifiable {
     public let allowedValues: [String]?
     // `SELECT *` leaves the column out, as it does a MySQL INVISIBLE one.
     public let isInvisible: Bool
+    // A statement that names the column may not find it, so only `SELECT *` is sure to read it.
+    public let isReadOnlyByStar: Bool
 
     public var isServerOwned: Bool {
         isGenerated || rejectsWrittenValues
@@ -64,7 +66,8 @@ public struct ColumnInfo: Sendable, Identifiable {
         isGenerated: Bool = false,
         rejectsWrittenValues: Bool = false,
         allowedValues: [String]? = nil,
-        isInvisible: Bool = false
+        isInvisible: Bool = false,
+        isReadOnlyByStar: Bool = false
     ) {
         self.name = name
         self.typeName = typeName
@@ -79,6 +82,7 @@ public struct ColumnInfo: Sendable, Identifiable {
         self.rejectsWrittenValues = rejectsWrittenValues
         self.allowedValues = allowedValues
         self.isInvisible = isInvisible
+        self.isReadOnlyByStar = isReadOnlyByStar
     }
 
     public func withAllowedValues(_ values: [String]?) -> ColumnInfo {
@@ -86,7 +90,8 @@ public struct ColumnInfo: Sendable, Identifiable {
             name: name, typeName: typeName, isPrimaryKey: isPrimaryKey, isNullable: isNullable,
             defaultValue: defaultValue, comment: comment, characterMaxLength: characterMaxLength,
             ordinalPosition: ordinalPosition, isAutoIncrement: isAutoIncrement, isGenerated: isGenerated,
-            rejectsWrittenValues: rejectsWrittenValues, allowedValues: values, isInvisible: isInvisible
+            rejectsWrittenValues: rejectsWrittenValues, allowedValues: values, isInvisible: isInvisible,
+            isReadOnlyByStar: isReadOnlyByStar
         )
     }
 }

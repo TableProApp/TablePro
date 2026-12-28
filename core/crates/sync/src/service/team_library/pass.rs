@@ -2,7 +2,7 @@
 // 0.88 left once their team is pulled, a team this sign-in no longer reaches, and what Keep Mine or Keep Theirs says of
 // this device's copy.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -11,7 +11,7 @@ use tablepro_records::record_id::library_ids_match;
 use tablepro_storage::{TeamLibraryCopy, TeamLibraryItem, TeamLibraryKind};
 
 use super::super::{PassReport, ServiceSync, Session, begin};
-use super::secrets::drop_kept;
+use super::secrets::{connection_of, drop_kept};
 use super::{against_deletion, library_kind, over_removal, team_of};
 use crate::adapters::conflict::settled;
 use crate::api::control::{ConflictChoice, conflict_digest};
@@ -125,17 +125,38 @@ impl ServiceSync {
 
     // A kept copy waits for the question over its connection, also once a teammate brought that back, or for the publish
     // about to ask it. After Keep Mine it stays until the team has the connection again, and says which envelope is only
-    // a copy.
+    // a copy, and so on while that copy waits here. The value both sides last had of a password goes once nothing waits
+    // against the team's.
     pub(super) async fn drop_uncontested(&self, scope: ScopeName) -> Result<(), SyncError> {
-        if self.team_local(scope).await?.kept_envelopes.is_empty() {
+        let local = self.team_local(scope).await?;
+        if local.kept_envelopes.is_empty() && local.agreed_envelopes.is_empty() && local.left_envelopes.is_empty() {
             return Ok(());
         }
         let mut contested = self.asked_over_removal(scope).await?;
         contested.extend(self.about_to_ask(scope).await?);
         let connections = self.team_connections(scope).await?;
+        let waiting: HashSet<String> = self
+            .unsent_envelopes(scope)
+            .await?
+            .into_iter()
+            .map(|envelope| envelope.id)
+            .filter(|id| connection_of(id).is_some_and(|(connection, _)| connections.team_has(connection)))
+            .collect();
+        let here: HashSet<String> = self
+            .team_envelopes(scope)
+            .await?
+            .into_iter()
+            .map(|envelope| envelope.id)
+            .collect();
         self.update_local(scope, move |local| {
-            drop_kept(&mut local.kept_envelopes, |connection| {
-                connections.comes_back(connection) || contested.iter().any(|id| library_ids_match(id, connection))
+            local.agreed_envelopes.retain(|agreed| waiting.contains(&agreed.id));
+            local.left_envelopes.retain(|left| here.contains(&left.id));
+            local.kept_envelopes.retain(|copy| {
+                waiting.contains(&copy.id)
+                    || connection_of(&copy.id).is_some_and(|(connection, _)| {
+                        connections.comes_back(connection)
+                            || contested.iter().any(|id| library_ids_match(id, connection))
+                    })
             });
         })
         .await
@@ -251,7 +272,13 @@ impl ServiceSync {
                 self.replace_copies(key.scope, &key.record_id, kept, read).await?;
             }
         }
-        self.settle_envelopes(key.scope, &key.record_id, kept.as_ref(), keep, read)
+        let turned_down = match keep {
+            ConflictChoice::KeepMine => ConflictChoice::KeepTheirs,
+            ConflictChoice::KeepTheirs => ConflictChoice::KeepMine,
+        };
+        let turned_down = settled(&row, turned_down);
+        let sides = (kept.as_ref(), turned_down.as_ref());
+        self.settle_envelopes(key.scope, &key.record_id, sides, keep, read)
             .await
     }
 

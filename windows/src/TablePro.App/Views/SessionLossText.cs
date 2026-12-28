@@ -21,6 +21,12 @@ internal static class SessionLossText
     // After the error of the run that lost it.
     public static string After(CoreError failure, SessionLoss loss)
     {
+        if (loss.OutcomeUnknown)
+        {
+            return Strings.Format(
+                loss.InTransaction ? "ScriptLineCommitUnknown" : "ScriptLineWriteUnknown",
+                After(failure, loss with { InTransaction = false, OutcomeUnknown = false }));
+        }
         var error = Strings.Error(failure);
         return loss switch
         {

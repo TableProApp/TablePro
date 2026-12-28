@@ -189,6 +189,14 @@ struct MySQLObjectQueryTests {
         )
     }
 
+    @Test("The columns pointed at are read from every database, whatever case the server stores the names in")
+    func columnsPointedAtCoverEveryDatabase() {
+        let sql = MySQLObjectQueries.columnsPointedAt(schema: "o'brien", table: "Staff")
+        #expect(sql.contains("LOWER(REFERENCED_TABLE_SCHEMA) = LOWER('o''brien')"))
+        #expect(sql.contains("LOWER(REFERENCED_TABLE_NAME) = LOWER('Staff')"))
+        #expect(!sql.contains("WHERE TABLE_SCHEMA"))
+    }
+
     /// One scalar, so a server that answers it with no row at all is telling the driver its catalog
     /// is not this database's: measured on DBLE 3.23, where a direct MySQL always answers one row.
     @Test("The visibility probe is a single scalar count over one catalog")

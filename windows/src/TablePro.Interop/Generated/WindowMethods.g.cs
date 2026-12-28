@@ -77,8 +77,8 @@ namespace TablePro.Interop.Native
         ///  token covers at least one unit.
         ///
         ///  `grammar` is 0 PostgreSQL, 1 MySQL, 2 SQLite, 3 SQL Server,
-        ///  4 ClickHouse, 5 DuckDB, 6 CQL, 7 Redis, 8 MongoDB; the last two have no
-        ///  tokens. `backslash_escapes` is 0 off, 1 on, anything else the
+        ///  4 ClickHouse, 5 DuckDB, 6 CQL, 7 Oracle, 8 Redis, 9 MongoDB; the last
+        ///  two have no tokens. `backslash_escapes` is 0 off, 1 on, anything else the
         ///  grammar's default. Null pointers, an unknown grammar or a panic
         ///  write nothing and return 0.
         ///

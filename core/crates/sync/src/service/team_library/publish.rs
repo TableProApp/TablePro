@@ -99,7 +99,8 @@ impl ServiceSync {
             })
             .collect();
         // Sealed before the policy read is taken: the keys answer from the state file alone.
-        let envelopes = self.envelope_writes(scope, &info, targets, &removed).await?;
+        let mut envelopes = self.envelope_writes(scope, &info, targets, &removed).await?;
+        self.leave_behind(scope, &planned, &mut envelopes).await?;
         let read = self.policy_read().await?;
         self.write_planned(scope, &planned, &envelopes, ledger, &read).await?;
         drop(read);
@@ -236,6 +237,9 @@ impl ServiceSync {
             removed_envelopes: envelopes.removes.clone(),
         };
         let claims = claims_of(planned);
+        let left = envelopes.left.clone();
+        let mut settled = envelopes.back.clone();
+        settled.extend(envelopes.puts.iter().map(|put| put.id.clone()));
         let own: Vec<String> = envelopes.removes.iter().chain(&envelopes.set).cloned().collect();
         let team = scope.wire();
         self.team_commit_check()?;
@@ -248,6 +252,12 @@ impl ServiceSync {
                 });
                 // Keep Mine brings back no secret the person cleared or set.
                 local.kept_envelopes.retain(|envelope| !own.contains(&envelope.id));
+                local.agreed_envelopes.retain(|agreed| !own.contains(&agreed.id));
+                local.left_envelopes.retain(|held| {
+                    ![&own, &settled].iter().any(|ids| ids.contains(&held.id))
+                        && !left.iter().any(|left| left.id == held.id)
+                });
+                local.left_envelopes.extend(left);
                 for (kind, id, claim) in claims {
                     local
                         .claims

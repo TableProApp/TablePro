@@ -15,5 +15,7 @@ dependencies {
 }
 
 tasks.withType<Test>().configureEach {
+    // Robolectric's Android asks the JDK for its cleaner, which the bindings use to free an object nobody closed.
+    jvmArgs("--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED")
     jvmArgumentProviders.add(objects.newInstance<HostCoreArguments>().apply { library.from(hostCoreFiles) })
 }

@@ -186,6 +186,8 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
             }
         }
         if let skippedFailure, await readEndedTransaction(heldBefore: heldTransaction) { throw skippedFailure }
+        // A driver can answer the columns after one of its reads ended the transaction.
+        if heldTransaction, importControl?.run.snapshot.currentState == .idle { throw ImportTransactionLostError() }
         let values = ImportTargetValues(
             columns: (read ?? []).map {
                 (name: $0.name, typeName: $0.typeNameForClassification, isGenerated: $0.isGenerated)
@@ -489,6 +491,32 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
         try await rowWriter.insertRows(rows, valueTypes: valueTypes, into: target, host: writerHost)
     }
 
+    // Takes a row as far as its INSERT and sends nothing, so what only the app refuses comes up before any delete.
+    // Answers the rows of each INSERT, with the values it would send.
+    func checkRows(_ rows: [[String: PluginCellValue]]) async throws -> [[ImportFillCheck.Row]] {
+        guard let targetTable, let target = try await writingTarget() else {
+            throw PluginImportError.importFailed("Could not resolve SQL dialect for \(targetTable ?? "row import")")
+        }
+        var sizes: [Int] = []
+        try await rowWriter.insertRows(rows, into: target, host: ImportRowWriter.Host(
+            execute: { _, purpose in
+                try await self.importCheckpoint()
+                if case .write(let count) = purpose { sizes.append(count) }
+                return []
+            },
+            columnsUpdateCannotSet: { [] },
+            isCancelled: isCancelled
+        ))
+        var converted = try rows.map { row -> ImportFillCheck.Row in
+            let (columns, values) = rowWriter.mappedColumnsAndValues(row)
+            return (columns, try target.values.values(values, columns: columns))
+        }[...]
+        return sizes.map { size in
+            defer { converted = converted.dropFirst(size) }
+            return Array(converted.prefix(size))
+        }
+    }
+
     // Rows already in column order, written in the same budgeted batches as a mapped import.
     func insertRows(
         columns: [String],
@@ -529,6 +557,18 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
         // A caller that did not prepare the rows still reads the columns while the target holds its rows.
         _ = try await targetColumnValues()
         try await importedData(writes: true, deletes: true) {
+            _ = try await self.driver.execute(query: statement)
+        }
+    }
+
+    // Before a delete the server checks row by row: with these keys at NULL, nothing in the table points at a row.
+    func clearColumnsInTargetTable(_ columns: [String]) async throws {
+        guard targetTable != nil, let statement = rowGenerator?.importStatements.clearColumnsStatement(columns) else {
+            throw PluginImportError.importFailed("No target table configured for row import")
+        }
+        // As before a delete: a column read that fails stops here, while the table still has its rows.
+        _ = try await targetColumnValues()
+        try await importedData(writes: true) {
             _ = try await self.driver.execute(query: statement)
         }
     }
@@ -679,6 +719,24 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
     func withImportSession<T>(_ operation: () async throws -> T) async throws -> T {
         if let importControl { return try await importControl.session(operation) }
         return try await operation()
+    }
+
+    // A read the run's own checks make, stopped and paused like the rows.
+    func withImportRead<T>(_ operation: () async throws -> T) async throws -> T {
+        let heldTransaction = importControl?.run.snapshot.currentState.holdsTransaction == true
+        let value = try await importedData(operation: operation)
+        // A read that failed quietly can have ended the transaction, and the deletes after it would commit one by one.
+        if await readEndedTransaction(heldBefore: heldTransaction) {
+            throw ImportTransactionLostError()
+        }
+        return value
+    }
+
+    var commitsAtEnd: Bool { importControl?.commitsAtEnd ?? true }
+
+    // Runs before every COMMIT this sink sends, one a Stop asked for included. Rows it refuses are rolled back.
+    func checkBeforeCommit(_ check: @escaping @Sendable () async throws -> Void) {
+        importControl?.checkBeforeCommit(check)
     }
 
     private func importedData<T>(

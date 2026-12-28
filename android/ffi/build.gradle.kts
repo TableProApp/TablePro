@@ -45,6 +45,8 @@ tasks.withType<BuildCoreTask>().configureEach {
 
 val buildHostCore = tasks.register<BuildHostCoreTask>("buildHostCore") {
     profile = "dev"
+    // A phone's core opens encrypted files. On a Mac the driver leaves that out unless it is asked for.
+    engines.add("tablepro-driver-sqlite/sqlcipher")
     outputDirectory = layout.buildDirectory.dir("core/host")
 }
 

@@ -37,6 +37,7 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
         var buildsBrowseQueries = false
         var databaseMoves = 0
         var identityInsertHolder = ExplicitIdentityInsert.Holder.none
+        var takesSavepoints: Bool?
     }
 
     let connection: DatabaseConnection
@@ -175,6 +176,7 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
             state.status = .connecting
             state.connectionWarning = nil
             state.identityInsertHolder = .none
+            state.takesSavepoints = nil
             state.signInServerVersion = nil
             state.signInServerIdentity = nil
             state.connectAttempt = ConnectAttempt(generation: generation, gate: gate, deadline: connectionDeadline.instant)
@@ -451,6 +453,12 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
     var databaseMoves: Int { state.withLock { $0.databaseMoves } }
 
     var identityInsertHolder: ExplicitIdentityInsert.Holder { state.withLock { $0.identityInsertHolder } }
+
+    var takesSavepoints: Bool? { state.withLock { $0.takesSavepoints } }
+
+    func noteTakesSavepoints(_ takes: Bool) {
+        state.withLock { $0.takesSavepoints = takes }
+    }
 
     func updateIdentityInsertHolder(_ change: @Sendable (ExplicitIdentityInsert.Holder) -> ExplicitIdentityInsert.Holder) {
         state.withLock { $0.identityInsertHolder = change($0.identityInsertHolder) }
@@ -1431,20 +1439,5 @@ extension PluginDriverAdapter {
         context.lexicalFeatures = sessionLexicalFeatures
         context.parameterKinds = parameterKinds ?? context.parameterKinds
         return context
-    }
-
-    // A driver built before `.statementPolicy` would run an external write the approval did not cover.
-    func refuseUnenforcedPolicy(_ context: PluginStatementContext) throws {
-        guard context.origin == .external, !context.readOnly,
-              !context.allowsDestructive || !context.allowsServerCode,
-              PluginMetadataRegistry.shared.snapshot(for: connection.type)?.capabilities.statementPolicyInDriver == true,
-              !pluginDriver.capabilities.contains(.statementPolicy)
-        else { return }
-        throw ExternalStatementGateError.denied(
-            String(
-                format: String(localized: "Update the %@ driver in Settings > Plugins to run this from an external client."),
-                connection.type.rawValue
-            )
-        )
     }
 }

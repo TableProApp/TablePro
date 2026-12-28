@@ -1,6 +1,6 @@
 # 0150: Linux and Windows link SQLCipher as their SQLite
 
-- **Status**: Accepted; amends 0114 (Secrets kept only on the device)
+- **Status**: Accepted; amends 0114 (Secrets kept only on the device), amended by 0158 (one changed line)
 - **Date**: 2026-12-26
 
 ## Context

@@ -57,6 +57,22 @@ pub struct TeamLibraryEnvelope {
     pub fields: Value,
 }
 
+// The envelope both sides last had, None when they had no password.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeamLibraryAgreed {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fields: Option<Value>,
+}
+
+// The place an envelope is sealed for that a later save left it at, None when it did not open then.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeamLibraryLeft {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<Value>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TeamLibraryTeam {
     pub team_id: String,
@@ -188,9 +204,10 @@ pub struct TeamLibraryWriter {
 // this device put there (so a later publish removes only those), the copies a publish wrote that the team has not taken
 // yet, the copies Keep Theirs turned down, 0.88's edits still to apply, who last wrote each item, and the team's
 // envelopes of a connection kept against a teammate's deletion, sealed as the team held them, for Keep Mine (core ADR
-// 0085), the questions a save raised that the state file does not have yet, whether sync already asked about the
-// tunnel commands a build before core ADR 0126 kept out of the store, and the items a move put there, which a publish of
-// everything leaves alone.
+// 0085), the value both sides last had of each password that waits here while the team has a newer one (core ADR 0152),
+// the passwords a save that moved their connection left for the old place, the questions a save raised that the state
+// file does not have yet, whether sync already asked about the tunnel commands a build before core ADR 0126 kept out of
+// the store, and the items a move put there, which a publish of everything leaves alone.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TeamLibraryLocal {
     pub team_id: String,
@@ -210,6 +227,10 @@ pub struct TeamLibraryLocal {
     pub writers: Vec<TeamLibraryWriter>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept_envelopes: Vec<TeamLibraryEnvelope>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agreed_envelopes: Vec<TeamLibraryAgreed>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_envelopes: Vec<TeamLibraryLeft>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub questions: Vec<TeamLibraryQuestion>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

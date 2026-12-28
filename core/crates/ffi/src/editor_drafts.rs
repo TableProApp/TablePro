@@ -3,10 +3,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
 use tablepro_session::runtime::Tasks;
-use tablepro_storage::{DraftId, DraftScope, DraftStore, StorageError};
+use tablepro_storage::{DraftId, DraftScope, DraftStore, DraftSummary, StorageError};
 use tokio::sync::oneshot;
 
 use crate::error::CoreError;
+use crate::history::millis;
 use crate::library::{parse_id, parse_ids};
 
 // The text of each open editor tab, a file per tab, so it outlives the app being ended. A tab keeps its draft's id, a
@@ -18,6 +19,24 @@ pub struct EditorDraftStore {
     store: DraftStore,
     calls: Arc<Calls>,
     tasks: Tasks,
+}
+
+// `head` is the text's start, enough to tell the draft from the others.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct EditorDraftInfo {
+    pub id: String,
+    pub edited_at_ms: i64,
+    pub head: String,
+}
+
+impl From<DraftSummary> for EditorDraftInfo {
+    fn from(draft: DraftSummary) -> Self {
+        Self {
+            id: draft.id.to_string(),
+            edited_at_ms: millis(draft.edited_at),
+            head: draft.head,
+        }
+    }
 }
 
 impl EditorDraftStore {
@@ -44,6 +63,14 @@ impl EditorDraftStore {
         let (scope, id) = address(&scope, &id)?;
         let store = self.store.clone();
         self.in_order(move || store.read_blocking(&scope, id)).await
+    }
+
+    // The one written last first. For an app that has no tabs, whose drafts are the list of what is open.
+    pub async fn list(&self, scope: String) -> Result<Vec<EditorDraftInfo>, CoreError> {
+        let scope = DraftScope::new(&scope)?;
+        let store = self.store.clone();
+        let drafts = self.in_order(move || store.list_blocking(&scope)).await?;
+        Ok(drafts.into_iter().map(EditorDraftInfo::from).collect())
     }
 
     // Returns the path the file has now, which neither `retain` nor a write touches.

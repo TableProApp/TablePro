@@ -13,6 +13,7 @@ use super::book::TeamBook;
 use super::build;
 use super::facts::{Certificate, TeamFacts};
 use crate::api::error::SyncError;
+use crate::api::state::KeyVersionState;
 use crate::keys::KeyService;
 
 // Behind a trait so the reading rules run in tests without a device store.
@@ -90,6 +91,31 @@ async fn open_own_wrap(
         }
     }
     Ok(None)
+}
+
+// Whether this account holds the version in force and this device has the account keys of none of its wraps to it, as
+// after two recoveries with no rotation of the team between them: a recovery opens only the newest keys (0100).
+pub(crate) async fn out_of_reach(
+    service: &dyn Keyring,
+    book: &TeamBook,
+    facts: &mut dyn TeamFacts,
+) -> Result<bool, SyncError> {
+    let Some(row) = book.row().filter(|row| row.state == KeyVersionState::Ok) else {
+        return Ok(false);
+    };
+    let mut wrapped = false;
+    for wrap in book
+        .wraps_of(row.version)
+        .filter(|wrap| wrap.target.recipient == Recipient::Account(service.account()))
+    {
+        wrapped = true;
+        if service.account_keys(wrap.target.recipient_version).await?.is_some() {
+            return Ok(false);
+        }
+    }
+    // An approval imports a version with no holders yet, which Advancing would then count from wraps this account no
+    // longer signs under.
+    Ok(wrapped && (row.holders.is_empty() || book.own_holds(facts).await?))
 }
 
 // Whether a wrap of `version` to this account opens under its keys to the key the version's record names. A wrap a

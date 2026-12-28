@@ -65,8 +65,21 @@ nonisolated enum SQLBuilder {
     // Every column of a table. `*` leaves out a MySQL INVISIBLE one, so only a table with one names its columns, and
     // any other keeps `*`, which a column dropped since `columns` was read cannot break.
     static func everyColumn(_ columns: [ColumnInfo], for type: DatabaseType) -> String {
-        guard columns.contains(where: { $0.isInvisible }) else { return "*" }
-        return columns.map { quoteIdentifier($0.name, for: type) }.joined(separator: ", ")
+        let shown = namesEveryColumn(columns) ? columns.map { quoteIdentifier($0.name, for: type) } : ["*"]
+        let floats = FilterColumnKind.cutFloatNames(columns, databaseType: type)
+        return (shown + wholeFloatItems(floats, for: type)).joined(separator: ", ")
+    }
+
+    static func namesEveryColumn(_ columns: [ColumnInfo]) -> Bool {
+        columns.contains { $0.isInvisible } && !columns.contains { $0.isReadOnlyByStar }
+    }
+
+    // Selected last. The MySQL driver writes each value into the column it is named after and drops these from the
+    // result. `0e0` has no declared decimals, so the sum prints every digit.
+    static func wholeFloatItems(_ columns: [String], for type: DatabaseType) -> [String] {
+        columns.map { name in
+            "\(quoteIdentifier(name, for: type)) + 0e0 AS \(quoteIdentifier(MySQLFloatColumn.wideName(of: name), for: type))"
+        }
     }
 
     // `columns` are the table's, which an 11g page after the first names to leave its row number out.
@@ -508,7 +521,9 @@ nonisolated enum SQLBuilder {
         searchText: String, columns: [ColumnInfo], type: DatabaseType, driver: (any DatabaseDriver)?
     ) -> String {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !columns.isEmpty else { return "" }
+        guard !trimmed.isEmpty else { return "" }
+        // No column to look in holds no match, where no condition would show every row.
+        guard !columns.isEmpty else { return "(1 = 0)" }
 
         let dialect = dialectDescriptor(for: type)
         let generator = filterGenerator(dialect: dialect, type: type, driver: driver)
@@ -516,15 +531,19 @@ nonisolated enum SQLBuilder {
         // D1 refuses a LIKE pattern this long, so the text is found as a plain substring, folded as its LIKE folds.
         let substring = generator.exceedsLikePatternLimit(pattern, wildcards: 2) ? generator.stringLiteral(trimmed) : nil
 
-        let conditions = columns.map { col -> String in
+        let conditions = columns.flatMap { col -> [String] in
             let quotedCol = quoteIdentifier(col.name, for: type)
             let castExpr = searchCastExpression(quotedCol, typeName: col.typeName, for: type)
             if let substring {
-                return SQLSubstringMatch.contains(castExpr, literal: substring, fold: dialect.caseFoldFunction)
+                return [SQLSubstringMatch.contains(castExpr, literal: substring, fold: dialect.caseFoldFunction)]
             }
             let likeOp = (type == .postgresql || type == .redshift) ? "ILIKE" : "LIKE"
             let prefix = type == .mssql ? "N" : ""
-            return "\(castExpr) \(likeOp) \(prefix)'%\(pattern)%'\(generator.likeEscapeClause)"
+            let match = "\(castExpr) \(likeOp) \(prefix)'%\(pattern)%'\(generator.likeEscapeClause)"
+            // The cast cuts a MySQL FLOAT to six digits, so its whole value is compared as well.
+            guard FilterColumnKind.comparesAsMySQLFloat(col, databaseType: type),
+                  let whole = MySQLFloatColumn.typedValue(trimmed, typeName: col.typeName) else { return [match] }
+            return [match, "\(quotedCol) = \(whole)"]
         }
 
         return "(\(conditions.joined(separator: " OR ")))"

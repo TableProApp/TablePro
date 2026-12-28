@@ -64,14 +64,35 @@ struct SQLiteSessionScopeTests {
         }
     }
 
-    /// sqlite.org/pragma.html#pragma_foreign_keys: the pragma is a no-op while a transaction is open.
-    @Test("Relaxing inside a transaction opens no scope and leaves foreign keys on")
-    func relaxInsideTransactionIsNil() async throws {
+    // sqlite.org/pragma.html#pragma_foreign_keys: the pragma is a no-op while a transaction is open.
+    @Test("Relaxing inside a transaction lets a child come before its parent and leaves foreign keys on")
+    func relaxInsideTransactionDefers() async throws {
         try await withDriver { driver in
+            _ = try await driver.execute(query: "CREATE TABLE staff (id INTEGER PRIMARY KEY, boss INTEGER REFERENCES staff (id))")
             _ = try await driver.execute(query: "PRAGMA foreign_keys = ON")
             _ = try await driver.execute(query: "BEGIN")
-            #expect(try await driver.openSessionScope(for: .relaxedForeignKeys) == nil)
+            let scope = try #require(try await driver.openSessionScope(for: .relaxedForeignKeys))
+            #expect(scope.applied == [PluginSessionSetting(name: "defer_foreign_keys", value: "1")])
+            _ = try await driver.execute(query: "INSERT INTO staff VALUES (1, 2)")
+            _ = try await driver.execute(query: "INSERT INTO staff VALUES (2, NULL)")
+            try await driver.closeSessionScope(scope)
+            _ = try await driver.execute(query: "COMMIT")
             #expect(try await foreignKeys(driver) == "1")
+            let deferred = try await driver.execute(query: "PRAGMA defer_foreign_keys").rows.first?.first?.asText
+            #expect(deferred == "0")
+        }
+    }
+
+    @Test("A row relaxed inside a transaction that never gets its parent is refused by the COMMIT")
+    func relaxedOrphanIsRefusedByTheCommit() async throws {
+        try await withDriver { driver in
+            _ = try await driver.execute(query: "CREATE TABLE staff (id INTEGER PRIMARY KEY, boss INTEGER REFERENCES staff (id))")
+            _ = try await driver.execute(query: "PRAGMA foreign_keys = ON")
+            _ = try await driver.execute(query: "BEGIN")
+            let scope = try #require(try await driver.openSessionScope(for: .relaxedForeignKeys))
+            _ = try await driver.execute(query: "INSERT INTO staff VALUES (1, 9)")
+            try await driver.closeSessionScope(scope)
+            await #expect(throws: (any Error).self) { _ = try await driver.execute(query: "COMMIT") }
             _ = try await driver.execute(query: "ROLLBACK")
         }
     }
