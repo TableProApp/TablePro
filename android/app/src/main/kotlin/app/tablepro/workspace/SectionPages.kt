@@ -2,7 +2,6 @@ package app.tablepro.workspace
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.recalculateWindowInsets
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
@@ -26,6 +25,7 @@ import app.tablepro.model.history.HistoryViewModel
 import app.tablepro.navigation.HistoryList
 import app.tablepro.navigation.ObjectList
 import app.tablepro.navigation.QueryList
+import app.tablepro.navigation.clearOnlyOfItsOwnEdges
 import app.tablepro.navigation.leave
 import java.util.UUID
 
@@ -106,9 +106,7 @@ private fun EntryProviderScope<NavKey>.historyEntry(
     )
 }
 
-/** A page beside another one keeps clear only of the window's edges it is at. */
 private fun paneInsets() =
     NavEntryDecorator<NavKey> { entry ->
-        // Without a fixed size, recalculateWindowInsets does nothing.
-        Box(Modifier.fillMaxSize().recalculateWindowInsets()) { entry.Content() }
+        Box(Modifier.fillMaxSize().clearOnlyOfItsOwnEdges()) { entry.Content() }
     }
