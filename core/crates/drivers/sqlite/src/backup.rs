@@ -340,7 +340,8 @@ impl BackupTarget {
         if !settled.take() {
             return Err(DriverError::Cancelled);
         }
-        tablepro_core::rename_over(&self.partial.0, &self.destination).map_err(|error| rename_error(&error, &self.chosen))?;
+        tablepro_core::rename_over(&self.partial.0, &self.destination)
+            .map_err(|error| rename_error(&error, &self.chosen))?;
         // What an earlier database left here would be replayed into the copy.
         remove_sidecars(&self.destination)?;
         // The copy is in place and whole, so this is no failed backup.
