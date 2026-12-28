@@ -37,6 +37,7 @@ struct MySQLFloatColumnTests {
     func scaledValues() {
         let compared = "3.1415927410125732"
         #expect(MySQLFloatColumn.typedValue("3.1415927410", typeName: "float(20,10)") == compared)
+        #expect(MySQLFloatColumn.typedValue("000000003.1415927410", typeName: "float(20,10) unsigned zerofill") == compared)
         #expect(MySQLFloatColumn.typedValue("0.10", typeName: "float(7,2) unsigned") == "0.10000000149011612")
         #expect(MySQLFloatColumn.typedValue("3.1415927411", typeName: "float(20,10)") == nil)
         #expect(MySQLFloatColumn.typedValue("3.1415927410", typeName: "float") == nil)

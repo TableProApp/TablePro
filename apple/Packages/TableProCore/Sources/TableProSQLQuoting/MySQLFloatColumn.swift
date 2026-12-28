@@ -41,11 +41,11 @@ nonisolated public enum MySQLFloatColumn {
         return isShown || isPrinted(text, of: float, typeName: typeName) ? Double(float).description : nil
     }
 
-    // FLOAT(20,10) shows 3.1415927 as `3.1415927410`.
+    // FLOAT(20,10) shows 3.1415927 as `3.1415927410`, with zeros in front under ZEROFILL.
     private static func isPrinted(_ text: String, of float: Float, typeName: String) -> Bool {
         let scale = typeName.split(separator: ",").dropFirst().first.flatMap { Int($0.prefix { $0.isNumber }) }
         guard let scale else { return false }
-        return String(format: "%.*f", scale, Double(float)) == text
+        return String(format: "%.*f", scale, Double(float)).drop { $0 == "0" } == text.drop { $0 == "0" }
     }
 
     // Swift also reads `inf`, `nan` and `0x1p3`, which MySQL does not.
