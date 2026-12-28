@@ -314,15 +314,26 @@ impl World {
                 self.took_back(&open);
                 // Back where it never syncs from, as the person asked.
                 if open.from == MINE && at(&open)(LINKED) {
-                    self.told(&open);
+                    self.dismissed.insert(LINKED);
                 }
             }
         }
     }
 
+    // Told that a copy stays in both places, or that a move ended, so an undo owes nothing more.
     fn told(&mut self, status: &QueryMoveStatus) {
         let is = at(status);
+        self.taken_back
+            .retain(|(n, place)| !(is(*n) && *place == index(status.to)));
         self.dismissed.extend(QUERIES.filter(|n| is(*n)));
+    }
+
+    async fn read_notices(&mut self) {
+        for status in moves(&self.mac).await {
+            if matches!(status.state, QueryMoveState::Refused { kept_both: true, .. }) {
+                self.told(&status);
+            }
+        }
     }
 
     // The text the person gives up goes from the marks.
@@ -434,13 +445,22 @@ impl World {
     // A teammate deletes the team's copy while My Queries has one too, and this device hears of it. An answer given before
     // that takes back the copy in My Queries, as if the move had never begun.
     async fn deleted(&mut self, n: u128) {
-        let team = self.dice.team();
+        let held: Vec<TeamId> = [team(), other_team()]
+            .into_iter()
+            .filter(|team| sql_in(&self.server, *team, n).is_some())
+            .collect();
+        let Some(team) = self.dice.pick(&held) else { return };
         let open = self.mac.device.sync.team_library().await.unwrap();
         if !open.iter().any(|held| held.team == team) {
             return;
         }
         let copies = Self::copies(&self.mac, n).await;
         let mine = copies.iter().find(|(place, _)| *place == MINE);
+        // Gone from the other device's My Queries, the team's copy is the moved one, and deleting that deletes the query.
+        let other = Self::copies(&self.mini, n).await;
+        if n != LINKED && !other.iter().any(|(place, _)| *place == MINE) {
+            return;
+        }
         if let (Some((_, mine)), Some(theirs)) = (mine, sql_in(&self.server, team, n)) {
             let mine = mine.clone();
             self.server
@@ -726,6 +746,7 @@ async fn run_of(seed: u64) -> u32 {
             } else {
                 world.step(action, n, format!("s{};", done.len())).await;
             }
+            world.read_notices().await;
             let texts = world.texts().await;
             let lost: Vec<&Mark> = world
                 .marks
