@@ -27,6 +27,9 @@ const SILENCE_CHECK: Duration = Duration::from_secs(15);
 const TOGETHER: Duration = Duration::from_secs(30);
 const ALONE: Duration = Duration::from_secs(5);
 const HELD_BACK_MS: u64 = 10 * 60 * 1_000;
+// Before the one more try after `replaced`: past the time an earlier open of this device's own can still arrive late.
+const REPLACED: Duration = Duration::from_secs(5 * 60);
+const REPLACED_WITHIN: Duration = Duration::from_secs(10 * 60);
 // A stream that ends sooner counts as a failure, whatever ended it.
 const LASTED: Duration = Duration::from_secs(30);
 const RETRY: Backoff = Backoff::new(30_000, 30 * 60 * 1_000);
@@ -47,6 +50,8 @@ struct Asked {
     // The newest event that asks. A pass begun after it answers it.
     said: Instant,
     from: Instant,
+    // A pass was asked for, and the ask waits to see one succeed.
+    sent: bool,
 }
 
 // What the passes, the scheduler's pace and the stream's task share.
@@ -118,14 +123,29 @@ impl ChangeSignal {
 
     fn ask(&self, said: Instant, from: Instant) {
         let mut asked = lock(&self.0.asked);
-        let from = asked.map_or(from, |held| held.from.min(from));
-        *asked = Some(Asked { said, from });
+        let from = asked.filter(|held| !held.sent).map_or(from, |held| held.from.min(from));
+        *asked = Some(Asked {
+            said,
+            from,
+            sent: false,
+        });
         drop(asked);
         self.0.asks.notify_one();
     }
 
+    // The scheduler drops a pass that failed for good, and the slow poll is minutes away. An event said meanwhile
+    // stands in its place.
+    fn sent(&self, asked: Asked, again: Instant) {
+        lock(&self.0.asked).get_or_insert(Asked {
+            from: again,
+            sent: true,
+            ..asked
+        });
+    }
+
     fn answered(&self, asked: Asked) -> bool {
-        lock(&self.0.read).is_some_and(|began| began > asked.said)
+        // The pass a sent ask waits for can begin at the instant of its event, never before it.
+        lock(&self.0.read).is_some_and(|began| began > asked.said || (asked.sent && began == asked.said))
     }
 
     fn opened(&self) -> Open<'_> {
@@ -223,10 +243,12 @@ async fn pass_on(signal: &ChangeSignal, stop: &StopSignal) {
         let Some(asked) = lock(&signal.0.asked).take() else {
             continue;
         };
-        if stop.is_stopped() || signal.answered(asked) {
+        // Without a stream the poll comes as soon as a second ask would.
+        if stop.is_stopped() || signal.answered(asked) || (asked.sent && !signal.is_open()) {
             continue;
         }
         allowance.spend(now);
+        signal.sent(asked, now + POLL);
         signal.0.wake.pass_soon(PassReason::Signal);
     }
 }
@@ -247,6 +269,7 @@ struct Listener {
 impl Listener {
     async fn run(self) {
         let mut failures = RETRY;
+        let mut replaced = false;
         let mut open_at = Instant::now();
         loop {
             self.allowed().await;
@@ -277,7 +300,12 @@ impl Listener {
             let (poll_in, reopen_in, floor_ms) = match &ended {
                 Ended::Closed(CloseReason::Replaced) => {
                     tracing::debug!(reason = "replaced", "sync event stream closed");
-                    return;
+                    // Another client with this sign-in took it, and the two would go on taking it from each other.
+                    if std::mem::replace(&mut replaced, true) {
+                        return;
+                    }
+                    tokio::time::sleep(REPLACED + draw(REPLACED_WITHIN)).await;
+                    continue;
                 }
                 Ended::Closed(reason) => {
                     tracing::debug!(reason = reason.as_str(), "sync event stream closed");
@@ -383,7 +411,7 @@ impl Listener {
     }
 }
 
-fn draw(within: Duration) -> Duration {
+pub(super) fn draw(within: Duration) -> Duration {
     let within_ms = u64::try_from(within.as_millis()).unwrap_or(u64::MAX);
     Duration::from_millis(Uuid::new_v4().as_u64_pair().0 % within_ms.saturating_add(1))
 }

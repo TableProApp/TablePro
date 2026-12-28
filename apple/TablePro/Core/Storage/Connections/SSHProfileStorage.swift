@@ -208,7 +208,7 @@ final class SSHProfileStorage {
     // Every Keychain item this type writes. A key missing here outlives its profile with nothing left to name it.
     func deleteSecrets(for profileId: UUID) {
         for secret in SSHSecret.allCases {
-            deleteSecret(secret, for: profileId)
+            keychain.delete(forKey: Self.key(secret, profileId))
         }
     }
 
@@ -216,13 +216,17 @@ final class SSHProfileStorage {
         ProfileSecretRead(keychain.readStringResult(forKey: Self.key(secret, profileId)))
     }
 
+    // A secret goes up with its profile's change, and one edited alone changes no profile.
     @discardableResult
     func saveSecret(_ value: String, _ secret: SSHSecret, for profileId: UUID) -> Bool {
-        keychain.writeString(value, forKey: Self.key(secret, profileId))
+        guard keychain.writeString(value, forKey: Self.key(secret, profileId)) else { return false }
+        syncJournal.recorded(.sshProfile, written: [profileId.uuidString])
+        return true
     }
 
     func deleteSecret(_ secret: SSHSecret, for profileId: UUID) {
         keychain.delete(forKey: Self.key(secret, profileId))
+        syncJournal.recorded(.sshProfile, written: [profileId.uuidString])
     }
 
     @discardableResult

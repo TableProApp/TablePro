@@ -65,7 +65,7 @@ impl FakeClient {
             .map(|(_, capability)| capability.to_owned())
             .collect(),
             idempotency_retention_secs: 86_400,
-            poll_interval_secs: 60,
+            poll_interval_secs: self.server.poll_secs(),
         }
     }
 
@@ -350,13 +350,20 @@ impl ServiceTransport for FakeClient {
             version,
         };
         state.stopped.insert((team, self.device_row.clone()), report);
+        drop(state);
+        // The server's trigger fires for a report that says the same again.
+        self.server.tell(ScopeOwner::Team(team));
         Ok(())
     }
 
     async fn withdraw_stopped(&self, team: TeamId, proof: DpopKey) -> Result<(), TransportError> {
         let mut state = self.server.lock();
         self.stop_gate(&mut state, team, &proof)?;
-        state.stopped.remove(&(team, self.device_row.clone()));
+        let held = state.stopped.remove(&(team, self.device_row.clone())).is_some();
+        drop(state);
+        if held {
+            self.server.tell(ScopeOwner::Team(team));
+        }
         Ok(())
     }
 

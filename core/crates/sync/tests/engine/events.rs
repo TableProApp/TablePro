@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use tablepro_keys::encoding::TeamId;
+use tablepro_keys::encoding::{TeamId, Version};
 use tablepro_records::Kind;
 use tablepro_sync::api::control::PassReason;
 use tablepro_sync::api::events::CloseReason;
@@ -14,7 +14,7 @@ use tablepro_sync::api::transport::{ServiceTransport, TransportError};
 use tablepro_sync::engine::{Backoff, Clock, EngineTask, JournalEntry, Pass, listen, spawn};
 use tablepro_sync::service::ServiceMode;
 use tablepro_sync_testing::FakeServer;
-use tablepro_sync_testing::service::Streams;
+use tablepro_sync_testing::service::{ScopeOwner, Streams};
 use tokio::time::Instant;
 use uuid::Uuid;
 
@@ -262,22 +262,31 @@ async fn each_end_of_a_stream_is_followed_as_its_reason_asks() {
     }
 }
 
+// The first may come from this device's own earlier open, which reached the server late. The second is another client.
 #[tokio::test(start_paused = true)]
-async fn a_replaced_stream_neither_polls_nor_opens_and_the_poll_goes_back_to_its_pace() {
+async fn a_replaced_stream_opens_once_more_much_later_and_a_second_one_never_again() {
     let server = server(Streams::On);
     let mac = Running::on(&server).await;
     tokio::time::sleep(MINUTE * 7).await;
 
-    let ended = Instant::now();
+    let first = Instant::now();
     server.end_streams(Some(CloseReason::Replaced));
-    tokio::time::sleep(MINUTE * 30).await;
+    tokio::time::sleep(MINUTE * 16).await;
+    let (asked, polls) = (asked_since(&server, first), mac.polls_since(first));
+    let open = mac.is_open();
+    let second = Instant::now();
+    server.end_streams(Some(CloseReason::Replaced));
+    tokio::time::sleep(MINUTE * 60).await;
 
-    let polls = mac.polls_since(ended);
-    assert!(asked_since(&server, ended).is_empty());
-    assert!(polls[0] > SECOND * 30, "{polls:?}");
-    assert!((29..=30).contains(&polls.len()), "{polls:?}");
+    assert_eq!(asked.len(), 1);
+    assert!(asked[0] >= MINUTE * 5 && asked[0] <= MINUTE * 15, "{asked:?}");
+    assert!(polls[0] <= MINUTE && polls.len() >= 4, "{polls:?}");
+    assert!(open);
+    assert!(asked_since(&server, second).is_empty());
+    assert!((59..=61).contains(&mac.polls_since(second).len()));
 }
 
+// The server stays away, so each device goes back to its poll.
 #[tokio::test(start_paused = true)]
 async fn every_device_does_not_come_back_at_one_moment_after_a_shutdown() {
     let server = server(Streams::On);
@@ -288,13 +297,94 @@ async fn every_device_does_not_come_back_at_one_moment_after_a_shutdown() {
     tokio::time::sleep(MINUTE * 7).await;
 
     let ended = Instant::now();
+    server.set_streams(Streams::Refused(TransportError::NotFound));
     server.end_streams(Some(CloseReason::Shutdown));
     tokio::time::sleep(SECOND * 31).await;
-
     let asked = asked_since(&server, ended);
+    tokio::time::sleep(MINUTE * 2).await;
+
     let (first, last) = (asked.iter().min().unwrap(), asked.iter().max().unwrap());
-    assert_eq!(asked.len(), 20);
+    assert!(asked.len() >= 20, "{asked:?}");
     assert!(*last - *first > SECOND * 10, "{asked:?}");
+    let mut polls = [0; 152];
+    for at in devices.iter().flat_map(|device| device.polls_since(ended)) {
+        polls[usize::try_from(at.as_secs()).unwrap()] += 1;
+    }
+    assert!(polls.iter().sum::<u32>() >= 60, "{polls:?}");
+    assert!(polls.iter().all(|in_one_second| *in_one_second <= 8), "{polls:?}");
+}
+
+// A server may ask for a poll slower than the one beside a stream, and then neither end nor opening changes the pace.
+#[tokio::test(start_paused = true)]
+async fn a_stream_that_leaves_the_pace_as_it_was_moves_no_poll() {
+    let server = server(Streams::On);
+    server.set_poll_secs(600);
+    let from = Instant::now();
+    let mac = Running::on(&server).await;
+    tokio::time::sleep(SECOND * 10).await;
+    server.end_streams(Some(CloseReason::AccessChanged));
+    tokio::time::sleep(MINUTE * 11).await;
+
+    let settled: Vec<_> = mac.polls_since(from).into_iter().filter(|at| *at > MINUTE).collect();
+    assert_eq!(asked_since(&server, from).len(), 2);
+    assert_eq!(settled.len(), 1, "{settled:?}");
+    assert!(settled[0] >= SECOND * 600, "{settled:?}");
+}
+
+// The next poll is minutes away while the stream works, so a pass that failed for good may not be the signal's last.
+#[tokio::test(start_paused = true)]
+async fn a_signal_whose_pass_failed_is_asked_for_again_at_the_poll_s_pace() {
+    let server = server(Streams::On);
+    let mini = Device::new(&server, "dev_mini").await;
+    let mac = Running::on(&server).await;
+    tokio::time::sleep(MINUTE * 5 + SECOND * 10).await;
+    server.lose_events(true);
+    mini.connections.put(&id(1), connection("Prod"));
+    mini.sync().await;
+    server.lose_events(false);
+
+    let from = Instant::now();
+    server.fail_next(TransportError::ValidationFailed);
+    server.tell(personal());
+    tokio::time::sleep(SECOND).await;
+    let failed = mac.device.connections.get(&id(1));
+    tokio::time::sleep(SECOND * 60).await;
+    let read = mac.device.connections.get(&id(1));
+    tokio::time::sleep(SECOND * 120).await;
+
+    assert_eq!(failed, None);
+    assert_eq!(read, Some(connection("Prod")));
+    assert_eq!(mac.polls_since(from).len(), 2);
+}
+
+// Every report tells the whole team, the device that sent it too.
+#[tokio::test(start_paused = true)]
+async fn stopped_devices_do_not_keep_their_team_syncing_with_their_reports() {
+    let server = server(Streams::On);
+    let team = TeamId(Uuid::from_u128(7));
+    server.add_team(team, &[(account(), Role::Admin)]);
+    let mac = Running::on(&server).await;
+    let mini = Running::start(Device::new(&server, "dev_mini").await).await;
+    let version = Version::new(1).unwrap();
+    let reports = |running: &Running| running.device.wire.stop_reports.lock().unwrap().clone();
+
+    mac.device.keys.stop_team(team, version);
+    mini.device.keys.stop_team(team, version);
+    server.tell(ScopeOwner::Team(team));
+    tokio::time::sleep(SECOND * 30).await;
+    let first = (reports(&mac), reports(&mini));
+    tokio::time::sleep(MINUTE * 5).await;
+    let from = Instant::now();
+    tokio::time::sleep(MINUTE * 20).await;
+    let (polls, sent) = (mac.polls_since(from).len(), reports(&mac).len());
+    let newer = Version::new(2).unwrap();
+    mac.device.keys.stop_team(team, newer);
+    server.tell(ScopeOwner::Team(team));
+    tokio::time::sleep(MINUTE).await;
+
+    assert!(sent <= 7 && polls <= 4 * 3, "{sent} reports, {polls} polls");
+    assert_eq!(first, (vec![version], vec![version]));
+    assert!(reports(&mac).contains(&newer));
 }
 
 #[tokio::test(start_paused = true)]
@@ -529,8 +619,6 @@ async fn turning_sync_off_closes_the_stream_though_the_server_no_longer_answers(
 // personal data rests.
 #[tokio::test(start_paused = true)]
 async fn a_history_change_asks_no_pass_of_a_device_that_syncs_none() {
-    use tablepro_sync_testing::service::ScopeOwner;
-
     let server = server(Streams::On);
     server.add_team(TeamId(Uuid::from_u128(7)), &[(account(), Role::Member)]);
     let teams = Running::start(DeviceBuilder::new(&server, "dev_mac").teams_only().build().await).await;

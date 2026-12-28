@@ -3,7 +3,7 @@
 // in `key_pending`, the stop reports and each team's roster once its pull is caught up.
 
 use std::collections::HashSet;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 
 use sha2::{Digest, Sha256};
 use tablepro_keys::encoding::{HistoryId, KeyPurpose, Version};
@@ -445,7 +445,22 @@ impl ServiceSync {
         retry.map_or(Ok(()), Err)
     }
 
-    // The stop reports and withdrawals the flows queued, withdrawals first per team, each told back once sent.
+    fn has_reported(&self, action: StopAction) -> bool {
+        let reported = self.reported.lock().unwrap_or_else(PoisonError::into_inner);
+        matches!(action, StopAction::Report { team, version } if reported.get(&team) == Some(&version))
+    }
+
+    fn note_reported(&self, action: StopAction) {
+        let mut reported = self.reported.lock().unwrap_or_else(PoisonError::into_inner);
+        match action {
+            StopAction::Report { team, version } => reported.insert(team, version),
+            StopAction::Withdraw { team } => reported.remove(&team),
+        };
+    }
+
+    // The stop reports and withdrawals the flows queued, withdrawals first per team, each told back once sent. The
+    // server tells the whole team of each report, one that says the same again too, and this device hears it as well.
+    // So a pass a signal or an edit asked for repeats none, or the reports would keep the team syncing (0159).
     pub(super) async fn stop_actions(&self, ctx: &PassCtx) -> Result<(), SyncError> {
         if !ctx.keyed {
             return Ok(());
@@ -458,6 +473,9 @@ impl ServiceSync {
             }
         };
         for action in actions {
+            if ctx.named.is_some() && self.has_reported(action) {
+                continue;
+            }
             self.check_stop()?;
             let Some(key) = self.keys.dpop_key().await? else {
                 return Ok(());
@@ -468,7 +486,10 @@ impl ServiceSync {
                 StopAction::Withdraw { team } => self.transport.withdraw_stopped(team, key).await,
             };
             match sent {
-                Ok(()) => self.keys.stop_action_sent(action).await?,
+                Ok(()) => {
+                    self.keys.stop_action_sent(action).await?;
+                    self.note_reported(action);
+                }
                 // A team this device left, or a call its row may not make now, refuses the action alone; it stays
                 // queued and the rest of the pass goes on.
                 Err(error) if scope_refusal(ScopeName::Team(team), &SyncError::Transport(error.clone())).is_some() => {

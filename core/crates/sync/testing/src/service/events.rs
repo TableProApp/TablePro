@@ -37,6 +37,8 @@ pub(crate) struct Events {
     held: Vec<Held>,
     // Changes no stream hears of.
     lost: bool,
+    // What the scopes answer advertises, when not the usual minute.
+    poll_secs: Option<u64>,
 }
 
 #[derive(Debug)]
@@ -58,6 +60,14 @@ impl FakeServer {
 
     pub(crate) fn lists_events(&self) -> bool {
         self.events().streams != Streams::Off
+    }
+
+    pub fn set_poll_secs(&self, secs: u64) {
+        self.events().poll_secs = Some(secs);
+    }
+
+    pub(crate) fn poll_secs(&self) -> u64 {
+        self.events().poll_secs.unwrap_or(60)
     }
 
     pub fn lose_events(&self, lost: bool) {

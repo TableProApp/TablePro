@@ -22,11 +22,11 @@ pub use identity::unsent_changes;
 use push::AfterPush;
 pub use team_library::keep_team_pins;
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use tablepro_keys::encoding::KeyPurpose;
+use tablepro_keys::encoding::{KeyPurpose, TeamId, Version};
 use tablepro_records::Kind;
 
 use crate::adapters::approval::{self, Earlier, Queue};
@@ -94,6 +94,8 @@ pub struct ServiceSync {
     leaving: AtomicUsize,
     journal: Journal,
     signal: ChangeSignal,
+    // The key version of each team this engine last reported stopped.
+    reported: Mutex<BTreeMap<TeamId, Version>>,
     events: Option<Arc<dyn EngineEvents>>,
     // Changed only under the session lock, so one pass and one decision each see one mode.
     mode: Mutex<ServiceMode>,
@@ -317,6 +319,7 @@ impl ServiceSync {
             stop: parts.stop,
             leaving: AtomicUsize::new(0),
             signal: ChangeSignal::new(parts.journal.wake().clone()),
+            reported: Mutex::default(),
             journal: parts.journal,
             events: parts.events,
             mode: Mutex::new(parts.mode),
@@ -699,7 +702,7 @@ impl ServiceSync {
             self.convert_libraries(ctx, names).await?;
         }
         self.write_stores(ctx).await?;
-        // A team's stop report goes again on every pass that sends them, so the sheet's poll leaves them to the others.
+        // A team's stop report goes again on every full pass, so the sheet's poll leaves them to the others.
         if !ctx.approval_poll {
             self.stop_actions(ctx).await?;
         }

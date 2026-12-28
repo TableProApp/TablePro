@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -8,6 +9,7 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
 use super::backoff::{Backoff, offline, retry_after_ms, retryable};
+use super::signal::draw;
 use super::stop::StopSignal;
 use crate::api::control::PassReason;
 use crate::api::error::SyncError;
@@ -235,13 +237,14 @@ async fn run(pass: Arc<dyn Pass>, wake: Wake, stop: StopSignal, mut backoff: Bac
                 PassReason::Poll
             }
             // A slower pace counts from the last full pass, so one that comes and goes puts no poll off past it. A
-            // faster one counts from now, or a long gap since that pass would have every device poll at once.
+            // faster one starts at a random moment within it: a server that ends every stream does so for all devices at
+            // once, and they would poll in step from then on.
             () = wake.0.pace.notified() => {
                 let was = std::mem::replace(&mut pace, pass.poll_interval());
-                poll_at = if pace > was {
-                    full_at + pace
-                } else {
-                    poll_at.min(tokio::time::Instant::now() + pace)
+                poll_at = match pace.cmp(&was) {
+                    Ordering::Greater => full_at + pace,
+                    Ordering::Equal => poll_at,
+                    Ordering::Less => poll_at.min(tokio::time::Instant::now() + draw(pace)),
                 };
                 continue;
             }

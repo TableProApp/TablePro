@@ -371,6 +371,8 @@ pub struct Wire {
     proxy_body_bytes: AtomicUsize,
     // When the scopes body was asked for, which every pass does first.
     pub polls: Mutex<Vec<tokio::time::Instant>>,
+    // The team key versions reported as stopped, in order.
+    pub stop_reports: Mutex<Vec<Version>>,
     // The `limit` of each pull asked for.
     pub limits: Mutex<Vec<Option<u32>>>,
 }
@@ -399,6 +401,7 @@ impl Wire {
             cut_next_pull: Mutex::default(),
             proxy_body_bytes: AtomicUsize::new(usize::MAX),
             polls: Mutex::default(),
+            stop_reports: Mutex::default(),
             limits: Mutex::default(),
         })
     }
@@ -550,6 +553,7 @@ impl ServiceTransport for Wire {
     }
 
     async fn report_stopped(&self, team: TeamId, version: Version, proof: DpopKey) -> Result<(), TransportError> {
+        lock(&self.stop_reports).push(version);
         self.client.report_stopped(team, version, proof).await
     }
 
@@ -588,6 +592,8 @@ pub struct KeyLog {
     // A lock the flows report, and whether this device's own approval session runs meanwhile.
     locked: Mutex<Option<LockCause>>,
     asking: AtomicBool,
+    // The teams stopped here with the version each stopped at. A report stays queued once sent, as in the real flows.
+    stopped: Mutex<BTreeMap<TeamId, Version>>,
     // The device's key, which the builder sets.
     proof: Mutex<Option<DpopKey>>,
     // The key devices the account certifies, as another device's approval or removal leaves them.
@@ -616,6 +622,10 @@ pub enum KeyEvent {
 }
 
 impl KeyLog {
+    pub fn stop_team(&self, team: TeamId, version: Version) {
+        lock(&self.stopped).insert(team, version);
+    }
+
     // The device holds no keys until `approved`.
     pub fn waiting_for_approval() -> Self {
         let keys = Self::default();
@@ -968,7 +978,17 @@ impl RestoreFlows for KeyLog {
 #[async_trait]
 impl StopFlows for KeyLog {
     async fn stop_actions(&self) -> Result<Vec<StopAction>, SyncError> {
-        Ok(Vec::new())
+        Ok(lock(&self.stopped)
+            .iter()
+            .map(|(team, version)| StopAction::Report {
+                team: *team,
+                version: *version,
+            })
+            .collect())
+    }
+
+    async fn stop_action_sent(&self, _: StopAction) -> Result<(), SyncError> {
+        Ok(())
     }
 }
 
