@@ -288,5 +288,6 @@ fn failed(error: DriverError, lost: bool, held: &SessionHold, error_base: usize)
         lost,
         in_transaction: held.in_transaction(),
         session_state: held.state.clone(),
+        outcome_unknown: false,
     }
 }

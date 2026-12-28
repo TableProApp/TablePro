@@ -67026,6 +67026,34 @@
         }
       }
     },
+    "The key %@ is a sql_variant, whose text does not say which value it holds, so the row cannot be found." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키 %@은(는) sql_variant이며 텍스트만으로는 어떤 값인지 알 수 없어 행을 찾을 수 없습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khóa %@ là sql_variant, văn bản của nó không cho biết đang chứa giá trị nào, nên không thể tìm thấy dòng."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "键 %@ 是 sql_variant，其文本无法说明它包含的是哪个值，因此无法找到该行。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "鍵 %@ 是 sql_variant，其文字無法表明它儲存的是哪個值，因此找不到該列。"
+          }
+        }
+      }
+    },
     "The key %@ no longer exists." : {
       "localizations" : {
         "ko" : {

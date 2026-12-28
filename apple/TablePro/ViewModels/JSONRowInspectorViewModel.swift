@@ -316,11 +316,10 @@ final class JSONRowInspectorViewModel: ObservableObject {
             } catch {
                 Self.logger.error("Foreign key expansion failed: \(error.localizedDescription)")
                 guard let self, !Task.isCancelled, generation == self.generation else { return }
-                let unreadable = (error as? ForeignKeyRowFetcher.FetchFailure) == .unreadableKey
+                let failure = error as? ForeignKeyRowFetcher.FetchFailure
                 self.states.failures[path] = .failed(
-                    unreadable
-                        ? ForeignKeyRowFetcher.FetchFailure.unreadableKeyMessage
-                        : String(localized: "Failed to load referenced row")
+                    failure.flatMap { $0.isAboutKey ? $0.errorDescription : nil }
+                        ?? String(localized: "Failed to load referenced row")
                 )
             }
         }

@@ -429,6 +429,51 @@ struct FilterSQLGeneratorColumnTypeTests {
         #expect(other == "\"v\" = '2024-02-29'")
     }
 
+    @Test("An Oracle value with a zone compares a literal in that zone")
+    func oracleZonedLiterals() {
+        let zoned = ColumnType.timestamp(rawType: "TIMESTAMP(6) WITH TIME ZONE")
+        let offset = Self.engineCondition(
+            .oracle, type: zoned, value: "2024-02-29 13:45:10.500000+07:00", dialect: Self.postgresqlDialect
+        )
+        let region = Self.engineCondition(
+            .oracle, type: zoned, value: "2024-02-29 13:45:10 Europe/Paris", dialect: Self.postgresqlDialect
+        )
+        let elsewhere = Self.engineCondition(
+            .postgresql, type: .timestamp(rawType: "timestamptz"), value: "2024-02-29 13:45:10+07:00", dialect: Self.postgresqlDialect
+        )
+        #expect(offset == "\"v\" = TIMESTAMP '2024-02-29 13:45:10.500000 +07:00'")
+        #expect(region == "\"v\" = TO_TIMESTAMP_TZ('2024-02-29 13:45:10 Europe/Paris', 'SYYYY-MM-DD HH24:MI:SS.FF TZR TZD')")
+        #expect(elsewhere == "\"v\" = '2024-02-29 13:45:10+07:00'")
+    }
+
+    // A bare DATE in a LIKE reads as DD-MON-RR, which isn't what the grid shows. The Mac classifies a DATE as TIMESTAMP(0).
+    @Test("An Oracle pattern matches the text the grid shows, and another engine's its bare column", arguments: [
+        FilterOperator.contains, .notContains, .startsWith, .endsWith, .regex,
+    ])
+    func oraclePatternsMatchTheShownDate(op: FilterOperator) throws {
+        func condition(_ engine: DatabaseType, _ rawType: String) throws -> String {
+            try #require(Self.engineCondition(
+                engine, type: .timestamp(rawType: rawType), op: op, value: "2024", dialect: Self.postgresqlDialect
+            ))
+        }
+        #expect(try condition(.oracle, "TIMESTAMP(0)").contains("TO_CHAR(\"v\", 'YYYY-MM-DD HH24:MI:SS')"))
+        #expect(try condition(.oracle, "TIMESTAMP(6)").contains("TO_CHAR(\"v\", 'YYYY-MM-DD HH24:MI:SS.FF')"))
+        #expect(try !condition(.postgresql, "timestamp").contains("TO_CHAR"))
+        #expect(try !condition(.dameng, "TIMESTAMP(6)").contains("TO_CHAR"))
+    }
+
+    @Test("A server search takes an Oracle date, which a pattern matches as shown, and no other engine's")
+    func serverSearchOfADate() {
+        func text(_ engine: DatabaseType) -> String? {
+            FilterSQLGenerator.oracleTemporalText(
+                "d", columnType: .timestamp(rawType: "TIMESTAMP(0)"), databaseType: engine
+            )
+        }
+        #expect(text(.oracle) == "TO_CHAR(d, 'YYYY-MM-DD HH24:MI:SS')")
+        #expect(text(.postgresql) == nil)
+        #expect(FilterSQLGenerator.oracleTemporalText("n", columnType: .integer(rawType: "NUMBER"), databaseType: .oracle) == nil)
+    }
+
     // T-SQL reads `[` as the start of a character class, so `a[bc]` matched `ab` and `ac`.
     @Test("A SQL Server pattern escapes the bracket, other engines leave it")
     func sqlServerEscapesBracket() {

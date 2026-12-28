@@ -100,6 +100,9 @@ pub enum ScriptEntryInfo {
         in_transaction: bool,
         /// What else the session held when the batch was sent.
         session_state: Vec<SessionStateTag>,
+        /// The connection went before the server answered, and what the batch did may have lasted: it commits the open
+        /// transaction, or it writes outside of one.
+        outcome_unknown: bool,
     },
     Cancelled,
     TimedOut {
@@ -173,12 +176,14 @@ impl ScriptEntryInfo {
                 lost,
                 in_transaction,
                 session_state,
+                outcome_unknown,
             } => Self::Failed {
                 info: CoreError::from(error).into_info(),
                 error_char: error_char.map(|position| position as u64),
                 lost,
                 in_transaction,
                 session_state: session_state.into_iter().map(Into::into).collect(),
+                outcome_unknown,
             },
             ScriptEntry::Cancelled => Self::Cancelled,
             ScriptEntry::TimedOut { server_cancelled } => Self::TimedOut { server_cancelled },

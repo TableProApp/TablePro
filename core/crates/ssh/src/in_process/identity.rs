@@ -119,8 +119,7 @@ pub(crate) async fn load(
     };
     match decode(&text, None).await {
         Ok(key) => return usable(key, path, chosen),
-        Err(russh::keys::Error::KeyIsEncrypted) => {}
-        Err(_) if encrypted(&text) => {}
+        Err(error) if needs_passphrase(&error, &text) => {}
         Err(error) => return unusable(&error, path, chosen),
     }
     let mut reason = PromptReason::NotStored;
@@ -221,6 +220,10 @@ fn sign(key: &PrivateKey, hash_alg: Option<HashAlg>, data: &[u8]) -> Result<Sign
     })
 }
 
+pub(super) fn needs_passphrase(error: &russh::keys::Error, text: &str) -> bool {
+    matches!(error, russh::keys::Error::KeyIsEncrypted) || encrypted(text)
+}
+
 // Only OpenSSH and PKCS#5 files report themselves encrypted when opened without a passphrase.
 fn encrypted(text: &str) -> bool {
     if text.contains("-----BEGIN ENCRYPTED PRIVATE KEY-----") {
@@ -239,23 +242,28 @@ async fn decode(
 ) -> Result<PrivateKey, russh::keys::Error> {
     let text = text.clone();
     // A key's KDF rounds take a while, so they run off the runtime.
-    tokio::task::spawn_blocking(move || {
-        let passphrase = passphrase.as_ref().map(ExposeSecret::expose_secret);
-        russh::keys::decode_secret_key(&text, passphrase).or_else(|error| {
-            if short_scalar::is_refusal(&error) {
-                short_scalar::decode(&text, passphrase).ok_or(error)
-            } else {
-                Err(error)
-            }
-        })
+    tokio::task::spawn_blocking(move || decode_text(&text, passphrase.as_ref().map(ExposeSecret::expose_secret)))
+        .await
+        .map_err(|_| russh::keys::Error::CouldNotReadKey)?
+}
+
+pub(super) fn decode_text(text: &str, passphrase: Option<&str>) -> Result<PrivateKey, russh::keys::Error> {
+    russh::keys::decode_secret_key(text, passphrase).or_else(|error| {
+        if short_scalar::is_refusal(&error) {
+            short_scalar::decode(text, passphrase).ok_or(error)
+        } else {
+            Err(error)
+        }
     })
-    .await
-    .map_err(|_| russh::keys::Error::CouldNotReadKey)?
+}
+
+// A security key signs on the device, which nothing in process can reach.
+pub(super) fn signs_in_process(key: &PrivateKey) -> bool {
+    !matches!(key.algorithm(), Algorithm::SkEd25519 | Algorithm::SkEcdsaSha2NistP256)
 }
 
 fn usable(key: PrivateKey, path: &Path, chosen: bool) -> Result<Option<PrivateKey>, SshFailure> {
-    // A security key signs on the device, which nothing in process can reach.
-    if matches!(key.algorithm(), Algorithm::SkEd25519 | Algorithm::SkEcdsaSha2NistP256) {
+    if !signs_in_process(&key) {
         return unusable(&russh::keys::Error::CouldNotReadKey, path, chosen);
     }
     Ok(Some(key))

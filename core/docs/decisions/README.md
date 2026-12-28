@@ -160,3 +160,5 @@ The Status line of each page says what later decisions changed.
 | [0154](0154-the-apple-apps-run-oracle-on-the-core.md) | The Apple apps run Oracle on the core, through one engine session |
 | [0155](0155-a-libsql-connection-opens-the-mac-s-database-url.md) | A libSQL connection opens the Mac's Database URL, and its record keeps what the Mac wrote |
 | [0156](0156-android-checks-certificates-against-authorities-the-app-hands-over.md) | Android checks certificates against authorities the app hands over, without revocation |
+| [0157](0157-a-vault-is-a-team-scope-and-queries-move-into-it.md) | A vault is a team scope, and a query moves into it as one copy |
+| [0158](0158-a-plain-file-with-reserved-bytes-attaches-without-a-key.md) | A plain file with reserved bytes attaches without a key, through one changed line of SQLCipher |

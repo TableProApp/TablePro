@@ -493,12 +493,12 @@ struct TabFilterStateEditingTests {
     }
 
     @Test("A reference filter runs alone under Match all with the panel open")
-    func setReferenceFilter() {
+    func setReferenceFilters() {
         let reference = TestFixtures.makeTableFilter(column: "user_id", value: "7")
         var state = state([TestFixtures.makeTableFilter(column: "id")])
         state.filterLogicMode = .or
 
-        state.setReferenceFilter(reference)
+        state.setReferenceFilters([reference])
 
         #expect(state.filters == [reference])
         #expect(state.applied == AppliedFilters.checkedRows(of: [reference], logicMode: .and))

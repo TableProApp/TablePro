@@ -41,6 +41,7 @@ use crate::library::{
     library_icon, parse_id, refuse_moved_file, tls_config,
 };
 use crate::library_contents::{LibraryConnectionRecord, stored_connection};
+use crate::login_answers::{HeldSecrets, LoginPrompter};
 use crate::mcp::open_sessions::OpenSessions;
 use crate::mcp::{HistoryAccess, StoredTokens};
 use crate::prompter::{HostPrompter, HostPrompterBridge};
@@ -314,7 +315,11 @@ impl Core {
                 read: saved.clone(),
             });
             let credentials = Arc::new(Prefilled::new(&saved, dialed, secrets));
-            let pending = log_in(
+            let asking = prompter.map(|app| LoginPrompter::new(app, saved.clone(), credentials.typed.clone()));
+            let prompter = asking
+                .clone()
+                .map(|asking| Arc::new(asking) as Arc<dyn CredentialPrompter>);
+            let logged_in = log_in(
                 &saved,
                 database.as_deref(),
                 &registry,
@@ -323,9 +328,22 @@ impl Core {
                 prompter.as_ref(),
                 cancel,
             )
-            .await?;
+            .await;
+            let answers = asking.map(|asking| asking.end()).unwrap_or_default();
+            let mut keep = keep.into_typed();
+            keep.retain(|(kind, _)| answers.iter().all(|answer| answer.kind != *kind));
+            // A login the database refused went through the SSH server first.
+            if logged_in
+                .as_ref()
+                .map_or_else(|error| error.code() == "driver.auth", |_| true)
+            {
+                let accepted = answers.into_iter().filter(|answer| answer.remember);
+                let accepted = accepted.map(|answer| (answer.kind, answer.secret)).collect();
+                keep_proved_secrets(&store, &vault, &writes, &tasks, &saved, accepted, true).await;
+            }
+            let pending = logged_in?;
             let opened_file = opened_with_key(&registry, &saved, &pending);
-            keep_proved_secrets(&store, &vault, &writes, &tasks, &saved, keep.into_typed(), opened_file).await;
+            keep_proved_secrets(&store, &vault, &writes, &tasks, &saved, keep, opened_file).await;
             let session = Session::start(
                 pending,
                 SessionDeps {
@@ -762,7 +780,7 @@ impl SecretVault for DialedVault {
 
 // Secrets the form or a prompt holds go into the request first; the rest come from the vault.
 struct Prefilled {
-    typed: Arc<Mutex<Vec<(SecretKind, SecretString)>>>,
+    typed: HeldSecrets,
     keyring: KeyringCredentials,
 }
 

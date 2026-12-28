@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Writing and running queries, their results, the history, and what goes on in the background. -->
+<resources>
+    <string name="workspace_disconnect">Disconnect</string>
+
+    <string name="queries_empty">No queries</string>
+    <string name="queries_empty_body">The queries you write stay here until you delete them.</string>
+    <string name="queries_none_open">Pick a query, or start a new one</string>
+    <string name="queries_failed">Couldn’t read your queries</string>
+    <!-- %1$s is how long ago, such as "5 minutes ago". -->
+    <string name="queries_edited">Edited %1$s</string>
+    <string name="queries_edited_now">Edited just now</string>
+    <string name="queries_delete">Delete query</string>
+    <string name="queries_deleted">Query deleted</string>
+    <string name="queries_delete_title">Delete this query?</string>
+    <string name="queries_delete_running">It’s running. Deleting it stops it.</string>
+    <string name="queries_delete_transaction">It has an open transaction. Deleting it rolls the transaction back.</string>
+
+    <string name="query_new">New query</string>
+    <string name="query_title">Query</string>
+    <string name="query_field">Query text</string>
+    <string name="query_placeholder">Write a query</string>
+    <string name="query_run">Run</string>
+    <string name="query_run_options">More ways to run</string>
+    <!-- In the system's list of keyboard shortcuts. -->
+    <string name="query_run_statement">Run the selection or the statement at the cursor</string>
+    <string name="query_run_all">Run all</string>
+    <string name="query_stopping">Stopping</string>
+    <string name="query_running">Running</string>
+    <!-- For a screen reader. %1$s is minutes and seconds, such as "00:12". -->
+    <string name="query_running_for">Running for %1$s</string>
+    <string name="query_redo">Redo</string>
+    <string name="query_key_tab">Tab</string>
+    <string name="query_key_comma">Comma</string>
+    <string name="query_key_quote">Quote</string>
+    <string name="query_key_double_quote">Double quote</string>
+    <string name="query_key_open">Opening bracket</string>
+    <string name="query_key_close">Closing bracket</string>
+    <string name="query_key_star">Asterisk</string>
+    <string name="query_key_equals">Equals sign</string>
+    <string name="query_key_semicolon">Semicolon</string>
+    <string name="query_unreadable">Couldn’t read this query</string>
+    <string name="query_unreadable_body">You can start over with no text. The file stays where it is, under another name.</string>
+    <string name="query_start_over">Start over</string>
+
+    <!-- %1$s is the connection. -->
+    <string name="query_confirm_title">Run on %1$s?</string>
+    <plurals name="query_confirm_body">
+        <item quantity="one">This statement changes data or the database’s structure.</item>
+        <item quantity="other">These %1$d statements change data or the database’s structure.</item>
+    </plurals>
+    <plurals name="query_confirm">
+        <item quantity="one">Run statement</item>
+        <item quantity="other">Run %1$d statements</item>
+    </plurals>
+    <!-- %1$s is the connection. The statements are under it. -->
+    <string name="query_destroy_title">Destroy data on %1$s?</string>
+    <string name="query_destroy_body">This drops or empties a table, or changes every row in one. It can’t be undone.</string>
+    <string name="query_destroy_confirm">Run anyway</string>
+    <!-- %1$s is the connection. -->
+    <string name="query_read_only_title">%1$s is read-only</string>
+    <string name="query_read_only_body">Its Safe Mode level only lets statements read, so nothing was run. You can change the level in the connection’s settings.</string>
+    <string name="query_read_only_statement">This connection is read-only, so the statement was not run.</string>
+    <string name="query_no_statement_title">Nothing to run</string>
+    <string name="query_no_statement_body">Put the caret in a statement, or select some text.</string>
+
+    <string name="query_show_results">Show results</string>
+    <string name="query_not_started">Couldn’t run the query</string>
+    <string name="query_statement_failed">The statement failed</string>
+    <string name="query_statement_failed_on_line">Error on line %1$d</string>
+    <!-- %1$d is which of the %2$d statements. -->
+    <string name="query_failed_at">Error in statement %1$d of %2$d</string>
+    <string name="query_go_to_line">Go to line %1$d</string>
+    <string name="query_timed_out">The statement took too long</string>
+    <string name="query_timed_out_body">It ran past this connection’s time limit and was stopped.</string>
+    <string name="query_timed_out_unknown">It ran past this connection’s time limit. The server didn’t say it stopped, so it may still be running.</string>
+    <plurals name="query_not_run">
+        <item quantity="one">%1$d statement after it was not run.</item>
+        <item quantity="other">%1$d statements after it were not run.</item>
+    </plurals>
+    <string name="query_stopped">Stopped</string>
+    <!-- %1$d is how many statements ended, %2$d how many there were. -->
+    <string name="query_stopped_after">Stopped at statement %1$d of %2$d</string>
+    <string name="query_done">Done</string>
+    <plurals name="query_statements_ran">
+        <item quantity="one">%1$d statement ran</item>
+        <item quantity="other">%1$d statements ran</item>
+    </plurals>
+    <plurals name="query_rows_changed">
+        <item quantity="one">%1$s row changed</item>
+        <item quantity="other">%1$s rows changed</item>
+    </plurals>
+    <plurals name="query_rows">
+        <item quantity="one">%1$s row</item>
+        <item quantity="other">%1$s rows</item>
+    </plurals>
+    <plurals name="query_first_rows">
+        <item quantity="one">First row</item>
+        <item quantity="other">First %1$s rows</item>
+    </plurals>
+    <!-- %1$s is how many rows are here, %2$s how many there are. -->
+    <string name="query_rows_of">%1$s of %2$s rows</string>
+    <plurals name="query_cut_at_limit">
+        <item quantity="one">There are more rows. TablePro reads the first one.</item>
+        <item quantity="other">There are more rows. TablePro reads the first %1$s.</item>
+    </plurals>
+    <plurals name="query_cut_at_size">
+        <item quantity="one">There are more rows. The first one fills the space TablePro keeps for results.</item>
+        <item quantity="other">There are more rows. The first %1$s fill the space TablePro keeps for results.</item>
+    </plurals>
+    <plurals name="query_messages_cut">
+        <item quantity="one">There were more messages. The first one is here.</item>
+        <item quantity="other">There were more messages. The first %1$s are here.</item>
+    </plurals>
+
+    <string name="query_lost">The connection was lost</string>
+    <string name="query_lost_transaction">The open transaction was rolled back.</string>
+    <!-- The connection was lost before the server answered. -->
+    <string name="query_unknown_commit">It’s not known whether the transaction was committed. Look at the data before you run it again.</string>
+    <string name="query_unknown_write">The server may have run this statement. Look at the data before you run it again.</string>
+    <!-- %1$s is a list, such as "temporary tables, session settings". -->
+    <string name="query_lost_state">These went with it: %1$s.</string>
+    <string name="query_lost_next">The next run opens a new connection.</string>
+    <string name="state_temporary_objects">temporary tables</string>
+    <string name="state_settings">session settings</string>
+    <string name="state_variables">variables</string>
+    <string name="state_prepared">prepared statements</string>
+    <string name="state_cursors">open cursors</string>
+    <string name="state_locks">locks</string>
+    <string name="state_listeners">listeners</string>
+
+    <string name="transaction_open">Transaction open</string>
+    <string name="transaction_failed">A statement in the transaction failed. It can only be rolled back.</string>
+    <string name="transaction_commit">Commit</string>
+    <string name="transaction_roll_back">Roll back</string>
+    <string name="transaction_committed">Transaction committed</string>
+    <string name="transaction_rolled_back">Transaction rolled back</string>
+    <string name="transaction_refused">Couldn’t end the transaction</string>
+
+    <string name="disconnect_running_title">Stop the query and disconnect?</string>
+    <!-- %1$s is the connection. -->
+    <string name="disconnect_running_body">A query is still running on %1$s. An open transaction is rolled back.</string>
+    <string name="disconnect_running_confirm">Stop and disconnect</string>
+    <plurals name="disconnect_transaction_title">
+        <item quantity="one">End the transaction?</item>
+        <item quantity="other">End %1$d transactions?</item>
+    </plurals>
+    <!-- %1$s is the connection. -->
+    <string name="disconnect_transaction_body">%1$s has an open transaction. Disconnecting ends it, so its changes are kept only if you commit.</string>
+
+    <string name="results_title">Results</string>
+    <!-- One set of rows of several. -->
+    <string name="results_tab">Result %1$d</string>
+    <string name="results_messages">Messages</string>
+    <string name="results_copy">Copy messages</string>
+    <string name="results_no_rows">No rows</string>
+    <string name="results_none">No results</string>
+    <string name="results_none_body">Results are gone once the app closes. Run the query again to see them.</string>
+
+    <string name="history_empty">Nothing has run yet</string>
+    <string name="history_empty_body">Statements you run on this connection will appear here.</string>
+    <string name="history_failed">Couldn’t read the history</string>
+    <string name="history_change_failed">Couldn’t change the history</string>
+    <string name="history_search">Search history</string>
+    <string name="history_only_failed">Failed</string>
+    <string name="history_no_match">Nothing matches</string>
+    <string name="history_clear_filter">Clear search and filter</string>
+    <string name="history_today">Today</string>
+    <string name="history_yesterday">Yesterday</string>
+    <string name="history_entry_failed">Failed</string>
+    <string name="history_entry_timed_out">Took too long</string>
+    <string name="history_entry_unknown">Connection lost</string>
+    <string name="history_entry_unknown_body">The server may have run it.</string>
+    <string name="history_deleted">Deleted from the history</string>
+    <string name="history_open">Open in a new query</string>
+    <string name="history_clear">Clear history</string>
+    <!-- %1$s is the connection. -->
+    <string name="history_clear_title">Clear the history of %1$s?</string>
+    <string name="history_clear_body">Everything that ran on this connection is taken off the list. This can’t be undone.</string>
+
+    <string name="notification_channel_running">Running queries and saves</string>
+    <string name="notification_channel_ended">Finished queries</string>
+    <string name="notification_running_one">Query running</string>
+    <plurals name="notification_running">
+        <item quantity="one">%1$d query running</item>
+        <item quantity="other">%1$d queries running</item>
+    </plurals>
+    <string name="notification_saving_rows">Saving rows</string>
+    <string name="notification_saving_file">Saving a database file</string>
+    <string name="notification_finished">Query finished</string>
+    <string name="notification_failed">Query failed</string>
+    <string name="notification_stopped">Query stopped</string>
+    <string name="notification_time_up">It ran in the background for as long as Android allows in a day.</string>
+    <string name="notification_ask">This query goes on if you leave the app. A notification can stop it and say when it’s done.</string>
+    <string name="notification_ask_no">Not now</string>
+    <string name="notification_ask_yes">Turn on</string>
+</resources>

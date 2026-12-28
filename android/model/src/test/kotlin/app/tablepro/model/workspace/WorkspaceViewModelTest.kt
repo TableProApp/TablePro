@@ -42,7 +42,7 @@ class WorkspaceViewModelTest {
     @Before
     fun start() {
         core = hostCore(folder.newFolder())
-        sessions = SessionStore(process) { core.sessions.connect(it, noQuestions) }
+        sessions = SessionStore(process) { id, database -> core.sessions.connect(id, noQuestions, database) }
         file = File(folder.root, "people.sqlite")
     }
 
@@ -55,10 +55,27 @@ class WorkspaceViewModelTest {
             core.sessions.openFile(file.path, create = true).close()
             val workspace = open()
 
-            assertEquals(
-                WorkspaceUiState("People", WorkspaceStatus.Connected(SessionHealthTag.Online)),
-                workspace.reach { it.name != null && it.status is WorkspaceStatus.Connected },
-            )
+            val state = workspace.reach { it.connection != null && it.status is WorkspaceStatus.Connected }
+
+            assertEquals("People", state.connection?.name)
+            assertEquals("people.sqlite", state.connection?.address)
+            assertEquals(WorkspaceStatus.Connected(SessionHealthTag.Online), state.status)
+        }
+
+    @Test
+    fun `an open connection says what it reached, until that is closed`() =
+        runBlocking<Unit> {
+            core.sessions.openFile(file.path, create = true).close()
+            val workspace = open()
+            workspace.reach { it.status is WorkspaceStatus.Connected }
+
+            workspace.showInfo()
+            val server = workspace.reach { it.info != null }.info?.server
+            assertEquals("SQLite", server?.product)
+            assertTrue(server?.version.orEmpty(), server?.version.orEmpty().startsWith("3."))
+
+            workspace.closeInfo()
+            workspace.reach { it.info == null }
         }
 
     @Test

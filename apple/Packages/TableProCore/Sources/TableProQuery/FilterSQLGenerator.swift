@@ -10,19 +10,25 @@ public struct FilterSQLGenerator: Sendable {
     private let databaseType: DatabaseType?
     private let identifierQuoter: (@Sendable (String) -> String)?
     private let literalEscapes: SQLStringEscapes
+    private let typedLiteral: (@Sendable (_ value: String, _ typeName: String) -> String?)?
+    // The type of the column the condition being written compares its values with.
+    private var comparedTypeName: String?
 
     // A dialect names its quote character only; ClickHouse also reads backslash escapes inside backticks, so a caller
     // that quotes per engine passes its own quoter. `session` is what the connection reported, such as MySQL's
     // NO_BACKSLASH_ESCAPES; without it a literal is written so that every reading of the engine ends it in place.
+    // `typedLiteral` is the connected driver's spelling of a value for a column type, nil where it is plain text.
     public init(
         dialect: SQLDialectDescriptor,
         databaseType: DatabaseType? = nil,
         quoteIdentifier: (@Sendable (String) -> String)? = nil,
-        session: SQLSessionLexicalFacts? = nil
+        session: SQLSessionLexicalFacts? = nil,
+        typedLiteral: (@Sendable (_ value: String, _ typeName: String) -> String?)? = nil
     ) {
         self.dialect = dialect
         self.databaseType = databaseType
         self.identifierQuoter = quoteIdentifier
+        self.typedLiteral = typedLiteral
         let declared: SQLLexicalGrammar = dialect.requiresBackslashEscaping ? .backslashEscapesInSingleQuotes : []
         self.literalEscapes = SQLLexicalReadings.stringEscapes(
             databaseTypeId: databaseType?.rawValue ?? "", declared: declared, session: session
@@ -37,7 +43,11 @@ public struct FilterSQLGenerator: Sendable {
         let activeFilters = filters.filter { $0.isEnabled && $0.isValid }
         guard !activeFilters.isEmpty else { return "" }
 
-        let conditions = activeFilters.compactMap { generateCondition(for: $0, columns: columns) }
+        let conditions = activeFilters.compactMap { filter in
+            var generator = self
+            generator.comparedTypeName = FilterColumnKind.column(named: filter.columnName, in: columns)?.typeName
+            return generator.generateCondition(for: filter, columns: columns)
+        }
         guard !conditions.isEmpty else { return "" }
 
         let joined = conditions.joined(separator: " \(logicMode.rawValue) ")
@@ -58,6 +68,7 @@ public struct FilterSQLGenerator: Sendable {
         let escapedValue = comparedValue(filter.value, column: column, kind: kind)
         let folding = caseFolding(for: filter, column: column)
         let operand = textOperand(quotedColumn, for: column)
+        let matched = oracleTemporalText(quotedColumn, for: column) ?? operand
 
         switch filter.filterOperator {
         case .equal where eitherStorageClass:
@@ -77,9 +88,8 @@ public struct FilterSQLGenerator: Sendable {
         case .lessThanOrEqual:
             return "\(quotedColumn) <= \(escapedValue)"
         case .like, .notLike:
-            // Not the compared value: a cast to JSON would reorder the pattern's keys.
             return likeCondition(
-                operand, escapeValue(filter.value, kind: kind), negated: filter.filterOperator == .notLike, folding: folding
+                matched, plainValue(filter.value, kind: kind), negated: filter.filterOperator == .notLike, folding: folding
             )
         case .isNull:
             return "\(quotedColumn) IS NULL"
@@ -103,21 +113,21 @@ public struct FilterSQLGenerator: Sendable {
         case .contains:
             let pattern = likePatternBody(filter.value)
             if exceedsLikePatternLimit(pattern, wildcards: 2) {
-                return SQLSubstringMatch.contains(operand, literal: stringLiteral(filter.value), fold: dialect.caseFoldFunction)
+                return SQLSubstringMatch.contains(matched, literal: stringLiteral(filter.value), fold: dialect.caseFoldFunction)
             }
-            return likeCondition(operand, "\(stringLiteralPrefix)'%\(pattern)%'", negated: false, folding: folding)
+            return likeCondition(matched, "\(stringLiteralPrefix)'%\(pattern)%'", negated: false, folding: folding)
         case .startsWith:
             let pattern = likePatternBody(filter.value)
             if exceedsLikePatternLimit(pattern, wildcards: 1) {
-                return SQLSubstringMatch.startsWith(operand, literal: stringLiteral(filter.value), fold: dialect.caseFoldFunction)
+                return SQLSubstringMatch.startsWith(matched, literal: stringLiteral(filter.value), fold: dialect.caseFoldFunction)
             }
-            return likeCondition(operand, "\(stringLiteralPrefix)'\(pattern)%'", negated: false, folding: folding)
+            return likeCondition(matched, "\(stringLiteralPrefix)'\(pattern)%'", negated: false, folding: folding)
         case .endsWith:
             let pattern = likePatternBody(filter.value)
             if exceedsLikePatternLimit(pattern, wildcards: 1) {
-                return SQLSubstringMatch.endsWith(operand, literal: stringLiteral(filter.value), fold: dialect.caseFoldFunction)
+                return SQLSubstringMatch.endsWith(matched, literal: stringLiteral(filter.value), fold: dialect.caseFoldFunction)
             }
-            return likeCondition(operand, "\(stringLiteralPrefix)'%\(pattern)'", negated: false, folding: folding)
+            return likeCondition(matched, "\(stringLiteralPrefix)'%\(pattern)'", negated: false, folding: folding)
         }
     }
 
@@ -191,6 +201,11 @@ public struct FilterSQLGenerator: Sendable {
         return "CAST(\(quotedColumn) AS \(castType))"
     }
 
+    private func oracleTemporalText(_ quotedColumn: String, for column: ColumnInfo?) -> String? {
+        guard databaseType == .oracle, let column else { return nil }
+        return OracleTemporalText.expression(quotedColumn, typeName: column.typeName)
+    }
+
     private func listItems(_ rawValue: String) -> [String] {
         rawValue.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
     }
@@ -249,6 +264,12 @@ public struct FilterSQLGenerator: Sendable {
     }
 
     private func escapeValue(_ value: String, kind: PluginColumnKind?) -> String {
+        if let comparedTypeName, let literal = typedLiteral?(value, comparedTypeName) { return literal }
+        return plainValue(value, kind: kind)
+    }
+
+    // A LIKE pattern is text whatever the column's type.
+    private func plainValue(_ value: String, kind: PluginColumnKind?) -> String {
         if FilterColumnKind.isBareNumber(value, kind: kind) {
             return value
         }

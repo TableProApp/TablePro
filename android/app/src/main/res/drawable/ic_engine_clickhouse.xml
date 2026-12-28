@@ -1,0 +1,12 @@
+<!-- Written by android/scripts/engine-icons.py. Do not edit. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M21.33,10L24,10L24,14L21.33,14ZM16,1.33L18.67,1.33L18.67,22.66L16,22.66ZM10.67,1.33L13.33,1.33L13.33,22.66L10.67,22.66ZM0,22.66L0,1.33L2.67,1.33L2.67,22.66ZM5.33,1.33L8,1.33L8,22.66L5.33,22.66Z"
+      tools:ignore="VectorPath"/>
+</vector>

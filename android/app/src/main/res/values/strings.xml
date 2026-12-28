@@ -5,19 +5,33 @@
     <string name="back">Back</string>
     <string name="retry">Try again</string>
     <string name="loading">Loading</string>
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+    <string name="yes">Yes</string>
+    <string name="no">No</string>
+    <string name="more_options">More options</string>
+    <!-- TalkBack says it after "Double-tap and hold to". -->
+    <string name="show_options">show options</string>
+    <string name="clear_selection">Clear selection</string>
+    <string name="clear_search">Clear search</string>
+    <string name="nothing_matches">Nothing matches “%1$s”</string>
+    <string name="open">Open</string>
+    <string name="copy">Copy</string>
+    <string name="delete">Delete</string>
+    <string name="save">Save</string>
+    <string name="stop">Stop</string>
+    <string name="discard">Discard</string>
+    <string name="keep_editing">Keep editing</string>
+    <string name="undo">Undo</string>
+    <string name="options_for">Options for %1$s</string>
     <string name="error_code">Error code: %1$s</string>
-
-    <string name="connections_title">Connections</string>
-    <string name="connections_empty_title">No connections</string>
-    <string name="connections_empty_body">Your saved connections will appear here.</string>
-    <string name="connections_failed">Couldn’t read your connections</string>
-    <!-- %1$s is the database engine, %2$s its address or file. -->
-    <string name="connection_engine_and_address">%1$s · %2$s</string>
 
     <string name="workspace_objects">Objects</string>
     <string name="workspace_queries">Queries</string>
     <string name="workspace_history">History</string>
-    <string name="workspace_not_built">This part of the app isn’t built yet.</string>
+    <!-- The line under a connection's name in the bar, which opens the list of databases. -->
+    <string name="place_choose">Choose another place</string>
+    <string name="connection_info">Connection info</string>
     <string name="workspace_connecting">Connecting</string>
     <string name="workspace_connect_failed">Couldn’t connect</string>
     <string name="workspace_disconnected">Disconnected</string>

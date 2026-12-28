@@ -118,6 +118,8 @@ pub(crate) struct Team {
     pub(crate) sealed_required: bool,
     // A server that leaves the team out of the scopes body and answers its paths `not_found`.
     pub(crate) unlisted: bool,
+    // How many live items the team's plan takes.
+    pub(crate) item_limit: Option<usize>,
 }
 
 impl Team {
@@ -493,8 +495,16 @@ impl FakeServer {
                 at_risk: Vec::new(),
                 sealed_required: false,
                 unlisted: false,
+                item_limit: None,
             },
         );
+    }
+
+    // None takes any number of items again.
+    pub fn limit_items(&self, team: TeamId, limit: Option<usize>) {
+        if let Some(data) = self.lock().teams.get_mut(&team) {
+            data.item_limit = limit;
+        }
     }
 
     pub fn set_role(&self, team: TeamId, account: AccountId, role: Option<Role>) {

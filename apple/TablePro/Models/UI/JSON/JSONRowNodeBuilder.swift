@@ -61,7 +61,8 @@ enum JSONRowNodeBuilder {
             return .scalar(.binary(data))
         case .text(let text):
             if let foreignKey {
-                return .foreignKey(foreignKey, scalar(for: text, type: type))
+                let held = scalar(for: text, type: type)
+                return foreignKey.nullSibling == nil ? .foreignKey(foreignKey, held) : .scalar(held)
             }
             if let document = parsedDocument(text, type: type) {
                 return documentValue(document, path: path)

@@ -672,9 +672,11 @@ extension RowEditingCoordinator {
     private func previewCascade(of plan: DataWritePlan, rowMatchPolicy: RowMatchPolicy) async -> CascadeDeletePreview? {
         guard var root = CascadeDeleteRoot(operations: plan.rowOperations, rowMatchPolicy: rowMatchPolicy) else { return nil }
         guard let scope = plan.cascadeScope else { return CascadeDeletePreview(outcome: .unavailable) }
+        root.columnTypeNames = plan.columnTypeNames
         if let target = plan.viewTarget { root = root.onBaseTable(of: target) }
-        guard var environment = CascadeDeletePreviewer.Environment.live(scope: scope, databaseType: plan.databaseType)
-        else { return nil }
+        guard var environment = CascadeDeletePreviewer.Environment.live(
+            scope: scope, databaseType: plan.databaseType, columnTypeNames: root.columnTypeNames
+        ) else { return nil }
         // The only prologue a save carries turns foreign key checks off for "Ignore foreign key checks".
         environment.checksTurnedOffBySave = !plan.prologue.isEmpty
         return await CascadeDeletePreviewer.preview(of: root, in: scope, environment: environment)
@@ -686,7 +688,7 @@ extension RowEditingCoordinator {
         parent.promotePreviewTab()
         parent.openTabInNewWindow(
             parent.makeFKReferencePayload(
-                filter: TableFilter.rawCondition(condition),
+                filters: [TableFilter.rawCondition(condition)],
                 referencedTable: line.table,
                 databaseName: scope.database,
                 schemaName: scope.schema

@@ -4,12 +4,15 @@
 // shares it. A sign-in that ended sends and shows nothing more, checked after every await.
 
 mod again;
+mod arrivals;
 mod convert;
 mod delete;
 mod encryption;
 mod envelope_life;
 mod import;
+mod moves;
 mod pass;
+mod placed;
 mod plan;
 mod publish;
 mod secrets;
@@ -45,9 +48,9 @@ use crate::api::team_encryption::{
     TeamRestartPreview,
 };
 use crate::api::team_library::{
-    SignInGuard, TeamConnection, TeamFolder, TeamItem, TeamItemRef, TeamLibraryControl, TeamLibraryError,
-    TeamLibraryImport, TeamLibraryPolicy, TeamLibraryTeam, TeamPublish, TeamQuery, TeamScopeStatus, TeamSecret,
-    UnsentTeamEdit,
+    QueryMove, QueryMoveAnswer, QueryMoveStatus, QueryMoved, SignInGuard, TeamConnection, TeamFolder, TeamItem,
+    TeamItemRef, TeamLibraryControl, TeamLibraryError, TeamLibraryImport, TeamLibraryPolicy, TeamLibraryTeam,
+    TeamPublish, TeamQuery, TeamScopeStatus, TeamSecret, UnsentTeamEdit,
 };
 use crate::engine::Fence;
 
@@ -107,6 +110,8 @@ pub(crate) struct TeamLibrarySlot {
     named_at_ms: Mutex<Option<i64>>,
     // The connections of each publish under way, from before its first pass.
     publishing: Mutex<Vec<(ScopeName, String)>>,
+    // The moves a target refused since this run began, whose items are back where they were.
+    refused_moves: Mutex<Vec<QueryMoveStatus>>,
 }
 
 // As often as the Swift app read the profile.
@@ -573,6 +578,36 @@ impl TeamLibraryControl for ServiceSync {
 
     async fn remove_team_items(&self, team: TeamId, items: Vec<TeamItemRef>) -> Result<TeamPublish, SyncError> {
         self.publish(team, move |view| plan::removals(view, &items), &[]).await
+    }
+
+    async fn save_team_queries(
+        &self,
+        team: TeamId,
+        folders: Vec<TeamFolder>,
+        queries: Vec<TeamQuery>,
+    ) -> Result<TeamPublish, SyncError> {
+        self.publish(team, move |view| plan::edits(view, &folders, &queries), &[])
+            .await
+    }
+
+    async fn team_library_item(&self, team: TeamId, item: TeamItemRef) -> Result<Option<TeamItem>, SyncError> {
+        self.item(team, &item).await
+    }
+
+    async fn move_queries(&self, request: QueryMove) -> Result<QueryMoved, SyncError> {
+        self.move_items(request).await
+    }
+
+    async fn query_moves(&self) -> Result<Vec<QueryMoveStatus>, SyncError> {
+        self.moves().await
+    }
+
+    async fn answer_query_move(&self, answer: QueryMoveAnswer) -> Result<(), SyncError> {
+        self.answer_move(answer).await
+    }
+
+    async fn copy_team_items(&self, team: TeamId, items: Vec<TeamItemRef>) -> Result<Vec<TeamItemRef>, SyncError> {
+        self.copy_items(team, items).await
     }
 
     async fn unsent_team_edits(&self) -> Result<Vec<UnsentTeamEdit>, SyncError> {
