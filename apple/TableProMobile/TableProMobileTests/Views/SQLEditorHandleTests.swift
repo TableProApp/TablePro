@@ -66,20 +66,24 @@ struct SQLEditorHandleTests {
         #expect(editor.textView.textLayoutManager != nil)
     }
 
-    @Test("The band is drawn on the statement the caret moves to, and leaves the one it left")
-    func bandIsRedrawnWhenTheCaretMoves() throws {
+    @Test("The band is drawn on the caret's statement when the editor opens and after each move, and nowhere else")
+    func bandIsRedrawnWhenTheCaretMoves() async throws {
         let editor = try HostedEditor(text: Self.script)
         defer { editor.tearDown() }
         try editor.focus()
 
-        // Setting the text leaves the caret at its end, so the first move is to the first statement.
-        for (caret, banded) in [(3, 8), (44, 38), (20, 23)] {
+        // Setting the text leaves the caret at its end, so the first step checks the band the editor opened with.
+        try #require(editor.textView.selectedRange == NSRange(location: 44, length: 0))
+        for (caret, banded) in [(44, 38), (3, 8), (44, 38), (20, 23)] {
             editor.textView.selectedRange = NSRange(location: caret, length: 0)
             let drawing = try editor.drawing()
             let found = try [8, 23, 38].filter { try drawing.hasBand(atCharacter: $0) }
-            #expect(found == [banded], "caret at \(caret)")
+            #expect(found == [banded], "caret at \(caret), attribute on \(editor.bandedRanges())")
             if found != [banded] {
+                // #5673: the later picture shows whether the band was late or never came.
                 Attachment.record(try #require(drawing.image.pngData()), named: "caret-\(caret).png")
+                await nextMainQueueTurn()
+                Attachment.record(try #require(editor.drawing().image.pngData()), named: "caret-\(caret)-later.png")
             }
         }
     }
