@@ -58,6 +58,8 @@ When the cause isn't clear or the fix spans several areas, split the investigati
 
 The app's reference lists the steps. Check that the `root:` line names your worktree and that the number of tests run is what you expected. `INCONCLUSIVE` means the machine got in the way, not that the change is fine. Run one build at a time in a worktree.
 
+When the change alters what a driver sends to a server or reads back, also run the report's steps against that engine, at a version the report covers, in Docker or on a server you may use. Run them once on `main` to see the problem, and once with the fix. Unit tests can't tell you that the server refuses the SQL. If you can't get a server, open the pull request as a draft and say which steps still need one.
+
 ## 5. Update the docs
 
 If someone will see or do something differently, update the docs site in a paired pull request:
@@ -68,7 +70,7 @@ If someone will see or do something differently, update the docs site in a paire
 
 ## 6. Review
 
-Have a model that didn't write the change review the whole diff, docs included (`references/agents.md`). Ask for a security pass when it touches credentials, SQL, query execution, plugin loading, AI or MCP access, or sync. Fix what's real, verify again, and repeat until a round finds nothing. If new problems keep coming, the design is wrong: go back to step 3.
+Have a model that didn't write the change review the whole diff, docs included (`references/agents.md`). Ask for a security pass when it touches credentials, SQL, query execution, plugin loading, AI or MCP access, or sync. Fix what's real, verify again, and repeat until a round finds nothing. If new problems keep coming, the design is wrong: go back to step 3. Name the reviewer and what it found in the pull request.
 
 ## 7. Open the pull request
 
