@@ -1408,8 +1408,15 @@ private actor MySQLActor {
             return UnsafeRawBufferPointer(start: value, count: Int(clamping: lengths?[index] ?? 0))
         }
 
+        let key = LazyCellKey(options.lazyContext, columnNames: columns.map(\.name))
+        // A BIT arrives as its raw bytes, so BIT 53 is the text "5", which names another row. The decoded value names it.
+        let primaryKey = key?.primaryKey { index in
+            if case .text(let text) = values[index] { return text }
+            return row[index].map { mysqlSessionText(cString: $0, encoding: encoding) }
+        }
+
         return zip(values, columns).map { value, column in
-            let ref = makeCellRef(column: column.name, row: row, options: options, columns: columns)
+            let ref = key?.ref(column: column.name, primaryKey: primaryKey)
             switch value {
             case .null:
                 return .null
@@ -1595,19 +1602,6 @@ private actor MySQLActor {
         let code = mysql_errno(mysql)
         guard code != 0, code != errorBefore else { return nil }
         return queryFailure(of: mysql)
-    }
-
-    private func makeCellRef(column: String, row: MYSQL_ROW, options: StreamOptions, columns: [ColumnInfo]) -> CellRef? {
-        guard let lazyContext = options.lazyContext, !lazyContext.primaryKeyColumns.isEmpty else { return nil }
-
-        var pkComponents: [PrimaryKeyComponent] = []
-        for pkColumn in lazyContext.primaryKeyColumns {
-            guard let columnIndex = columns.firstIndex(where: { $0.name == pkColumn }) else { return nil }
-            guard let cValue = row[columnIndex] else { return nil }
-            let value = mysqlSessionText(cString: cValue, encoding: encoding)
-            pkComponents.append(PrimaryKeyComponent(column: pkColumn, value: value))
-        }
-        return CellRef(table: lazyContext.table, column: column, primaryKey: pkComponents)
     }
 }
 

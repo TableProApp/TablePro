@@ -1483,18 +1483,27 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         )
     }
 
+    private var serverHasInvisibleColumns: Bool {
+        let identity = bannerAndFlavor
+        return MySQLServerVersion.hasInvisibleColumns(banner: identity.banner, flavor: identity.flavor)
+    }
+
     // MARK: - Create Table DDL
 
     func generateCreateTableSQL(definition: PluginCreateTableDefinition) -> String? {
         guard !flavor.isDatabend else { return DatabendCatalog.createTableSQL(definition: definition) }
-        return mysqlCreateTableSQL(definition: definition, isMariaDB: flavor.isMariaDB).map(literalSpelling.respelled)
+        return mysqlCreateTableSQL(
+            definition: definition, isMariaDB: flavor.isMariaDB, takesInvisible: serverHasInvisibleColumns
+        ).map(literalSpelling.respelled)
     }
 
     // MARK: - Definition SQL (clipboard copy)
 
     func generateColumnDefinitionSQL(column: PluginColumnDefinition) -> String? {
         guard !flavor.isDatabend else { return DatabendCatalog.columnDefinitionSQL(column) }
-        return mysqlColumnDefinitionSQL(column, isMariaDB: flavor.isMariaDB)
+        return mysqlColumnDefinitionSQL(
+            column.keepingInvisible(serverHasInvisibleColumns, onMariaDB: flavor.isMariaDB), isMariaDB: flavor.isMariaDB
+        )
     }
 
     func generateIndexDefinitionSQL(index: PluginIndexDefinition, tableName: String?) -> String? {
@@ -1512,7 +1521,9 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     func generateAddColumnSQL(table: String, column: PluginColumnDefinition) -> String? {
         let definition = flavor.isDatabend
             ? DatabendCatalog.columnDefinitionSQL(column)
-            : mysqlColumnDefinitionSQL(column, isMariaDB: flavor.isMariaDB)
+            : mysqlColumnDefinitionSQL(
+                column.keepingInvisible(serverHasInvisibleColumns, onMariaDB: flavor.isMariaDB), isMariaDB: flavor.isMariaDB
+            )
         return literalSpelling.respelled("ALTER TABLE \(quoteIdentifier(table)) ADD COLUMN \(definition)")
     }
 
@@ -1535,7 +1546,15 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         let check = isMariaDB
             ? MySQLColumnChecks.restated(newColumn.columnCheck, renaming: oldColumn.name, to: newColumn.name)
             : nil
-        let definition = mysqlColumnDefinitionSQL(newColumn, isMariaDB: isMariaDB, columnCheck: check)
+        // A proxy can report an older version than its server, so a column that already is invisible settles it. It stays
+        // so in an edit MariaDB refuses, which says why, rather than turn visible unasked.
+        let definition = mysqlColumnDefinitionSQL(
+            newColumn.keepingInvisible(
+                oldColumn.isInvisible || serverHasInvisibleColumns, onMariaDB: isMariaDB && !oldColumn.isInvisible
+            ),
+            isMariaDB: isMariaDB,
+            columnCheck: check
+        )
         if oldColumn.name != newColumn.name {
             return literalSpelling.respelled(
                 "ALTER TABLE \(tableName) CHANGE COLUMN \(quoteIdentifier(oldColumn.name)) \(definition)"

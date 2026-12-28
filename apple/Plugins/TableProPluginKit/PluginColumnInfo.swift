@@ -119,6 +119,9 @@ public struct PluginColumnInfo: Codable, Sendable {
     public let columnCheck: String?
     // Set beside `identityKind` by a driver whose `IDENTITY` clause takes a seed and an increment.
     public let identity: PluginIdentityOptions?
+    // True for a column `SELECT *` leaves out, such as MySQL's INVISIBLE, so a reader has to name it. Nil where the
+    // driver does not say.
+    public var isInvisible: Bool?
 
     public var isIdentity: Bool { identityKind != nil }
 

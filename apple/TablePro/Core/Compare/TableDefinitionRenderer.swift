@@ -91,6 +91,7 @@ internal enum TableDefinitionRenderer {
             parts.append(identityAttribute(column.identity))
         }
         if let onUpdate = column.onUpdate, !onUpdate.isEmpty { parts.append("ON UPDATE \(onUpdate)") }
+        if column.isInvisible { parts.append("INVISIBLE") }
         if let charset = column.charset, !charset.isEmpty { parts.append("CHARACTER SET \(charset)") }
         if let collation = column.collation, !collation.isEmpty { parts.append("COLLATE \(collation)") }
         if let comment = column.comment, !comment.isEmpty { parts.append("COMMENT '\(comment)'") }
