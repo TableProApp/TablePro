@@ -29,6 +29,12 @@ public enum OracleTemporalText {
         }
     }
 
+    // `TO_CHAR` writes a region in capitals, `EUROPE/PARIS`, and the grid shows `Europe/Paris`. So a pattern on this text
+    // ignores case, also when the filter asks to match it.
+    public static func ignoresCase(typeName: String) -> Bool {
+        declared(typeName).name == "TIMESTAMP WITH TIME ZONE"
+    }
+
     // `2024-01-02 03:04:05.500+07:00`, or `2024-10-27 02:30:00 Europe/Paris CET` with the name of the time in use where a
     // clock put back shows the hour twice. Nil for any other text.
     public static func zonedLiteral(_ text: String) -> String? {
