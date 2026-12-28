@@ -53,7 +53,6 @@ internal enum TeamLibraryDeletion {
 
     static func run(
         _ request: Request,
-        onDelete: @escaping @MainActor () -> Void = {},
         showConflicts: @escaping @MainActor () -> Void
     ) {
         Task { @MainActor in
@@ -65,7 +64,6 @@ internal enum TeamLibraryDeletion {
                 )
             }
             guard !outcomes.isEmpty else { return }
-            onDelete()
             await present(outcomes, showConflicts: showConflicts)
         }
     }
