@@ -354,7 +354,8 @@ pub struct TeamEdit<T> {
     pub edited: T,
 }
 
-// A publish ends after the pass it starts: `edits` 0 means the team already holds everything as it would be sent.
+// A publish ends after the pass it starts. With `edits` 0 the team already holds everything as it would be sent, but for
+// what is in `left_out`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TeamPublish {
     pub edits: u32,
@@ -364,6 +365,9 @@ pub struct TeamPublish {
     pub problem: Option<String>,
     // Why the connections went without their secrets, when they did.
     pub secrets_left_out: Option<SecretsLeftOut>,
+    // The items of a publish of everything that are on their way somewhere, or that a move put in this team (0157).
+    // Nothing of them was sent.
+    pub left_out: Vec<TeamItemRef>,
 }
 
 // Why a publish wrote no team envelope: the connection still goes up.
@@ -430,7 +434,9 @@ pub struct QueryMoved {
 pub struct QueryCopy {
     pub digest: String,
     pub name: String,
+    pub query: String,
     pub keyword: Option<String>,
+    pub connection: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -445,6 +451,9 @@ pub enum QueryMoveState {
     Differs {
         source: QueryCopy,
         target: QueryCopy,
+        // Each member the copies disagree on, by its name in a team's record: `name`, `query`, `keyword`,
+        // `connection_client_id`, or one from a newer app.
+        fields: Vec<String>,
         source_changed: bool,
         // Someone edited the target's copy since the move wrote it.
         target_changed: bool,
@@ -466,6 +475,8 @@ pub struct QueryMoveStatus {
     pub name: Option<String>,
     pub from: LibraryPlace,
     pub to: LibraryPlace,
+    // Without a source there is nothing to take back, and a dismissal ends the move with the target's copy kept.
+    pub has_source: bool,
     pub state: QueryMoveState,
 }
 

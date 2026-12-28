@@ -556,6 +556,7 @@ fn a_move_that_waits_is_read_back_and_a_file_without_moves_opens() {
         accepted: None,
         brought: Vec::new(),
         ended: Some("quota_exceeded".to_owned()),
+        undone: true,
     };
     store
         .save_with_ledger_blocking(
@@ -604,6 +605,7 @@ fn a_move_and_a_team_s_waiting_passwords_keep_each_other() {
         accepted: None,
         brought: Vec::new(),
         ended: None,
+        undone: false,
     };
     let moved_in = TeamLibraryRef {
         kind: TeamLibraryKind::Query,

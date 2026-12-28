@@ -327,6 +327,7 @@ impl ServiceSync {
             accepted: None,
             brought: row.row.brought.clone(),
             ended: None,
+            undone: false,
         };
         self.update_ledger(Ledger {
             began: vec![back],
@@ -565,6 +566,7 @@ impl ServiceSync {
                         QueryMoveState::Differs {
                             source: source.copy(),
                             target: target.copy(),
+                            fields: Vec::new(),
                             source_changed: judged.source_changed(),
                             target_changed: !target.is_expected(&judged.row) && !target.is_written_by(&judged.row),
                             keeps_both: !judged.can_take_back(),

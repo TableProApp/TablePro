@@ -117,6 +117,7 @@ pub(super) fn status(
         name: copies.into_iter().flatten().next().map(|item| item.name.clone()),
         from,
         to,
+        has_source: true,
         state,
     }
 }

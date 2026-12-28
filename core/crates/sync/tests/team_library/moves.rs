@@ -12,7 +12,7 @@ use tablepro_records::Kind;
 use tablepro_storage::saved_queries::SavedQuery;
 use tablepro_storage::{SavedQueryFolder, SavedQueryWrite, TeamLibraryItem, TeamLibraryKind, TeamLibraryMove};
 use tablepro_sync::api::control::{ConflictChoice, SyncControl};
-use tablepro_sync::api::ids::RecordKey;
+use tablepro_sync::api::ids::{RecordKey, ScopeName};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::Standing;
 use tablepro_sync::api::team_library::{
@@ -106,11 +106,11 @@ pub fn moving(from: LibraryPlace, to: LibraryPlace, items: &[(TeamLibraryKind, u
     }
 }
 
-async fn run(mac: &Mac, request: QueryMove) -> QueryMoved {
+pub async fn run(mac: &Mac, request: QueryMove) -> QueryMoved {
     mac.device.sync.move_queries(request).await.unwrap()
 }
 
-async fn moves(mac: &Mac) -> Vec<QueryMoveStatus> {
+pub async fn moves(mac: &Mac) -> Vec<QueryMoveStatus> {
     mac.device.sync.query_moves().await.unwrap()
 }
 
@@ -136,7 +136,7 @@ fn moved(count: u32) -> QueryMoved {
     }
 }
 
-async fn mac_with_query(server: &Arc<FakeServer>, dir: &Path) -> Mac {
+pub async fn mac_with_query(server: &Arc<FakeServer>, dir: &Path) -> Mac {
     let mac = Mac::new(server, "dev_mac", dir).await;
     save(&mac, Vec::new(), vec![personal_query(3, "Revenue", "select 1", None)]).await;
     mac
@@ -275,7 +275,7 @@ async fn killed_between_the_row_and_the_copy_the_team_keeps_the_query() {
 }
 
 // The row a move that is still waiting left.
-async fn begun_row(mac: &Mac, request: QueryMove) -> TeamLibraryMove {
+pub async fn begun_row(mac: &Mac, request: QueryMove) -> TeamLibraryMove {
     mac.device.sync().await;
     carry_pushes(mac, 0);
     run(mac, request).await;
@@ -283,13 +283,13 @@ async fn begun_row(mac: &Mac, request: QueryMove) -> TeamLibraryMove {
     rows(mac).remove(0)
 }
 
-fn put_row(mac: &Mac, row: TeamLibraryMove) {
+pub fn put_row(mac: &Mac, row: TeamLibraryMove) {
     mac.store
         .update_ledger_blocking(|ledger| ledger.moves.push(row))
         .unwrap();
 }
 
-async fn edited_while_moving(server: &Arc<FakeServer>, dir: &Path) -> Mac {
+pub async fn edited_while_moving(server: &Arc<FakeServer>, dir: &Path) -> Mac {
     let mac = mac_with_query(server, dir).await;
     begun_row(&mac, moving(MINE, ours(), &[(QUERY, 3)])).await;
     mac.saved.saved_queries().set_query(uuid(3), "select 2").await.unwrap();
@@ -308,11 +308,11 @@ fn seen(state: &QueryMoveState) -> Option<(QueryCopy, QueryCopy, QueryMoveSeen)>
     Some((source.clone(), target.clone(), seen))
 }
 
-async fn asked(mac: &Mac) -> QueryMoveSeen {
+pub async fn asked(mac: &Mac) -> QueryMoveSeen {
     seen(&moves(mac).await[0].state).unwrap().2
 }
 
-fn answer(keep: QueryMoveKeep, seen: Option<QueryMoveSeen>) -> QueryMoveAnswer {
+pub fn answer(keep: QueryMoveKeep, seen: Option<QueryMoveSeen>) -> QueryMoveAnswer {
     QueryMoveAnswer {
         item: item(QUERY, lower(3)),
         from: MINE,
@@ -322,7 +322,7 @@ fn answer(keep: QueryMoveKeep, seen: Option<QueryMoveSeen>) -> QueryMoveAnswer {
     }
 }
 
-fn out(answer: QueryMoveAnswer) -> QueryMoveAnswer {
+pub fn out(answer: QueryMoveAnswer) -> QueryMoveAnswer {
     QueryMoveAnswer {
         from: ours(),
         to: MINE,
@@ -846,7 +846,7 @@ pub fn plant(server: &FakeServer, team: TeamId, kind: Kind, n: u128, fields: ser
     server.plant(ScopeOwner::Team(team), kind, &lower(n), fields);
 }
 
-fn revenue(sql: &str) -> serde_json::Value {
+pub fn revenue(sql: &str) -> serde_json::Value {
     json!({"name": "Revenue", "query": sql, "sort_order": 0})
 }
 
@@ -1003,14 +1003,14 @@ async fn a_teammate_s_edit_of_the_target_is_asked_about_before_the_source_goes()
     asked(&mac).await;
 }
 
-fn with_sql(sql: &str, name: &str) -> TeamQuery {
+pub fn with_sql(sql: &str, name: &str) -> TeamQuery {
     TeamQuery {
         query: sql.to_owned(),
         ..query(3, name, None)
     }
 }
 
-async fn edit(mac: &Mac, opened: TeamQuery, edited: TeamQuery) -> TeamPublish {
+pub async fn edit(mac: &Mac, opened: TeamQuery, edited: TeamQuery) -> TeamPublish {
     let edit = TeamEdit {
         opened: Some(opened),
         edited,
@@ -1244,7 +1244,12 @@ async fn a_refusal_as_the_source_team_is_lost_keeps_the_last_copy() {
     mac.device.sync().await;
 
     let held = mac.store.teams_blocking().unwrap();
-    assert!(held.iter().any(|team| !team.items.is_empty()), "{held:?}");
+    let other = held
+        .iter()
+        .find(|held| held.team_id == ScopeName::Team(other_team()).wire())
+        .unwrap();
+    let copy = other.items.iter().find(|item| item.id == lower(3)).unwrap();
+    assert_eq!(copy.fields["query"], json!("select 1"));
 }
 
 #[tokio::test]

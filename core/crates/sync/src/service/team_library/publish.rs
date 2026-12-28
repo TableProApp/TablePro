@@ -589,5 +589,6 @@ fn outcome(
         unsent: u32::try_from(mine.len() - conflicts).unwrap_or(u32::MAX),
         problem,
         secrets_left_out: None,
+        left_out: Vec::new(),
     }
 }

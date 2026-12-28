@@ -161,6 +161,10 @@ pub struct TeamLibraryMove {
     // Why the move is over, until the person has read it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended: Option<String>,
+    // The person took the move back while nobody knew whether the target has the copy. It goes from there once a pull
+    // says so.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub undone: bool,
 }
 
 impl TeamLibraryMove {

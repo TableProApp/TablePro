@@ -181,7 +181,9 @@ impl Placed {
         QueryCopy {
             digest: self.content(),
             name: self.name.clone(),
+            query: self.query.clone(),
             keyword: self.keyword.clone(),
+            connection: self.connection.clone(),
         }
     }
 
@@ -338,6 +340,7 @@ impl<W> Landing<W> {
                 accepted: None,
                 brought: contents_of(&sources, &arriving.source),
                 ended: None,
+                undone: false,
             })
             .collect()
     }

@@ -13,10 +13,12 @@ use tablepro_sync::api::control::{ConflictChoice, SyncControl};
 use tablepro_sync::api::ids::{RecordKey, ScopeName};
 use tablepro_sync::api::key_flows::{RecordBody, RecordToOpen, RecordToSeal, TeamFlows};
 use tablepro_sync::api::scopes::{LibraryState, Role};
-use tablepro_sync::api::state::{FloorCopy, HeldReason, HeldRow, Row, RowKey, RowRange, Table};
+use tablepro_sync::api::state::{
+    FloorCopy, HeldReason, HeldRow, KeyVersionState, Row, RowKey, RowRange, StoppedCause, Table,
+};
 use tablepro_sync::api::team_library::{
-    LibraryPlace, QueryMove, QueryMoveState, TeamConnection, TeamFolder, TeamItemRef, TeamLibraryControl, TeamPublish,
-    TeamQuery, TeamSecret, TeamSecrets,
+    LibraryPlace, QueryMove, QueryMoveAnswer, QueryMoveKeep, QueryMoveState, TeamConnection, TeamFolder, TeamItemRef,
+    TeamLibraryControl, TeamPublish, TeamQuery, TeamSecret, TeamSecrets,
 };
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::{ScopeOwner, StoredRecord};
@@ -24,6 +26,8 @@ use uuid::Uuid;
 
 use super::device::{Call, Device, PersonalLibrary};
 use super::harness::new_account;
+use super::stores::MemoryAdapter;
+use super::team_encryption::key_is;
 
 pub(super) const FIRST: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00A1;
 pub(super) const SECOND: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00A2;
@@ -1742,32 +1746,45 @@ async fn an_edit_of_an_editor_made_a_viewer_waits_for_the_role() {
     assert_eq!(problem(&editor, world.team).await, None);
 }
 
-// Moved in it is only ciphertext to the server, and moved out the team's copy is a sealed deletion (0157).
-#[tokio::test]
-async fn a_query_moves_in_and_out_of_an_encrypted_team_sealed() {
-    let world = shared_world().await;
+// An editor of the team with `SECOND` in its own My Queries.
+async fn mover(world: &World) -> (Device, Arc<MemoryAdapter>) {
     let account = new_account();
     world.server.set_role(world.team, account, Some(Role::Editor));
-    let dir = tempfile::tempdir().unwrap();
     let library = PersonalLibrary::with_saved_queries();
     let queries = Arc::clone(&library.saved_queries[0]);
-    let editor = Device::with_team_library_over(&world.server, account, "dev_mover", dir.path(), Some(library)).await;
+    let editor =
+        Device::with_team_library_over(&world.server, account, "dev_mover", world.dir.path(), Some(library)).await;
     editor.genesis().await;
     editor.pass().await;
     world.owner.pass().await;
     world.owner.keys.confirm_member(world.team, account).await.unwrap();
-    let mine = id(SECOND).to_uppercase();
-    queries.put(&mine, json!({"name": "Revenue", "query": "select 2", "sort_order": 0}));
+    queries.put(
+        &id(SECOND).to_uppercase(),
+        json!({"name": "Revenue", "query": "select 2", "sort_order": 0}),
+    );
     editor.pass().await;
-    let request = |from, to| QueryMove {
+    (editor, queries)
+}
+
+fn moving(from: LibraryPlace, to: LibraryPlace, query: u128) -> QueryMove {
+    QueryMove {
         from,
         to,
         folder: None,
         items: vec![TeamItemRef {
             kind: TeamLibraryKind::Query,
-            id: id(SECOND),
+            id: id(query),
         }],
-    };
+    }
+}
+
+// Moved in it is only ciphertext to the server, and moved out the team's copy is a sealed deletion (0157).
+#[tokio::test]
+async fn a_query_moves_in_and_out_of_an_encrypted_team_sealed() {
+    let world = shared_world().await;
+    let (editor, queries) = mover(&world).await;
+    let mine = id(SECOND).to_uppercase();
+    let request = |from, to| moving(from, to, SECOND);
     let (personal, team) = (LibraryPlace::Personal, LibraryPlace::Team(world.team));
 
     let into = editor.sync.move_queries(request(personal, team)).await.unwrap();
@@ -1792,28 +1809,9 @@ async fn a_query_moves_in_and_out_of_an_encrypted_team_sealed() {
 #[tokio::test]
 async fn a_move_into_a_team_whose_key_this_device_lost_is_blocked_and_can_be_taken_back() {
     let world = shared_world().await;
-    let account = new_account();
-    world.server.set_role(world.team, account, Some(Role::Editor));
-    let dir = tempfile::tempdir().unwrap();
-    let library = PersonalLibrary::with_saved_queries();
-    let queries = Arc::clone(&library.saved_queries[0]);
-    let editor = Device::with_team_library_over(&world.server, account, "dev_mover", dir.path(), Some(library)).await;
-    editor.genesis().await;
-    editor.pass().await;
-    world.owner.pass().await;
-    world.owner.keys.confirm_member(world.team, account).await.unwrap();
+    let (editor, queries) = mover(&world).await;
     let mine = id(SECOND).to_uppercase();
-    queries.put(&mine, json!({"name": "Revenue", "query": "select 2", "sort_order": 0}));
-    editor.pass().await;
-    let request = |from, to| QueryMove {
-        from,
-        to,
-        folder: None,
-        items: vec![TeamItemRef {
-            kind: TeamLibraryKind::Query,
-            id: id(SECOND),
-        }],
-    };
+    let request = |from, to| moving(from, to, SECOND);
     let (personal, team) = (LibraryPlace::Personal, LibraryPlace::Team(world.team));
     editor.wire.set_offline(true);
     let into = editor.sync.move_queries(request(personal, team)).await.unwrap();
@@ -1831,4 +1829,76 @@ async fn a_move_into_a_team_whose_key_this_device_lost_is_blocked_and_can_be_tak
     assert!(editor.sync.query_moves().await.unwrap().is_empty());
     assert_eq!(queries.get(&mine).unwrap()["query"], json!("select 2"));
     assert_eq!(sql(&editor, world.team, SECOND), None);
+}
+
+// The team's copy is hidden now, so the one in My Queries is the only one the person can read.
+#[tokio::test]
+async fn a_move_out_of_a_team_whose_key_this_device_lost_keeps_both_when_taken_back() {
+    for answered in [true, false] {
+        let world = shared_world().await;
+        let (editor, queries) = mover(&world).await;
+        let (personal, team) = (LibraryPlace::Personal, LibraryPlace::Team(world.team));
+        editor.wire.cut_next_push();
+        let out = editor.sync.move_queries(moving(team, personal, FIRST)).await.unwrap();
+        let editor = editor.without_its_keys().await;
+        editor.try_pass().await.ok();
+
+        let both = if answered {
+            let answer = QueryMoveAnswer {
+                item: TeamItemRef {
+                    kind: TeamLibraryKind::Query,
+                    id: id(FIRST),
+                },
+                from: team,
+                to: personal,
+                seen: None,
+                keep: QueryMoveKeep::Source,
+            };
+            editor.sync.answer_query_move(answer).await.unwrap()
+        } else {
+            let undone = editor.sync.move_queries(moving(personal, team, FIRST)).await.unwrap();
+            undone.kept_both.len() == 1
+        };
+
+        assert_eq!((out.moved, out.waiting), (0, 1));
+        assert!(both, "answered: {answered}");
+        assert_eq!(
+            queries.get(&id(FIRST).to_uppercase()).unwrap()["query"],
+            json!("select 1")
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_move_into_a_team_whose_key_needs_someone_names_what_it_waits_for() {
+    let rotation = |world: &World| world.server.keep_rotation_due(world.team);
+    let cases = [
+        ("rotation_due", None),
+        (
+            "key_stopped",
+            Some((KeyVersionState::Stopped, Some(StoppedCause::CatchUp))),
+        ),
+        ("key_ended", Some((KeyVersionState::Ended, None))),
+    ];
+    for (name, key) in cases {
+        let world = shared_world().await;
+        let (editor, _queries) = mover(&world).await;
+        match key {
+            Some((state, cause)) => key_is(&editor, &world, state, cause).await,
+            None => rotation(&world),
+        }
+        let (personal, team) = (LibraryPlace::Personal, LibraryPlace::Team(world.team));
+
+        let into = editor.sync.move_queries(moving(personal, team, SECOND)).await.unwrap();
+        let shown = editor.sync.query_moves().await.unwrap();
+        let editor = editor.restarted().await;
+        let after_a_restart = editor.sync.query_moves().await.unwrap();
+
+        let code = format!("sync.team_library.{name}");
+        assert_eq!((into.waiting, into.problem.as_ref()), (1, Some(&code)));
+        assert_eq!(shown[0].state, QueryMoveState::Blocked { code: code.clone() });
+        if key.is_some() {
+            assert_eq!(after_a_restart[0].state, QueryMoveState::Blocked { code });
+        }
+    }
 }

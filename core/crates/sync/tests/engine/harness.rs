@@ -617,6 +617,10 @@ impl KeyLog {
         self.waiting_for_approval.store(false, Ordering::SeqCst);
     }
 
+    pub fn needs_approval(&self) {
+        self.waiting_for_approval.store(true, Ordering::SeqCst);
+    }
+
     // Locked for `cause`, asking to be approved again when `asking`; `None` clears the lock as an approval does.
     pub fn lock_for(&self, cause: Option<LockCause>, asking: bool) {
         *lock(&self.locked) = cause;
@@ -966,6 +970,8 @@ impl StopFlows for KeyLog {
 pub struct Crashing {
     inner: Arc<dyn StateStore>,
     pub armed: Arc<AtomicBool>,
+    // While set, no commit that asks about a conflict lands.
+    pub asks_nothing: Arc<AtomicBool>,
 }
 
 impl Crashing {
@@ -973,6 +979,7 @@ impl Crashing {
         Arc::new(Self {
             inner,
             armed: Arc::new(AtomicBool::new(false)),
+            asks_nothing: Arc::new(AtomicBool::new(false)),
         })
     }
 }
@@ -991,6 +998,8 @@ impl StateStore for Crashing {
         Ok(Box::new(CrashingTxn {
             inner: self.inner.begin().await?,
             armed: Arc::clone(&self.armed),
+            asks_nothing: Arc::clone(&self.asks_nothing),
+            asks: false,
         }))
     }
 
@@ -1002,6 +1011,8 @@ impl StateStore for Crashing {
 struct CrashingTxn {
     inner: Box<dyn StateTxn>,
     armed: Arc<AtomicBool>,
+    asks_nothing: Arc<AtomicBool>,
+    asks: bool,
 }
 
 #[async_trait]
@@ -1015,6 +1026,7 @@ impl StateTxn for CrashingTxn {
     }
 
     async fn put(&mut self, row: Row) -> Result<(), StateError> {
+        self.asks |= matches!(row, Row::Conflict(_));
         self.inner.put(row).await
     }
 
@@ -1031,7 +1043,8 @@ impl StateTxn for CrashingTxn {
     }
 
     async fn commit(self: Box<Self>) -> Result<Committed, StateError> {
-        if self.armed.swap(false, Ordering::SeqCst) {
+        let cut = self.asks && self.asks_nothing.load(Ordering::SeqCst);
+        if cut || self.armed.swap(false, Ordering::SeqCst) {
             return Err(StateError::Io {
                 detail: "the process ended before the commit".to_owned(),
             });

@@ -18,13 +18,13 @@ use tablepro_sync::api::control::{ConflictChoice, SyncControl};
 use tablepro_sync::api::error::AdapterError;
 use tablepro_sync::api::ids::{RecordKey, ScopeName};
 use tablepro_sync::api::scopes::Role;
-use tablepro_sync::api::state::{Standing, StateStore};
+use tablepro_sync::api::state::{Standing, StateFiles, StateStore};
 use tablepro_sync::api::team_library::{SignInGuard, TeamFolder, TeamItemRef, TeamLibraryPolicy, TeamQuery};
-use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::ScopeOwner;
+use tablepro_sync_testing::{FakeServer, MemoryStateFiles};
 use uuid::Uuid;
 
-use crate::harness::{ACCOUNT, Device, DeviceBuilder, account};
+use crate::harness::{ACCOUNT, Crashing, Device, DeviceBuilder, account};
 
 pub fn team() -> TeamId {
     TeamId(Uuid::from_u128(0x0191_0000_0000_7000_8000_0000_0000_00AA))
@@ -162,6 +162,21 @@ impl Mac {
         let path = files.path(&crate::harness::identity(row));
         let state = crate::harness::open_on_disk(&dir.join("sync"), row, &store).await;
         (Self::open(server, row, dir, Some(state), false).await, path)
+    }
+
+    // A Mac whose state file takes no question while the flag is set, as when the app dies between its two files.
+    pub async fn cut_between_files(
+        server: &Arc<FakeServer>,
+        row: &str,
+        dir: &std::path::Path,
+    ) -> (Self, Arc<AtomicBool>) {
+        let state = MemoryStateFiles::new()
+            .open(crate::harness::identity(row))
+            .await
+            .unwrap();
+        let state = Crashing::new(state);
+        let cut = Arc::clone(&state.asks_nothing);
+        (Self::open(server, row, dir, Some(state), false).await, cut)
     }
 
     // The same device after a quit: its state file and its store's file, a new engine over them.
