@@ -5,6 +5,7 @@
 
 import Foundation
 import os
+import TableProPluginKit
 
 private let columnScopeLog = Logger(subsystem: "com.TablePro", category: "ColumnFetchScope")
 
@@ -219,7 +220,7 @@ extension MainContentCoordinator {
                 for: schemaColumnsKey(tableName, scope: scope)
             )
         }
-        return parseSchemaMetadata(schema)
+        return parseSchemaMetadata(schema, tabId: claim.tabId)
     }
 
     func columnsForVisibilityPicker(for tab: QueryTab, resultColumns: [String]) -> [String] {
@@ -242,6 +243,18 @@ extension MainContentCoordinator {
     func cachedSchemaColumns(for tab: QueryTab) -> SchemaColumnStore.Entry? {
         guard let tableName = tab.tableContext.tableName else { return nil }
         return schemaColumns.cached(schemaColumnsKey(tableName, scope: scope(for: tab)))
+    }
+
+    var serverIdentity: PluginServerIdentity? {
+        services.databaseManager.driver(for: connectionId)?.serverIdentity
+    }
+
+    // Nil for a read the driver needs no hint for.
+    func tableReadParameters(for tab: QueryTab) -> [Any?]? {
+        guard tab.tabType == .table, let columns = cachedSchemaColumns(for: tab) else { return nil }
+        return MySQLServerValues.readParameters(
+            typeNames: columns.columnTypes.values.compactMap(\.rawType), databaseType: connection.type, server: serverIdentity
+        )
     }
 
     func effectiveResultColumns(for tab: QueryTab) -> [String] {

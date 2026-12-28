@@ -117,8 +117,8 @@ extension MainContentCoordinator {
         queryExecutionCoordinator.resolveStatement(sql: sql, tabType: tabType, bypassLimit: bypassLimit)
     }
 
-    func parseSchemaMetadata(_ schema: FetchedTableSchema) -> ParsedSchemaMetadata {
-        queryExecutionCoordinator.parseSchemaMetadata(schema)
+    func parseSchemaMetadata(_ schema: FetchedTableSchema, tabId: UUID) -> ParsedSchemaMetadata {
+        queryExecutionCoordinator.parseSchemaMetadata(schema, tabId: tabId)
     }
 
     func isMetadataCached(tabId: UUID, tableName: String) -> Bool {

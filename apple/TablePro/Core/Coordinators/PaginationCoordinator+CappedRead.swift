@@ -39,10 +39,13 @@ extension PaginationCoordinator {
         let isTableTab = tab.tabType == .table
         let unloadedLayout = isTableTab ? parent.unloadedValueLayout(for: tab, sql: query) : nil
         let safeModeIsReadOnly = parent.runsAtReadOnly
+        let readParameters = parent.tableReadParameters(for: tab)
         return try await parent.withExecutionDriver(scope: scope, isTableTab: isTableTab, lease: DriverLeaseOwner()) { driver in
-            let values = parameters.map { $0.map { $0 as Any? } }
+            let values = parameters.map { $0.map { $0 as Any? } } ?? readParameters
             var result: QueryResult
-            if let context = driver.readOnlyRunContext(safeModeIsReadOnly: safeModeIsReadOnly) {
+            let context = driver.readOnlyRunContext(safeModeIsReadOnly: safeModeIsReadOnly)
+                ?? readParameters.map { _ in PluginStatementContext() }
+            if let context {
                 result = try await driver.executeUserQuery(
                     query: query, rowCap: rowCap, parameters: values, context: context
                 )

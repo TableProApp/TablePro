@@ -609,7 +609,8 @@ final class FilterCoordinator: ObservableObject {
             columnTypes: queryColumns?.columnTypes ?? [],
             stringLiteralPrefix: SQLStringLiteralPrefix.forDatabaseType(databaseType),
             databaseType: databaseType,
-            stringEscapes: SQLLexicalResolver.stringEscapes(for: databaseType, connectionId: parent.connectionId)
+            stringEscapes: SQLLexicalResolver.stringEscapes(for: databaseType, connectionId: parent.connectionId),
+            server: parent.serverIdentity
         )
         guard let application = state.checkedApplication else {
             return "-- " + String(localized: "No checked filter is complete. Choose a column and enter a value.")

@@ -243,4 +243,11 @@ private final class RecordingColumnSink: PluginColumnBatchSink, @unchecked Senda
     func appendTimestamp(column: Int, micros: Int64) {}
     func endRow() -> Bool { true }
     func endBatch() -> Bool { true }
+
+    @Test("The four bytes of a prepared FLOAT read in full, padded where the column is ZEROFILL")
+    func preparedFloat() {
+        let bytes = withUnsafeBytes(of: Float(16_777_216)) { Array($0) }
+        #expect(decode(bytes, with: .float(zerofillWidth: 0)) == .text("16777216"))
+        #expect(decode(bytes, with: .float(zerofillWidth: 12)) == .text("000016777216"))
+    }
 }

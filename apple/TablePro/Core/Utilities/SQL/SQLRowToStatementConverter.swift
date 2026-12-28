@@ -221,7 +221,7 @@ internal struct SQLRowToStatementConverter {
                 guard let index = columns.firstIndex(of: key), storedValues.indices.contains(index),
                       !storedValues[index].isNull,
                       !RowMatchPolicy.holdsUnreadableText(storedValues[index], databaseType: databaseType) else { return nil }
-                return "\(quoteIdentifierFn(key)) = \(formatValue(storedValues[index]))"
+                return "\(quoteIdentifierFn(key)) = \(formatValue(rowMatchPolicy.matchedValue(storedValues[index], for: key)))"
             }
             return conditions.count == primaryKeyColumns.count ? conditions.joined(separator: " AND ") : nil
         }
@@ -231,7 +231,9 @@ internal struct SQLRowToStatementConverter {
             return nil
         }
         let conditions = columns.enumerated().map { index, column -> String in
-            let value = storedValues.indices.contains(index) ? storedValues[index] : .null
+            let value = rowMatchPolicy.matchedValue(
+                storedValues.indices.contains(index) ? storedValues[index] : .null, for: column
+            )
             let compared = rowMatchPolicy.matchExpression(
                 for: column, quoted: quoteIdentifierFn(column), value: value, databaseType: databaseType
             )

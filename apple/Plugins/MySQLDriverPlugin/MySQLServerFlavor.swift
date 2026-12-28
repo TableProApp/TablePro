@@ -189,6 +189,16 @@ nonisolated internal enum MySQLServerFlavor: Equatable, Sendable {
     // A StarRocks frontend before 3.2 refuses `COM_STMT_PREPARE`.
     var preparesOnServer: Bool { !isDatabend && !isStarRocks }
 
+    // Measured on MySQL 5.7 and 8.4, MariaDB 11.4 and TiDB 8.5. The host's `MySQLServerValues` answers the same.
+    var sendsWholeFloats: Bool {
+        switch self {
+        case .mysql, .mariadb, .tidb:
+            return true
+        case .databend, .oceanbase, .starrocks:
+            return false
+        }
+    }
+
     func beginTransactionStatement(mode: PluginTransactionAccessMode) -> String {
         guard !isDatabend, !isStarRocks else { return "BEGIN" }
         guard mode == .readWrite else { return "START TRANSACTION" }

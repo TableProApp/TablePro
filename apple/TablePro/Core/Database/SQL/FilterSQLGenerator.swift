@@ -38,6 +38,7 @@ struct FilterSQLGenerator {
     private let stringEscapes: SQLStringEscapes
     private let databaseType: DatabaseType?
     private let regexFilters: RegexFilterSyntax
+    private let castsJSON: Bool
 
     init(
         dialect: SQLDialectDescriptor,
@@ -46,10 +47,12 @@ struct FilterSQLGenerator {
         quoteIdentifier: ((String) -> String)? = nil,
         stringLiteralPrefix: String = "",
         databaseType: DatabaseType? = nil,
-        stringEscapes: SQLStringEscapes? = nil
+        stringEscapes: SQLStringEscapes? = nil,
+        server: PluginServerIdentity? = nil
     ) {
         self.dialect = dialect
         self.databaseType = databaseType
+        self.castsJSON = databaseType.map { MySQLServerValues.comparesJSONByValue($0, server: server) } ?? false
         self.regexFilters = databaseType
             .flatMap { PluginMetadataRegistry.shared.snapshot(for: $0) }?.capabilities.regexFilters ?? .dialect
         self.quoteIdentifierFn = quoteIdentifier ?? quoteIdentifierFromDialect(dialect, databaseType: databaseType)
@@ -220,6 +223,8 @@ struct FilterSQLGenerator {
             guard let secondValue = filter.secondValue, !secondValue.isEmpty else { return nil }
             let lower = renderLiteral(filter.value, columnType: columnType).sqlText
             let upper = renderLiteral(secondValue, columnType: columnType).sqlText
+            // MySQL's BETWEEN reads both ends of a JSON range as strings.
+            if comparesJSONByValue(columnType) { return "(\(quotedColumn) >= \(lower) AND \(quotedColumn) <= \(upper))" }
             return "\(quotedColumn) BETWEEN \(lower) AND \(upper)"
 
         case .regex:
@@ -328,7 +333,9 @@ struct FilterSQLGenerator {
         negated: Bool,
         folding: PluginSQLCaseFolding
     ) -> String? {
-        let parsed = FilterOperand.listItems(values)
+        let parsed = comparesJSONByValue(columnType)
+            ? MySQLJSONLiteral.listItems(values)
+            : FilterOperand.listItems(values)
         guard !parsed.isEmpty else { return nil }
 
         var literals: [String] = []
@@ -541,7 +548,13 @@ struct FilterSQLGenerator {
             return .value(temporal)
         }
 
-        return .value(quotedLiteral(escapeStringValue(trimmed)))
+        let literal = quotedLiteral(escapeStringValue(trimmed))
+        return .value(comparesJSONByValue(columnType) && MySQLJSONLiteral.isJSON(trimmed) ? MySQLJSONLiteral.cast(literal) : literal)
+    }
+
+    private func comparesJSONByValue(_ columnType: ColumnType?) -> Bool {
+        guard castsJSON, case .json? = columnType else { return false }
+        return true
     }
 
     // Oracle reads a quoted date through NLS_DATE_FORMAT, `DD-MON-RR` by default, and rejects

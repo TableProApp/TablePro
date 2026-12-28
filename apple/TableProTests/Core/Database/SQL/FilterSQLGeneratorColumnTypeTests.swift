@@ -512,5 +512,65 @@ struct FilterSQLGeneratorColumnTypeTests {
         #expect(decimal == "\"price\" = 5.5")
         #expect(pattern == "CAST(\"price\" AS TEXT) ILIKE '%5%' ESCAPE '!'")
     }
-}
 
+    // MARK: - JSON on MySQL
+
+    private static func jsonCondition(
+        _ op: FilterOperator,
+        _ value: String,
+        secondValue: String? = nil,
+        databaseType: DatabaseType = .mysql,
+        product: String? = nil
+    ) -> String? {
+        FilterSQLGenerator(
+            dialect: mysqlDialect,
+            columns: ["doc"],
+            columnTypes: [.json(rawType: "JSON")],
+            databaseType: databaseType,
+            server: product.map { PluginServerIdentity(product: $0, version: nil, report: nil) }
+        ).generateCondition(from: TestFixtures.makeTableFilter(column: "doc", op: op, value: value, secondValue: secondValue))
+    }
+
+    @Test("MySQL compares a JSON column with a JSON value, not with a string", arguments: [
+        (.equal, "`doc` = CAST('5' AS JSON)"),
+        (.notEqual, "`doc` != CAST('5' AS JSON)"),
+        (.greaterThan, "`doc` > CAST('5' AS JSON)"),
+        (.lessOrEqual, "`doc` <= CAST('5' AS JSON)"),
+        (.inList, "`doc` IN (CAST('5' AS JSON))"),
+        (.notInList, "`doc` NOT IN (CAST('5' AS JSON))"),
+        (.contains, "`doc` LIKE '%5%'")
+    ] as [(FilterOperator, String)])
+    func mysqlCastsJSON(op: FilterOperator, expected: String) {
+        #expect(Self.jsonCondition(op, "5") == expected)
+    }
+
+    @Test("Text that is not JSON stays a string literal, which finds a JSON string")
+    func plainTextIsNotCast() {
+        #expect(Self.jsonCondition(.equal, "abc") == "`doc` = 'abc'")
+        #expect(Self.jsonCondition(.equal, "{\"a\": 'x'}") == "`doc` = '{\"a\": \\'x\\'}'")
+    }
+
+    @Test("A JSON list keeps the commas inside its values")
+    func jsonListKeepsObjectsWhole() {
+        #expect(
+            Self.jsonCondition(.inList, "{\"a\": 1, \"b\": 2}, abc, 5")
+                == "`doc` IN (CAST('{\"a\": 1, \"b\": 2}' AS JSON), 'abc', CAST('5' AS JSON))"
+        )
+    }
+
+    @Test("A JSON range is two comparisons, since BETWEEN reads its ends as strings")
+    func jsonBetween() {
+        #expect(
+            Self.jsonCondition(.between, "5", secondValue: "8")
+                == "(`doc` >= CAST('5' AS JSON) AND `doc` <= CAST('8' AS JSON))"
+        )
+    }
+
+    @Test("The server decides, not the connection's type: MariaDB has no JSON cast")
+    func theServerDecides() {
+        #expect(Self.jsonCondition(.equal, "5", product: "MariaDB") == "`doc` = '5'")
+        #expect(Self.jsonCondition(.equal, "5", databaseType: .mariadb) == "`doc` = '5'")
+        #expect(Self.jsonCondition(.equal, "5", databaseType: .mariadb, product: "MySQL") == "`doc` = CAST('5' AS JSON)")
+        #expect(Self.jsonCondition(.equal, "5", databaseType: .postgresql) == "`doc` = '5'")
+    }
+}

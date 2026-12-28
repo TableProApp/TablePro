@@ -578,4 +578,37 @@ struct FilterSQLGeneratorTests {
         let contains = TableFilter(columnName: "name", filterOperator: .contains, value: "日本\\\n")
         #expect(generator.generateWhereClause(from: [contains], logicMode: .and).contains("N'%日本\\\\\n\n%'"))
     }
+
+    private func mysqlJSONClause(
+        _ op: TableProModels.FilterOperator, _ value: String, secondValue: String = "", typeName: String = "json"
+    ) -> String {
+        let mysql = SQLDialectDescriptor(
+            identifierQuote: "`", keywords: [], functions: [], dataTypes: [], likeEscapeStyle: .implicit
+        )
+        let filter = TableFilter(columnName: "doc", filterOperator: op, value: value, secondValue: secondValue)
+        return FilterSQLGenerator(dialect: mysql, databaseType: .mysql)
+            .generateWhereClause(from: [filter], logicMode: .and, columns: [ColumnInfo(name: "doc", typeName: typeName)])
+    }
+
+    @Test("MySQL compares a JSON column with a JSON value, not with a string")
+    func mysqlCastsJSON() {
+        #expect(mysqlJSONClause(.equal, "5") == "WHERE `doc` = CAST('5' AS JSON)")
+        #expect(mysqlJSONClause(.notEqual, "5") == "WHERE `doc` != CAST('5' AS JSON)")
+        #expect(mysqlJSONClause(.greaterThan, "5") == "WHERE `doc` > CAST('5' AS JSON)")
+        #expect(mysqlJSONClause(.equal, "abc") == "WHERE `doc` = 'abc'")
+        #expect(mysqlJSONClause(.contains, "5") == "WHERE `doc` LIKE '%5%'")
+        #expect(
+            mysqlJSONClause(.between, "5", secondValue: "8")
+                == "WHERE (`doc` >= CAST('5' AS JSON) AND `doc` <= CAST('8' AS JSON))"
+        )
+        #expect(
+            mysqlJSONClause(.notIn, "[1, 2], abc")
+                == "WHERE `doc` NOT IN (CAST('[1, 2]' AS JSON), 'abc')"
+        )
+    }
+
+    @Test("MariaDB lists a JSON column as longtext, which is compared as text")
+    func mariadbJSONStaysText() {
+        #expect(mysqlJSONClause(.equal, "5", typeName: "longtext") == "WHERE `doc` = '5'")
+    }
 }

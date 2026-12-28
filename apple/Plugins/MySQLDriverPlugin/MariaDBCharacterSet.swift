@@ -43,13 +43,16 @@ nonisolated internal enum MariaDBCharacterSet {
         count: Int,
         encoding: MySQLConnectionEncoding,
         flavor: MySQLServerFlavor = .mysql,
-        binaryStringsAreText: Bool = false
+        binaryStringsAreText: Bool = false,
+        bindsFloats: Bool = false
     ) -> MySQLResultColumns {
         var columns = MySQLResultColumns()
         guard let fields else { return columns }
         for index in 0..<count {
             let field = fields[index]
-            let decoding = MySQLColumnDecoding(
+            let isCutFloat = field.type == MYSQL_TYPE_FLOAT && field.decimals >= undeclaredDecimals
+            columns.cutsFloats = columns.cutsFloats || isCutFloat
+            let decoding = isCutFloat && bindsFloats ? .float(zerofillWidth: zerofillWidth(of: field)) : MySQLColumnDecoding(
                 typeRaw: field.type.rawValue,
                 length: field.length,
                 charsetnr: field.charsetnr,
@@ -72,6 +75,13 @@ nonisolated internal enum MariaDBCharacterSet {
             )
         }
         return columns
+    }
+
+    // MySQL's NOT_FIXED_DEC. MariaDB's is 39, and neither takes more than 30 declared decimals.
+    private static let undeclaredDecimals: UInt32 = 31
+
+    private static func zerofillWidth(of field: MYSQL_FIELD) -> Int {
+        UInt(field.flags) & mysqlZerofillFlag != 0 ? Int(clamping: field.length) : 0
     }
 
     /// `utf8_general_ci`, the collation 4.1 converts `SHOW` output to after `SET NAMES utf8`.

@@ -165,7 +165,7 @@ struct TableQueryBuilder {
             let filterGen = FilterSQLGenerator(
                 dialect: dialect, columns: columns, columnTypes: columnTypes, quoteIdentifier: dialectQuote,
                 stringLiteralPrefix: SQLStringLiteralPrefix.forDatabaseType(databaseType), databaseType: databaseType,
-                stringEscapes: stringEscapes
+                stringEscapes: stringEscapes, server: sessionDriver?.serverIdentity
             )
             guard let whereClause = filterGen.generateWhereClause(from: enabled, logicMode: logicMode) else { return nil }
             if whereClause.hasPrefix("WHERE ") {
@@ -351,7 +351,7 @@ struct TableQueryBuilder {
         let filterGen = FilterSQLGenerator(
             dialect: dialect, columns: columns, columnTypes: columnTypes, quoteIdentifier: dialectQuote,
             stringLiteralPrefix: SQLStringLiteralPrefix.forDatabaseType(databaseType), databaseType: databaseType,
-            stringEscapes: stringEscapes
+            stringEscapes: stringEscapes, server: sessionDriver?.serverIdentity
         )
         guard let whereClause = filterGen.generateWhereClause(
             from: filters.filter { $0.isEnabled },
@@ -459,7 +459,7 @@ struct TableQueryBuilder {
         let filterGen = FilterSQLGenerator(
             dialect: dialect, columns: columns, columnTypes: columnTypes, quoteIdentifier: dialectQuote,
             stringLiteralPrefix: SQLStringLiteralPrefix.forDatabaseType(databaseType), databaseType: databaseType,
-            stringEscapes: stringEscapes
+            stringEscapes: stringEscapes, server: sessionDriver?.serverIdentity
         )
         return filterGen.generateWhereClause(from: filters.filter { $0.isEnabled }, logicMode: logicMode)
     }

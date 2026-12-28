@@ -364,7 +364,11 @@ struct SQLStatementGenerator {
                     return nil
                 }
 
-                terms.append(RowMatchTerm(matched: quoteIdentifierFn(pkColumn), value: pkValue, column: pkColumn))
+                terms.append(RowMatchTerm(
+                    matched: quoteIdentifierFn(pkColumn),
+                    value: rowMatchPolicy.matchedValue(pkValue, for: pkColumn),
+                    column: pkColumn
+                ))
             }
 
             guard !terms.isEmpty else { return nil }
@@ -385,7 +389,7 @@ struct SQLStatementGenerator {
             for (index, columnName) in columns.enumerated() {
                 guard index < originalRow.count,
                       !rowMatchPolicy.excludedColumns.contains(columnName) else { continue }
-                let value = originalRow[index]
+                let value = rowMatchPolicy.matchedValue(originalRow[index], for: columnName)
                 let matched = rowMatchPolicy.matchExpression(
                     for: columnName, quoted: quoteIdentifierFn(columnName), value: value, databaseType: databaseType
                 )
@@ -521,7 +525,7 @@ struct SQLStatementGenerator {
                 guard let pkIndex = columns.firstIndex(of: pkColumn), pkIndex < originalRow.count else {
                     return nil
                 }
-                let value = originalRow[pkIndex]
+                let value = rowMatchPolicy.matchedValue(originalRow[pkIndex], for: pkColumn)
                 guard !value.isNull else { return nil }
                 matches.append(DeleteColumnMatch(column: pkColumn, boundValue: value))
             }
@@ -532,7 +536,7 @@ struct SQLStatementGenerator {
         for (index, columnName) in columns.enumerated() {
             guard index < originalRow.count,
                   !rowMatchPolicy.excludedColumns.contains(columnName) else { continue }
-            let value = originalRow[index]
+            let value = rowMatchPolicy.matchedValue(originalRow[index], for: columnName)
             if value.isNull {
                 matches.append(DeleteColumnMatch(column: columnName, boundValue: nil))
             } else {
