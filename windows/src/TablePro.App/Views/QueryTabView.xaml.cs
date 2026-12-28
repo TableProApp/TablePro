@@ -594,14 +594,19 @@ public sealed partial class QueryTabView
         }
     }
 
-    Task IQueryFileView.ShowSaveFailedAsync(string path, Exception failure) => ShowFileFailedAsync(
-        Strings.Format("FileSaveFailedTitle", Path.GetFileName(path)),
-        failure is SqlFileEncodingException encoding
-            ? Strings.Format("FileEncodingFailedMessage", encoding.Character, EncodingName(encoding.FileEncoding))
-            : failure.Message);
+    Task IQueryFileView.ShowSaveFailedAsync(string path, Exception failure) => FileDialogs.ShowSaveFailedAsync(
+        Owner,
+        path,
+        failure switch
+        {
+            SqlFileEncodingException encoding =>
+                Strings.Format("FileEncodingFailedMessage", encoding.Character, EncodingName(encoding.FileEncoding)),
+            SqlFileChangedException => Strings.Get("FileChangedWhileSavingMessage"),
+            _ => failure.Message,
+        });
 
     Task IQueryFileView.ShowReloadFailedAsync(string path, Exception failure) =>
-        ShowFileFailedAsync(Strings.Format("FileReloadFailedTitle", Path.GetFileName(path)), failure.Message);
+        FileDialogs.ShowReloadFailedAsync(Owner, path, failure.Message);
 
     bool IRowEditView.HasOpenEdit => Results.GridView.IsEditing;
 
@@ -669,19 +674,6 @@ public sealed partial class QueryTabView
     });
 
     private FrameworkElement Owner => DialogOwner ?? this;
-
-    private async Task ShowFileFailedAsync(string title, string message)
-    {
-        var dialog = new ContentDialog
-        {
-            RequestedTheme = Owner.ActualTheme,
-            Title = title,
-            Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true },
-            CloseButtonText = Strings.Get("Close"),
-            DefaultButton = ContentDialogButton.Close,
-        };
-        await WindowDialogs.ShowAsync(dialog, Owner).ConfigureAwait(true);
-    }
 
     private void OnModelStateChanged()
     {

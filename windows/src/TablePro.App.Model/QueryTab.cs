@@ -1237,11 +1237,13 @@ public sealed partial class QueryTab : IWorkspaceTab
             return await SaveAsNewAsync(_files).ConfigureAwait(true);
         }
 
+        var overwrites = false;
         if (seen != _stamp && await ChangedOnDiskAsync(path).ConfigureAwait(true))
         {
             switch (await _files.AskSaveOverChangeAsync(path).ConfigureAwait(true))
             {
                 case SaveOverChange.Overwrite:
+                    overwrites = true;
                     break;
                 case SaveOverChange.Reload:
                     await ReloadAsync().ConfigureAwait(true);
@@ -1251,7 +1253,8 @@ public sealed partial class QueryTab : IWorkspaceTab
             }
         }
 
-        return await WriteAsync(_files, path, _format).ConfigureAwait(true);
+        // The version compared or asked about, so one written since is not overwritten.
+        return await WriteAsync(_files, path, _format, overwrites ? seen : _stamp).ConfigureAwait(true);
     }
 
     // Save As writes UTF-8, and the tab keeps saving the new file that way.
@@ -1277,12 +1280,13 @@ public sealed partial class QueryTab : IWorkspaceTab
             : name + ".sql";
     }
 
-    private async Task<bool> WriteAsync(IQueryFileView files, string path, SqlFileFormat format)
+    private async Task<bool> WriteAsync(
+        IQueryFileView files, string path, SqlFileFormat format, SqlFileStamp? replaces = null)
     {
         var text = _view.WholeText;
         try
         {
-            var stamp = await Task.Run(() => SqlFile.Write(path, text, format)).ConfigureAwait(true);
+            var stamp = await Task.Run(() => SqlFile.Write(path, text, format, replaces)).ConfigureAwait(true);
             FilePath = path;
             AutomaticTitle = Path.GetFileName(path);
             // The file's name takes over from a typed one, as a file tab is always named for its file.

@@ -47,12 +47,13 @@ async fn a_peer_from_another_address_is_closed_and_named() {
 
 #[tokio::test]
 async fn a_port_in_use_is_passed_over_and_a_full_range_has_none() {
-    let taken = listener(47_300..=47_300, LOCAL).await;
-    assert_eq!(taken.port(), 47_300);
+    // Below the ports a system gives to outgoing connections, which start at 32768 on Linux.
+    let taken = listener(20_000..=31_999, LOCAL).await;
+    let port = taken.port();
 
-    let other = Listener::open(47_300..=47_301, Bind::Address(LOCAL), HashSet::new()).await;
-    assert_eq!(other.map(|other| other.port()), Some(47_301));
-    let none = Listener::open(47_300..=47_300, Bind::Address(LOCAL), HashSet::new()).await;
+    let other = Listener::open(port..=port + 1, Bind::Address(LOCAL), HashSet::new()).await;
+    assert_eq!(other.map(|other| other.port()), Some(port + 1));
+    let none = Listener::open(port..=port, Bind::Address(LOCAL), HashSet::new()).await;
     assert!(none.is_none());
 }
 

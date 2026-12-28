@@ -141,7 +141,7 @@ fn place(temporary: &Path, path: &Path, parent: &Path, name: &OsStr) -> Result<(
         Err(error) if error.kind() == ErrorKind::NotFound => false,
         Err(error) => return Err(file_error(error.kind(), path)),
     };
-    if let Err(error) = std::fs::rename(temporary, path) {
+    if let Err(error) = tablepro_core::rename_over(temporary, path) {
         if moved && let Err(restoring) = std::fs::rename(&aside, &wal) {
             tracing::warn!(error = %restoring, aside = %aside.display(), "could not put a database's log back");
         }
