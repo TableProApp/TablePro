@@ -501133,6 +501133,15 @@
         }
       }
     },
+    "This key also uses “%@”, which holds binary data, so its row cannot be found." : {
+
+    },
+    "This key also uses “%@”, which is not in this result, so its row cannot be found." : {
+
+    },
+    "This key also uses “%@”, which is NULL, so there is no referenced row." : {
+
+    },
     "This key change was already settled on this Mac." : {
       "localizations" : {
         "fr" : {
