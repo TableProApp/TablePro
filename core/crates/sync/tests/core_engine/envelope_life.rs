@@ -1496,114 +1496,108 @@ async fn a_connection_added_back_brings_nothing_of_the_removed_one() {
     }
 }
 
-fn tunnel() -> serde_json::Value {
-    json!({"enabled": true, "host": "bastion.internal", "port": 22, "username": "ops",
-        "authMethod": "Password"})
+fn tunneled(copy: TeamConnection) -> TeamConnection {
+    let mut copy = copy;
+    copy.settings["sshConfig"] = json!({"enabled": true, "host": "bastion.internal", "port": 22, "username": "ops",
+        "authMethod": "Password"});
+    copy
 }
 
-// Case 5: the person saved a tunnel over a removal, the teammate added the connection back without one under another
-// name, and Keep Theirs drops the tunnel so the teammate's password opens for everyone.
-#[tokio::test]
-async fn keep_theirs_on_a_returned_connection_drops_a_one_sided_tunnel() {
-    for encrypted in [false, true] {
-        let case = format!("encrypted {encrypted}");
-        let world = shop_world(encrypted).await;
-        remove(&world.owner, &world).await;
-        let mut mine = connection("Shop", 5432, setting("own"));
-        mine.settings["sshConfig"] = tunnel();
-        publish_connection(&world.editor, world.team, mine).await;
-        added_back(&world, connection("Again", 5432, setting("newer"))).await;
-        world.editor.pass().await;
+// The question names a tunnel only one side has, and the answer decides it with the rest: beside the other side's
+// password it would leave one that opens for nobody.
+async fn the_answer_decides_the_tunnel(world: &World, choice: ConflictChoice, kept: (&str, u16, &str), case: &str) {
+    let conflicts = world.editor.sync.conflicts().await.unwrap();
+    assert_eq!(conflicts.len(), 1, "{case}");
+    assert!(
+        conflicts[0].fields.contains(&"sshConfig".to_owned()),
+        "{case}: {:?}",
+        conflicts[0].fields
+    );
+    answer(&world.editor, choice).await;
+    everyone_catches_up(world).await;
 
-        let conflicts = world.editor.sync.conflicts().await.unwrap();
-        assert_eq!(conflicts.len(), 1, "{case}");
-        assert!(
-            conflicts[0].fields.iter().any(|field| field == "sshConfig"),
-            "{case}: {:?}",
-            conflicts[0].fields
-        );
-        answer(&world.editor, ConflictChoice::KeepTheirs).await;
-        everyone_catches_up(&world).await;
-
-        for device in [&world.owner, &world.editor, &world.viewer] {
-            let held = held_here(device, &world).unwrap();
-            assert!(held["sshConfig"].is_null(), "{case}, {:?}: {held}", device.row);
-        }
-        everyone_has(&world, "Again", 5432, "newer", &case).await;
+    let (name, port, value) = kept;
+    everyone_has(world, name, port, value, case).await;
+    for device in [&world.owner, &world.editor, &world.viewer] {
+        let held = held_here(device, world).unwrap();
+        assert!(held["sshConfig"].is_null(), "{case}, {:?}: {held}", device.row);
     }
 }
 
-// Case 6: the person saved a new port without a tunnel over a removal, the teammate added the connection back with a
-// tunnel, and Keep Mine drops the tunnel so the person's password opens for everyone.
 #[tokio::test]
-async fn keep_mine_on_a_returned_connection_drops_a_one_sided_tunnel() {
+async fn a_question_over_a_connection_added_back_decides_a_tunnel_only_one_side_has() {
     for encrypted in [false, true] {
-        let case = format!("encrypted {encrypted}");
-        let world = shop_world(encrypted).await;
-        remove(&world.owner, &world).await;
-        publish_connection(
-            &world.editor,
-            world.team,
-            connection("Shop", SAVED_PORT, setting("own")),
-        )
-        .await;
-        let mut theirs = connection("Shop", 5432, setting("newer"));
-        theirs.settings["sshConfig"] = tunnel();
-        added_back(&world, theirs).await;
-        world.editor.pass().await;
+        for renamed in [false, true] {
+            for choice in [ConflictChoice::KeepMine, ConflictChoice::KeepTheirs] {
+                let case = format!("encrypted {encrypted}, renamed {renamed}, {choice:?}");
+                let world = shop_world(encrypted).await;
+                remove(&world.owner, &world).await;
+                let mine = connection("Mine", SAVED_PORT, setting("own"));
+                let theirs = |name| connection(name, 5432, setting("newer"));
+                // The side the person turns down has the tunnel.
+                let (mine, tunnel_there) = match choice {
+                    ConflictChoice::KeepMine => (mine, true),
+                    ConflictChoice::KeepTheirs => (tunneled(mine), false),
+                };
+                let theirs = |name| {
+                    if tunnel_there {
+                        tunneled(theirs(name))
+                    } else {
+                        theirs(name)
+                    }
+                };
+                publish_connection(&world.editor, world.team, mine).await;
+                added_back(&world, theirs("Shop")).await;
+                world.editor.pass().await;
+                if renamed {
+                    publish_connection(&world.owner, world.team, theirs("Again")).await;
+                    world.editor.pass().await;
+                }
 
-        let conflicts = world.editor.sync.conflicts().await.unwrap();
-        assert_eq!(conflicts.len(), 1, "{case}");
-        assert!(
-            conflicts[0].fields.iter().any(|field| field == "sshConfig"),
-            "{case}: {:?}",
-            conflicts[0].fields
-        );
-        answer(&world.editor, ConflictChoice::KeepMine).await;
-        everyone_catches_up(&world).await;
-
-        for device in [&world.owner, &world.editor, &world.viewer] {
-            let held = held_here(device, &world).unwrap();
-            assert!(held["sshConfig"].is_null(), "{case}, {:?}: {held}", device.row);
+                let kept = match choice {
+                    ConflictChoice::KeepMine => ("Mine", SAVED_PORT, "own"),
+                    ConflictChoice::KeepTheirs if renamed => ("Again", 5432, "newer"),
+                    ConflictChoice::KeepTheirs => ("Shop", 5432, "newer"),
+                };
+                the_answer_decides_the_tunnel(&world, choice, kept, &case).await;
+            }
         }
-        everyone_has(&world, "Shop", SAVED_PORT, "own", &case).await;
     }
 }
 
-// Saving over an open conflict drops the old base (`base: None`), so a one-sided tunnel still has to be contested.
+// A save over an open question keeps no base, and neither does what the teammate does next.
 #[tokio::test]
-async fn saving_over_an_open_conflict_keeps_a_one_sided_tunnel_contested() {
+async fn a_save_over_an_open_question_decides_a_tunnel_only_one_side_has() {
     for encrypted in [false, true] {
-        let case = format!("encrypted {encrypted}");
-        let world = shop_world(encrypted).await;
-        world.editor.wire.cut_next_push();
-        publish_connection(
-            &world.editor,
-            world.team,
-            connection("Shop", SAVED_PORT, setting("own")),
-        )
-        .await;
-        let mut theirs = connection("Shop", 7777, setting("newer"));
-        theirs.settings["sshConfig"] = tunnel();
-        publish_connection(&world.owner, world.team, theirs).await;
-        world.editor.pass().await;
-        assert_eq!(world.editor.sync.conflicts().await.unwrap().len(), 1, "{case}");
+        for renamed in [false, true] {
+            let case = format!("encrypted {encrypted}, renamed {renamed}");
+            let world = shop_world(encrypted).await;
+            world.editor.wire.cut_next_push();
+            publish_connection(
+                &world.editor,
+                world.team,
+                connection("Shop", SAVED_PORT, setting("own")),
+            )
+            .await;
+            publish_connection(
+                &world.owner,
+                world.team,
+                tunneled(connection("Shop", 7777, setting("newer"))),
+            )
+            .await;
+            asked_and_unsent(&world, &case).await;
+            publish_connection(&world.editor, world.team, connection("Mine", 6001, setting("last"))).await;
+            if renamed {
+                publish_connection(
+                    &world.owner,
+                    world.team,
+                    tunneled(connection("Again", 7777, setting("newer"))),
+                )
+                .await;
+                asked_and_unsent(&world, &case).await;
+            }
 
-        publish_connection(&world.editor, world.team, connection("Mine", 6001, setting("mine2"))).await;
-        let conflicts = world.editor.sync.conflicts().await.unwrap();
-        assert_eq!(conflicts.len(), 1, "{case}");
-        assert!(
-            conflicts[0].fields.iter().any(|field| field == "sshConfig"),
-            "{case}: {:?}",
-            conflicts[0].fields
-        );
-        answer(&world.editor, ConflictChoice::KeepMine).await;
-        everyone_catches_up(&world).await;
-
-        for device in [&world.owner, &world.editor, &world.viewer] {
-            let held = held_here(device, &world).unwrap();
-            assert!(held["sshConfig"].is_null(), "{case}, {:?}: {held}", device.row);
+            the_answer_decides_the_tunnel(&world, ConflictChoice::KeepMine, ("Mine", 6001, "last"), &case).await;
         }
-        everyone_has(&world, "Mine", 6001, "mine2", &case).await;
     }
 }

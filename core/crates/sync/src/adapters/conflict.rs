@@ -8,8 +8,9 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 use tablepro_records::Kind;
+use tablepro_records::schema::schema;
 
 use super::approval::{self, Contest, Split, split_under};
 use crate::api::adapter::{LocalChange, LocalRecord, RecordAdapter};
@@ -40,27 +41,36 @@ fn over_members(row: &ConflictRow) -> bool {
     row.mine.is_some() && row.theirs.is_some()
 }
 
-// A conflict has no real base when it is absent or the empty object `sides` supplies for a removal conflict.
-fn has_base(base: Option<&Value>) -> bool {
-    base.is_some_and(|base| base.as_object().is_none_or(|members| !members.is_empty()))
+// Whether a team's conflict has no copy both sides agreed on: a question over a removal stands against an empty base,
+// and a save over an open question drops the base it had.
+pub fn lacks_base(row: &ConflictRow) -> bool {
+    matches!(row.key.scope, ScopeName::Team(_))
+        && row.base.as_ref().and_then(Value::as_object).is_none_or(Map::is_empty)
 }
 
-// The members the person decides: changed on both sides to different values, every differing member when no base copy
-// exists, or, against a deletion, changed on the side that kept the record.
+// Whether this device writes the member at all. One a newer build wrote, or one a team drops, stays as the team has it.
+fn is_written_here(row: &ConflictRow, name: &str) -> bool {
+    row.key
+        .kind
+        .known()
+        .and_then(|kind| schema(kind).field(name))
+        .is_some_and(|field| field.class.is_pushed())
+}
+
+// The members the person decides: changed on both sides to different values, or, against a deletion, changed on the
+// side that kept the record. With no base, a member only one side has is asked about too: nothing says which side
+// changed it, and a tunnel from one side beside the other's password opens for nobody.
 pub fn contested(row: &ConflictRow) -> Vec<String> {
     let base = row.base.as_ref();
     let (mine, theirs) = (row.mine.as_ref(), row.theirs.as_ref());
+    let lacks_base = lacks_base(row);
     names([base, mine, theirs])
         .into_iter()
         .filter(|name| {
             let held = member(base, name);
             let (left, right) = (member(mine, name), member(theirs, name));
             if over_members(row) {
-                if has_base(base) {
-                    left != held && right != held && left != right
-                } else {
-                    left != right
-                }
+                left != right && ((left != held && right != held) || (lacks_base && is_written_here(row, name)))
             } else {
                 left.or(right) != held
             }
@@ -135,7 +145,8 @@ pub fn overlay(onto: &Value, from: Option<&Value>, names: &[String]) -> Value {
 // What a pull of a record with an open conflict merges: the base it had before the conflict in the contested members,
 // and the device's own values in them, beside the store's copy and the base for the rest. Against a deletion, and while
 // the store has no copy of a team's item, the row alone has the device's side: the store may still show the team's last
-// copy, or nothing. A row with no base stands against one with no members, or a deletion would end the conflict unasked.
+// copy, or nothing. A row with no base stands against one with no members, or a deletion would end the conflict unasked
+// and a later pull would take a member only one side has as agreed.
 pub fn sides(
     row: &ConflictRow,
     base: Option<&BaseRow>,
@@ -156,10 +167,13 @@ pub fn sides(
     }
     let names = contested(row);
     let base = base.map(|base| BaseRow {
-        fields: base
-            .fields
-            .as_ref()
-            .map(|fields| overlay(fields, row.base.as_ref(), &names)),
+        fields: base.fields.as_ref().map(|fields| {
+            if lacks_base(row) {
+                Value::Object(Default::default())
+            } else {
+                overlay(fields, row.base.as_ref(), &names)
+            }
+        }),
         ..base.clone()
     });
     let stored = stored.map(|stored| LocalRecord {
@@ -615,64 +629,74 @@ mod tests {
         assert_eq!(taken.fields, merged);
     }
 
-    #[test]
-    fn without_a_base_one_sided_members_are_contested_and_settled_consistently() {
-        let tunnel = json!({"enabled": true, "host": "bastion.internal", "port": 22});
-        let plain = json!({"name": "Shop", "host": "db.internal", "port": 5432});
-        let tunneled = json!({"name": "Again", "host": "db.internal", "port": 5432, "sshConfig": tunnel});
-
-        for base in [None, Some(json!({}))] {
-            for (mine, theirs) in [(&tunneled, &plain), (&plain, &tunneled)] {
-                let conflict = ConflictRow {
-                    key: connection(),
-                    base: base.clone(),
-                    mine: Some(mine.clone()),
-                    theirs: Some(theirs.clone()),
-                };
-
-                assert_eq!(contested(&conflict), ["name", "sshConfig"], "base {base:?}");
-                assert_eq!(settled(&conflict, ConflictChoice::KeepMine), Some(mine.clone()));
-                assert_eq!(settled(&conflict, ConflictChoice::KeepTheirs), Some(theirs.clone()));
-
-                for (choice, expected) in [(ConflictChoice::KeepMine, mine), (ConflictChoice::KeepTheirs, theirs)] {
-                    for stored in [None, Some(mine), Some(theirs)] {
-                        match outcome(
-                            &conflict,
-                            &[],
-                            Kind::LibraryConnection,
-                            &connection(),
-                            stored,
-                            (choice, true),
-                        ) {
-                            Outcome::Put(fields, Some(_)) => {
-                                assert_eq!(&fields, expected, "base {base:?}, {choice:?}, stored {stored:?}");
-                            }
-                            Outcome::Hold(_, fields) => {
-                                assert!(choice == ConflictChoice::KeepTheirs && stored.is_none());
-                                assert_eq!(&fields, expected, "base {base:?}, {choice:?}, stored {stored:?}");
-                            }
-                            _ => panic!("unexpected outcome for base {base:?}, {choice:?}, stored {stored:?}"),
-                        }
-                    }
-                }
-            }
+    fn over_connection(base: Option<Value>, mine: &Value, theirs: &Value) -> ConflictRow {
+        ConflictRow {
+            key: connection(),
+            base,
+            mine: Some(mine.clone()),
+            theirs: Some(theirs.clone()),
         }
     }
 
     #[test]
-    fn with_a_base_a_one_sided_member_is_not_contested() {
-        let tunnel = json!({"enabled": true, "host": "bastion.internal", "port": 22});
-        let conflict = ConflictRow {
-            key: connection(),
-            base: Some(json!({"name": "Shop", "host": "db.internal", "port": 5432})),
-            mine: Some(json!({"name": "Mine", "host": "db.internal", "port": 5432, "sshConfig": tunnel})),
-            theirs: Some(json!({"name": "Theirs", "host": "db.internal", "port": 5432})),
-        };
+    fn with_no_base_a_member_only_one_side_has_goes_with_the_choice() {
+        let plain = json!({"name": "Shop", "host": "db.internal"});
+        let tunneled =
+            json!({"name": "Again", "host": "db.internal", "sshConfig": {"enabled": true, "host": "bastion"}});
+        for base in [None, Some(json!({}))] {
+            for (mine, theirs) in [(&tunneled, &plain), (&plain, &tunneled)] {
+                let conflict = over_connection(base.clone(), mine, theirs);
+
+                assert_eq!(contested(&conflict), ["name", "sshConfig"], "{base:?}");
+                assert_eq!(settled(&conflict, ConflictChoice::KeepMine).as_ref(), Some(mine));
+                assert_eq!(settled(&conflict, ConflictChoice::KeepTheirs).as_ref(), Some(theirs));
+            }
+        }
+        let agreed = over_connection(
+            Some(plain.clone()),
+            &tunneled,
+            &json!({"name": "Theirs", "host": "db.internal"}),
+        );
+        assert_eq!(contested(&agreed), ["name"]);
+    }
+
+    // The question would offer a choice this device cannot carry out.
+    #[test]
+    fn with_no_base_a_member_this_device_never_writes_is_not_asked_about() {
+        let mine = json!({"name": "Mine"});
+        let theirs = json!({"name": "Theirs", "startupCommands": "SET x = 1", "newer": {"a": 1}});
+        let conflict = over_connection(None, &mine, &theirs);
 
         assert_eq!(contested(&conflict), ["name"]);
         assert_eq!(
-            settled(&conflict, ConflictChoice::KeepTheirs),
-            Some(json!({"name": "Theirs", "host": "db.internal", "port": 5432, "sshConfig": tunnel}))
+            settled(&conflict, ConflictChoice::KeepMine),
+            Some(json!({"name": "Mine", "startupCommands": "SET x = 1", "newer": {"a": 1}}))
         );
+    }
+
+    #[test]
+    fn a_later_pull_finds_a_conflict_with_no_base_as_it_was() {
+        let mine = json!({"name": "Mine", "host": "db.internal", "color": "Red"});
+        let theirs = json!({"name": "Theirs", "host": "db.internal"});
+        let base = BaseRow {
+            key: connection(),
+            tag: ChangeTag::Service("t1".to_owned()),
+            version: Some(2),
+            revision: Some(2),
+            epoch: None,
+            deleted: None,
+            fields: Some(theirs.clone()),
+            created_ms: None,
+        };
+        let stored = LocalRecord {
+            record_id: connection().record_id,
+            fields: json!({"name": "Theirs", "host": "db.internal"}),
+            standing: Standing::Syncs,
+        };
+
+        let (base, stored) = sides(&over_connection(None, &mine, &theirs), Some(&base), Some(&stored));
+
+        assert_eq!(base.unwrap().fields, Some(json!({})));
+        assert_eq!(stored.unwrap().fields, mine);
     }
 }
