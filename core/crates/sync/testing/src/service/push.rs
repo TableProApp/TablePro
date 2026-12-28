@@ -122,6 +122,11 @@ impl FakeClient {
         if change_set && applied.iter().any(Option::is_some) {
             mark_change_set(&mut state, owner, &applied);
         }
+        let wrote_version = batch
+            .changes
+            .iter()
+            .zip(&applied)
+            .any(|(change, wrote)| wrote.is_some() && change.kind.as_str() == "key.version");
         if applied.iter().any(Option::is_some) {
             let mut answer = stored.unwrap_or(StoredAnswer {
                 digest,
@@ -136,6 +141,13 @@ impl FakeClient {
             state.idempotency.insert(slot, answer);
         }
         if let ScopeOwner::Team(team) = owner {
+            // A team's new version meets every mark set before it (0051, Teams).
+            if change_set
+                && wrote_version
+                && let Some(data) = state.teams.get_mut(&team)
+            {
+                data.rotation_due = data.due_again;
+            }
             sealed::complete(&mut state, team);
         }
         Ok(PushAnswer { outcomes })
