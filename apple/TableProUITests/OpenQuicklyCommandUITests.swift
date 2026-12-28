@@ -15,7 +15,6 @@ final class OpenQuicklyCommandUITests: UITestCase {
         XCTAssertTrue(searchField.waitToExist(timeout: 15), "Cmd+Shift+O must open the panel")
 
         // The scopes used to leave the view tree once a result was listed, so they are checked while typing.
-        // A tab group on macOS 27, where the switcher takes the tabs role, and a radio group before it.
         let scopes = panel.descendants(matching: .any)["quick-switcher-scope-picker"].firstMatch
         XCTAssertTrue(scopes.waitToExist(timeout: 10))
         XCTAssertTrue(isSelected(switcherSegment("All", in: scopes)), "The panel opens in the All scope")

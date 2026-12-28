@@ -28,10 +28,14 @@ struct ViewSwitcherStyleTests {
         }
     }
 
-    @Test("A view switcher is small, with the tabs role on macOS 27")
-    func smallWithTabsRoleOnMacOS27() throws {
-        let (host, control) = try hostedControl()
-        #expect(control.controlSize == .small)
+    @Test(
+        "A view switcher keeps its size, with the tabs role on macOS 27",
+        arguments: [ControlSize.small, .large]
+    )
+    func styleMatchesPlatform(_ controlSize: ControlSize) throws {
+        let (host, control) = try hostedControl(controlSize: controlSize)
+        let expected: NSControl.ControlSize = controlSize == .large ? .large : .small
+        #expect(control.controlSize == expected)
         #if SDK_MACOS_27
         if #available(macOS 27.0, *) {
             #expect(control.role == .tabs)
@@ -64,23 +68,6 @@ struct ViewSwitcherStyleTests {
         collect(control, depth: 0)
 
         #expect(labels == ["First", "Second"])
-        withExtendedLifetime(host) {}
-    }
-
-    @Test("A large view switcher keeps its size and neutral tint on macOS 26")
-    func largeWithNeutralTintOnMacOS26() throws {
-        let (host, control) = try hostedControl(controlSize: .large)
-        #expect(control.controlSize == .large)
-        #if SDK_MACOS_27
-        if #available(macOS 27.0, *) {
-            #expect(control.role == .tabs)
-            withExtendedLifetime(host) {}
-            return
-        }
-        #endif
-        if #available(macOS 26.0, *) {
-            #expect(control.selectedSegmentBezelColor == .unemphasizedSelectedContentBackgroundColor)
-        }
         withExtendedLifetime(host) {}
     }
 

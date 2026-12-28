@@ -13,7 +13,6 @@ final class FilterBarReturnUITests: UITestCase {
         app.typeShortcut(.toggleFilters)
         // The bar opens on Conditions, Default Column's default, with its SQL mode one click away. The clause
         // field wraps its text, so it is not assumed to be a single-line text field.
-        // A tab group on macOS 27, where the switcher takes the tabs role, and a radio group before it.
         let modes = window.descendants(matching: .any)["filter-mode"].firstMatch
         let sqlMode = switcherSegment("SQL", in: modes)
         XCTAssertTrue(waitUntilHittable(sqlMode, timeout: 15), "The filter bar offers its SQL mode beside Conditions")
