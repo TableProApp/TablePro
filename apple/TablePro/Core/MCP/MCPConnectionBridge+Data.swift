@@ -59,7 +59,9 @@ extension MCPConnectionBridge {
         let pagination = await MainActor.run { PluginManager.shared.paginationCapability(for: databaseType) }
         let limit = try MCPConnectionBridge.browseLimit(for: request, pagination: pagination)
 
-        let (sql, selected) = try await DatabaseManager.shared.withMetadataDriver(scope: scope) { driver -> (String, [String]?) in
+        // The columns named are the ones the session's own table has, a temporary one in front of a permanent one too.
+        let columnScope = StarSelectList.canLeaveColumnsOut(databaseType) ? scope.sessionBound : scope
+        let (sql, selected) = try await DatabaseManager.shared.withMetadataRead(scope: columnScope) { driver -> (String, [String]?) in
             let columnInfos = try await driver.fetchColumns(table: request.table, schema: schema)
             guard !columnInfos.isEmpty else {
                 throw DatabaseAccessError.notFound(
