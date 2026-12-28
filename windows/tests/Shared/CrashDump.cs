@@ -14,24 +14,40 @@ internal static partial class CrashDump
     // Null with no folder, else what was written or why nothing was.
     public static string? Write(string? folder)
     {
-        if (string.IsNullOrEmpty(folder))
+        if (string.IsNullOrWhiteSpace(folder))
         {
             return null;
         }
-        try
+        string? result = null;
+        // From another thread, since MiniDumpWriteDump may not read the stack of the thread that calls it.
+        var thread = new Thread(() =>
         {
-            Directory.CreateDirectory(folder);
-            using var process = Process.GetCurrentProcess();
-            var path = Path.Combine(folder, $"{process.ProcessName}-{process.Id}-{++s_written}.dmp");
-            using var file = File.Create(path);
-            return MiniDumpWriteDump(process.Handle, (uint)process.Id, file.SafeFileHandle, Kind, 0, 0, 0)
-                ? $"Dump: {path}"
-                : $"No dump: 0x{Marshal.GetLastPInvokeError():X8}";
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            try
+            {
+                result = WriteTo(folder);
+            }
+            catch (Exception exception)
+            {
+                // The test's own failure is the one to report.
+                result = $"No dump: {exception.Message}";
+            }
+        })
         {
-            return $"No dump: {exception.Message}";
-        }
+            IsBackground = true,
+        };
+        thread.Start();
+        return thread.Join(TimeSpan.FromMinutes(1)) ? result : "No dump: it took over a minute.";
+    }
+
+    private static string WriteTo(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        using var process = Process.GetCurrentProcess();
+        var path = Path.Combine(folder, $"{process.ProcessName}-{process.Id}-{++s_written}.dmp");
+        using var file = File.Create(path);
+        return MiniDumpWriteDump(process.Handle, (uint)process.Id, file.SafeFileHandle, Kind, 0, 0, 0)
+            ? $"Dump: {path}"
+            : $"No dump: 0x{Marshal.GetLastPInvokeError():X8}";
     }
 
     [LibraryImport("dbghelp.dll", SetLastError = true)]
