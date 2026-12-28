@@ -1,24 +1,30 @@
 package app.tablepro.workspace
 
+import android.view.KeyEvent
+import android.view.View
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import androidx.navigation3.runtime.NavEntry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.tablepro.common.failure
@@ -37,6 +43,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 @RunWith(AndroidJUnit4::class)
 class WorkspaceScreenTest {
@@ -44,6 +52,7 @@ class WorkspaceScreenTest {
     val compose = createComposeRule()
 
     private val asked = mutableListOf<String>()
+    private lateinit var view: View
 
     @Test
     fun `an open connection has its three sections`() {
@@ -143,6 +152,55 @@ class WorkspaceScreenTest {
         compose.onNode(hasText("Queries") and isSelectable()).assertIsDisplayed()
     }
 
+    @Test
+    @Config(qualifiers = "w700dp-h900dp")
+    fun `in a rail the button for a new query is an icon in its middle`() {
+        show(WorkspaceStatus.Connected(SessionHealthTag.Online))
+
+        // Material also makes one that it never places.
+        val button = compose.onAllNodesWithContentDescription("New query")[0].getUnclippedBoundsInRoot()
+        val page = compose.onNodeWithText("The Objects").getUnclippedBoundsInRoot()
+        assertEquals("only the icon", 56.dp, button.width)
+        assertEquals("in the middle", page.left, button.left + button.right)
+    }
+
+    @Test
+    @Config(qualifiers = "w700dp-h900dp")
+    fun `a rail stays beside a page`() {
+        show(WorkspaceStatus.Connected(SessionHealthTag.Online), depth = 2)
+
+        compose.onNode(hasText("Queries") and isSelectable()).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the key for a new query works with nothing focused, and only once connected`() {
+        show(WorkspaceStatus.Connected(SessionHealthTag.Online))
+        compose.onNode(isFocused()).assertDoesNotExist()
+
+        pressCtrlN()
+
+        assertEquals(listOf("new query"), asked)
+    }
+
+    @Test
+    fun `without a connection the key for a new query does nothing`() {
+        show(WorkspaceStatus.Disconnected)
+
+        pressCtrlN()
+
+        assertEquals(emptyList<String>(), asked)
+    }
+
+    /** What the window does with a key that nothing in it took. Sent whole, Robolectric gives something the focus first. */
+    private fun pressCtrlN() {
+        val key = KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_N, 0, KeyEvent.META_CTRL_ON)
+        compose.runOnUiThread {
+            val event = ClassParameter.from(KeyEvent::class.java, key)
+            ReflectionHelpers.callInstanceMethod<View?>(view.rootView, "dispatchUnhandledKeyEvent", event)
+        }
+        compose.waitForIdle()
+    }
+
     /** Each section shows its own name, as the page its list would be. */
     private fun pages(
         section: WorkspaceSection,
@@ -153,6 +211,7 @@ class WorkspaceScreenTest {
         status: WorkspaceStatus,
         depth: Int = 1,
     ) = compose.setContent {
+        view = LocalView.current
         val lists = WorkspaceSection.entries.associateWith { rememberLazyListState() }
         var current by remember { mutableStateOf(WorkspaceSection.Objects) }
         TableProTheme {
