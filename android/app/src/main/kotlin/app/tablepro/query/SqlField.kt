@@ -96,7 +96,8 @@ internal fun SqlField(
                 KeyboardOptions(
                     capitalization = KeyboardCapitalization.None,
                     autoCorrectEnabled = false,
-                    keyboardType = KeyboardType.Ascii,
+                    // Gboard changes what it takes for a typo in any other type, even a column's name.
+                    keyboardType = KeyboardType.Uri,
                 ),
             lineLimits = TextFieldLineLimits.MultiLine(),
             onTextLayout = { marks.layout = it },

@@ -34,6 +34,7 @@
     <string name="query_undo">Undo</string>
     <string name="query_redo">Redo</string>
     <string name="query_key_tab">Tab</string>
+    <string name="query_key_comma">Comma</string>
     <string name="query_key_quote">Quote</string>
     <string name="query_key_double_quote">Double quote</string>
     <string name="query_key_open">Opening bracket</string>

@@ -12,7 +12,7 @@ People write SQL on a phone with a keyboard that composes: Vietnamese Telex, pin
 - **The editor is a `BasicTextField` with a `TextFieldState`.** Selection, handles, the clipboard, undo and TalkBack stay Android's.
 - **Colors are drawn over the text and never written into it.** The core's tokens become styles in an `OutputTransformation`. They are read off the main thread, not while the keyboard composes, and an edit moves the old ones until the new ones arrive. Above 10,000 characters there are none.
 - **The core finds the statements.** The band behind one, the run and the place of an error use the same splitting.
-- **The keyboard is asked not to capitalize, correct or suggest.** It decides what it does with that. Gboard still ends a word that lacks its last letters.
+- **The keyboard is the one for a web address.** It is asked not to capitalize, correct or suggest, and Gboard corrects anyway: it turned the column `cty` into `city`. In an address it leaves words alone, and languages that compose still do. The row of keys above it has the comma that this keyboard lacks.
 - **A draft is written by the core's draft store**, after a short pause and when the screen goes. A statement never runs because a draft came back.
 
 ## Consequences

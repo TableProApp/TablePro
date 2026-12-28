@@ -29,6 +29,9 @@ private enum class SymbolKey(
     val label: Int,
 ) {
     Tab("\t", R.string.query_key_tab),
+
+    // The keyboard for an address has a slash in its place: SqlField.
+    Comma(",", R.string.query_key_comma),
     Quote("'", R.string.query_key_quote),
     DoubleQuote("\"", R.string.query_key_double_quote),
     Open("(", R.string.query_key_open),

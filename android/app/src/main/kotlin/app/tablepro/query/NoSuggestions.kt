@@ -8,10 +8,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 
-/**
- * Asks the keyboard to suggest nothing in [content], which `KeyboardOptions` has no option for. Gboard still ends a word
- * that lacks its last letters. Only the type of a password field stops that, and Vietnamese can't be typed in one.
- */
+/** Asks the keyboard to suggest nothing in [content], which `KeyboardOptions` has no option for. Gboard doesn't obey. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun NoSuggestions(content: @Composable () -> Unit) =

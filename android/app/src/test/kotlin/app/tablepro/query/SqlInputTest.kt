@@ -70,6 +70,8 @@ class SqlInputTest {
 
         assertEquals(0, told.inputType and corrections)
         assertNotEquals(0, told.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+        assertNotEquals(0, told.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE)
+        assertEquals(InputType.TYPE_TEXT_VARIATION_URI, told.inputType and InputType.TYPE_MASK_VARIATION)
     }
 
     @Test
