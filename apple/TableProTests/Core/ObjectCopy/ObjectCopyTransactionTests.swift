@@ -220,15 +220,30 @@ struct ObjectCopyTransactionTests {
     private func dataPlan(
         _ steps: [ObjectCopyTableStep],
         errorHandling: ImportErrorHandling = .stopAndRollback,
-        keysInside: Bool = true
+        keysInside: Bool = true,
+        emptying: ObjectCopyEmptying? = nil
     ) -> ObjectCopyPlan {
         ObjectCopyPlan(
             request: request(steps.map(\.selection), content: .data, errorHandling: errorHandling),
             createsDatabase: false,
             tableSteps: steps,
             definitionSteps: [],
-            keysInside: ObjectCopyKeysInside(created: keysInside, rows: keysInside)
+            keysInside: ObjectCopyKeysInside(created: keysInside, rows: keysInside),
+            emptying: emptying
         )
+    }
+
+    private static let clearKey = "UPDATE staff SET boss = NULL"
+    private static let countKey = "SELECT COUNT(*) FROM staff"
+
+    private func selfReferencePlan(errorHandling: ImportErrorHandling = .stopAndRollback) -> ObjectCopyPlan {
+        let step = dataStep("staff", clears: true)
+        let clear = SyncStatement(sql: Self.clearKey, objectName: "staff", summary: "clear")
+        return dataPlan([step], errorHandling: errorHandling, keysInside: false, emptying: ObjectCopyEmptying(
+            unlinks: [ObjectCopyStatementGroup(step.selection, [clear])],
+            deletes: [step.id],
+            keyChecks: [ForeignKeyCheck(table: "staff", check: ObjectCopyKeyCheck(constraint: "fk_boss", sql: Self.countKey))]
+        ))
     }
 
     /// A replacement: the drop and the create are one unit, which is what makes the structure phase
@@ -822,6 +837,61 @@ struct ObjectCopyTransactionTests {
             "target close relaxedForeignKeys",
             "target commit",
         ])
+    }
+
+    @Test("A table that points at itself is emptied key first and filled unchecked, then counted before the commit")
+    func selfReferenceIsReplaced() async throws {
+        let log = CopyEventLog()
+
+        let result = try await run(
+            selfReferencePlan(), source: RecordingCopyDriver("source", log: log), target: RecordingCopyDriver("target", log: log)
+        )
+
+        #expect(result.rowsCopied == 1)
+        #expect(log.events == [
+            "target begin",
+            "target \(Self.clearKey)",
+            "target DELETE FROM staff",
+            "target open relaxedForeignKeys",
+            "target \(Self.countKey)",
+            "source SELECT id FROM staff",
+            "target insert",
+            "target \(Self.countKey)",
+            "target close relaxedForeignKeys",
+            "target commit",
+        ])
+    }
+
+    @Test("A cleared key is rolled back when the delete or a row after it fails", arguments: [true, false])
+    func failedReplacementTakesTheClearedKeyBack(deleteFails: Bool) async throws {
+        let log = CopyEventLog()
+
+        let result = try await run(
+            selfReferencePlan(),
+            source: RecordingCopyDriver("source", log: log),
+            target: RecordingCopyDriver(
+                "target", log: log, failing: deleteFails ? ["DELETE FROM staff"] : [], failsInserts: !deleteFails
+            )
+        )
+
+        #expect(result.failedCount == 1)
+        #expect(log.events.contains("target \(Self.clearKey)"))
+        #expect(log.events.last == "target rollback")
+        #expect(!log.events.contains("target commit"))
+    }
+
+    @Test("No key is cleared where no rollback could put it back")
+    func joinedTransactionKeepsTheKeys() async throws {
+        let log = CopyEventLog()
+
+        _ = try await run(
+            selfReferencePlan(),
+            source: RecordingCopyDriver("source", log: log),
+            target: RecordingCopyDriver("target", log: log, sessionState: .inTransaction)
+        )
+
+        #expect(!log.events.contains("target \(Self.clearKey)"))
+        #expect(!log.events.contains("target open relaxedForeignKeys"))
     }
 
     @Test("A copy that throws puts the target's keys back before rolling back")
