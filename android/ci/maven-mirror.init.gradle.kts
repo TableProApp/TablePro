@@ -11,7 +11,14 @@ fun RepositoryHandler.askMirrorFirst() {
 }
 
 settingsEvaluated {
-    pluginManagement.repositories.askMirrorFirst()
+    pluginManagement.repositories {
+        askMirrorFirst()
+        // A build that names none gets the plugin portal, which sends most requests on to Maven Central.
+        if (isEmpty()) {
+            maven(mirror)
+            gradlePluginPortal()
+        }
+    }
     @Suppress("UnstableApiUsage")
     dependencyResolutionManagement.repositories.askMirrorFirst()
 }
