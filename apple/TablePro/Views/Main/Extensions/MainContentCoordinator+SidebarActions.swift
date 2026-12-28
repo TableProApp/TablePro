@@ -353,12 +353,11 @@ extension MainContentCoordinator {
         activeSheet = .exportDialog
     }
 
-    // A query's result is written with every column the query chose, and a table's INSERTs leave its generated ones out.
+    // The grid's own set also holds identity and read-only view columns, whose values an INSERT writes. A query's
+    // result is written with every column the query chose.
     func exportedRows(of tab: QueryTab) -> TableRows {
         var rows = tabSessionRegistry.tableRows(for: tab.id)
-        if tab.tabType != .table {
-            rows.generatedColumns = []
-        }
+        rows.generatedColumns = tab.tabType == .table ? cachedSchemaColumns(for: tab)?.generatedColumns ?? [] : []
         return rows
     }
 

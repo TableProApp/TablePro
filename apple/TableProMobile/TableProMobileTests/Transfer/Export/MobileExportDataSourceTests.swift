@@ -198,17 +198,21 @@ struct MobileExportDataSourceTests {
         ])
     }
 
-    @Test("The columns a format already read name the rows' columns too")
-    func bulkColumnReadNamesTheColumns() async throws {
+    @Test("A table the catalog says has an invisible column is read as the session sees it, a temporary one included")
+    func bulkReadDoesNotNameTheColumns() async throws {
         var hidden = PluginColumnInfo(name: "note", dataType: "TEXT")
         hidden.isInvisible = true
         let catalog = StubExportCatalog(databaseTypeId: "MySQL")
         catalog.columns = ["t": [PluginColumnInfo(name: "id", dataType: "INT"), hidden]]
         let driver = RecordingTransferDriver()
+        driver.shownColumns = ["t": [
+            ColumnInfo(name: "id", typeName: "int", ordinalPosition: 0),
+            ColumnInfo(name: "payload", typeName: "text", ordinalPosition: 1)
+        ]]
         let source = MobileExportDataSource(catalog: catalog, driver: driver, databaseType: .mariadb, readOnly: false)
         _ = try await source.fetchAllColumns(databaseName: "")
         _ = try await collect(source.streamRows(for: table("t", schema: "shop")))
-        #expect(driver.executed == ["SELECT \"id\", \"note\" FROM \"shop\".\"t\""])
+        #expect(driver.executed == ["SELECT * FROM \"shop\".\"t\""])
     }
 
     @Test("An export on any other engine keeps `*`")

@@ -291,7 +291,8 @@ final class QueryResultExportDataSource: PluginExportDataSource, @unchecked Send
     }
 
     func fetchColumns(table: String, databaseName: String) async throws -> [PluginColumnInfo] {
-        zip(columns, columnTypeNames).filter { generatedColumns.contains($0.0) }.map {
+        let generated = Set(generatedColumns.map { CatalogName($0) })
+        return zip(columns, columnTypeNames).filter { generated.contains(CatalogName($0.0)) }.map {
             PluginColumnInfo(name: $0.0, dataType: $0.1, isGenerated: true)
         }
     }

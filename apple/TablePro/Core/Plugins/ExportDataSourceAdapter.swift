@@ -230,16 +230,22 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
         let key = Self.columnNamesKey(table: object.name, databaseName: object.databaseName)
         if let known = columnNamesForStar.withLock({ $0[key] }) { return known }
         let columns = try await driver.fetchColumns(table: object.name, schema: exportSchema(for: object.databaseName))
-        rememberColumnNames([object.name: columns], databaseName: object.databaseName)
-        return StarSelectList.names(over: columns) ?? []
+        return rememberColumnNames(columns, key: key)
     }
 
-    private func rememberColumnNames(_ columnsByTable: [String: [PluginColumnInfo]], databaseName: String) {
+    @discardableResult
+    private func rememberColumnNames(_ columns: [PluginColumnInfo], key: String) -> [String] {
+        let names = StarSelectList.names(over: columns) ?? []
+        columnNamesForStar.withLock { $0[key] = names }
+        return names
+    }
+
+    // The bulk read describes the permanent table where the session has a temporary one of its name, so a table with a
+    // column to name is read again alone.
+    private func rememberTablesReadByStar(_ columnsByTable: [String: [PluginColumnInfo]], databaseName: String) {
         guard namesColumnsForStar else { return }
-        columnNamesForStar.withLock { known in
-            for (table, columns) in columnsByTable {
-                known[Self.columnNamesKey(table: table, databaseName: databaseName)] = StarSelectList.names(over: columns) ?? []
-            }
+        for (table, columns) in columnsByTable where StarSelectList.names(over: columns) == nil {
+            rememberColumnNames(columns, key: Self.columnNamesKey(table: table, databaseName: databaseName))
         }
     }
 
@@ -349,14 +355,16 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
     func fetchColumns(table: String, databaseName: String) async throws -> [PluginColumnInfo] {
         guard let pluginDriver else { return [] }
         let columns = try await pluginDriver.fetchColumns(table: table, schema: exportSchema(for: databaseName))
-        rememberColumnNames([table: columns], databaseName: databaseName)
+        if namesColumnsForStar {
+            rememberColumnNames(columns, key: Self.columnNamesKey(table: table, databaseName: databaseName))
+        }
         return columns
     }
 
     func fetchAllColumns(databaseName: String) async throws -> [String: [PluginColumnInfo]] {
         guard let pluginDriver else { return [:] }
         let columns = try await pluginDriver.fetchAllColumnsForExport(schema: exportSchema(for: databaseName))
-        rememberColumnNames(columns, databaseName: databaseName)
+        rememberTablesReadByStar(columns, databaseName: databaseName)
         return columns
     }
 

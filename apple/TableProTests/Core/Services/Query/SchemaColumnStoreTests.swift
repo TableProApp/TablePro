@@ -113,6 +113,13 @@ struct SchemaColumnStoreTests {
         #expect(!SchemaColumnStore.Entry(fetchedColumns: [visible]).hasInvisibleColumns)
     }
 
+    @Test("An entry names generated columns, and no identity column with them")
+    func entryKnowsGeneratedColumns() {
+        let key = ColumnInfo(name: "id", dataType: "INT", isNullable: false, isPrimaryKey: true, identityKind: .always)
+        let generated = ColumnInfo(name: "g", dataType: "INT", isNullable: true, isPrimaryKey: false, isGenerated: true)
+        #expect(SchemaColumnStore.Entry(fetchedColumns: [key, generated]).generatedColumns == ["g"])
+    }
+
     @Test("An export's INSERTs name an invisible key and leave a generated column out")
     func insertedNamesLeaveGeneratedColumnsOut() {
         let visible = ColumnInfo(name: "a", dataType: "INT", isNullable: true, isPrimaryKey: false)

@@ -124,15 +124,14 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
         return names
     }
 
-    private static func namesForStar(_ columns: [PluginColumnInfo]) -> [String] {
-        columns.contains { $0.isInvisible == true } ? columns.map(\.name) : []
-    }
-
-    private func rememberColumnNames(_ columnsByTable: [String: [PluginColumnInfo]], databaseName: String) {
+    // A catalog describes the permanent table where the session has a temporary one of its name, so a table with a
+    // column to name is read again through the driver.
+    private func rememberTablesReadByStar(_ columnsByTable: [String: [PluginColumnInfo]], databaseName: String) {
         guard hidesColumnsFromStar else { return }
         columnNamesForStar.withLock { known in
-            for (table, columns) in columnsByTable where !columns.isEmpty {
-                known[Self.columnNamesKey(table: table, databaseName: databaseName)] = Self.namesForStar(columns)
+            for (table, columns) in columnsByTable
+            where !columns.isEmpty && !columns.contains(where: { $0.isInvisible == true }) {
+                known[Self.columnNamesKey(table: table, databaseName: databaseName)] = []
             }
         }
     }
@@ -234,13 +233,13 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
 
     func fetchColumns(table: String, databaseName: String) async throws -> [PluginColumnInfo] {
         let columns = try await catalog.fetchColumns(table: table, databaseName: databaseName)
-        rememberColumnNames([table: columns], databaseName: databaseName)
+        rememberTablesReadByStar([table: columns], databaseName: databaseName)
         return columns
     }
 
     func fetchAllColumns(databaseName: String) async throws -> [String: [PluginColumnInfo]] {
         let columns = try await catalog.fetchAllColumns(databaseName: databaseName)
-        rememberColumnNames(columns, databaseName: databaseName)
+        rememberTablesReadByStar(columns, databaseName: databaseName)
         return columns
     }
 

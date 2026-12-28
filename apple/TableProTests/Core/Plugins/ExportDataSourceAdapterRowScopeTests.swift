@@ -170,14 +170,34 @@ struct ExportDataSourceAdapterRowScopeTests {
         #expect(recorder.sentStatements.first?.hasPrefix("SELECT * FROM ") == true)
     }
 
-    @Test("The columns a format already read are not read again for the rows")
+    @Test("After a bulk column read, only a table with an invisible column is read again for its rows")
     func bulkColumnReadIsReused() async throws {
+        let plain = RowScopeRecordingDriver()
+        plain.columns = [PluginColumnInfo(name: "id", dataType: "INT")]
+        let plainSource = adapter(for: .mysql, over: plain)
+        _ = try await plainSource.fetchAllColumns(databaseName: "")
+        for try await _ in plainSource.streamRows(for: wholeUsers) {}
+        #expect(plain.columnReads == 1)
+        #expect(plain.sentStatements.first?.hasPrefix("SELECT * FROM ") == true)
+
+        let hiding = recorderWithInvisibleKey()
+        let source = adapter(for: .mysql, over: hiding)
+        _ = try await source.fetchAllColumns(databaseName: "")
+        for try await _ in source.streamRows(for: wholeUsers) {}
+        #expect(hiding.columnReads == 2)
+        #expect(hiding.sentStatements.first?.contains("my_row_id") == true)
+    }
+
+    @Test("A temporary table in front of one with an invisible column is exported with its own columns")
+    func temporaryTableKeepsItsColumns() async throws {
         let recorder = recorderWithInvisibleKey()
         let source = adapter(for: .mysql, over: recorder)
         _ = try await source.fetchAllColumns(databaseName: "")
+        recorder.columns = [
+            PluginColumnInfo(name: "name", dataType: "TEXT"), PluginColumnInfo(name: "payload", dataType: "TEXT"),
+        ]
         for try await _ in source.streamRows(for: wholeUsers) {}
-        #expect(recorder.columnReads == 1)
-        #expect(recorder.sentStatements.first?.contains("my_row_id") == true)
+        #expect(recorder.sentStatements.first?.hasPrefix("SELECT * FROM ") == true)
     }
 
     @Test("A MySQL table whose columns cannot be read fails its export instead of losing a column")
