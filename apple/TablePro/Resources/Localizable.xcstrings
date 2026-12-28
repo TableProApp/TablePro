@@ -17995,6 +17995,9 @@
         }
       }
     },
+    "%@ TablePro finishes once the team library answers again." : {
+
+    },
     "%@ TablePro publishes your changes once the team library answers again." : {
       "localizations" : {
         "fr" : {
@@ -54765,6 +54768,10 @@
           }
         }
       }
+    },
+    "A sql_variant holds at most 4,000 characters or 8,000 bytes." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "A statement failed in the transaction, so it can only be rolled back." : {
       "localizations" : {
@@ -143180,6 +143187,9 @@
         }
       }
     },
+    "Couldn't Delete from the Team Library" : {
+
+    },
     "Couldn't Delete Profile" : {
       "localizations" : {
         "fr" : {
@@ -168701,6 +168711,9 @@
           }
         }
       }
+    },
+    "Deletion Not Finished Yet" : {
+
     },
     "Deletion protection" : {
       "extractionState" : "manual",
@@ -241904,6 +241917,12 @@
         }
       }
     },
+    "It’s deleted for everyone in %@, along with the passwords shared for it. This can’t be undone." : {
+
+    },
+    "It’s deleted for everyone in %@. This can’t be undone." : {
+
+    },
     "It's signed out and can't read anything new. First confirm it's you in your browser, then enter your recovery key so TablePro can change your keys." : {
       "localizations" : {
         "fr" : {
@@ -308380,6 +308399,9 @@
       }
     },
     "Only the team's owner can do this." : {
+
+    },
+    "Only the team's owner, admins and editors can delete from its library." : {
 
     },
     "only the team's owner, admins and editors publish" : {
@@ -473063,6 +473085,9 @@
         }
       }
     },
+    "The server ended the import's transaction, so the import stopped." : {
+
+    },
     "The server ended the session." : {
       "localizations" : {
         "fr" : {
@@ -482467,6 +482492,9 @@
         }
       }
     },
+    "The team library refused the change." : {
+
+    },
     "The team library refused the change. It may be too large or hold a field the library never stores." : {
       "localizations" : {
         "fr" : {
@@ -489341,6 +489369,9 @@
           }
         }
       }
+    },
+    "They’re deleted for everyone in %@, along with the passwords shared for them. This can’t be undone." : {
+
     },
     "This _id reads as more than one value type in this collection, such as text and an ObjectId, so TablePro cannot tell which document the row names. Use a query." : {
       "extractionState" : "manual",

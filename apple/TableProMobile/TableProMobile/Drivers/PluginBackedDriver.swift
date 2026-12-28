@@ -141,6 +141,10 @@ nonisolated class PluginBackedDriver: DatabaseDriver, CatalogQuerying, ExportRow
         plugin.escapeStringLiteral(value)
     }
 
+    func literal(for value: String, typeName: String) -> String? {
+        plugin.literal(for: .text(value), valueType: typeName)
+    }
+
     // MARK: - Queries
 
     func execute(query: String) async throws -> QueryResult {

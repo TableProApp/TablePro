@@ -32,6 +32,8 @@ internal struct ObjectCopyTableStep: Identifiable, Sendable {
     internal let targetColumnTypeNames: [String: String]
     internal let primaryKeyColumns: [String]
     internal let sourceQuery: String
+    // The columns whose values each carry a type. `sourceQuery` ends with one item per entry, which reads it.
+    internal let valueTypeColumns: [Int]
     internal let targetTable: String
     internal let targetSchema: String?
     // The driver's own estimate, for the progress bar. Nil where the driver has none.
@@ -75,6 +77,7 @@ internal struct ObjectCopyTableStep: Identifiable, Sendable {
         targetColumnTypeNames: [String: String] = [:],
         primaryKeyColumns: [String],
         sourceQuery: String,
+        valueTypeColumns: [Int] = [],
         targetTable: String,
         targetSchema: String?,
         estimatedRows: Int?,
@@ -105,6 +108,7 @@ internal struct ObjectCopyTableStep: Identifiable, Sendable {
         self.targetColumnTypeNames = targetColumnTypeNames
         self.primaryKeyColumns = primaryKeyColumns
         self.sourceQuery = sourceQuery
+        self.valueTypeColumns = valueTypeColumns
         self.targetTable = targetTable
         self.targetSchema = targetSchema
         self.estimatedRows = estimatedRows

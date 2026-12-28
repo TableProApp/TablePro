@@ -21,6 +21,8 @@ nonisolated struct SQLImportStatements {
     private let columnTypeNames: [String: String]
     // BIT columns of a family that reads them as a number. Text bound to one is stored and compared as its bytes.
     private let numberBitColumns: Set<String>
+    // The driver's `literal(for:valueType:)`, for a value read with a type of its own.
+    private let typedLiteral: ((_ value: PluginCellValue, _ valueType: String) -> String?)?
     private let quoteIdentifier: (String) -> String
     private let rowUpdate: ((_ table: String, _ assignments: String, _ predicate: String) -> String?)?
     private let rowDelete: ((_ table: String, _ predicate: String?) -> String?)?
@@ -37,7 +39,8 @@ nonisolated struct SQLImportStatements {
         maxBindParameters: Int? = nil,
         maxRowsPerInsert: Int? = nil,
         rendersValuesAsLiterals: Bool? = nil,
-        overridesSystemValue: Bool = false
+        overridesSystemValue: Bool = false,
+        typedLiteral: ((_ value: PluginCellValue, _ valueType: String) -> String?)? = nil
     ) {
         self.databaseTypeId = databaseTypeId
         self.qualifiedTableName = qualifiedTableName
@@ -45,6 +48,7 @@ nonisolated struct SQLImportStatements {
         self.quoteIdentifier = quoteIdentifier
         self.columnTypeNames = columnTypeNames
         self.numberBitColumns = numberBitColumns
+        self.typedLiteral = typedLiteral
         self.rowUpdate = rowUpdateStatement
         self.rowDelete = rowDeleteStatement
         self.maxBindParameters = maxBindParameters ?? Self.maxBindParameters(forDatabaseTypeId: databaseTypeId)
@@ -96,15 +100,21 @@ nonisolated struct SQLImportStatements {
         return statement("INSERT INTO \(qualifiedTableName) (\(columnList)) \(insertedValues) (\(placeholders))", bindParameters)
     }
 
-    func insertStatement(columns insertColumns: [String], rows: [[PluginCellValue]]) -> SQLImportStatement? {
+    // `valueTypes` gives, by row and column index, the types of values whose column does not name one.
+    func insertStatement(
+        columns insertColumns: [String],
+        rows: [[PluginCellValue]],
+        valueTypes: [[Int: String]] = []
+    ) -> SQLImportStatement? {
         guard !insertColumns.isEmpty, !rows.isEmpty,
               rows.allSatisfy({ $0.count == insertColumns.count }) else { return nil }
 
         var bindParameters = Bindings()
         let columnList = insertColumns.map(quoteIdentifier).joined(separator: ", ")
-        let rowTuples = rows.map { values -> String in
-            let placeholders = zip(insertColumns, values).map { column, value in
-                bind(value, toColumn: column, into: &bindParameters)
+        let rowTuples = rows.enumerated().map { row, values -> String in
+            let types = valueTypes.indices.contains(row) ? valueTypes[row] : [:]
+            let placeholders = zip(insertColumns, values).enumerated().map { index, cell in
+                bind(cell.1, toColumn: cell.0, valueType: types[index], into: &bindParameters)
             }.joined(separator: ", ")
             return "(\(placeholders))"
         }.joined(separator: ", ")
@@ -196,9 +206,21 @@ nonisolated struct SQLImportStatements {
         column.flatMap { columnTypeNames[$0] }
     }
 
+    // The integer 1 and the string N'1' are two sql_variant keys that a file holds as the same text.
+    func keyWithTypedValues(in keyColumns: [String]) -> String? {
+        guard databaseTypeId == "SQL Server" else { return nil }
+        return keyColumns.first { typeName(of: $0)?.lowercased() == "sql_variant" }
+    }
+
     // Blank text goes as '', which the server stores as 0: cast, strict mode refuses it as a truncated integer, and a
     // space bound as it is would be its byte, 32.
-    func bind(_ value: PluginCellValue, toColumn column: String?, into parameters: inout Bindings) -> String {
+    func bind(
+        _ value: PluginCellValue,
+        toColumn column: String?,
+        valueType: String? = nil,
+        into parameters: inout Bindings
+    ) -> String {
+        if let valueType, let literal = typedLiteral?(value, valueType) { return literal }
         guard let column, numberBitColumns.contains(column), case .text(let text) = value else {
             parameters.append(value, typeName: typeName(of: column))
             return placeholder(at: parameters.count - 1)

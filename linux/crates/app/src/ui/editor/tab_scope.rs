@@ -196,6 +196,7 @@ impl SqlEditor {
                     .iter()
                     .find(|database| database.is_default)
                     .map(|database| database.name.clone());
+                imp.slot.set_login_database(own.clone());
                 let own_changed = imp.listed_own_database.replace(own.clone()) != own;
                 imp.scope_button.set_menu_model(database_menu(&databases).as_ref());
                 editor.show_scope();

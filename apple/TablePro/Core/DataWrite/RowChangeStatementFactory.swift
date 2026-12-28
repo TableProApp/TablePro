@@ -437,10 +437,12 @@ struct RowChangeStatementFactory {
     // produces a different document rather than the one that went missing, so a driver with its
     // own statement generation has to answer this separately or say it cannot.
     //
-    // `absentCells` names, by row index, the fields a row did not have, which stay missing.
+    // `absentCells` names, by row index, the fields a row did not have, which stay missing. `valueTypes` gives the types
+    // its values held, by column index.
     func restoreStatements(
         rows: [[PluginCellValue]],
-        absentCells: [Int: Set<Int>] = [:]
+        absentCells: [Int: Set<Int>] = [:],
+        valueTypes: [Int: [Int: String]] = [:]
     ) throws -> RestoreStatements {
         let restoredIdentity = try identityColumnsToRestore()
         if let pluginDriver {
@@ -482,7 +484,8 @@ struct RowChangeStatementFactory {
         var statements: [ParameterizedStatement] = []
         for (offset, row) in rows.enumerated() {
             let rowID = RowID.existing(offset)
-            let change = RowChange(rowID: rowID, type: .insert, cellChanges: [], originalRow: row)
+            var change = RowChange(rowID: rowID, type: .insert, cellChanges: [], originalRow: row)
+            change.valueTypes = valueTypes[offset] ?? [:]
             let generated = generator.generateStatements(
                 from: [change],
                 insertedRowData: [rowID: row],
@@ -732,7 +735,8 @@ struct RowChangeStatementFactory {
             columnTypeNames: columnTypeNames,
             insertOverridesSystemValue: insertOverridesSystemValue,
             dialect: PluginManager.shared.sqlDialect(for: databaseType),
-            quoteIdentifier: pluginDriver?.quoteIdentifier
+            quoteIdentifier: pluginDriver?.quoteIdentifier,
+            typedLiteral: pluginDriver?.literal
         )
     }
 }

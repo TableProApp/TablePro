@@ -12,8 +12,7 @@ public static class HeldFile
 
     private static readonly int[] Waits = [10, 20, 40, 80, 160];
 
-    // The step is not tried again once goesOn says no.
-    public static T Retry<T>(Func<T> step, Func<bool>? goesOn = null)
+    public static T Retry<T>(Func<T> step)
     {
         ArgumentNullException.ThrowIfNull(step);
         foreach (var wait in Waits)
@@ -25,24 +24,20 @@ public static class HeldFile
             catch (Exception exception) when (IsHeld(exception))
             {
                 Thread.Sleep(wait);
-                if (goesOn?.Invoke() == false)
-                {
-                    throw;
-                }
             }
         }
 
         return step();
     }
 
-    public static void Retry(Action step, Func<bool>? goesOn = null)
+    public static void Retry(Action step)
     {
         ArgumentNullException.ThrowIfNull(step);
         _ = Retry(() =>
         {
             step();
             return true;
-        }, goesOn);
+        });
     }
 
     private static bool IsHeld(Exception exception) =>

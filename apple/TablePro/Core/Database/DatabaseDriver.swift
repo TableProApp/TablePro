@@ -557,6 +557,9 @@ protocol DatabaseDriver: AnyObject, Sendable {
     // See `PluginDatabaseDriver.literal(for:valueType:)`.
     func literal(for value: PluginCellValue, valueType: String) -> String?
 
+    // See `PluginDatabaseDriver.valueTypeExpression(forColumn:typeName:)`.
+    func valueTypeExpression(forColumn column: String, typeName: String) -> String?
+
     /// Escape a string value for safe use in SQL string literals
     func escapeStringLiteral(_ value: String) -> String
 
@@ -764,6 +767,8 @@ extension DatabaseDriver {
     var plugin: (any PluginDatabaseDriver)? { nil }
 
     func literal(for value: PluginCellValue, valueType: String) -> String? { nil }
+
+    func valueTypeExpression(forColumn column: String, typeName: String) -> String? { nil }
 
     var sessionQueryTimeoutSeconds: Int? { nil }
 

@@ -111,6 +111,7 @@ Each editor tab runs on an `EditorSession`, which keeps a transaction, temporary
 
 - **Empty** until the first run, which opens one from the window's session with `Session::open_editor_session`.
 - **Open** while it serves the window session it was opened from. One that is `Lost`, or that belongs to a session the window has since replaced, is closed before the next run opens another. An editor session is never reopened behind the user's back: the failed run's line says the next run opens a new one, since the transaction went with the old one.
+- **Leaving** when the tab picked another database and the engine binds a connection to its database, as PostgreSQL does. A run that would end session settings, temporary tables or the like is refused once and says what goes. The next one opens a session in the new database, then closes the old one. Picking the old database again keeps it, and so does a new one that does not open. Stopped while it opens, the tab stays on the database picked. An open transaction refuses the move.
 - **Closed** once the tab goes (`EditorSessionSlot::close`). A session that finishes opening after that is handed back and closed, never kept.
 
 After a run that left its session `Lost`, the runner lets it go and asks the window's session to probe its own link, which may have gone too. A teardown takes every tab's session (`SqlEditor::take_editor_session`) and closes them together under one hold.

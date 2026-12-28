@@ -117,6 +117,7 @@ internal extension ImportService {
         driver: DatabaseDriver,
         schema: String?,
         owner: ImportDataSinkAdapter,
+        checked stamps: [ImportFileStamp] = [],
         currentIndex: inout Int
     ) async throws {
         var sinks: [Int: ImportDataSinkAdapter] = [:]
@@ -127,6 +128,12 @@ internal extension ImportService {
             // Every table's columns before the first delete, so a read that fails leaves all of them as they were.
             try await sink.prepareRowWrites()
             sinks[index] = sink
+        }
+        // The rows of a checked file are read a second time to go in.
+        for (index, stamp) in stamps.enumerated() where ImportFileStamp(of: files[index].url) != stamp {
+            currentIndex = index
+            throw ImportEmptyingRefusal.unreadableFile(
+                name: files[index].sourceName, reason: String(localized: "The file changed while it was being checked."))
         }
         for step in steps {
             if !step.unlinks.isEmpty { run.record { $0.clearsKeys = true } }

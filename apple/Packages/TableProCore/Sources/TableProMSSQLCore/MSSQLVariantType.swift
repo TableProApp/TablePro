@@ -52,6 +52,12 @@ public struct MSSQLVariantType: Equatable, Sendable {
         MSSQLVariantType(properties: properties)?.literal(for: text).map { "CAST(\($0) AS SQL_VARIANT)" }
     }
 
+    public static func storing(_ bytes: Data, properties: String) -> String? {
+        MSSQLVariantType(properties: properties)?
+            .literal(forBytes: MSSQLParameterBatch.hexLiteral(bytes), count: bytes.count)
+            .map { "CAST(\($0) AS SQL_VARIANT)" }
+    }
+
     // Nil for anything that is not such a description, a masked cell included: it goes into the dump as SQL.
     public init?(properties: String) {
         let parts = properties.split(separator: "|", omittingEmptySubsequences: false).map(String.init)

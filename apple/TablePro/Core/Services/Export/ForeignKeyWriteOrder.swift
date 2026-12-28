@@ -317,10 +317,10 @@ internal struct ForeignKeyWriteOrder: Sendable {
     }
 
     // MySQL checks a DELETE row by row, and stops a cascade into the table itself after 15 rows. SQLite waits for the
-    // end of the statement, except for RESTRICT. The others all wait.
+    // end of the statement, except for RESTRICT, and SET DEFAULT can write a value the column refuses. The others wait.
     private static func refusesOwnRows(_ link: Link, databaseType: DatabaseType) -> Bool {
         if TransactionEngineFamily.of(databaseType) == .mysql { return link.onDelete != .setNull }
-        return SQLTypeFamily.of(databaseType) == .sqlite && link.onDelete == .restrict
+        return SQLTypeFamily.of(databaseType) == .sqlite && [.restrict, .setDefault].contains(link.onDelete)
     }
 
     private func links(in group: Group, emptying emptied: Set<Int>) -> [Link] {

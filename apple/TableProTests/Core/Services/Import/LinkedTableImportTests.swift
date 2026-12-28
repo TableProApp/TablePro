@@ -39,6 +39,8 @@ private final class LinkedDriver: PluginDriverStub, @unchecked Sendable {
     var relaxes = true
     var refusesDeleteOf: String?
     var refusesKeyReads = false
+    var booleanColumns: Set<String> = []
+    var endsTransactionOnKeyRead = false
     var supportsTransactions = true
     private let lock = NSLock()
     private var log: [String] = []
@@ -92,7 +94,10 @@ private final class LinkedDriver: PluginDriverStub, @unchecked Sendable {
     func fetchColumns(table: String, schema: String?) async throws -> [PluginColumnInfo] {
         let names = Set(["id"] + keys.filter { $0.child == table }.map(\.column)).sorted()
         return names.map {
-            PluginColumnInfo(name: $0, dataType: "int", isNullable: nullableColumns.contains("\(table).\($0)"))
+            PluginColumnInfo(
+                name: $0, dataType: booleanColumns.contains("\(table).\($0)") ? "BOOLEAN" : "INT",
+                isNullable: nullableColumns.contains("\(table).\($0)")
+            )
         }
     }
 
@@ -109,6 +114,10 @@ private final class LinkedDriver: PluginDriverStub, @unchecked Sendable {
     }
 
     func fetchAllForeignKeys(schema: String?) async throws -> [String: [PluginForeignKeyInfo]] {
+        if endsTransactionOnKeyRead {
+            lock.withLock { state = .idle }
+            throw Refusal(errorDescription: "Deadlock found")
+        }
         if refusesKeyReads { throw Refusal(errorDescription: "No access to the catalog") }
         return Dictionary(grouping: keys.filter { $0.database == schema ?? "shop" }, by: \.child).mapValues { $0.map(info) }
     }
@@ -440,6 +449,18 @@ struct CircularImportTests {
         #expect(driver.events.contains("delete Employee"))
     }
 
+    @Test("A key read that ends the transaction stops the import before the delete")
+    func keyReadThatEndsTheTransaction() async throws {
+        let driver = employees()
+        driver.endsTransactionOnKeyRead = true
+        let fixture = try LinkedFixture(driver, policy: rollBack)
+        defer { fixture.cleanup() }
+        let report = try await fixture.importFiles(["Employee"])
+
+        #expect(report.ending == .failed(file: 0))
+        #expect(driver.writes.isEmpty)
+    }
+
     @Test("Checks that cannot be turned back on take the import with them", arguments: [[0], [3]])
     func failedRestoreIsRolledBack(brokenRowCounts: [Int]) async throws {
         let driver = employees()
@@ -626,6 +647,21 @@ struct UnwrappedLinkedImportTests {
         let report = try await fixture.importFiles(["Customer", "Employee"], contents: ["Employee": inOrder])
         #expect(report.ending == .completed)
         #expect(fixture.driver.writes.prefix(3) == ["delete Customer", "delete Employee", "insert Employee"])
+    }
+
+    @Test("A row is matched to the one it points at by the value the database gets")
+    func newRowsAreComparedAsWritten() async throws {
+        let driver = employees()
+        driver.keys.append(.init(child: "Customer", parent: "Employee"))
+        driver.booleanColumns = ["Employee.id", "Employee.boss"]
+        let fixture = try LinkedFixture(driver, policy: skip, type: .sqlite)
+        defer { fixture.cleanup() }
+        let report = try await fixture.importFiles(
+            ["Customer", "Employee"], contents: ["Employee": Data("id=0,boss=true\nid=1".utf8)])
+
+        let refusal = report.failure as? ImportEmptyingRefusal
+        #expect(refusal == .circle(tables: ["Employee"]))
+        #expect(driver.writes.isEmpty)
     }
 
     @Test("New rows of a circle that need a table filled later stop the run")

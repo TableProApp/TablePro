@@ -77,6 +77,12 @@ final class MockDatabaseDriver: DatabaseDriver, OracleReleaseReporting, FileStat
             : SQLEscaping.ansiStringLiteral(value)
     }
 
+    var typedLiteral: (@Sendable (_ value: String, _ typeName: String) -> String?)?
+
+    func literal(for value: String, typeName: String) -> String? {
+        typedLiteral?(value, typeName)
+    }
+
     var beforeDisconnect: (@Sendable () async -> Void)?
     var beforeExecute: (@Sendable () async -> Void)?
     var beforeTransactionState: (@Sendable () async -> Void)?

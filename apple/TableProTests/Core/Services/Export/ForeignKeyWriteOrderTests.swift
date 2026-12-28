@@ -139,7 +139,7 @@ struct ForeignKeyWriteOrderTests {
 
     @Test("A self reference is cleared only where the engine checks each deleted row", arguments: [
         (.mysql, "NO ACTION", true), (.mysql, "CASCADE", true), (.mysql, "SET NULL", false),
-        (.mariadb, "RESTRICT", true), (.sqlite, "NO ACTION", false), (.sqlite, "RESTRICT", true),
+        (.mariadb, "RESTRICT", true), (.sqlite, "NO ACTION", false), (.sqlite, "RESTRICT", true), (.sqlite, "SET DEFAULT", true),
         (.cloudflareD1, "RESTRICT", true), (.postgresql, "RESTRICT", false), (.mssql, "NO ACTION", false),
     ] as [(DatabaseType, String, Bool)])
     func selfReferences(type: DatabaseType, onDelete: String, isCleared: Bool) {

@@ -476,28 +476,17 @@ final class ImportService: ObservableObject {
                         let member = order.order.tables.indices.first { order.runs(of: $0).contains(index) }
                         try await readThrough(file, plugin: plugins[index], index: index, owner: owner) { rows in
                             try await owner.importCheckpoint()
-                            let sizes = try await sink.checkRows(rows)
+                            let statements = try await sink.checkRows(rows)
                             guard let member else { return }
-                            var mapped = rows.map { row -> ImportFillCheck.Row in
-                                let (columns, values) = sink.mappedColumnsAndValues(row)
-                                return (columns, values)
-                            }[...]
-                            for size in sizes {
-                                fill.record(Array(mapped.prefix(size)), into: member)
-                                mapped = mapped.dropFirst(size)
-                            }
+                            for statement in statements { fill.record(statement, into: member) }
                         }
                     }
                     let steps = try await LinkedImportCheck(
                         order: order, schema: schema, fill: fill, driver: driver, owner: owner
                     ).emptyings()
-                    // The rows are read a second time to go in.
-                    for (index, file) in files.enumerated() where ImportFileStamp(of: file.url) != stamps[index] {
-                        currentIndex = index
-                        throw ImportEmptyingRefusal.unreadableFile(
-                            name: file.sourceName, reason: String(localized: "The file changed while it was being checked."))
-                    }
-                    try await empty(steps, of: files, in: order, driver: driver, schema: schema, owner: owner, currentIndex: &currentIndex)
+                    try await empty(
+                        steps, of: files, in: order, driver: driver, schema: schema, owner: owner,
+                        checked: stamps, currentIndex: &currentIndex)
                 }
             }
             for (index, file) in files.enumerated() {
