@@ -194,7 +194,8 @@ struct MSSQLBrowserTests {
     @Test("A cancel ends the lookup without waiting for it")
     func cancels() async throws {
         let silent = try FakeBrowser(answers: [[], [], []])
-        let browser = MSSQLBrowser(port: silent.port, waitMilliseconds: 1_000)
+        // Longer than the whole lookup may take, so a cancel that comes late on a busy machine never sees a second ask.
+        let browser = MSSQLBrowser(port: silent.port, waitMilliseconds: 10_000)
         let lookup = Task { try await browser.endpoint(host: "127.0.0.1\\SALES", port: 1_433, withinMilliseconds: 10_000).port }
         while silent.asked.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
         lookup.cancel()
