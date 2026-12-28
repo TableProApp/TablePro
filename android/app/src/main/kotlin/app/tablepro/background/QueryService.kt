@@ -1,5 +1,6 @@
 package app.tablepro.background
 
+import android.annotation.SuppressLint
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -76,6 +77,8 @@ class QueryService : Service() {
             if (now.isEmpty() || isAppShown) stopSelf() else notifications.showRunning(now)
         }
 
+    // ServiceCompat leaves the type out where Android has none.
+    @SuppressLint("InlinedApi")
     private fun enterForeground(): Boolean =
         try {
             ServiceCompat.startForeground(
