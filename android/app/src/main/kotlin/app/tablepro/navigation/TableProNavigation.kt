@@ -42,10 +42,10 @@ fun TableProNavigation(
     connections: ConnectionsViewModel = hiltViewModel(),
 ) {
     val backStack = rememberNavBackStack(Connections)
-    val listDetail = rememberListDetail<NavKey>()
     val messages = rememberMessages()
     val resources = LocalResources.current
     val library by connections.uiState.collectAsStateWithLifecycle()
+    val listDetail = rememberListDetail<NavKey>(isEmpty = library.isEmpty)
     val command by connections.command.collectAsStateWithLifecycle()
     val question by window.question.collectAsStateWithLifecycle()
 
@@ -56,7 +56,6 @@ fun TableProNavigation(
         backStack.open(ConnectionDetails(connectionId))
     }
 
-    val nothingChosen: @Composable () -> Unit = { if (library.hasConnections) NoConnectionChosen() }
     val commands =
         rememberConnectionCommands(
             messages = messages,
@@ -98,7 +97,7 @@ fun TableProNavigation(
                 ),
             entryProvider =
                 entryProvider {
-                    entry<Connections>(metadata = listDetail.list(nothingChosen)) {
+                    entry<Connections>(metadata = listDetail.list { NoConnectionChosen() }) {
                         ConnectionsScreen(
                             uiState = library,
                             commands = commands,
@@ -168,8 +167,8 @@ fun TableProNavigation(
 private fun ConnectionsUiState.find(connectionId: String): ConnectionItem? =
     (this as? ConnectionsUiState.Loaded)?.connections?.find { it.id == connectionId }
 
-private val ConnectionsUiState.hasConnections: Boolean
-    get() = (this as? ConnectionsUiState.Loaded)?.connections?.isNotEmpty() == true
+private val ConnectionsUiState.isEmpty: Boolean
+    get() = (this as? ConnectionsUiState.Loaded)?.connections?.isEmpty() == true
 
 private val ConnectionForm.target: FormTarget
     get() = connectionId?.let(FormTarget::Edit) ?: FormTarget.New(engineId.orEmpty())

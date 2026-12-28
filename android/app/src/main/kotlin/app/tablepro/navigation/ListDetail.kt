@@ -23,9 +23,11 @@ class ListDetail<T : Any> internal constructor(
     fun detail(): Map<String, Any> = ListDetailSceneStrategy.detailPane()
 }
 
+/** [isEmpty] is a list with nothing to choose. It has the window to itself, since the other half would be blank. */
 @Composable
-fun <T : Any> rememberListDetail(): ListDetail<T> {
-    val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfoV2())
+fun <T : Any> rememberListDetail(isEmpty: Boolean): ListDetail<T> {
+    val roomy = calculatePaneScaffoldDirective(currentWindowAdaptiveInfoV2())
+    val directive = if (isEmpty) roomy.copy(maxHorizontalPartitions = 1) else roomy
     return ListDetail(
         scenes = rememberListDetailSceneStrategy(directive = directive),
         showsBoth = directive.maxHorizontalPartitions > 1,
