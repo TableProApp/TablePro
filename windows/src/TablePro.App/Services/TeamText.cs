@@ -40,6 +40,24 @@ internal static class TeamText
         };
     }
 
+    // Null for a deletion that went through, whose rows are gone, and for one that shows as a conflict.
+    public static (string Message, bool IsFailure)? Deletion(TeamPublishOutcome outcome)
+    {
+        ArgumentNullException.ThrowIfNull(outcome);
+        return outcome switch
+        {
+            TeamPublishOutcome.Published or TeamPublishOutcome.PublishedWithoutPasswords or TeamPublishOutcome.Unchanged
+                or TeamPublishOutcome.Conflicts or TeamPublishOutcome.Cancelled => null,
+            TeamPublishOutcome.Queued queued => (Strings.Sentences(
+                queued.Code is { } code ? SyncText.Code(code) : null,
+                Strings.Get("TeamDeleteQueued")), false),
+            TeamPublishOutcome.Waiting => (Outcome(outcome), false),
+            TeamPublishOutcome.NotWritable => (Strings.Get("TeamDeleteNotWritable"), true),
+            TeamPublishOutcome.SignedOut => (Strings.Get("TeamDeleteSignedOut"), true),
+            _ => (Outcome(outcome), true),
+        };
+    }
+
     // A code as a team's problem, which some codes word differently elsewhere.
     public static string Problem(string code) =>
         TeamProblems.TextKey(code) is { } key ? Strings.Get(key) : SyncText.Code(code);

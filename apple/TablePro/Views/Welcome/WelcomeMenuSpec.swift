@@ -13,6 +13,7 @@ internal enum WelcomeMenuCommand: Equatable {
     case edit(UUID)
     // A Team Library row, edited in the connection form and published back to its team.
     case editTeamConnection(UUID)
+    case deleteTeamConnections([UUID])
     case rename(LibraryRowID)
     case duplicate(UUID)
     case resetSampleDatabase
@@ -51,7 +52,7 @@ extension WelcomeMenuCommand: SidebarMenuShortcutProviding {
         switch self {
         case .newConnection:
             return .newConnection
-        case .deleteConnections:
+        case .deleteConnections, .deleteTeamConnections:
             return .delete
         default:
             return nil
@@ -267,6 +268,9 @@ internal enum WelcomeMenuSpec {
         }
         if inTeamLibrary, context.hasTeamLibraryConflicts {
             sections.append(WelcomeMenuSection([.command(Titles.resolveTeamLibraryConflicts, .resolveTeamLibraryConflicts)]))
+        }
+        if WelcomeDeleteIntent.team(ids, editable: context.editableTeamConnectionIds) != nil {
+            sections.append(WelcomeMenuSection([.command(Titles.delete(count: ids.count), .deleteTeamConnections(ids))]))
         }
         return sections
     }

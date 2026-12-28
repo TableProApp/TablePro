@@ -132,6 +132,27 @@ public sealed class TeamLibraryTests
     }
 
     [Fact]
+    public async Task ADeletionNamesItsItemsAndIsRefusedForAReader()
+    {
+        TeamItemRef[] items = [new(TeamItemKind.Query, "Q-1"), new(TeamItemKind.Query, "Q-2")];
+        _calls.Teams = [Data()];
+        var library = Library();
+        await library.RefreshAsync();
+
+        var deleted = await library.RemoveAsync(library.Destination(Team), items);
+
+        Assert.Equal(new TeamPublishOutcome.Published(2), deleted);
+        Assert.Contains($"remove {Team} Q-1,Q-2", _calls.Calls);
+
+        var before = _calls.Calls.Count;
+        _calls.Teams = [Data(canWrite: false)];
+        await library.RefreshAsync();
+
+        Assert.Same(TeamPublishOutcome.NotWritable.Instance, await library.RemoveAsync(library.Destination(Team), items));
+        Assert.DoesNotContain(_calls.Calls.Skip(before), call => call.StartsWith("remove", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void EverySavedQueryAndFolderGoesUpWithUpperCaseIds()
     {
         var folder = Guid.NewGuid();

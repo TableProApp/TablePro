@@ -105,16 +105,20 @@ struct FavoritesOutlineSelectionTests {
     @Test("A Team Library row names the query's last writer, and its folder when the pull names no one")
     func teamQueryRowNamesItsWriter() {
         let named = TeamLibraryQuery(
-            id: "q1", name: "Orders", query: "select 1", keyword: nil, folderName: "Reports", lastWriter: "Grace Hopper"
+            id: "q1", name: "Orders", query: "select 1", keyword: nil, folderName: "Reports", lastWriter: "Grace Hopper",
+            teamID: "team_acme", canWrite: true
         )
         let nameless = TeamLibraryQuery(
-            id: "q2", name: "Users", query: "select 1", keyword: nil, folderName: "Reports", lastWriter: nil
+            id: "q2", name: "Users", query: "select 1", keyword: nil, folderName: "Reports", lastWriter: nil,
+            teamID: "team_acme", canWrite: false
         )
 
         #expect(FavoritesOutlineTeamQuery(named).detail == "Grace Hopper")
         #expect(FavoritesOutlineTeamQuery(nameless).detail == "Reports")
         #expect(FavoritesOutlineTeamQuery(named).id == "q1")
         #expect(FavoritesOutlineTeamQuery(named).name == "Orders")
+        #expect(FavoritesOutlineTeamQuery(named).canWrite)
+        #expect(!FavoritesOutlineTeamQuery(nameless).canWrite)
     }
 
     @Test("A header maps to no selection")

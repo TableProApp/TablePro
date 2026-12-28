@@ -28,11 +28,13 @@ internal struct FavoritesOutlineTeamQuery {
     internal let id: String
     internal let name: String
     internal let detail: String?
+    internal let canWrite: Bool
 
     internal init(_ query: TeamLibraryQuery) {
         id = query.id
         name = query.name
         detail = query.detail
+        canWrite = query.canWrite
     }
 }
 

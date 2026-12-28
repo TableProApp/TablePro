@@ -38,6 +38,24 @@ extension WelcomeViewModel {
         }
     }
 
+    var editableTeamConnectionIds: Set<UUID> {
+        guard services.featureAccess.isAvailable(.teamLibrary) else { return [] }
+        return Set(TeamLibrary.shared.content.connections.filter(\.canWrite).map(\.connection.id))
+    }
+
+    func deleteTeamConnections(rowIDs: [UUID]) {
+        let library = TeamLibrary.shared
+        let connections = rowIDs.compactMap { library.content.connection(rowID: $0) }
+        TeamLibraryDeletion.run(.connections(connections, teamName: { library.teamName(of: $0) })) { [storage] in
+            // As deleting a saved connection does: an open window keeps no password to reconnect with.
+            for id in rowIDs where library.content.connection(rowID: id) == nil {
+                storage.setSharedRowSecrets([:], for: id)
+            }
+        } showConflicts: { [weak self] in
+            self?.activeSheet = .teamLibraryConflicts
+        }
+    }
+
     func presentTeamLibraryConflicts() {
         guard !TeamLibrary.shared.conflicts.conflicts.isEmpty else { return }
         activeSheet = .teamLibraryConflicts
