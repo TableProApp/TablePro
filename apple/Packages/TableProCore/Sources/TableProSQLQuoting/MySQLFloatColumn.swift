@@ -26,9 +26,10 @@ nonisolated public enum MySQLFloatColumn {
         return String(scalars.dropFirst(widePrefix.unicodeScalars.count))
     }
 
-    // `3.1415927` finds no row and `3.1415927410125732` does.
-    public static func storedValue(_ text: String) -> String? {
-        float(text).map { Double($0).description }
+    // The value a row holds, from the text it was shown as: `3.1415927` finds no row and `3.1415927410125732` does.
+    // FLOAT(M,D) prints its D decimals past the digits that name the FLOAT, so its text is rounded back to one.
+    public static func shownValue(_ text: String, typeName: String) -> String? {
+        isCut(typeName: typeName) ? typedValue(text) : float(text).map { Double($0).description }
     }
 
     // Only for a value that names a FLOAT. 16777217 has none, and rounding it to 16777216 would find rows below it.

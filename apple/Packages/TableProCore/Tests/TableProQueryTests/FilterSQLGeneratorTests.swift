@@ -642,6 +642,8 @@ struct FilterSQLGeneratorTests {
         #expect(FilterColumnKind.keyLiteral("3.1415927410", column: scaled, databaseType: .mariadb)
             == .number("3.1415927410125732"))
         #expect(FilterColumnKind.keyLiteral("0.1", column: float, databaseType: .oceanbase) == .number("0.1"))
+        // Shown by a column that became a DOUBLE since its type was read. 16777216.0 would be another row.
+        #expect(FilterColumnKind.keyLiteral("16777217", column: float, databaseType: .mysql) == .number("16777217"))
     }
 
     @Test("Only a MySQL, MariaDB or TiDB table has cut FLOAT columns")

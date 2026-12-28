@@ -519,7 +519,9 @@ nonisolated enum SQLBuilder {
         searchText: String, columns: [ColumnInfo], type: DatabaseType, session: SQLSessionLexicalFacts?
     ) -> String {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !columns.isEmpty else { return "" }
+        guard !trimmed.isEmpty else { return "" }
+        // No column to look in holds no match, where no condition would show every row.
+        guard !columns.isEmpty else { return "(1 = 0)" }
 
         let dialect = dialectDescriptor(for: type)
         let generator = filterGenerator(dialect: dialect, type: type, session: session)
@@ -527,15 +529,19 @@ nonisolated enum SQLBuilder {
         // D1 refuses a LIKE pattern this long, so the text is found as a plain substring, folded as its LIKE folds.
         let substring = generator.exceedsLikePatternLimit(pattern, wildcards: 2) ? generator.stringLiteral(trimmed) : nil
 
-        let conditions = columns.map { col -> String in
+        let conditions = columns.flatMap { col -> [String] in
             let quotedCol = quoteIdentifier(col.name, for: type)
             let castExpr = searchCastExpression(quotedCol, for: type)
             if let substring {
-                return SQLSubstringMatch.contains(castExpr, literal: substring, fold: dialect.caseFoldFunction)
+                return [SQLSubstringMatch.contains(castExpr, literal: substring, fold: dialect.caseFoldFunction)]
             }
             let likeOp = (type == .postgresql || type == .redshift) ? "ILIKE" : "LIKE"
             let prefix = type == .mssql ? "N" : ""
-            return "\(castExpr) \(likeOp) \(prefix)'%\(pattern)%'\(generator.likeEscapeClause)"
+            let match = "\(castExpr) \(likeOp) \(prefix)'%\(pattern)%'\(generator.likeEscapeClause)"
+            // The cast cuts a MySQL FLOAT to six digits, so its whole value is compared as well.
+            guard FilterColumnKind.comparesAsMySQLFloat(col, databaseType: type),
+                  let whole = MySQLFloatColumn.typedValue(trimmed) else { return [match] }
+            return [match, "\(quotedCol) = \(whole)"]
         }
 
         return "(\(conditions.joined(separator: " OR ")))"

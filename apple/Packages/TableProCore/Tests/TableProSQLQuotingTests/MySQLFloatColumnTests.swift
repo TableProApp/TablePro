@@ -23,7 +23,8 @@ struct MySQLFloatColumnTests {
         ("000016777216", "16777216.0"), ("3.4028234e38", "3.4028234663852886e+38"), ("-3.4028234e38", "-3.4028234663852886e+38")
     ])
     func comparedValues(shown: String, compared: String) {
-        #expect(MySQLFloatColumn.storedValue(shown) == compared)
+        #expect(MySQLFloatColumn.shownValue(shown, typeName: "float") == compared)
+        #expect(MySQLFloatColumn.shownValue(shown, typeName: "float(20,10)") == compared)
         #expect(MySQLFloatColumn.typedValue(shown) == compared)
     }
 
@@ -35,6 +36,6 @@ struct MySQLFloatColumnTests {
     @Test("Text that MySQL reads as no number stays text", arguments: ["abc", "", "inf", "nan", "0x10", "1e60"])
     func notANumber(text: String) {
         #expect(MySQLFloatColumn.typedValue(text) == nil)
-        #expect(MySQLFloatColumn.storedValue(text) == nil)
+        #expect(MySQLFloatColumn.shownValue(text, typeName: "float(7,2)") == nil)
     }
 }

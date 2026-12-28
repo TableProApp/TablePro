@@ -13,6 +13,7 @@ struct MySQLWholeFloatTests {
     ])
     private static let typed = "SELECT f, d FROM t"
     private static let namedAlike = "SELECT * FROM t"
+    private static let aliased = "SELECT 1e0 AS tablepro_whole_float_total"
 
     // MySQL field types: 4 FLOAT and 5 DOUBLE, with 31 for undeclared decimals; 0x40 is ZEROFILL.
     private static let results = [
@@ -43,6 +44,10 @@ struct MySQLWholeFloatTests {
                 FakeMySQLServer.TextColumn(name: "tablepro_whole_float_f", type: 5, length: 23, decimals: 31, table: "t")
             ],
             rows: [["3.14159", "7"]]
+        ),
+        aliased: FakeMySQLServer.TextResult(
+            columns: [FakeMySQLServer.TextColumn(name: "tablepro_whole_float_total", type: 5, length: 23, decimals: 31)],
+            rows: [["1"]]
         )
     ]
 
@@ -133,5 +138,12 @@ struct MySQLWholeFloatTests {
         let result = try await withDriver { try await $0.execute(query: Self.namedAlike) }
         #expect(result.columns.map(\.name) == ["f", "tablepro_whole_float_f"])
         #expect(result.rows == [["3.14159", "7"]])
+    }
+
+    @Test("A typed query's own alias stays")
+    func ownAliasStays() async throws {
+        let result = try await withDriver { try await $0.execute(query: Self.aliased) }
+        #expect(result.columns.map(\.name) == ["tablepro_whole_float_total"])
+        #expect(result.rows == [["1"]])
     }
 }

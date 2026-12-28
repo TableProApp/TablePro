@@ -86,7 +86,8 @@ nonisolated public enum FilterColumnKind {
         if comparesEitherStorageClass(column, databaseType: databaseType) {
             return SQLiteNumberText.isStoredSpelling(value) ? .numberOrText(value) : .text(value)
         }
-        if comparesAsMySQLFloat(column, databaseType: databaseType), let stored = MySQLFloatColumn.storedValue(value) {
+        if let column, comparesAsMySQLFloat(column, databaseType: databaseType),
+           let stored = MySQLFloatColumn.shownValue(value, typeName: column.typeName) {
             return .number(stored)
         }
         guard let kind = kind(of: column, databaseType: databaseType) else { return .text(value) }

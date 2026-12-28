@@ -23,12 +23,20 @@ nonisolated struct MySQLResultReader {
         binaryStringsAreText: Bool
     ) {
         self.encoding = encoding
+        // A typed query can end in such an alias too, which stays unless the column it is named after is there.
+        var names: Set<CatalogName> = []
+        if let fields {
+            for index in 0 ..< count {
+                guard let name = MariaDBCharacterSet.decodedName(of: fields[index], encoding: encoding) else { continue }
+                names.insert(CatalogName(name))
+            }
+        }
         var shown = count
         var sources: [CatalogName: Int] = [:]
         // Only an expression names no table, so a table's own column of such a name stays.
         while let fields, shown > 0, fields[shown - 1].type == MYSQL_TYPE_DOUBLE, fields[shown - 1].org_table_length == 0,
               let name = MariaDBCharacterSet.decodedName(of: fields[shown - 1], encoding: encoding),
-              let column = MySQLFloatColumn.column(ofWideName: name) {
+              let column = MySQLFloatColumn.column(ofWideName: name), names.contains(CatalogName(column)) {
             shown -= 1
             sources[CatalogName(column)] = shown
         }
