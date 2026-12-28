@@ -80,6 +80,15 @@ impl ServiceSync {
             self.apply_imports(session, *scope).await?;
             self.settle_ownership(*scope).await?;
         }
+        let pulled: Vec<ScopeName> = teams
+            .iter()
+            .filter(|scope| !skipped.contains_key(scope))
+            .copied()
+            .collect();
+        // Before a team the account lost goes: an item it never took is back in its source first.
+        if let Err(error) = self.settle_arrivals(session, &pulled).await {
+            tracing::warn!(code = error.code(), "a move waits for the next pass");
+        }
         let mut problems = report.team_problems.clone();
         problems.extend(skipped);
         self.set_problems(problems);
@@ -186,6 +195,18 @@ impl ServiceSync {
         )
     }
 
+    // Keep Theirs leaves the team without what this device moved there, so the move ends before the choice lands and the
+    // source stays.
+    async fn turn_down_arrival(&self, scope: ScopeName, kind: TeamLibraryKind, id: &str) -> Result<(), SyncError> {
+        let (team, id) = (scope.wire(), id.to_owned());
+        self.update_local(scope, move |local| {
+            local
+                .arrivals
+                .retain(|arrival| arrival.to.as_deref() != Some(&team) || !arrival.names(kind, &id));
+        })
+        .await
+    }
+
     // A choice over a connection settles its envelopes before the conflict goes, under the same session lock, so a
     // failure leaves the conflict open, still holding this device's envelopes back, and the choice can be made again.
     pub(in crate::service) async fn team_choosing(
@@ -195,7 +216,8 @@ impl ServiceSync {
         keep: ConflictChoice,
         read: Option<&Arc<tablepro_account::PolicyRead>>,
     ) -> Result<(), SyncError> {
-        if key.kind.known().and_then(library_kind) != Some(TeamLibraryKind::Connection) {
+        let kind = key.kind.known().and_then(library_kind);
+        if kind != Some(TeamLibraryKind::Connection) && keep == ConflictChoice::KeepMine {
             return Ok(());
         }
         let Some(Row::Conflict(row)) = begin(&self.state).await?.get(&RowKey::Conflict(key.clone())).await? else {
@@ -203,6 +225,9 @@ impl ServiceSync {
         };
         if conflict_digest(row.base.as_ref(), row.mine.as_ref(), row.theirs.as_ref()) != seen {
             return Err(SyncError::Changed { what: "conflict" });
+        }
+        if let Some(kind) = kind.filter(|kind| *kind != TeamLibraryKind::Connection) {
+            return self.turn_down_arrival(key.scope, kind, &key.record_id).await;
         }
         let kept = settled(&row, keep);
         if let (ConflictChoice::KeepMine, Some(kept)) = (keep, &kept) {

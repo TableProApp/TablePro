@@ -13,7 +13,7 @@ use tablepro_records::envelope::{SecretKind, destination};
 use tablepro_records::record_id::{library_id, library_ids_match};
 use tablepro_records::schema::schema;
 use tablepro_records::secret_key::is_secret_key;
-use tablepro_storage::{TeamLibraryItem, TeamLibraryKind, TeamLibraryLocal};
+use tablepro_storage::{TeamLibraryArrival, TeamLibraryItem, TeamLibraryKind, TeamLibraryLocal};
 use uuid::Uuid;
 
 use super::secrets::{SecretTarget, TEAM_SECRETS, applies};
@@ -36,6 +36,8 @@ pub(super) struct TeamView<'a> {
     pub(super) local: &'a TeamLibraryLocal,
     // What this device keeps against the team's deletion until the person answers, which the store does not hold.
     pub(super) asked: Vec<TeamLibraryItem>,
+    // The items on their way to another team, whose rows are with that team.
+    pub(super) leaving: Vec<TeamLibraryArrival>,
     collided: HashSet<(TeamLibraryKind, String)>,
 }
 
@@ -141,6 +143,7 @@ impl<'a> TeamView<'a> {
             bases,
             local,
             asked: Vec::new(),
+            leaving: Vec::new(),
             collided,
         }
     }
@@ -149,17 +152,17 @@ impl<'a> TeamView<'a> {
         self.collided.contains(&(kind, id.to_lowercase()))
     }
 
-    fn tangled(&self, kind: TeamLibraryKind, id: &str, fields: &Value) -> bool {
+    pub(super) fn tangled(&self, kind: TeamLibraryKind, id: &str, fields: &Value) -> bool {
         tangled(&self.collided, kind, id, Some(fields))
     }
 
-    fn held(&self, kind: TeamLibraryKind, id: &str) -> Option<&TeamLibraryItem> {
+    pub(super) fn held(&self, kind: TeamLibraryKind, id: &str) -> Option<&TeamLibraryItem> {
         self.items
             .iter()
             .find(|item| item.kind == kind && library_ids_match(&item.id, id))
     }
 
-    fn asked(&self, kind: TeamLibraryKind, id: &str) -> Option<&TeamLibraryItem> {
+    pub(super) fn asked(&self, kind: TeamLibraryKind, id: &str) -> Option<&TeamLibraryItem> {
         self.asked
             .iter()
             .find(|item| item.kind == kind && library_ids_match(&item.id, id))
@@ -190,6 +193,25 @@ impl<'a> TeamView<'a> {
             .filter(|(held, _)| *held == kind)
             .map(|(_, base)| base.key.record_id.as_str());
         library_id(entity, items.chain(bases))
+    }
+
+    // `stored_id` for an id that is not a UUID too, as the web app once wrote.
+    pub(super) fn id_of(&self, kind: TeamLibraryKind, id: &str) -> String {
+        match Uuid::parse_str(id) {
+            Ok(entity) => self.stored_id(kind, entity),
+            Err(_) => self
+                .held(kind, id)
+                .map_or_else(|| id.to_owned(), |held| held.id.clone()),
+        }
+    }
+
+    // On its way in or out: its two copies are the move's to settle, not a publish's.
+    fn moving(&self, kind: TeamLibraryKind, id: &str) -> bool {
+        self.local
+            .arrivals
+            .iter()
+            .chain(&self.leaving)
+            .any(|arrival| arrival.names(kind, id))
     }
 
     fn declines(&self, kind: TeamLibraryKind, id: &str, fields: &Value) -> bool {
@@ -463,6 +485,9 @@ pub(super) fn saved_queries(view: &TeamView<'_>, folders: &[TeamFolder], queries
     let mut touched: HashSet<(TeamLibraryKind, String)> = HashSet::new();
     let mut planned = Vec::new();
     let mut push = |kind: TeamLibraryKind, id: String, fields: Value, planned: &mut Vec<Planned>| {
+        if view.moving(kind, &id) {
+            return;
+        }
         touched.insert((kind, id.to_lowercase()));
         if view.tangled(kind, &id, &fields) {
             return;
@@ -503,6 +528,42 @@ pub(super) fn saved_queries(view: &TeamView<'_>, folders: &[TeamFolder], queries
     planned
 }
 
+// An edit of the team's own copies: each named item as it is now, and nothing else. A reference the app cannot name, one
+// that is not a UUID, stays as the team has it.
+pub(super) fn edits(view: &TeamView<'_>, folders: &[TeamFolder], queries: &[TeamQuery]) -> Vec<Planned> {
+    let known: HashSet<Uuid> = view
+        .items
+        .iter()
+        .filter(|item| item.kind == TeamLibraryKind::Folder)
+        .filter_map(|item| Uuid::parse_str(&item.id).ok())
+        .chain(folders.iter().map(|folder| folder.id))
+        .collect();
+    let folders = parents_first(folders).into_iter().map(|folder| {
+        let id = view.stored_id(TeamLibraryKind::Folder, folder.id);
+        (TeamLibraryKind::Folder, id, folder_fields(view, folder, &known))
+    });
+    let queries = queries.iter().map(|query| {
+        let id = view.stored_id(TeamLibraryKind::Query, query.id);
+        (TeamLibraryKind::Query, id, query_fields(view, query, &known))
+    });
+    folders
+        .chain(queries)
+        .filter_map(|(kind, id, mut fields)| {
+            let held = view.held(kind, &id).map(|held| &held.fields);
+            for member in ["parent_client_id", "folder_client_id", "connection_client_id"] {
+                let named = held.and_then(|held| text(held, member));
+                if let Some(named) = named.filter(|named| Uuid::parse_str(named).is_err())
+                    && fields.get(member).is_none()
+                {
+                    fields[member] = Value::from(named);
+                }
+            }
+            let unchanged = held.is_some_and(|held| same_item(kind, held, &fields));
+            (!unchanged && !view.tangled(kind, &id, &fields)).then(|| view.upsert(kind, id, fields, false))
+        })
+        .collect()
+}
+
 // What this device published that the team still holds and this device no longer has.
 fn removed(view: &TeamView<'_>, local: &HashSet<(TeamLibraryKind, String)>) -> Vec<TeamItemRef> {
     let mut removed: Vec<TeamItemRef> = Vec::new();
@@ -512,6 +573,7 @@ fn removed(view: &TeamView<'_>, local: &HashSet<(TeamLibraryKind, String)>) -> V
         .iter()
         .filter(|published| published.kind != TeamLibraryKind::Connection)
         .filter(|published| !view.collides(published.kind, &published.id))
+        .filter(|published| !view.moving(published.kind, &published.id))
         .filter_map(|published| view.held(published.kind, &published.id))
         .filter(|held| !view.tangled(held.kind, &held.id, &held.fields))
         .filter(|held| !local.contains(&(held.kind, held.id.to_lowercase())));

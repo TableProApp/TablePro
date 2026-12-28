@@ -15,6 +15,7 @@ mod harness;
 mod close;
 mod delete;
 mod import;
+mod moves;
 mod publish;
 mod pull;
 mod support;

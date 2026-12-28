@@ -442,6 +442,8 @@ pub struct PersonalLibrary {
     pub connections: Arc<MemoryAdapter>,
     pub file: Arc<StoreFile>,
     pub vault: Arc<Vault>,
+    // My Queries: the queries, then their folders. Empty when the device syncs none.
+    pub saved_queries: Vec<Arc<MemoryAdapter>>,
 }
 
 impl PersonalLibrary {
@@ -451,6 +453,18 @@ impl PersonalLibrary {
             connections: MemoryAdapter::new(Kind::Connection, "connections", Arc::clone(&file)),
             file,
             vault: Arc::default(),
+            saved_queries: Vec::new(),
+        }
+    }
+
+    pub fn with_saved_queries() -> Self {
+        let file = StoreFile::new();
+        Self {
+            saved_queries: vec![
+                MemoryAdapter::new(Kind::SavedQuery, "saved_queries", Arc::clone(&file)),
+                MemoryAdapter::new(Kind::SavedQueryFolder, "saved_queries", file),
+            ],
+            ..Self::new()
         }
     }
 
@@ -462,7 +476,11 @@ impl PersonalLibrary {
             Arc::clone(keys) as Arc<dyn KeyFlows>,
             Arc::clone(state),
         );
-        vec![connections, Arc::new(envelopes)]
+        let mut adapters: Vec<Arc<dyn RecordAdapter>> = vec![connections, Arc::new(envelopes)];
+        for adapter in &self.saved_queries {
+            adapters.push(Arc::clone(adapter) as Arc<dyn RecordAdapter>);
+        }
+        adapters
     }
 }
 
@@ -533,6 +551,17 @@ impl Device {
         row: &str,
         dir: &std::path::Path,
     ) -> Self {
+        Self::with_team_library_over(server, account, row, dir, None).await
+    }
+
+    // The same, with a personal library of its own beside the team's.
+    pub async fn with_team_library_over(
+        server: &Arc<FakeServer>,
+        account: AccountId,
+        row: &str,
+        dir: &std::path::Path,
+        library: Option<PersonalLibrary>,
+    ) -> Self {
         let paths = StoragePaths::under(&dir.join(row), "tablepro", "app.tablepro.TablePro");
         let store = TeamLibraryStore::new(
             &paths,
@@ -548,7 +577,7 @@ impl Device {
             Some(store.clone()),
             ServiceMode::Personal,
             None,
-            None,
+            library,
         )
         .await;
         device
