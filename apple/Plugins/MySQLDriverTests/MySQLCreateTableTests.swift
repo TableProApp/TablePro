@@ -29,6 +29,20 @@ struct MySQLCreateTableTests {
         #expect(sql!.contains("`id` INT NOT NULL"))
     }
 
+    @Test("An invisible column is created invisible, unless the server is too old for it")
+    func invisibleColumn() throws {
+        var note = PluginColumnDefinition(name: "note", dataType: "TEXT")
+        note.isInvisible = true
+        let definition = PluginCreateTableDefinition(
+            tableName: "t", columns: [PluginColumnDefinition(name: "id", dataType: "INT", isNullable: false), note]
+        )
+        let current = try #require(mysqlCreateTableSQL(definition: definition, isMariaDB: false))
+        let old = try #require(mysqlCreateTableSQL(definition: definition, isMariaDB: false, takesInvisible: false))
+        #expect(current.contains("`note` TEXT NULL INVISIBLE"))
+        #expect(old.contains("`note` TEXT NULL"))
+        #expect(!old.contains("INVISIBLE"))
+    }
+
     @Test("empty columns returns nil")
     func emptyColumns() {
         let definition = PluginCreateTableDefinition(tableName: "empty", columns: [])

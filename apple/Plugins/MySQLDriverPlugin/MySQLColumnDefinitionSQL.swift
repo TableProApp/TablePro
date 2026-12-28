@@ -134,6 +134,16 @@ nonisolated internal func mysqlCharacterSetClauses(_ column: PluginColumnDefinit
     return clauses
 }
 
+internal extension PluginColumnDefinition {
+    // A column copied from a newer server is written without the INVISIBLE this one cannot read.
+    nonisolated func keepingInvisible(_ serverTakesIt: Bool) -> PluginColumnDefinition {
+        guard isInvisible, !serverTakesIt else { return self }
+        var visible = self
+        visible.isInvisible = false
+        return visible
+    }
+}
+
 nonisolated internal func mysqlColumnAttributesSQL(_ column: PluginColumnDefinition, isMariaDB: Bool) -> String {
     var def = ""
 
@@ -152,6 +162,9 @@ nonisolated internal func mysqlColumnAttributesSQL(_ column: PluginColumnDefinit
     if let onUpdate = column.onUpdate,
        let expression = mysqlCurrentTimestampExpression(onUpdate, dataType: column.dataType) {
         def += " ON UPDATE \(expression)"
+    }
+    if column.isInvisible {
+        def += " INVISIBLE"
     }
     if let comment = column.comment, !comment.isEmpty {
         def += " COMMENT '\(mysqlEscapeStringLiteral(comment))'"
@@ -186,6 +199,7 @@ nonisolated private func mysqlColumnBodySQL(_ column: PluginColumnDefinition, is
     var definition = "\(name) \(column.dataType)" + mysqlCharacterSetClauses(column)
     definition += " GENERATED ALWAYS AS (\(expression)) \(kind)"
     if !column.isNullable { definition += " NOT NULL" }
+    if column.isInvisible { definition += " INVISIBLE" }
     if let comment = column.comment, !comment.isEmpty {
         definition += " COMMENT '\(mysqlEscapeStringLiteral(comment))'"
     }

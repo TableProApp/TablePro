@@ -14,11 +14,14 @@ import TableProPluginKit
 /// default here would silently give every MariaDB table MySQL's parentheses.
 nonisolated internal func mysqlCreateTableSQL(
     definition: PluginCreateTableDefinition,
-    isMariaDB: Bool
+    isMariaDB: Bool,
+    takesInvisible: Bool = true
 ) -> String? {
     guard !definition.columns.isEmpty else { return nil }
 
-    var parts = definition.columns.map { mysqlColumnDefinitionSQL($0, isMariaDB: isMariaDB) }
+    var parts = definition.columns.map {
+        mysqlColumnDefinitionSQL($0.keepingInvisible(takesInvisible), isMariaDB: isMariaDB)
+    }
 
     var keyColumns = definition.primaryKeyColumns
     if keyColumns.isEmpty {

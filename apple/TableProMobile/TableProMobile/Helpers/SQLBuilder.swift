@@ -58,6 +58,13 @@ nonisolated enum SQLBuilder {
         }
     }
 
+    // Every column of a table. `*` leaves out a MySQL INVISIBLE one, so only a table with one names its columns, and
+    // any other keeps `*`, which a column dropped since `columns` was read cannot break.
+    static func everyColumn(_ columns: [ColumnInfo], for type: DatabaseType) -> String {
+        guard columns.contains(where: { $0.isInvisible }) else { return "*" }
+        return columns.map { quoteIdentifier($0.name, for: type) }.joined(separator: ", ")
+    }
+
     // `columns` are the table's, which an 11g page after the first names to leave its row number out.
     private static func pageSelect(
         from quoted: String,
@@ -80,7 +87,7 @@ nonisolated enum SQLBuilder {
                 release: oracleRelease
             )
         }
-        var sql = "SELECT * FROM \(quoted)"
+        var sql = "SELECT \(everyColumn(columns, for: type)) FROM \(quoted)"
         if let condition { sql += " WHERE \(condition)" }
         return "\(sql) \(paginationClause(orderBy: orderBy, limit: limit, offset: offset, for: type))"
     }
@@ -118,7 +125,7 @@ nonisolated enum SQLBuilder {
         let predicate = key.isEmpty
             ? "1 = 0" : keyPredicate(key, columns: columns, type: type, driver: driver, exactText: false)
         return pageSelect(
-            from: quotedTable, where: predicate, orderBy: "", columns: [],
+            from: quotedTable, where: predicate, orderBy: "", columns: columns,
             limit: 1, offset: 0, type: type, oracleRelease: oracleRelease(of: driver)
         )
     }
@@ -389,7 +396,7 @@ nonisolated enum SQLBuilder {
             filters: filters, logicMode: logicMode, columns: columns, type: type, session: session
         )
         let orderBy = buildOrderByClause(sortState, for: type)
-        var sql = "SELECT \((["*"] + added).joined(separator: ", ")) FROM \(quoted)"
+        var sql = "SELECT \(([everyColumn(columns, for: type)] + added).joined(separator: ", ")) FROM \(quoted)"
         if let condition { sql += " WHERE \(condition)" }
         if !orderBy.isEmpty { sql += " \(orderBy)" }
         return sql
@@ -412,7 +419,7 @@ nonisolated enum SQLBuilder {
             "(\(keyPredicate(key, columns: columns, type: type, driver: driver)))"
         }
         let condition = predicates.isEmpty ? "1 = 0" : predicates.joined(separator: " OR ")
-        return "SELECT \((["*"] + added).joined(separator: ", ")) FROM \(quoted) WHERE \(condition)"
+        return "SELECT \(([everyColumn(columns, for: type)] + added).joined(separator: ", ")) FROM \(quoted) WHERE \(condition)"
     }
 
     // MARK: - Search

@@ -173,6 +173,40 @@ struct MobileExportDataSourceTests {
         #expect(driver.executed == ["SELECT * FROM \"public\".\"t\""])
     }
 
+    private func invisibleKeyCatalog() -> StubExportCatalog {
+        var key = PluginColumnInfo(name: "my_row_id", dataType: "BIGINT", isNullable: false, isPrimaryKey: true)
+        key.isInvisible = true
+        let catalog = StubExportCatalog(databaseTypeId: "MySQL")
+        catalog.columns = ["t": [key, PluginColumnInfo(name: "name", dataType: "TEXT")]]
+        return catalog
+    }
+
+    @Test("A MySQL export names every column of a table with an invisible one, whole or narrowed")
+    func invisibleColumnsAreExported() async throws {
+        let driver = RecordingTransferDriver()
+        let source = MobileExportDataSource(
+            catalog: invisibleKeyCatalog(), driver: driver, databaseType: .mysql, readOnly: false
+        )
+        _ = try await collect(source.streamRows(for: table("t", schema: "shop")))
+        _ = try await collect(source.streamRows(for: table("t", schema: "shop", scope: PluginExportRowScope(rowLimit: 5))))
+        _ = try await collect(source.streamRows(for: table("visible", schema: "shop")))
+        #expect(driver.executed == [
+            "SELECT \"my_row_id\", \"name\" FROM \"shop\".\"t\"",
+            "SELECT \"my_row_id\", \"name\" FROM \"shop\".\"t\" LIMIT 5 OFFSET 0",
+            "SELECT * FROM \"shop\".\"visible\""
+        ])
+    }
+
+    @Test("An export on any other engine keeps `*`")
+    func otherEnginesKeepTheStar() async throws {
+        let driver = RecordingTransferDriver()
+        let source = MobileExportDataSource(
+            catalog: invisibleKeyCatalog(), driver: driver, databaseType: .postgresql, readOnly: false
+        )
+        _ = try await collect(source.streamRows(for: table("t")))
+        #expect(driver.executed == ["SELECT * FROM \"public\".\"t\""])
+    }
+
     @Test("An engine with no schema layer qualifies by the database the catalog named")
     func databaseQualifiesWithoutSchema() {
         let source = MobileExportDataSource(

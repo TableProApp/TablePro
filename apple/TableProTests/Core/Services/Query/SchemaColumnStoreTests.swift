@@ -105,6 +105,14 @@ struct SchemaColumnStoreTests {
         #expect(entry.columnTypes["active"] == .boolean(rawType: "boolean"))
     }
 
+    @Test("An entry says when `SELECT *` would leave one of its columns out")
+    func entryKnowsAnInvisibleColumn() {
+        let visible = ColumnInfo(name: "total", dataType: "INT", isNullable: true, isPrimaryKey: false)
+        let hidden = ColumnInfo(name: "my_row_id", dataType: "BIGINT", isNullable: false, isPrimaryKey: true, isInvisible: true)
+        #expect(SchemaColumnStore.Entry(fetchedColumns: [hidden, visible]).hasInvisibleColumns)
+        #expect(!SchemaColumnStore.Entry(fetchedColumns: [visible]).hasInvisibleColumns)
+    }
+
     @Test("Aligned types follow the order of the names asked for")
     func alignedTypesFollowTheRequestedOrder() {
         let entry = SchemaColumnStore.Entry(

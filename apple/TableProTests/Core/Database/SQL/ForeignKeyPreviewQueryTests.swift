@@ -72,6 +72,19 @@ struct ForeignKeyPreviewQueryTests {
         #expect(sql == "SELECT * FROM \"users\" WHERE \"name\" = 'O''Brien' LIMIT 1")
     }
 
+    @Test("A referenced row names its columns where `*` would leave some out")
+    func columnsReplaceTheStar() {
+        let sql = ForeignKeyPreviewQuery.singleRow(
+            quotedTable: "`users`",
+            quotedColumn: "`id`",
+            escapedValue: "42",
+            stringLiteralPrefix: "",
+            dialect: dialect(paginationStyle: .limit),
+            columns: "`my_row_id`, `id`"
+        )
+        #expect(sql == "SELECT `my_row_id`, `id` FROM `users` WHERE `id` = '42' LIMIT 1")
+    }
+
     @Test("A driver that knows its server's release spells the one-row window")
     func driverWindowsTheRow() {
         let sql = ForeignKeyPreviewQuery.singleRow(

@@ -1177,14 +1177,48 @@ struct DataBrowserViewModelTests {
     func userSortKeepsTheKeyAsTiebreak() async {
         let sort = SortState(columns: [SortColumn(name: "status", ascending: false)])
         let query = await firstPageQuery(.postgresql, columns: compositeKey, sort: sort)
-        #expect(query == #"SELECT * FROM "events" ORDER BY "status" DESC, "tenant" ASC, "id" ASC LIMIT {limit} OFFSET 0"#)
+        #expect(query == #"SELECT * FROM "events" ORDER BY "status" DESC, "tenant" DESC, "id" DESC LIMIT {limit} OFFSET 0"#)
+    }
+
+    @Test("A sorted page breaks ties by the key on every SQL engine, in the last sorted column's direction", arguments: [
+        DatabaseType.mysql, .mariadb, .sqlite, .duckdb, .clickhouse, .redshift, .mssql, .oracle,
+    ])
+    func everySortedPageBreaksTies(type: DatabaseType) async throws {
+        let sort = SortState(columns: [SortColumn(name: "status", ascending: false)])
+        let query = try #require(await firstPageQuery(type, columns: compositeKey, sort: sort))
+        let order = ["status", "tenant", "id"].map { "\(SQLBuilder.quoteIdentifier($0, for: type)) DESC" }
+        #expect(query.contains("ORDER BY \(order.joined(separator: ", "))"))
+    }
+
+    @Test("A sorted table with no key keeps the user's sort alone")
+    func sortedKeylessPageKeepsTheSort() async {
+        let sort = SortState(columns: [SortColumn(name: "status", ascending: true)])
+        let columns = [ColumnInfo(name: "status", typeName: "TEXT", ordinalPosition: 0)]
+        let query = await firstPageQuery(.mysql, columns: columns, sort: sort)
+        #expect(query == "SELECT * FROM `events` ORDER BY `status` ASC LIMIT {limit} OFFSET 0")
+    }
+
+    @Test("An unsorted MySQL page has no ORDER BY, as before")
+    func unsortedMySQLPageHasNoOrder() async {
+        let query = await firstPageQuery(.mysql, columns: compositeKey)
+        #expect(query == "SELECT * FROM `events` LIMIT {limit} OFFSET 0")
+    }
+
+    @Test("A page of a MySQL table with an invisible key names every column, so its rows have their key")
+    func pageNamesInvisibleColumns() async {
+        let columns = [
+            ColumnInfo(name: "my_row_id", typeName: "bigint", isPrimaryKey: true, ordinalPosition: 0, isInvisible: true),
+            ColumnInfo(name: "status", typeName: "TEXT", ordinalPosition: 1)
+        ]
+        let query = await firstPageQuery(.mysql, columns: columns)
+        #expect(query == "SELECT `my_row_id`, `status` FROM `events` LIMIT {limit} OFFSET 0")
     }
 
     @Test("A key column the user sorts by is not repeated")
     func userSortOnAKeyColumnIsNotRepeated() async {
         let sort = SortState(columns: [SortColumn(name: "id", ascending: false)])
         let query = await firstPageQuery(.postgresql, columns: compositeKey, sort: sort)
-        #expect(query == #"SELECT * FROM "events" ORDER BY "id" DESC, "tenant" ASC LIMIT {limit} OFFSET 0"#)
+        #expect(query == #"SELECT * FROM "events" ORDER BY "id" DESC, "tenant" DESC LIMIT {limit} OFFSET 0"#)
     }
 
     @Test("SQL Server orders by the whole key, and a keyless table by its first column")

@@ -7,6 +7,22 @@ private final class RowScopeRecordingDriver: PluginDriverStub, @unchecked Sendab
     private let lock = NSLock()
     private var statements: [String] = []
     var excludesDescendants = false
+    var columns: [PluginColumnInfo] = []
+    var failsColumnReads = false
+    private var columnReadCount = 0
+
+    var columnReads: Int { lock.withLock { columnReadCount } }
+
+    func fetchColumns(table: String, schema: String?) async throws -> [PluginColumnInfo] {
+        lock.withLock { columnReadCount += 1 }
+        if failsColumnReads { throw CocoaError(.featureUnsupported) }
+        return columns
+    }
+
+    func fetchAllColumns(schema: String?) async throws -> [String: [PluginColumnInfo]] {
+        lock.withLock { columnReadCount += 1 }
+        return ["users": columns]
+    }
 
     func rowSource(of qualifiedName: String, excludingDescendants descendants: [String]?) -> PluginRowSource? {
         guard excludesDescendants else { return nil }
@@ -117,5 +133,69 @@ struct ExportDataSourceAdapterRowScopeTests {
         for try await _ in stream {}
         #expect(recorder.sentStatements.count == 1)
         #expect(recorder.sentStatements.first?.hasSuffix("LIMIT 1") == true)
+    }
+
+    private let wholeUsers = PluginExportTable(name: "users", databaseName: "", tableType: "table", schema: nil, kind: .table)
+
+    private func recorderWithInvisibleKey() -> RowScopeRecordingDriver {
+        var key = PluginColumnInfo(name: "my_row_id", dataType: "BIGINT", isNullable: false, isPrimaryKey: true)
+        key.isInvisible = true
+        let recorder = RowScopeRecordingDriver()
+        recorder.columns = [key, PluginColumnInfo(name: "name", dataType: "TEXT")]
+        return recorder
+    }
+
+    @Test("A MySQL export names every column of a table with an invisible one, whole or narrowed", arguments: [
+        DatabaseType.mysql, .mariadb,
+    ])
+    func invisibleColumnsAreExported(type: DatabaseType) async throws {
+        let recorder = recorderWithInvisibleKey()
+        let source = adapter(for: type, over: recorder)
+        for try await _ in source.streamRows(for: wholeUsers) {}
+        for try await _ in source.streamRows(table: "users", databaseName: "") {}
+        for try await _ in source.streamRows(for: firstRowOnly) {}
+
+        let sent = recorder.sentStatements
+        #expect(sent.count == 3)
+        #expect(sent.allSatisfy { !$0.contains("*") && $0.contains("my_row_id") && $0.contains("name") })
+        #expect(sent.last?.hasSuffix("LIMIT 1") == true)
+        #expect(recorder.columnReads == 1)
+    }
+
+    @Test("A MySQL table with no invisible column is still exported with `*`")
+    func visibleColumnsKeepTheStar() async throws {
+        let recorder = RowScopeRecordingDriver()
+        recorder.columns = [PluginColumnInfo(name: "id", dataType: "INT")]
+        for try await _ in adapter(for: .mysql, over: recorder).streamRows(for: wholeUsers) {}
+        #expect(recorder.sentStatements.first?.hasPrefix("SELECT * FROM ") == true)
+    }
+
+    @Test("The columns a format already read are not read again for the rows")
+    func bulkColumnReadIsReused() async throws {
+        let recorder = recorderWithInvisibleKey()
+        let source = adapter(for: .mysql, over: recorder)
+        _ = try await source.fetchAllColumns(databaseName: "")
+        for try await _ in source.streamRows(for: wholeUsers) {}
+        #expect(recorder.columnReads == 1)
+        #expect(recorder.sentStatements.first?.contains("my_row_id") == true)
+    }
+
+    @Test("A MySQL table whose columns cannot be read fails its export instead of losing a column")
+    func failedColumnReadFailsTheExport() async {
+        let recorder = recorderWithInvisibleKey()
+        recorder.failsColumnReads = true
+        let stream = adapter(for: .mysql, over: recorder).streamRows(for: wholeUsers)
+        await #expect(throws: (any Error).self) {
+            for try await _ in stream {}
+        }
+        #expect(recorder.sentStatements.isEmpty)
+    }
+
+    @Test("An export on any other engine reads no columns for its rows")
+    func otherEnginesReadNoColumns() async throws {
+        let recorder = recorderWithInvisibleKey()
+        for try await _ in adapter(for: .postgresql, over: recorder).streamRows(for: wholeUsers) {}
+        #expect(recorder.columnReads == 0)
+        #expect(recorder.sentStatements.first?.hasPrefix("SELECT * FROM ") == true)
     }
 }

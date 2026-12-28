@@ -135,6 +135,21 @@ struct MySQLColumnListingTests {
         ])
     }
 
+    @Test("A column `SELECT *` leaves out is marked, in MySQL's spelling and in MariaDB's")
+    func invisibleColumnsAreMarked() {
+        func row(_ name: String, extra: String) -> [String?] {
+            [name, "bigint unsigned", nil, "NO", "PRI", nil, extra, Self.privileges, ""]
+        }
+        let columns = MySQLColumnListing.columns(
+            fromShowFullColumns: [
+                row("my_row_id", extra: "auto_increment INVISIBLE"), row("b", extra: "auto_increment, INVISIBLE"),
+                row("c", extra: "auto_increment")
+            ],
+            catalogDefaults: [:], source: .showFullColumns
+        )
+        #expect(columns.map(\.isInvisible) == [true, true, false])
+    }
+
     @Test("MariaDB defaults come from its quoted catalog, which tells an expression from a string")
     func mariaDBDefaultsComeFromTheQuotedCatalog() {
         let source = MySQLColumnListing.defaultSource(flavor: .mariadb, banner: "13.0.2-MariaDB")

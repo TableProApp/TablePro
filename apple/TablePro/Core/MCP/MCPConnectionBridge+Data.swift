@@ -36,6 +36,21 @@ extension MCPConnectionBridge {
         return driver.windowedStatement(select, columns: [], limit: limit, offset: 0)
     }
 
+    // Nil where `SELECT *` returns every column. `table` may name its container, as in `shop.orders`.
+    func namesOfEveryColumn(in table: String, scope: DatabaseScope) async throws -> [String]? {
+        let databaseType = try await ensureConnected(scope.connectionId)
+        guard StarSelectList.canLeaveColumnsOut(databaseType) else { return nil }
+        let parts = table.split(separator: ".").map(String.init)
+        return try await DatabaseManager.shared.withMetadataDriver(scope: scope) { driver in
+            try await StarSelectList.names(
+                ofTable: parts.last ?? table,
+                schema: parts.dropLast().last ?? scope.schema,
+                databaseType: databaseType,
+                driver: driver
+            )
+        }
+    }
+
     func browseStatement(
         scope: DatabaseScope,
         request: MCPBrowseRequest
@@ -75,7 +90,7 @@ extension MCPConnectionBridge {
             // back to the requested columns.
             let selected = requested.map { projection in
                 projection + sortColumnNames.filter { !projection.contains($0) && names.contains($0) }
-            }
+            } ?? StarSelectList.names(over: columnInfos)
             guard !request.filters.isEmpty else {
                 let query = builder.buildBaseQuery(
                     tableName: request.table,

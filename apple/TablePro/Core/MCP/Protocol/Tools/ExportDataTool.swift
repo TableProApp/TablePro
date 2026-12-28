@@ -173,8 +173,9 @@ public struct ExportDataTool: MCPToolImplementation {
             connectionId: connectionId,
             services: services
         )
+        let named = try await Self.namingEveryColumn(built, maxRows: maxRows, scope: scope, meta: meta, services: services)
         let statements = try await Self.boundByDriver(
-            built, maxRows: maxRows, scope: scope, meta: meta, services: services
+            named, maxRows: maxRows, scope: scope, meta: meta, services: services
         )
         let classifications = try Self.classify(statements, meta: meta, context: context)
 
@@ -337,6 +338,28 @@ public struct ExportDataTool: MCPToolImplementation {
         }
     }
 
+    // A whole table is labelled by its name, and only a connection can say whether `SELECT *` returns all of it.
+    private static func namingEveryColumn(
+        _ statements: [ExportStatement],
+        maxRows: Int,
+        scope: DatabaseScope,
+        meta: ToolConnectionMetadata,
+        services: MCPToolServices
+    ) async throws -> [ExportStatement] {
+        var named = statements
+        for index in named.indices where named[index].unlimitedSelect != nil {
+            let table = named[index].label
+            do {
+                guard let columns = try await services.connectionBridge.namesOfEveryColumn(in: table, scope: scope)
+                else { continue }
+                named[index] = try tableStatement(table, columns: columns, maxRows: maxRows, databaseType: meta.databaseType)
+            } catch {
+                throw ToolQueryExecutor.translate(error, secrets: meta.redactionSecrets)
+            }
+        }
+        return named
+    }
+
     // The row limit's spelling can depend on the server release, which only the connected driver knows.
     private static func boundByDriver(
         _ statements: [ExportStatement],
@@ -385,40 +408,53 @@ public struct ExportDataTool: MCPToolImplementation {
         guard let tables, !tables.isEmpty else {
             throw MCPToolExecutionError.invalidArgument(String(localized: "Pass at least one table."))
         }
-        let dialect = try? resolveSQLDialect(for: meta.databaseType)
-        guard let dialect else {
+        return try tables.map { try tableStatement($0, maxRows: maxRows, databaseType: meta.databaseType) }
+    }
+
+    // `columns` names what to read where `*` would leave some out.
+    static func tableStatement(
+        _ table: String,
+        columns: [String]? = nil,
+        maxRows: Int,
+        databaseType: DatabaseType
+    ) throws -> ExportStatement {
+        guard let dialect = try? resolveSQLDialect(for: databaseType) else {
             throw MCPToolExecutionError.unsupported(
                 String(localized: "This engine has no SQL dialect, so tables cannot be selected generically.")
             )
         }
-        let quoter = quoteIdentifierFromDialect(dialect, databaseType: meta.databaseType)
-        return try tables.map { table in
-            try validateTableName(table)
-            let quoted = table
-                .split(separator: ".", omittingEmptySubsequences: true)
-                .map { quoter(String($0)) }
-                .joined(separator: ".")
-            return ExportStatement(
-                label: table,
-                sql: limitedSelect(from: quoted, limit: maxRows + 1, style: dialect.autoLimitStyle),
-                masking: .table(table),
-                unlimitedSelect: "SELECT * FROM \(quoted)"
-            )
-        }
+        try validateTableName(table)
+        let quoter = quoteIdentifierFromDialect(dialect, databaseType: databaseType)
+        let quoted = table
+            .split(separator: ".", omittingEmptySubsequences: true)
+            .map { quoter(String($0)) }
+            .joined(separator: ".")
+        let list = columns?.map(quoter).joined(separator: ", ") ?? "*"
+        return ExportStatement(
+            label: table,
+            sql: limitedSelect(list, from: quoted, limit: maxRows + 1, style: dialect.autoLimitStyle),
+            masking: .table(table),
+            unlimitedSelect: "SELECT \(list) FROM \(quoted)"
+        )
     }
 
-    static func limitedSelect(from quotedTable: String, limit: Int, style: AutoLimitStyle) -> String {
+    static func limitedSelect(
+        _ columns: String = "*",
+        from quotedTable: String,
+        limit: Int,
+        style: AutoLimitStyle
+    ) -> String {
         switch style {
         case .top:
-            return "SELECT TOP \(limit) * FROM \(quotedTable)"
+            return "SELECT TOP \(limit) \(columns) FROM \(quotedTable)"
         case .fetchFirst:
-            return "SELECT * FROM \(quotedTable) FETCH FIRST \(limit) ROWS ONLY"
+            return "SELECT \(columns) FROM \(quotedTable) FETCH FIRST \(limit) ROWS ONLY"
         case .limit:
-            return "SELECT * FROM \(quotedTable) LIMIT \(limit)"
+            return "SELECT \(columns) FROM \(quotedTable) LIMIT \(limit)"
         case .none:
-            return "SELECT * FROM \(quotedTable)"
+            return "SELECT \(columns) FROM \(quotedTable)"
         @unknown default:
-            return "SELECT * FROM \(quotedTable)"
+            return "SELECT \(columns) FROM \(quotedTable)"
         }
     }
 

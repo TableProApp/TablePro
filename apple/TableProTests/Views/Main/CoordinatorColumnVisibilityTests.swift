@@ -113,6 +113,21 @@ struct CoordinatorColumnVisibilityTests {
         #expect(tab.columnLayout.hiddenColumns == ["name"])
     }
 
+    @Test("A page names every column of a table with an invisible key, and any other table keeps `*`")
+    func pageNamesInvisibleColumns() throws {
+        let (coordinator, tabManager) = makeCoordinator()
+        let tabId = addTableTab(to: tabManager, tableName: "orders")
+        let tab = try #require(tabManager.tabs.first { $0.id == tabId })
+        let total = ColumnInfo(name: "total", dataType: "INT", isNullable: true, isPrimaryKey: false)
+        let key = ColumnInfo(name: "my_row_id", dataType: "BIGINT", isNullable: false, isPrimaryKey: true, isInvisible: true)
+
+        let hidden = coordinator.tableQueryColumns(for: tab, builtOn: SchemaColumnStore.Entry(fetchedColumns: [key, total]))
+        #expect(hidden.selectColumns == ["my_row_id", "total"])
+        #expect(hidden.primaryKeys == ["my_row_id"])
+        let plain = coordinator.tableQueryColumns(for: tab, builtOn: SchemaColumnStore.Entry(fetchedColumns: [total]))
+        #expect(plain.selectColumns == nil)
+    }
+
     @Test("hideColumn inserts into the active tab's hidden set")
     func hideColumn() {
         let (coordinator, tabManager) = makeCoordinator()
