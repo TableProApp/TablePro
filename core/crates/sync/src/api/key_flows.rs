@@ -302,6 +302,12 @@ pub trait DeviceFlows: Send + Sync {
             .collect())
     }
 
+    // Whether a record the server says `device` wrote is this device's own.
+    fn is_this_device(&self, device: &DeviceRowId) -> bool {
+        let _ = device;
+        false
+    }
+
     // The key device the server says a device row holds now, None when it holds none. Read where a failure shows, so a
     // removal never takes a row for keyless on a list that did not load (E2E F38).
     async fn row_key_device(&self, device: DeviceRowId) -> Result<Option<KeyDeviceId>, SyncError> {
