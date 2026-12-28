@@ -82,8 +82,7 @@ internal struct ForeignKeyWriteOrder: Sendable {
         var restricted: Set<Link> = []
         for link in links where link.onDelete == .setNull && group.members.contains(link.child) {
             let columns = try await driver.fetchColumns(table: tables[link.child], schema: schema)
-            let nullable = ForeignKeyCatalogNames.Lookup(columns.filter { $0.isNullable && !$0.isPrimaryKey }.map(\.name))
-            if link.columns.contains(where: { nullable.canonical($0) == nil }) { restricted.insert(link) }
+            if link.columns.contains(where: { !Self.takesNull($0, in: columns) }) { restricted.insert(link) }
         }
         guard !restricted.isEmpty else { return self }
         return ForeignKeyWriteOrder(self, links: links.map { link in
@@ -254,6 +253,13 @@ internal struct ForeignKeyWriteOrder: Sendable {
         }
     }
 
+    // The key's column is found among all of them first, since another can have its name in another case.
+    private static func takesNull(_ name: String, in columns: [ColumnInfo]) -> Bool {
+        let found = ForeignKeyCatalogNames.Lookup(columns.map(\.name)).canonical(name)
+        guard let column = columns.first(where: { CatalogName.same($0.name, found) }) else { return false }
+        return column.isNullable && !column.isPrimaryKey && !column.isGenerated
+    }
+
     @MainActor
     private func clearableColumns(
         of standing: [Link], schema: String?, on driver: DatabaseDriver
@@ -262,13 +268,10 @@ internal struct ForeignKeyWriteOrder: Sendable {
         var clearable: [Int: Set<CatalogName>] = [:]
         for member in Set(standing.map(\.child)).sorted() {
             let columns = try await driver.fetchColumns(table: tables[member], schema: schema)
-            let names = ForeignKeyCatalogNames.Lookup(
-                columns.filter { $0.isNullable && !$0.isPrimaryKey && !$0.isGenerated }.map(\.name)
-            )
             // By the key's own spelling, which SQLite reports as it was written.
             clearable[member] = Set(
                 standing.filter { $0.child == member }.flatMap(\.columns)
-                    .filter { names.canonical($0) != nil && pointedAt[member]?.contains($0.lowercased()) != true }
+                    .filter { Self.takesNull($0, in: columns) && pointedAt[member]?.contains($0.lowercased()) != true }
                     .map { CatalogName($0) }
             )
         }

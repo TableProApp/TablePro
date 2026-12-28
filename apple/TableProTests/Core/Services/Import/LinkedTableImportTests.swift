@@ -125,7 +125,7 @@ private final class LinkedDriver: PluginDriverStub, @unchecked Sendable {
 
     func fetchTableMetadata(table: String, schema: String?) async throws -> PluginTableMetadata {
         if endsTransactionOnMetadataRead { lock.withLock { state = .idle } }
-        PluginTableMetadata(tableName: table, engine: "InnoDB")
+        return PluginTableMetadata(tableName: table, engine: "InnoDB")
     }
 
     func fetchPartitions(table: String, schema: String?) async throws -> [PluginTableInfo] {
@@ -769,8 +769,25 @@ struct UnwrappedLinkedImportTests {
             ),
             databaseType: .postgresql
         )
+        #expect(fill.brokenTables.isEmpty)
         fill.record([(["Boss", "boss", "id"], [.null, "2", "1"])], into: 0)
         fill.record([(["id"], ["2"])], into: 0)
+
+        #expect(fill.brokenTables == [0])
+    }
+
+    @Test("Two Unicode spellings of a key are two rows")
+    func unicodeSpellings() {
+        let boss = ForeignKeyInfo(name: "fk", column: "boss", referencedTable: "Employee", referencedColumn: "id")
+        let fill = ImportFillCheck(
+            order: RowImportFileOrder(
+                tables: ["Employee"], emptying: [0],
+                order: ForeignKeyWriteOrder(tables: ["Employee"], foreignKeys: ["Employee": [boss]], namespace: nil)
+            ),
+            databaseType: .sqlite
+        )
+        fill.record([(["id", "boss"], ["\u{E9}", "e\u{301}"])], into: 0)
+        fill.record([(["id"], ["e\u{301}"])], into: 0)
 
         #expect(fill.brokenTables == [0])
     }

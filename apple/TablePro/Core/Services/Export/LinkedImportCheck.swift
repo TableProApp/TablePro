@@ -82,15 +82,15 @@ internal struct ImportFileStamp: Equatable {
 internal final class ImportFillCheck: @unchecked Sendable {
     private struct Watch {
         let link: ForeignKeyWriteOrder.Link
-        // As the file spells them, and as another spelling of the same value.
-        var parents: Set<[PluginCellValue]> = []
+        // As the file spells them, byte by byte, and as another spelling of the same value.
+        var parents: Set<[Data]> = []
         var waiting: Set<[String]> = []
         var isBroken = false
 
         mutating func record(_ rows: [Row], into member: Int) {
             if link.parent == member {
                 for key in rows.compactMap({ ImportFillCheck.values(of: link.referencedColumns, in: $0) }) {
-                    parents.insert(key)
+                    parents.insert(ImportFillCheck.exact(key))
                     if waiting.contains(ImportFillCheck.folded(key)) { isBroken = true }
                 }
             }
@@ -98,7 +98,7 @@ internal final class ImportFillCheck: @unchecked Sendable {
             for key in rows.compactMap({ ImportFillCheck.values(of: link.columns, in: $0) }) {
                 if link.referencedColumns.contains(where: \.isEmpty) {
                     isBroken = true
-                } else if !parents.contains(key) {
+                } else if !parents.contains(ImportFillCheck.exact(key)) {
                     waiting.insert(ImportFillCheck.folded(key))
                 }
             }
@@ -145,6 +145,18 @@ internal final class ImportFillCheck: @unchecked Sendable {
             found.append(row.values[index])
         }
         return found
+    }
+
+    // A String equates two Unicode spellings of one text, which a database can keep as two values.
+    fileprivate static func exact(_ key: [PluginCellValue]) -> [Data] {
+        key.map { value in
+            switch value {
+            case .null: Data()
+            case .text(let text): Data([0]) + Data(text.utf8)
+            case .bytes(let bytes): Data([1]) + bytes
+            @unknown default: Data()
+            }
+        }
     }
 
     fileprivate static func folded(_ key: [PluginCellValue]) -> [String] {

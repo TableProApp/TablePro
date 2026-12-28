@@ -577,7 +577,9 @@ final class TableTransferService: ObservableObject {
             // After the deletes: a table outside the run that points at an emptied one keeps its own ON DELETE rule. And
             // only where a rollback can take back rows that turn out to break a key.
             if owner.holdsOwnTransaction {
-                relaxed = try await RelaxedForeignKeys.open(keyChecks, on: destinationDriver) { cancellationFlag.isCancelled }
+                relaxed = try await owner.withImportRead {
+                    try await RelaxedForeignKeys.open(keyChecks, on: destinationDriver) { cancellationFlag.isCancelled }
+                }
             }
             for (offset, write) in writes.enumerated() {
                 state.currentTable = write.object.name
