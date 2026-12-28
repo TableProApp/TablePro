@@ -287,6 +287,22 @@ struct AccountKeysModelTests {
         #expect(fixture.flows.calls(named: "syncKeysNow").count == 2)
     }
 
+    @Test("Check Again that ends no lock says it checked, and opening the page or a failed check does not")
+    func checkAgainSaysItChecked() async {
+        let fixture = AccountKeysFixture()
+        fixture.flows.state = .locked(cause: .updateNeeded)
+        let model = fixture.model()
+        await model.refresh()
+        #expect(!model.checkedJustNow)
+
+        await model.checkAgain()
+        #expect(model.checkedJustNow)
+
+        fixture.flows.fail("syncKeysNow", with: FakeAccountKeyFlows.failure("sync.network"))
+        await model.checkAgain()
+        #expect(!model.checkedJustNow)
+    }
+
     @Test("A second open while the pass runs starts no other pass")
     func twoOpensRunOnePass() async {
         let fixture = AccountKeysFixture()

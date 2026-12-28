@@ -111,6 +111,21 @@ struct TeamKeysModelTests {
         #expect(!model.isChecking)
     }
 
+    @Test("Check Again that changes nothing says it checked, and one that fails does not")
+    func checkAgainSaysItChecked() async {
+        service.update { $0.snapshot = F.snapshot(needsUpdate: true) }
+        let model = model()
+        await model.refresh()
+        #expect(!model.checkedJustNow)
+
+        await model.checkAgain()
+        #expect(model.checkedJustNow)
+
+        service.update { $0.failures["syncKeysNow"] = F.failure("sync.network") }
+        await model.checkAgain()
+        #expect(!model.checkedJustNow)
+    }
+
     @Test("Confirming wraps to that member and reloads")
     func confirmsAndReloads() async {
         let model = model()

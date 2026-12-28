@@ -213,6 +213,9 @@ private struct TeamKeyStatusSection: View {
             actionRow(NoticeLabel(TeamKeysFailureText.updateNeeded), title: String(localized: "Check Again")) {
                 Task { await model.checkAgain() }
             }
+            if model.checkedJustNow {
+                RecentCheckLabel(expired: model.forgetCheck)
+            }
         case .stoppedCatchUp(let version):
             NoticeLabel(stoppedText(version))
         case .restoreWait:

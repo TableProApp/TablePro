@@ -282,6 +282,23 @@ public sealed class KeyFlowTests
     }
 
     [Fact]
+    public async Task ACheckAgainThatEndsNoLockSaysItCheckedAndOpeningThePageOrAFailedOneDoesNot()
+    {
+        _keys.State = new KeyState.Locked(SyncLockCause.UpdateNeeded);
+        var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
+
+        await page.RefreshAsync();
+        Assert.False(page.CheckedJustNow);
+
+        await page.CheckAgainAsync();
+        Assert.True(page.CheckedJustNow);
+
+        _keys.Fails["sync keys"] = SyncErrors.Of("sync.network");
+        await page.CheckAgainAsync();
+        Assert.False(page.CheckedJustNow);
+    }
+
+    [Fact]
     public async Task ThePageShowsTheAccountsOwnAlertsAndLeavesATeamsToItsTeam()
     {
         _keys.Notices =

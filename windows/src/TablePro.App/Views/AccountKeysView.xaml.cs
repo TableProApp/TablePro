@@ -210,10 +210,14 @@ public sealed partial class AccountKeysView : UserControl
                 var message = SyncText.LockMessage(locked.Cause);
                 if (locked.Cause == SyncLockCause.UpdateNeeded)
                 {
-                    ways.Add(ActionButton("KeysCheckAgain", "KeysCheckAgain", RefreshAsync));
+                    ways.Add(ActionButton("KeysCheckAgain", "KeysCheckAgain", _page.CheckAgainAsync));
                     if (_page.Pass is KeysPass.Failed offline)
                     {
                         message = Strings.Sentences(message, Strings.Error(offline.Error));
+                    }
+                    else if (_page.CheckedJustNow)
+                    {
+                        message = Strings.Sentences(message, Strings.Get("KeysCheckedJustNow"));
                     }
                 }
 

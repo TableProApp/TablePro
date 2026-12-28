@@ -58,6 +58,7 @@ internal final class TeamKeysModel: ObservableObject {
     @Published private(set) var credentials: [TeamCredentialToRotate] = []
     @Published private(set) var isLoading = false
     @Published private(set) var isChecking = false
+    @Published private(set) var checkedJustNow = false
     @Published private(set) var loadFailure: String?
     @Published private(set) var work: Work?
     @Published var sheet: Sheet?
@@ -159,6 +160,7 @@ internal final class TeamKeysModel: ObservableObject {
     func checkAgain() async {
         guard !isChecking else { return }
         isChecking = true
+        checkedJustNow = false
         defer { isChecking = false }
         do {
             try await service.syncKeysNow()
@@ -168,6 +170,11 @@ internal final class TeamKeysModel: ObservableObject {
             return
         }
         await load()
+        checkedJustNow = loadFailure == nil && status == .updateNeeded
+    }
+
+    func forgetCheck() {
+        checkedJustNow = false
     }
 
     func createKeys() async {

@@ -102,6 +102,7 @@ public sealed class TeamKeysModel
     private readonly Func<Task<ITeamCalls>> _calls;
     private readonly StepUpRetry _stepUp;
     private readonly SharedKeysPass _pass;
+    private readonly RecentCheck _check;
     // A load still out when a newer one starts lands nowhere.
     private int _generation;
 
@@ -114,6 +115,7 @@ public sealed class TeamKeysModel
         _calls = calls;
         _stepUp = stepUp;
         _pass = pass ?? new SharedKeysPass(calls);
+        _check = new RecentCheck(() => Changed?.Invoke(this, EventArgs.Empty));
     }
 
     public event EventHandler? Changed;
@@ -128,6 +130,8 @@ public sealed class TeamKeysModel
     public IReadOnlyList<CredentialToRotate> ToRotate { get; private set; } = [];
 
     public CoreError? LoadFailure { get; private set; }
+
+    public bool CheckedJustNow => _check.IsShown;
 
     public TeamKeysWork? Work { get; private set; }
 
@@ -302,6 +306,7 @@ public sealed class TeamKeysModel
 
     public async Task CheckAgainAsync()
     {
+        _check.Clear();
         try
         {
             await _pass.RunAsync().ConfigureAwait(true);
@@ -314,6 +319,10 @@ public sealed class TeamKeysModel
         }
 
         await LoadAsync().ConfigureAwait(true);
+        if (LoadFailure is null && Status == TeamKeyStatus.UpdateNeeded)
+        {
+            _ = _check.ShowAsync();
+        }
     }
 
     // The notices about this team and its members; a stopped or ended team key shows in the status instead.

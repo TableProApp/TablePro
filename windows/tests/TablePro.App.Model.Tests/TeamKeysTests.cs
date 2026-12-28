@@ -79,7 +79,6 @@ public sealed class TeamKeysTests
     public async Task CheckAgainRunsAPassForATeamThisComputerHasReadAndSaysWhenItFails()
     {
         _calls.Keys = Keys() with { NeedsUpdate = true };
-        _calls.KeysAfterPass = Keys();
         var admin = Model(Admin);
         await admin.RefreshAsync();
         Assert.Equal(TeamKeyStatus.UpdateNeeded, admin.Status);
@@ -90,10 +89,18 @@ public sealed class TeamKeysTests
         Assert.Equal(TeamKeyStatus.UpdateNeeded, admin.Status);
         Assert.Equal("sync.network", admin.LoadFailure?.Code);
 
+        Assert.False(admin.CheckedJustNow);
+
         _calls.Fails.Remove("keys");
+        await admin.CheckAgainAsync();
+        Assert.Equal(TeamKeyStatus.UpdateNeeded, admin.Status);
+        Assert.True(admin.CheckedJustNow);
+
+        _calls.KeysAfterPass = Keys();
         await admin.CheckAgainAsync();
         Assert.Equal(TeamKeyStatus.Holder, admin.Status);
         Assert.Null(admin.LoadFailure);
+        Assert.False(admin.CheckedJustNow);
     }
 
     [Fact]

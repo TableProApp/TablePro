@@ -466,6 +466,8 @@ public sealed partial class TeamKeysView : UserControl
             // The check a person asked for failed.
             TeamKeyStatus.UpdateNeeded when model.LoadFailure is { } failure =>
                 Strings.Sentences(TeamText.KeyStatus(status), Strings.Error(failure)),
+            TeamKeyStatus.UpdateNeeded when model.CheckedJustNow =>
+                Strings.Sentences(TeamText.KeyStatus(status), Strings.Get("KeysCheckedJustNow")),
             TeamKeyStatus.Holder => Strings.Format("TeamKeyStatus_Holder", snapshot.Version ?? 0),
             TeamKeyStatus.RotationDue when model.RotationWaitsFor is { Count: > 0 } waits =>
                 Strings.Format("TeamKeyStatus_RotationWaits", Names(waits)),

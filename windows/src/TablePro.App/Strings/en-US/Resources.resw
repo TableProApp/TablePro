@@ -8962,6 +8962,9 @@ New fingerprint: {2}</value>
   <data name="KeysCheckAgain" xml:space="preserve">
     <value>Check again</value>
   </data>
+  <data name="KeysCheckedJustNow" xml:space="preserve">
+    <value>Checked just now. Try again in a minute.</value>
+  </data>
   <data name="SyncUploadCheckAgain" xml:space="preserve">
     <value>Check again</value>
   </data>

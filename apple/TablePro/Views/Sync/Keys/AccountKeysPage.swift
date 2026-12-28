@@ -231,17 +231,32 @@ private struct AccountKeysLockedSection: View {
             if cause == .updateNeeded {
                 if case .failed(let message) = model.keysPass {
                     NoticeLabel(message)
+                } else if model.checkedJustNow {
+                    RecentCheckLabel(expired: model.forgetCheck)
                 }
                 HStack(spacing: 8) {
                     Spacer()
                     Button(String(localized: "Check Again")) {
-                        Task { await model.refresh() }
+                        Task { await model.checkAgain() }
                     }
                     .disabled(model.keysPass == .running)
                     .accessibilityIdentifier("account-keys-check-again")
                 }
             }
         }
+    }
+}
+
+// The core looks for a held key at most once a minute when a person asks (core ADR 0051, Key suites).
+internal struct RecentCheckLabel: View {
+    let expired: () -> Void
+
+    var body: some View {
+        NoticeLabel(String(localized: "Checked just now. Try again in a minute."), severity: .info)
+            .task {
+                guard (try? await Task.sleep(for: .seconds(60))) != nil else { return }
+                expired()
+            }
     }
 }
 
