@@ -80,48 +80,50 @@ internal fun SqlField(
     val band = MaterialTheme.colorScheme.surfaceContainerHigh
     val wrong = MaterialTheme.colorScheme.error
     val label = stringResource(R.string.query_field)
-    BasicTextField(
-        state = field,
-        modifier = modifier.semantics { contentDescription = label }.testTag(SQL_FIELD),
-        inputTransformation = KeepIndent,
-        outputTransformation = colors,
-        textStyle =
-            MaterialTheme.typography.bodyLarge.copy(
-                color = MaterialTheme.colorScheme.onSurface,
-                fontFamily = FontFamily.Monospace,
-                textDirection = TextDirection.Ltr,
-            ),
-        keyboardOptions =
-            KeyboardOptions(
-                capitalization = KeyboardCapitalization.None,
-                autoCorrectEnabled = false,
-                keyboardType = KeyboardType.Ascii,
-            ),
-        lineLimits = TextFieldLineLimits.MultiLine(),
-        onTextLayout = { marks.layout = it },
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        scrollState = scroll,
-        decorator = { content ->
-            Box(
-                Modifier.padding(horizontal = 16.dp, vertical = 8.dp).drawBehind {
-                    with(marks) {
-                        statement?.let { drawBand(it, band) }
-                        error?.let { drawLineUnder(it, wrong) }
+    NoSuggestions {
+        BasicTextField(
+            state = field,
+            modifier = modifier.semantics { contentDescription = label }.testTag(SQL_FIELD),
+            inputTransformation = KeepIndent,
+            outputTransformation = colors,
+            textStyle =
+                MaterialTheme.typography.bodyLarge.copy(
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontFamily = FontFamily.Monospace,
+                    textDirection = TextDirection.Ltr,
+                ),
+            keyboardOptions =
+                KeyboardOptions(
+                    capitalization = KeyboardCapitalization.None,
+                    autoCorrectEnabled = false,
+                    keyboardType = KeyboardType.Ascii,
+                ),
+            lineLimits = TextFieldLineLimits.MultiLine(),
+            onTextLayout = { marks.layout = it },
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            scrollState = scroll,
+            decorator = { content ->
+                Box(
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp).drawBehind {
+                        with(marks) {
+                            statement?.let { drawBand(it, band) }
+                            error?.let { drawLineUnder(it, wrong) }
+                        }
+                    },
+                ) {
+                    if (field.text.isEmpty()) {
+                        Text(
+                            stringResource(R.string.query_placeholder),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
                     }
-                },
-            ) {
-                if (field.text.isEmpty()) {
-                    Text(
-                        stringResource(R.string.query_placeholder),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
+                    content()
                 }
-                content()
-            }
-        },
-    )
+            },
+        )
+    }
 }
 
 /** Draws behind the text by where the text field last laid it out. Everything is read while drawing. */

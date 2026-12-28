@@ -143,7 +143,7 @@
         <item quantity="other">End %1$d transactions?</item>
     </plurals>
     <!-- %1$s is the connection. -->
-    <string name="disconnect_transaction_body">%1$s has changes that aren’t committed. Disconnecting ends the transaction.</string>
+    <string name="disconnect_transaction_body">%1$s has an open transaction. Disconnecting ends it, so its changes are kept only if you commit.</string>
     <string name="disconnect_refused">Couldn’t end the transaction</string>
 
     <string name="results_title">Results</string>

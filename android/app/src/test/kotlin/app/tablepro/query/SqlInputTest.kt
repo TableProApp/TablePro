@@ -1,5 +1,6 @@
 package app.tablepro.query
 
+import android.text.InputType
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -14,6 +15,7 @@ import app.tablepro.interop.SqlSyntax
 import app.tablepro.interop.hostCore
 import app.tablepro.theme.TableProTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -36,6 +38,7 @@ class SqlInputTest {
     private val colored = mutableListOf<String>()
     private lateinit var view: View
     private lateinit var keyboard: InputConnection
+    private val told = EditorInfo()
 
     @Before
     fun open() {
@@ -55,8 +58,18 @@ class SqlInputTest {
             TableProTheme { SqlField(field, reader) }
         }
         compose.onNodeWithTag(SQL_FIELD).requestFocus()
-        compose.runOnIdle { keyboard = checkNotNull(view.onCreateInputConnection(EditorInfo())) }
+        compose.runOnIdle { keyboard = checkNotNull(view.onCreateInputConnection(told)) }
         colored.clear()
+    }
+
+    @Test
+    fun `the keyboard is told to correct and capitalize nothing`() {
+        val corrections =
+            InputType.TYPE_TEXT_FLAG_AUTO_CORRECT or InputType.TYPE_TEXT_FLAG_AUTO_COMPLETE or
+                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+
+        assertEquals(0, told.inputType and corrections)
+        assertNotEquals(0, told.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
     }
 
     @Test
