@@ -45,8 +45,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import app.tablepro.R
+import app.tablepro.browse.Exit
 import app.tablepro.browse.ObjectsActions
 import app.tablepro.browse.UnsavedChangesDialog
 import app.tablepro.browse.rememberUnsavedChanges
@@ -60,6 +62,9 @@ import app.tablepro.model.workspace.DisconnectViewModel
 import app.tablepro.model.workspace.WorkspaceStatus
 import app.tablepro.model.workspace.WorkspaceUiState
 import app.tablepro.model.workspace.WorkspaceViewModel
+import app.tablepro.navigation.ObjectList
+import app.tablepro.navigation.close
+import app.tablepro.navigation.openFrom
 import app.tablepro.navigation.rememberPanes
 import app.tablepro.workspace.bar.WorkspaceBarActions
 
@@ -85,7 +90,17 @@ fun WorkspaceScreen(
     val isChoosing = rememberSaveable { mutableStateOf(false) }
     val uiState = viewModel.uiState.collectAsStateWithLifecycle()
     val objectsState = objects.uiState.collectAsStateWithLifecycle()
-    val unsaved = rememberUnsavedChanges()
+    val pages = rememberNavBackStack(ObjectList)
+    val unsaved =
+        rememberUnsavedChanges { exit ->
+            when (exit) {
+                Exit.Form -> Unit
+                Exit.Workspace -> onBack()
+                Exit.Disconnect -> disconnecting.disconnect()
+                is Exit.Open -> pages.openFrom(exit.from, exit.page)
+                is Exit.Close -> pages.close(exit.page)
+            }
+        }
     val on =
         remember(viewModel, objects, disconnecting, unsaved) {
             WorkspaceBarActions(
@@ -94,7 +109,7 @@ fun WorkspaceScreen(
                 onOpenSchema = objects::openSchema,
                 onShowInfo = viewModel::showInfo,
                 onCloseInfo = viewModel::closeInfo,
-                onDisconnect = { unsaved.leave(disconnecting::disconnect) },
+                onDisconnect = { unsaved.leave(Exit.Disconnect) },
             )
         }
     val onObjects =
@@ -113,7 +128,7 @@ fun WorkspaceScreen(
         }
     WorkspaceScreen(
         uiState = uiState.value,
-        sections = rememberSections(shared, onLeave = onBack, onShow = { current = it }),
+        sections = rememberSections(shared, pages, onShow = { current = it }),
         current = current,
         onSelect = { current = it },
         onBack = onBack,

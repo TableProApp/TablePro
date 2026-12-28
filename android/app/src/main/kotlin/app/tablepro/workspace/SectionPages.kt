@@ -20,7 +20,6 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import app.tablepro.history.HistoryScreen
 import app.tablepro.model.history.HistoryViewModel
 import app.tablepro.navigation.HistoryList
-import app.tablepro.navigation.ObjectList
 import app.tablepro.navigation.QueryList
 import app.tablepro.navigation.clearOnlyOfItsOwnEdges
 import app.tablepro.navigation.leave
@@ -43,13 +42,12 @@ internal class Sections(
 @Composable
 internal fun rememberSections(
     shared: SharedWorkspace,
-    onLeave: () -> Unit,
+    objects: NavBackStack<NavKey>,
     onShow: (WorkspaceSection) -> Unit,
 ): Sections {
-    val objects = rememberNavBackStack(ObjectList)
     val queries = rememberNavBackStack(QueryList)
     val history = rememberNavBackStack(HistoryList)
-    val objectPages = ObjectPages(shared, objects, onLeave)
+    val objectPages = ObjectPages(shared, objects)
     // The other sections are one step from Objects, and Objects is one step from the connections.
     val toObjects = { onShow(WorkspaceSection.Objects) }
     val queryPages = QueryPages(shared, queries, toObjects)

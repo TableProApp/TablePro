@@ -85,10 +85,13 @@ fun RowScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val editing = uiState as? RowUiState.Editing
-    SideEffect { unsaved.hasChanges = editing?.hasChanges == true }
+    SideEffect {
+        unsaved.hasChanges = editing?.hasChanges == true
+        unsaved.onDiscard = viewModel::discard
+    }
     val currentOnClose by rememberUpdatedState(onClose)
     if (uiState == RowUiState.Done) LaunchedEffect(Unit) { currentOnClose() }
-    BackHandler(enabled = editing != null) { unsaved.leave(viewModel::discard) }
+    BackHandler(enabled = editing != null) { unsaved.leave(Exit.Form) }
 
     RowScreen(
         tableName = tableName,
@@ -97,7 +100,7 @@ fun RowScreen(
         uiState = uiState,
         actions =
             RowActions(
-                onClose = { if (editing == null) onClose() else unsaved.leave(viewModel::discard) },
+                onClose = { if (editing == null) onClose() else unsaved.leave(Exit.Form) },
                 onRetry = viewModel::retry,
                 onPrevious = viewModel::previous,
                 onNext = viewModel::next,

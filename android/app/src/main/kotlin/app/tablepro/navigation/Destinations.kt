@@ -151,6 +151,9 @@ internal fun MutableList<NavKey>.leaveAll(screen: NavKey) {
     if (from >= 0) subList(from, size).clear()
 }
 
+/** Leaves what was opened from [screen], or [screen] itself once nothing is. */
+internal fun MutableList<NavKey>.close(screen: NavKey) = if (last() == screen) leaveAll(screen) else closeAfter(screen)
+
 /** Leaves what was opened from [screen]. */
 internal fun MutableList<NavKey>.closeAfter(screen: NavKey) {
     val next = indexOf(screen) + 1
