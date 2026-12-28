@@ -59,7 +59,7 @@ enum JSONScalar: Equatable, Sendable {
 // One foreign key and what a row holds in it. `ForeignKeyInfo` can't stand in: it takes a fresh UUID into `==`, and a
 // node tree has to diff cleanly.
 struct JSONForeignKeyRef: Hashable, Sendable {
-    // Another column of the same constraint. Its value is nil where the result doesn't have the column.
+    // Another column of the same constraint. Its value is nil where the result doesn't have it.
     struct Sibling: Hashable, Sendable {
         let column: String
         let referencedColumn: String

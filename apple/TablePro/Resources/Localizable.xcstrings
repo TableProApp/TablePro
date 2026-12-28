@@ -467290,6 +467290,9 @@
         }
       }
     },
+    "The referenced row has a blank “%@”, and a filter cannot look for a blank value." : {
+
+    },
     "The referential action of foreign key %@ is not one SQL Server has: %@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -501136,10 +501139,10 @@
     "This key also uses “%@”, which holds binary data, so its row cannot be found." : {
 
     },
-    "This key also uses “%@”, which is not in this result, so its row cannot be found." : {
+    "This key also uses “%@”, which is NULL, so there is no referenced row." : {
 
     },
-    "This key also uses “%@”, which is NULL, so there is no referenced row." : {
+    "This key also uses “%@”, whose value is not in this result, so its row cannot be found." : {
 
     },
     "This key change was already settled on this Mac." : {

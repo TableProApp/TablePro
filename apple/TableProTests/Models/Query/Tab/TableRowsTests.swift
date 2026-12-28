@@ -850,4 +850,26 @@ struct TableRowsRequiredColumnTests {
 
         #expect(names == ["name"])
     }
+
+    @Test("A key's other columns are read from its own row, and one that is masked or not in the result has no value")
+    func foreignKeySiblingValues() throws {
+        let keys = ForeignKeyConstraintSpan.byColumn(["tenant_id", "region", "customer_id"].map {
+            ForeignKeyInfo(name: "fk", column: $0, referencedTable: "customers", referencedColumn: $0)
+        })
+        var table = TableRows.from(
+            queryRows: [[.text("3"), .text("7")], [.text("4"), .text("8")]],
+            columns: ["tenant_id", "customer_id"],
+            columnTypes: [.integer(rawType: "INT"), .integer(rawType: "BIGINT")],
+            columnForeignKeys: keys
+        )
+
+        let reference = try #require(table.foreignKeyReference(ofColumn: "customer_id", in: table.rows[1]))
+        #expect(reference.columnTypeName == "BIGINT")
+        #expect(reference.siblings.map(\.column) == ["tenant_id", "region"])
+        #expect(reference.siblings.map(\.value) == [PluginCellValue.text("4"), PluginCellValue?.none])
+
+        _ = table.addMasks(ColumnMasks(styles: [0: .null]))
+        let masked = try #require(table.foreignKeyReference(ofColumn: "customer_id", in: table.rows[1]))
+        #expect(masked.siblings.map(\.value) == [PluginCellValue?.none, PluginCellValue?.none])
+    }
 }

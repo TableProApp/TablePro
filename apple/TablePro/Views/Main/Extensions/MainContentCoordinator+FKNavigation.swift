@@ -28,6 +28,10 @@ extension MainContentCoordinator {
             filters = try ForeignKeyRowFetcher.keyParts(of: reference, value: value, databaseType: connection.type).map {
                 TableFilter(columnName: $0.referencedColumn, filterOperator: .equal, value: $0.value)
             }
+            // A filter that isn't valid is left out of the query, and the table opens on other rows.
+            if let blank = filters.first(where: { !$0.isValid }) {
+                throw ForeignKeyRowFetcher.FetchFailure.blankKeyColumn(blank.columnName)
+            }
         } catch {
             AlertHelper.showError(
                 error,

@@ -120,8 +120,9 @@ struct TableRows: Sendable {
         }
     }
 
+    // Nil for a masked column too: what it shows names another row, or none.
     private func heldValue(of column: String, in row: Row) -> PluginCellValue? {
-        guard let index = columns.firstIndex(of: column), index < row.values.count,
+        guard let index = columns.firstIndex(of: column), index < row.values.count, !masks.isMasked(index),
               unloadedByteCount(row.id, column: index) == nil else { return nil }
         return row[index]
     }

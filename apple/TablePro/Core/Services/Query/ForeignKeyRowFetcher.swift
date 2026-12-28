@@ -32,6 +32,7 @@ enum ForeignKeyRowFetcher {
         case missingKeyColumn(String)
         case binaryKeyColumn(String)
         case nullKeyColumn(String)
+        case blankKeyColumn(String)
 
         // The row's own key stops the read, so another try can only answer the same.
         var isAboutKey: Bool { self != .noConnection }
@@ -46,7 +47,7 @@ enum ForeignKeyRowFetcher {
             case .unreadableKey: return Self.unreadableKeyMessage
             case .missingKeyColumn(let column):
                 return String(
-                    format: String(localized: "This key also uses “%@”, which is not in this result, so its row cannot be found."),
+                    format: String(localized: "This key also uses “%@”, whose value is not in this result, so its row cannot be found."),
                     column
                 )
             case .binaryKeyColumn(let column):
@@ -57,6 +58,11 @@ enum ForeignKeyRowFetcher {
             case .nullKeyColumn(let column):
                 return String(
                     format: String(localized: "This key also uses “%@”, which is NULL, so there is no referenced row."),
+                    column
+                )
+            case .blankKeyColumn(let column):
+                return String(
+                    format: String(localized: "The referenced row has a blank “%@”, and a filter cannot look for a blank value."),
                     column
                 )
             }
