@@ -25,7 +25,8 @@ internal final class ToolbarViewSwitcherItem: NSToolbarItem {
         control.trackingMode = .selectOne
         control.target = self
         control.action = #selector(segmentChosen(_:))
-        control.adoptTabsRole()
+        // Toolbar segmented controls already get macOS 26's neutral glass selection, so leave their bezel color unset.
+        control.adoptTabsRole(inToolbar: true)
         control.setCellAccessibilityLabel(label)
         view = control
 

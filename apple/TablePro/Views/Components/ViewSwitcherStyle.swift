@@ -3,6 +3,7 @@
 //  TablePro
 //
 
+import AppKit
 import SwiftUI
 
 /// Measured on macOS 27, small `.tabs` draws a flat track with a raised neutral thumb, the look Apple
@@ -23,11 +24,24 @@ private struct ViewSwitcherStyle: ViewModifier {
         if #available(macOS 27.0, *) {
             content.pickerStyle(.tabs)
         } else {
-            content.pickerStyle(.segmented)
+            segmentedFallback(content)
         }
         #else
-        content.pickerStyle(.segmented)
+        segmentedFallback(content)
         #endif
+    }
+
+    @ViewBuilder
+    private func segmentedFallback(_ content: Content) -> some View {
+        // macOS 26 fills segmented pickers with the accent color; tint with the system's unemphasized
+        // selection color so view switchers stay neutral until macOS 27's `.tabs` picker style is available.
+        if #available(macOS 26.0, *) {
+            content
+                .pickerStyle(.segmented)
+                .tint(Color(nsColor: .unemphasizedSelectedContentBackgroundColor))
+        } else {
+            content.pickerStyle(.segmented)
+        }
     }
 }
 
