@@ -36,7 +36,9 @@ internal static partial class CrashDump
             IsBackground = true,
         };
         thread.Start();
-        return thread.Join(TimeSpan.FromMinutes(1)) ? result : "No dump: it took over a minute.";
+        // One dump at a time, as dbghelp asks; RunAsync's own limit covers one that never ends.
+        thread.Join();
+        return result;
     }
 
     private static string WriteTo(string folder)
