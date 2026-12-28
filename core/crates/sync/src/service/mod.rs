@@ -775,14 +775,16 @@ impl ServiceSync {
         self.hooks.refresh(lock, stopped, ended);
         ctx.locked = self.hooks.locked().is_some();
         ctx.keys_ready = !ctx.locked && matches!(state, Ok(KeyState::Approved { .. }));
-        ctx.asking = ctx.locked
-            && match self.keys.asks_for_approval().await {
-                Ok(asking) => asking,
-                Err(error) => {
-                    tracing::debug!(code = error.code(), "a locked device's session could not be read");
-                    false
-                }
-            };
+        // The personal scope's key objects are what an update reads, so one that waits for it still pulls them.
+        ctx.asking = self.hooks.locked() == Some(LockCause::UpdateNeeded)
+            || ctx.locked
+                && match self.keys.asks_for_approval().await {
+                    Ok(asking) => asking,
+                    Err(error) => {
+                        tracing::debug!(code = error.code(), "a locked device's session could not be read");
+                        false
+                    }
+                };
         Ok(())
     }
 

@@ -53,7 +53,7 @@ Every primitive is a published standard, and `tablepro-keys` composes calls into
 | Signatures | Ed25519, pure | RFC 8032 §5.1 |
 | Hash | SHA-256 | FIPS 180-4 |
 
-- A client refuses any other suite. The suite name is in every HPKE `info`, AAD and signed message, since RFC 9180 leaves algorithm agreement to the application (§9.7.2).
+- A client uses an object of no other suite. A key object of a later one is held until an update reads it (0051, Key suites). The suite name is in every HPKE `info`, AAD and signed message, since RFC 9180 leaves algorithm agreement to the application (§9.7.2).
 - `tp1` was 0053's name for a P-256 suite that never shipped. It names this suite from now on.
 
 **Encoding.**
@@ -394,7 +394,7 @@ Key objects are records of reserved kinds under 0051's record rules, with 0052's
 
 | Code | When |
 |---|---|
-| `keys.suite` | A suite other than `tp1` |
+| `keys.suite` | A suite other than `tp1`; a key action while the account's or the team's newer keys are held for an update (0051, Key suites) |
 | `keys.encoding` | Non-canonical base64url, a wrong byte length, a nonce, tag or `ct` of the wrong length, a version or `av` out of range, a key object body with a duplicate, missing, unknown or wrongly typed member, a JSON plaintext with a duplicate, missing or wrongly typed member or an unknown `v`, bad padding, QR text that does not parse |
 | `keys.recovery_key` | Recovery key text of the wrong length or with a bad checksum |
 | `keys.signature` | A signature that does not verify, the Ed25519 refusals above included |

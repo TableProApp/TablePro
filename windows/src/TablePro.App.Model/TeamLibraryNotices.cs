@@ -20,16 +20,17 @@ public static class TeamProblems
     public const string LeftInTheClear = "sync.team_library.left_in_the_clear";
     public const string KeyStopped = "sync.team_library.key_stopped";
     public const string KeyEnded = "sync.team_library.key_ended";
+    public const string UpdateNeeded = "sync.team_library.update_needed";
     public const string SeatRequired = "sync.seat_required";
     public const string ServerTooOld = "sync.server_too_old";
 
     // The edits stay on this computer until someone acts, so a later pass alone never sends them.
     public static bool Holds(string? code) =>
         code is EncryptionOff or NoTeamKey or NotConfirmed or RotationDue or SealingUndone or ServerTooOld or KeyStopped
-            or KeyEnded;
+            or KeyEnded or UpdateNeeded;
 
     // These say themselves where the edits stay, and after an ended key nothing ends the wait.
-    public static bool SaysWhereEditsStay(string? code) => code is KeyStopped or KeyEnded;
+    public static bool SaysWhereEditsStay(string? code) => code is KeyStopped or KeyEnded or UpdateNeeded;
 
     // The rest of a conversion's failures the core tries again by itself.
     public static bool WaitsForTheOwner(string? code) => code is ConversionStalled or LeftInTheClear;
@@ -97,6 +98,7 @@ public enum TeamLibraryNotice
     KeyStopped,
     KeyEnded,
     KeyEndedOwner,
+    UpdateNeeded,
 
     // Some items are held back until the owner's computer has encrypted them. Its words count them.
     ItemsWaiting,
@@ -138,6 +140,7 @@ public static class TeamLibraryNotices
             TeamAccess.RestartHeld => TeamLibraryNotice.RestartHeld,
             TeamAccess.KeyStopped => TeamLibraryNotice.KeyStopped,
             TeamAccess.KeyEnded => isOwner ? TeamLibraryNotice.KeyEndedOwner : TeamLibraryNotice.KeyEnded,
+            TeamAccess.UpdateNeeded => TeamLibraryNotice.UpdateNeeded,
             _ when team.WaitingItems > 0 =>
                 isOwner ? TeamLibraryNotice.ItemsWaitingOwner : TeamLibraryNotice.ItemsWaiting,
             TeamAccess.RotationDue => TeamLibraryNotice.RotationDue,

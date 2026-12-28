@@ -11,6 +11,7 @@ import TableProPluginKit
 // says so before anything else about it.
 internal enum TeamKeyStatus: Equatable {
     case ended
+    case updateNeeded
     case stoppedCatchUp(version: UInt32?)
     case restoreWait
     case restartHeld
@@ -45,6 +46,9 @@ internal struct TeamKeyNotice: Equatable, Identifiable {
 
 internal enum TeamKeysPresentation {
     static func status(_ snapshot: TeamKeysSnapshot, team: TeamKeysTeam) -> TeamKeyStatus {
+        if snapshot.needsUpdate, snapshot.state != .ended {
+            return .updateNeeded
+        }
         switch snapshot.state {
         case .ended:
             return .ended
@@ -80,7 +84,7 @@ internal enum TeamKeysPresentation {
 
     // Wrapping the current version is a write under the team key, so a stopped Mac and a non-holder confirm no one.
     static func canWrapCurrentVersion(_ snapshot: TeamKeysSnapshot, team: TeamKeysTeam) -> Bool {
-        team.managesKeys && snapshot.state == .ok && snapshot.holder && snapshot.version != nil
+        team.managesKeys && snapshot.state == .ok && snapshot.holder && snapshot.version != nil && !snapshot.needsUpdate
     }
 
     static func action(for member: TeamMemberKeys, in snapshot: TeamKeysSnapshot, team: TeamKeysTeam) -> TeamMemberAction? {
@@ -90,7 +94,7 @@ internal enum TeamKeysPresentation {
             return .compareKeyChange
         case .awaitingConfirmation:
             return canWrapCurrentVersion(snapshot, team: team) ? .confirm : nil
-        case .holder, .noKeys:
+        case .holder, .noKeys, .updateNeeded:
             return nil
         }
     }
@@ -111,6 +115,7 @@ internal enum TeamKeysPresentation {
         case .awaitingConfirmation: String(localized: "Waiting for confirmation")
         case .noKeys: String(localized: "Waiting for this person to set up their keys")
         case .alert: String(localized: "Keys changed")
+        case .updateNeeded: String(localized: "Uses a newer TablePro. Update this Mac to share keys with this person.")
         }
     }
 
@@ -274,6 +279,10 @@ internal enum TeamKeysFailureText {
         return message(code: info.code)
     }
 
+    static var updateNeeded: String {
+        String(localized: "These keys were changed by a newer version of TablePro. Update TablePro on this Mac to use them.")
+    }
+
     private static var generic: String {
         String(localized: "Something went wrong. Try again.")
     }
@@ -316,6 +325,8 @@ internal enum TeamKeysFailureText {
             return String(localized: "That isn't a valid recovery key. Check it and try again.")
         case "sync.wrong_recovery_key":
             return String(localized: "That isn't your account's current recovery key. If you replaced it, enter the new one.")
+        case "keys.suite":
+            return updateNeeded
         default:
             if code.hasPrefix("keys.") {
                 return String(localized: "The keys the server sent didn't check out, so nothing changed.")

@@ -47,6 +47,23 @@ struct TeamKeysPresentationTests {
         #expect(TeamKeysPresentation.status(read, team: F.keysTeam(role: .owner)) == .noKeys(canCreate: true))
     }
 
+    @Test("A team key only a newer TablePro reads asks for the update and offers no key action")
+    func newerKeyAsksForTheUpdate() {
+        let waiting = F.member(F.ana, status: .awaitingConfirmation)
+        let newer = F.member(F.bo, status: .updateNeeded)
+        let held = F.snapshot(members: [waiting], needsUpdate: true)
+        let unread = F.snapshot(version: nil, holder: false, members: [], rosterKnown: false, needsUpdate: true)
+        let current = F.snapshot(members: [waiting, newer])
+        let owner = F.keysTeam(role: .owner)
+
+        #expect(TeamKeysPresentation.status(held, team: owner) == .updateNeeded)
+        #expect(TeamKeysPresentation.status(unread, team: owner) == .updateNeeded)
+        #expect(TeamKeysPresentation.action(for: waiting, in: held, team: owner) == nil)
+        #expect(TeamKeysPresentation.action(for: waiting, in: current, team: owner) == .confirm)
+        #expect(TeamKeysPresentation.action(for: newer, in: current, team: owner) == nil)
+        #expect(TeamKeysFailureText.message(code: "keys.suite") == TeamKeysFailureText.updateNeeded)
+    }
+
     @Test("With no holder on the roster only an owner is offered the restart")
     func noHolderLeftOffersTheOwnerARestart() {
         let snapshot = F.snapshot(holder: false, members: [

@@ -122,6 +122,7 @@ private extension TeamLibraryAccess {
         case .restartHeld: .restartHeld
         case .keyStopped: .keyStopped(.unknown)
         case .keyEnded: .keyEnded
+        case .updateNeeded: .updateNeeded
         }
     }
 }

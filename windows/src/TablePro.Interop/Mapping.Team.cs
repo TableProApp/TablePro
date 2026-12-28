@@ -149,6 +149,7 @@ internal static partial class Mapping
                 Native.MemberKeyStatusTag.AwaitingConfirmation => MemberKeyStatus.AwaitingConfirmation,
                 Native.MemberKeyStatusTag.Holder => MemberKeyStatus.Holder,
                 Native.MemberKeyStatusTag.Alert => MemberKeyStatus.Alert,
+                Native.MemberKeyStatusTag.UpdateNeeded => MemberKeyStatus.UpdateNeeded,
                 _ => MemberKeyStatus.NoKeys,
             }))],
         [.. keys.Stopped.Select(stopped => new StoppedDevice(
@@ -163,6 +164,7 @@ internal static partial class Mapping
         SoleConfirmer = keys.SoleConfirmer,
         HoldersKnown = keys.HoldersKnown,
         RosterKnown = keys.RosterKnown,
+        NeedsUpdate = keys.NeedsUpdate,
     };
 
     private static TeamItemKind Kind(Native.TeamLibraryKindTag kind) => kind switch

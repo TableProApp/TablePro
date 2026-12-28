@@ -10,7 +10,7 @@ use super::roster;
 use super::service_facts::{FactsCache, ServiceFacts};
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
-use crate::api::key_flows::{MemberKeys, StoppedDevice, TeamKeys};
+use crate::api::key_flows::{MemberKeyStatus, MemberKeys, StoppedDevice, TeamKeys};
 use crate::api::scopes::Role;
 use crate::api::state::{Holder, KeyVersionState};
 use crate::keys::KeyService;
@@ -29,6 +29,7 @@ impl KeyService {
             scope,
             cache: &mut cache,
         };
+        let past = self.members_past_this_suite(&mut *facts.txn, team).await?;
         let holders = book.row().map(|row| row.holders.clone()).unwrap_or_default();
         let holder =
             book.row().is_some_and(|row| row.state == KeyVersionState::Ok) && book.own_holds(&mut facts).await?;
@@ -49,12 +50,19 @@ impl KeyService {
         }
         let mut members = Vec::new();
         for member in roster.iter().flat_map(|roster| &roster.members) {
+            let status = match roster::member_status(self.origin(), &mut facts, &holders, member.account).await? {
+                MemberKeyStatus::NoKeys | MemberKeyStatus::AwaitingConfirmation if past.contains(&member.account) => {
+                    MemberKeyStatus::UpdateNeeded
+                }
+                status => status,
+            };
             members.push(MemberKeys {
                 account: member.account,
                 role: member.role,
-                status: roster::member_status(self.origin(), &mut facts, &holders, member.account).await?,
+                status,
             });
         }
+        let needs_update = self.needs_newer_suite(&mut *facts.txn, team).await?;
         Ok(TeamKeys {
             team,
             version: book.row().map(|row| row.version),
@@ -68,6 +76,7 @@ impl KeyService {
             roster_known: roster.is_some(),
             members,
             stopped,
+            needs_update,
         })
     }
 }

@@ -194,6 +194,8 @@ private struct TeamKeyStatusSection: View {
                 String(localized: "This team's keys ended on this Mac. An owner needs to create a new team and share its connections again."),
                 severity: .error
             )
+        case .updateNeeded:
+            NoticeLabel(TeamKeysFailureText.updateNeeded)
         case .stoppedCatchUp(let version):
             NoticeLabel(stoppedText(version))
         case .restoreWait:
@@ -370,7 +372,7 @@ private struct TeamStoppedDevicesSection: View {
         Section {
             ForEach(snapshot.stoppedDevices) { device in
                 SettingsRecordRow(title: title(device), subtitle: subtitle(device)) {
-                    if device.canReconfirm {
+                    if device.canReconfirm, !snapshot.needsUpdate {
                         Button(String(localized: "Confirm Again…")) { model.pendingReconfirm = device }
                             .fixedSize()
                             .disabled(model.work != nil)

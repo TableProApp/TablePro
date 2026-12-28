@@ -290,6 +290,15 @@ The body of an old app's write still reaches the server before it is refused.
 - **A restore from during sealing** resumes. One from after sealing is 0114's: floors decide.
 - **Items nobody sends back.** A device sends back on its own only a copy it vouches for. After a restore that follows a rotation, a copy written by someone who has left has no such device. The app lists, to an owner or admin, the items its store holds that the server lacks or serves older and that it does not vouch for, with **Send Again**. That sends them as the person's own edit, at the next revision.
 
+### Several scopes of one team
+
+The server may give a team more scopes than its first. Each is a team scope of its own: its key, its holders, its items and its marker are apart from the others', and nothing in this ADR reads across two of them.
+
+- **Two optional members** of a team scope in the scopes body (0051). `team` is the TypeID of the team that owns the scope, and `name` what the app calls it. Today's server sends `team` with the scope's own id and no `name`.
+- **Missing or odd reads as missing:** a `team` that is no team's TypeID or is the scope's own id, and a `name` that is no text, is blank, holds a control character or is past 200 characters. The scope is then its own team, as before, and the rest of the body still counts.
+- **Kept in the state file** in `team_scopes`, so a start offline still has them, and replaced by each scopes body. They are the server's words: no key, pin or check reads them.
+- **In the app** a scope the profile does not name takes `name`, and its people's names come from the member list of `team`. The profile's name wins where it has one.
+
 ### Company servers
 
 Under **Server > Sync**, owners and admins of the install get:

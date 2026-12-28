@@ -110,7 +110,8 @@ internal final class TeamKeysLiveService: TeamKeysService {
             },
             soleConfirmer: info.soleConfirmer,
             holdersKnown: info.holdersKnown,
-            rosterKnown: info.rosterKnown
+            rosterKnown: info.rosterKnown,
+            needsUpdate: info.needsUpdate
         )
     }
 }

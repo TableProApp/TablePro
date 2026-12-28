@@ -610,6 +610,7 @@ public sealed class KeyFlowTests
             new KeyState.Locked(SyncLockCause.AccountEnded),
             new KeyState.Locked(SyncLockCause.Unanchored),
             new KeyState.Locked(SyncLockCause.PersonalStopped),
+            new KeyState.Locked(SyncLockCause.UpdateNeeded),
         ];
 
         foreach (var state in states)
@@ -628,6 +629,7 @@ public sealed class KeyFlowTests
                 (null, true),
                 (null, true),
                 (null, true),
+                (null, false),
             ],
             offered);
     }

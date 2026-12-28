@@ -73,6 +73,7 @@ struct TeamLibraryEncryptionTests {
         (.keyStopped(.restored), .keyStopped(.restored)),
         (.keyStopped(.needsConfirmation), .keyStopped(.needsConfirmation)),
         (.keyEnded, .keyEnded),
+        (.updateNeeded, .updateNeeded),
     ] as [(TeamLibraryAccess, TeamLibraryWait.Reason?)])
     func accessReasons(access: TeamLibraryAccess, expected: TeamLibraryWait.Reason?) {
         #expect(TeamLibraryWait.reason(status: F.status(.sealed, access: access), role: .editor, problem: nil) == expected)
@@ -152,6 +153,7 @@ struct TeamLibraryEncryptionTests {
         ("sync.team_library.rotation_due", .rotationDue),
         ("sync.team_library.key_stopped", .keyStopped(.unknown)),
         ("sync.team_library.key_ended", .keyEnded),
+        ("sync.team_library.update_needed", .updateNeeded),
         ("sync.team_library.sealing_undone", .undone),
         ("sync.server_too_old", .serverTooOld),
         ("sync.device_not_approved", .approvalNeeded),
@@ -193,7 +195,9 @@ struct TeamLibraryEncryptionTests {
         let named: [TeamLibraryWait.Reason] = [
             .noTeamKey, .noAccountKeys, .signInNeeded, .approvalNeeded, .rotationDue, .restartHeld, .undone, .serverTooOld,
             .itemsWaiting(3), .itemsInTheClear(3), .keyStopped(.restored), .keyEnded,
+            .updateNeeded,
         ]
+        #expect(notice(.updateNeeded).action == .update)
         for reason in named {
             #expect(notice(reason).title.contains("Acme"))
         }

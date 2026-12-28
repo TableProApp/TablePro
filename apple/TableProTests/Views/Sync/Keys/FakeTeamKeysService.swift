@@ -42,7 +42,8 @@ enum TeamKeysFixtures {
         stoppedDevices: [TeamStoppedDevice] = [],
         soleConfirmer: Bool = false,
         holdersKnown: Bool = true,
-        rosterKnown: Bool = true
+        rosterKnown: Bool = true,
+        needsUpdate: Bool = false
     ) -> TeamKeysSnapshot {
         TeamKeysSnapshot(
             version: version,
@@ -58,7 +59,8 @@ enum TeamKeysFixtures {
             stoppedDevices: stoppedDevices,
             soleConfirmer: soleConfirmer,
             holdersKnown: holdersKnown,
-            rosterKnown: rosterKnown
+            rosterKnown: rosterKnown,
+            needsUpdate: needsUpdate
         )
     }
 

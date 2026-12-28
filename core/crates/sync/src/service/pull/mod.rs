@@ -3,6 +3,7 @@
 // envelopes and sealed personal records wait until it is caught up; it commits its cursor only then.
 
 mod commit;
+mod newer_suite;
 mod opened;
 mod settle;
 mod snapshot;
@@ -29,7 +30,7 @@ use crate::api::error::SyncError;
 use crate::api::ids::{Cursor, KindName, RecordKey, ScopeName};
 use crate::api::key_flows::{ArrivalOrder, CaughtUp};
 use crate::api::scopes::{Role, ScopeInfo};
-use crate::api::state::{BaseRow, HeldReason, ScopeRow, SealedFloorRow};
+use crate::api::state::{BaseRow, HeldReason, HeldRow, ScopeRow, SealedFloorRow};
 use crate::api::transport::{Proof, PullRequest, PulledPage, PulledRecord, TransportError};
 use crate::engine::{Judgement, base_of};
 use crate::moves::Arrival;
@@ -87,6 +88,9 @@ struct Pull {
     // The floor each copy taken moves to, written only with the base its settle writes.
     sealed_floors: HashMap<RecordKey, SealedFloorRow>,
     team: TeamPull,
+    // Key objects this build now reads that an earlier one held (0051, Key suites): a snapshot judges them with what the
+    // server serves, and lets go of the rows.
+    read_now: Vec<HeldRow>,
 }
 
 // What a team scope's pull knows of its sealed library (0152, Reading).
@@ -229,7 +233,13 @@ impl ServiceSync {
             .collect();
         reading.sort();
         let reads_more = reading.iter().any(|kind| !row.read_kinds.contains(kind));
-        let snapshot = row.cursor.is_none() || row.refill || !pull_wins.is_empty() || waiting || reads_more;
+        let read_now = self.key_objects_read_now(scope).await?;
+        let snapshot = row.cursor.is_none()
+            || row.refill
+            || !pull_wins.is_empty()
+            || waiting
+            || reads_more
+            || !read_now.is_empty();
         let team = self.team_pull(ctx, info, &adapters).await?;
         let mut pull = Pull {
             scope,
@@ -262,6 +272,7 @@ impl ServiceSync {
             sealed_settle: HashMap::new(),
             sealed_floors: HashMap::new(),
             team,
+            read_now,
         };
         refresh(&mut row, info);
         pull.passwords = scope == ScopeName::Personal
@@ -533,6 +544,9 @@ impl ServiceSync {
                 // What the server holds now, which a push-back after a restore judges by (0051, After a restore).
                 // With its fields, so a different record at the id never reads as this device's copy.
                 writes.bases.push(base_of(&key, false, &record));
+                let Some(record) = self.hold_newer_suite(&mut writes, key, record).await? else {
+                    continue;
+                };
                 if pull.snapshot {
                     pull.keep(record)?;
                 } else {
@@ -665,6 +679,7 @@ impl ServiceSync {
             sealed_settle: HashMap::new(),
             sealed_floors: HashMap::new(),
             team: TeamPull::default(),
+            read_now: Vec::new(),
         };
         row.older_cursor = page.cursor.clone().filter(|_| !page.records.is_empty());
         let writes = self.take_page(&mut pull, &adapters, page.records).await?;

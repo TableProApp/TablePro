@@ -51,8 +51,10 @@ public sealed class AccountKeysPage
 
     public bool IsApproved => State is KeyState.Approved;
 
-    // A reset needs keys on the account: from an approved PC, one waiting for approval or a locked one.
-    public bool ShowsResets => State is KeyState.Approved or KeyState.NeedsApproval or KeyState.Locked;
+    // A reset needs keys on the account: from an approved PC, one waiting for approval or a locked one. Keys this version
+    // can't read are not lost, so they offer none.
+    public bool ShowsResets => State is KeyState.Approved or KeyState.NeedsApproval
+        or KeyState.Locked { Cause: not SyncLockCause.UpdateNeeded };
 
     // This PC first, then by when each joined, oldest first.
     public static IReadOnlyList<KeyDevice> Ordered(IReadOnlyList<KeyDevice> devices)

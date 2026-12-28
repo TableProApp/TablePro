@@ -1,10 +1,12 @@
+use std::collections::HashMap;
+
 use tablepro_records::Kind;
 
 use super::{ServiceSync, Session, begin};
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::scopes::{ScopeInfo, ScopePolicies, ScopesAnswer, ScopesBody};
-use crate::api::state::{Row, RowKey, ScopeRow};
+use crate::api::state::{Row, RowKey, RowRange, ScopeRow, Table, TeamScopeRow};
 use crate::api::transport::{Proof, TransportError};
 
 impl ServiceSync {
@@ -15,6 +17,7 @@ impl ServiceSync {
         let held = session.body.is_some().then(|| session.etag.clone()).flatten();
         match self.transport.scopes(held, proof).await? {
             ScopesAnswer::Body { body, etag, served_to } => {
+                self.keep_team_scopes(&body).await?;
                 self.saw_scopes(&body, served_to);
                 session.etag = Some(etag);
                 session.body = Some(*body);
@@ -26,6 +29,55 @@ impl ServiceSync {
             code: "not_modified_without_body".to_owned(),
             retry_after_ms: None,
         }))
+    }
+
+    async fn keep_team_scopes(&self, body: &ScopesBody) -> Result<(), SyncError> {
+        let served: HashMap<ScopeName, TeamScopeRow> = body
+            .scopes
+            .iter()
+            .filter(|info| info.team.is_some() || info.name.is_some())
+            .map(|info| {
+                let row = TeamScopeRow {
+                    scope: info.scope,
+                    team: info.team,
+                    name: info.name.clone(),
+                };
+                (info.scope, row)
+            })
+            .collect();
+        let kept: HashMap<ScopeName, TeamScopeRow> = self
+            .team_scopes()
+            .await?
+            .into_iter()
+            .map(|row| (row.scope, row))
+            .collect();
+        if served == kept {
+            return Ok(());
+        }
+        let mut txn = begin(&self.state).await?;
+        for scope in kept.keys().filter(|scope| !served.contains_key(scope)) {
+            txn.delete(&RowKey::TeamScope(*scope)).await?;
+        }
+        for row in served.into_values() {
+            txn.put(Row::TeamScope(row)).await?;
+        }
+        txn.commit().await?;
+        Ok(())
+    }
+
+    // The scopes the last body gave an owning team or a name, which a restart keeps for the time before the next one.
+    pub async fn team_scopes(&self) -> Result<Vec<TeamScopeRow>, SyncError> {
+        let rows = begin(&self.state)
+            .await?
+            .scan(&RowRange::Table(Table::TeamScopes))
+            .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::TeamScope(row) => Some(row),
+                _ => None,
+            })
+            .collect())
     }
 
     pub(super) async fn scope_row(&self, scope: ScopeName) -> Result<Option<ScopeRow>, SyncError> {

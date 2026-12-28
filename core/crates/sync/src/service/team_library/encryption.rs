@@ -58,6 +58,7 @@ pub(super) fn outdated(code: &str, access: TeamAccess) -> bool {
                 || code == TeamLibraryError::NoTeamKey.code()
                 || code == TeamLibraryError::KeyStopped.code()
                 || code == TeamLibraryError::KeyEnded.code()
+                || code == TeamLibraryError::UpdateNeeded.code()
                 || code == ROTATION_DUE
         }
         _ => false,
@@ -147,6 +148,9 @@ impl ServiceSync {
             Some(TeamEncryption::Off { .. } | TeamEncryption::Unavailable)
         ) {
             return Ok(TeamAccess::Ready);
+        }
+        if self.keys.team_needs_update(team).await? {
+            return Ok(TeamAccess::UpdateNeeded);
         }
         // The server takes nothing under a version older than one this device holds back, so the team's edits wait too.
         let behind_key_change = self.keys.version_behind_key_change(team).await?;

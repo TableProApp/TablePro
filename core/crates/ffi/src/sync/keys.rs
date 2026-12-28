@@ -35,6 +35,8 @@ pub enum LockCauseTag {
     AccountEnded,
     Unanchored,
     PersonalStopped,
+    // The account's keys are of a kind only a newer app reads: no approval, recovery or reset is offered.
+    UpdateNeeded,
 }
 
 impl From<LockCause> for LockCauseTag {
@@ -46,6 +48,7 @@ impl From<LockCause> for LockCauseTag {
             LockCause::AccountEnded => Self::AccountEnded,
             LockCause::Unanchored => Self::Unanchored,
             LockCause::PersonalStopped => Self::PersonalStopped,
+            LockCause::UpdateNeeded => Self::UpdateNeeded,
         }
     }
 }
@@ -282,6 +285,8 @@ pub enum MemberKeyStatusTag {
     AwaitingConfirmation,
     Holder,
     Alert,
+    // The member's keys are of a kind only a newer app reads.
+    UpdateNeeded,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -321,6 +326,8 @@ pub struct TeamKeysInfo {
     pub sole_confirmer: bool,
     pub members: Vec<MemberKeysInfo>,
     pub stopped: Vec<StoppedDeviceInfo>,
+    // A newer key is of a kind only a newer app reads: no team key action is offered before an update.
+    pub needs_update: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -418,6 +425,7 @@ pub(crate) fn team_keys_info(keys: TeamKeys, names: &Names, me: AccountId) -> Te
         holders_known: keys.holders_known,
         roster_known: keys.roster_known,
         sole_confirmer: keys.sole_confirmer(me),
+        needs_update: keys.needs_update,
         members: keys
             .members
             .into_iter()

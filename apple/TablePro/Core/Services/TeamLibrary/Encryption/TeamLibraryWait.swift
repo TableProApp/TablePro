@@ -21,6 +21,7 @@ internal struct TeamLibraryWait: Equatable, Identifiable, Sendable {
         case encryptionRequired(after: Date)
         case keyStopped(TeamKeyStop)
         case keyEnded
+        case updateNeeded
         case itemsWaiting(Int)
         case itemsInTheClear(Int)
 
@@ -29,7 +30,8 @@ internal struct TeamLibraryWait: Equatable, Identifiable, Sendable {
             switch self {
             case .itemsWaiting, .itemsInTheClear: true
             case .notConfirmed, .noTeamKey, .noAccountKeys, .signInNeeded, .approvalNeeded, .rotationDue, .restartHeld,
-                 .undone, .serverTooOld, .encryptionRequired, .keyStopped, .keyEnded: false
+                 .undone, .serverTooOld, .encryptionRequired, .keyStopped, .keyEnded,
+                 .updateNeeded: false
             }
         }
     }
@@ -67,6 +69,7 @@ internal struct TeamLibraryWait: Equatable, Identifiable, Sendable {
         case .noAccountKeys: return .noAccountKeys
         case .approvalNeeded: return .approvalNeeded
         case .waitingForConfirmation: return .notConfirmed
+        case .updateNeeded: return .updateNeeded
         case .ready, .noTeamKey, .rotationDue, .restartHeld, .keyStopped, .keyEnded, nil: break
         }
         if status.state == .undone { return .undone }
@@ -77,7 +80,7 @@ internal struct TeamLibraryWait: Equatable, Identifiable, Sendable {
         case .restartHeld: return .restartHeld
         case .keyStopped(let stop): return .keyStopped(stop)
         case .keyEnded: return .keyEnded
-        case .ready, .signInNeeded, .noAccountKeys, .approvalNeeded, .waitingForConfirmation, nil: return nil
+        case .ready, .signInNeeded, .noAccountKeys, .approvalNeeded, .waitingForConfirmation, .updateNeeded, nil: return nil
         }
     }
 
@@ -88,6 +91,7 @@ internal struct TeamLibraryWait: Equatable, Identifiable, Sendable {
         case .rotationDue: .rotationDue
         case .keyStopped: .keyStopped(.unknown)
         case .keyEnded: .keyEnded
+        case .updateNeeded: .updateNeeded
         case .sealingUndone: .undone
         case .serverTooOld: .serverTooOld
         case .approvalNeeded: .approvalNeeded

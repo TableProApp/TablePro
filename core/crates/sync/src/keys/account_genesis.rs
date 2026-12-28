@@ -93,6 +93,9 @@ impl KeyService {
             if self.served_license_key() {
                 return Ok(KeyState::InteractiveSignInRequired);
             }
+            if self.account_needs_update(txn).await? {
+                return Ok(locked(LockCause::UpdateNeeded));
+            }
             if self.account_has_keys(txn).await? {
                 return Ok(KeyState::NeedsApproval {
                     request: pending_request(txn).await?,
@@ -108,6 +111,10 @@ impl KeyService {
                 false => KeyState::Unknown,
             });
         };
+        // Before the other locks: each of their ways out needs the account's newest keys.
+        if self.account_needs_update(txn).await? {
+            return Ok(locked(LockCause::UpdateNeeded));
+        }
         if self.is_unanchored() {
             return Ok(locked(LockCause::Unanchored));
         }

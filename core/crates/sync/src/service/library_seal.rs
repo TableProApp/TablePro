@@ -265,6 +265,9 @@ impl ServiceSync {
         if !writes(info.role) {
             return Ok(TeamPush::Waits(TeamLibraryError::NotWritable.code()));
         }
+        if self.keys.team_needs_update(team).await? {
+            return Ok(TeamPush::Waits(TeamLibraryError::UpdateNeeded.code()));
+        }
         if !ctx.keys_ready || !ctx.approved {
             return Ok(TeamPush::Waits(TeamLibraryError::NotConfirmed.code()));
         }
@@ -305,6 +308,9 @@ impl ServiceSync {
     }
 
     pub(super) async fn no_key_error(&self, team: TeamId) -> Result<TeamLibraryError, SyncError> {
+        if self.keys.team_needs_update(team).await? {
+            return Ok(TeamLibraryError::UpdateNeeded);
+        }
         if self.team_has_no_key(team).await? {
             return Ok(TeamLibraryError::NoTeamKey);
         }
@@ -370,7 +376,9 @@ impl ServiceSync {
         {
             return Ok(met);
         }
-        Ok(if self.team_has_no_key(team).await? {
+        Ok(if self.keys.team_needs_update(team).await? {
+            TeamLibraryError::UpdateNeeded.code()
+        } else if self.team_has_no_key(team).await? {
             TeamLibraryError::NoTeamKey.code()
         } else {
             TeamLibraryError::NotConfirmed.code()

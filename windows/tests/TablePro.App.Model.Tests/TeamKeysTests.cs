@@ -42,6 +42,27 @@ public sealed class TeamKeysTests
         Assert.Equal(TeamKeyStatus.Holder, TeamKeysModel.StatusOf(Keys(), Admin));
     }
 
+    [Fact]
+    public async Task AKeyOnlyANewerTableProReadsAsksForTheUpdateAndOffersNoAction()
+    {
+        var waiting = Member("A", MemberKeyStatus.AwaitingConfirmation);
+        var newer = Member("B", MemberKeyStatus.UpdateNeeded);
+        var model = Model(Admin);
+        _calls.Keys = Keys(members: [waiting, newer]);
+        await model.LoadAsync();
+        Assert.Equal(TeamMemberAction.Confirm, model.ActionFor(waiting));
+        Assert.Null(model.ActionFor(newer));
+
+        _calls.Keys = _calls.Keys with { NeedsUpdate = true };
+        await model.LoadAsync();
+
+        Assert.Equal(TeamKeyStatus.UpdateNeeded, model.Status);
+        Assert.Null(model.ActionFor(waiting));
+        Assert.Equal(
+            TeamKeyStatus.UpdateNeeded,
+            TeamKeysModel.StatusOf(Keys(version: null, holder: false) with { RosterKnown = false, NeedsUpdate = true }, Owner));
+    }
+
     // Every member sees what someone who left could read, as the macOS app lists Credentials to Rotate.
     [Fact]
     public async Task TheCredentialsALeaverCouldReadAreListedForEveryMemberAndAFailedReadKeepsTheLast()

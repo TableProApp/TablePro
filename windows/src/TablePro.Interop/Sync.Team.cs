@@ -183,6 +183,9 @@ public enum MemberKeyStatus
     AwaitingConfirmation,
     Holder,
     Alert,
+
+    // The member's keys are ones only a newer TablePro reads.
+    UpdateNeeded,
 }
 
 public sealed record MemberKeys(
@@ -222,6 +225,9 @@ public sealed record TeamKeys(
 
     // False until a pass read the team's roster, as right after the web portal made the team (core ADR 0120).
     public bool RosterKnown { get; init; } = true;
+
+    // A newer key of the team, or of this account, is one only a newer TablePro reads (core ADR 0051, Key suites).
+    public bool NeedsUpdate { get; init; }
 }
 
 // A secret a member or device that left could read before it left, to change on the server it signs in to (core

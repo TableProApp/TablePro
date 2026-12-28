@@ -557,7 +557,7 @@ public sealed partial class TeamKeysView : UserControl
         var who = device.IsSelf
             ? Strings.Get("TeamStoppedOwnDevice")
             : Strings.Format("TeamStoppedDevice", device.Name ?? device.Email ?? Strings.Get("KeysUnnamedTeammate"));
-        var action = device.CanReconfirm
+        var action = device.CanReconfirm && model.Snapshot is { NeedsUpdate: false }
             ? ActionButton("TeamStoppedConfirm", "TeamConfirmAgain", () =>
                 RotateAsync(model, "TeamReconfirmTitle", "TeamReconfirmMessage"))
             : null;

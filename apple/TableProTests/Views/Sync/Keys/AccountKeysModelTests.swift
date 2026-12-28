@@ -732,7 +732,7 @@ struct AccountKeysModelTests {
 
     @Test("Each lock names its cause and offers only the ways back it leaves")
     func lockedStatesOfferTheirWayBack() {
-        let causes: [LockCauseTag] = [.deviceRemoved, .leftOutOfRotation, .ownAccountReset, .accountEnded, .unanchored, .personalStopped]
+        let causes: [LockCauseTag] = [.deviceRemoved, .leftOutOfRotation, .ownAccountReset, .accountEnded, .unanchored, .personalStopped, .updateNeeded]
 
         #expect(Set(causes.map(AccountKeysText.lockTitle)).count == causes.count)
         #expect(!AccountKeysText.canAskForApproval(.deviceRemoved))
@@ -741,6 +741,8 @@ struct AccountKeysModelTests {
         #expect(AccountKeysText.canAskForApproval(.ownAccountReset))
         #expect(!AccountKeysText.canRecover(.ownAccountReset))
         #expect(AccountKeysText.canRecover(.leftOutOfRotation))
+        #expect(!AccountKeysText.canAskForApproval(.updateNeeded))
+        #expect(!AccountKeysText.canRecover(.updateNeeded))
     }
 
     @Test("A refusal reads by its code, and the server's change code where it gave one")
@@ -750,6 +752,7 @@ struct AccountKeysModelTests {
         let taken = FakeAccountKeyFlows.failure("sync.rejected", sync: .rejected(code: "create_only"))
         #expect(AccountKeysText.message(for: taken) != AccountKeysText.message(for: FakeAccountKeyFlows.failure("sync.rejected")))
         #expect(AccountKeysText.message(for: FakeAccountKeyFlows.failure("sync.surprise")).contains("sync.surprise"))
+        #expect(AccountKeysText.message(for: FakeAccountKeyFlows.failure("keys.suite")) == AccountKeysText.lockMessage(.updateNeeded))
         #expect(!AccountKeysText.message(for: FakeAccountKeyFlows.failure("sync.key_device_changed")).contains("sync.key_device_changed"))
     }
 

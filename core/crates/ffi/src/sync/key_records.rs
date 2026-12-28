@@ -357,6 +357,7 @@ impl From<MemberKeyStatus> for MemberKeyStatusTag {
             MemberKeyStatus::AwaitingConfirmation => Self::AwaitingConfirmation,
             MemberKeyStatus::Holder => Self::Holder,
             MemberKeyStatus::Alert => Self::Alert,
+            MemberKeyStatus::UpdateNeeded => Self::UpdateNeeded,
         }
     }
 }

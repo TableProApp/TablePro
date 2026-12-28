@@ -95,6 +95,17 @@ struct ResetKeysModelTests {
         #expect(!model.resetsAfterSigningOut)
     }
 
+    @Test("Keys only a newer TablePro reads offer no reset, and a new sign-in would not help")
+    func keysPastThisVersionOfferNothing() async {
+        service.update { $0.keyState = .locked(cause: .updateNeeded) }
+        let model = model()
+
+        await model.load()
+
+        #expect(model.offeredKind == nil)
+        #expect(!model.resetsAfterSigningOut)
+    }
+
     @Test("A reset this Mac's lock refuses says to sign out, never that the server refused it")
     func lockedRefusalSaysSignOut() async {
         service.update { $0.failures["beginReset"] = [F.failure("sync.locked", sync: .locked(cause: .personalStopped))] }

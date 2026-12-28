@@ -32,6 +32,7 @@ internal struct AccountKeysPage: View {
     // Reset; 0106).
     private static func showsResets(_ state: KeyStateInfo?) -> Bool {
         switch state {
+        case .locked(.updateNeeded)?: false
         case .approved?, .needsApproval?, .locked?: true
         case .noKeys?, .noDeviceStore?, .unknown?, .notIncluded?, .interactiveSignInRequired?, nil: false
         }

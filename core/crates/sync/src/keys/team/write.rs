@@ -131,6 +131,7 @@ impl KeyService {
         let own = self.own_account(&mut *txn).await?.ok_or(SyncError::NotAllowed {
             what: "copy a certificate into a team before this device holds the account's keys",
         })?;
+        self.check_account_suite(&mut *txn).await?;
         let me = self.account();
         let in_team: BTreeSet<Version> = self
             .held_objects(&mut *txn, scope, KeyKind::Member)
@@ -186,6 +187,7 @@ impl KeyService {
     pub(super) async fn create_team(&self, team: TeamId) -> Result<(), SyncError> {
         let mut txn = self.begin().await?;
         let own = self.acting(&mut *txn).await?;
+        self.check_team_suite(&mut *txn, team, &[]).await?;
         let roster = self.roster_of(&mut *txn, team).await?;
         if roster.role != Some(Role::Owner) {
             return Err(rejected(RejectedCode::Role));
@@ -255,6 +257,7 @@ impl KeyService {
         let scope = ScopeName::Team(team);
         let mut txn = self.begin().await?;
         let (own, roster, book, row) = self.held_team(&mut *txn, team).await?;
+        self.check_team_suite(&mut *txn, team, &[account]).await?;
         if !roster.role.is_some_and(Role::manages_keys) {
             return Err(rejected(RejectedCode::Role));
         }
@@ -328,6 +331,13 @@ impl KeyService {
         let scope = ScopeName::Team(team);
         let mut txn = self.begin().await?;
         let (own, roster, book, row) = self.held_team(&mut *txn, team).await?;
+        let kept: Vec<AccountId> = roster
+            .members
+            .iter()
+            .map(|member| member.account)
+            .filter(|account| !remove.contains(account) && row.holders.iter().any(|holder| holder.account == *account))
+            .collect();
+        self.check_team_suite(&mut *txn, team, &kept).await?;
         let mut cache = FactsCache::default();
         let mut facts = ServiceFacts {
             service: self,
@@ -364,6 +374,7 @@ impl KeyService {
         let scope = ScopeName::Team(team);
         let mut txn = self.begin().await?;
         let (own, roster, book, row) = self.held_team(&mut *txn, team).await?;
+        self.check_team_suite(&mut *txn, team, confirm).await?;
         if roster.role != Some(Role::Owner) {
             return Err(rejected(RejectedCode::Role));
         }

@@ -121,6 +121,7 @@ public sealed partial class LocalizationTests
     [InlineData(TeamProblems.ServerTooOld)]
     [InlineData(TeamProblems.KeyStopped)]
     [InlineData(TeamProblems.KeyEnded)]
+    [InlineData(TeamProblems.UpdateNeeded)]
     [InlineData(TeamProblems.LeftInTheClear)]
     public void EveryTeamProblemIsWordedAsAProblem(string code)
     {

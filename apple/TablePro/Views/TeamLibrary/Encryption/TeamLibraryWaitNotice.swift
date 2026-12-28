@@ -10,12 +10,14 @@ internal enum TeamLibraryWaitAction: Equatable {
     case signIn
     case openEncryption
     case openTeam(id: String, name: String)
+    case update
 
     var title: String {
         switch self {
         case .signIn: LicenseNoticeAction.renewSignIn.title
         case .openEncryption: String(localized: "Open Encryption Settings")
         case .openTeam: String(localized: "Open Team Settings")
+        case .update: String(localized: "Check for Updates…")
         }
     }
 
@@ -31,6 +33,8 @@ internal enum TeamLibraryWaitAction: Equatable {
                 pane: .account,
                 routes: [.page(.accountTeams), .team(id: id, name: name)]
             ))
+        case .update:
+            UpdateCenter.shared.performAppUpdateAction()
         }
     }
 }
@@ -114,6 +118,11 @@ internal struct TeamLibraryWaitPresentation: Equatable {
                 ? String(localized: "The team key ended on this Mac. Create a new team and share the items there.")
                 : String(localized: "The team key ended on this Mac. Ask the owner to create a new team and share the items there.")
             action = team
+        case .updateNeeded:
+            severity = .warning
+            title = Self.format(String(localized: "Update TablePro to change “%@”"), wait)
+            detail = String(localized: "The team key was changed by a newer version of TablePro. Changes stay on this Mac until you update it.")
+            action = .update
         case .itemsInTheClear(let count):
             severity = .info
             title = Self.format(String(localized: "“%@” isn't fully encrypted"), wait)

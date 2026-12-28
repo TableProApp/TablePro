@@ -51714,6 +51714,9 @@
         }
       }
     },
+    "A newer version of TablePro on another device changed your keys. Update TablePro on this Mac to sync again. Nothing on this Mac is lost." : {
+
+    },
     "A node cannot be moved. Add it under the new key and delete this one." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -482126,6 +482129,9 @@
     "The team key of “%@” was started over" : {
 
     },
+    "The team key was changed by a newer version of TablePro. Changes stay on this Mac until you update it." : {
+
+    },
     "The Team Key Was Started Over" : {
       "localizations" : {
         "fr" : {
@@ -488415,6 +488421,9 @@
           }
         }
       }
+    },
+    "These keys were changed by a newer version of TablePro. Update TablePro on this Mac to use them." : {
+
     },
     "These messages use the %@ compression codec, which TablePro cannot read." : {
       "extractionState" : "manual",
@@ -526842,6 +526851,9 @@
         }
       }
     },
+    "Update Needed" : {
+
+    },
     "Update Now" : {
       "localizations" : {
         "fr" : {
@@ -527220,6 +527232,9 @@
           }
         }
       }
+    },
+    "Update TablePro to change “%@”" : {
+
     },
     "Update the %@ driver in Settings > Extensions to run this from an external client." : {
       "localizations" : {
@@ -532472,6 +532487,9 @@
           }
         }
       }
+    },
+    "Uses a newer TablePro. Update this Mac to share keys with this person." : {
+
     },
     "Uses an old version of TablePro" : {
 
@@ -549946,6 +549964,9 @@
           }
         }
       }
+    },
+    "Your Keys Need a Newer TablePro" : {
+
     },
     "Your keys stay as they are, and the new recovery key you saved for this reset won't work." : {
       "localizations" : {

@@ -164,7 +164,7 @@ internal final class ResetKeysModel: ObservableObject {
         guard case .locked(let cause) = keyState else { return false }
         switch cause {
         case .deviceRemoved, .accountEnded, .unanchored, .personalStopped: return true
-        case .leftOutOfRotation, .ownAccountReset: return false
+        case .leftOutOfRotation, .ownAccountReset, .updateNeeded: return false
         }
     }
 

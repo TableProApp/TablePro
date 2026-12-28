@@ -21,6 +21,9 @@ public sealed record KeysTeam(string Id, string? Name, TeamRole? Role)
 public enum TeamKeyStatus
 {
     Ended,
+
+    // A newer key is one only a newer TablePro reads, so no key action is offered.
+    UpdateNeeded,
     StoppedCatchUp,
     RestoreWait,
     RestartHeld,
@@ -139,6 +142,11 @@ public sealed class TeamKeysModel
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(team);
+        if (snapshot.NeedsUpdate && snapshot.State != TeamKeyState.Ended)
+        {
+            return TeamKeyStatus.UpdateNeeded;
+        }
+
         switch (snapshot.State)
         {
             case TeamKeyState.Ended:
@@ -188,7 +196,8 @@ public sealed class TeamKeysModel
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(team);
-        return team.ManagesKeys && snapshot.State == TeamKeyState.Ok && snapshot.Holder && snapshot.Version is not null;
+        return team.ManagesKeys && snapshot.State == TeamKeyState.Ok && snapshot.Holder && snapshot.Version is not null
+            && !snapshot.NeedsUpdate;
     }
 
     public TeamMemberAction? ActionFor(MemberKeys member)
