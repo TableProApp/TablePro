@@ -125,7 +125,7 @@ extension RowEditingCoordinator {
             }
 
             if deleteConfirmation.isRequired {
-                let preview = await previewCascade(of: plan)
+                let preview = await previewCascade(of: plan, rowMatchPolicy: savingManager.rowMatchPolicy)
                 // The window stays live while counting, and an edit made meanwhile is not in the plan.
                 let planIsCurrent = PlannedEdits(savingManager.pending) == confirmingChanges
                 var choice = BulkDeleteAlert.Choice.cancel
@@ -668,8 +668,8 @@ extension RowEditingCoordinator {
         }
     }
 
-    private func previewCascade(of plan: DataWritePlan) async -> CascadeDeletePreview? {
-        guard var root = CascadeDeleteRoot(operations: plan.rowOperations) else { return nil }
+    private func previewCascade(of plan: DataWritePlan, rowMatchPolicy: RowMatchPolicy) async -> CascadeDeletePreview? {
+        guard var root = CascadeDeleteRoot(operations: plan.rowOperations, rowMatchPolicy: rowMatchPolicy) else { return nil }
         guard let scope = plan.cascadeScope else { return CascadeDeletePreview(outcome: .unavailable) }
         if let target = plan.viewTarget { root = root.onBaseTable(of: target) }
         guard var environment = CascadeDeletePreviewer.Environment.live(scope: scope, databaseType: plan.databaseType)
