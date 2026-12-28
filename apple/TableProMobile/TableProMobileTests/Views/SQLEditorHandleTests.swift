@@ -303,13 +303,14 @@ private struct EditorDrawing {
     let image: UIImage
     let textView: UITextView
 
-    // Compares the pixel under a space with one past the end of its line, which the band never reaches.
+    // Compares the pixel under a space with one in the left inset of its line, which the band never reaches.
     func hasBand(atCharacter offset: Int) throws -> Bool {
         let start = try #require(textView.position(from: textView.beginningOfDocument, offset: offset))
         let end = try #require(textView.position(from: start, offset: 1))
         let rect = textView.firstRect(for: try #require(textView.textRange(from: start, to: end)))
         let inside = try pixel(at: CGPoint(x: rect.midX, y: rect.midY))
-        let outside = try pixel(at: CGPoint(x: textView.bounds.maxX - 40, y: rect.midY))
+        let inset = textView.bounds.minX + textView.textContainerInset.left / 2
+        let outside = try pixel(at: CGPoint(x: inset, y: rect.midY))
         return inside != outside
     }
 
