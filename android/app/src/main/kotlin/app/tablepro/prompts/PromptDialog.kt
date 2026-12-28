@@ -4,9 +4,12 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
@@ -77,9 +80,15 @@ private fun TextDialog(question: Question) {
     val cancel = @Composable { TextButton(onClick = question::dismiss) { Text(stringResource(R.string.cancel)) } }
     AlertDialog(
         onDismissRequest = question::dismiss,
-        modifier = Modifier.imePadding(),
-        // Between the bars and the keyboard, or its buttons could be behind that.
-        properties = DialogProperties(decorFitsSystemWindows = false),
+        // The window is as high as the screen and the dialog stands in what the bars and the keyboard leave of it: a
+        // window as high as the dialog is centered on the screen, and its buttons end up behind the keyboard.
+        modifier =
+            Modifier
+                .fillMaxHeight()
+                .then(if (isCramped) Modifier.imePadding() else Modifier.safeDrawingPadding())
+                .wrapContentHeight(),
+        // The window reaches above and below the dialog, where a touch would not close it as one beside it does.
+        properties = DialogProperties(dismissOnClickOutside = false, decorFitsSystemWindows = false),
         icon = if (isCramped) null else ({ Icon(painterResource(request.purpose.icon), contentDescription = null) }),
         title = if (isCramped) null else ({ Text(request.title()) }),
         text = {
