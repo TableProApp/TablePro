@@ -10,7 +10,9 @@ import androidx.compose.material3.TopAppBarColors
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
+import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -55,6 +57,20 @@ internal fun isWindowOnItsSide(): Boolean =
 @Composable
 internal fun barScrolling(): TopAppBarScrollBehavior =
     if (isTallWindow()) TopAppBarDefaults.pinnedScrollBehavior() else TopAppBarDefaults.enterAlwaysScrollBehavior()
+
+/** Keeps the bar of a form, which has Save in it. Only a keyboard that leaves no room for a field sends it away. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun formBarScrolling(): TopAppBarScrollBehavior {
+    val state = rememberTopAppBarState()
+    val isCramped = isCrampedByKeyboard()
+    LaunchedEffect(isCramped) { state.heightOffset = if (isCramped) state.heightOffsetLimit else 0f }
+    return if (isCramped) {
+        TopAppBarDefaults.enterAlwaysScrollBehavior(state)
+    } else {
+        TopAppBarDefaults.pinnedScrollBehavior(state)
+    }
+}
 
 /** A bar that leaves needs no color of its own, which would stay behind the clock as a patch over one of two pages. */
 @OptIn(ExperimentalMaterial3Api::class)

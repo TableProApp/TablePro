@@ -28,7 +28,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +55,7 @@ import app.tablepro.common.Placeholder
 import app.tablepro.common.SelectableContent
 import app.tablepro.common.aboveKeyboard
 import app.tablepro.common.barScrolling
+import app.tablepro.common.formBarScrolling
 import app.tablepro.common.isWindowOnItsSide
 import app.tablepro.common.withoutTop
 import app.tablepro.ffi.EditLock
@@ -162,9 +162,8 @@ fun RowScreen(
     modifier: Modifier = Modifier,
     isBeside: Boolean = false,
 ) {
-    // The form and the fields scroll apart, so the bar starts over with each.
     val isLow = isWindowOnItsSide()
-    val scrolling = key(uiState is RowUiState.Editing) { barScrolling() }
+    val scrolling = if (uiState is RowUiState.Editing) formBarScrolling() else barScrolling()
     val viewing = (uiState as? RowUiState.Viewing)?.takeIf { it.hasPrevious || it.hasNext }
     Scaffold(
         modifier = modifier.nestedScroll(scrolling.nestedScrollConnection),

@@ -17,7 +17,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +42,7 @@ import app.tablepro.common.Placeholder
 import app.tablepro.common.ProgressLine
 import app.tablepro.common.SayDialog
 import app.tablepro.common.errorDetails
+import app.tablepro.common.formBarScrolling
 import app.tablepro.common.rememberMessages
 import app.tablepro.common.scrollingContent
 import app.tablepro.ffi.EndpointInfo
@@ -110,7 +110,7 @@ fun ConnectionFormScreen(
 ) {
     val form = uiState as? ConnectionFormUiState.Editing
     val anchors = remember { FormAnchors() }
-    val scrolling = TopAppBarDefaults.pinnedScrollBehavior()
+    val scrolling = formBarScrolling()
     val scope = rememberCoroutineScope()
     var asksToDiscard by rememberSaveable { mutableStateOf(false) }
 
