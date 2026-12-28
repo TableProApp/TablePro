@@ -782,4 +782,43 @@ struct SQLRowToStatementConverterTests {
             == "INSERT INTO [t] ([id], [v]) VALUES (N'1', N'7');")
         #expect(converter.generateUpdates(rows: [row("7")]) == "UPDATE [t] SET [v] = int(7) WHERE [id] = N'1';")
     }
+
+    // A session with Oracle's own NLS_DATE_FORMAT refuses '2020-01-31 01:00:00' with ORA-01861.
+    private func typedConverter(
+        keys: [String] = ["d"], rowMatchPolicy: RowMatchPolicy = .none
+    ) throws -> SQLRowToStatementConverter {
+        try SQLRowToStatementConverter(
+            tableName: "t", columns: ["d", "n", "x"], columnTypeNames: ["TIMESTAMP(0)", "NUMBER", nil],
+            primaryKeyColumns: keys, databaseType: .oracle, rowMatchPolicy: rowMatchPolicy,
+            dialect: Self.postgresDialect,
+            typedLiteral: { value, type in value.asText == "x" ? nil : "\(type)<\(value.asText ?? "")>" }
+        )
+    }
+
+    @Test("The driver writes each value for its column's type, in INSERT, SET and both kinds of WHERE")
+    func columnTypes() throws {
+        let stored: [PluginCellValue] = ["2020", "1", "a"]
+        #expect(try typedConverter().generateInserts(rows: plain([stored]))
+            == "INSERT INTO \"t\" (\"d\", \"n\", \"x\") VALUES (TIMESTAMP(0)<2020>, NUMBER<1>, 'a');")
+        #expect(try typedConverter().generateInserts(rows: plain([["x", nil, "a"]]))
+            == "INSERT INTO \"t\" (\"d\", \"n\", \"x\") VALUES ('x', NULL, 'a');")
+        #expect(try typedConverter().insertScript(rows: [stored], rowsPerStatement: 1)
+            == "INSERT INTO \"t\" (\"d\", \"n\", \"x\") VALUES (TIMESTAMP(0)<2020>, NUMBER<1>, 'a');")
+
+        let edited = SQLRowToStatementConverter.SourceRow(values: ["2021", "2", "a"], storedValues: stored)
+        #expect(try typedConverter().generateUpdates(rows: [edited])
+            == "UPDATE \"t\" SET \"d\" = TIMESTAMP(0)<2021>, \"n\" = NUMBER<2>, \"x\" = 'a' WHERE \"d\" = TIMESTAMP(0)<2020>;")
+        #expect(try typedConverter(keys: []).generateUpdates(rows: [edited]).hasSuffix(
+            "WHERE \"d\" = TIMESTAMP(0)<2020> AND \"n\" = NUMBER<1> AND \"x\" = 'a';"
+        ))
+    }
+
+    @Test("A value's own type counts before its column's, and a column matched as text is compared with text")
+    func columnTypesGiveWay() throws {
+        let own = SQLRowToStatementConverter.SourceRow(values: ["2020", "1", "a"], valueTypes: [0: "DATE"])
+        #expect(try typedConverter().generateInserts(rows: [own]).contains("VALUES (DATE<2020>, NUMBER<1>, 'a')"))
+        #expect(try typedConverter(keys: [], rowMatchPolicy: RowMatchPolicy(textColumns: ["n"]))
+            .generateUpdates(rows: plain([["2020", "1", "a"]]))
+            .hasSuffix("WHERE \"d\" = TIMESTAMP(0)<2020> AND CONCAT(\"n\") = '1' AND \"x\" = 'a';"))
+    }
 }

@@ -935,8 +935,9 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
     func streamRows(query: String, context: PluginStatementContext) -> AsyncThrowingStream<PluginStreamElement, Error>
     func streamExportRows(query: String, context: PluginStatementContext) -> AsyncThrowingStream<PluginExportStreamElement, Error>
 
-    // A SQL literal that stores `value` as the type `PluginQueryResult.valueTypes` gave for it. Nil when that type does
-    // not hold the value whole, and the host then writes the value as any other.
+    // A SQL literal that stores `value` as the type `PluginQueryResult.valueTypes` gave for it, or as its column's type.
+    // Nil when that type does not hold the value whole or needs no literal of its own, and the host then writes the
+    // value as any other.
     func literal(for value: PluginCellValue, valueType: String) -> String?
 }
 

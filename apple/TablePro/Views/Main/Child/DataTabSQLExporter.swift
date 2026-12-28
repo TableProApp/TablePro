@@ -104,6 +104,7 @@ final class DataTabSQLExporter: DataGridSQLExporting {
                     tableName: tableName,
                     schemaName: schemaName,
                     columns: projection.columns(rows.columns),
+                    columnTypeNames: projection.columnTypes(rows.columnTypes).map(\.rawType),
                     primaryKeyColumns: keys,
                     databaseType: databaseType,
                     unwritableColumns: unwritable,
@@ -140,6 +141,7 @@ final class DataTabSQLExporter: DataGridSQLExporting {
                     tableName: tableName,
                     schemaName: schemaName,
                     columns: rows.columns,
+                    columnTypeNames: rows.columnTypes.map(\.rawType),
                     primaryKeyColumns: keys,
                     databaseType: databaseType,
                     unwritableColumns: unassignable,
@@ -185,7 +187,8 @@ final class DataTabSQLExporter: DataGridSQLExporting {
                 stringLiteralPrefix: SQLStringLiteralPrefix.forDatabaseType(databaseType),
                 stringEscapes: escapes,
                 booleanLiteralStyle: booleans,
-                databaseType: databaseType
+                databaseType: databaseType,
+                typedLiteral: driver?.literal
             ).generateInClause(rows: values.map { [$0] })
         }
     }

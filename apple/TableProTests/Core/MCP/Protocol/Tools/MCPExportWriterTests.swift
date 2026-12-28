@@ -97,6 +97,21 @@ struct MCPSqlExportDialectTests {
         binaryStyle: .zeroX
     )
 
+    @Test("The connected driver writes a value for its column's type")
+    func typedLiterals() {
+        var dialect = postgres
+        dialect.typedLiteral = { value, type in value.asText == "x" ? nil : "\(type)<\(value.asText ?? "")>" }
+        let sql = MCPSqlExportWriter.write(
+            table: "t", columns: ["d", "n", "x"], columnTypeNames: ["DATE", "NUMBER", nil],
+            rows: [[.text("2020"), .number("1"), .text("a")], [.text("x"), .null, .binary(Data([1]))]],
+            dialect: dialect
+        )
+        #expect(sql == """
+            INSERT INTO "t" ("d", "n", "x") VALUES (DATE<2020>, NUMBER<1>, 'a');
+            INSERT INTO "t" ("d", "n", "x") VALUES ('x', NULL, decode('01', 'hex'));
+            """)
+    }
+
     @Test("The dialect is resolved from the connection type, not assumed to be MySQL")
     func dialectComesFromTheConnectionType() throws {
         let resolvedPostgres = try #require(MCPSqlExportDialect.resolve(for: .postgresql))

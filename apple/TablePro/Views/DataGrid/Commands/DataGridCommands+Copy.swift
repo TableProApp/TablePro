@@ -179,7 +179,8 @@ extension DataGridCommands {
     // Without an owner's driver the engine's grammar escapes: MySQL and ClickHouse read a backslash as one.
     private func inClause(values: [PluginCellValue], column: DataGridColumn) -> DataGridStatementBuilder {
         let traits = configuration.traits
-        let session = traits.connectionScope.flatMap { DatabaseManager.shared.sessionDriver(holding: $0) }?.sessionLexicalState
+        let driver = traits.connectionScope.flatMap { DatabaseManager.shared.sessionDriver(holding: $0) }
+        let session = driver?.sessionLexicalState
         let columnType = column.type ?? .text(rawType: nil)
         let (prefix, databaseType) = (traits.stringLiteralPrefix, traits.databaseType)
         let escapes = databaseType.map { SQLLexicalResolver.keptTextStringEscapes(for: $0, session: session) } ?? .standard
@@ -192,7 +193,8 @@ extension DataGridCommands {
                 stringLiteralPrefix: prefix,
                 stringEscapes: escapes,
                 booleanLiteralStyle: booleans,
-                databaseType: databaseType
+                databaseType: databaseType,
+                typedLiteral: driver?.literal
             ).generateInClause(rows: values.map { [$0] })
         }
     }
