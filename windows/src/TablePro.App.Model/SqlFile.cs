@@ -91,9 +91,13 @@ public static class SqlFile
     public static SqlFileRead Read(string path)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
-        // Taken before the bytes, so a write in between reads as a change later rather than going unseen.
-        var stamp = Stamp(path) ?? throw new FileNotFoundException(null, path);
-        var (text, format) = Decode(File.ReadAllBytes(path));
+        var (stamp, bytes) = HeldFile.Retry(() =>
+        {
+            // Taken before the bytes, so a write in between reads as a change later rather than going unseen.
+            var stamp = Stamp(path) ?? throw new FileNotFoundException(null, path);
+            return (stamp, File.ReadAllBytes(path));
+        });
+        var (text, format) = Decode(bytes);
         return new SqlFileRead(text, format, stamp);
     }
 
@@ -138,6 +142,7 @@ public static class SqlFile
         var temporary = Path.Combine(
             Path.GetDirectoryName(full) ?? string.Empty,
             $".{Path.GetFileName(full)}.{Path.GetRandomFileName()}.tmp");
+        var replaced = Stamp(full);
         var moved = false;
         try
         {
@@ -153,21 +158,25 @@ public static class SqlFile
                 stream.Flush(flushToDisk: true);
             }
 
+            // Another program that writes the file while this waits is not overwritten: the save fails, and the next one asks.
             // Replace keeps the file's own attributes and access list, which a move would swap for the folder's.
-            if (File.Exists(full))
+            HeldFile.Retry(() =>
             {
-                File.Replace(temporary, full, destinationBackupFileName: null, ignoreMetadataErrors: false);
-            }
-            else
-            {
-                File.Move(temporary, full);
-            }
-
+                if (File.Exists(full))
+                {
+                    File.Replace(temporary, full, destinationBackupFileName: null, ignoreMetadataErrors: false);
+                }
+                else
+                {
+                    File.Move(temporary, full);
+                }
+            }, goesOn: () => Stamp(full) is not { } now || now == replaced);
             moved = true;
         }
         finally
         {
-            if (!moved)
+            // A replace that fails halfway can leave the new file as the only copy.
+            if (!moved && (replaced is null || File.Exists(full)))
             {
                 TryDelete(temporary);
             }

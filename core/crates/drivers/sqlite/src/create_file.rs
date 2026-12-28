@@ -43,7 +43,7 @@ pub(crate) fn replace(path: &Path) -> Result<(), DriverError> {
         let _ = std::fs::remove_file(&temporary);
         return Err(file_error(error.kind(), path));
     }
-    if let Err(error) = std::fs::rename(&temporary, path) {
+    if let Err(error) = tablepro_core::rename_over(&temporary, path) {
         let _ = std::fs::remove_file(&temporary);
         return Err(rename_error(&error, path));
     }
