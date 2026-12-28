@@ -15,8 +15,7 @@ extension NSSegmentedControl {
             return true
         }
         #endif
-        // macOS 26 fills non-toolbar segmented controls with the accent color when no bezel color is set;
-        // use the system's unemphasized selection color so tab switchers stay neutral instead of competing with focus.
+        // macOS 26 fills the selected segment with the accent color outside a toolbar, where it reads as a value.
         if !inToolbar, #available(macOS 26.0, *) {
             selectedSegmentBezelColor = .unemphasizedSelectedContentBackgroundColor
         }
