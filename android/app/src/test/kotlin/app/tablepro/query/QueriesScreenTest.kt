@@ -1,10 +1,15 @@
 package app.tablepro.query
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.tablepro.interop.TableProException
 import app.tablepro.model.query.DeleteQuestion
@@ -88,6 +93,25 @@ class QueriesScreenTest {
         assertEquals(listOf("confirm a"), asked)
     }
 
+    @Test
+    fun `the query that is open stays in view when it goes to the top`() {
+        val old = List(30) { item("$it", "SELECT $it") }
+        var queries by mutableStateOf(old)
+        var current by mutableStateOf("3")
+        show(current = { current }) { QueriesUiState(QueriesContent.Loaded(queries)) }
+
+        repeat(3) {
+            queries = listOf(item("a$it", "SELECT new $it")) + queries
+            current = "a$it"
+            compose.onNodeWithText("SELECT new $it").assertIsDisplayed()
+        }
+
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(20)
+        queries = listOf(item("20", "SELECT 20")) + queries.filterNot { it.id == "20" }
+        current = "20"
+        compose.onNodeWithText("SELECT 20").assertIsDisplayed()
+    }
+
     private fun item(
         id: String,
         title: String,
@@ -95,23 +119,28 @@ class QueriesScreenTest {
         transaction: TransactionState = TransactionState.None,
     ) = QueryItem(id, title, System.currentTimeMillis(), isRunning, transaction)
 
-    private fun show(uiState: QueriesUiState) =
-        compose.setContent {
-            TableProTheme {
-                QueriesScreen(
-                    bar = WorkspaceBarState(shopConnection),
-                    on = WorkspaceBarActions(),
-                    uiState = uiState,
-                    actions =
-                        QueriesActions(
-                            onOpen = { asked += "open $it" },
-                            onNew = { asked += "new" },
-                            onDelete = { asked += "delete $it" },
-                            onConfirmDelete = { asked += "confirm $it" },
-                            onUndoDelete = { asked += "undo" },
-                            onRetry = { asked += "retry" },
-                        ),
-                )
-            }
+    private fun show(uiState: QueriesUiState) = show(current = { null }) { uiState }
+
+    private fun show(
+        current: () -> String?,
+        uiState: () -> QueriesUiState,
+    ) = compose.setContent {
+        TableProTheme {
+            QueriesScreen(
+                bar = WorkspaceBarState(shopConnection),
+                on = WorkspaceBarActions(),
+                uiState = uiState(),
+                current = current(),
+                actions =
+                    QueriesActions(
+                        onOpen = { asked += "open $it" },
+                        onNew = { asked += "new" },
+                        onDelete = { asked += "delete $it" },
+                        onConfirmDelete = { asked += "confirm $it" },
+                        onUndoDelete = { asked += "undo" },
+                        onRetry = { asked += "retry" },
+                    ),
+            )
         }
+    }
 }

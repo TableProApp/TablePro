@@ -215,11 +215,13 @@ private fun DeleteDialog(
     onDismiss: () -> Unit,
 ) {
     val count = connections.size
-    val files = connections.count(ConnectionItem::isFile)
+    val files = connections.filter(ConnectionItem::isFile)
     val body =
         listOfNotNull(
             pluralStringResource(R.plurals.delete_connections_body, count),
-            if (files > 0) pluralStringResource(R.plurals.delete_connections_files, files, files) else null,
+            files.firstOrNull()?.let {
+                pluralStringResource(R.plurals.delete_connections_files, files.size, files.size, it.name)
+            },
             stringResource(R.string.delete_connections_undo),
         ).joinToString("\n\n")
     AlertDialog(

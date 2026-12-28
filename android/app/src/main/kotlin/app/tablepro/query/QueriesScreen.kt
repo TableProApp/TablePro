@@ -20,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -171,6 +172,14 @@ fun QueriesScreen(
     }
 }
 
+/** Whether the item is in full view, and not behind a bar. */
+private fun LazyListState.shows(index: Int): Boolean =
+    with(layoutInfo) {
+        visibleItemsInfo.any {
+            it.index == index && it.offset >= 0 && it.offset + it.size <= viewportEndOffset - afterContentPadding
+        }
+    }
+
 @Composable
 private fun Queries(
     queries: List<QueryItem>,
@@ -182,7 +191,9 @@ private fun Queries(
     // Typing in a query takes it to the top, which may be out of sight.
     val place = queries.indexOfFirst { it.id == current }
     LaunchedEffect(current, place) {
-        if (place >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == place }) list.animateScrollToItem(place)
+        // Until the next frame the list still has the places from before.
+        withFrameNanos { }
+        if (place >= 0 && !list.shows(place)) list.animateScrollToItem(place)
     }
     LazyColumn(Modifier.fillMaxSize(), list, contentPadding = insets) {
         items(queries, key = { it.id }) { query ->

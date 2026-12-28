@@ -35,7 +35,7 @@
         <item quantity="other">Their saved passwords, queries and history are deleted too.</item>
     </plurals>
     <plurals name="delete_connections_files">
-        <item quantity="one">So is its database file in this app. If you still need what’s in it, save a copy first.</item>
+        <item quantity="one">So is the database file of “%2$s” in this app. If you still need what’s in it, save a copy first.</item>
         <item quantity="other">So are %1$d database files in this app. If you still need what’s in them, save copies first.</item>
     </plurals>
     <string name="delete_connections_undo">You can’t undo this.</string>
