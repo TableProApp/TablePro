@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use tablepro_core::ddl::ddl_sql::column_list;
 use tablepro_core::ddl::{BuildDdlError, ColumnDefinition, ColumnVisibility, IdentityStyle};
@@ -25,11 +25,13 @@ pub(super) enum Temporary {
     Session,
 }
 
-// What the columns' own definitions leave out: the names of NOT NULL constraints, and where an identity's sequence is.
+// What the columns' own definitions leave out: the names of NOT NULL constraints, where an identity's sequence is, and
+// which text columns would take another collation from their schema.
 #[derive(Debug, Default)]
 pub(super) struct ColumnFacts {
     pub(super) not_null: HashMap<String, Option<String>>,
     pub(super) identity_options: HashMap<String, String>,
+    pub(super) session_collated: HashSet<String>,
 }
 
 pub(super) fn create_table(
@@ -68,6 +70,8 @@ fn column_sql(
     let mut sql = format!("{} {}", quote(&info.name), type_sql(dialect, &info.name, declared)?);
     if let Some(collation) = &attributes.collation {
         sql.push_str(&format!(" {}", collate_sql(&info.name, collation)?));
+    } else if facts.session_collated.contains(&info.name) {
+        sql.push_str(" COLLATE USING_NLS_COMP");
     }
     if attributes.visibility == ColumnVisibility::Invisible {
         sql.push_str(" INVISIBLE");
@@ -466,14 +470,24 @@ mod tests {
             collated("BINARY_CI").unwrap(),
             "CREATE TABLE \"SHOP\".\"ORDERS\" (\n    \"CODE\" VARCHAR2(20 CHAR) COLLATE BINARY_CI INVISIBLE\n)"
         );
-        assert_eq!(
-            collated("USING_NLS_COMP").unwrap(),
-            "CREATE TABLE \"SHOP\".\"ORDERS\" (\n    \"CODE\" VARCHAR2(20 CHAR) COLLATE USING_NLS_COMP INVISIBLE\n)"
-        );
         assert!(matches!(
             collated("BINARY, b NUMBER"),
             Err(BuildDdlError::Refused { .. })
         ));
+    }
+
+    #[test]
+    fn a_column_that_compares_by_the_session_says_so_where_its_schema_would_not() {
+        let columns = [column("CODE", "VARCHAR2(20 CHAR)"), column("QTY", "NUMBER")];
+        let facts = ColumnFacts {
+            session_collated: HashSet::from(["CODE".to_owned()]),
+            ..ColumnFacts::default()
+        };
+
+        assert_eq!(
+            create_table(&dialect(), &table(), None, &columns, &facts).unwrap(),
+            "CREATE TABLE \"SHOP\".\"ORDERS\" (\n    \"CODE\" VARCHAR2(20 CHAR) COLLATE USING_NLS_COMP,\n    \"QTY\" NUMBER\n)"
+        );
     }
 
     #[test]
