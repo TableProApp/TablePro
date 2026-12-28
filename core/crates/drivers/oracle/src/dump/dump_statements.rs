@@ -466,6 +466,10 @@ mod tests {
             collated("BINARY_CI").unwrap(),
             "CREATE TABLE \"SHOP\".\"ORDERS\" (\n    \"CODE\" VARCHAR2(20 CHAR) COLLATE BINARY_CI INVISIBLE\n)"
         );
+        assert_eq!(
+            collated("USING_NLS_COMP").unwrap(),
+            "CREATE TABLE \"SHOP\".\"ORDERS\" (\n    \"CODE\" VARCHAR2(20 CHAR) COLLATE USING_NLS_COMP INVISIBLE\n)"
+        );
         assert!(matches!(
             collated("BINARY, b NUMBER"),
             Err(BuildDdlError::Refused { .. })

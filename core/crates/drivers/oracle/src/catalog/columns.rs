@@ -17,8 +17,9 @@ use crate::session::Session;
 const COLUMNS_SQL: &str = "SELECT c.column_name, c.data_type, c.data_length, c.data_precision, c.data_scale, \
         c.char_length, c.char_used, c.data_type_owner, c.data_type_mod, {vector_info}, c.nullable, \
         c.virtual_column, c.hidden_column, {default_on_null}, {on_null_update}, i.generation_type, \
-        i.identity_options, m.comments, k.column_name, c.table_name, {collation}, c.data_default \
+        i.identity_options, m.comments, k.column_name, c.table_name, {collation}, {table_collation}, c.data_default \
     FROM sys.all_tab_cols c \
+    {table_join} \
     LEFT JOIN {identities} i \
         ON i.owner = c.owner AND i.table_name = c.table_name AND i.column_name = c.column_name \
     LEFT JOIN sys.all_col_comments m \
@@ -40,14 +41,20 @@ fn columns_sql(server: &ServerInfo, of_table: &str) -> String {
         true => ("c.vector_info", "c.default_on_null_upd"),
         false => ("NULL", "'NO'"),
     };
-    let collation = match server.at_least(12, 2, 0) {
-        true => "c.collation",
-        false => "NULL",
+    let (collation, table_collation, table_join) = match server.at_least(12, 2, 0) {
+        true => (
+            "c.collation",
+            "t.default_collation",
+            "LEFT JOIN sys.all_all_tables t ON t.owner = c.owner AND t.table_name = c.table_name",
+        ),
+        false => ("NULL", "NULL", ""),
     };
     dictionary_sql(COLUMNS_SQL, server.major)
         .replace("{of_table}", of_table)
         .replace("{vector_info}", vector_info)
         .replace("{collation}", collation)
+        .replace("{table_collation}", table_collation)
+        .replace("{table_join}", table_join)
         .replace("{on_null_update}", on_null_update)
 }
 
@@ -105,7 +112,7 @@ fn column_definition(cells: &Cells<'_>, owner: &str) -> Result<ColumnDefinition,
         table_owner: owner.to_owned(),
     }
     .column_type();
-    let stored = cells.text(21).and_then(|text| stored_expression(&text));
+    let stored = cells.text(22).and_then(|text| stored_expression(&text));
     let identity = match cells.text(15).as_deref() {
         Some("ALWAYS") => IdentityStyle::GeneratedAlways,
         Some(_) => IdentityStyle::GeneratedByDefault,
@@ -148,10 +155,12 @@ fn column_definition(cells: &Cells<'_>, owner: &str) -> Result<ColumnDefinition,
         },
         identity,
         identity_seed: cells.text(16).as_deref().and_then(identity_seed),
-        collation: cells
-            .text(20)
-            .filter(|name| name != SESSION_COLLATION)
-            .map(|name| CollationName::new(None, name)),
+        // Compare against the table's own default so an explicit USING_NLS_COMP on another default is kept.
+        collation: cells.text(20).and_then(|name| {
+            let default = cells.text(21);
+            let default = default.as_deref().unwrap_or(SESSION_COLLATION);
+            (name != default).then(|| CollationName::new(None, name))
+        }),
         unmodeled: replaces_null.map(UnmodeledAttribute::new).into_iter().collect(),
         ..ColumnAttributes::default()
     };
@@ -202,9 +211,9 @@ fn identity_seed(options: &str) -> Option<IdentitySeed> {
 mod tests {
     use super::*;
 
-    fn read(collation: Value) -> ColumnDefinition {
+    fn read(collation: Value, table_collation: Value) -> ColumnDefinition {
         let text = |text: &str| Value::Text(text.to_owned());
-        let mut row = vec![Value::Null; 22];
+        let mut row = vec![Value::Null; 23];
         row[0] = text("C");
         row[1] = text("VARCHAR2");
         row[2] = Value::Int(20);
@@ -212,19 +221,37 @@ mod tests {
         row[10] = text("Y");
         row[19] = text("T");
         row[20] = collation;
-        row[21] = text("'x'");
+        row[21] = table_collation;
+        row[22] = text("'x'");
         column_definition(&Cells::new(&row, "ALL_TAB_COLS"), "SHOP").unwrap()
     }
 
     #[test]
-    fn a_column_says_how_its_text_compares_unless_the_session_does() {
-        let of = |collation: Value| read(collation).attributes.collation.map(|collation| collation.name);
+    fn a_column_says_how_its_text_compares_when_it_differs_from_its_table() {
+        let text = |name: &str| Value::Text(name.to_owned());
+        let of = |collation: Value, table_collation: Value| {
+            read(collation, table_collation)
+                .attributes
+                .collation
+                .map(|collation| collation.name)
+        };
 
-        assert_eq!(of(Value::Text("BINARY_CI".to_owned())).as_deref(), Some("BINARY_CI"));
-        assert_eq!(of(Value::Text("USING_NLS_COMP".to_owned())), None);
-        assert_eq!(of(Value::Null), None);
         assert_eq!(
-            read(Value::Null).info.default,
+            of(text("USING_NLS_COMP"), text("BINARY_CI")).as_deref(),
+            Some("USING_NLS_COMP")
+        );
+        assert_eq!(of(text("BINARY_CI"), text("BINARY_CI")), None);
+        assert_eq!(of(text("BINARY_AI"), text("BINARY_CI")).as_deref(), Some("BINARY_AI"));
+        assert_eq!(of(text("USING_NLS_COMP"), text("USING_NLS_COMP")), None);
+        assert_eq!(
+            of(text("BINARY_CI"), text("USING_NLS_COMP")).as_deref(),
+            Some("BINARY_CI")
+        );
+        assert_eq!(of(text("USING_NLS_COMP"), Value::Null), None);
+        assert_eq!(of(text("BINARY_CI"), Value::Null).as_deref(), Some("BINARY_CI"));
+        assert_eq!(of(Value::Null, text("BINARY_CI")), None);
+        assert_eq!(
+            read(Value::Null, Value::Null).info.default,
             ColumnDefault::Literal(Value::Text("x".to_owned()))
         );
     }
@@ -236,7 +263,11 @@ mod tests {
         for (major, minor, has_it) in [(11, 2, false), (12, 1, false), (12, 2, true), (19, 0, true)] {
             let sql = sql(major, minor);
             assert_eq!(sql.contains("c.collation"), has_it, "{major}.{minor}");
+            assert_eq!(sql.contains("t.default_collation"), has_it, "{major}.{minor}");
+            assert_eq!(sql.contains("LEFT JOIN sys.all_all_tables"), has_it, "{major}.{minor}");
             assert!(!sql.contains('{'), "{sql}");
+            let select_list = sql.split(" FROM ").next().unwrap();
+            assert!(select_list.trim_end().ends_with("c.data_default"), "{select_list}");
         }
     }
 
