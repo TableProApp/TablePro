@@ -23,7 +23,7 @@ pub use diff::{
 pub use held::Waiting;
 pub use hooks::{EngineEvents, EngineHooks};
 pub use scheduler::{Journal, JournalEntry, JournalIds, JournalObserver, Pass, SchedulerHandle, Wake, spawn};
-pub use settle::{Judgement, Settled, base_of, key_base, mode, settle, settle_moved};
+pub use settle::{Judgement, Settled, base_of, key_base, last_fields, mode, settle, settle_moved};
 pub use stop::{Fence, StopSignal};
 
 use crate::api::adapter::RecordAdapter;

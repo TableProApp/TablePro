@@ -437,7 +437,7 @@ pub struct BaseRow {
     pub epoch: Option<EpochId>,
     // A policy tombstone's base, which a revival patches on.
     pub deleted: Option<DeletedReason>,
-    // The fields as last agreed; None for create-once kinds.
+    // The fields as last agreed; None for create-once kinds and for a deletion of any but a team library item.
     pub fields: Option<Value>,
     // CloudKit's creation date of the record the base came from, in milliseconds; None on the service.
     pub created_ms: Option<i64>,

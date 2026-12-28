@@ -329,7 +329,12 @@ fn written(kind: Kind, base: Option<&BaseRow>, record: &LocalRecord) -> Option<P
     match base.deleted {
         // A `user` tombstone of a history entry is final (0051, Conflict rules).
         Some(DeletedReason::User) if kind.is_create_once() => None,
-        // A revival patches the tombstone's fields, which it carries none of.
+        // A revival patches the fields the server's tombstone kept, which it keeps for the team library alone and never
+        // sends (0051, Tombstones).
+        Some(_) if kind.is_team_library() => Some(PendingOp::Write {
+            fields: record.fields.clone(),
+            patch: merge_patch::over_deletion(&record.fields, schema(kind).fields, base.fields.as_ref()),
+        }),
         Some(_) => Some(whole()),
         None if kind.is_create_once() => None,
         None => {
@@ -421,6 +426,36 @@ mod tests {
         assert!(gone_over_tombstone.is_empty());
         assert!(over_live.pending.is_empty());
         assert_eq!(gone_over_live, vec![key]);
+    }
+
+    // The server applies the patch to the fields its tombstone kept, so only a null takes one away.
+    #[test]
+    fn a_team_library_item_added_back_leaves_nothing_of_the_removed_one() {
+        let kind = Kind::LibraryConnection;
+        let fields = json!({"name": "Shop", "host": "db", "sshConfig": {"enabled": true, "host": "b",
+            "jumpHosts": []}, "additionalFields": {"kept": "1"}});
+        let known = json!({"name": "Old", "host": "db", "sshConfig": {"enabled": true, "host": "a",
+            "jumpHosts": [{"host": "hop"}], "remoteFilePath": "/x"}, "tunnelCommand": {"method": "kubectl"},
+            "localOnly": true});
+        let unknown = json!({"name": "Old", "sshConfig": {"host": "a", "newer": 1}, "sslConfig": {"newer": 1},
+            "additionalFields": {"kept": "0", "gone": "1"}});
+        for (last, removed) in [(None, known), (Some(unknown.clone()), unknown)] {
+            let mut tombstone = base(kind, "c", json!({}));
+            tombstone.deleted = Some(DeletedReason::User);
+            tombstone.fields = last;
+            let record = LocalRecord {
+                record_id: "c".to_owned(),
+                fields: fields.clone(),
+                standing: Standing::Syncs,
+            };
+
+            let Some(PendingOp::Write { fields: sent, patch }) = written(kind, Some(&tombstone), &record) else {
+                panic!("an item added back is no write");
+            };
+
+            assert_eq!(sent, fields);
+            assert_eq!(merge_patch::apply(&removed, &patch), fields, "{removed}");
+        }
     }
 
     #[test]

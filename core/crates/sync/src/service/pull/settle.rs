@@ -24,7 +24,7 @@ use crate::api::state::{
     RowRange, Standing, Table,
 };
 use crate::api::transport::{DeletedReason, PulledRecord};
-use crate::engine::{Judgement, base_of, settle, settle_moved};
+use crate::engine::{Judgement, base_of, last_fields, settle, settle_moved};
 
 #[derive(Debug, Default)]
 struct SettleInputs {
@@ -426,14 +426,12 @@ impl ServiceSync {
                 })
             })
             .filter_map(|base| {
-                let here = here.iter().find(|held| held.id == base.key.record_id)?;
-                let theirs = before
-                    .iter()
-                    .find(|held| held.key == base.key)
-                    .and_then(|held| held.fields.clone());
+                here.iter().find(|held| held.id == base.key.record_id)?;
+                // With none of the team's here, the store's is the person's own, which gives way to no later one.
+                let theirs = before.iter().find(|held| held.key == base.key)?.fields.clone()?;
                 Some(TeamLibraryEnvelope {
                     id: base.key.record_id.clone(),
-                    fields: theirs.unwrap_or_else(|| here.fields.clone()),
+                    fields: theirs,
                 })
             })
             .collect();
@@ -505,26 +503,21 @@ impl ServiceSync {
     ) {
         let rows = inputs.approvals.get(&key).map_or(&[][..], Vec::as_slice);
         let open = inputs.conflicts.get(&key);
-        // A record held whole until the person decides is new to the device: a later copy merges as a create, never
-        // against a base the store does not hold.
         let awaiting = stored.is_none() && inputs.awaiting.contains(&key);
-        let (base_view, mine) = match open {
-            _ if awaiting => (None, None),
-            Some(row) => conflict::sides(row, base, stored),
-            None => (base.cloned(), stored.cloned()),
-        };
+        let (base_view, mine) = sides_of(open, base, stored, awaiting);
         // The merge reads the device's side as it would go up: with what the store cannot hold, and with what waits
         // for the person or was refused at the base's value while the store keeps the value the row held back, except
-        // the members an open conflict holds the device's own values of.
+        // the members an open conflict holds the device's own values of. A record the store lacks holds nothing back.
         let contested: Vec<String> = open.map(conflict::contested).unwrap_or_default();
         let under_contest = |field: &str| conflict::contests(&contested, field);
         let held_members: BTreeSet<String> = rows
             .iter()
-            .filter(|row| approval::holds_back(row, stored.map(|stored| &stored.fields)) && !under_contest(&row.field))
+            .filter(|row| stored.is_some_and(|stored| approval::holds_back(row, Some(&stored.fields))))
+            .filter(|row| !under_contest(&row.field))
             .map(|row| row.field.clone())
             .collect();
         let mine_side = mine.as_ref().map(|mine| mine.fields.clone());
-        let base_fields = base_view.as_ref().and_then(|base| base.fields.as_ref());
+        let base_fields = live_fields(base_view.as_ref());
         let mine = mine.map(|mine| LocalRecord {
             fields: local_view(kind, pull.scope, &mine.fields, base_fields, &held_members),
             ..mine
@@ -555,7 +548,7 @@ impl ServiceSync {
                     .as_ref()
                     .map(|view| conflict::overlay(view, mine_side.as_ref(), &names))
             } else {
-                mine_side
+                mine_side.clone()
             };
         }
         let undecided: BTreeSet<String> = rows
@@ -563,9 +556,18 @@ impl ServiceSync {
             .filter(|row| row.decision != ApprovalDecision::Approved)
             .map(|row| row.field.clone())
             .collect();
-        let stored_view = stored.map(|stored| {
-            unsettled::approval_view(kind, &stored.fields, base_fields, settled.kept.as_ref(), &undecided)
-        });
+        let stored_view = match stored {
+            Some(stored) => Some(unsettled::approval_view(
+                kind,
+                &stored.fields,
+                base_fields,
+                settled.kept.as_ref(),
+                &undecided,
+            )),
+            // A question the team's copy ends goes in as the device's own side with it, not held as the team's alone.
+            None if settled.conflict.is_none() => mine_side,
+            None => None,
+        };
         let stored_fields = stored_view.as_ref();
         let left_open = conflict::left_open(settled.conflict.as_ref());
         match (&settled.kept, &settled.store) {
@@ -579,7 +581,7 @@ impl ServiceSync {
                     writes
                         .held
                         .push(held(HeldReason::AwaitingApproval, key.clone(), record.clone()));
-                } else if stored_fields != Some(&split.fields) {
+                } else if stored.is_none() || stored_fields != Some(&split.fields) {
                     writes.store.push((
                         index,
                         record.clone(),
@@ -608,7 +610,7 @@ impl ServiceSync {
         if open.is_some() && settled.base.is_some() && settled.conflict.is_none() {
             writes.resolved.push(key.clone());
         }
-        writes.bases.extend(settled.base);
+        writes.bases.extend(with_last_fields(kind, settled.base, base));
         writes.conflicts.extend(settled.conflict);
         writes.unheld.push(key);
     }
@@ -683,6 +685,45 @@ impl ServiceSync {
             }
         }
         Ok(inputs)
+    }
+}
+
+fn live_fields(base: Option<&BaseRow>) -> Option<&serde_json::Value> {
+    base.filter(|base| base.deleted.is_none())
+        .and_then(|base| base.fields.as_ref())
+}
+
+fn with_last_fields(kind: Kind, next: Option<BaseRow>, base: Option<&BaseRow>) -> Option<BaseRow> {
+    next.map(|next| match next.deleted {
+        Some(_) => BaseRow {
+            fields: last_fields(kind, base),
+            ..next
+        },
+        None => next,
+    })
+}
+
+// A record held whole until the person decides is new to the device: a later copy merges as a create, never against a base
+// the store does not hold. A team's open conflict still has the device's side of it.
+fn sides_of(
+    open: Option<&ConflictRow>,
+    base: Option<&BaseRow>,
+    stored: Option<&LocalRecord>,
+    awaiting: bool,
+) -> (Option<BaseRow>, Option<LocalRecord>) {
+    match open {
+        // Under no tag, so the copy that waits is held again when a refill serves it once more.
+        Some(row) if awaiting && matches!(row.key.scope, ScopeName::Team(_)) => {
+            let (base, mine) = conflict::sides(row, base, stored);
+            let untagged = |base| BaseRow {
+                tag: ChangeTag::Service(String::new()),
+                ..base
+            };
+            (base.map(untagged), mine)
+        }
+        _ if awaiting => (None, None),
+        Some(row) => conflict::sides(row, base, stored),
+        None => (base.cloned(), stored.cloned()),
     }
 }
 
