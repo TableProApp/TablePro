@@ -4898,6 +4898,9 @@ New fingerprint: {2}</value>
   <data name="FileEncodingFailedMessage" xml:space="preserve">
     <value>The text holds {0}, which {1} can't store, so the file was left as it was. Save as... writes UTF-8.</value>
   </data>
+  <data name="FileChangedWhileSavingMessage" xml:space="preserve">
+    <value>Another program changed the file while it was being saved, so it was left as it is. Save as... keeps your text in a new file.</value>
+  </data>
   <data name="FileReloadFailedTitle" xml:space="preserve">
     <value>Couldn't reload {0}</value>
   </data>
