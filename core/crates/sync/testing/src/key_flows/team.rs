@@ -69,6 +69,7 @@ impl TeamFlows for FakeKeyFlows {
                     account: *account,
                     role: *role,
                     status: *status,
+                    holder: *status == MemberKeyStatus::Holder,
                 })
                 .collect(),
             // This fake holds one version at a time, so a holder held the version any report names.

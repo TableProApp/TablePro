@@ -137,8 +137,10 @@ impl KeyService {
     }
 
     // A device that is not approved, or locked for a cause another device's approval or R clears. An account that
-    // ended signs out first (0051, What cannot go back), and one past this build's suite updates first.
+    // ended signs out first (0051, What cannot go back), and one past this build's suite updates first, whatever else
+    // locks the device.
     pub(crate) async fn may_ask_again(&self, txn: &mut dyn StateTxn) -> Result<bool, SyncError> {
+        self.check_account_suite(txn).await?;
         Ok(match self.state_of_keys(txn).await? {
             KeyState::NeedsApproval { .. } => true,
             KeyState::Locked { cause } => !matches!(cause, LockCause::AccountEnded | LockCause::UpdateNeeded),

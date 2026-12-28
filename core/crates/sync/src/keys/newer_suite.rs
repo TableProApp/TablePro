@@ -4,7 +4,7 @@
 
 use tablepro_keys::KeysError;
 use tablepro_keys::body::KeyObject;
-use tablepro_keys::encoding::{AccountId, KeyPurpose, SUITE, TeamId, Version, WrapPurpose};
+use tablepro_keys::encoding::{AccountId, KeyDeviceId, KeyPurpose, SUITE, TeamId, Version, WrapPurpose};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
 use tablepro_keys::wrap::Recipient;
 
@@ -70,11 +70,6 @@ pub(crate) fn ends_by_itself(id: &KeyRecordId) -> bool {
     )
 }
 
-// The server never deletes these (0051, Key objects), so a deletion of one says nothing about the keys it names.
-pub(crate) fn never_deleted(id: &KeyRecordId) -> bool {
-    matches!(id.kind(), KeyKind::Account | KeyKind::Version | KeyKind::Member)
-}
-
 // A session's steps and a cancel go with a request or a reset, which a request past its expiry no longer is.
 pub(crate) fn worth_telling(row: &HeldRow, now_us: i64) -> bool {
     match key_id(&row.key.kind, &row.key.record_id).map(|id| id.kind()) {
@@ -99,7 +94,35 @@ pub(crate) async fn held_keys(txn: &mut dyn StateTxn, scope: ScopeName) -> Resul
     Ok(held)
 }
 
-fn needs_update() -> SyncError {
+// Held rows a flow waits for, which only an update or a snapshot without them ends.
+pub(crate) async fn holds_keys_back(txn: &mut dyn StateTxn, scope: ScopeName) -> Result<bool, SyncError> {
+    Ok(held_keys(txn, scope)
+        .await?
+        .iter()
+        .any(|row| key_id(&row.key.kind, &row.key.record_id).is_some_and(|id| !ends_by_itself(&id))))
+}
+
+// The scopes it forgot rows of. Each reads a snapshot next, which brings what the server still serves.
+pub(crate) async fn forget_held_keys(
+    txn: &mut dyn StateTxn,
+    forgets: impl Fn(ScopeName) -> bool,
+) -> Result<Vec<ScopeName>, SyncError> {
+    let mut left = Vec::new();
+    for row in txn.scan(&RowRange::Table(Table::Held)).await? {
+        if let Row::Held(held) = &row
+            && held.key.kind.is_key()
+            && forgets(held.key.scope)
+        {
+            if !left.contains(&held.key.scope) {
+                left.push(held.key.scope);
+            }
+            txn.delete(&row.key()).await?;
+        }
+    }
+    Ok(left)
+}
+
+pub(crate) fn needs_update() -> SyncError {
     KeysError::Suite { found: String::new() }.into()
 }
 
@@ -175,11 +198,15 @@ impl KeyService {
             return Ok(false);
         }
         let held = self.load_team(txn, team).await?.row().map(|row| row.version);
+        let av = self.pin(txn, self.account()).await?.map(|pin| pin.av);
         let me = Recipient::Account(self.account());
         Ok(ids.iter().any(|id| match id {
             KeyRecordId::Version(key) | KeyRecordId::Ring(key) => Some(key.version) > held,
             KeyRecordId::Wrap(target) => {
                 Some(target.version) > held || (target.recipient == me && Some(target.version) == held)
+            }
+            KeyRecordId::Member { account, av: newer } => {
+                *account == self.account() && av.is_some_and(|av| *newer > av)
             }
             _ => false,
         }))
@@ -221,17 +248,30 @@ impl KeyService {
         Ok(())
     }
 
-    // Before a replace: a device of the account whose certificate this build cannot read would be left out of it.
-    pub(crate) async fn check_device_suites(&self, txn: &mut dyn StateTxn) -> Result<(), SyncError> {
+    // The devices of the account whose certificate this build cannot read, which a rotation from here leaves out.
+    pub(crate) async fn devices_past_this_suite(&self, txn: &mut dyn StateTxn) -> Result<Vec<KeyDeviceId>, SyncError> {
         let av = self.pin(txn, self.account()).await?.map(|pin| pin.av);
-        let ids = self.held_ids(txn, ScopeName::Personal).await?;
-        if ids
-            .iter()
-            .any(|id| matches!(id, KeyRecordId::Device { av: held, .. } if Some(*held) >= av))
-        {
-            return Err(needs_update());
+        let mut devices: Vec<KeyDeviceId> = Vec::new();
+        for id in self.held_ids(txn, ScopeName::Personal).await? {
+            if let KeyRecordId::Device {
+                key_device, av: held, ..
+            } = id
+                && Some(held) >= av
+                && !devices.contains(&key_device)
+            {
+                devices.push(key_device);
+            }
         }
-        Ok(())
+        Ok(devices)
+    }
+
+    // Before a replace, which keeps every device it can.
+    pub(crate) async fn check_device_suites(&self, txn: &mut dyn StateTxn) -> Result<(), SyncError> {
+        if self.devices_past_this_suite(txn).await?.is_empty() {
+            Ok(())
+        } else {
+            Err(needs_update())
+        }
     }
 
     // Before a team key write: a key of the team wrapped to a certificate one of `accounts` left would lock them out.

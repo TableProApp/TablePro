@@ -564,7 +564,8 @@ pub trait TeamFlows: Send + Sync {
         unimplemented("keys.team_opens")
     }
 
-    // Whether a key of the team, or this account's own, moved to a suite this build does not know (0051, Key suites).
+    // Whether a key of the team, or this account's own, moved to a suite this build does not know, or a rotation the
+    // team is due waits for a member whose keys did (0051, Key suites).
     async fn team_needs_update(&self, team: TeamId) -> Result<bool, SyncError> {
         let _ = team;
         Ok(false)
@@ -1084,7 +1085,7 @@ impl TeamKeys {
             .iter()
             .any(|member| member.account == me && member.role.manages_keys())
             && !others().any(|member| member.role.manages_keys())
-            && others().any(|member| member.status == MemberKeyStatus::Holder)
+            && others().any(|member| member.holder)
     }
 }
 
@@ -1102,6 +1103,8 @@ pub struct MemberKeys {
     pub account: AccountId,
     pub role: Role,
     pub status: MemberKeyStatus,
+    // It holds the current version under no alert, whatever else `status` says: a rotation keeps it, or waits for it.
+    pub holder: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

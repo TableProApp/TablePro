@@ -23,6 +23,7 @@ use crate::api::key_flows::Roster;
 use crate::api::scopes::Role;
 use crate::api::state::{Holder, KeyVersionRow, KeyVersionState, Row, StateTxn};
 use crate::api::transport::{ChangeOutcome, RejectedCode};
+use crate::keys::newer_suite::needs_update;
 use crate::keys::{KeyService, MetRotation, OwnAccount, create_change};
 
 fn rejected(code: RejectedCode) -> SyncError {
@@ -331,13 +332,7 @@ impl KeyService {
         let scope = ScopeName::Team(team);
         let mut txn = self.begin().await?;
         let (own, roster, book, row) = self.held_team(&mut *txn, team).await?;
-        let kept: Vec<AccountId> = roster
-            .members
-            .iter()
-            .map(|member| member.account)
-            .filter(|account| !remove.contains(account) && row.holders.iter().any(|holder| holder.account == *account))
-            .collect();
-        self.check_team_suite(&mut *txn, team, &kept).await?;
+        self.check_team_suite(&mut *txn, team, &[]).await?;
         let mut cache = FactsCache::default();
         let mut facts = ServiceFacts {
             service: self,
@@ -347,6 +342,15 @@ impl KeyService {
         };
         if !book.own_holds(&mut facts).await? {
             return Err(KeysError::NotHolder.into());
+        }
+        // One this build cannot wrap to is left out only when the call names them.
+        if self
+            .holders_past_this_suite(&mut facts, team, &roster, &row.holders)
+            .await?
+            .iter()
+            .any(|account| !remove.contains(account))
+        {
+            return Err(needs_update());
         }
         let recipients =
             roster::rotation_recipients(self.origin(), &mut facts, &roster, &row.holders, self.account(), remove)

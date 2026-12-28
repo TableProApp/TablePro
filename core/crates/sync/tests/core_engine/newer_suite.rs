@@ -3,15 +3,16 @@
 
 use serde_json::{Value, json};
 use tablepro_keys::KeysError;
-use tablepro_keys::encoding::{AccountId, KeyDeviceId, TeamId, Version, random_uuid, uuid_to_wire};
-use tablepro_sync::api::control::SyncControl;
+use tablepro_keys::encoding::{AccountId, KeyDeviceId, KeyPurpose, TeamId, Version, random_uuid, uuid_to_wire};
+use tablepro_sync::api::control::{PassReason, SyncControl};
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::{
-    AccountFlows, ApprovalFlows, KeyState, LockCause, MemberKeyStatus, ResetFlows, ResetKind, TeamFlows,
+    AccountFlows, ApprovalFlows, CancelWith, DeviceFlows, KeyState, LockCause, MemberKeyStatus, ResetFlows, ResetKind,
+    ResetState, TeamFlows, TeamKeys,
 };
 use tablepro_sync::api::scopes::Role;
-use tablepro_sync::api::state::{HeldRow, Row, RowRange, Table};
+use tablepro_sync::api::state::{HeldRow, Row, RowKey, RowRange, StoppedCause, Table};
 use tablepro_sync::api::team_encryption::TeamAccess;
 use tablepro_sync::api::team_library::{TeamLibraryControl, TeamLibraryError};
 use tablepro_sync::keys::{Clock as _, SystemClock};
@@ -19,7 +20,7 @@ use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::ScopeOwner;
 
 use super::device::Device;
-use super::harness::new_account;
+use super::harness::{new_account, typed_back};
 use super::team_library_sealed::{FIRST, QUERY, World, id, publish, query, shared_world, sql};
 
 const NEWER: &str = "tp2";
@@ -329,12 +330,260 @@ async fn an_account_that_moves_past_this_suite_locks_an_approved_device_until_an
     assert!(needs_update(mac.keys.rotate_team(team, Vec::new()).await));
     assert!(mac.keys.team_keys(team).await.unwrap().needs_update);
 
-    // The server lost it, as in a restore: this device was still shown it.
+    // The server serves it no longer, so nothing says that the account moved.
     server.lose(ScopeOwner::Personal(account), "key.account", &format!("{me}/2"));
     server.expire_cursors();
     let _ = mac.try_pass().await;
     mac.pass().await;
+    assert_eq!(held(&mac, ScopeName::Personal).await, Vec::new());
+    assert!(matches!(mac.key_state().await, KeyState::Approved { .. }));
+    mac.keys.create_team_keys(other).await.unwrap();
+}
+
+const MADE_UP: &str = "tp65535";
+
+fn make_up(server: &FakeServer, account: AccountId, scope: ScopeName, kind: &str, id: &str) {
+    server.plant(owner_of(scope, account), kind_of(kind), id, json!({"suite": MADE_UP}));
+}
+
+#[tokio::test]
+async fn a_made_up_object_the_server_stops_serving_holds_nothing_back_once_the_app_starts_again() {
+    let server = FakeServer::new();
+    let (account, team, mac) = owner_with_team(&server).await;
+    let in_team = ScopeName::Team(team);
+    let certificate = format!("{}/2147483647", account.to_wire());
+    let version = format!("{}/team/2147483647", uuid_to_wire(team.0));
+    make_up(&server, account, ScopeName::Personal, "key.account", &certificate);
+    make_up(&server, account, in_team, "key.version", &version);
+    mac.pass().await;
     assert_eq!(mac.key_state().await, UPDATE_NEEDED);
+    assert!(mac.keys.team_keys(team).await.unwrap().needs_update);
+
+    server.lose(ScopeOwner::Personal(account), "key.account", &certificate);
+    server.lose(ScopeOwner::Team(team), "key.version", &version);
+    let mac = mac.restarted().await;
+    mac.pass().await;
+    mac.pass().await;
+
+    assert_eq!(held(&mac, ScopeName::Personal).await, Vec::new());
+    assert_eq!(held(&mac, in_team).await, Vec::new());
+    assert!(matches!(mac.key_state().await, KeyState::Approved { .. }));
+    assert!(!mac.keys.team_keys(team).await.unwrap().needs_update);
+    mac.keys.rotate_team(team, Vec::new()).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_held_key_the_server_still_serves_costs_one_snapshot_a_start() {
+    let server = FakeServer::new();
+    let (account, _, mac) = owner_with_team(&server).await;
+    let certificate = format!("{}/2", account.to_wire());
+    plant(&server, account, ScopeName::Personal, "key.account", &certificate);
+    let mac = mac.restarted().await;
+    mac.pass().await;
+
+    // Only a snapshot could show this.
+    server.lose(ScopeOwner::Personal(account), "key.account", &certificate);
+    mac.sync.run_pass(PassReason::Poll).await.unwrap();
+
+    assert_eq!(held(&mac, ScopeName::Personal).await.len(), 1);
+    assert_eq!(mac.key_state().await, UPDATE_NEEDED);
+}
+
+#[tokio::test]
+async fn signing_out_or_a_replaced_row_drops_every_held_key() {
+    for replaced in [false, true] {
+        let server = FakeServer::new();
+        let (account, team, mac) = owner_with_team(&server).await;
+        let in_team = ScopeName::Team(team);
+        let certificate = format!("{}/2", account.to_wire());
+        let version = format!("{}/team/2", uuid_to_wire(team.0));
+        make_up(&server, account, ScopeName::Personal, "key.account", &certificate);
+        make_up(&server, account, in_team, "key.version", &version);
+        mac.pass().await;
+        assert_eq!(held(&mac, ScopeName::Personal).await.len(), 1);
+        assert_eq!(held(&mac, in_team).await.len(), 1);
+
+        if replaced {
+            mac.keys.erase_replaced_row().await.unwrap();
+        } else {
+            mac.keys.sign_out().await.unwrap();
+        }
+
+        assert_eq!(held(&mac, ScopeName::Personal).await, Vec::new());
+        assert_eq!(held(&mac, in_team).await, Vec::new());
+        server.lose(ScopeOwner::Personal(account), "key.account", &certificate);
+        server.lose(ScopeOwner::Team(team), "key.version", &version);
+        mac.pass().await;
+        assert!(
+            matches!(mac.key_state().await, KeyState::NeedsApproval { .. }),
+            "{:?}",
+            mac.key_state().await
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_team_that_leaves_drops_its_held_keys_and_reads_them_when_it_is_back() {
+    let rotated = rotated_in_a_newer_suite().await;
+    let (server, team, member) = (&rotated.server, rotated.team, &rotated.member);
+    let scope = ScopeName::Team(team);
+    member.pass().await;
+    assert!(!held(member, scope).await.is_empty());
+
+    server.set_role(team, member.account, None);
+    member.pass().await;
+    assert_eq!(held(member, scope).await, Vec::new());
+
+    // Under the revisions the member's cursor had passed.
+    rotated.as_signed();
+    server.set_role(team, member.account, Some(Role::Member));
+    member.pass().await;
+    let keys = member.keys.team_keys(team).await.unwrap();
+    assert_eq!((keys.version, keys.holder), (Version::new(2).ok(), true), "{keys:?}");
+}
+
+async fn change_row(device: &Device, key: RowKey, change: impl Fn(&mut Row)) {
+    let mut txn = device.state.begin().await.unwrap();
+    let mut row = txn.get(&key).await.unwrap().unwrap();
+    change(&mut row);
+    txn.put(row).await.unwrap();
+    txn.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn an_alarm_stays_on_show_beside_a_held_key_which_still_ends() {
+    for cause in [LockCause::OwnAccountReset, LockCause::PersonalStopped] {
+        let server = FakeServer::new();
+        let (account, _, mac) = owner_with_team(&server).await;
+        let certificate = format!("{}/2", account.to_wire());
+        make_up(&server, account, ScopeName::Personal, "key.account", &certificate);
+        mac.pass().await;
+        assert_eq!(mac.key_state().await, UPDATE_NEEDED);
+        if cause == LockCause::OwnAccountReset {
+            change_row(&mac, RowKey::KeyPin(account), |row| match row {
+                Row::KeyPin(pin) => pin.alert = true,
+                other => panic!("{other:?}"),
+            })
+            .await;
+        } else {
+            change_row(
+                &mac,
+                RowKey::KeyVersion(ScopeName::Personal, KeyPurpose::Personal),
+                |row| match row {
+                    Row::KeyVersion(row) => row.stop(StoppedCause::CatchUp),
+                    other => panic!("{other:?}"),
+                },
+            )
+            .await;
+        }
+
+        assert_eq!(mac.key_state().await, KeyState::Locked { cause });
+        assert!(needs_update(mac.keys.request_approval().await));
+
+        server.lose(ScopeOwner::Personal(account), "key.account", &certificate);
+        let mac = mac.restarted().await;
+        mac.pass().await;
+        assert_eq!(held(&mac, ScopeName::Personal).await, Vec::new());
+        assert_eq!(mac.key_state().await, KeyState::Locked { cause });
+    }
+}
+
+#[tokio::test]
+async fn a_pending_reset_stays_on_show_and_can_be_stopped_while_an_update_is_needed() {
+    let server = FakeServer::new();
+    let (account, _, mac) = owner_with_team(&server).await;
+    let other = Device::new(&server, account, "dev_other").await;
+    other.pass().await;
+    let draft = other.keys.begin_reset(ResetKind::StartEmpty).await.unwrap();
+    let proposed = other
+        .keys
+        .finish_reset_proposal(draft.draft, typed_back(&draft))
+        .await
+        .unwrap();
+    make_up(
+        &server,
+        account,
+        ScopeName::Personal,
+        "key.account",
+        &format!("{}/2", account.to_wire()),
+    );
+    mac.pass().await;
+    assert_eq!(mac.key_state().await, UPDATE_NEEDED);
+
+    let pending = mac.keys.pending_reset().await.unwrap().unwrap();
+    assert_eq!((pending.reset, pending.state), (proposed.reset, ResetState::Pending));
+
+    mac.keys
+        .cancel_reset(proposed.reset, CancelWith::ThisDevice)
+        .await
+        .unwrap();
+    let cancel = format!("{}/{}", account.to_wire(), uuid_to_wire(proposed.reset.0));
+    assert!(
+        server
+            .stored(ScopeOwner::Personal(account), "key.cancel", &cancel)
+            .is_some()
+    );
+}
+
+#[tokio::test]
+async fn an_account_past_this_suite_offers_no_reset_or_approval_that_it_would_offer_without() {
+    let server = FakeServer::new();
+    let (account, _, mac) = owner_with_team(&server).await;
+    let before = Device::new(&server, account, "dev_before").await;
+    before.pass().await;
+    assert!(before.keys.begin_reset(ResetKind::StartEmpty).await.is_ok());
+    assert!(before.keys.request_approval().await.is_ok());
+
+    plant(
+        &server,
+        account,
+        ScopeName::Personal,
+        "key.account",
+        &format!("{}/2", account.to_wire()),
+    );
+    let after = Device::new(&server, account, "dev_after").await;
+    after.pass().await;
+    mac.pass().await;
+    let horizon = server.horizon(ScopeOwner::Personal(account));
+
+    assert_eq!(after.key_state().await, UPDATE_NEEDED);
+    assert!(needs_update(after.keys.begin_reset(ResetKind::StartEmpty).await));
+    assert!(needs_update(after.keys.request_approval().await));
+    assert!(needs_update(mac.keys.begin_reset(ResetKind::KeepScopeKeys).await));
+    assert_eq!(server.horizon(ScopeOwner::Personal(account)), horizon);
+}
+
+#[tokio::test]
+async fn a_removal_lists_a_device_past_this_suite_as_one_it_cannot_keep() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let mac = Device::new(&server, account, "dev_mac").await;
+    let recovery_key = mac.genesis().await;
+    let phone = Device::new(&server, account, "dev_phone").await;
+    server.approve(&phone.row, [7; 32]);
+    let key_device = KeyDeviceId(random_uuid().unwrap());
+    server.plant(
+        ScopeOwner::Personal(account),
+        kind_of("key.device"),
+        &format!("{}/{}/1", account.to_wire(), key_device.to_wire()),
+        json!({"suite": NEWER, "dsk": "BwcH".repeat(10) + "Bwc"}),
+    );
+    mac.pass().await;
+
+    let review = mac.keys.begin_removal(recovery_key, Vec::new()).await.unwrap();
+
+    let listed = review
+        .devices
+        .iter()
+        .find(|reviewed| reviewed.device.key_device == key_device)
+        .unwrap();
+    assert_eq!(listed.device.device.as_ref(), Some(&phone.row));
+    assert!(!listed.can_keep && !listed.keep_by_default);
+    let refused = mac
+        .keys
+        .finish_removal(review.review, vec![key_device], Vec::new())
+        .await;
+    assert!(refused.is_err());
 }
 
 #[tokio::test]
@@ -392,15 +641,8 @@ async fn a_member_past_this_suite_is_not_one_with_no_keys_and_no_rotation_leaves
     owner.pass().await;
 
     let keys = owner.keys.team_keys(team).await.unwrap();
-    let status = |account| {
-        keys.members
-            .iter()
-            .find(|member| member.account == account)
-            .unwrap()
-            .status
-    };
-    assert_eq!(status(newer_id), MemberKeyStatus::UpdateNeeded);
-    assert_eq!(status(member_id), MemberKeyStatus::Holder);
+    assert_eq!(standing(&keys, newer_id), (MemberKeyStatus::UpdateNeeded, false));
+    assert_eq!(standing(&keys, member_id), (MemberKeyStatus::Holder, true));
     assert!(!keys.needs_update);
     assert!(needs_update(owner.keys.confirm_member(team, newer_id).await));
     // They hold no key yet, so a rotation takes none from them.
@@ -415,7 +657,72 @@ async fn a_member_past_this_suite_is_not_one_with_no_keys_and_no_rotation_leaves
     );
     owner.pass().await;
     assert!(needs_update(owner.keys.rotate_team(team, Vec::new()).await));
+    let keys = owner.keys.team_keys(team).await.unwrap();
+    assert_eq!(standing(&keys, member_id), (MemberKeyStatus::UpdateNeeded, true));
     owner.keys.rotate_team(team, vec![member_id]).await.unwrap();
+}
+
+fn standing(keys: &TeamKeys, account: AccountId) -> (MemberKeyStatus, bool) {
+    let member = keys.members.iter().find(|member| member.account == account).unwrap();
+    (member.status, member.holder)
+}
+
+// A made-up certificate of a holder, while the team is due a rotation.
+async fn due_and_blocked() -> (World, String) {
+    let world = shared_world().await;
+    let editor = world.editor.account;
+    let certificate = format!("{}/2147483647", editor.to_wire());
+    make_up(
+        &world.server,
+        editor,
+        ScopeName::Team(world.team),
+        "key.member",
+        &certificate,
+    );
+    world.server.set_rotation_due(world.team, true);
+    world.owner.pass().await;
+    (world, certificate)
+}
+
+#[tokio::test]
+async fn a_due_rotation_a_member_past_this_suite_blocks_says_so_and_names_them() {
+    let (world, _) = due_and_blocked().await;
+    let (owner, team) = (&world.owner, world.team);
+
+    let keys = owner.keys.team_keys(team).await.unwrap();
+    assert!(keys.rotation_due && !keys.needs_update, "{keys:?}");
+    assert_eq!(
+        standing(&keys, world.editor.account),
+        (MemberKeyStatus::UpdateNeeded, true)
+    );
+    assert_eq!(standing(&keys, world.viewer.account), (MemberKeyStatus::Holder, true));
+    assert!(owner.keys.team_needs_update(team).await.unwrap());
+    let library = owner.sync.team_library().await.unwrap().remove(0);
+    assert_eq!(library.access, Some(TeamAccess::UpdateNeeded));
+    assert!(needs_update(owner.keys.rotate_team(team, Vec::new()).await));
+
+    owner.keys.rotate_team(team, vec![world.editor.account]).await.unwrap();
+    owner.pass().await;
+    let keys = owner.keys.team_keys(team).await.unwrap();
+    assert_eq!((keys.version, keys.rotation_due), (Version::new(2).ok(), false));
+    assert!(standing(&keys, world.viewer.account).1);
+    assert!(!standing(&keys, world.editor.account).1);
+    assert!(!owner.keys.team_needs_update(team).await.unwrap());
+}
+
+#[tokio::test]
+async fn a_due_rotation_goes_through_once_the_made_up_certificate_is_gone() {
+    let (world, certificate) = due_and_blocked().await;
+    world.server.lose(world.scope(), "key.member", &certificate);
+    world.server.expire_cursors();
+    let _ = world.owner.try_pass().await;
+    world.owner.pass().await;
+
+    world.owner.keys.rotate_team(world.team, Vec::new()).await.unwrap();
+
+    let keys = world.owner.keys.team_keys(world.team).await.unwrap();
+    assert_eq!(keys.version, Version::new(2).ok());
+    assert_eq!(standing(&keys, world.editor.account), (MemberKeyStatus::Holder, true));
 }
 
 async fn past_this_suite() -> World {

@@ -890,11 +890,13 @@ fn a_team_s_rows_carry_the_names_the_account_could_read_and_none_for_the_rest() 
                 account: ana,
                 role: Role::Owner,
                 status: MemberKeyStatus::Holder,
+                holder: true,
             },
             MemberKeys {
                 account: bo,
                 role: Role::Member,
                 status: MemberKeyStatus::AwaitingConfirmation,
+                holder: false,
             },
         ],
         stopped: Vec::new(),

@@ -8,6 +8,7 @@ use crate::api::ids::ScopeName;
 use crate::api::scopes::{ScopeInfo, ScopePolicies, ScopesAnswer, ScopesBody};
 use crate::api::state::{Row, RowKey, RowRange, ScopeRow, Table, TeamScopeRow};
 use crate::api::transport::{Proof, TransportError};
+use crate::keys::newer_suite::forget_held_keys;
 
 impl ServiceSync {
     // `GET /v2/sync/scopes` with the last body's ETag; 304 keeps the body this session holds. The proof makes the
@@ -18,6 +19,7 @@ impl ServiceSync {
         match self.transport.scopes(held, proof).await? {
             ScopesAnswer::Body { body, etag, served_to } => {
                 self.keep_team_scopes(&body).await?;
+                self.forget_keys_of_left_teams(&body).await?;
                 self.saw_scopes(&body, served_to);
                 session.etag = Some(etag);
                 session.body = Some(*body);
@@ -60,6 +62,26 @@ impl ServiceSync {
         }
         for row in served.into_values() {
             txn.put(Row::TeamScope(row)).await?;
+        }
+        txn.commit().await?;
+        Ok(())
+    }
+
+    // A team that lists this account again is read from a snapshot, so nothing it still serves is missed.
+    async fn forget_keys_of_left_teams(&self, body: &ScopesBody) -> Result<(), SyncError> {
+        let left = |scope: ScopeName| {
+            matches!(scope, ScopeName::Team(_)) && !body.scopes.iter().any(|info| info.scope == scope)
+        };
+        let mut txn = begin(&self.state).await?;
+        let forgotten = forget_held_keys(txn.as_mut(), left).await?;
+        if forgotten.is_empty() {
+            return Ok(());
+        }
+        for scope in forgotten {
+            if let Some(Row::Scope(mut row)) = txn.get(&RowKey::Scope(scope)).await? {
+                row.cursor = None;
+                txn.put(Row::Scope(row)).await?;
+            }
         }
         txn.commit().await?;
         Ok(())

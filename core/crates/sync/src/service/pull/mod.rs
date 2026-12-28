@@ -18,12 +18,12 @@ use tablepro_records::Kind;
 use tablepro_records::move_marker;
 use tablepro_records::schema::readable;
 
-use super::keys::{Family, HistoryOpens, KeyMark, Opens, family, key_mark};
+use super::keys::{Family, HistoryOpens, Opens, family, key_mark};
 use super::library_seal::{is_marker, is_sealed_body, is_team_data};
 use super::refill::Cut;
 use super::scopes::{kind_off, refresh};
 use super::sealed::{Place, Sealing, is_sealed};
-use super::{PassCtx, ServiceSync};
+use super::{PassCtx, ServiceSync, Session};
 use crate::adapters::categories::DeviceCategories;
 use crate::api::adapter::RecordAdapter;
 use crate::api::error::SyncError;
@@ -172,7 +172,7 @@ impl ServiceSync {
     pub(super) async fn pull_scope(
         &self,
         ctx: &mut PassCtx,
-        waited: &mut HashMap<ScopeName, KeyMark>,
+        session: &mut Session,
         info: &ScopeInfo,
     ) -> Result<(), SyncError> {
         let scope = info.scope;
@@ -221,7 +221,7 @@ impl ServiceSync {
                 .await?
                 .is_empty()
                 || self.in_force_short(scope, row.key_version).await?)
-            && waited.get(&scope) != Some(&key_mark(&self.state, scope, can_open, rebuilding).await?);
+            && session.waited.get(&scope) != Some(&key_mark(&self.state, scope, can_open, rebuilding).await?);
         // A build that reads a kind the last pull did not fetches again what it held for it (0054, Rules).
         // A kind this device turned off is not read, so turning it on reads it again the same way.
         let keys_only = scope == ScopeName::Personal && !can_open;
@@ -239,7 +239,10 @@ impl ServiceSync {
             || !pull_wins.is_empty()
             || waiting
             || reads_more
-            || !read_now.is_empty();
+            || !read_now.is_empty()
+            || self
+                .held_keys_due(scope, session.looked.get(&scope).copied(), ctx.person)
+                .await?;
         let team = self.team_pull(ctx, info, &adapters).await?;
         let mut pull = Pull {
             scope,
@@ -298,12 +301,17 @@ impl ServiceSync {
                 .is_empty()
                 && !self.in_force_short(scope, row.key_version).await?
             {
-                waited.remove(&scope);
+                session.waited.remove(&scope);
             } else {
-                waited.insert(scope, key_mark(&self.state, scope, can_open, rebuilding).await?);
+                session
+                    .waited
+                    .insert(scope, key_mark(&self.state, scope, can_open, rebuilding).await?);
             }
         } else if pull.new_waits {
-            waited.remove(&scope);
+            session.waited.remove(&scope);
+        }
+        if pull.snapshot {
+            session.looked.insert(scope, self.clock.now_ms());
         }
         if pull.team.pinned_now {
             ctx.newly_pinned.insert(scope);

@@ -111,10 +111,6 @@ impl KeyService {
                 false => KeyState::Unknown,
             });
         };
-        // Before the other locks: each of their ways out needs the account's newest keys.
-        if self.account_needs_update(txn).await? {
-            return Ok(locked(LockCause::UpdateNeeded));
-        }
         if self.is_unanchored() {
             return Ok(locked(LockCause::Unanchored));
         }
@@ -127,6 +123,10 @@ impl KeyService {
                 Some(KeyVersionState::Stopped) => return Ok(locked(LockCause::PersonalStopped)),
                 _ => {}
             }
+        }
+        // After the alarms: a server that makes such an object up must not cover one.
+        if self.account_needs_update(txn).await? {
+            return Ok(locked(LockCause::UpdateNeeded));
         }
         match self.own_account(txn).await? {
             Some(own) => Ok(KeyState::Approved {

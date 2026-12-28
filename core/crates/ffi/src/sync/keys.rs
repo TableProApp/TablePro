@@ -305,6 +305,8 @@ pub struct MemberKeysInfo {
     pub is_self: bool,
     pub role: TeamRoleTag,
     pub status: MemberKeyStatusTag,
+    // The member holds the current key, whatever else `status` says.
+    pub holder: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -438,6 +440,7 @@ pub(crate) fn team_keys_info(keys: TeamKeys, names: &Names, me: AccountId) -> Te
                     is_self: member.account == me,
                     role: member.role.into(),
                     status: member.status.into(),
+                    holder: member.holder,
                 }
             })
             .collect(),

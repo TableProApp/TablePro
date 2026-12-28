@@ -149,7 +149,8 @@ pub(crate) async fn rotation_recipients(
 // device of that member that ran the review of whom to leave out, through its own pending flow; any other holder,
 // another device of the same account included, would keep them. A replace, a reset or a member's removal leaves it to
 // any holder (0056, Teams, Removing a member; A member's account keys rotate). Only certificates the pins accept
-// count, so one a server makes up for a member cannot hold the rotation back.
+// count, so one a server makes up for a member under a suite this build reads cannot hold the rotation back. One of a
+// suite it does not read can, until an owner or admin rotates without that member (0051, Key suites).
 pub(crate) async fn rotation_left_to_a_member(
     book: &TeamBook,
     facts: &mut dyn TeamFacts,

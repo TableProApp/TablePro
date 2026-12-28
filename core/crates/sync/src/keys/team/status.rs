@@ -10,9 +10,9 @@ use super::roster;
 use super::service_facts::{FactsCache, ServiceFacts};
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
-use crate::api::key_flows::{MemberKeyStatus, MemberKeys, StoppedDevice, TeamKeys};
+use crate::api::key_flows::{MemberKeyStatus, MemberKeys, Roster, StoppedDevice, TeamKeys};
 use crate::api::scopes::Role;
-use crate::api::state::{Holder, KeyVersionState};
+use crate::api::state::{Holder, KeyVersionState, StateTxn};
 use crate::keys::KeyService;
 
 impl KeyService {
@@ -50,16 +50,17 @@ impl KeyService {
         }
         let mut members = Vec::new();
         for member in roster.iter().flat_map(|roster| &roster.members) {
-            let status = match roster::member_status(self.origin(), &mut facts, &holders, member.account).await? {
-                MemberKeyStatus::NoKeys | MemberKeyStatus::AwaitingConfirmation if past.contains(&member.account) => {
-                    MemberKeyStatus::UpdateNeeded
-                }
-                status => status,
+            let judged = roster::member_status(self.origin(), &mut facts, &holders, member.account).await?;
+            let status = if past.contains(&member.account) && judged != MemberKeyStatus::Alert {
+                MemberKeyStatus::UpdateNeeded
+            } else {
+                judged
             };
             members.push(MemberKeys {
                 account: member.account,
                 role: member.role,
                 status,
+                holder: judged == MemberKeyStatus::Holder,
             });
         }
         let needs_update = self.needs_newer_suite(&mut *facts.txn, team).await?;
@@ -78,6 +79,59 @@ impl KeyService {
             stopped,
             needs_update,
         })
+    }
+}
+
+impl KeyService {
+    // The members a rotation keeps and this build cannot wrap to, as it does not read their newest certificate.
+    pub(super) async fn holders_past_this_suite(
+        &self,
+        facts: &mut ServiceFacts<'_>,
+        team: TeamId,
+        roster: &Roster,
+        holders: &[Holder],
+    ) -> Result<Vec<AccountId>, SyncError> {
+        let mut held = Vec::new();
+        for account in self.members_past_this_suite(&mut *facts.txn, team).await? {
+            if account != self.account()
+                && !held.contains(&account)
+                && roster.members.iter().any(|member| member.account == account)
+                && roster::member_status(self.origin(), facts, holders, account).await? == MemberKeyStatus::Holder
+            {
+                held.push(account);
+            }
+        }
+        Ok(held)
+    }
+
+    // The team is due a rotation that waits for such a member.
+    pub(super) async fn rotation_needs_update(&self, txn: &mut dyn StateTxn, team: TeamId) -> Result<bool, SyncError> {
+        let scope = ScopeName::Team(team);
+        if !self.scope_row(&mut *txn, scope).await?.rotation_due {
+            return Ok(false);
+        }
+        let Some(roster) = self.current_roster(&mut *txn, team).await? else {
+            return Ok(false);
+        };
+        let Some(holders) = self
+            .load_team(&mut *txn, team)
+            .await?
+            .row()
+            .map(|row| row.holders.clone())
+        else {
+            return Ok(false);
+        };
+        let mut cache = FactsCache::default();
+        let mut facts = ServiceFacts {
+            service: self,
+            txn,
+            scope,
+            cache: &mut cache,
+        };
+        let waits_for = self
+            .holders_past_this_suite(&mut facts, team, &roster, &holders)
+            .await?;
+        Ok(!waits_for.is_empty())
     }
 }
 
