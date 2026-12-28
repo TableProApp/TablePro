@@ -5,7 +5,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -30,12 +31,27 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
@@ -47,11 +63,13 @@ import app.tablepro.common.MenuAction
 import app.tablepro.common.MoreMenu
 import app.tablepro.common.SEPARATOR
 import app.tablepro.common.fieldProblem
+import app.tablepro.common.hasHardwareKeyboard
 import app.tablepro.common.keepInView
 import app.tablepro.ffi.ValueKind
 import app.tablepro.model.browse.EditField
 import app.tablepro.model.browse.FieldDraft
 import app.tablepro.model.browse.RowUiState
+import kotlinx.coroutines.flow.first
 
 /** Every column as a field. One that cannot be changed is there to be read, with the reason under it. */
 @Composable
@@ -61,13 +79,31 @@ internal fun RowForm(
     insets: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
-    LazyColumn(modifier.fillMaxSize(), contentPadding = insets) {
-        items(uiState.fields, key = EditField::column) { field ->
+    val list = rememberLazyListState()
+    val first = uiState.fields.indexOfFirst { it.lock == null }
+    val focus = remember { FocusRequester() }
+    var wasOpened by rememberSaveable { mutableStateOf(false) }
+    // The button that opened the form is gone, and the focus with it.
+    val isOpening = remember { !wasOpened }
+    LaunchedEffect(Unit) {
+        if (isOpening && first >= 0) {
+            val shown = snapshotFlow { list.layoutInfo.visibleItemsInfo }.first { it.isNotEmpty() }
+            if (shown.none { it.index == first }) list.scrollToItem(first)
+            focus.requestFocus()
+        }
+        wasOpened = true
+    }
+    LazyColumn(modifier.fillMaxSize(), list, contentPadding = insets) {
+        itemsIndexed(uiState.fields, key = { _, field -> field.column }) { index, field ->
+            val isFirst = isOpening && index == first
             FieldEditor(
                 field,
                 onChange = { actions.onChange(field.column, it) },
                 onCheck = { actions.onCheck(field.column) },
-                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                Modifier
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .then(if (isFirst) Modifier.focusRequester(focus) else Modifier),
+                opensKeyboard = !isFirst,
             )
         }
     }
@@ -79,11 +115,12 @@ private fun FieldEditor(
     onChange: (FieldDraft?) -> Unit,
     onCheck: () -> Unit,
     modifier: Modifier = Modifier,
+    opensKeyboard: Boolean = true,
 ) {
     val choices = field.choices()
     when {
         field.lock != null -> LockedField(field, modifier)
-        choices.isEmpty() -> TypedField(field, onChange, onCheck, modifier)
+        choices.isEmpty() -> TypedField(field, onChange, onCheck, modifier, opensKeyboard)
         else -> ChosenField(field, choices, onChange, modifier)
     }
 }
@@ -110,18 +147,22 @@ private fun LockedField(
     )
 }
 
+/** Without [opensKeyboard] the field has the focus and waits for a tap, until somebody has been to another one. */
 @Composable
 private fun TypedField(
     field: EditField,
     onChange: (FieldDraft?) -> Unit,
     onCheck: () -> Unit,
     modifier: Modifier = Modifier,
+    opensKeyboard: Boolean = true,
 ) {
     val currentOnChange by rememberUpdatedState(onChange)
     val typed = remember(field.column) { TypedText(field.current.text()) { currentOnChange(it) } }
     LaunchedEffect(typed) { snapshotFlow { typed.state.text.toString() }.collect(typed::onType) }
     var hadFocus by remember { mutableStateOf(false) }
-    val keyboard = field.keyboard()
+    var isQuiet by remember { mutableStateOf(!opensKeyboard) }
+    val keyboard =
+        if (isQuiet && !hasHardwareKeyboard()) field.keyboard().copy(showKeyboardOnFocus = false) else field.keyboard()
     val word = field.word()
     OutlinedTextField(
         state = typed.state,
@@ -130,8 +171,15 @@ private fun TypedField(
                 .keepInView()
                 .fillMaxWidth()
                 .onFocusChanged {
-                    if (hadFocus && !it.isFocused) onCheck()
+                    if (hadFocus && !it.isFocused) {
+                        onCheck()
+                        isQuiet = false
+                    }
                     hadFocus = it.isFocused
+                }.leaveOnTab()
+                .semantics {
+                    // The field's own answer to TalkBack's double tap opens nothing before the first tap of a finger.
+                    if (isQuiet) onClick { true.also { isQuiet = false } }
                 }.withProblem(field),
         textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
         labelPosition = TextFieldLabelPosition.Cutout(isAlwaysMinimized = true),
@@ -148,6 +196,19 @@ private fun TypedField(
                 TextFieldLineLimits.SingleLine
             },
     )
+}
+
+/** A field of more than one line would take Tab for its text. In a form it goes to the next field, as from any other. */
+@Composable
+private fun Modifier.leaveOnTab(): Modifier {
+    val focus = LocalFocusManager.current
+    return onPreviewKeyEvent {
+        val isTab = it.key == Key.Tab && !it.isCtrlPressed && !it.isAltPressed && !it.isMetaPressed
+        if (isTab && it.type == KeyEventType.KeyDown) {
+            focus.moveFocus(if (it.isShiftPressed) FocusDirection.Previous else FocusDirection.Next)
+        }
+        isTab
+    }
 }
 
 /** What is in the field, and the way back to the model, which must not hear its own answer as typing. */
