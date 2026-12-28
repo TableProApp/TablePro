@@ -1781,6 +1781,10 @@
     <value>This tab's connection was lost, so what the tab had set up is gone: {0}. Nothing was run; run again to open a new connection.</value>
     <comment>{0} is a list, such as "temporary tables, session settings".</comment>
   </data>
+  <data name="SessionStateLeft" xml:space="preserve">
+    <value>This tab moved to “{0}”, which needs a new connection, so what the tab had set up will be gone: {1}. Nothing was run; run again to go ahead, or switch back to the old database to keep it.</value>
+    <comment>{0} is a database's name, {1} a list, such as "temporary tables, session settings".</comment>
+  </data>
   <data name="SessionStateTemporaryTables" xml:space="preserve">
     <value>temporary tables</value>
     <comment>Part of a list inside a sentence, as are the six after it.</comment>

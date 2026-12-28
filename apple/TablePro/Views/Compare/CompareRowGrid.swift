@@ -26,7 +26,7 @@ internal final class CompareRowGridModel: ObservableObject {
         let entryCount: Int
     }
 
-    internal let grid = HeldRowsGridAdapter(configuration: CompareRowGridModel.configuration(databaseType: nil))
+    internal let grid = HeldRowsGridAdapter(configuration: CompareRowGridModel.configuration(source: nil))
     private(set) var lines: [CompareRowGridLine] = []
     private var loadedKey: LoadKey?
     private var planId = ""
@@ -44,9 +44,9 @@ internal final class CompareRowGridModel: ObservableObject {
     internal var model: DataGridModel { grid.model }
     internal var tableRows: TableRows { grid.heldRows }
 
-    private static func configuration(databaseType: DatabaseType?) -> DataGridConfiguration {
+    private static func configuration(source: DatabaseEndpoint?) -> DataGridConfiguration {
         var configuration = DataGridConfiguration()
-        configuration.traits = DataGridEngineTraits(databaseType: databaseType)
+        configuration.traits = DataGridEngineTraits(databaseType: source?.databaseType, connectionScope: source?.scope)
         configuration.showRowNumbers = false
         configuration.checkboxColumns = [includeColumn]
         configuration.supportsValueFilter = false
@@ -65,7 +65,7 @@ internal final class CompareRowGridModel: ObservableObject {
         session: CompareSyncSession
     ) -> TableRows {
         self.session = session
-        grid.model.configuration = Self.configuration(databaseType: session.source?.databaseType)
+        grid.model.configuration = Self.configuration(source: session.source)
         guard loadedKey != key else { return tableRows }
         // A row is a line of this load, so a selection made against another load names nothing here.
         if loadedKey != nil {

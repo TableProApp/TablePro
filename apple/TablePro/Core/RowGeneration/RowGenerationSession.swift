@@ -19,7 +19,7 @@ internal protocol RowGenerationDataSource: AnyObject {
         progress: @escaping @MainActor @Sendable (Int) -> Void,
         isCancelled: @escaping @Sendable () -> Bool
     ) async throws -> Int
-    func insertScript(columns: [String], rows: [[PluginCellValue]]) throws -> String
+    func insertScript(columns: [String], columnTypeNames: [String?], rows: [[PluginCellValue]]) throws -> String
 }
 
 // What a run that did not finish left in the table: a rolled back transaction keeps nothing.
@@ -323,6 +323,10 @@ internal final class RowGenerationSession: ObservableObject, Identifiable {
         store.save(settings, for: scope)
         let engine = makeEngine(for: table)
         let rows = try engine.nextRows(settings.rowCount)
-        onOpenScript(try dataSource.insertScript(columns: engine.columnNames, rows: rows))
+        onOpenScript(try dataSource.insertScript(
+            columns: engine.columnNames,
+            columnTypeNames: engine.columnNames.map { table.column(named: $0)?.typeName },
+            rows: rows
+        ))
     }
 }

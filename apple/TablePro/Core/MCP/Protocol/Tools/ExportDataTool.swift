@@ -177,6 +177,7 @@ public struct ExportDataTool: MCPToolImplementation {
             built, format: format, maxRows: maxRows, scope: scope, meta: meta, services: services
         )
         let classifications = try Self.classify(statements, meta: meta, context: context)
+        sqlDialect?.typedLiteral = try await services.connectionBridge.literalWriter(for: connectionId)
 
         var exports: [JsonValue] = []
         var documents: [String] = []
@@ -486,6 +487,7 @@ public struct ExportDataTool: MCPToolImplementation {
             format: format,
             label: label,
             columns: result.columns,
+            columnTypeNames: result.columnTypes.map(\.rawType),
             rows: MCPExportValue.rows(of: result, limit: rowLimit, family: SQLTypeFamily.of(databaseType)),
             dialect: dialect
         )
@@ -495,6 +497,7 @@ public struct ExportDataTool: MCPToolImplementation {
         format: MCPExportFormat,
         label: String,
         columns: [String],
+        columnTypeNames: [String?] = [],
         rows: [[MCPExportValue]],
         dialect: MCPSqlExportDialect?
     ) -> String {
@@ -508,6 +511,7 @@ public struct ExportDataTool: MCPToolImplementation {
             return MCPSqlExportWriter.write(
                 table: label,
                 columns: columns,
+                columnTypeNames: columnTypeNames,
                 rows: rows,
                 dialect: dialect
             )

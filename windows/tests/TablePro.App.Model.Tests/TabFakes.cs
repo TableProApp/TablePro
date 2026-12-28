@@ -503,6 +503,8 @@ internal sealed class FakeEditor(FakeSession session) : ITabEditor
 
     public List<FakeRun> Started { get; } = [];
 
+    public IReadOnlyList<SessionStateKind> Held { get; set; } = [];
+
     public SessionLoss? Loss { get; set; }
 
     public Gate? Disposing { get; set; }
@@ -796,6 +798,9 @@ internal sealed class FakeQueryView : IQueryTabView
     public void ShowRefused() => Shown.Add("refused");
 
     public void ShowSessionLost(SessionLoss loss) => Shown.Add("stopped, lost " + Words(loss));
+
+    public void ShowSessionLeft(string database, IReadOnlyList<SessionStateKind> kinds) =>
+        Shown.Add($"stopped, moves to {database} without {string.Join(' ', kinds)}");
 
     public void ShowRunLost(CoreError failure, SessionLoss loss) => Shown.Add($"{failure.Code}, lost {Words(loss)}");
 

@@ -18,6 +18,12 @@ private final class NoBackslashEscapesDriver: PluginDriverStub, @unchecked Senda
     }
 }
 
+private final class TypedLiteralDriver: PluginDriverStub, @unchecked Sendable {
+    func literal(for value: PluginCellValue, valueType: String) -> String? {
+        value.asText == "x" ? nil : "\(valueType)<\(value.asText ?? "")>"
+    }
+}
+
 struct CompareSQLLiteralTests {
     private let png = Data([0x89, 0x50, 0x4E, 0x47])
 
@@ -180,5 +186,19 @@ struct CompareSQLLiteralTests {
         let literal = try #require(CompareSQLLiteral.binaryLiteral(for: Data(), databaseType: .postgresql))
 
         #expect(literal == "decode('', 'hex')")
+    }
+
+    @Test
+    func theDriverWritesAValueOfATypeItKnows() {
+        let driver = TypedLiteralDriver()
+        let made = ColumnType.timestamp(rawType: "TIMESTAMP(0)")
+        for keptInScript in [true, false] {
+            #expect(CompareSQLLiteral.literal(
+                for: "2020", columnType: made, databaseType: .oracle, driver: driver, keptInScript: keptInScript
+            ) == "TIMESTAMP(0)<2020>")
+        }
+        #expect(CompareSQLLiteral.literal(for: .null, columnType: made, databaseType: .oracle, driver: driver) == "NULL")
+        #expect(CompareSQLLiteral.literal(for: "x", columnType: made, databaseType: .oracle, driver: driver) == "'x'")
+        #expect(CompareSQLLiteral.literal(for: "a", columnType: nil, databaseType: .oracle, driver: driver) == "'a'")
     }
 }
