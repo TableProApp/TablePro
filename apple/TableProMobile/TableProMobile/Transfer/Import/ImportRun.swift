@@ -493,6 +493,7 @@ nonisolated final class ImportRun: @unchecked Sendable {
         await sink.finish(commit: choice == .commit || (failure == nil && choice == nil))
         await catalogHold?.releaseIfHeld()
         let transaction = await sink.transactionEnding()
+        if sink.leavesKeysUnchecked { await host.abandonTransferSession() }
 
         return DataImportOutcome(
             ending: ending(failure: failure, choice: choice, commitRefusal: sink.commitRefusal),

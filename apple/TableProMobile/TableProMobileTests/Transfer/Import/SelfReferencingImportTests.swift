@@ -7,7 +7,7 @@ import Testing
 
 @testable import TableProMobile
 
-private struct RefusedDelete: Error {}
+private struct RefusedByServer: Error {}
 
 // Holds a table whose rows point at one another, and logs what the import does to it.
 private final class SelfReferencingDriver: DatabaseDriver, SelfReferenceReplacing, MobileTransferEngine, @unchecked Sendable {
@@ -16,10 +16,17 @@ private final class SelfReferencingDriver: DatabaseDriver, SelfReferenceReplacin
     private var isInTransaction: Bool
     private var brokenRowCounts: [Int]
     private let refusesDelete: Bool
+    private let refusesRestore: Bool
     private var clearedHook: (@Sendable () -> Void)?
+    private var countedHook: (@Sendable (Int) -> Void)?
+    private var counts = 0
 
     // `brokenRowCounts` is what each count answers, in turn. The last one repeats.
-    init(brokenRowCounts: [Int] = [0], refusesDelete: Bool = false, inUserTransaction: Bool = false) {
+    init(
+        brokenRowCounts: [Int] = [0], refusesDelete: Bool = false, refusesRestore: Bool = false,
+        inUserTransaction: Bool = false
+    ) {
+        self.refusesRestore = refusesRestore
         self.brokenRowCounts = brokenRowCounts
         self.refusesDelete = refusesDelete
         isInTransaction = inUserTransaction
@@ -29,6 +36,11 @@ private final class SelfReferencingDriver: DatabaseDriver, SelfReferenceReplacin
 
     func whenCleared(_ hook: @escaping @Sendable () -> Void) {
         lock.withLock { clearedHook = hook }
+    }
+
+    // Told how many counts have run, as each one answers.
+    func whenCounted(_ hook: @escaping @Sendable (Int) -> Void) {
+        lock.withLock { countedHook = hook }
     }
 
     private func record(_ event: String, isInTransaction isOpen: Bool? = nil) {
@@ -46,11 +58,16 @@ private final class SelfReferencingDriver: DatabaseDriver, SelfReferenceReplacin
         if query.hasPrefix("SELECT COUNT(*)") {
             record("count")
             let broken = lock.withLock { brokenRowCounts.count > 1 ? brokenRowCounts.removeFirst() : brokenRowCounts[0] }
+            let (hook, count) = lock.withLock { () -> ((@Sendable (Int) -> Void)?, Int) in
+                counts += 1
+                return (countedHook, counts)
+            }
+            hook?(count)
             return Self.result([[String(broken)]])
         }
         record(query)
         if query.hasPrefix("UPDATE"), let hook = lock.withLock({ clearedHook }) { hook() }
-        if refusesDelete, query.hasPrefix("DELETE") { throw RefusedDelete() }
+        if refusesDelete, query.hasPrefix("DELETE") { throw RefusedByServer() }
         return Self.result()
     }
 
@@ -72,7 +89,10 @@ private final class SelfReferencingDriver: DatabaseDriver, SelfReferenceReplacin
         return PluginSessionScope(purpose: .relaxedForeignKeys, saved: [], applied: [])
     }
 
-    func restoreForeignKeys(_ scope: PluginSessionScope) async throws { record("check again") }
+    func restoreForeignKeys(_ scope: PluginSessionScope) async throws {
+        record("check again")
+        if refusesRestore { throw RefusedByServer() }
+    }
 
     func makeExportCatalog(context: MobileTransferContext) async throws -> any MobileExportCatalog {
         throw MobileTransferRefusal(reason: "not in these tests")
@@ -216,8 +236,8 @@ struct SelfReferencingImportTests {
         #expect(await sink.transactionEnding() == .rolledBack)
     }
 
-    @Test("An import that keeps what it wrote before a failure fills the table with the checks on")
-    func stopAndCommitKeepsTheChecks() async throws {
+    @Test("An import that keeps what it wrote before a failure clears no key and leaves the checks on")
+    func stopAndCommitKeepsTheKeys() async throws {
         let driver = SelfReferencingDriver()
         let sink = sink(on: driver, rollsBackOnFailure: false)
 
@@ -226,7 +246,7 @@ struct SelfReferencingImportTests {
         try await sink.insertRows([Self.row])
         try await sink.commitTransaction()
 
-        #expect(driver.events == ["begin", Self.clear, Self.delete, "insert", "commit"])
+        #expect(driver.events == ["begin", Self.delete, "insert", "commit"])
     }
 
     @Test("No key is cleared outside a transaction the import can roll back", arguments: [true, false])
@@ -240,13 +260,29 @@ struct SelfReferencingImportTests {
         #expect(driver.events == [Self.delete])
     }
 
-    @Test("A refused delete never commits the cleared key, even when the import keeps what ran")
-    func refusedDeleteRollsBack() async throws {
-        let driver = SelfReferencingDriver(refusesDelete: true)
-        let sink = sink(on: driver, rollsBackOnFailure: false)
+    @Test("A Roll Back that arrives during the last count is not outrun by the commit")
+    func rollBackDuringTheCount() async throws {
+        let driver = SelfReferencingDriver()
+        let sink = sink(on: driver)
+        driver.whenCounted { [weak sink] count in
+            if count == 2 { sink?.stop(.rollBack) }
+        }
 
         try await sink.beginTransaction()
-        await #expect(throws: RefusedDelete.self) { try await sink.deleteAllRowsFromTargetTable() }
+        try await sink.deleteAllRowsFromTargetTable()
+        try await sink.insertRows([Self.row])
+        await #expect(throws: PluginImportCancellationError.self) { try await sink.commitTransaction() }
+
+        #expect(driver.events.suffix(3) == ["count", "check again", "rollback"])
+    }
+
+    @Test("A refused delete never commits the cleared key")
+    func refusedDeleteRollsBack() async throws {
+        let driver = SelfReferencingDriver(refusesDelete: true)
+        let sink = sink(on: driver)
+
+        try await sink.beginTransaction()
+        await #expect(throws: RefusedByServer.self) { try await sink.deleteAllRowsFromTargetTable() }
         try await sink.commitTransaction()
 
         #expect(driver.events == ["begin", Self.clear, Self.delete, "rollback"])
@@ -268,11 +304,35 @@ struct SelfReferencingImportTests {
     @Test("Stopping to keep the rows says why they were not kept when one points at a row not yet written")
     func stopThatCannotKeepTheRowsSaysWhy() async throws {
         let driver = SelfReferencingDriver(brokenRowCounts: [0, 1])
+        let plugin = OneRowImport()
+        let run = try importRun(plugin, host: await FakeSessionHost(driver: driver))
+        plugin.onceWritten { [weak run] in run?.stop(.commit) }
+
+        let outcome = try await run.run { _ in }
+
+        #expect(outcome.ending == .failed(BrokenForeignKeyError(table: "staff", constraint: "fk_boss").localizedDescription))
+        #expect(outcome.transaction == .rolledBack)
+        #expect(driver.events.contains("relax"))
+        #expect(!driver.events.contains("commit"))
+        #expect(driver.events.last == "check again")
+    }
+
+    @Test("A session whose checks cannot be turned back on is given up", arguments: [true, false])
+    func sessionLeftUncheckedIsGivenUp(refusesRestore: Bool) async throws {
+        let driver = SelfReferencingDriver(refusesRestore: refusesRestore)
+        let host = await FakeSessionHost(driver: driver)
+
+        let outcome = try await importRun(OneRowImport(), host: host).run { _ in }
+
+        #expect(outcome.transaction == (refusesRestore ? .rolledBack : .committed))
+        #expect(await host.abandonedSessions == (refusesRestore ? 1 : 0))
+    }
+
+    private func importRun(_ plugin: OneRowImport, host: FakeSessionHost) throws -> ImportRun {
         let folder = try TransferTestFolders.make("self-reference")
         let url = folder.appendingPathComponent("staff.one")
         try Data("1".utf8).write(to: url)
-        let plugin = OneRowImport()
-        let run = ImportRun(
+        return ImportRun(
             request: ImportRequest(
                 formatId: "csv",
                 file: StagedImportFile(url: url, folder: folder, originalName: "staff.one"),
@@ -287,16 +347,7 @@ struct SelfReferencingImportTests {
                 )
             ),
             plugin: plugin,
-            host: await FakeSessionHost(driver: driver)
+            host: host
         )
-        plugin.onceWritten { [weak run] in run?.stop(.commit) }
-
-        let outcome = try await run.run { _ in }
-
-        #expect(outcome.ending == .failed(BrokenForeignKeyError(table: "staff", constraint: "fk_boss").localizedDescription))
-        #expect(outcome.transaction == .rolledBack)
-        #expect(driver.events.contains("relax"))
-        #expect(!driver.events.contains("commit"))
-        #expect(driver.events.last == "check again")
     }
 }

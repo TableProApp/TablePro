@@ -63,7 +63,7 @@ nonisolated final class MobileImportDataSink: PluginImportDataSink, @unchecked S
     // A table an earlier import made, reused by a retry: emptied inside the import's transaction, so a retry that fails
     // or stops gives back the rows the first run kept (macOS `RowImportTableMaker`).
     private let clearsTargetFirst: Bool
-    // Only then may the rows go in unchecked: a run that keeps what it wrote could keep a row pointing at nothing.
+    // Only then is a table that points at itself emptied: a run that keeps what it wrote would keep it half filled.
     private let rollsBackOnFailure: Bool
     private let catalogGrammar: SQLLexicalGrammar
     private let catalogHold: ImportCatalogHold?
@@ -87,6 +87,7 @@ nonisolated final class MobileImportDataSink: PluginImportDataSink, @unchecked S
     private var holdsClearedKeys = false
     private var relaxedKeys: RelaxedKeys?
     private var refusedCommit: (any Error)?
+    private var keysLeftUnchecked = false
     private var recordedEffect = SessionLocalStatements.Effect()
     private var transactionEnded = false
 
@@ -163,6 +164,11 @@ nonisolated final class MobileImportDataSink: PluginImportDataSink, @unchecked S
         lock.withLock { refusedCommit }
     }
 
+    // The session still writes without checking keys, so nothing else may use it.
+    var leavesKeysUnchecked: Bool {
+        lock.withLock { keysLeftUnchecked }
+    }
+
     // What the file's statements left on the session, read from each one before it is sent, so a statement that
     // failed counts too, as the query editor counts every statement a run planned.
     var sessionEffect: SessionLocalStatements.Effect {
@@ -215,6 +221,7 @@ nonisolated final class MobileImportDataSink: PluginImportDataSink, @unchecked S
         do {
             try await restoreRelaxedKeys()
         } catch {
+            lock.withLock { keysLeftUnchecked = true }
             Self.logger.warning(
                 "Turning foreign key checks back on failed: \(LogRedaction.publicDescription(of: error), privacy: .public) \(error.localizedDescription, privacy: .private)"
             )
@@ -367,7 +374,8 @@ nonisolated final class MobileImportDataSink: PluginImportDataSink, @unchecked S
 
     // Nil leaves the server to check the delete and the rows, and to say what it refused.
     private func selfReferenceToReplace() async -> SelfReferencingTable? {
-        guard holdsOwnTransaction, let rowTarget, let engine = driver as? any SelfReferenceReplacing else { return nil }
+        guard rollsBackOnFailure, holdsOwnTransaction, let rowTarget,
+              let engine = driver as? any SelfReferenceReplacing else { return nil }
         do {
             return try await engine.selfReference(of: rowTarget.table, database: rowTarget.schema ?? rowTarget.database)
         } catch {
@@ -380,7 +388,7 @@ nonisolated final class MobileImportDataSink: PluginImportDataSink, @unchecked S
 
     // On the emptied table, where a count that runs answers zero: one the account may not run keeps the checks on.
     private func relaxKeys(of table: SelfReferencingTable) async {
-        guard rollsBackOnFailure, let engine = driver as? any SelfReferenceReplacing else { return }
+        guard let engine = driver as? any SelfReferenceReplacing else { return }
         do {
             for check in table.keyChecks {
                 guard try await brokenRows(check) == 0 else { return }
@@ -398,12 +406,13 @@ nonisolated final class MobileImportDataSink: PluginImportDataSink, @unchecked S
     private func settleRelaxedKeys() async throws {
         guard let relaxed = lock.withLock({ relaxedKeys }) else { return }
         for check in relaxed.checks {
-            if requestedStop == .rollBack { throw PluginImportCancellationError() }
             guard try await brokenRows(check) == 0 else {
                 throw BrokenForeignKeyError(table: targetTable ?? "", constraint: check.constraint)
             }
         }
         try await restoreRelaxedKeys()
+        // The counts can take long enough for a Stop to arrive.
+        if requestedStop == .rollBack { throw PluginImportCancellationError() }
     }
 
     private func restoreRelaxedKeys() async throws {

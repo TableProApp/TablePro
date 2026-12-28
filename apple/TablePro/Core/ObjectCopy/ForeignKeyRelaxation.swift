@@ -115,12 +115,15 @@ internal final class RelaxedForeignKeys: @unchecked Sendable {
         try await restore()
     }
 
-    // Tries again after a `settle` that could not turn them back on.
-    internal func close() async {
+    // Tries again after a `settle` that could not turn them back on. False leaves a session that checks no keys.
+    @discardableResult
+    internal func close() async -> Bool {
         do {
             try await restore()
+            return true
         } catch {
             Self.logger.error("Restoring foreign key checks failed: \(error.publicLogShape, privacy: .public)")
+            return false
         }
     }
 

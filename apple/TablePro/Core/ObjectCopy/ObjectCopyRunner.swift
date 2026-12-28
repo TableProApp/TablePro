@@ -795,7 +795,7 @@ internal struct ObjectCopyRunner {
             result.outcomes += cleared.outcomes.filter { $0.error != nil }
             result.cancelled = cleared.cancelled
             result.stopped = cleared.stopped
-            let clearsUnsettled = cleared.unsettledSession
+            var sessionIsUnsettled = cleared.unsettledSession
 
             var emptiedKeys: RelaxedForeignKeys?
             if !result.stopped, usesTransaction, !relaxesRows, let checks = emptying?.keyChecks {
@@ -843,7 +843,7 @@ internal struct ObjectCopyRunner {
                 if !result.stopped {
                     await Self.settle(emptiedKeys, of: steps, into: &result, progress: progress)
                 }
-                await emptiedKeys.close()
+                if await !emptiedKeys.close() { sessionIsUnsettled = true }
             }
             // Where DDL is transactional the restarts run before the commit, so one the account may not run takes the
             // rows back with it rather than leaving copied keys ahead of the sequence. PostgreSQL's setval outlives a
@@ -862,7 +862,7 @@ internal struct ObjectCopyRunner {
             }
 
             let ended = await transaction.finish(keeping: !result.stopped)
-            await Self.closeIfUnsettled(clearsUnsettled, on: targetDriver, after: ended.outcome)
+            await Self.closeIfUnsettled(sessionIsUnsettled, on: targetDriver, after: ended.outcome)
             guard usesTransaction else { return result }
             switch ended.outcome {
             case .committed:
