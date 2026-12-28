@@ -150,6 +150,24 @@ struct MySQLColumnListingTests {
         #expect(columns.map(\.isInvisible) == [true, true, false])
     }
 
+    @Test("Over UTF-8 via Latin 1, a page names no column whose name isn't ASCII")
+    func latin1NamesAreReadByStar() {
+        let rows: [[String?]] = [
+            ["id", "bigint", nil, "NO", "PRI", nil, "INVISIBLE", Self.privileges, ""],
+            ["f", "float", nil, "YES", "", nil, "", Self.privileges, ""],
+            ["café", "float", nil, "YES", "", nil, "", Self.privileges, ""]
+        ]
+        func columns(_ encoding: MySQLConnectionEncoding) -> [ColumnInfo] {
+            MySQLColumnListing.columns(
+                fromShowFullColumns: rows, catalogDefaults: [:], source: .showFullColumns, encoding: encoding
+            )
+        }
+        #expect(columns(.utf8).map(\.isReadOnlyByStar) == [false, false, false])
+        #expect(columns(.utf8ViaLatin1).map(\.isReadOnlyByStar) == [false, false, true])
+        #expect(SQLBuilder.everyColumn(columns(.utf8ViaLatin1), for: .mysql)
+            == "*, `f` + 0e0 AS `tablepro_whole_float_f`")
+    }
+
     @Test("MariaDB defaults come from its quoted catalog, which tells an expression from a string")
     func mariaDBDefaultsComeFromTheQuotedCatalog() {
         let source = MySQLColumnListing.defaultSource(flavor: .mariadb, banner: "13.0.2-MariaDB")

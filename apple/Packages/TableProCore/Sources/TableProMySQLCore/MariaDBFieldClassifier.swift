@@ -3,7 +3,8 @@ import Foundation
 nonisolated public enum MariaDBFieldClassifier {
     private static let bitType: UInt32 = 16
     private static let binaryCharset: UInt32 = 63
-    private static let blobOrStringTypes: Set<UInt32> = [249, 250, 251, 252, 253, 254]
+    // 242 is MySQL 9's VECTOR, sent as the bytes of its floats.
+    private static let blobOrStringTypes: Set<UInt32> = [242, 249, 250, 251, 252, 253, 254]
 
     public static func isBinary(typeRaw: UInt32, charset: UInt32) -> Bool {
         guard charset == binaryCharset else {

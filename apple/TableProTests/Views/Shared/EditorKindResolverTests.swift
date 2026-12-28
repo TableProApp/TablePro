@@ -795,6 +795,16 @@ struct EditorKindResolverVectorTests {
         #expect(kind == .vector)
     }
 
+    @Test("A vector that arrives as bytes gets the hex field")
+    func vectorBytes() {
+        for value in ["\u{0}\u{0}\u{80}?", "[1]\u{0}"] {
+            let kind = EditorKindResolver.resolve(
+                for: .vector(rawType: "VECTOR"), isLongText: false, originalValue: value, isBinaryValue: true
+            )
+            #expect(kind == .blobHex)
+        }
+    }
+
     @Test("NULL and unreadable text keep the text editor, and a format left from the text days is ignored")
     func otherwiseText() {
         let vector = ColumnType.vector(rawType: "vector(3)")
