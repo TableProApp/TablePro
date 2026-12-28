@@ -38,6 +38,9 @@ struct SidebarNavigatorBarTests {
         }
         #endif
         #expect(bar.controlSize == .regular)
+        if #available(macOS 26.0, *) {
+            #expect(bar.selectedSegmentBezelColor == .unemphasizedSelectedContentBackgroundColor)
+        }
     }
 
     // A symbol segment has no label, so VoiceOver reads the image's description.

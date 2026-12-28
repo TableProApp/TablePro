@@ -3,6 +3,7 @@
 //  TablePro
 //
 
+import AppKit
 import SwiftUI
 
 /// Measured on macOS 27, small `.tabs` draws a flat track with a raised neutral thumb, the look Apple
@@ -23,11 +24,23 @@ private struct ViewSwitcherStyle: ViewModifier {
         if #available(macOS 27.0, *) {
             content.pickerStyle(.tabs)
         } else {
-            content.pickerStyle(.segmented)
+            segmented(content)
         }
         #else
-        content.pickerStyle(.segmented)
+        segmented(content)
         #endif
+    }
+
+    private func segmented(_ content: Content) -> some View {
+        content
+            .pickerStyle(.segmented)
+            .tint(selectionTint)
+    }
+
+    // Matches `NSSegmentedControl.adoptTabsRole()`.
+    private var selectionTint: Color? {
+        guard #available(macOS 26.0, *) else { return nil }
+        return Color(nsColor: .unemphasizedSelectedContentBackgroundColor)
     }
 }
 
