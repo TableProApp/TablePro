@@ -564,9 +564,14 @@ pub trait TeamFlows: Send + Sync {
         unimplemented("keys.team_opens")
     }
 
-    // Whether a key of the team, or this account's own, moved to a suite this build does not know, or a rotation the
-    // team is due waits for a member whose keys did (0051, Key suites).
+    // Whether a key of the team, or this account's own, moved to a suite this build does not know (0051, Key suites).
     async fn team_needs_update(&self, team: TeamId) -> Result<bool, SyncError> {
+        let _ = team;
+        Ok(false)
+    }
+
+    // Whether a rotation the team is due waits for a holder whose own keys moved to such a suite.
+    async fn team_rotation_blocked(&self, team: TeamId) -> Result<bool, SyncError> {
         let _ = team;
         Ok(false)
     }

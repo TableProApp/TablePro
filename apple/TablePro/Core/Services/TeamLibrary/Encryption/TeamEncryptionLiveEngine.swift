@@ -123,6 +123,7 @@ private extension TeamLibraryAccess {
         case .keyStopped: .keyStopped(.unknown)
         case .keyEnded: .keyEnded
         case .updateNeeded: .updateNeeded
+        case .rotationBlocked: .rotationBlocked
         }
     }
 }

@@ -10,14 +10,12 @@ internal enum TeamLibraryWaitAction: Equatable {
     case signIn
     case openEncryption
     case openTeam(id: String, name: String)
-    case update
 
     var title: String {
         switch self {
         case .signIn: LicenseNoticeAction.renewSignIn.title
         case .openEncryption: String(localized: "Open Encryption Settings")
         case .openTeam: String(localized: "Open Team Settings")
-        case .update: String(localized: "Check for Updates…")
         }
     }
 
@@ -33,8 +31,6 @@ internal enum TeamLibraryWaitAction: Equatable {
                 pane: .account,
                 routes: [.page(.accountTeams), .team(id: id, name: name)]
             ))
-        case .update:
-            UpdateCenter.shared.performAppUpdateAction()
         }
     }
 }
@@ -124,10 +120,20 @@ internal struct TeamLibraryWaitPresentation: Equatable {
             detail = String(
                 localized: """
                     Keys this team uses may have been changed by a newer version of TablePro, so changes stay on this Mac for now. Update \
-                    TablePro. If it's already up to date, use Sync Now in Settings > Sync.
+                    TablePro. If it's already up to date, use Check Again in Team Settings.
                     """
             )
-            action = .update
+            action = team
+        case .rotationBlocked:
+            severity = .warning
+            title = Self.format(String(localized: "Changes to “%@” are waiting"), wait)
+            detail = String(
+                localized: """
+                    The team key has to change first, and this version of TablePro can't read the newest keys of someone who holds \
+                    it. Team Settings says who.
+                    """
+            )
+            action = team
         case .itemsInTheClear(let count):
             severity = .info
             title = Self.format(String(localized: "“%@” isn't fully encrypted"), wait)

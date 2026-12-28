@@ -22,6 +22,7 @@ internal struct TeamLibraryWait: Equatable, Identifiable, Sendable {
         case keyStopped(TeamKeyStop)
         case keyEnded
         case updateNeeded
+        case rotationBlocked
         case itemsWaiting(Int)
         case itemsInTheClear(Int)
 
@@ -31,7 +32,7 @@ internal struct TeamLibraryWait: Equatable, Identifiable, Sendable {
             case .itemsWaiting, .itemsInTheClear: true
             case .notConfirmed, .noTeamKey, .noAccountKeys, .signInNeeded, .approvalNeeded, .rotationDue, .restartHeld,
                  .undone, .serverTooOld, .encryptionRequired, .keyStopped, .keyEnded,
-                 .updateNeeded: false
+                 .updateNeeded, .rotationBlocked: false
             }
         }
     }
@@ -70,13 +71,14 @@ internal struct TeamLibraryWait: Equatable, Identifiable, Sendable {
         case .approvalNeeded: return .approvalNeeded
         case .waitingForConfirmation: return .notConfirmed
         case .updateNeeded: return .updateNeeded
-        case .ready, .noTeamKey, .rotationDue, .restartHeld, .keyStopped, .keyEnded, nil: break
+        case .ready, .noTeamKey, .rotationDue, .rotationBlocked, .restartHeld, .keyStopped, .keyEnded, nil: break
         }
         if status.state == .undone { return .undone }
         if status.state == .serverTooOld { return .serverTooOld }
         switch status.access {
         case .noTeamKey: return .noTeamKey
         case .rotationDue: return .rotationDue
+        case .rotationBlocked: return .rotationBlocked
         case .restartHeld: return .restartHeld
         case .keyStopped(let stop): return .keyStopped(stop)
         case .keyEnded: return .keyEnded

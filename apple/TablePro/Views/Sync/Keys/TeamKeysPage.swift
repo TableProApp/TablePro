@@ -93,8 +93,8 @@ internal struct TeamKeysPage: View {
                 String(format: String(localized: "Rotate the Team Key Without %@?"), TeamKeysPresentation.names(members)),
                 message: String(
                     localized: """
-                        They can't open anything the team shares after this until an owner or admin confirms them again. Everyone \
-                        else who is confirmed gets the new key.
+                        They can't open anything the team shares after this until an owner or admin confirms them again, which may \
+                        take a newer version of TablePro. Everyone else who is confirmed gets the new key.
                         """
                 ),
                 verb: String(localized: "Rotate")
@@ -210,7 +210,9 @@ private struct TeamKeyStatusSection: View {
                 severity: .error
             )
         case .updateNeeded:
-            NoticeLabel(TeamKeysFailureText.updateNeeded)
+            actionRow(NoticeLabel(TeamKeysFailureText.updateNeeded), title: String(localized: "Check Again")) {
+                Task { await model.checkAgain() }
+            }
         case .stoppedCatchUp(let version):
             NoticeLabel(stoppedText(version))
         case .restoreWait:
@@ -314,7 +316,7 @@ private struct TeamKeyStatusSection: View {
             Spacer(minLength: 12)
             Button(title, action: action)
                 .fixedSize()
-                .disabled(model.work != nil)
+                .disabled(model.work != nil || model.isChecking)
         }
     }
 }

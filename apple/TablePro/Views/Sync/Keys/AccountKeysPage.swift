@@ -227,6 +227,20 @@ private struct AccountKeysLockedSection: View {
                     }
                 }
             }
+
+            if cause == .updateNeeded {
+                if case .failed(let message) = model.keysPass {
+                    NoticeLabel(message)
+                }
+                HStack(spacing: 8) {
+                    Spacer()
+                    Button(String(localized: "Check Again")) {
+                        Task { await model.refresh() }
+                    }
+                    .disabled(model.keysPass == .running)
+                    .accessibilityIdentifier("account-keys-check-again")
+                }
+            }
         }
     }
 }

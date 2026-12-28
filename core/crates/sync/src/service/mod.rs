@@ -135,7 +135,7 @@ struct Session {
     // What each scope's waiting envelopes were last judged against in a snapshot.
     waited: HashMap<ScopeName, keys::KeyMark>,
     // When a snapshot last looked for the key objects each scope holds for an update.
-    looked: HashMap<ScopeName, i64>,
+    looked: HashMap<ScopeName, pull::Look>,
 }
 
 // What one pass did, for the status and for tests.

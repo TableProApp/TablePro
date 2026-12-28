@@ -51717,7 +51717,7 @@
         }
       }
     },
-    "A newer version of TablePro on another device may have changed your keys. Nothing on this Mac is lost. Update TablePro on this Mac to sync again. If it's already up to date, use Sync Now in Settings > Sync, or sign out and sign in again." : {
+    "A newer version of TablePro on another device may have changed your keys. Nothing on this Mac is lost. Update TablePro on this Mac to sync again. If it's already up to date, use Check Again in Settings > Account > End-to-End Encryption." : {
 
     },
     "A node cannot be moved. Add it under the new key and delete this one." : {
@@ -247668,10 +247668,13 @@
         }
       }
     },
-    "Keys this team uses may have been changed by a newer version of TablePro, so changes stay on this Mac for now. Update TablePro. If it's already up to date, use Sync Now in Settings > Sync." : {
+    "Keys this team uses may have been changed by a newer version of TablePro, so changes stay on this Mac for now. Update TablePro. If it's already up to date, use Check Again in Settings > Account > Teams." : {
 
     },
-    "Keys this team uses may have been changed by a newer version of TablePro. Update TablePro on this Mac. If it's already up to date, use Sync Now in Settings > Sync." : {
+    "Keys this team uses may have been changed by a newer version of TablePro, so changes stay on this Mac for now. Update TablePro. If it's already up to date, use Check Again in Team Settings." : {
+
+    },
+    "Keys this team uses may have been changed by a newer version of TablePro. Update TablePro on this Mac. If it's already up to date, use Check Again in Settings > Account > Teams." : {
 
     },
     "Keyspace Hit Ratio" : {
@@ -482126,6 +482129,9 @@
     "The team key ended on this Mac. Create a new team and share the items there." : {
 
     },
+    "The team key has to change first, and this version of TablePro can't read the newest keys of someone who holds it. Team Settings says who." : {
+
+    },
     "The team key needs to be rotated first." : {
       "localizations" : {
         "fr" : {
@@ -489232,7 +489238,7 @@
     "They are removed for the whole team. If a teammate still has the old key, ask them first." : {
 
     },
-    "They can't open anything the team shares after this until an owner or admin confirms them again. Everyone else who is confirmed gets the new key." : {
+    "They can't open anything the team shares after this until an owner or admin confirms them again, which may take a newer version of TablePro. Everyone else who is confirmed gets the new key." : {
 
     },
     "They can't open it until this is fixed. Turn On Anyway goes on without them." : {

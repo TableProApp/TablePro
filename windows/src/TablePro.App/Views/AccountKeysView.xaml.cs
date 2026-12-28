@@ -207,10 +207,20 @@ public sealed partial class AccountKeysView : UserControl
                     ways.Add(ActionButton("KeysRecoverButton", "KeysUseRecoveryKeyButton", RecoverAsync));
                 }
 
+                var message = SyncText.LockMessage(locked.Cause);
+                if (locked.Cause == SyncLockCause.UpdateNeeded)
+                {
+                    ways.Add(ActionButton("KeysCheckAgain", "KeysCheckAgain", RefreshAsync));
+                    if (_page.Pass is KeysPass.Failed offline)
+                    {
+                        message = Strings.Sentences(message, Strings.Error(offline.Error));
+                    }
+                }
+
                 StateHost.Children.Add(Card(
                     "KeysStateCard",
                     SyncText.LockTitle(locked.Cause),
-                    SyncText.LockMessage(locked.Cause),
+                    message,
                     ways.Count > 0 ? Actions([.. ways]) : null));
                 break;
             case KeyState.Approved:

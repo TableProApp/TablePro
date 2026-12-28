@@ -463,6 +463,9 @@ public sealed partial class TeamKeysView : UserControl
             TeamKeyStatus.Ended when model.Team.IsOwner => Strings.Get("TeamKeyStatus_EndedOwner"),
             // The pass that reads the team failed, as offline.
             TeamKeyStatus.ReadingKeys when model.LoadFailure is { } failure => Strings.Error(failure),
+            // The check a person asked for failed.
+            TeamKeyStatus.UpdateNeeded when model.LoadFailure is { } failure =>
+                Strings.Sentences(TeamText.KeyStatus(status), Strings.Error(failure)),
             TeamKeyStatus.Holder => Strings.Format("TeamKeyStatus_Holder", snapshot.Version ?? 0),
             TeamKeyStatus.RotationDue when model.RotationWaitsFor is { Count: > 0 } waits =>
                 Strings.Format("TeamKeyStatus_RotationWaits", Names(waits)),
@@ -483,6 +486,8 @@ public sealed partial class TeamKeysView : UserControl
         {
             TeamKeyStatus.ReadingKeys when model.LoadFailure is not null =>
                 ActionButton("TeamKeysTryAgain", "AccountTryAgain", model.RefreshAsync),
+            TeamKeyStatus.UpdateNeeded =>
+                ActionButton("TeamKeysCheckAgain", "KeysCheckAgain", model.CheckAgainAsync),
             TeamKeyStatus.RestartHeld =>
                 ActionButton("TeamKeysCompare", "TeamCompareWords", () => TeamDialogs.HeldRestartAsync(this, _workbench, model)),
             TeamKeyStatus.NoKeys when model.Team.IsOwner =>

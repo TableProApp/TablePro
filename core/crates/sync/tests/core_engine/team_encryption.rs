@@ -1974,7 +1974,7 @@ async fn a_restore_during_a_conversion_sends_its_items_again() {
 }
 
 // This device's row of the team's key, as a stop or a refused push after a restore leaves it.
-async fn key_is(device: &Device, world: &World, state: KeyVersionState, cause: Option<StoppedCause>) {
+pub(super) async fn key_is(device: &Device, world: &World, state: KeyVersionState, cause: Option<StoppedCause>) {
     let mut txn = device.state.begin().await.unwrap();
     let key = RowKey::KeyVersion(world.scope().scope(), KeyPurpose::Team);
     let Some(Row::KeyVersion(mut row)) = txn.get(&key).await.unwrap() else {

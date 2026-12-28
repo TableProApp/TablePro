@@ -12,7 +12,7 @@ use tablepro_sync::api::key_flows::{
     ResetState, TeamFlows, TeamKeys,
 };
 use tablepro_sync::api::scopes::Role;
-use tablepro_sync::api::state::{HeldRow, Row, RowKey, RowRange, StoppedCause, Table};
+use tablepro_sync::api::state::{HeldRow, KeyVersionState, Row, RowKey, RowRange, StoppedCause, Table};
 use tablepro_sync::api::team_encryption::TeamAccess;
 use tablepro_sync::api::team_library::{TeamLibraryControl, TeamLibraryError};
 use tablepro_sync::keys::{Clock as _, SystemClock};
@@ -21,6 +21,7 @@ use tablepro_sync_testing::service::ScopeOwner;
 
 use super::device::Device;
 use super::harness::{new_account, typed_back};
+use super::team_encryption::key_is;
 use super::team_library_sealed::{FIRST, QUERY, World, id, publish, query, shared_world, sql};
 
 const NEWER: &str = "tp2";
@@ -206,6 +207,23 @@ impl RotatedTeam {
                 .rewrite(ScopeOwner::Team(self.team), kind, id, fields.clone());
         }
     }
+
+    // What an update changes for the rows the member holds: their suite is one it reads.
+    async fn held_as_signed(&self) {
+        let rows = held(&self.member, ScopeName::Team(self.team)).await;
+        let mut txn = self.member.state.begin().await.unwrap();
+        for mut row in rows {
+            let (_, _, fields) = self
+                .signed
+                .iter()
+                .find(|(kind, id, _)| *kind == row.key.kind.as_str() && *id == row.key.record_id)
+                .unwrap();
+            row.record.fields_json = Some(fields.to_string());
+            row.record.fields = Some(fields.clone());
+            txn.put(Row::Held(row)).await.unwrap();
+        }
+        txn.commit().await.unwrap();
+    }
 }
 
 #[tokio::test]
@@ -216,19 +234,7 @@ async fn a_team_rotation_is_read_again_by_a_build_that_knows_its_suite() {
     let before = rotated.member.scope(scope).await.key_version;
 
     rotated.as_signed();
-    let held = held(&rotated.member, scope).await;
-    let mut txn = rotated.member.state.begin().await.unwrap();
-    for mut row in held {
-        let (_, _, fields) = rotated
-            .signed
-            .iter()
-            .find(|(kind, id, _)| *kind == row.key.kind.as_str() && *id == row.key.record_id)
-            .unwrap();
-        row.record.fields_json = Some(fields.to_string());
-        row.record.fields = Some(fields.clone());
-        txn.put(Row::Held(row)).await.unwrap();
-    }
-    txn.commit().await.unwrap();
+    rotated.held_as_signed().await;
     let member = rotated.member.restarted().await;
     member.pass().await;
 
@@ -236,6 +242,52 @@ async fn a_team_rotation_is_read_again_by_a_build_that_knows_its_suite() {
     assert_eq!(before, Some(Version::FIRST));
     assert_eq!((keys.version, keys.holder), (Version::new(2).ok(), true), "{keys:?}");
     assert_eq!(member.scope(scope).await.key_version, Version::new(2).ok());
+}
+
+#[tokio::test]
+async fn an_update_reads_a_held_rotation_that_the_server_no_longer_serves() {
+    let rotated = rotated_in_a_newer_suite().await;
+    let scope = ScopeName::Team(rotated.team);
+    rotated.member.pass().await;
+    for (kind, id, _) in &rotated.signed {
+        rotated.server.lose(ScopeOwner::Team(rotated.team), kind, id);
+    }
+
+    rotated.held_as_signed().await;
+    let member = rotated.member.restarted().await;
+    member.pass().await;
+
+    let keys = member.keys.team_keys(rotated.team).await.unwrap();
+    assert_eq!((keys.version, keys.holder), (Version::new(2).ok(), true), "{keys:?}");
+    assert_eq!(held(&member, scope).await, Vec::new());
+}
+
+// The epoch moved on because the server went back to a backup, and a locked account's refill stays open until it opens.
+#[tokio::test]
+async fn a_restore_from_before_a_held_key_ends_no_hold_until_a_later_look() {
+    let server = FakeServer::new();
+    let (account, team, mac) = owner_with_team(&server).await;
+    let in_team = ScopeName::Team(team);
+    let backup = server.backup();
+    let certificate = format!("{}/2", account.to_wire());
+    let version = format!("{}/team/2", uuid_to_wire(team.0));
+    plant(&server, account, ScopeName::Personal, "key.account", &certificate);
+    plant(&server, account, in_team, "key.version", &version);
+    mac.pass().await;
+
+    server.restore(&backup);
+    let _ = mac.try_pass().await;
+    mac.pass().await;
+    mac.pass().await;
+
+    assert_eq!(held(&mac, ScopeName::Personal).await.len(), 1);
+    assert_eq!(held(&mac, in_team).await.len(), 1);
+    assert_eq!(mac.key_state().await, UPDATE_NEEDED);
+    assert!(needs_update(mac.keys.rotate_team(team, Vec::new()).await));
+
+    let mac = mac.restarted().await;
+    mac.pass().await;
+    assert_eq!(held(&mac, in_team).await, Vec::new());
 }
 
 const UPDATE_NEEDED: KeyState = KeyState::Locked {
@@ -696,9 +748,8 @@ async fn a_due_rotation_a_member_past_this_suite_blocks_says_so_and_names_them()
         (MemberKeyStatus::UpdateNeeded, true)
     );
     assert_eq!(standing(&keys, world.viewer.account), (MemberKeyStatus::Holder, true));
-    assert!(owner.keys.team_needs_update(team).await.unwrap());
-    let library = owner.sync.team_library().await.unwrap().remove(0);
-    assert_eq!(library.access, Some(TeamAccess::UpdateNeeded));
+    assert!(!owner.keys.team_needs_update(team).await.unwrap());
+    assert_eq!(access(owner).await, Some(TeamAccess::RotationBlocked));
     assert!(needs_update(owner.keys.rotate_team(team, Vec::new()).await));
 
     owner.keys.rotate_team(team, vec![world.editor.account]).await.unwrap();
@@ -707,7 +758,63 @@ async fn a_due_rotation_a_member_past_this_suite_blocks_says_so_and_names_them()
     assert_eq!((keys.version, keys.rotation_due), (Version::new(2).ok(), false));
     assert!(standing(&keys, world.viewer.account).1);
     assert!(!standing(&keys, world.editor.account).1);
-    assert!(!owner.keys.team_needs_update(team).await.unwrap());
+    assert_eq!(access(owner).await, Some(TeamAccess::Ready));
+}
+
+#[tokio::test]
+async fn a_blocked_rotation_never_covers_that_a_member_waits_for_confirmation() {
+    let world = shared_world().await;
+    let (owner, team) = (&world.owner, world.team);
+    owner.keys.rotate_team(team, vec![world.editor.account]).await.unwrap();
+    owner.pass().await;
+    let viewer = world.viewer.account;
+    make_up(
+        &world.server,
+        viewer,
+        ScopeName::Team(team),
+        "key.member",
+        &format!("{}/2147483647", viewer.to_wire()),
+    );
+    world.server.set_rotation_due(team, true);
+    owner.pass().await;
+    world.editor.pass().await;
+
+    assert_eq!(access(owner).await, Some(TeamAccess::RotationBlocked));
+    assert_eq!(access(&world.editor).await, Some(TeamAccess::WaitingForConfirmation));
+}
+
+#[tokio::test]
+async fn a_stopped_held_or_ended_team_key_shows_before_the_update_it_also_waits_for() {
+    for (state, cause, shown, code) in [
+        (
+            KeyVersionState::Ended,
+            None,
+            TeamAccess::KeyEnded,
+            TeamLibraryError::KeyEnded,
+        ),
+        (
+            KeyVersionState::Stopped,
+            Some(StoppedCause::CatchUp),
+            TeamAccess::KeyStopped,
+            TeamLibraryError::KeyStopped,
+        ),
+        (
+            KeyVersionState::Stopped,
+            Some(StoppedCause::RestartHeld),
+            TeamAccess::RestartHeld,
+            TeamLibraryError::NotConfirmed,
+        ),
+    ] {
+        let world = past_this_suite().await;
+        assert_eq!(access(&world.editor).await, Some(TeamAccess::UpdateNeeded));
+
+        key_is(&world.editor, &world, state, cause).await;
+
+        assert!(world.editor.keys.team_needs_update(world.team).await.unwrap());
+        assert_eq!(access(&world.editor).await, Some(shown));
+        let published = publish(&world.editor, world.team, vec![query(FIRST, "Users", "select 2")]).await;
+        assert_eq!(published.problem.as_deref(), Some(code.code()));
+    }
 }
 
 #[tokio::test]
@@ -723,6 +830,10 @@ async fn a_due_rotation_goes_through_once_the_made_up_certificate_is_gone() {
     let keys = world.owner.keys.team_keys(world.team).await.unwrap();
     assert_eq!(keys.version, Version::new(2).ok());
     assert_eq!(standing(&keys, world.editor.account), (MemberKeyStatus::Holder, true));
+}
+
+async fn access(device: &Device) -> Option<TeamAccess> {
+    device.sync.team_library().await.unwrap().remove(0).access
 }
 
 async fn past_this_suite() -> World {

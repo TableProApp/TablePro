@@ -13,7 +13,7 @@ use super::convert::lists;
 use super::library_kind;
 use crate::api::error::SyncError;
 use crate::api::ids::{RecordKey, ScopeName};
-use crate::api::key_flows::KeyState;
+use crate::api::key_flows::{KeyState, LockCause};
 use crate::api::scopes::{LibraryInfo, LibraryState, ScopesBody};
 use crate::api::state::{BaseRow, HeldReason, HeldRow, Row, RowRange, Table};
 use crate::api::team_encryption::{TeamAccess, TeamEncryption};
@@ -149,9 +149,6 @@ impl ServiceSync {
         ) {
             return Ok(TeamAccess::Ready);
         }
-        if self.keys.team_needs_update(team).await? {
-            return Ok(TeamAccess::UpdateNeeded);
-        }
         // The server takes nothing under a version older than one this device holds back, so the team's edits wait too.
         let behind_key_change = self.keys.version_behind_key_change(team).await?;
         if self.keys.team_opens(team).await? {
@@ -161,6 +158,8 @@ impl ServiceSync {
                 Some(_) => TeamAccess::RestartHeld,
                 None if behind_key_change == Some(Start::Over) => TeamAccess::RestartHeld,
                 None if behind_key_change == Some(Start::Next) => TeamAccess::KeyStopped,
+                None if self.keys.team_needs_update(team).await? => TeamAccess::UpdateNeeded,
+                None if rotation_due && self.keys.team_rotation_blocked(team).await? => TeamAccess::RotationBlocked,
                 None if rotation_due => TeamAccess::RotationDue,
                 None => TeamAccess::Ready,
             });
@@ -168,15 +167,21 @@ impl ServiceSync {
         match self.keys.key_state().await? {
             KeyState::InteractiveSignInRequired => return Ok(TeamAccess::SignInNeeded),
             KeyState::NoKeys | KeyState::NotIncluded => return Ok(TeamAccess::NoAccountKeys),
+            KeyState::Unknown
+            | KeyState::Approved { .. }
+            | KeyState::Locked {
+                cause: LockCause::UpdateNeeded,
+            } => {}
             KeyState::NeedsApproval { .. } | KeyState::Locked { .. } | KeyState::NoDeviceStore => {
                 return Ok(TeamAccess::ApprovalNeeded);
             }
-            KeyState::Unknown | KeyState::Approved { .. } => {}
         }
         if behind_key_change == Some(Start::Over) || matches!(self.keys.held_restart(team).await, Ok(Some(_))) {
             return Ok(TeamAccess::RestartHeld);
         }
-        Ok(if self.team_has_no_key(team).await? {
+        Ok(if self.waits_only_for_update(team).await? {
+            TeamAccess::UpdateNeeded
+        } else if self.team_has_no_key(team).await? {
             TeamAccess::NoTeamKey
         } else {
             TeamAccess::WaitingForConfirmation

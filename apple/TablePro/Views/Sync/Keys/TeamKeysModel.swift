@@ -57,6 +57,7 @@ internal final class TeamKeysModel: ObservableObject {
     @Published private(set) var notices: [TeamKeyNotice] = []
     @Published private(set) var credentials: [TeamCredentialToRotate] = []
     @Published private(set) var isLoading = false
+    @Published private(set) var isChecking = false
     @Published private(set) var loadFailure: String?
     @Published private(set) var work: Work?
     @Published var sheet: Sheet?
@@ -72,7 +73,6 @@ internal final class TeamKeysModel: ObservableObject {
     private var changeObserver: AnyCancellable?
     // A load still out when a newer one starts lands nowhere, so a slow answer never overwrites a newer one.
     private var generation = 0
-    private var passing = false
 
     init(
         team: TeamKeysTeam,
@@ -152,9 +152,14 @@ internal final class TeamKeysModel: ObservableObject {
     // after the web portal made it, so the page offers no key action it would refuse (E2E O5). One pass at a time.
     func refresh() async {
         await load()
-        guard snapshot?.rosterKnown == false, !passing else { return }
-        passing = true
-        defer { passing = false }
+        guard snapshot?.rosterKnown == false else { return }
+        await checkAgain()
+    }
+
+    func checkAgain() async {
+        guard !isChecking else { return }
+        isChecking = true
+        defer { isChecking = false }
         do {
             try await service.syncKeysNow()
         } catch {

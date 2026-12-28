@@ -78649,7 +78649,8 @@ internal enum TeamAccessTag: int {
     RestartHeld,
     KeyStopped,
     KeyEnded,
-    UpdateNeeded
+    UpdateNeeded,
+    RotationBlocked
 }
 
 class FfiConverterTypeTeamAccessTag: FfiConverterRustBuffer<TeamAccessTag> {
@@ -78669,6 +78670,7 @@ class FfiConverterTypeTeamAccessTag: FfiConverterRustBuffer<TeamAccessTag> {
             case 9: return TeamAccessTag.KeyStopped;
             case 10: return TeamAccessTag.KeyEnded;
             case 11: return TeamAccessTag.UpdateNeeded;
+            case 12: return TeamAccessTag.RotationBlocked;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTeamAccessTag.Read()", value));
         }
     }
@@ -78690,6 +78692,7 @@ class FfiConverterTypeTeamAccessTag: FfiConverterRustBuffer<TeamAccessTag> {
             case TeamAccessTag.KeyStopped: stream.WriteInt(9); break;
             case TeamAccessTag.KeyEnded: stream.WriteInt(10); break;
             case TeamAccessTag.UpdateNeeded: stream.WriteInt(11); break;
+            case TeamAccessTag.RotationBlocked: stream.WriteInt(12); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTeamAccessTag.Write()", value));
         }
     }

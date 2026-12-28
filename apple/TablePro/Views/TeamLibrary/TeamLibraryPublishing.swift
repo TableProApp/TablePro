@@ -142,7 +142,7 @@ internal enum TeamLibraryPublishing {
             return String(
                 localized: """
                     Keys this team uses may have been changed by a newer version of TablePro, so changes stay on this Mac for now. Update \
-                    TablePro. If it's already up to date, use Sync Now in Settings > Sync.
+                    TablePro. If it's already up to date, use Check Again in Settings > Account > Teams.
                     """
             )
         case .sealingUndone:

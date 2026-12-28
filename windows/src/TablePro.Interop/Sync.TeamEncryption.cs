@@ -43,6 +43,9 @@ public enum TeamAccess
 
     // The items this computer opens show and edits wait, until an update reads the team's newer key.
     UpdateNeeded,
+
+    // As RotationDue, but the rotation waits for people whose newest keys this version can't read. TeamKeys names them.
+    RotationBlocked,
 }
 
 // Name is null for an item whose name can't be read.

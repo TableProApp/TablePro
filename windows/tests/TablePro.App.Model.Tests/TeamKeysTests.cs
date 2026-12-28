@@ -63,6 +63,39 @@ public sealed class TeamKeysTests
             TeamKeysModel.StatusOf(Keys(version: null, holder: false) with { RosterKnown = false, NeedsUpdate = true }, Owner));
     }
 
+    [Theory]
+    [InlineData(TeamKeyState.Ended, null, TeamKeyStatus.Ended)]
+    [InlineData(TeamKeyState.Stopped, StopCause.RestartHeld, TeamKeyStatus.RestartHeld)]
+    [InlineData(TeamKeyState.Stopped, StopCause.RestoreWait, TeamKeyStatus.RestoreWait)]
+    [InlineData(TeamKeyState.Stopped, StopCause.CatchUp, TeamKeyStatus.StoppedCatchUp)]
+    public void AKeyThatStoppedOrEndedShowsBeforeTheUpdateANewerOneWaitsFor(
+        TeamKeyState state,
+        StopCause? cause,
+        TeamKeyStatus status) => Assert.Equal(
+        status,
+        TeamKeysModel.StatusOf(Keys() with { State = state, StoppedCause = cause, NeedsUpdate = true }, Owner));
+
+    [Fact]
+    public async Task CheckAgainRunsAPassForATeamThisComputerHasReadAndSaysWhenItFails()
+    {
+        _calls.Keys = Keys() with { NeedsUpdate = true };
+        _calls.KeysAfterPass = Keys();
+        var admin = Model(Admin);
+        await admin.RefreshAsync();
+        Assert.Equal(TeamKeyStatus.UpdateNeeded, admin.Status);
+        Assert.DoesNotContain("keys now", _calls.Calls);
+
+        _calls.Fails["keys"] = SyncErrors.Of("sync.network");
+        await admin.CheckAgainAsync();
+        Assert.Equal(TeamKeyStatus.UpdateNeeded, admin.Status);
+        Assert.Equal("sync.network", admin.LoadFailure?.Code);
+
+        _calls.Fails.Remove("keys");
+        await admin.CheckAgainAsync();
+        Assert.Equal(TeamKeyStatus.Holder, admin.Status);
+        Assert.Null(admin.LoadFailure);
+    }
+
     [Fact]
     public async Task ADueRotationNamesTheHoldersItWaitsForAndGoesOnWithoutThem()
     {

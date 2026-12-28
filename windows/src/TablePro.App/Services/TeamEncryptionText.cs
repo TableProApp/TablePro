@@ -57,7 +57,7 @@ internal static class TeamEncryptionText
     // What a key this computer can't use means for the edits to an encrypted library, after the key's own status.
     public static string? KeyHoldsEdits(TeamAccess? access) => access switch
     {
-        TeamAccess.KeyStopped => Strings.Get("TeamKeyHoldsEdits"),
+        TeamAccess.KeyStopped or TeamAccess.RotationBlocked => Strings.Get("TeamKeyHoldsEdits"),
         TeamAccess.KeyEnded or TeamAccess.UpdateNeeded => Strings.Get("TeamKeyEndedEdits"),
         _ => null,
     };

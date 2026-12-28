@@ -64,6 +64,20 @@ struct TeamKeysPresentationTests {
         #expect(TeamKeysFailureText.message(code: "keys.suite") == TeamKeysFailureText.updateNeeded)
     }
 
+    @Test("A stopped, held or ended team key shows before the update a newer one waits for")
+    func alarmsShowBeforeTheUpdate() {
+        let owner = F.keysTeam(role: .owner)
+        let shown: [(TeamKeysSnapshot, TeamKeyStatus)] = [
+            (F.snapshot(state: .ended, needsUpdate: true), .ended),
+            (F.snapshot(state: .stopped, stoppedCause: .restartHeld, needsUpdate: true), .restartHeld),
+            (F.snapshot(state: .stopped, stoppedCause: .restoreWait, needsUpdate: true), .restoreWait),
+            (F.snapshot(state: .stopped, stoppedCause: .catchUp, needsUpdate: true), .stoppedCatchUp(version: 3)),
+        ]
+        for (snapshot, status) in shown {
+            #expect(TeamKeysPresentation.status(snapshot, team: owner) == status)
+        }
+    }
+
     @Test("A due rotation names the holders whose newest keys this version can't read, and they still count as holders")
     func rotationWaitsForHoldersPastThisVersion() {
         let newer = F.member(F.bo, name: "Bo", status: .updateNeeded, isHolder: true)

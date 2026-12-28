@@ -142,11 +142,6 @@ public sealed class TeamKeysModel
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(team);
-        if (snapshot.NeedsUpdate && snapshot.State != TeamKeyState.Ended)
-        {
-            return TeamKeyStatus.UpdateNeeded;
-        }
-
         switch (snapshot.State)
         {
             case TeamKeyState.Ended:
@@ -158,6 +153,11 @@ public sealed class TeamKeysModel
                     StopCause.RestoreWait => TeamKeyStatus.RestoreWait,
                     _ => TeamKeyStatus.StoppedCatchUp,
                 };
+        }
+
+        if (snapshot.NeedsUpdate)
+        {
+            return TeamKeyStatus.UpdateNeeded;
         }
 
         // Before the roster is read, no version can mean a team with no key or one this computer has not pulled yet.
@@ -294,11 +294,14 @@ public sealed class TeamKeysModel
     public async Task RefreshAsync()
     {
         await LoadAsync().ConfigureAwait(true);
-        if (Snapshot is not { RosterKnown: false })
+        if (Snapshot is { RosterKnown: false })
         {
-            return;
+            await CheckAgainAsync().ConfigureAwait(true);
         }
+    }
 
+    public async Task CheckAgainAsync()
+    {
         try
         {
             await _pass.RunAsync().ConfigureAwait(true);

@@ -69,7 +69,7 @@ public static class TeamEncryptions
         ArgumentNullException.ThrowIfNull(team);
         return team.WaitingItems > 0
             || (IsEncrypted(team.Encryption)
-                && team.Access is not (null or TeamAccess.Ready or TeamAccess.RotationDue));
+                && team.Access is not (null or TeamAccess.Ready or TeamAccess.RotationDue or TeamAccess.RotationBlocked));
     }
 
     // Accepting someone's keys counts for every team they share with this account, so one encrypted team is enough.
@@ -104,6 +104,9 @@ public enum TeamLibraryNotice
     ItemsWaiting,
     ItemsWaitingOwner,
     RotationDue,
+
+    // The rotation waits for people whose newest keys this version can't read.
+    RotationBlocked,
 }
 
 public enum TeamLibraryNoticeAction
@@ -141,6 +144,7 @@ public static class TeamLibraryNotices
             TeamAccess.KeyStopped => TeamLibraryNotice.KeyStopped,
             TeamAccess.KeyEnded => isOwner ? TeamLibraryNotice.KeyEndedOwner : TeamLibraryNotice.KeyEnded,
             TeamAccess.UpdateNeeded => TeamLibraryNotice.UpdateNeeded,
+            TeamAccess.RotationBlocked => TeamLibraryNotice.RotationBlocked,
             _ when team.WaitingItems > 0 =>
                 isOwner ? TeamLibraryNotice.ItemsWaitingOwner : TeamLibraryNotice.ItemsWaiting,
             TeamAccess.RotationDue => TeamLibraryNotice.RotationDue,
@@ -153,9 +157,10 @@ public static class TeamLibraryNotices
         TeamLibraryNotice.SignIn => TeamLibraryNoticeAction.SignIn,
         TeamLibraryNotice.WaitingForConfirmation => TeamLibraryNoticeAction.ShowWords,
         TeamLibraryNotice.SetUpKeys or TeamLibraryNotice.ApproveComputer => TeamLibraryNoticeAction.OpenAccountKeys,
-        // A stopped key's cause is on the Team keys page.
+        // The Team keys page says why a key stopped and whom a rotation waits for, and looks for newer keys again.
         TeamLibraryNotice.UndoneOwner or TeamLibraryNotice.NoTeamKeyOwner or TeamLibraryNotice.RestartHeld
-            or TeamLibraryNotice.KeyStopped => TeamLibraryNoticeAction.OpenTeamKeys,
+            or TeamLibraryNotice.KeyStopped or TeamLibraryNotice.UpdateNeeded or TeamLibraryNotice.RotationBlocked =>
+            TeamLibraryNoticeAction.OpenTeamKeys,
         _ => TeamLibraryNoticeAction.None,
     };
 

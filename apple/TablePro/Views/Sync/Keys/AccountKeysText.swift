@@ -131,8 +131,8 @@ internal enum AccountKeysText {
             String(
                 localized: """
                     A newer version of TablePro on another device may have changed your keys. Nothing on this Mac is lost. Update \
-                    TablePro on this Mac to sync again. If it's already up to date, use Sync Now in Settings > Sync, or sign out \
-                    and sign in again.
+                    TablePro on this Mac to sync again. If it's already up to date, use Check Again in Settings > Account > \
+                    End-to-End Encryption.
                     """
             )
         }

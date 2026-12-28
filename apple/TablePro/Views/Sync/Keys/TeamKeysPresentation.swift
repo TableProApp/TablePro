@@ -48,9 +48,6 @@ internal struct TeamKeyNotice: Equatable, Identifiable {
 
 internal enum TeamKeysPresentation {
     static func status(_ snapshot: TeamKeysSnapshot, team: TeamKeysTeam) -> TeamKeyStatus {
-        if snapshot.needsUpdate, snapshot.state != .ended {
-            return .updateNeeded
-        }
         switch snapshot.state {
         case .ended:
             return .ended
@@ -62,6 +59,9 @@ internal enum TeamKeysPresentation {
             }
         case .ok:
             break
+        }
+        if snapshot.needsUpdate {
+            return .updateNeeded
         }
         // Before the roster is read, no version can mean a team with no keys or one this Mac has not pulled yet.
         guard snapshot.rosterKnown else {
@@ -303,7 +303,7 @@ internal enum TeamKeysFailureText {
         String(
             localized: """
                 Keys this team uses may have been changed by a newer version of TablePro. Update TablePro on this Mac. If it's \
-                already up to date, use Sync Now in Settings > Sync.
+                already up to date, use Check Again in Settings > Account > Teams.
                 """
         )
     }

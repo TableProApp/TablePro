@@ -92,6 +92,25 @@ struct TeamKeysModelTests {
         #expect(model.loadFailure == TeamKeysFailureText.message(code: "sync.network"))
     }
 
+    @Test("Check Again runs a pass for a team this Mac has read, and shows what it brought")
+    func checkAgainRunsAPass() async {
+        let read = F.snapshot()
+        service.update { state in
+            state.snapshot = F.snapshot(needsUpdate: true)
+            state.afterPass = read
+        }
+        let model = model()
+        await model.refresh()
+        #expect(model.status == .updateNeeded)
+        #expect(service.calls.isEmpty)
+
+        await model.checkAgain()
+
+        #expect(service.calls == [.syncKeys])
+        #expect(model.status == .holder(version: 3))
+        #expect(!model.isChecking)
+    }
+
     @Test("Confirming wraps to that member and reloads")
     func confirmsAndReloads() async {
         let model = model()

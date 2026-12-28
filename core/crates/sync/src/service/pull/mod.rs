@@ -35,6 +35,8 @@ use crate::api::transport::{Proof, PullRequest, PulledPage, PulledRecord, Transp
 use crate::engine::{Judgement, base_of};
 use crate::moves::Arrival;
 use commit::PageWrites;
+pub(super) use newer_suite::Look;
+use newer_suite::ends_holds;
 use waiting::held;
 
 struct Pull {
@@ -91,6 +93,8 @@ struct Pull {
     // Key objects this build now reads that an earlier one held (0051, Key suites): a snapshot judges them with what the
     // server serves, and lets go of the rows.
     read_now: Vec<HeldRow>,
+    // Whether a key object held for an update that this snapshot leaves out is let go.
+    ends_holds: bool,
 }
 
 // What a team scope's pull knows of its sealed library (0152, Reading).
@@ -234,15 +238,18 @@ impl ServiceSync {
         reading.sort();
         let reads_more = reading.iter().any(|kind| !row.read_kinds.contains(kind));
         let read_now = self.key_objects_read_now(scope).await?;
+        let looked = session.looked.get(&scope).copied();
+        let look = Look {
+            at: self.clock.now_ms(),
+            epoch: ctx.body.epoch,
+        };
         let snapshot = row.cursor.is_none()
             || row.refill
             || !pull_wins.is_empty()
             || waiting
             || reads_more
             || !read_now.is_empty()
-            || self
-                .held_keys_due(scope, session.looked.get(&scope).copied(), ctx.person)
-                .await?;
+            || self.held_keys_due(scope, looked, look, ctx.person).await?;
         let team = self.team_pull(ctx, info, &adapters).await?;
         let mut pull = Pull {
             scope,
@@ -276,6 +283,7 @@ impl ServiceSync {
             sealed_floors: HashMap::new(),
             team,
             read_now,
+            ends_holds: ends_holds(row.refill, looked, look, ctx.person),
         };
         refresh(&mut row, info);
         pull.passwords = scope == ScopeName::Personal
@@ -310,8 +318,9 @@ impl ServiceSync {
         } else if pull.new_waits {
             session.waited.remove(&scope);
         }
-        if pull.snapshot {
-            session.looked.insert(scope, self.clock.now_ms());
+        // One that ended nothing leaves the time of the look before it, or a refill that stays open would never end one.
+        if pull.snapshot && (pull.ends_holds || looked.is_none_or(|before| before.epoch != look.epoch)) {
+            session.looked.insert(scope, look);
         }
         if pull.team.pinned_now {
             ctx.newly_pinned.insert(scope);
@@ -688,6 +697,7 @@ impl ServiceSync {
             sealed_floors: HashMap::new(),
             team: TeamPull::default(),
             read_now: Vec::new(),
+            ends_holds: true,
         };
         row.older_cursor = page.cursor.clone().filter(|_| !page.records.is_empty());
         let writes = self.take_page(&mut pull, &adapters, page.records).await?;
