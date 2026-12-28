@@ -538,7 +538,7 @@ nonisolated enum SQLBuilder {
             let match = "\(castExpr) \(likeOp) \(prefix)'%\(pattern)%'\(generator.likeEscapeClause)"
             // The cast cuts a MySQL FLOAT to six digits, so its whole value is compared as well.
             guard FilterColumnKind.comparesAsMySQLFloat(col, databaseType: type),
-                  let whole = MySQLFloatColumn.typedValue(trimmed) else { return [match] }
+                  let whole = MySQLFloatColumn.typedValue(trimmed, typeName: col.typeName) else { return [match] }
             return [match, "\(quotedCol) = \(whole)"]
         }
 

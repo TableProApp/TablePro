@@ -25,17 +25,26 @@ struct MySQLFloatColumnTests {
     func comparedValues(shown: String, compared: String) {
         #expect(MySQLFloatColumn.shownValue(shown, typeName: "float") == compared)
         #expect(MySQLFloatColumn.shownValue(shown, typeName: "float(20,10)") == compared)
-        #expect(MySQLFloatColumn.typedValue(shown) == compared)
+        #expect(MySQLFloatColumn.typedValue(shown, typeName: "float") == compared)
     }
 
     @Test("A number no FLOAT is shown as is not rounded to one", arguments: ["16777217", "3.14159274", "1e-50", "3.40282349e38", "-3.4028235e38"])
     func otherNumbersStay(text: String) {
-        #expect(MySQLFloatColumn.typedValue(text) == nil)
+        #expect(MySQLFloatColumn.typedValue(text, typeName: "float") == nil)
+    }
+
+    @Test("A FLOAT(M,D) value is typed as its declared decimals show it")
+    func scaledValues() {
+        let compared = "3.1415927410125732"
+        #expect(MySQLFloatColumn.typedValue("3.1415927410", typeName: "float(20,10)") == compared)
+        #expect(MySQLFloatColumn.typedValue("0.10", typeName: "float(7,2) unsigned") == "0.10000000149011612")
+        #expect(MySQLFloatColumn.typedValue("3.1415927411", typeName: "float(20,10)") == nil)
+        #expect(MySQLFloatColumn.typedValue("3.1415927410", typeName: "float") == nil)
     }
 
     @Test("Text that MySQL reads as no number stays text", arguments: ["abc", "", "inf", "nan", "0x10", "1e60"])
     func notANumber(text: String) {
-        #expect(MySQLFloatColumn.typedValue(text) == nil)
+        #expect(MySQLFloatColumn.typedValue(text, typeName: "float") == nil)
         #expect(MySQLFloatColumn.shownValue(text, typeName: "float(7,2)") == nil)
     }
 }

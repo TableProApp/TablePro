@@ -29,16 +29,23 @@ nonisolated public enum MySQLFloatColumn {
     // The value a row holds, from the text it was shown as: `3.1415927` finds no row and `3.1415927410125732` does.
     // FLOAT(M,D) prints its D decimals past the digits that name the FLOAT, so its text is rounded back to one.
     public static func shownValue(_ text: String, typeName: String) -> String? {
-        isCut(typeName: typeName) ? typedValue(text) : float(text).map { Double($0).description }
+        isCut(typeName: typeName) ? typedValue(text, typeName: typeName) : float(text).map { Double($0).description }
     }
 
     // Only for a value that names a FLOAT. 16777217 has none, and rounding it to 16777216 would find rows below it.
-    public static func typedValue(_ text: String) -> String? {
+    public static func typedValue(_ text: String, typeName: String) -> String? {
         guard let float = float(text), let typed = Double(text) else { return nil }
         // The largest FLOAT is shown as MySQL's 3.4028234e38, where Swift prints a number above every FLOAT.
         let isShown = float.magnitude == .greatestFiniteMagnitude
             ? typed.magnitude == 3.4028234e38 : Double(float.description) == typed
-        return isShown ? Double(float).description : nil
+        return isShown || isPrinted(text, of: float, typeName: typeName) ? Double(float).description : nil
+    }
+
+    // FLOAT(20,10) shows 3.1415927 as `3.1415927410`.
+    private static func isPrinted(_ text: String, of float: Float, typeName: String) -> Bool {
+        let scale = typeName.split(separator: ",").dropFirst().first.flatMap { Int($0.prefix { $0.isNumber }) }
+        guard let scale else { return false }
+        return String(format: "%.*f", scale, Double(float)) == text
     }
 
     // Swift also reads `inf`, `nan` and `0x1p3`, which MySQL does not.

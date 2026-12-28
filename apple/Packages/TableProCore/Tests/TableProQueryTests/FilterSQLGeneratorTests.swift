@@ -695,6 +695,8 @@ struct FilterSQLGeneratorTests {
         #expect(engineClause(type, column, "0.1", op: .greaterThan) == "WHERE \"f\" > 0.10000000149011612")
         #expect(engineClause(type, column, "0.1, 16777217, abc", op: .in)
             == "WHERE \"f\" IN (0.10000000149011612, 16777217, 'abc')")
+        #expect(engineClause(type, ColumnInfo(name: "f", typeName: "float(20,10)"), "3.1415927410, 2", op: .in)
+            == "WHERE \"f\" IN (3.1415927410125732, 2.0)")
         #expect(engineClause(type, column, "0.1", op: .contains).contains("0.1%"))
         #expect(engineClause(type, ColumnInfo(name: "f", typeName: "double"), "0.1") == "WHERE \"f\" = 0.1")
     }

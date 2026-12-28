@@ -280,8 +280,8 @@ public struct FilterSQLGenerator: Sendable {
         if FilterColumnKind.comparesJSONByValue(column, databaseType: databaseType), MySQLJSONLiteral.isJSON(value) {
             return MySQLJSONLiteral.cast(stringLiteral(value))
         }
-        if FilterColumnKind.comparesAsMySQLFloat(column, databaseType: databaseType),
-           let compared = MySQLFloatColumn.typedValue(value) {
+        if let column, FilterColumnKind.comparesAsMySQLFloat(column, databaseType: databaseType),
+           let compared = MySQLFloatColumn.typedValue(value, typeName: column.typeName) {
             return compared
         }
         return escapeValue(value, kind: kind)
