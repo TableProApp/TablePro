@@ -54766,6 +54766,10 @@
         }
       }
     },
+    "A sql_variant holds at most 4,000 characters or 8,000 bytes." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "A statement failed in the transaction, so it can only be rolled back." : {
       "localizations" : {
         "fr" : {

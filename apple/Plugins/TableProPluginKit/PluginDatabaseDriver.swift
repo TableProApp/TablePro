@@ -78,7 +78,8 @@ public struct PluginRowChange: Sendable {
     // field reads as the default. Every other cell is a value, that text included.
     public var defaultColumns: Set<Int>?
 
-    // A new row's cells that copy a value with a type of its own, by column index. See `PluginQueryResult.valueTypes`.
+    // The new values that have a type of their own to keep, by column index: a copied row's cells, or an edit's that puts
+    // an old value back. See `PluginQueryResult.valueTypes`.
     public var valueTypes: [Int: String]?
 
     public init(
@@ -938,12 +939,18 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
     // A SQL literal that stores `value` as the type `PluginQueryResult.valueTypes` gave for it. Nil when that type does
     // not hold the value whole, and the host then writes the value as any other.
     func literal(for value: PluginCellValue, valueType: String) -> String?
+
+    // A select item that reads, for each row, the type a value of `column` holds, as `PluginQueryResult.valueTypes`
+    // spells it. Nil for a column whose own type says it.
+    func valueTypeExpression(forColumn column: String, typeName: String) -> String?
 }
 
 public extension PluginDatabaseDriver {
     var capabilities: PluginCapabilities { [] }
 
     func literal(for value: PluginCellValue, valueType: String) -> String? { nil }
+
+    func valueTypeExpression(forColumn column: String, typeName: String) -> String? { nil }
 
     /// A driver that cannot see inside its own connect keeps the plain path. The app still
     /// reports the stages either side of this call, so the window is never blank.

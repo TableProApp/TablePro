@@ -313,6 +313,10 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
         return try await pluginDriver.fetchColumns(table: table, schema: exportSchema(for: databaseName))
     }
 
+    func valueTypeExpression(for column: PluginColumnInfo) -> String? {
+        driver.valueTypeExpression(forColumn: column.name, typeName: column.typeNameForClassification)
+    }
+
     func fetchAllColumns(databaseName: String) async throws -> [String: [PluginColumnInfo]] {
         guard let pluginDriver else { return [:] }
         return try await pluginDriver.fetchAllColumnsForExport(schema: exportSchema(for: databaseName))
