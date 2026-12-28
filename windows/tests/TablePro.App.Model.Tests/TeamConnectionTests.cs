@@ -29,6 +29,20 @@ public sealed class TeamConnectionTests
         syncsPasswords);
 
     [Fact]
+    public async Task OnlySomeoneWhoWritesTheLibraryDeletesItsConnections()
+    {
+        _calls.Teams = [Data()];
+        var library = Library();
+        await library.RefreshAsync();
+        var rows = library.Connections;
+
+        Assert.Equal(2, rows.Count);
+        Assert.True(TeamConnections.CanDelete(rows));
+        Assert.False(TeamConnections.CanDelete([]));
+        Assert.False(TeamConnections.CanDelete([rows[0], rows[1] with { CanWrite = false }]));
+    }
+
+    [Fact]
     public async Task TheTeamsConnectionsAreListedByNameWithWhoLastChangedThem()
     {
         _calls.Teams = [Data(syncsPasswords: false)];

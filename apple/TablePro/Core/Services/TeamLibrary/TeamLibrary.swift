@@ -330,6 +330,16 @@ internal final class TeamLibrary: ObservableObject {
         }
     }
 
+    // The core leaves an item whose id the team holds twice, in another case, so one still listed was not deleted.
+    func removeItems(
+        _ items: [TeamLibraryItemRef],
+        from destination: TeamLibraryDestination
+    ) async throws(TeamLibraryPublishError) -> TeamLibraryPublishResult {
+        try await publish(to: destination) { engine, owner in
+            try await engine.removeTeamItems(expectedOwner: owner, teamId: destination.teamID, items: items)
+        }
+    }
+
     nonisolated static func result(of publish: TeamPublishInfo) throws(TeamLibraryPublishError) -> TeamLibraryPublishResult {
         if publish.conflicts > 0 {
             return .conflicts(Int(publish.conflicts))

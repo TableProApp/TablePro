@@ -4898,6 +4898,9 @@ New fingerprint: {2}</value>
   <data name="FileEncodingFailedMessage" xml:space="preserve">
     <value>The text holds {0}, which {1} can't store, so the file was left as it was. Save as... writes UTF-8.</value>
   </data>
+  <data name="FileChangedWhileSavingMessage" xml:space="preserve">
+    <value>Another program changed the file while it was being saved, so it was left as it is. Save as... keeps your text in a new file.</value>
+  </data>
   <data name="FileReloadFailedTitle" xml:space="preserve">
     <value>Couldn't reload {0}</value>
   </data>
@@ -9943,7 +9946,7 @@ New fingerprint: {2}</value>
     <comment>{0} is when the item last changed.</comment>
   </data>
   <data name="TeamPublishing" xml:space="preserve">
-    <value>Publishing to the team library...</value>
+    <value>Updating the team library...</value>
   </data>
   <data name="TeamPublishUnchanged" xml:space="preserve">
     <value>The team library already has these saved queries.</value>
@@ -9972,6 +9975,27 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamSignedOut" xml:space="preserve">
     <value>The sign-in changed before the publish went out, so nothing was sent.</value>
+  </data>
+  <data name="TeamDeleteConnectionsMessage_one" xml:space="preserve">
+    <value>The connection is deleted for everyone in {1}, along with the passwords shared for it. This can't be undone.</value>
+    <comment>{0} is the number of connections, {1} the names of their teams.</comment>
+  </data>
+  <data name="TeamDeleteConnectionsMessage_other" xml:space="preserve">
+    <value>The connections are deleted for everyone in {1}, along with the passwords shared for them. This can't be undone.</value>
+    <comment>{0} is the number of connections, {1} the names of their teams.</comment>
+  </data>
+  <data name="TeamDeleteQueryMessage" xml:space="preserve">
+    <value>"{0}" will be deleted for everyone in {1}. This can't be undone.</value>
+    <comment>{0} is the saved query's name, {1} the team's.</comment>
+  </data>
+  <data name="TeamDeleteQueued" xml:space="preserve">
+    <value>The deletion isn't finished yet. TablePro finishes it once the team library answers again.</value>
+  </data>
+  <data name="TeamDeleteNotWritable" xml:space="preserve">
+    <value>Only the team's owner, admins and editors can delete from its library.</value>
+  </data>
+  <data name="TeamDeleteSignedOut" xml:space="preserve">
+    <value>The sign-in changed before the deletion finished.</value>
   </data>
   <data name="TeamUnsentConflict" xml:space="preserve">
     <value>{0} (not sent: changed on the team since)</value>

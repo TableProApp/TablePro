@@ -215,6 +215,29 @@ public sealed class EditingTests
         Assert.Equal((4, 1), (grid.FocusedRow, grid.FocusedColumn));
     });
 
+    // XAML tells the box of its new text and lost focus after the grid has hidden it, so an exception then lands here.
+    [Theory]
+    [InlineData(VirtualKey.Enter)]
+    [InlineData(VirtualKey.Escape)]
+    [InlineData(VirtualKey.Tab)]
+    public Task ClosingTheEditorOnTypedTextRaisesNothingLater(VirtualKey key) => WinUiHost.RunAsync(async () =>
+    {
+        var grid = await ShowEditableAsync(new SyntheticData());
+        grid.SelectCell(4, 1, extend: false);
+        grid.BeginEdit();
+        await SettleAsync(grid);
+        var editor = grid.Editor!;
+
+        editor.Text = "typed";
+        Assert.True(grid.HandleEditorKey(key, control: false, shift: false));
+        await SettleAsync(grid);
+
+        Assert.Equal(Visibility.Collapsed, editor.Visibility);
+        grid.CancelEdit();
+        await SettleAsync(grid);
+        Assert.False(grid.IsEditing);
+    });
+
     // A NULL cell opened and left as it was stays NULL: the text it opened with is no change.
     [Fact]
     public Task EnterOnUnchangedTextRaisesNothing() => WinUiHost.RunAsync(async () =>
