@@ -78,9 +78,11 @@ struct SQLBuilderFilterLiteralTests {
         let escaping = SQLSessionLexicalFacts(
             determined: .backslashEscapesInSingleQuotes, enabled: .backslashEscapesInSingleQuotes
         )
-        let count = { (type: DatabaseType, session: SQLSessionLexicalFacts) in
-            SQLBuilder.buildFilteredCount(
-                table: "files", schema: nil, type: type, filters: filters, logicMode: .and, session: session
+        let count = { (type: DatabaseType, session: SQLSessionLexicalFacts) -> String in
+            let driver = MockDatabaseDriver()
+            driver.settledLexicalFacts = session
+            return SQLBuilder.buildFilteredCount(
+                table: "files", schema: nil, type: type, filters: filters, logicMode: .and, driver: driver
             )
         }
 
@@ -161,5 +163,52 @@ struct SQLBuilderFilterLiteralTests {
         #expect(count(.postgresql, TableFilter(columnName: "name", filterOperator: .contains, value: "a"), name)
             .hasSuffix("WHERE \"name\" ILIKE '%a%' ESCAPE '!'"))
     }
-}
 
+    // Oracle refuses a plain '2020-01-31' for a DATE with ORA-01861.
+    @Test("Every filtered, search and export query writes a value the way the driver spells its column's type")
+    func typedValuesReachEveryQuery() {
+        let driver = MockDatabaseDriver()
+        driver.typedLiteral = { value, type in type == "DATE" ? "DATE<\(value)>" : nil }
+        let columns = [ColumnInfo(name: "D", typeName: "DATE"), ColumnInfo(name: "NAME", typeName: "VARCHAR2")]
+        let filters = [
+            TableFilter(columnName: "D", filterOperator: .between, value: "2020", secondValue: "2021"),
+            TableFilter(columnName: "NAME", value: "a")
+        ]
+        let condition = #""D" BETWEEN DATE<2020> AND DATE<2021> AND "NAME" = 'a'"#
+        #expect(SQLBuilder.buildFilteredSelect(
+            table: "T", schema: nil, type: .oracle, filters: filters, logicMode: .and, columns: columns, driver: driver,
+            limit: 10, offset: 0
+        ) == "SELECT * FROM (SELECT * FROM \"T\" WHERE \(condition)) WHERE ROWNUM <= 10")
+        #expect(SQLBuilder.buildFilteredCount(
+            table: "T", schema: nil, type: .oracle, filters: filters, logicMode: .and, columns: columns, driver: driver
+        ) == "SELECT COUNT(*) FROM \"T\" WHERE \(condition)")
+        #expect(SQLBuilder.buildSearchSelect(
+            table: "T", schema: nil, type: .oracle, searchText: "b", searchColumns: [columns[1]],
+            filters: filters, columns: columns, driver: driver, limit: 10, offset: 0
+        ).contains("AND (\(condition))"))
+        #expect(SQLBuilder.buildSearchCount(
+            table: "T", schema: nil, type: .oracle, searchText: "b", searchColumns: [columns[1]],
+            filters: filters, columns: columns, driver: driver
+        ).hasSuffix("AND (\(condition))"))
+        #expect(SQLBuilder.buildExportSelect(
+            table: "T", schema: nil, type: .oracle, filters: filters, columns: columns, driver: driver
+        ) == "SELECT * FROM \"T\" WHERE (\(condition))")
+    }
+
+    @Test("A driver with no spelling of its own leaves every engine's filter as it was", arguments: [
+        DatabaseType.postgresql, .mysql, .mssql, .sqlite, .oracle, .clickhouse
+    ])
+    func untypedDriverChangesNothing(type: DatabaseType) {
+        let columns = [ColumnInfo(name: "d", typeName: "DATE"), ColumnInfo(name: "n", typeName: "INTEGER")]
+        let filters = [
+            TableFilter(columnName: "d", value: "2020-01-31"),
+            TableFilter(columnName: "n", filterOperator: .in, value: "1, 2"),
+            TableFilter(columnName: "n", filterOperator: .like, value: "5")
+        ]
+        #expect(SQLBuilder.buildFilteredCount(
+            table: "t", schema: nil, type: type, filters: filters, logicMode: .and, columns: columns, driver: MockDatabaseDriver()
+        ) == SQLBuilder.buildFilteredCount(
+            table: "t", schema: nil, type: type, filters: filters, logicMode: .and, columns: columns
+        ))
+    }
+}

@@ -88,7 +88,9 @@ extension DataGridViewController {
         closeForeignKeyPreview()
         reveal(row: coord.row, displayColumn: coord.displayColumn)
         guard let frame = cellFrame(of: coord), frame.pane.tableView.window?.isVisible == true else { return }
-        let previewModel = FKPreviewModel(cellValue: cell.value.asText, fkInfo: info)
+        let previewModel = FKPreviewModel(
+            cellValue: cell.value.asText, fkInfo: info, columnTypeName: cell.column.type?.rawType
+        )
         let popover = PopoverPresenter.show(
             relativeTo: frame.rect,
             of: frame.pane.tableView

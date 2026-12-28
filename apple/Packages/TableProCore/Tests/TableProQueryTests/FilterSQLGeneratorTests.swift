@@ -24,6 +24,58 @@ struct FilterSQLGeneratorTests {
         #expect(result == "WHERE \"name\" = 'Alice'")
     }
 
+    private func typedClause(
+        _ op: FilterOperator, _ value: String, secondValue: String = "", typeName: String = "DATE",
+        isCaseSensitive: Bool? = nil
+    ) -> String {
+        let oracle = SQLDialectDescriptor(
+            identifierQuote: "\"", keywords: [], functions: [], dataTypes: [], likeEscapeStyle: .explicit,
+            caseSensitivityStyle: .caseFoldFunction
+        )
+        let filter = TableFilter(
+            columnName: "d", filterOperator: op, value: value, secondValue: secondValue, isCaseSensitive: isCaseSensitive
+        )
+        return FilterSQLGenerator(
+            dialect: oracle, databaseType: .oracle,
+            typedLiteral: { value, type in
+                guard type != "VARCHAR2" else { return nil }
+                return value.hasPrefix("2") ? "\(type)<\(value)>" : "'\(value)'"
+            }
+        ).generateWhereClause(from: [filter], logicMode: .and, columns: [ColumnInfo(name: "D", typeName: typeName)])
+    }
+
+    // Oracle reads '2020-01-31' by the session's NLS_DATE_FORMAT and refuses it with ORA-01861.
+    @Test("The driver writes every value a condition compares with its column's type")
+    func typedComparisons() {
+        #expect(typedClause(.equal, "2020") == "WHERE \"d\" = DATE<2020>")
+        #expect(typedClause(.notEqual, "2020") == "WHERE \"d\" != DATE<2020>")
+        #expect(typedClause(.greaterThan, "2020") == "WHERE \"d\" > DATE<2020>")
+        #expect(typedClause(.greaterThanOrEqual, "2020") == "WHERE \"d\" >= DATE<2020>")
+        #expect(typedClause(.lessThan, "2020") == "WHERE \"d\" < DATE<2020>")
+        #expect(typedClause(.lessThanOrEqual, "2020") == "WHERE \"d\" <= DATE<2020>")
+        #expect(typedClause(.between, "2020", secondValue: "2021") == "WHERE \"d\" BETWEEN DATE<2020> AND DATE<2021>")
+        #expect(typedClause(.in, "2020, 2021") == "WHERE \"d\" IN (DATE<2020>, DATE<2021>)")
+        #expect(typedClause(.notIn, "2020, 2021") == "WHERE \"d\" NOT IN (DATE<2020>, DATE<2021>)")
+        for type in ["TIMESTAMP(6)", "TIMESTAMP(6) WITH TIME ZONE", "TIMESTAMP(6) WITH LOCAL TIME ZONE"] {
+            #expect(typedClause(.equal, "2020", typeName: type) == "WHERE \"d\" = \(type)<2020>")
+        }
+    }
+
+    @Test("A typed value has no case to fold, and one the driver leaves as text folds as before")
+    func typedValuesAreNotFolded() {
+        #expect(typedClause(.equal, "2020", isCaseSensitive: false) == "WHERE \"d\" = DATE<2020>")
+        #expect(typedClause(.in, "2020, 2021", isCaseSensitive: false) == "WHERE \"d\" IN (DATE<2020>, DATE<2021>)")
+        #expect(typedClause(.equal, "31-JAN-20", isCaseSensitive: false) == "WHERE LOWER(\"d\") = LOWER('31-JAN-20')")
+        #expect(typedClause(.equal, "2020", typeName: "VARCHAR2") == "WHERE \"d\" = '2020'")
+    }
+
+    @Test("A pattern stays text whatever its column's type")
+    func patternsAreNotTyped() {
+        #expect(typedClause(.like, "2020%", isCaseSensitive: true) == "WHERE \"d\" LIKE '2020%' ESCAPE '!'")
+        #expect(typedClause(.notLike, "2020%", isCaseSensitive: true) == "WHERE \"d\" NOT LIKE '2020%' ESCAPE '!'")
+        #expect(typedClause(.contains, "2020", isCaseSensitive: true) == "WHERE \"d\" LIKE '%2020%' ESCAPE '!'")
+    }
+
     @Test("Numeric values are not quoted")
     func numericValues() {
         let generator = FilterSQLGenerator(dialect: dialect)

@@ -14,10 +14,12 @@ import TableProPluginKit
 final class FKPreviewModel: ObservableObject {
     @Published var cellValue: String?
     @Published var fkInfo: ForeignKeyInfo
+    let columnTypeName: String?
 
-    init(cellValue: String?, fkInfo: ForeignKeyInfo) {
+    init(cellValue: String?, fkInfo: ForeignKeyInfo, columnTypeName: String?) {
         self.cellValue = cellValue
         self.fkInfo = fkInfo
+        self.columnTypeName = columnTypeName
     }
 }
 
@@ -138,7 +140,7 @@ struct ForeignKeyPreviewView: View {
             let fetched = try await ForeignKeyRowFetcher.fetch(
                 origin: scope,
                 databaseType: databaseType,
-                reference: JSONForeignKeyRef(fkInfo),
+                reference: JSONForeignKeyRef(fkInfo, columnTypeName: model.columnTypeName),
                 value: value
             )
             guard !Task.isCancelled else { return }

@@ -84,7 +84,9 @@ extension MainContentView {
             columns: tableRows.columns,
             columnTypes: tableRows.columnTypes,
             values: Array(row.values),
-            foreignKeys: tableRows.columnForeignKeys.mapValues(JSONForeignKeyRef.init),
+            foreignKeys: JSONForeignKeyRef.references(
+                tableRows.columnForeignKeys, columnTypeNames: tableRows.columnTypeNames
+            ),
             scope: scope,
             databaseType: coordinator.connection.type
         )

@@ -320,13 +320,14 @@ struct CascadeDeletePlanTests {
 
     @Test("Rows deleted through a view cascade from its table, under the table's column names")
     func viewDeleteStartsAtTheBaseTable() {
-        let viewRoot = CascadeDeleteRoot(
+        var viewRoot = CascadeDeleteRoot(
             table: "v_customers",
             columns: ["customer_id", "label", "total"],
             primaryKeyColumns: ["customer_id"],
             rows: [[.text("1"), .text("a"), .text("3")]],
             editedColumns: ["label"]
         )
+        viewRoot.columnTypeNames = ["customer_id": "DATE", "total": "NUMBER"]
         let target = TestFixtures.viewTarget(
             base: PluginViewBaseTable(schema: "public", name: "customers"),
             keys: ["customer_id"],
@@ -341,6 +342,7 @@ struct CascadeDeletePlanTests {
         #expect(root.rows == [[.text("1"), .text("a")]])
         #expect(root.primaryKeyColumns == ["id"])
         #expect(root.editedColumns == ["name"])
+        #expect(root.columnTypeNames == ["id": "DATE"])
         #expect(root.primaryKeyRows == .keyed(table: "customers", columns: ["id"], values: [["1"]]))
     }
 

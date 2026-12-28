@@ -14,10 +14,11 @@ enum ForeignKeyPreviewQuery {
         quotedColumn: String,
         escapedValue: String,
         stringLiteralPrefix: String,
+        typedLiteral: String? = nil,
         dialect: SQLDialectDescriptor?,
         driver: (any PluginDatabaseDriver)? = nil
     ) -> String {
-        let literal = "\(stringLiteralPrefix)'\(escapedValue)'"
+        let literal = typedLiteral ?? "\(stringLiteralPrefix)'\(escapedValue)'"
         let statement = "SELECT * FROM \(quotedTable) WHERE \(quotedColumn) = \(literal)"
         if let windowed = driver?.windowedStatement(statement, columns: [], limit: 1, offset: 0) {
             return windowed

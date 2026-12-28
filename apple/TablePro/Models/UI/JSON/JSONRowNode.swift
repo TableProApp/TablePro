@@ -64,21 +64,39 @@ struct JSONForeignKeyRef: Hashable, Sendable {
     let referencedTable: String
     let referencedSchema: String?
     let referencedColumn: String
+    // The type `column` was read as. The referenced row is looked up by a value of it, and Oracle holds both to one type.
+    let columnTypeName: String?
 
-    init(column: String, referencedTable: String, referencedSchema: String?, referencedColumn: String) {
+    init(
+        column: String,
+        referencedTable: String,
+        referencedSchema: String?,
+        referencedColumn: String,
+        columnTypeName: String? = nil
+    ) {
         self.column = column
         self.referencedTable = referencedTable
         self.referencedSchema = referencedSchema
         self.referencedColumn = referencedColumn
+        self.columnTypeName = columnTypeName
     }
 
-    init(_ info: ForeignKeyInfo) {
+    init(_ info: ForeignKeyInfo, columnTypeName: String?) {
         self.init(
             column: info.column,
             referencedTable: info.referencedTable,
             referencedSchema: info.referencedSchema,
-            referencedColumn: info.referencedColumn
+            referencedColumn: info.referencedColumn,
+            columnTypeName: columnTypeName
         )
+    }
+
+    static func references(
+        _ foreignKeys: [String: ForeignKeyInfo], columnTypeNames: [String: String]
+    ) -> [String: JSONForeignKeyRef] {
+        Dictionary(uniqueKeysWithValues: foreignKeys.map { column, info in
+            (column, JSONForeignKeyRef(info, columnTypeName: columnTypeNames[column]))
+        })
     }
 
     var qualifiedTable: String {

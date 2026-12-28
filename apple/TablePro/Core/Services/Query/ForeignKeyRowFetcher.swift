@@ -80,6 +80,7 @@ enum ForeignKeyRowFetcher {
                 quotedColumn: driver.quoteIdentifier(reference.referencedColumn),
                 escapedValue: driver.escapeStringLiteral(value),
                 stringLiteralPrefix: SQLStringLiteralPrefix.forDatabaseType(databaseType),
+                typedLiteral: reference.columnTypeName.flatMap { driver.literal(for: .text(value), valueType: $0) },
                 dialect: dialect,
                 driver: driver.plugin
             )
@@ -90,7 +91,16 @@ enum ForeignKeyRowFetcher {
         guard let firstRow = masked.rows.first else { return nil }
 
         let foreignKeys = includeForeignKeys
-            ? await referencedTableForeignKeys(target: target, reference: reference)
+            ? await referencedTableForeignKeys(
+                target: target,
+                reference: reference,
+                columnTypeNames: Dictionary(
+                    zip(result.columns, result.columnTypes).compactMap { column, type in
+                        type.rawType.map { (column, $0) }
+                    },
+                    uniquingKeysWith: { first, _ in first }
+                )
+            )
             : [:]
 
         return FetchedRow(
@@ -111,13 +121,14 @@ enum ForeignKeyRowFetcher {
     /// because on an engine with no schema layer it names a database and the schema slot is inert.
     private static func referencedTableForeignKeys(
         target targetScope: DatabaseScope,
-        reference: JSONForeignKeyRef
+        reference: JSONForeignKeyRef,
+        columnTypeNames: [String: String]
     ) async -> [String: JSONForeignKeyRef] {
         if let cached = SchemaForeignKeyStore.shared.foreignKeysByColumn(
             for: targetScope,
             table: reference.referencedTable
         ) {
-            return cached.mapValues(JSONForeignKeyRef.init)
+            return JSONForeignKeyRef.references(cached, columnTypeNames: columnTypeNames)
         }
 
         do {
@@ -126,9 +137,9 @@ enum ForeignKeyRowFetcher {
             let fetched = try await DatabaseManager.shared.withMetadataDriver(scope: targetScope) { driver in
                 try await driver.fetchForeignKeys(table: table, schema: schema)
             }
-            return Dictionary(
-                fetched.map { ($0.column, JSONForeignKeyRef($0)) },
-                uniquingKeysWith: { first, _ in first }
+            return JSONForeignKeyRef.references(
+                Dictionary(fetched.map { ($0.column, $0) }, uniquingKeysWith: { first, _ in first }),
+                columnTypeNames: columnTypeNames
             )
         } catch {
             logger.error("Nested foreign key metadata fetch failed: \(error.localizedDescription)")

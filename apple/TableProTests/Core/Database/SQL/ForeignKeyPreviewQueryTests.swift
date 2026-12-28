@@ -121,4 +121,34 @@ struct ForeignKeyPreviewQueryTests {
         )
         #expect(sql.contains("[name] = N'日本語'"))
     }
+
+    // Oracle reads a quoted date by the session's NLS_DATE_FORMAT and refuses it with ORA-01861.
+    @Test("A key the driver writes by its type replaces the text literal")
+    func typedKeyReplacesTheText() {
+        let sql = ForeignKeyPreviewQuery.singleRow(
+            quotedTable: "\"DAYS\"",
+            quotedColumn: "\"DAY\"",
+            escapedValue: "2020-01-31",
+            stringLiteralPrefix: "",
+            typedLiteral: "DATE '2020-01-31'",
+            dialect: dialect(paginationStyle: .offsetFetch, offsetFetchOrderBy: ""),
+            driver: WindowingDriverStub()
+        )
+        #expect(sql == WindowingDriverStub.window("SELECT * FROM \"DAYS\" WHERE \"DAY\" = DATE '2020-01-31'", limit: 1))
+    }
+
+    @Test("Each reference carries the type its own column was read as")
+    func referencesCarryTheirColumnType() {
+        let day = ForeignKeyInfo(name: "fk_day", column: "DAY", referencedTable: "DAYS", referencedColumn: "D")
+        let other = ForeignKeyInfo(name: "fk_other", column: "OTHER", referencedTable: "OTHERS", referencedColumn: "ID")
+        let references = JSONForeignKeyRef.references(
+            ["DAY": day, "OTHER": other], columnTypeNames: ["DAY": "TIMESTAMP(0)", "NAME": "VARCHAR2"]
+        )
+        #expect(references["DAY"] == JSONForeignKeyRef(
+            column: "DAY", referencedTable: "DAYS", referencedSchema: nil, referencedColumn: "D", columnTypeName: "TIMESTAMP(0)"
+        ))
+        #expect(references["OTHER"] == JSONForeignKeyRef(
+            column: "OTHER", referencedTable: "OTHERS", referencedSchema: nil, referencedColumn: "ID"
+        ))
+    }
 }

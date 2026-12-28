@@ -377,8 +377,7 @@ final class DataBrowserViewModel {
                 table: table.name, schema: schema, database: database, type: databaseType,
                 searchText: activeSearchText, searchColumns: searchableColumns(),
                 filters: filters, logicMode: filterLogicMode, columns: columnDetails,
-                session: session?.driver.settledLexicalFacts,
-                oracleRelease: oracleRelease,
+                driver: session?.driver,
                 sortState: activeSort,
                 limit: pagination.pageSize, offset: pagination.currentOffset
             )
@@ -387,8 +386,7 @@ final class DataBrowserViewModel {
             return SQLBuilder.buildFilteredSelect(
                 table: table.name, schema: schema, database: database, type: databaseType,
                 filters: filters, logicMode: filterLogicMode, columns: columnDetails,
-                session: session?.driver.settledLexicalFacts,
-                oracleRelease: oracleRelease,
+                driver: session?.driver,
                 sortState: activeSort,
                 limit: pagination.pageSize, offset: pagination.currentOffset
             )
@@ -463,13 +461,13 @@ final class DataBrowserViewModel {
                     table: table.name, schema: schema, database: database, type: databaseType,
                     searchText: activeSearchText, searchColumns: searchableColumns(),
                     filters: filters, logicMode: filterLogicMode, columns: columnDetails,
-                    session: session.driver.settledLexicalFacts
+                    driver: session.driver
                 )
             } else if hasActiveFilters {
                 countQuery = SQLBuilder.buildFilteredCount(
                     table: table.name, schema: schema, database: database, type: databaseType,
                     filters: filters, logicMode: filterLogicMode, columns: columnDetails,
-                    session: session.driver.settledLexicalFacts
+                    driver: session.driver
                 )
             } else {
                 countQuery = SQLBuilder.buildCount(
@@ -741,7 +739,7 @@ final class DataBrowserViewModel {
             SQLBuilder.buildExportSelect(
                 table: name, schema: schema, database: database, type: type,
                 filters: filters, logicMode: logicMode, columns: columns,
-                session: driver.settledLexicalFacts,
+                driver: driver,
                 searchText: searchText, searchColumns: searchColumns,
                 sortState: sortState, adding: added
             )
