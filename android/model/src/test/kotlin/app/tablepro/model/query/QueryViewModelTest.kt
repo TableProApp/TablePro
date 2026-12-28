@@ -147,5 +147,5 @@ class QueryViewModelTest {
             .map { it.text }
     }
 
-    private fun page() = main.owns(QueryViewModel(shop.key("a"), shop.loaded, shop.sessions, shop.queries))
+    private fun page() = QueryViewModel(shop.key("a"), shop.loaded, shop.sessions, shop.queries)
 }

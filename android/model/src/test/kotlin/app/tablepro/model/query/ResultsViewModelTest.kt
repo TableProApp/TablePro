@@ -20,7 +20,7 @@ class ResultsViewModelTest {
         runBlocking<Unit> {
             with(shop) {
                 query().run("SELECT 1; SELECT 2")
-                val page = main.owns(ResultsViewModel(key("a"), queries, RowSources()))
+                val page = ResultsViewModel(key("a"), queries, RowSources())
                 val (first, second) = checkNotNull(page.query.value.results).rows
 
                 assertEquals(page.sourceOf(first.rows), page.sourceOf(first.rows))

@@ -145,6 +145,13 @@ internal fun SearchField(
     )
 }
 
+/** For what stays in place beside a camera cutout, while a list scrolls under the bottom of the window. */
+@Composable
+internal fun PaddingValues.sides(): PaddingValues {
+    val direction = LocalLayoutDirection.current
+    return PaddingValues(start = calculateStartPadding(direction), end = calculateEndPadding(direction))
+}
+
 /** What is left for a list to scroll under, once something above it took the top. */
 @Composable
 internal fun PaddingValues.withoutTop(): PaddingValues {

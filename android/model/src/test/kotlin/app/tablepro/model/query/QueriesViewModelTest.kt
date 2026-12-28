@@ -76,7 +76,7 @@ class QueriesViewModelTest {
             }
         }
 
-    private fun list() = main.owns(QueriesViewModel(shop.id, shop.loaded, shop.queries))
+    private fun list() = QueriesViewModel(shop.id, shop.loaded, shop.queries)
 
     private val QueriesUiState.queries get() = (content as? QueriesContent.Loaded)?.queries.orEmpty()
 

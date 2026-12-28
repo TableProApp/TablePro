@@ -125,7 +125,7 @@ fun ObjectsScreen(
     ) { insets ->
         val sides = insets.withoutTop()
         Column(Modifier.padding(top = insets.calculateTopPadding()).consumeWindowInsets(insets).imePadding()) {
-            PlaceChips(uiState, choosing, onChoose = { choosing = it }, actions)
+            PlaceChips(uiState, choosing, onChoose = { choosing = it }, actions, Modifier.padding(sides.sides()))
             when (val list = uiState.list) {
                 ObjectList.Loading -> {
                     LoadingPlaceholder(stringResource(R.string.loading), Modifier.padding(sides))

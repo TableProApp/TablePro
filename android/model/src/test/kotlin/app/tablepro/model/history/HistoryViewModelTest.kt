@@ -124,7 +124,7 @@ class HistoryViewModelTest {
             }
         }
 
-    private fun history() = main.owns(HistoryViewModel(shop.id, shop.loaded, shop.queries))
+    private fun history() = HistoryViewModel(shop.id, shop.loaded, shop.queries)
 
     private suspend fun HistoryViewModel.reach(wanted: (HistoryContent) -> Boolean) =
         uiState.reach { wanted(it.content) }.content
