@@ -32,4 +32,5 @@ mod replay;
 mod team_encryption;
 mod team_keys;
 mod team_library_sealed;
+mod team_rejoin;
 mod team_secrets;

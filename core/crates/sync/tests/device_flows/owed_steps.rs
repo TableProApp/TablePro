@@ -434,3 +434,84 @@ async fn a_team_step_the_server_rate_limits_ends_the_resume_with_that_error() {
     assert!(a.get(flow(2)).await.is_some());
     assert!(!stored_in_team(&server, team, "key.version", &version_id(team, 2)));
 }
+
+// D holds the team's key objects from before its recovery, but judged none of them, so its flow named no team. The step
+// waits until an arrival judges them, and rotates the team the account held under its old key.
+#[tokio::test]
+async fn a_recovery_on_a_new_device_rotates_the_team_it_had_read_but_not_judged() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    let r = a.genesis().await;
+    let team = owned_team(&a).await;
+    let d = Device::new(&server, account, "dev_d").await;
+    d.pull().await;
+    team_pass(&d, team).await;
+
+    d.service.recover(r).await.unwrap();
+    d.server_approves().await;
+    d.service.resume_rotation(v(2)).await.unwrap();
+    let waited = d.get(flow(2)).await.is_some() && !stored_in_team(&server, team, "key.version", &version_id(team, 2));
+    team_pass(&d, team).await;
+    d.service.resume_rotation(v(2)).await.unwrap();
+
+    assert!(waited);
+    assert!(stored_in_team(&server, team, "key.version", &version_id(team, 2)));
+    assert!(d.get(flow(2)).await.is_none());
+}
+
+// The owner rotated by hand before the member's new device got to it, with a wrap to the member's new key.
+#[tokio::test]
+async fn a_recovery_on_a_new_device_leaves_a_team_already_rotated_for_its_new_key() {
+    let server = FakeServer::new();
+    let (owner, member) = (new_account(), new_account());
+    let o = Device::new(&server, owner, "dev_o").await;
+    o.genesis().await;
+    let team = TeamId(random_uuid().unwrap());
+    server.add_team(team, &[(owner, Role::Owner), (member, Role::Editor)]);
+    team_pass(&o, team).await;
+    o.service.create_team_keys(team).await.unwrap();
+    let m = Device::new(&server, member, "dev_m").await;
+    let r = m.genesis().await;
+    team_pass(&m, team).await;
+    team_pass(&o, team).await;
+    o.service.confirm_member(team, member).await.unwrap();
+    let d = Device::new(&server, member, "dev_d").await;
+    d.pull().await;
+    team_pass(&d, team).await;
+
+    d.service.recover(r).await.unwrap();
+    d.server_approves().await;
+    d.service.resume_rotation(v(2)).await.unwrap();
+    team_pass(&o, team).await;
+    o.service.rotate_team(team, Vec::new()).await.unwrap();
+    team_pass(&d, team).await;
+    d.service.resume_rotation(v(2)).await.unwrap();
+
+    assert!(stored_in_team(&server, team, "key.version", &version_id(team, 2)));
+    assert!(!stored_in_team(&server, team, "key.version", &version_id(team, 3)));
+    assert!(d.get(flow(2)).await.is_none());
+}
+
+// C is kept by A's removal and reads the team due before A's step ran. It is not the account's only device, so A may
+// hold marks C knows nothing of, and C leaves the rotation to A.
+#[tokio::test]
+async fn a_kept_device_leaves_the_rotation_to_the_one_that_ran_the_review() {
+    let s = stage().await;
+    s.removal_marking_the_member().await;
+    s.server.set_rotation_due(s.team, true);
+
+    s.c.pull().await;
+    for _ in 0..2 {
+        team_pass(&s.c, s.team).await;
+    }
+    let left = !stored_in_team(&s.server, s.team, "key.version", &version_id(s.team, 2));
+    refilling(&s.a, s.team, false).await;
+    team_pass(&s.a, s.team).await;
+    s.a.service.resume_rotation(v(2)).await.unwrap();
+
+    assert_eq!(s.c.av().await, 2);
+    assert!(left);
+    assert!(stored_in_team(&s.server, s.team, "key.version", &version_id(s.team, 2)));
+    assert!(!wrapped_to(&s.server, s.team, 2, s.member));
+}

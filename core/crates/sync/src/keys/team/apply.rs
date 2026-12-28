@@ -669,6 +669,7 @@ impl KeyService {
     // Any holder rotates while the team is due, unless a removal review still has to choose whom the rotation leaves
     // out: this device's own account rotation that has not written this team yet, or another member's, which that
     // member's app writes. A team the flow already wrote waits for nothing, whatever other team keeps the flow open.
+    // This device's own account holds it back no longer once it is the account's only one with no flow left.
     async fn may_rotate_unprompted(&self, team: TeamId, roster: &Roster) -> Result<bool, SyncError> {
         let mut txn = self.begin().await?;
         let pending = txn.scan(&RowRange::Table(Table::KeyPending)).await?;
@@ -685,6 +686,10 @@ impl KeyService {
         if book.row().is_none_or(|row| row.state != KeyVersionState::Ok) {
             return Ok(false);
         }
+        let mut others = roster.clone();
+        if self.is_only_device(&mut *txn).await? {
+            others.members.retain(|member| member.account != self.account());
+        }
         let mut cache = FactsCache::default();
         let mut facts = ServiceFacts {
             service: self,
@@ -692,10 +697,20 @@ impl KeyService {
             scope: ScopeName::Team(team),
             cache: &mut cache,
         };
-        if roster::rotation_left_to_a_member(&book, &mut facts, roster).await? {
+        if roster::rotation_left_to_a_member(&book, &mut facts, &others).await? {
             return Ok(false);
         }
         book.own_holds(&mut facts).await
+    }
+
+    // The one device certified at the account's `av` is the one that rotated to it, so no other holds a review's marks.
+    async fn is_only_device(&self, txn: &mut dyn StateTxn) -> Result<bool, SyncError> {
+        let Some(own) = self.own_account(txn).await? else {
+            return Ok(false);
+        };
+        let this = self.device_keys().await?.current.map(|keys| keys.key_device);
+        let certified = self.certified_devices(txn, own.av).await?;
+        Ok(this.is_some_and(|this| certified == [this]))
     }
 
     pub(super) async fn roster_of(&self, txn: &mut dyn StateTxn, team: TeamId) -> Result<Roster, SyncError> {

@@ -181,6 +181,7 @@ impl KeyService {
                         KeyVersionState::Ended => TeamRow::Ended,
                     }
                 }
+                _ if self.load_team(txn, team).await?.versions().next().is_some() => TeamRow::Unjudged,
                 _ => TeamRow::Missing,
             },
         )
@@ -196,15 +197,13 @@ impl KeyService {
             }
             other => other?,
         }
-        let held = match &steps.held {
-            Some(held) => held.contains(&team),
-            // A flow an earlier build began named no teams: those whose row still names this account count.
-            None => matches!(row, TeamRow::Ok { holds: true } | TeamRow::Stopped { holds: true }),
-        };
+        let named = steps.held.as_ref().is_some_and(|held| held.contains(&team));
+        let holds = matches!(row, TeamRow::Ok { holds: true } | TeamRow::Stopped { holds: true });
         match row {
-            _ if !held => return Ok(Step::Done),
             // The team's next pull brings its row back, or its stop clears: until then this device cannot rotate it,
             // and every other holder leaves the rotation to this flow (0056, A member's account keys rotate).
+            TeamRow::Unjudged => return Ok(Step::Wait),
+            _ if !named && !holds => return Ok(Step::Done),
             TeamRow::Missing | TeamRow::Stopped { .. } => return Ok(Step::Wait),
             // The key ended here, or another holder left this account out: nothing of it is this device's to rotate.
             TeamRow::Ended | TeamRow::Ok { holds: false } => return Ok(Step::Done),
@@ -215,6 +214,10 @@ impl KeyService {
             return Ok(Step::Done);
         }
         let keys = self.team_keys(team).await?;
+        // A device recovering with R had read no team's holders when the flow began, so it named none.
+        if !named && !self.rotation_still_due(team, av, &keys, &marked).await? {
+            return Ok(Step::Done);
+        }
         if let Some((_, met_at)) = steps.retry.iter().find(|(retried, _)| *retried == team) {
             if keys.version.is_none_or(|version| version <= *met_at) {
                 return Ok(Step::Wait);
@@ -398,6 +401,8 @@ impl KeyService {
 enum TeamRow {
     // No row: a device whose rows went has not pulled the team again.
     Missing,
+    // No row, but the team's key objects are here: read before a recovery, and judged once the next object arrives.
+    Unjudged,
     // Stopped or held; `holds` says whether this account holds the version it stopped at.
     Stopped { holds: bool },
     Ended,

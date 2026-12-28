@@ -188,7 +188,7 @@ impl TeamFlows for KeyService {
 
 impl KeyService {
     // The team's version row and every version record, ring and wrap the key tables hold for it.
-    async fn load_team(&self, txn: &mut dyn StateTxn, team: TeamId) -> Result<TeamBook, SyncError> {
+    pub(crate) async fn load_team(&self, txn: &mut dyn StateTxn, team: TeamId) -> Result<TeamBook, SyncError> {
         let scope = ScopeName::Team(team);
         let row = match txn.get(&RowKey::KeyVersion(scope, KeyPurpose::Team)).await? {
             Some(Row::KeyVersion(row)) => Some(row),
