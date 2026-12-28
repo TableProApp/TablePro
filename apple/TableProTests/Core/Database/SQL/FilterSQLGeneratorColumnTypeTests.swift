@@ -513,6 +513,30 @@ struct FilterSQLGeneratorColumnTypeTests {
         #expect(pattern == "CAST(\"price\" AS TEXT) ILIKE '%5%' ESCAPE '!'")
     }
 
+    // MARK: - FLOAT on MySQL
+
+    private static func floatCondition(
+        _ op: FilterOperator,
+        _ value: String,
+        rawType: String = "FLOAT",
+        databaseType: DatabaseType = .mysql
+    ) -> String? {
+        FilterSQLGenerator(
+            dialect: mysqlDialect, columns: ["f"], columnTypes: [.decimal(rawType: rawType)], databaseType: databaseType
+        ).generateCondition(from: TestFixtures.makeTableFilter(column: "f", op: op, value: value))
+    }
+
+    @Test("A FLOAT is filtered by the double the server compares, so the value on screen finds its row")
+    func floatFilterFindsTheShownValue() {
+        #expect(Self.floatCondition(.equal, "3.1415927") == "`f` = '3.1415927410125732'")
+        #expect(Self.floatCondition(.inList, "0.3, 5") == "`f` IN ('0.30000001192092896', '5.0')")
+        #expect(Self.floatCondition(.greaterThan, "16777217") == "`f` > 16777217")
+        #expect(Self.floatCondition(.equal, "0.30000001192092896") == "`f` = 0.30000001192092896")
+        #expect(Self.floatCondition(.equal, "0.3", rawType: "DOUBLE") == "`f` = 0.3")
+        #expect(Self.floatCondition(.equal, "0.3", rawType: "float(7,2)") == "`f` = 0.3")
+        #expect(Self.floatCondition(.equal, "0.3", databaseType: .starrocks) == "`f` = 0.3")
+    }
+
     // MARK: - JSON on MySQL
 
     private static func jsonCondition(

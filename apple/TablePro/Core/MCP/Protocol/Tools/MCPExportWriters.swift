@@ -61,6 +61,13 @@ enum MCPExportValue: Equatable, Sendable {
 }
 
 private extension MCPExportValue {
+    var text: String? {
+        switch self {
+        case .text(let text), .number(let text), .boolean(let text): text
+        case .null, .binary: nil
+        }
+    }
+
     enum ColumnReading {
         case text
         case number
@@ -103,6 +110,8 @@ struct MCPSqlExportDialect: Sendable {
     let binaryStyle: CompareSQLLiteral.BinaryStyle
     // `resolve` sets the engine's own quoter; a dialect built by hand doubles its quote.
     var quoteIdentifier: (@Sendable (String) -> String)?
+    // Only the connected driver writes a value for its column, so it is set once there is one.
+    var typedLiteral: (@Sendable (_ value: PluginCellValue, _ type: String) -> String?)?
 
     // The file runs later on a session nobody settled, so its literals are written as kept text.
     static func resolve(
@@ -217,6 +226,7 @@ enum MCPSqlExportWriter {
     static func write(
         table: String,
         columns: [String],
+        columnTypeNames: [String?] = [],
         rows: [[MCPExportValue]],
         dialect: MCPSqlExportDialect
     ) -> String {
@@ -229,7 +239,10 @@ enum MCPSqlExportWriter {
         let quotedColumns = columns.map(dialect.quote)
         var statements: [String] = []
         for cells in rows {
-            let values = cells.map { value in literal(value, dialect: dialect) }
+            let values = cells.enumerated().map { index, value in
+                let type = columnTypeNames.indices.contains(index) ? columnTypeNames[index] : nil
+                return literal(value, columnTypeName: type, dialect: dialect)
+            }
             guard let statement = PluginRowWriters.sqlInsert(
                 table: quotedTable, columns: quotedColumns, values: values) else { continue }
             statements.append(statement)
@@ -237,7 +250,13 @@ enum MCPSqlExportWriter {
         return statements.joined(separator: "\n")
     }
 
-    static func literal(_ value: MCPExportValue, dialect: MCPSqlExportDialect) -> String {
+    static func literal(
+        _ value: MCPExportValue, columnTypeName: String? = nil, dialect: MCPSqlExportDialect
+    ) -> String {
+        if let columnTypeName, let text = value.text,
+           let literal = dialect.typedLiteral?(.text(text), columnTypeName) {
+            return literal
+        }
         switch value {
         case .null: return "NULL"
         case .text(let text): return dialect.literal(text)

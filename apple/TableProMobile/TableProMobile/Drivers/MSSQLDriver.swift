@@ -199,20 +199,27 @@ nonisolated final class MSSQLDriver: DatabaseDriver, SessionDatabaseReporting, @
 
     func executeParameterized(query: String, parameters: [PluginCellValue], typeNames: [String?]?) async throws
         -> QueryResult {
-        try await runQuery(Self.boundStatement(query, parameters: parameters))
+        try await runQuery(Self.boundStatement(query, parameters: parameters, typeNames: typeNames))
     }
 
-    // The Mac's binding: `?` placeholders become `sp_executesql` parameters typed by their values.
-    static func boundStatement(_ query: String, parameters: [PluginCellValue]) -> String {
+    // The Mac's binding: `?` placeholders become `sp_executesql` parameters typed by their values, and by their column
+    // for a sql_variant.
+    static func boundStatement(
+        _ query: String,
+        parameters: [PluginCellValue],
+        typeNames: [String?]? = nil
+    ) throws -> String {
         guard !parameters.isEmpty else { return query }
-        let statement = MSSQLParameterBatch.spExecuteSql(query: query, parameters: parameters.map(MSSQLParameter.init))
+        let statement = try MSSQLParameterBatch.spExecuteSql(
+            query: query, parameters: parameters.map(MSSQLParameter.init), typeNames: typeNames
+        )
         return statement.isEmpty ? query : statement.executeSqlText
     }
 
     // In `database`, or where the app last put the session when it names none.
     func catalogCells(_ statement: String, parameters: [PluginCellValue] = [], in database: String?) async throws
         -> PluginQueryResult {
-        try await pluginResult(catalogRead(Self.boundStatement(statement, parameters: parameters), in: database))
+        try await pluginResult(catalogRead(try Self.boundStatement(statement, parameters: parameters), in: database))
     }
 
     // The first result set's rows, a FreeTDS batch at a time. A consumer that stops or lets the stream go ends the

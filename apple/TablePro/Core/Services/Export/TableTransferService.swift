@@ -259,6 +259,13 @@ final class TableTransferService: ObservableObject {
         let sink: ImportDataSinkAdapter
         let mapping: [String: String]
         let columnKinds: CrossEngineColumnKinds?
+        let valueTypes: [ValueTypeItem]
+    }
+
+    // A source column whose values each have a type of their own, and the SELECT item that reads it.
+    struct ValueTypeItem {
+        let column: String
+        let item: String
     }
 
     private func transferEach(
@@ -329,8 +336,36 @@ final class TableTransferService: ObservableObject {
             targetColumns: columnKinds?.targetColumns,
             isCancelled: { [flag = cancellationFlag] in flag.isCancelled }
         )
-        try await sink.readTargetColumns()
-        return TableWrite(object: object, sink: sink, mapping: mapping, columnKinds: columnKinds)
+        let targetTypeNames = try await sink.readTargetColumns()
+        return TableWrite(
+            object: object, sink: sink, mapping: mapping, columnKinds: columnKinds,
+            valueTypes: try await Self.valueTypeItems(
+                for: object, from: source, mapping: mapping, targetTypeNames: targetTypeNames, request: request
+            )
+        )
+    }
+
+    // Empty unless the target has such a column to fill, so no other table's columns are read for it.
+    static func valueTypeItems(
+        for object: ExportObjectItem,
+        from source: ExportDataSourceAdapter,
+        mapping: [String: String],
+        targetTypeNames: [String: String],
+        request: Request
+    ) async throws -> [ValueTypeItem] {
+        guard VerbatimTransferScopes.isSameEngine(source: request.sourceType, target: request.destinationType) else { return [] }
+        let registry = PluginMetadataRegistry.shared
+        let fields = Set(mapping.filter {
+            registry.holdsTypedValues(typeName: targetTypeNames[$0.value], databaseType: request.destinationType)
+        }.keys)
+        guard !fields.isEmpty else { return [] }
+        let read = object.rowScope.columns
+        return try await source.fetchColumns(table: object.name, databaseName: object.databaseName)
+            .filter { fields.contains($0.name) && (read.isEmpty || read.contains($0.name)) }
+            .filter { registry.holdsTypedValues(typeName: $0.typeNameForClassification, databaseType: request.sourceType) }
+            .compactMap { column in
+                source.valueTypeExpression(for: column).map { ValueTypeItem(column: column.name, item: $0) }
+            }
     }
 
     // Empty when a key cannot be counted, and then the destination's own checks stay on.
@@ -543,7 +578,8 @@ final class TableTransferService: ObservableObject {
                     state.currentTableIndex = tablesBefore + offset + 1
                     try checkCancellation()
                     let wroteAnything = try await Self.copyRows(
-                        of: Self.exportTable(for: write.object, from: source), from: source, into: write.sink,
+                        of: Self.exportTable(for: write.object, from: source, adding: write.valueTypes.map(\.item)),
+                        valueTypeColumns: write.valueTypes.map(\.column), from: source, into: write.sink,
                         coercerFor: { @MainActor header in
                             Self.crossEngineCoercer(
                                 for: header, mapping: write.mapping, request: request, kinds: write.columnKinds)
@@ -590,9 +626,9 @@ final class TableTransferService: ObservableObject {
     }
 
     private static func exportTable(
-        for object: ExportObjectItem, from source: ExportDataSourceAdapter
+        for object: ExportObjectItem, from source: ExportDataSourceAdapter, adding items: [String]
     ) -> PluginExportTable {
-        PluginExportTable(
+        var table = PluginExportTable(
             name: object.name,
             databaseName: object.databaseName,
             tableType: object.kind.rawValue,
@@ -603,6 +639,8 @@ final class TableTransferService: ObservableObject {
             parentTable: object.parentTable,
             rowScope: object.rowScope
         )
+        table.addedSelectItems = items
+        return table
     }
 
     // The destination's checks go off only for a driver that can turn them off, while every key can be counted and
@@ -650,6 +688,7 @@ final class TableTransferService: ObservableObject {
     @concurrent
     nonisolated private static func copyRows(
         of exportTable: PluginExportTable,
+        valueTypeColumns: [String],
         from source: ExportDataSourceAdapter,
         into sink: ImportDataSinkAdapter,
         coercerFor: @escaping @MainActor @Sendable (PluginStreamHeader) -> CrossEngineValueCoercer?,
@@ -659,27 +698,30 @@ final class TableTransferService: ObservableObject {
     ) async throws -> Bool {
         let table = UnreadableTextTally.tableName(of: exportTable)
         // Only the values the mapping writes: a column it leaves out never reaches the destination.
-        func insert(_ batch: [[String: PluginCellValue]]) async throws {
-            try await sink.insertRows(batch)
-            unreadableText.record(batch.lazy.map { sink.mappedColumnsAndValues($0).1 }, table: table)
+        func insert(_ batch: [KeyedRow]) async throws {
+            try await sink.insertRows(
+                batch.map(\.values), valueTypes: valueTypeColumns.isEmpty ? [] : batch.map(\.valueTypes)
+            )
+            unreadableText.record(batch.lazy.map { sink.mappedColumnsAndValues($0.values).1 }, table: table)
             written.add(batch.count)
         }
 
         var columns: [String] = []
         var coercer: CrossEngineValueCoercer?
-        var filler = SQLWriteBatchFiller<[String: PluginCellValue]>(budget: batchBudget)
+        var filler = SQLWriteBatchFiller<KeyedRow>(budget: batchBudget)
         var wroteAnything = false
         for try await element in source.streamRows(for: exportTable) {
             if cancellation.isCancelled { throw PluginImportCancellationError() }
             switch element {
             case .header(let header):
-                columns = header.columns
+                columns = header.columns.dropLast(valueTypeColumns.count)
                 coercer = await coercerFor(header)
             case .rows(let rows):
                 for row in rows {
                     let keyed = dictionary(columns: columns, row: coercer?.coerce(row) ?? row)
                     let bytes = batchBudget.byteCount(of: keyed.values)
-                    guard let batch = filler.append(keyed, bytes: bytes) else { continue }
+                    let types = valueTypes(of: row, after: columns.count, columns: valueTypeColumns)
+                    guard let batch = filler.append(KeyedRow(values: keyed, valueTypes: types), bytes: bytes) else { continue }
                     try await insert(batch)
                     wroteAnything = true
                 }
@@ -690,6 +732,21 @@ final class TableTransferService: ObservableObject {
             wroteAnything = true
         }
         return wroteAnything
+    }
+
+    nonisolated private struct KeyedRow {
+        let values: [String: PluginCellValue]
+        let valueTypes: [String: String]
+    }
+
+    nonisolated private static func valueTypes(
+        of row: [PluginCellValue], after count: Int, columns: [String]
+    ) -> [String: String] {
+        guard row.count == count + columns.count else { return [:] }
+        // As `dictionary(columns:row:)` keeps the last of two columns whose names Swift reads as one.
+        return Dictionary(zip(columns, row.suffix(columns.count)).compactMap { column, type in
+            type.asText.map { (column, $0) }
+        }, uniquingKeysWith: { $1 })
     }
 
     // A row arrives as positional values and the sink writes by column name, so the two are

@@ -1,3 +1,5 @@
+use chrono::NaiveDate;
+
 use super::AppSqlError;
 use crate::column::{BoolStorage, ColumnDefault, ColumnInfo, ColumnKind, ColumnType, ReadForm, TextLength};
 use crate::dialect::SqlDialect;
@@ -68,16 +70,36 @@ pub(super) fn typed_text(text: &str, type_name: &str, dialect: &dyn SqlDialect) 
     let Ok(column) = dialect.parse_type(type_name) else {
         return (Value::Text(text.to_owned()), plain(TEXT));
     };
+    if is_dated(&column) && has_short_year(text) {
+        return (Value::Text(text.to_owned()), plain(TEXT));
+    }
     match parse_literal_text(text, &column) {
         Ok(value) => (value, column),
         // A moment in the session's zone, which the server knows.
         Err(EditParseError::OffsetRequired) => (Value::Text(text.to_owned()), column),
+        Err(EditParseError::InvalidOffsetTimestamp) if is_date_alone(text) => (Value::Text(text.to_owned()), column),
         // `1.5` for a NUMBER(10,0), which the server rounds.
         Err(_) if column.kind.is_numeric() => {
             number(text.trim()).unwrap_or_else(|| (Value::Text(text.to_owned()), plain(TEXT)))
         }
         Err(_) => (Value::Text(text.to_owned()), plain(TEXT)),
     }
+}
+
+fn is_dated(column: &ColumnType) -> bool {
+    matches!(column.kind, ColumnKind::Date | ColumnKind::Timestamp { .. })
+}
+
+// `31-12-24` parses as the year 31. Which century it means, or which part is the year, is the session's to say.
+fn has_short_year(text: &str) -> bool {
+    let text = text.trim();
+    let digits = text.strip_prefix(['-', '+']).unwrap_or(text);
+    let year = digits.bytes().take_while(u8::is_ascii_digit).count();
+    (1..4).contains(&year)
+}
+
+fn is_date_alone(text: &str) -> bool {
+    NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").is_ok()
 }
 
 pub(super) fn said_text(text: &str, kind: Option<AppValueKind>, dialect: &dyn SqlDialect) -> (Value, ColumnType) {

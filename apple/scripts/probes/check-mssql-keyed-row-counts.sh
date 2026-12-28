@@ -24,6 +24,10 @@
 #   - A query's result names the type each sql_variant value holds, the same one on every way the app reads rows, and a
 #     row copied with it stores that type. db-lib does not tell char, varchar, nchar and nvarchar apart, nor binary from
 #     varbinary, so those are copied as nvarchar and varbinary.
+#   - Every type comes back whole from MSSQLPluginDriver.valueTypeExpression, which a copy between connections and a
+#     restore read it with, and an UPDATE that carries that type puts it back (PluginRowChange.valueTypes).
+#   - Values bound for a sql_variant column go in beside NULLs, bytes and typed literals in one INSERT, and text of
+#     4,001 to 8,000 ASCII characters goes in as varchar. Bound with no column type, the server refuses them.
 #
 # So this builds a harness from the real Plugins/MSSQLDriverPlugin sources, the TableProCore package and the shipped
 # Libs/libsybdb.a, writes each statement with MSSQLStatementGenerator, runs it through MSSQLPluginDriver, and fails
@@ -478,6 +482,87 @@ enum Check {
         _ = try await driver.execute(query: "DROP TABLE dbo.rc_v")
     }
 
+    static func checkRestoredVariants(_ driver: MSSQLPluginDriver) async throws {
+        _ = try await driver.execute(query: "IF OBJECT_ID(N'dbo.rc_v') IS NOT NULL DROP TABLE dbo.rc_v")
+        _ = try await driver.execute(query: "CREATE TABLE dbo.rc_v (id INT PRIMARY KEY, a SQL_VARIANT NULL)")
+        var generator = MSSQLStatementGenerator(qualifiedTable: "[dbo].[rc_v]", columns: columns, primaryKeyColumns: ["id"])
+        generator.context.columnTypeNames = ["id": "int", "a": "sql_variant"]
+        guard let expression = driver.valueTypeExpression(forColumn: "a", typeName: "sql_variant") else {
+            expect(false, "the driver reads a sql_variant's type")
+            return
+        }
+        expect(driver.valueTypeExpression(forColumn: "id", typeName: "int") == nil, "an int column needs no type read")
+        for (id, held) in copiedVariants.map(\.held).enumerated() where held != "NULL" {
+            _ = try await driver.execute(query: "INSERT INTO dbo.rc_v VALUES (\(id), \(held))")
+            let before = try await variant(id, driver)
+            let read = try await driver.execute(query: "SELECT [a], \(expression) FROM dbo.rc_v WHERE id = \(id)").rows
+            guard let row = read.first, row.count == 2, let type = row[1].asText,
+                  let literal = driver.literal(for: row[0], valueType: type) else {
+                expect(false, "\(held) has a literal of the type read with it", "\(read)")
+                continue
+            }
+            _ = try await driver.execute(query: "INSERT INTO dbo.rc_v VALUES (\(id + 1_000), \(literal)), (\(id + 2_000), N'a')")
+            let copied = try await variant(id + 1_000, driver)
+            expect(copied == before, "\(held) is copied whole", "got \(copied), was \(before)")
+
+            _ = try await driver.execute(query: "UPDATE dbo.rc_v SET a = N'edited' WHERE id = \(id)")
+            var change = PluginRowChange(
+                rowIndex: 0, type: .update,
+                cellChanges: [(columnIndex: 1, columnName: "a", oldValue: .text("edited"), newValue: row[0])],
+                originalRow: [.text(String(id)), .text("edited")]
+            )
+            change.valueTypes = [1: type]
+            let writes = try generator.rowWrites(
+                for: [change], insertedRowData: [:], deletedRowIndices: [], insertedRowIndices: []
+            )
+            guard let write = writes.first else { throw CocoaError(.featureUnsupported) }
+            let counted = try await count(write, on: driver)
+            let restored = try await variant(id, driver)
+            expect(counted == 1 && restored == before, "\(held) is put back by an update", "got \(restored), was \(before)")
+        }
+        _ = try await driver.execute(query: "DROP TABLE dbo.rc_v")
+    }
+
+    static func checkBoundVariants(_ driver: MSSQLPluginDriver) async throws {
+        _ = try await driver.execute(query: "IF OBJECT_ID(N'dbo.rc_v') IS NOT NULL DROP TABLE dbo.rc_v")
+        _ = try await driver.execute(query: "CREATE TABLE dbo.rc_v (id INT PRIMARY KEY, a SQL_VARIANT NULL)")
+        let typed = driver.literal(for: .text("7"), valueType: "int|10|0|4|") ?? "NULL"
+        let long = String(repeating: "x", count: 8_000)
+        let sql = "INSERT INTO dbo.rc_v (id, a) VALUES (?, ?), (?, ?), (?, ?), (?, \(typed)), (?, ?)"
+        let values: [PluginCellValue] = [
+            .text("1"), .text("a"), .text("2"), .bytes(Data([1, 2])), .text("3"), .null, .text("4"), .text("5"), .text(long),
+        ]
+        var refused = false
+        do {
+            _ = try await driver.executeParameterized(query: sql, parameters: values)
+        } catch {
+            refused = true
+        }
+        expect(refused, "the server refuses values bound with no column type")
+        var context = PluginStatementContext()
+        context.parameterTypeNames = ["int", "sql_variant", "int", "sql_variant", "int", "sql_variant", "int", "int", "sql_variant"]
+        _ = try await driver.executeParameterized(query: sql, parameters: values, context: context)
+        for (id, type) in [(1, "nvarchar|"), (2, "varbinary|"), (4, "int|"), (5, "varchar|")] {
+            let stored = try await variant(id, driver)
+            expect(stored.type?.hasPrefix(type) == true, "row \(id) is bound as \(type)", "got \(stored.type ?? "NULL")")
+        }
+        let none = try await variant(3, driver)
+        let full = try await variant(5, driver)
+        expect(none.value.isNull, "a NULL is bound as NULL")
+        expect(full.value.asText == long, "8,000 characters go in whole")
+
+        var generator = MSSQLStatementGenerator(qualifiedTable: "[dbo].[rc_v]", columns: columns, primaryKeyColumns: ["id"])
+        generator.context.columnTypeNames = ["id": "int", "a": "sql_variant"]
+        let writes = try generator.rowWrites(
+            for: [PluginRowChange(rowIndex: 0, type: .insert, cellChanges: [], originalRow: nil)],
+            insertedRowData: [0: [.text("6"), .text(long)]], deletedRowIndices: [], insertedRowIndices: [0]
+        )
+        for write in writes { _ = try await count(write, on: driver) }
+        let duplicated = try await variant(6, driver)
+        expect(duplicated == full, "a new row takes 8,000 characters")
+        _ = try await driver.execute(query: "DROP TABLE dbo.rc_v")
+    }
+
     static func run(_ driver: MSSQLPluginDriver) async throws {
         try await reset(driver, trigger: nil)
         try await checkCounts(driver, "no trigger")
@@ -514,6 +599,8 @@ enum Check {
         try await checkSingleRowWrite(driver)
         try await checkVariantTypes(driver)
         try await checkCopiedVariants(driver)
+        try await checkRestoredVariants(driver)
+        try await checkBoundVariants(driver)
 
         let audit = "INSERT INTO dbo.rc_audit SELECT id FROM inserted UNION ALL SELECT id FROM deleted"
         try await reset(driver, trigger: "CREATE TRIGGER dbo.rc_trg ON dbo.rc_t AFTER UPDATE, DELETE AS \(audit)")

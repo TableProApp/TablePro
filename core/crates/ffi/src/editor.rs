@@ -15,7 +15,7 @@ use crate::error::CoreError;
 use crate::run::{QueryRun, RunListener, RunOutcome, RunSink, RunState, TransactionStateTag};
 use crate::runtime::on_runtime;
 use crate::script::{BatchErrorPolicyTag, ScriptBatch, ScriptRun, run_script};
-use crate::session_loss::{EditorHold, SessionLoss};
+use crate::session_loss::{EditorHold, SessionLoss, SessionStateTag};
 
 /// An editor tab's own connection, which keeps its transaction and
 /// session settings from one run to the next.
@@ -179,6 +179,12 @@ impl QueryEditor {
             settings,
             listener,
         )
+    }
+
+    // What the runs so far left on the connection, which goes with it when the tab moves to a database the engine
+    // opens a new connection for.
+    pub fn held(&self) -> Vec<SessionStateTag> {
+        self.hold.kinds()
     }
 
     /// What went with the editor's connection, as the runs before the loss left it. `None` while the connection is

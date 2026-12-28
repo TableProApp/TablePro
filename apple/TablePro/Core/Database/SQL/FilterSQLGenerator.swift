@@ -39,6 +39,7 @@ struct FilterSQLGenerator {
     private let databaseType: DatabaseType?
     private let regexFilters: RegexFilterSyntax
     private let castsJSON: Bool
+    private let widensFloats: Bool
 
     init(
         dialect: SQLDialectDescriptor,
@@ -52,6 +53,7 @@ struct FilterSQLGenerator {
     ) {
         self.dialect = dialect
         self.databaseType = databaseType
+        self.widensFloats = databaseType.map { MySQLServerValues.sendsWholeFloats($0, server: server) } ?? false
         self.castsJSON = databaseType.map { MySQLServerValues.comparesJSONByValue($0, server: server) } ?? false
         self.regexFilters = databaseType
             .flatMap { PluginMetadataRegistry.shared.snapshot(for: $0) }?.capabilities.regexFilters ?? .dialect
@@ -540,6 +542,10 @@ struct FilterSQLGenerator {
             return .value(booleanLiteral)
         }
 
+        if let compared = comparedFloat(trimmed, columnType: columnType) {
+            return .value(quotedLiteral(compared))
+        }
+
         if ColumnTypeSQLQuoting.isNumericLiteral(trimmed, for: columnType) && !quotesNumbers(of: columnType) {
             return .value(trimmed)
         }
@@ -553,6 +559,14 @@ struct FilterSQLGenerator {
         }
 
         return .value(quotedLiteral(escapeStringValue(trimmed)))
+    }
+
+    // Only a number spelled as the grid shows a FLOAT: 16777217 is not one, and rounding it would move a range's end.
+    private func comparedFloat(_ value: String, columnType: ColumnType?) -> String? {
+        guard widensFloats, let type = columnType?.rawType, MySQLServerValues.isFloatWithoutDecimals(type),
+              let float = Float(value), Double(float.description) == Double(value)
+        else { return nil }
+        return MySQLServerValues.comparedFloat(value)
     }
 
     private func comparesJSONByValue(_ columnType: ColumnType?) -> Bool {

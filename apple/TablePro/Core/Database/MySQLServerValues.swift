@@ -20,6 +20,11 @@ enum MySQLServerValues {
         return name.split(separator: " ").first == "float"
     }
 
+    // MySQL compares a FLOAT and a literal as doubles, so `3.1415927` finds no row and `3.1415927410125732` does.
+    static func comparedFloat(_ text: String) -> String? {
+        Float(text).flatMap { $0.isFinite ? Double($0).description : nil }
+    }
+
     // Whether to send a read with no parameters rather than nil ones, which tells the driver to expect a FLOAT and saves
     // it reading the rows twice to find one.
     static func expectsFloats(typeNames: [String], databaseType: DatabaseType, server: PluginServerIdentity?) -> Bool {

@@ -383,14 +383,37 @@ struct WelcomeMenuSpecTests {
         let row = LibraryRowID.connection(id, section: .teamLibrary)
 
         let editor = WelcomeMenuSpec.sections(for: context(rows: [row], editableTeamConnections: [id]))
-        #expect(titles(editor) == [["Connect"], ["Edit…"]])
-        #expect(entries(editor).last?.command == .editTeamConnection(id))
+        #expect(titles(editor) == [["Connect"], ["Edit…"], ["Delete…"]])
+        #expect(entries(editor).map(\.command).contains(.editTeamConnection(id)))
         #expect(titles(WelcomeMenuSpec.sections(for: context(rows: [row]))) == [["Connect"]])
         let two = WelcomeMenuSpec.sections(for: context(
             rows: [row, .connection(UUID(), section: .teamLibrary)],
             editableTeamConnections: [id]
         ))
         #expect(!titles(two).joined().contains("Edit…"))
+    }
+
+    @Test("Team Library connections are deleted together only when this account writes the library of each")
+    func teamLibraryDelete() {
+        let ids = [UUID(), UUID()]
+        let rows = ids.map { LibraryRowID.connection($0, section: .teamLibrary) }
+
+        let both = WelcomeMenuSpec.sections(for: context(rows: rows, editableTeamConnections: Set(ids)))
+        #expect(titles(both) == [["Connect 2 Connections"], ["Delete 2 Connections…"]])
+        #expect(entries(both).last?.command == .deleteTeamConnections(ids))
+        #expect(WelcomeMenuCommand.deleteTeamConnections(ids).shortcutAction == .delete)
+
+        let one = WelcomeMenuSpec.sections(for: context(rows: rows, editableTeamConnections: [ids[0]]))
+        #expect(titles(one) == [["Connect 2 Connections"]])
+    }
+
+    @Test("The Delete key takes Team Library rows only when this account writes the library of each")
+    func teamLibraryDeleteIntent() {
+        let ids = [UUID(), UUID()]
+
+        #expect(WelcomeDeleteIntent.team(ids, editable: Set(ids)) == .teamConnections(ids))
+        #expect(WelcomeDeleteIntent.team(ids, editable: [ids[0]]) == nil)
+        #expect(WelcomeDeleteIntent.team([], editable: Set(ids)) == nil)
     }
 
     @Test("Publish to Team Library names the one team, or lists each team this account writes to")

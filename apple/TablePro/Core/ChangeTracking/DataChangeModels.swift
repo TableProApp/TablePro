@@ -139,7 +139,8 @@ struct RowChange: Identifiable, Equatable {
     /// on each `CellChange`.
     var expressionColumns: Set<Int>
 
-    // An insert's cells copied from a row whose values had types of their own; see `PluginQueryResult.valueTypes`.
+    // The types of new values that have one of their own to keep: cells copied from another row, or put back by a
+    // rewind. See `PluginQueryResult.valueTypes`.
     var valueTypes: [Int: String] = [:]
 
     /// The order the user made this change in.

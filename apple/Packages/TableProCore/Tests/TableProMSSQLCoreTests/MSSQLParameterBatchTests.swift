@@ -37,6 +37,24 @@ struct MSSQLParameterBatchTests {
         #expect(statement.assignments == "@__tablepro_p1 = N'O''Brien', @__tablepro_p2 = NULL")
     }
 
+    @Test("A value for a sql_variant column is declared as one, whatever it holds")
+    func variantParameters() throws {
+        let statement = try MSSQLParameterBatch.spExecuteSql(
+            query: "INSERT INTO [t] VALUES (?, ?, ?, ?)",
+            parameters: [.text("a"), .text("b"), .bytes(Data([0x01])), .null],
+            typeNames: ["int", "sql_variant", "sql_variant", "SQL_VARIANT"]
+        )
+        #expect(statement.declarations == "@__tablepro_p1 NVARCHAR(MAX), @__tablepro_p2 SQL_VARIANT, "
+            + "@__tablepro_p3 SQL_VARIANT, @__tablepro_p4 SQL_VARIANT")
+        #expect(statement.assignments == "@__tablepro_p1 = N'a', @__tablepro_p2 = N'b', @__tablepro_p3 = 0x01, @__tablepro_p4 = NULL")
+
+        #expect(throws: MSSQLVariantTooLongError.self) {
+            try MSSQLParameterBatch.spExecuteSql(
+                query: "SELECT ?", parameters: [.text(String(repeating: "a", count: 8_001))], typeNames: ["sql_variant"]
+            )
+        }
+    }
+
     /// Non-Latin text in a parameter is the same problem the literals have: a plain `'…'` is a
     /// `varchar` and a non-Unicode collation turns it into question marks.
     @Test("Text parameters carry the N prefix")

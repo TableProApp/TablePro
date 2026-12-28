@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 @testable import TableProMobile
 import TableProModels
@@ -65,19 +66,26 @@ struct SQLEditorHandleTests {
         #expect(editor.textView.textLayoutManager != nil)
     }
 
-    @Test("The band is drawn on the statement the caret moves to, and leaves the one it left")
-    func bandIsRedrawnWhenTheCaretMoves() throws {
+    @Test("The band is drawn on the caret's statement when the editor opens and after each move, and nowhere else")
+    func bandIsRedrawnWhenTheCaretMoves() async throws {
         let editor = try HostedEditor(text: Self.script)
         defer { editor.tearDown() }
         try editor.focus()
 
-        editor.textView.selectedRange = NSRange(location: 44, length: 0)
-        #expect(try editor.isBandDrawn(atCharacter: 38))
-        #expect(try !editor.isBandDrawn(atCharacter: 23))
-
-        editor.textView.selectedRange = NSRange(location: 20, length: 0)
-        #expect(try editor.isBandDrawn(atCharacter: 23))
-        #expect(try !editor.isBandDrawn(atCharacter: 38))
+        // Setting the text leaves the caret at its end, so the first step checks the band the editor opened with.
+        try #require(editor.textView.selectedRange == NSRange(location: 44, length: 0))
+        for (caret, banded) in [(44, 38), (3, 8), (44, 38), (20, 23)] {
+            editor.textView.selectedRange = NSRange(location: caret, length: 0)
+            let drawing = try editor.drawing()
+            let found = try [8, 23, 38].filter { try drawing.hasBand(atCharacter: $0) }
+            #expect(found == [banded], "caret at \(caret), attribute on \(editor.bandedRanges())")
+            if found != [banded] {
+                // #5673: the later picture shows whether the band was late or never came.
+                Attachment.record(try #require(drawing.image.pngData()), named: "caret-\(caret).png")
+                await nextMainQueueTurn()
+                Attachment.record(try #require(editor.drawing().image.pngData()), named: "caret-\(caret)-later.png")
+            }
+        }
     }
 
     @Test("A selection hides the band")
@@ -273,30 +281,52 @@ private struct HostedEditor {
         return ranges
     }
 
-    // Compares the drawn pixel under a space with one past the end of its line, which the band never reaches.
-    func isBandDrawn(atCharacter offset: Int) throws -> Bool {
-        let start = try #require(textView.position(from: textView.beginningOfDocument, offset: offset))
-        let end = try #require(textView.position(from: start, offset: 1))
-        let rect = textView.firstRect(for: try #require(textView.textRange(from: start, to: end)))
-        let inside = try pixel(at: textView.convert(CGPoint(x: rect.midX, y: rect.midY), to: window))
-        let outside = try pixel(at: textView.convert(CGPoint(x: textView.bounds.maxX - 40, y: rect.midY), to: window))
-        return inside != outside
-    }
-
-    private func pixel(at point: CGPoint) throws -> [UInt8] {
+    // The text view alone, not the window: the editor moves inside the window when the keyboard comes up.
+    func drawing() throws -> EditorDrawing {
+        window.layoutIfNeeded()
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        let bounds = CGRect(x: point.x.rounded(.down), y: point.y.rounded(.down), width: 1, height: 1)
-        let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        format.preferredRange = .standard
+        var isComplete = false
+        let image = UIGraphicsImageRenderer(bounds: textView.bounds, format: format).image { _ in
+            isComplete = textView.drawHierarchy(in: textView.bounds, afterScreenUpdates: true)
         }
-        let data = try #require(image.cgImage?.dataProvider?.data as Data?)
-        return Array(data.prefix(4))
+        try #require(isComplete, "the editor's picture is incomplete")
+        return EditorDrawing(image: image, textView: textView)
     }
 
     func tearDown() {
         textView.resignFirstResponder()
         window.isHidden = true
         window.rootViewController = nil
+    }
+}
+
+@MainActor
+private struct EditorDrawing {
+    let image: UIImage
+    let textView: UITextView
+
+    // Compares the pixel under a space with one in the left inset of its line, which the band never reaches.
+    func hasBand(atCharacter offset: Int) throws -> Bool {
+        let start = try #require(textView.position(from: textView.beginningOfDocument, offset: offset))
+        let end = try #require(textView.position(from: start, offset: 1))
+        let rect = textView.firstRect(for: try #require(textView.textRange(from: start, to: end)))
+        let inside = try pixel(at: CGPoint(x: rect.midX, y: rect.midY))
+        let inset = textView.bounds.minX + textView.textContainerInset.left / 2
+        let outside = try pixel(at: CGPoint(x: inset, y: rect.midY))
+        return inside != outside
+    }
+
+    private func pixel(at point: CGPoint) throws -> [UInt8] {
+        let picture = try #require(image.cgImage)
+        let column = Int(point.x - textView.bounds.minX)
+        let row = Int(point.y - textView.bounds.minY)
+        try #require((0..<picture.width).contains(column), "\(point) is off the picture")
+        try #require((0..<picture.height).contains(row), "\(point) is off the picture")
+        let data = try #require(picture.dataProvider?.data as Data?)
+        let size = picture.bitsPerPixel / 8
+        let first = row * picture.bytesPerRow + column * size
+        return Array(data[first..<first + size])
     }
 }

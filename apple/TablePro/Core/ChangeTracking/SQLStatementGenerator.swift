@@ -74,6 +74,7 @@ struct SQLStatementGenerator {
         insertOverridesSystemValue: Bool = false,
         dialect: SQLDialectDescriptor? = nil,
         quoteIdentifier: ((String) -> String)? = nil,
+        typedLiteral: ((_ value: PluginCellValue, _ valueType: String) -> String?)? = nil,
         rowUpdateStatement: ((_ table: String, _ assignments: String, _ predicate: String) -> String?)? = nil,
         rowDeleteStatement: ((_ table: String, _ predicate: String?) -> String?)? = nil
     ) throws {
@@ -107,7 +108,8 @@ struct SQLStatementGenerator {
             numberBitColumns: Self.numberBitColumns(in: columnTypeNames, databaseType: databaseType),
             rowUpdateStatement: rowUpdateStatement,
             rowDeleteStatement: rowDeleteStatement,
-            overridesSystemValue: insertOverridesSystemValue
+            overridesSystemValue: insertOverridesSystemValue,
+            typedLiteral: typedLiteral
         )
     }
 
@@ -213,15 +215,19 @@ struct SQLStatementGenerator {
         -> ParameterizedStatement?
     {
         if let values = insertedRowData[change.rowID] {
-            return generateInsertSQLFromStoredData(values: values, expressionColumns: change.expressionColumns)
+            return generateInsertSQLFromStoredData(
+                values: values, expressionColumns: change.expressionColumns, valueTypes: change.valueTypes
+            )
         }
         return generateInsertSQLFromCellChanges(for: change)
     }
 
     // A cell is written as SQL only when its change says so. Text that merely reads like a function is bound.
-    private func generateInsertSQLFromStoredData(values: [PluginCellValue], expressionColumns: Set<Int>)
-        -> ParameterizedStatement?
-    {
+    private func generateInsertSQLFromStoredData(
+        values: [PluginCellValue],
+        expressionColumns: Set<Int>,
+        valueTypes: [Int: String]
+    ) -> ParameterizedStatement? {
         var nonDefaultColumns: [String] = []
         var placeholderParts: [String] = []
         var bindParameters = Bindings()
@@ -240,7 +246,9 @@ struct SQLStatementGenerator {
             case .text(let expression) where expressionColumns.contains(index):
                 placeholderParts.append(expression)
             default:
-                placeholderParts.append(bind(value, toColumn: columnName, into: &bindParameters))
+                placeholderParts.append(importStatements.bind(
+                    value, toColumn: columnName, valueType: valueTypes[index], into: &bindParameters
+                ))
             }
         }
 
@@ -268,8 +276,13 @@ struct SQLStatementGenerator {
         importStatements.insertStatement(columns: insertColumns, values: values).map(ParameterizedStatement.init)
     }
 
-    func insertStatement(columns insertColumns: [String], rows: [[PluginCellValue]]) -> ParameterizedStatement? {
-        importStatements.insertStatement(columns: insertColumns, rows: rows).map(ParameterizedStatement.init)
+    func insertStatement(
+        columns insertColumns: [String],
+        rows: [[PluginCellValue]],
+        valueTypes: [[Int: String]] = []
+    ) -> ParameterizedStatement? {
+        importStatements.insertStatement(columns: insertColumns, rows: rows, valueTypes: valueTypes)
+            .map(ParameterizedStatement.init)
     }
 
     func keyMatchCountStatement(keyColumns: [String], keys: [[PluginCellValue]]) -> ParameterizedStatement? {

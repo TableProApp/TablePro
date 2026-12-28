@@ -32,6 +32,7 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
     private var heldSecrets: [String: [TeamSecretArg]] = [:]
     private var secretsFailure: CoreError?
     private(set) var queryPublishes: [(team: String, folders: [TeamFolderArg], queries: [TeamQueryArg])] = []
+    private(set) var removals: [(team: String, items: [TeamLibraryItemRef])] = []
     private(set) var discards: [String?] = []
     private(set) var deletes = 0
     private(set) var imports: [[TeamLibraryImportArg]] = []
@@ -186,6 +187,30 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
         return try state.withLock {
             queryPublishes.append((teamId, folders, queries))
             return try publishAnswer.get()
+        }
+    }
+
+    func removeTeamItems(
+        expectedOwner: TeamLibraryOwnerArg,
+        teamId: String,
+        items: [TeamLibraryItemRef]
+    ) async throws -> TeamPublishInfo {
+        try check(expectedOwner)
+        try signedIn()
+        return try state.withLock {
+            removals.append((teamId, items))
+            let answer = try publishAnswer.get()
+            if answer.edits > 0 {
+                teams = teams.map { team in
+                    guard team.teamId == teamId else { return team }
+                    var left = team
+                    left.items.removeAll { held in
+                        items.contains { $0.kind == held.kind && $0.id == held.id.lowercased() }
+                    }
+                    return left
+                }
+            }
+            return answer
         }
     }
 

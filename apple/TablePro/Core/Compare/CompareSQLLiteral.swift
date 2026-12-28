@@ -35,6 +35,9 @@ internal enum CompareSQLLiteral {
         driver: any PluginDatabaseDriver,
         keptInScript: Bool = true
     ) -> String {
+        if let literal = columnType?.rawType.flatMap({ driver.literal(for: .text(text), valueType: $0) }) {
+            return literal
+        }
         if let columnType, ColumnTypeSQLQuoting.isNumericLiteral(text, for: columnType) {
             return text
         }

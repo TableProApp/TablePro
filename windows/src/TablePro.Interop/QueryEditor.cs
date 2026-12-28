@@ -60,6 +60,9 @@ public sealed class QueryEditor : IAsyncDisposable
     // Where an unqualified name resolves now, as the server last said, a typed USE included; null where not followed.
     public string? Database => _editor.Database();
 
+    // What the runs so far left on the connection, which goes when a move to another database takes a new one.
+    public IReadOnlyList<SessionStateKind> Held => Mapping.StateKinds(_editor.Held());
+
     // What went with the connection, as the runs before the loss left it; null while it is there. It is never opened
     // again by itself, since none of this would come back with it.
     public SessionLoss? Loss => _editor.Loss() is { } loss ? Mapping.SessionLoss(loss.InTransaction, loss.Kinds) : null;

@@ -36,6 +36,8 @@ internal struct SQLRowToStatementConverter {
 
     internal let tableName: String
     internal let columns: [String]
+    // By position, as the server spells them.
+    private let columnTypeNames: [String?]
     internal let primaryKeyColumns: [String]
     internal let databaseType: DatabaseType
     private let schemaName: String?
@@ -55,6 +57,7 @@ internal struct SQLRowToStatementConverter {
         tableName: String,
         schemaName: String? = nil,
         columns: [String],
+        columnTypeNames: [String?] = [],
         primaryKeyColumns: [String],
         databaseType: DatabaseType,
         unwritableColumns: Set<String> = [],
@@ -75,6 +78,7 @@ internal struct SQLRowToStatementConverter {
         self.matchesEveryColumn = matchesEveryColumn
         self.schemaName = schemaName
         self.columns = columns
+        self.columnTypeNames = columnTypeNames
         self.primaryKeyColumns = primaryKeyColumns
         self.databaseType = databaseType
         self.unwritableColumns = unwritableColumns
@@ -155,7 +159,7 @@ internal struct SQLRowToStatementConverter {
         var start = 0
         while start < rows.count {
             let batch = rows[start..<min(start + size, rows.count)]
-            let tuples = batch.map { row in "(\(row.map { formatValue($0) }.joined(separator: ", ")))" }
+            let tuples = batch.map { row in "(\(row.enumerated().map { formatValue($1, at: $0) }.joined(separator: ", ")))" }
             statements.append(size == 1
                 ? "\(header) \(tuples[0]);"
                 : "\(header)\n  \(tuples.joined(separator: ",\n  "));")
@@ -221,7 +225,8 @@ internal struct SQLRowToStatementConverter {
                 guard let index = columns.firstIndex(of: key), storedValues.indices.contains(index),
                       !storedValues[index].isNull,
                       !RowMatchPolicy.holdsUnreadableText(storedValues[index], databaseType: databaseType) else { return nil }
-                return "\(quoteIdentifierFn(key)) = \(formatValue(rowMatchPolicy.matchedValue(storedValues[index], for: key)))"
+                let value = rowMatchPolicy.matchedValue(storedValues[index], for: key)
+                return "\(quoteIdentifierFn(key)) = \(formatValue(value, at: index))"
             }
             return conditions.count == primaryKeyColumns.count ? conditions.joined(separator: " AND ") : nil
         }
@@ -237,7 +242,9 @@ internal struct SQLRowToStatementConverter {
             let compared = rowMatchPolicy.matchExpression(
                 for: column, quoted: quoteIdentifierFn(column), value: value, databaseType: databaseType
             )
-            return value.isNull ? "\(compared) IS NULL" : "\(compared) = \(formatValue(value))"
+            guard !value.isNull else { return "\(compared) IS NULL" }
+            let literal = rowMatchPolicy.textColumns.contains(column) ? formatValue(value) : formatValue(value, at: index)
+            return "\(compared) = \(literal)"
         }
         return conditions.isEmpty ? nil : conditions.joined(separator: " AND ")
     }
@@ -250,7 +257,14 @@ internal struct SQLRowToStatementConverter {
             if case .text(let sql) = value, CellExpressionVocabulary.isCanonical(sql, for: databaseType) { return sql }
             return formatValue(value)
         }
-        return row.valueTypes[index].flatMap { typedLiteralFn?(value, $0) } ?? formatValue(value)
+        return row.valueTypes[index].flatMap { typedLiteralFn?(value, $0) } ?? formatValue(value, at: index)
+    }
+
+    private func formatValue(_ value: PluginCellValue, at index: Int) -> String {
+        guard !value.isNull, columnTypeNames.indices.contains(index), let type = columnTypeNames[index] else {
+            return formatValue(value)
+        }
+        return typedLiteralFn?(value, type) ?? formatValue(value)
     }
 
     private func formatValue(_ value: PluginCellValue) -> String {
