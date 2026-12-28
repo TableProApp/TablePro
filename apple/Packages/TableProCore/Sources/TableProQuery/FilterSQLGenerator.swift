@@ -65,7 +65,7 @@ public struct FilterSQLGenerator: Sendable {
         let kind = FilterColumnKind.kind(of: column, databaseType: databaseType)
         let eitherStorageClass = FilterColumnKind.comparesEitherStorageClass(column, databaseType: databaseType)
         let comparesJSON = FilterColumnKind.comparesJSONByValue(column, databaseType: databaseType)
-        let escapedValue = comparedValue(filter.value, kind: kind, comparesJSON: comparesJSON)
+        let escapedValue = comparedValue(filter.value, column: column, kind: kind)
         let folding = caseFolding(for: filter, column: column)
         let operand = textOperand(quotedColumn, for: column)
         let matched = oracleTemporalText(quotedColumn, for: column) ?? operand
@@ -102,11 +102,11 @@ public struct FilterSQLGenerator: Sendable {
         case .in, .notIn:
             let items = comparesJSON ? MySQLJSONLiteral.listItems(filter.value) : listItems(filter.value)
             return listCondition(
-                quotedColumn, operand, items.map { comparedValue($0, kind: kind, comparesJSON: comparesJSON) },
+                quotedColumn, operand, items.map { comparedValue($0, column: column, kind: kind) },
                 negated: filter.filterOperator == .notIn, folding: folding
             )
         case .between:
-            let escapedSecond = comparedValue(filter.secondValue, kind: kind, comparesJSON: comparesJSON)
+            let escapedSecond = comparedValue(filter.secondValue, column: column, kind: kind)
             // MySQL's BETWEEN reads both ends of a JSON range as strings.
             if comparesJSON { return "(\(quotedColumn) >= \(escapedValue) AND \(quotedColumn) <= \(escapedSecond))" }
             return "\(quotedColumn) BETWEEN \(escapedValue) AND \(escapedSecond)"
@@ -276,10 +276,15 @@ public struct FilterSQLGenerator: Sendable {
         return "\(stringLiteralPrefix)'\(literalBody(value))'"
     }
 
-    private func comparedValue(_ value: String, kind: PluginColumnKind?, comparesJSON: Bool) -> String {
-        comparesJSON && MySQLJSONLiteral.isJSON(value)
-            ? MySQLJSONLiteral.cast(stringLiteral(value))
-            : escapeValue(value, kind: kind)
+    private func comparedValue(_ value: String, column: ColumnInfo?, kind: PluginColumnKind?) -> String {
+        if FilterColumnKind.comparesJSONByValue(column, databaseType: databaseType), MySQLJSONLiteral.isJSON(value) {
+            return MySQLJSONLiteral.cast(stringLiteral(value))
+        }
+        if let column, FilterColumnKind.comparesAsMySQLFloat(column, databaseType: databaseType),
+           let compared = MySQLFloatColumn.typedValue(value, typeName: column.typeName) {
+            return compared
+        }
+        return escapeValue(value, kind: kind)
     }
 
     private func literalBody(_ value: String) -> String {

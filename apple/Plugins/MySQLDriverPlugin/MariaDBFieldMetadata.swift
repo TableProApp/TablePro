@@ -60,6 +60,7 @@ nonisolated internal func mariaDBTypeName(
     case 15: return "VARCHAR"
     // The width is what tells a one-bit flag from a BIT(8) that reads as a number.
     case 16: return length > 1 ? "BIT(\(length))" : "BIT"
+    case 242: return "VECTOR"
     case 245: return "JSON"
     case 246: return "DECIMAL"
     case 247: return "ENUM"

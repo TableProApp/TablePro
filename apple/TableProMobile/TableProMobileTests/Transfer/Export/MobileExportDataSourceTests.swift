@@ -215,6 +215,29 @@ struct MobileExportDataSourceTests {
         #expect(driver.executed == ["SELECT * FROM \"shop\".\"t\""])
     }
 
+    @Test("A MySQL, MariaDB or TiDB export selects the FLOAT columns it writes whole",
+          arguments: [DatabaseType.mysql, .mariadb, .tidb])
+    func floatsAreExportedWhole(type: DatabaseType) async throws {
+        let catalog = StubExportCatalog(databaseTypeId: type.rawValue)
+        catalog.columns = ["t": [PluginColumnInfo(name: "id", dataType: "INT"), PluginColumnInfo(name: "f", dataType: "FLOAT")]]
+        let driver = RecordingTransferDriver()
+        driver.shownColumns = ["t": [
+            ColumnInfo(name: "id", typeName: "int", ordinalPosition: 0),
+            ColumnInfo(name: "f", typeName: "float", ordinalPosition: 1)
+        ]]
+        let source = MobileExportDataSource(catalog: catalog, driver: driver, databaseType: type, readOnly: false)
+        _ = try await source.fetchAllColumns(databaseName: "")
+        _ = try await collect(source.streamRows(for: table("t", schema: "shop")))
+        for columns in [["id", "f"], ["id"]] {
+            _ = try await collect(source.streamRows(for: table("t", schema: "shop", scope: PluginExportRowScope(columns: columns))))
+        }
+        #expect(driver.executed == [
+            "SELECT *, `f` + 0e0 AS `tablepro_whole_float_f` FROM \"shop\".\"t\"",
+            "SELECT \"id\", \"f\", `f` + 0e0 AS `tablepro_whole_float_f` FROM \"shop\".\"t\"",
+            "SELECT \"id\" FROM \"shop\".\"t\""
+        ])
+    }
+
     @Test("An export on any other engine keeps `*`")
     func otherEnginesKeepTheStar() async throws {
         let driver = driverWithInvisibleKey()

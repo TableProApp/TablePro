@@ -35,6 +35,7 @@ struct MySQLColumnDecodingTests {
     func columnKinds() {
         #expect(decoding(type: 255, charset: 63) == .geometry)
         #expect(decoding(type: 16, charset: 63) == .bit)
+        #expect(decoding(type: 242, charset: 63) == .bytes)
         #expect(decoding(type: 252, charset: 63) == .bytes)
         #expect(decoding(type: 253, charset: 63) == .bytes)
         #expect(decoding(type: 253, charset: 8, name: "latin1") == .text(.latin1))
