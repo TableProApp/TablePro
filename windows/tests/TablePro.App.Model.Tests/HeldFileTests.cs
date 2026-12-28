@@ -65,19 +65,12 @@ public sealed class HeldFileTests : IDisposable
         SkipUnlessWindows();
         var path = PathOf("query.sql");
         SqlFile.Write(path, "SELECT 1", SqlFileFormat.Utf8);
-        var writer = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
-        var saving = new Thread(() =>
+
+        using (WriteInAMoment(path, "SELECT 'theirs'"))
         {
-            Thread.Sleep(50);
-            writer.SetLength(0);
-            writer.Write("SELECT 'theirs'"u8);
-            writer.Dispose();
-        });
-        saving.Start();
+            Assert.True(Refused(() => SqlFile.Write(path, "SELECT 2", SqlFileFormat.Utf8)));
+        }
 
-        Assert.True(Refused(() => SqlFile.Write(path, "SELECT 2", SqlFileFormat.Utf8)));
-
-        saving.Join();
         Assert.Equal("SELECT 'theirs'", SqlFile.Read(path).Text);
         Assert.Equal<string>([path], Directory.GetFiles(_directory));
     }
@@ -133,6 +126,23 @@ public sealed class HeldFileTests : IDisposable
     }
 
     [Fact]
+    public void AnSqlFileReadOnceAWriteElsewhereEndsHasThatWritesStamp()
+    {
+        SkipUnlessWindows();
+        var path = PathOf("query.sql");
+        SqlFile.Write(path, "SELECT 1", SqlFileFormat.Utf8);
+
+        SqlFileRead read;
+        using (WriteInAMoment(path, "SELECT 'theirs'"))
+        {
+            read = SqlFile.Read(path);
+        }
+
+        Assert.Equal("SELECT 'theirs'", read.Text);
+        Assert.Equal(SqlFile.Stamp(path), read.Stamp);
+    }
+
+    [Fact]
     public void AFileThatStaysHeldRefusesTheSaveAndKeepsItsContent()
     {
         SkipUnlessWindows();
@@ -185,20 +195,27 @@ public sealed class HeldFileTests : IDisposable
         }
     }
 
-    private static Holder HoldForAMoment(string path, FileShare share) => new(path, share);
+    private static Holder HoldForAMoment(string path, FileShare share) =>
+        new(new FileStream(path, FileMode.Open, FileAccess.Read, share), _ => { });
+
+    private static Holder WriteInAMoment(string path, string text) =>
+        new(new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read), stream =>
+        {
+            stream.SetLength(0);
+            stream.Write(Encoding.UTF8.GetBytes(text));
+        });
 
     private sealed class Holder : IDisposable
     {
-        private readonly FileStream _held;
         private readonly Thread _thread;
 
-        public Holder(string path, FileShare share)
+        public Holder(FileStream held, Action<FileStream> last)
         {
-            _held = new FileStream(path, FileMode.Open, FileAccess.Read, share);
             _thread = new Thread(() =>
             {
                 Thread.Sleep(50);
-                _held.Dispose();
+                last(held);
+                held.Dispose();
             });
             _thread.Start();
         }

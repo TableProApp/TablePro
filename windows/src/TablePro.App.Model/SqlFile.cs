@@ -91,9 +91,13 @@ public static class SqlFile
     public static SqlFileRead Read(string path)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
-        // Taken before the bytes, so a write in between reads as a change later rather than going unseen.
-        var stamp = Stamp(path) ?? throw new FileNotFoundException(null, path);
-        var (text, format) = Decode(HeldFile.Retry(() => File.ReadAllBytes(path)));
+        var (stamp, bytes) = HeldFile.Retry(() =>
+        {
+            // Taken before the bytes, so a write in between reads as a change later rather than going unseen.
+            var stamp = Stamp(path) ?? throw new FileNotFoundException(null, path);
+            return (stamp, File.ReadAllBytes(path));
+        });
+        var (text, format) = Decode(bytes);
         return new SqlFileRead(text, format, stamp);
     }
 
