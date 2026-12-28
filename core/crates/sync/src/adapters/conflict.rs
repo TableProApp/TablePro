@@ -40,8 +40,13 @@ fn over_members(row: &ConflictRow) -> bool {
     row.mine.is_some() && row.theirs.is_some()
 }
 
-// The members the person decides: changed on both sides to different values, or, against a deletion, changed on the
-// side that kept the record.
+// A conflict has no real base when it is absent or the empty object `sides` supplies for a removal conflict.
+fn has_base(base: Option<&Value>) -> bool {
+    base.is_some_and(|base| base.as_object().is_none_or(|members| !members.is_empty()))
+}
+
+// The members the person decides: changed on both sides to different values, every differing member when no base copy
+// exists, or, against a deletion, changed on the side that kept the record.
 pub fn contested(row: &ConflictRow) -> Vec<String> {
     let base = row.base.as_ref();
     let (mine, theirs) = (row.mine.as_ref(), row.theirs.as_ref());
@@ -51,7 +56,11 @@ pub fn contested(row: &ConflictRow) -> Vec<String> {
             let held = member(base, name);
             let (left, right) = (member(mine, name), member(theirs, name));
             if over_members(row) {
-                left != held && right != held && left != right
+                if has_base(base) {
+                    left != held && right != held && left != right
+                } else {
+                    left != right
+                }
             } else {
                 left.or(right) != held
             }
@@ -604,5 +613,66 @@ mod tests {
         assert!(!taken.hold);
         assert!(taken.put.is_empty());
         assert_eq!(taken.fields, merged);
+    }
+
+    #[test]
+    fn without_a_base_one_sided_members_are_contested_and_settled_consistently() {
+        let tunnel = json!({"enabled": true, "host": "bastion.internal", "port": 22});
+        let plain = json!({"name": "Shop", "host": "db.internal", "port": 5432});
+        let tunneled = json!({"name": "Again", "host": "db.internal", "port": 5432, "sshConfig": tunnel});
+
+        for base in [None, Some(json!({}))] {
+            for (mine, theirs) in [(&tunneled, &plain), (&plain, &tunneled)] {
+                let conflict = ConflictRow {
+                    key: connection(),
+                    base: base.clone(),
+                    mine: Some(mine.clone()),
+                    theirs: Some(theirs.clone()),
+                };
+
+                assert_eq!(contested(&conflict), ["name", "sshConfig"], "base {base:?}");
+                assert_eq!(settled(&conflict, ConflictChoice::KeepMine), Some(mine.clone()));
+                assert_eq!(settled(&conflict, ConflictChoice::KeepTheirs), Some(theirs.clone()));
+
+                for (choice, expected) in [(ConflictChoice::KeepMine, mine), (ConflictChoice::KeepTheirs, theirs)] {
+                    for stored in [None, Some(mine), Some(theirs)] {
+                        match outcome(
+                            &conflict,
+                            &[],
+                            Kind::LibraryConnection,
+                            &connection(),
+                            stored,
+                            (choice, true),
+                        ) {
+                            Outcome::Put(fields, Some(_)) => {
+                                assert_eq!(&fields, expected, "base {base:?}, {choice:?}, stored {stored:?}");
+                            }
+                            Outcome::Hold(_, fields) => {
+                                assert!(choice == ConflictChoice::KeepTheirs && stored.is_none());
+                                assert_eq!(&fields, expected, "base {base:?}, {choice:?}, stored {stored:?}");
+                            }
+                            _ => panic!("unexpected outcome for base {base:?}, {choice:?}, stored {stored:?}"),
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn with_a_base_a_one_sided_member_is_not_contested() {
+        let tunnel = json!({"enabled": true, "host": "bastion.internal", "port": 22});
+        let conflict = ConflictRow {
+            key: connection(),
+            base: Some(json!({"name": "Shop", "host": "db.internal", "port": 5432})),
+            mine: Some(json!({"name": "Mine", "host": "db.internal", "port": 5432, "sshConfig": tunnel})),
+            theirs: Some(json!({"name": "Theirs", "host": "db.internal", "port": 5432})),
+        };
+
+        assert_eq!(contested(&conflict), ["name"]);
+        assert_eq!(
+            settled(&conflict, ConflictChoice::KeepTheirs),
+            Some(json!({"name": "Theirs", "host": "db.internal", "port": 5432, "sshConfig": tunnel}))
+        );
     }
 }
