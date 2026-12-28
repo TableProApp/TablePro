@@ -564,7 +564,8 @@ struct FilterSQLGenerator {
     // Only a number spelled as the grid shows a FLOAT: 16777217 is not one, and rounding it would move a range's end.
     private func comparedFloat(_ value: String, columnType: ColumnType?) -> String? {
         guard widensFloats, let type = columnType?.rawType, MySQLServerValues.isFloatWithoutDecimals(type),
-              let float = Float(value), Double(float.description) == Double(value)
+              let float = Float(value),
+              Double(float.description) == Double(value) || float.magnitude == .greatestFiniteMagnitude
         else { return nil }
         return MySQLServerValues.comparedFloat(value)
     }

@@ -530,6 +530,7 @@ struct FilterSQLGeneratorColumnTypeTests {
     func floatFilterFindsTheShownValue() {
         #expect(Self.floatCondition(.equal, "3.1415927") == "`f` = '3.1415927410125732'")
         #expect(Self.floatCondition(.inList, "0.3, 5") == "`f` IN ('0.30000001192092896', '5.0')")
+        #expect(Self.floatCondition(.equal, "-3.4028234e38") == "`f` = '-3.4028234663852886e+38'")
         #expect(Self.floatCondition(.greaterThan, "16777217") == "`f` > 16777217")
         #expect(Self.floatCondition(.equal, "0.30000001192092896") == "`f` = 0.30000001192092896")
         #expect(Self.floatCondition(.equal, "0.3", rawType: "DOUBLE") == "`f` = 0.3")
