@@ -1,7 +1,7 @@
 import Foundation
 
-// MySQL sends a FLOAT with no declared decimals as six digits of text, and compares one with a literal as doubles, so
-// neither the shown text nor the stored value finds the row by itself.
+// MySQL sends a FLOAT with no declared decimals as six digits of text. It compares one with a literal as doubles, so
+// even all of a FLOAT's own digits find no row.
 nonisolated public enum MySQLFloatColumn {
     private static let widePrefix = "tablepro_whole_float_"
 
@@ -34,9 +34,10 @@ nonisolated public enum MySQLFloatColumn {
     // Only for a value that names a FLOAT. 16777217 has none, and rounding it to 16777216 would find rows below it.
     public static func typedValue(_ text: String) -> String? {
         guard let float = float(text), let typed = Double(text) else { return nil }
-        // Swift prints the largest FLOAT above its value, as 3.4028235e38.
-        guard Double(float.description) == typed || float.magnitude == .greatestFiniteMagnitude else { return nil }
-        return Double(float).description
+        // The largest FLOAT is shown as MySQL's 3.4028234e38, where Swift prints a number above every FLOAT.
+        let isShown = float.magnitude == .greatestFiniteMagnitude
+            ? typed.magnitude == 3.4028234e38 : Double(float.description) == typed
+        return isShown ? Double(float).description : nil
     }
 
     // Swift also reads `inf`, `nan` and `0x1p3`, which MySQL does not.

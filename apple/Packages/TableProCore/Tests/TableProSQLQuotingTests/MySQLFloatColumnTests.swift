@@ -20,14 +20,14 @@ struct MySQLFloatColumnTests {
 
     @Test("A shown FLOAT compares as the double the server holds", arguments: [
         ("3.1415927", "3.1415927410125732"), ("0.1", "0.10000000149011612"), ("1.5", "1.5"),
-        ("000016777216", "16777216.0"), ("3.4028234e38", "3.4028234663852886e+38")
+        ("000016777216", "16777216.0"), ("3.4028234e38", "3.4028234663852886e+38"), ("-3.4028234e38", "-3.4028234663852886e+38")
     ])
     func comparedValues(shown: String, compared: String) {
         #expect(MySQLFloatColumn.storedValue(shown) == compared)
         #expect(MySQLFloatColumn.typedValue(shown) == compared)
     }
 
-    @Test("A number no FLOAT is shown as is not rounded to one", arguments: ["16777217", "3.14159274", "1e-50"])
+    @Test("A number no FLOAT is shown as is not rounded to one", arguments: ["16777217", "3.14159274", "1e-50", "3.40282349e38", "-3.4028235e38"])
     func otherNumbersStay(text: String) {
         #expect(MySQLFloatColumn.typedValue(text) == nil)
     }

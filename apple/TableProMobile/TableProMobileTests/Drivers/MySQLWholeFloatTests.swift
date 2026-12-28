@@ -7,8 +7,12 @@ import Testing
 
 @Suite(.timeLimit(.minutes(1)))
 struct MySQLWholeFloatTests {
-    private static let page = "SELECT *, `f` + 0e0 FROM t"
+    private static let page = SQLBuilder.buildExportSelect(table: "t", schema: nil, type: .mysql, columns: [
+        ColumnInfo(name: "f", typeName: "float"), ColumnInfo(name: "z", typeName: "float unsigned zerofill"),
+        ColumnInfo(name: "price", typeName: "float(7,2)")
+    ])
     private static let typed = "SELECT f, d FROM t"
+    private static let namedAlike = "SELECT * FROM t"
 
     // MySQL field types: 4 FLOAT and 5 DOUBLE, with 31 for undeclared decimals; 0x40 is ZEROFILL.
     private static let results = [
@@ -32,6 +36,13 @@ struct MySQLWholeFloatTests {
                 FakeMySQLServer.TextColumn(name: "d", type: 5, length: 23, decimals: 31)
             ],
             rows: [["3.14159", "3.1415927410125732"]]
+        ),
+        namedAlike: FakeMySQLServer.TextResult(
+            columns: [
+                FakeMySQLServer.TextColumn(name: "f", type: 4, decimals: 31, table: "t"),
+                FakeMySQLServer.TextColumn(name: "tablepro_whole_float_f", type: 5, length: 23, decimals: 31, table: "t")
+            ],
+            rows: [["3.14159", "7"]]
         )
     ]
 
@@ -115,5 +126,12 @@ struct MySQLWholeFloatTests {
         let result = try await withDriver { try await $0.execute(query: Self.typed) }
         #expect(result.columns.map(\.name) == ["f", "d"])
         #expect(result.rows == [["3.14159", "3.1415927410125732"]])
+    }
+
+    @Test("A table's own column stays, whatever its name")
+    func ownColumnStays() async throws {
+        let result = try await withDriver { try await $0.execute(query: Self.namedAlike) }
+        #expect(result.columns.map(\.name) == ["f", "tablepro_whole_float_f"])
+        #expect(result.rows == [["3.14159", "7"]])
     }
 }

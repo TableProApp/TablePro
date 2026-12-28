@@ -25,7 +25,8 @@ nonisolated struct MySQLResultReader {
         self.encoding = encoding
         var shown = count
         var sources: [CatalogName: Int] = [:]
-        while let fields, shown > 0, fields[shown - 1].type == MYSQL_TYPE_DOUBLE,
+        // Only an expression names no table, so a table's own column of such a name stays.
+        while let fields, shown > 0, fields[shown - 1].type == MYSQL_TYPE_DOUBLE, fields[shown - 1].org_table_length == 0,
               let name = MariaDBCharacterSet.decodedName(of: fields[shown - 1], encoding: encoding),
               let column = MySQLFloatColumn.column(ofWideName: name) {
             shown -= 1

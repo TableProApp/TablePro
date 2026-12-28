@@ -40,10 +40,12 @@ final class FakeMySQLServer: @unchecked Sendable {
         var length: UInt32 = 12
         var flags: UInt16 = 0
         var decimals: UInt8 = 0
+        // Empty for an expression.
+        var table = ""
 
         // Binary charset 63, as numbers and binary values have.
         fileprivate var definition: [UInt8] {
-            var packet = ["def", "", "", "", name, ""].flatMap { FakeMySQLServer.lengthEncoded($0) }
+            var packet = ["def", "", table, table, name, ""].flatMap { FakeMySQLServer.lengthEncoded($0) }
             packet += [0x0C, 63, 0x00]
             packet += (0..<4).map { UInt8((length >> ($0 * 8)) & 0xFF) }
             packet += [type, UInt8(flags & 0xFF), UInt8(flags >> 8), decimals, 0x00, 0x00]
