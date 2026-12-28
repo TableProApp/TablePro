@@ -39,6 +39,7 @@ Each workflow file says what it runs and when. Read it before you change it.
 - Add a cache only when it saves many minutes for its size. The Docker test jobs, the macOS core jobs, the Android jobs and the Swift packages have none, so that the Windows and Linux core caches stay in.
 - Xcode's compilation cache stays off in CI. One changed line in the app recompiles the app and its tests, so it saved 15% of a build for 1.35 GB.
 - Pull Docker Hub images through `mirror.gcr.io`, or a runner hits the anonymous limit. Test fixtures use `TABLEPRO_TEST_DOCKER_HUB_MIRROR`.
+- Maven Central has such a limit too, so the Android jobs ask Google's copy first: `android/ci/maven-mirror.init.gradle.kts`.
 - Xcode jobs use `xcode-27`. We're on GitHub's free runners: 5 macOS jobs and 20 in all at once.
 - Use `build-core.sh --no-lto` in test jobs. The full link takes about 20 minutes.
 - A new SwiftLint rule reaches the test, plugin and iOS folders only once their own `.swiftlint.yml` lists it.

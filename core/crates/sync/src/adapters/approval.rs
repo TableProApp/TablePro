@@ -147,6 +147,8 @@ pub fn split_under(
                 if row.is_some_and(|row| row.decision.is_waiting()) {
                     out.clear.push(pointer.clone());
                 }
+                // A record the store lacks lands only whole, so the choice brings it in.
+                waiting |= stored.is_none();
                 set(&mut out.fields, &pointer, old.cloned());
                 continue;
             }
@@ -195,32 +197,36 @@ pub fn split_under(
         waiting = true;
         set(&mut out.fields, &pointer, old.cloned());
     }
-    // A record new to the device lands only whole: once a pull brings a value the person has not seen, the values
-    // refused with it wait again, so the person decides the record as it is now.
-    if stored.is_none() && out.put.iter().any(|put| put.decision.is_waiting()) {
-        let again: Vec<ApprovalRow> = rows
-            .iter()
-            .filter(|row| matches!(row.decision, ApprovalDecision::Rejected { .. }) && seen.contains(&row.field))
-            .filter(|row| !out.clear.contains(&row.field) && !out.put.iter().any(|put| put.field == row.field))
-            .map(|row| ApprovalRow {
-                decision: ApprovalDecision::Waiting {
-                    kept: Some(Value::Null),
-                },
-                ..row.clone()
-            })
-            .collect();
-        out.put.extend(again);
-    }
     out.clear.extend(
         rows.iter()
             .filter(|row| !seen.contains(&row.field))
             .map(|row| row.field.clone()),
     );
     out.hold = stored.is_none() && waiting;
+    // A pull brought a value the person has not seen, so they decide the record as it is now.
+    if out.hold && out.put.iter().any(|put| put.decision.is_waiting()) {
+        ask_again(&mut out, rows);
+    }
     if !out.hold {
         out.put.retain(|put| put.decision != ApprovalDecision::Approved);
     }
     out
+}
+
+// A record new to the device lands only whole, so the values refused with it wait again.
+pub fn ask_again(held: &mut Split, rows: &[ApprovalRow]) {
+    let again: Vec<ApprovalRow> = rows
+        .iter()
+        .filter(|row| matches!(row.decision, ApprovalDecision::Rejected { .. }))
+        .filter(|row| !held.clear.contains(&row.field) && !held.put.iter().any(|put| put.field == row.field))
+        .map(|row| ApprovalRow {
+            decision: ApprovalDecision::Waiting {
+                kept: Some(Value::Null),
+            },
+            ..row.clone()
+        })
+        .collect();
+    held.put.extend(again);
 }
 
 // A row the person's own later edit released ends once the server holds that edit, as a pull shows it when the answer

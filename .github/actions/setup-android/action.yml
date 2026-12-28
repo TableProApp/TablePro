@@ -20,6 +20,13 @@ runs:
         expected="$(curl --fail --silent --show-error --location --retry 3 "${distribution%-bin.zip}-wrapper.jar.sha256")"
         echo "$expected  gradle-wrapper.jar" | sha256sum --check --strict
 
+    - name: Download libraries from a copy of Maven Central
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+        cp android/ci/maven-mirror.init.gradle.kts "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/"
+
     # The image has this one too, until it moves to a newer one.
     - name: Install the NDK the build names
       shell: bash

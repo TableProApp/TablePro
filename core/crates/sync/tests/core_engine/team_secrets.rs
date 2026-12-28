@@ -329,13 +329,13 @@ async fn a_viewer_s_edit_is_refused_and_writes_nothing() {
     assert_eq!(stored(&world, "password").unwrap(), sealed);
 }
 
-// The owner's own rotation meets the mark on its device, while the server still holds it: the server turns the sealed
-// password down, and the engine holds it until the team is no longer due, sealed again under each version the key
-// moved on to meanwhile, then sends it.
+// The owner's own rotation meets the mark on its device, while another removal has set it again: the server turns the
+// sealed password down, and the engine holds it until the team is no longer due, sealed again under each version the
+// key moved on to meanwhile, then sends it.
 #[tokio::test]
 async fn a_password_the_server_turns_down_while_the_team_is_due_goes_up_once_the_rotation_applies() {
     let world = world().await;
-    world.server.set_rotation_due(world.team, true);
+    world.server.keep_rotation_due(world.team);
     world.owner.pass().await;
 
     let published = world
@@ -541,7 +541,6 @@ async fn an_editor_whose_seat_goes_and_comes_back_leaves_the_team_s_passwords_in
     world.editor.pass().await;
     let held_while_out = held_envelopes(&world.editor, world.team);
     world.server.set_role(world.team, editor, Some(Role::Editor));
-    world.server.set_rotation_due(world.team, false);
     pulled(&world.editor).await;
     world.editor.pass().await;
     pulled(&world.viewer).await;
@@ -621,7 +620,6 @@ async fn a_password_a_removed_member_read_stays_to_rotate_through_a_new_seal_unt
 
     world.server.set_role(world.team, world.viewer.keys.account(), None);
     world.owner.pass().await;
-    world.server.set_rotation_due(world.team, false);
     world.editor.pass().await;
     let after_removal = to_rotate(&world.owner, world.team).await;
     world
@@ -1285,7 +1283,6 @@ async fn keep_mine_after_a_rotation_seals_the_kept_password_under_the_current_ve
     let before = world.owner.keys.team_keys(world.team).await.unwrap().version.unwrap();
     world.server.set_rotation_due(world.team, true);
     world.owner.pass().await;
-    world.server.set_rotation_due(world.team, false);
 
     decide(&world.owner, ConflictChoice::KeepMine).await;
     pulled(&world.viewer).await;

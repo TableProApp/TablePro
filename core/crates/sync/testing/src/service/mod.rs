@@ -103,6 +103,8 @@ pub(crate) struct EpochRow {
 pub(crate) struct Team {
     pub(crate) members: BTreeMap<AccountId, Role>,
     pub(crate) rotation_due: bool,
+    // Each rotation finds the mark set again, as when another member is removed right after it.
+    pub(crate) due_again: bool,
     pub(crate) password_sync: bool,
     // 0152, States. None gives the team no `library` member, as while a server setting keeps turning it on closed.
     pub(crate) library: Option<LibraryState>,
@@ -483,6 +485,7 @@ impl FakeServer {
             Team {
                 members: members.iter().copied().collect(),
                 rotation_due: false,
+                due_again: false,
                 password_sync: true,
                 library: Some(LibraryState::Off),
                 sealed_from: None,
@@ -514,6 +517,15 @@ impl FakeServer {
     pub fn set_rotation_due(&self, team: TeamId, due: bool) {
         if let Some(data) = self.lock().teams.get_mut(&team) {
             data.rotation_due = due;
+            data.due_again = false;
+        }
+    }
+
+    // Due through every rotation until `set_rotation_due` ends it.
+    pub fn keep_rotation_due(&self, team: TeamId) {
+        if let Some(data) = self.lock().teams.get_mut(&team) {
+            data.rotation_due = true;
+            data.due_again = true;
         }
     }
 

@@ -161,9 +161,16 @@ jobs:
           arch: x86_64
           cores: 4
           ram-size: 4096M
+          # The default leaves no room for the debug build, whose libraries are unstripped.
+          disk-size: 6G
+          # The action's own options, and the memory Android 17 shares with the emulator. Without it the system there
+          # aborts when it reads the screen back, and restarts in a loop.
+          emulator-options: >-
+            -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+            -feature GLDirectMem,HasSharedSlotsHostMemoryAllocator
           working-directory: android
           script: ./gradlew --console=plain --continue -Ptablepro.abis=x86_64 -x :ffi:generateBindings -x :ffi:buildHostCore -x :ffi:buildDebugCoreX86_64 connectedDebugAndroidTest
-      # Gradle passes a run that found no test.
+      # Gradle passes a run that found no test, and one whose app could not be installed.
       - name: Count the tests
         if: ${{ !cancelled() }}
         run: python3 android/ci/junit-cases.py android/*/build/outputs/androidTest-results/connected

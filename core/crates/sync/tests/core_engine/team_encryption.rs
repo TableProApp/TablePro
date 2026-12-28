@@ -1728,8 +1728,6 @@ async fn a_restart_with_no_holder_left_sends_this_device_s_copies_under_the_new_
         }
     );
     world.owner.keys.restart_team(world.team, Vec::new()).await.unwrap();
-    // The removals' mark, which the server clears as the new key applies.
-    world.server.set_rotation_due(world.team, false);
     for _ in 0..2 {
         world.owner.pass().await;
     }
@@ -1766,8 +1764,6 @@ async fn a_restart_in_the_middle_of_a_conversion_goes_on_under_the_new_key() {
     let world = start_over(world).await;
 
     world.owner.keys.restart_team(world.team, Vec::new()).await.unwrap();
-    // The removals' mark, which the server clears as the new key applies.
-    world.server.set_rotation_due(world.team, false);
     world.owner.pass().await;
     world.owner.sync.resume_team_conversion(world.team).await.unwrap();
     for _ in 0..3 {
@@ -2040,7 +2036,6 @@ async fn an_edit_waits(world: &World, device: &Device) {
 async fn restarted_by_a_reset_owner(world: World) -> World {
     let world = start_over(world).await;
     world.owner.keys.restart_team(world.team, Vec::new()).await.unwrap();
-    world.server.set_rotation_due(world.team, false);
     for _ in 0..2 {
         world.owner.pass().await;
     }
@@ -2388,7 +2383,6 @@ async fn a_clean_up_after_a_restart_does_not_delete_what_only_the_other_computer
     assert_eq!(sql(&second, world.team, SECOND).as_deref(), Some("select 2"));
     let world = start_over(world).await;
     world.owner.keys.restart_team(world.team, Vec::new()).await.unwrap();
-    world.server.set_rotation_due(world.team, false);
     for _ in 0..2 {
         world.owner.pass().await;
     }

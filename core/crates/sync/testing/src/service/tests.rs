@@ -970,6 +970,41 @@ async fn a_team_envelope_is_refused_while_the_team_is_due_a_rotation() {
 }
 
 #[tokio::test]
+async fn a_team_s_new_version_meets_the_rotation_due() {
+    let server = FakeServer::new();
+    let team = TeamId(Uuid::new_v4());
+    server.add_team(team, &[(account(), Role::Owner)]);
+    let mac = device(&server, "dev_mac", true);
+    server.set_rotation_due(team, true);
+    let version = format!("{}/team/1", tablepro_keys::encoding::uuid_to_wire(team.0));
+    let signed = json!({"suite": "tp1", "signer": ACCOUNT});
+    let envelope = format!("library_connection/{}/password", CONNECTION.to_lowercase());
+
+    let rotated = mac
+        .push(
+            ScopeName::Team(team),
+            vec![write("key.version", &version, None, signed)],
+        )
+        .await
+        .unwrap();
+    let sealed = mac
+        .push(
+            ScopeName::Team(team),
+            vec![write(
+                "secret_envelope",
+                &envelope,
+                None,
+                json!({"suite": "tp1", "kv": 1}),
+            )],
+        )
+        .await
+        .unwrap();
+
+    tag_of(&rotated[0]);
+    assert!(matches!(sealed[0], ChangeOutcome::Applied { .. }), "{sealed:?}");
+}
+
+#[tokio::test]
 async fn a_team_library_id_that_matches_another_once_lower_cased_is_refused() {
     let server = FakeServer::new();
     let team = TeamId(Uuid::new_v4());

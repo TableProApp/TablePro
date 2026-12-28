@@ -91,7 +91,8 @@ enum PluginStructureFixtures {
             ddlWhereClause: "ddlWhereClause-\(suffix)",
             isValid: valid,
             descendingColumns: ["descendingColumns-\(suffix)"],
-            isConstraint: constraint
+            isConstraint: constraint,
+            schema: "schema-\(suffix)"
         )
     }
 

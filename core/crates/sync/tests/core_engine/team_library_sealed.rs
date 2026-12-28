@@ -701,7 +701,7 @@ async fn a_push_under_a_version_a_rotation_just_ended_seals_again_in_the_same_pa
 #[tokio::test]
 async fn items_wait_while_the_team_is_due_a_rotation() {
     let world = shared_world().await;
-    world.server.set_rotation_due(world.team, true);
+    world.server.keep_rotation_due(world.team);
     let before = world.row(QUERY, &id(FIRST));
 
     let published = publish(&world.editor, world.team, vec![query(FIRST, "Users", "select 2")]).await;
@@ -728,7 +728,7 @@ async fn an_edit_a_rotation_falls_due_under_waits_and_goes_up_after_it() {
     let edit = publish(&world.editor, world.team, vec![query(FIRST, "Users", "select 2")]);
     let (published, ()) = tokio::join!(edit, async {
         reached.notified().await;
-        world.server.set_rotation_due(world.team, true);
+        world.server.keep_rotation_due(world.team);
         release.notify_one();
     });
     assert_eq!(published.unsent, 1);
