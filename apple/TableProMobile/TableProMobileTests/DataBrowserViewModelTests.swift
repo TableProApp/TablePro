@@ -443,17 +443,20 @@ struct DataBrowserViewModelTests {
         let driver = MockDatabaseDriver()
         driver.typedLiteral = { value, type in "\(type)<\(value)>" }
         driver.scriptedColumns = columns
-        driver.scriptedExecuteResults = [
-            .success(QueryResult(columns: columns, rows: [["2020-01-31"]], rowsAffected: 0, executionTime: 0)),
-            .success(QueryResult(columns: [], rows: [["1"]], rowsAffected: 0, executionTime: 0))
-        ]
         let vm = DataBrowserViewModel()
+        // A full page leaves the total to the count.
+        let page = Array(repeating: ["2020-01-31"] as [String?], count: vm.pagination.pageSize)
+        driver.scriptedExecuteResults = [
+            .success(QueryResult(columns: columns, rows: page, rowsAffected: 0, executionTime: 0)),
+            .success(QueryResult(columns: [], rows: [["500"]], rowsAffected: 0, executionTime: 0))
+        ]
         vm.attach(session: makeSession(driver: driver), table: TableInfo(name: "DAYS"), databaseType: .oracle, host: "h")
 
         vm.seedFilters([TableFilter(columnName: "DAY", value: "2020-01-31")])
         await vm.load(isInitial: true)
 
         #expect(driver.executedQueries.first?.contains(#"WHERE "DAY" = DATE<2020-01-31>"#) == true)
+        #expect(driver.executedQueries.contains(#"SELECT COUNT(*) FROM "DAYS" WHERE "DAY" = DATE<2020-01-31>"#))
 
         let exportDriver = MockDatabaseDriver()
         exportDriver.typedLiteral = { value, type in "EXPORT \(type)<\(value)>" }
