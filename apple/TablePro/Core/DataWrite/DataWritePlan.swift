@@ -70,6 +70,9 @@ struct RowWriteOperation: Codable, Sendable, Equatable {
     var order: Int?
     // Only for an update written in two or more steps. An older build ignores it and rewinds the net images.
     var steps: [RowWriteStep]?
+    // By column index, the types the pre-image's values held where the column names none; see
+    // `PluginQueryResult.valueTypes`. Nil in a record saved before they were kept.
+    var valueTypes: [Int: String]?
 
     var isReversible: Bool { refusal == nil }
 
@@ -175,6 +178,8 @@ struct RowLookup: Sendable {
     let check: ParameterizedStatement?
     // By position in the query's columns: what the one row found must still hold, or another writer changed it.
     let heldValues: [Int: PluginCellValue]
+    // The columns' types, when `heldValues` were read by a table tab.
+    var heldTypeNames: [String] = []
 
     init(
         query: ParameterizedStatement,
@@ -346,6 +351,9 @@ struct DataWritePlan: Sendable {
     // Nil when the plan writes no rows.
     var rowTable: RowWriteTable?
 
+    // Runs inside the transaction, before the first step.
+    var valueTypeReads: ValueTypeReads?
+
     // The session's literal rules for the shown values; the MySQL family is shown in its own set instead.
     var sessionLexicalState: PluginSessionLexicalState?
 
@@ -428,13 +436,32 @@ extension RowWriteOperation {
         }
     }
 
-    // A restore writes a value from its text, so a sql_variant integer would come back as a string, and the check that
-    // the row still holds what the save wrote reads the integer 1 and N'1' as the same text.
-    func holdsTypedValue(databaseType: DatabaseType, columnTypeNames: [String: String]?) -> Bool {
+    // A restore writes a value from its text, so a sql_variant integer would come back as a string, and a key the
+    // integer 1 is read as the same text as the key N'1'.
+    func lacksValueType(databaseType: DatabaseType, columnTypeNames: [String: String]?) -> Bool {
         guard let columnTypeNames else { return false }
-        return columns.contains { column in
-            PluginMetadataRegistry.shared.holdsTypedValues(typeName: columnTypeNames[column], databaseType: databaseType)
-        }
+        let typed = typedColumns(databaseType: databaseType, columnTypeNames: columnTypeNames)
+        guard !typed.isEmpty else { return false }
+        if primaryKeyColumns.contains(where: { columns.firstIndex(of: $0).map(typed.contains) == true }) { return true }
+        // Only the first step's old value was read.
+        let writtenTwice = (steps ?? []).flatMap(\.columns).reduce(into: [Int: Int]()) { $0[$1, default: 0] += 1 }
+        if typed.contains(where: { writtenTwice[$0, default: 0] > 1 }) { return true }
+        return valuesToRestore(in: typed).contains { valueTypes?[$0] == nil }
+    }
+
+    // The columns among `typed` that a rewind writes a value back into, so it needs the type that value held.
+    func valuesToRestore(in typed: Set<Int>) -> Set<Int> {
+        guard kind != .insert, let preImage else { return [] }
+        let written = Set(writtenColumns.compactMap { columns.firstIndex(of: $0) })
+        return typed.intersection(written).filter { preImage.indices.contains($0) && !preImage[$0].isNull }
+    }
+
+    func typedColumns(databaseType: DatabaseType, columnTypeNames: [String: String]) -> Set<Int> {
+        Set(columns.indices.filter {
+            PluginMetadataRegistry.shared.holdsTypedValues(
+                typeName: columnTypeNames[columns[$0]], databaseType: databaseType
+            )
+        })
     }
 
     // An edit that keeps its key is rewound by that key over the columns it wrote; nil is the whole row.

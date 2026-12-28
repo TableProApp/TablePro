@@ -61,6 +61,9 @@ public protocol DatabaseDriver: AnyObject, Sendable {
 
     func escapeStringLiteral(_ value: String) -> String
 
+    // The value as SQL for a column of this type, as the server spells it. Nil when it is written as any other text.
+    func literal(for value: String, typeName: String) -> String?
+
     // One statement with bound values, sent the way this engine's macOS driver sends them. The default refuses:
     // a literal fallback would quote binary and typed values differently from the Mac.
     func executeParameterized(query: String, parameters: [PluginCellValue], typeNames: [String?]?) async throws
@@ -110,6 +113,8 @@ public extension DatabaseDriver {
     func escapeStringLiteral(_ value: String) -> String {
         SQLQuoting.stringLiteralBody(value)
     }
+
+    func literal(for value: String, typeName: String) -> String? { nil }
 
     func executeStreaming(query: String, options: StreamOptions = .default) -> AsyncThrowingStream<StreamElement, Error> {
         QueryResultStreaming.stream(options: options) { try await self.execute(query: query) }

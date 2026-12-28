@@ -286,6 +286,16 @@ struct OracleEngineMappingTests {
         #expect(containers("SALES", "HR") == .differ(listed: "SALES", editor: "HR"))
     }
 
+    @Test("Only the types the session's NLS settings read are written as their own, so text stays a string of any length")
+    func typesReadByNLSSettings() {
+        for name in ["DATE", "TIMESTAMP(0)", "TIMESTAMP(6) WITH LOCAL TIME ZONE", "INTERVAL DAY(2) TO SECOND(6)", "NUMBER(10,2)"] {
+            #expect(OracleScalarType.isReadByNLSSettings(name) && OracleScalarType.contains(name))
+        }
+        for name in ["", "VARCHAR2(80)", "NVARCHAR2", "CLOB", "RAW(16)", "ROWID", "XMLTYPE"] {
+            #expect(!OracleScalarType.isReadByNLSSettings(name))
+        }
+    }
+
     @Test("Catalog reads, saves, exports and the debugger are refused in another container, and the person's SQL is not")
     func otherContainer() async throws {
         let driver = OracleEngineDriver(config: DriverConnectionConfig(

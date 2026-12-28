@@ -75,13 +75,17 @@ enum ForeignKeyRowFetcher {
                 databaseType: databaseType,
                 quote: driver.quoteIdentifier
             )
+            let names = try await StarSelectList.names(
+                ofTable: reference.referencedTable, schema: target.schema, databaseType: databaseType, driver: driver
+            )
             let query = ForeignKeyPreviewQuery.singleRow(
                 quotedTable: quotedTable,
                 quotedColumn: driver.quoteIdentifier(reference.referencedColumn),
                 escapedValue: driver.escapeStringLiteral(value),
                 stringLiteralPrefix: SQLStringLiteralPrefix.forDatabaseType(databaseType),
                 dialect: dialect,
-                driver: driver.plugin
+                driver: driver.plugin,
+                columns: names?.map(driver.quoteIdentifier).joined(separator: ", ") ?? "*"
             )
             return try await driver.execute(query: query)
         }

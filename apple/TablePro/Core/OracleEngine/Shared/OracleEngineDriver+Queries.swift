@@ -11,6 +11,11 @@ nonisolated extension OracleEngineDriver {
         engine?.quoted(name: name) ?? "\"\(name.replacingOccurrences(of: "\"", with: "\"\"", options: .literal))\""
     }
 
+    func literal(for value: PluginCellValue, valueType: String) -> String? {
+        guard case .text(let text) = value, OracleScalarType.isReadByNLSSettings(valueType) else { return nil }
+        return try? engine?.literal(value: EngineParameter(value: .text(text: text), kind: nil, typeName: valueType))
+    }
+
     // MARK: - Browsing
 
     func buildBrowseQuery(

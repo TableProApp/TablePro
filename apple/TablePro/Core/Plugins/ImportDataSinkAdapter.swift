@@ -134,6 +134,7 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
             columnTypeNames: columnTypeNames,
             insertOverridesSystemValue: insertOverridesSystemValue,
             quoteIdentifier: driver.quoteIdentifier,
+            typedLiteral: driver.literal,
             rowUpdateStatement: driver.rowUpdateStatement,
             rowDeleteStatement: driver.rowDeleteStatement
         )
@@ -163,8 +164,9 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
             throw PluginImportError.importFailed("No target table configured for row import")
         }
         // A BIT family and Oracle write wrong values without the types, and SQL Server and Dameng send INSERTs the
-        // target refuses without the identity columns. Elsewhere the import goes on untyped, with the error kept out
-        // of the run's list. The read comes before any delete, so a required one that fails leaves the rows in place.
+        // target refuses without them or the identity columns. Elsewhere the import goes on untyped, with the error
+        // kept out of the run's list. The read comes before any delete, so a required one that fails leaves the rows
+        // in place.
         let needsColumns = Self.requiresTargetColumns(databaseType, writesIdentity: identityInsert != nil)
         var skippedFailure: (any Error)?
         let heldTransaction = importControl?.run.snapshot.currentState.holdsTransaction == true
@@ -197,11 +199,11 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
         return values
     }
 
-    // Whether the rows need the target's columns read first: a BIT family and Oracle bind by type, and an engine that
-    // opens the identity column per session needs to know which column that is.
+    // Whether the rows need the target's columns read first: a BIT family, Oracle and SQL Server's sql_variant bind by
+    // type, and an engine that opens the identity column per session needs to know which column that is.
     static func requiresTargetColumns(_ databaseType: DatabaseType, writesIdentity: Bool) -> Bool {
         let family = SQLTypeFamily.of(databaseType)
-        return family.readsBitsAsDecimal || family == .oracle
+        return family.readsBitsAsDecimal || family == .oracle || family == .mssql
             || (writesIdentity && ExplicitIdentityInsert.style(for: databaseType) != nil)
     }
 
@@ -248,8 +250,9 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
     }
 
     // Before anything is deleted, so a read that fails stops the transfer while the target still has its rows.
-    func readTargetColumns() async throws {
-        _ = try await targetColumnValues()
+    @discardableResult
+    func readTargetColumns() async throws -> [String: String] {
+        try await targetColumnValues().typeNames
     }
 
     // Once per file, inside the import's transaction and before Delete existing rows or the first row, so the read
@@ -473,13 +476,17 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
     }
 
     func insertRows(_ rows: [[String: PluginCellValue]]) async throws {
+        try await insertRows(rows, valueTypes: [])
+    }
+
+    func insertRows(_ rows: [[String: PluginCellValue]], valueTypes: [[String: String]]) async throws {
         guard targetTable != nil else {
             throw PluginImportError.importFailed("No target table configured for row import")
         }
         guard let target = try await writingTarget() else {
             throw PluginImportError.importFailed("Could not resolve SQL dialect for row import")
         }
-        try await rowWriter.insertRows(rows, into: target, host: writerHost)
+        try await rowWriter.insertRows(rows, valueTypes: valueTypes, into: target, host: writerHost)
     }
 
     // Rows already in column order, written in the same budgeted batches as a mapped import.

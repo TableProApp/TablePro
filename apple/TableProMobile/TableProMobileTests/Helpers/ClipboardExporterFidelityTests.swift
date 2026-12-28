@@ -363,4 +363,15 @@ struct ClipboardExporterFidelityTests {
         #expect(mssql.last?.hasSuffix("VALUES (N'2', N'x', NULL);") == true)
         #expect(lines(.postgresql).first?.hasSuffix("VALUES ('1', '7', 'a');") == true)
     }
+
+    @Test("An INSERT writes each value the way the driver spells its column's type")
+    func columnTypesReachTheDriver() {
+        let driver = MockDatabaseDriver()
+        driver.typedLiteral = { value, type in type == "TEXT" ? nil : "\(type)<\(value)>" }
+        let text = ClipboardExporter.exportRow(
+            columns: columns, row: ["1", nil, "a"], format: .sqlInsert, tableName: "T",
+            databaseType: .oracle, driver: driver
+        )
+        #expect(text == "INSERT INTO \"T\" (\"id\", \"zip\", \"note\") VALUES (INT<1>, NULL, 'a');")
+    }
 }

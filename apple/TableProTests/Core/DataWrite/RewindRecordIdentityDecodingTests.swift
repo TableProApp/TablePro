@@ -44,9 +44,9 @@ struct RewindRecordIdentityDecodingTests {
 }
 
 struct RewindRecordStepDecodingTests {
-    private func record() -> RewindRecord {
+    private func record(valueTypes: [Int: String]? = nil) -> RewindRecord {
         let target = DataWriteTarget(database: "shop", schema: nil, table: "users")
-        let operation = RowWriteOperation(
+        var operation = RowWriteOperation(
             kind: .update,
             target: target,
             columns: ["id", "name"],
@@ -61,6 +61,7 @@ struct RewindRecordStepDecodingTests {
                 RowWriteStep(order: 5, columns: [1], before: ["tmp"], after: ["b"], afterAbsent: [1])
             ]
         )
+        operation.valueTypes = valueTypes
         return RewindRecord(
             id: UUID(),
             historyId: nil,
@@ -89,6 +90,20 @@ struct RewindRecordStepDecodingTests {
         #expect(operation.order == nil)
         #expect(operation.steps == nil)
         #expect(operation.postImage == ["1", "b"])
+    }
+
+    @Test
+    func valueTypesRoundTripAndAnOlderRecordHasNone() throws {
+        let original = record(valueTypes: [1: "int|10|0|4|"])
+        let encoded = try JSONEncoder().encode(original)
+        #expect(try JSONDecoder().decode(RewindRecord.self, from: encoded).operations == original.operations)
+
+        var object = try #require(try JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        var operations = try #require(object["operations"] as? [[String: Any]])
+        #expect(operations[0].removeValue(forKey: "valueTypes") != nil)
+        object["operations"] = operations
+        let legacy = try JSONSerialization.data(withJSONObject: object)
+        #expect(try JSONDecoder().decode(RewindRecord.self, from: legacy).operations.first?.valueTypes == nil)
     }
 
     @Test

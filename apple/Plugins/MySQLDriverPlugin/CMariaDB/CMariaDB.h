@@ -19,6 +19,12 @@ static inline my_bool tablepro_mysql_set_io_timeout(MYSQL *mysql, unsigned int s
     return read_result || write_result;
 }
 
+// Connector/C 3.4.4 has no decoder for MySQL 9's VECTOR (242), and fetching a prepared row calls the missing one.
+// The server sends it as it sends a BLOB. The library fills this table as it starts, so call it after mysql_init.
+static inline void tablepro_mysql_decode_prepared_vectors(void) {
+    mysql_ps_fetch_functions[242] = mysql_ps_fetch_functions[MYSQL_TYPE_BLOB];
+}
+
 // The server name a tunneled connection's certificate is checked against, kept as handle user data.
 static const char *const tablepro_mysql_server_name_key = "com.TablePro.tls.serverName";
 

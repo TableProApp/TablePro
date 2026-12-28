@@ -1,3 +1,4 @@
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 
@@ -19,6 +20,7 @@ fn named(name: &str) -> NewSavedQuery {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn the_store_and_its_wal_are_private() {
     let root = tempfile::tempdir().expect("tempdir");

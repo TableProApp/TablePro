@@ -15,6 +15,7 @@ struct FavoritesMenuSpecTests {
         allFolders: [SQLFavoriteFolder] = [],
         teamLibraryTeams: [TeamLibraryTeam] = [],
         hasTeamLibraryConflicts: Bool = false,
+        editableTeamQueryIds: Set<String> = [],
         activeDatabase: String? = "shop"
     ) -> FavoritesMenuContext {
         FavoritesMenuContext(
@@ -22,7 +23,8 @@ struct FavoritesMenuSpecTests {
             allFolders: allFolders,
             teamLibraryTeams: teamLibraryTeams,
             hasTeamLibraryConflicts: hasTeamLibraryConflicts,
-            activeDatabase: activeDatabase
+            activeDatabase: activeDatabase,
+            editableTeamQueryIds: editableTeamQueryIds
         )
     }
 
@@ -230,6 +232,18 @@ struct FavoritesMenuSpecTests {
             .publishSavedQueriesToTeam(teamID: Self.globex.id)
         ])
         #expect(!none.contains { if case .publishSavedQueriesToTeam = $0 { true } else { false } })
+    }
+
+    @Test("A Team Library query offers Delete where this account writes the library, and nowhere else")
+    func teamQueryDelete() {
+        let clicked = FavoritesOutlineNode.Kind.teamQuery(id: "q1", name: "Orders", detail: nil)
+        let writable = context(clicked: clicked, editableTeamQueryIds: ["q1"])
+        let readOnly = context(clicked: clicked, editableTeamQueryIds: ["q2"])
+
+        #expect(commands(FavoritesMenuSpec.sections(for: writable)).last == .deleteTeamQuery(id: "q1"))
+        #expect(commands(FavoritesMenuSpec.actionSections(for: writable)).last == .deleteTeamQuery(id: "q1"))
+        #expect(!commands(FavoritesMenuSpec.sections(for: readOnly)).contains(.deleteTeamQuery(id: "q1")))
+        #expect(!commands(FavoritesMenuSpec.actionSections(for: readOnly)).contains(.deleteTeamQuery(id: "q1")))
     }
 
     @Test("Open conflicts add Resolve Team Library Conflicts to the empty area's menu")

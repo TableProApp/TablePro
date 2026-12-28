@@ -9,13 +9,14 @@ using Windows.System;
 
 namespace TablePro.App.Views;
 
-// The pane's Team Library section (docs/decisions/0031-team-library-and-team-keys.md): each team's queries, read only,
+// The pane's Team Library section (docs/decisions/0031-team-library-and-team-keys.md): each team's queries,
 // opened in a new query tab, and the publish of every saved query on this computer to a team the account writes to.
 // Team connections are not read here yet, so a team's queries open in this connection's tab.
 public sealed partial class SavedQueriesPane
 {
     private TeamPublishOutcome? _outcome;
     private string? _teamFailure;
+    private (string Message, bool IsFailure)? _deletion;
 
     // Which teams the person folded, kept across each read.
     private readonly HashSet<string> _foldedTeams = new(StringComparer.Ordinal);
@@ -49,6 +50,7 @@ public sealed partial class SavedQueriesPane
             {
                 _outcome = null;
                 _teamFailure = null;
+                _deletion = null;
                 ShowTeams();
             }
         };
@@ -90,6 +92,10 @@ public sealed partial class SavedQueriesPane
         {
             bar = (failure, InfoBarSeverity.Error, null);
         }
+        else if (_deletion is { } deletion)
+        {
+            bar = (deletion.Message, deletion.IsFailure ? InfoBarSeverity.Error : InfoBarSeverity.Warning, null);
+        }
         else if (_outcome is { } outcome and not TeamPublishOutcome.Cancelled)
         {
             bar = (TeamText.Outcome(outcome), Severity(outcome), outcome is TeamPublishOutcome.Conflicts ? ResolveButton() : null);
@@ -126,7 +132,7 @@ public sealed partial class SavedQueriesPane
         }
 
         TeamBar.Visibility = Visibility.Visible;
-        TeamBar.IsClosable = !library.IsPublishing && (_teamFailure is not null || _outcome is not null);
+        TeamBar.IsClosable = !library.IsPublishing && (_teamFailure is not null || _deletion is not null || _outcome is not null);
         TeamBar.Severity = shown.Severity;
         TeamBar.ActionButton = shown.Action;
         if (TeamBar.IsOpen && TeamBar.Message == shown.Message)
@@ -177,12 +183,22 @@ public sealed partial class SavedQueriesPane
                 OpenRequested?.Invoke(this, query.Sql);
             }
         };
-        list.KeyDown += (_, e) =>
+        list.KeyDown += async (_, e) =>
         {
-            if (e.Key == VirtualKey.Enter && list.SelectedItem is ListViewItem { Tag: TeamQuery query })
+            if (list.SelectedItem is not ListViewItem { Tag: TeamQuery query })
+            {
+                return;
+            }
+
+            if (e.Key == VirtualKey.Enter)
             {
                 e.Handled = true;
                 OpenRequested?.Invoke(this, query.Sql);
+            }
+            else if (e.Key == VirtualKey.Delete && team.CanWrite)
+            {
+                e.Handled = true;
+                await DeleteTeamQueryAsync(query).ConfigureAwait(true);
             }
         };
         var content = new StackPanel();
@@ -329,7 +345,7 @@ public sealed partial class SavedQueriesPane
         item.ContextRequested += (sender, args) =>
         {
             args.Handled = true;
-            var menu = TeamQueryMenu(query, (FrameworkElement)sender);
+            var menu = TeamQueryMenu(team, query, (FrameworkElement)sender);
             if (args.TryGetPosition(sender, out var point))
             {
                 menu.ShowAt(sender, new FlyoutShowOptions { Position = point });
@@ -342,8 +358,8 @@ public sealed partial class SavedQueriesPane
         return item;
     }
 
-    // Read only: a team query is opened or copied here, and changed by publishing again.
-    private MenuFlyout TeamQueryMenu(TeamQuery query, FrameworkElement row)
+    // A team query is changed by publishing again.
+    private MenuFlyout TeamQueryMenu(TeamView team, TeamQuery query, FrameworkElement row)
     {
         var open = MenuItem("SavedQueryMenuOpen", Symbol.Add);
         open.Click += (_, _) => OpenRequested?.Invoke(this, query.Sql);
@@ -352,7 +368,39 @@ public sealed partial class SavedQueriesPane
         var menu = new MenuFlyout();
         menu.Items.Add(open);
         menu.Items.Add(copy);
+        if (team.CanWrite)
+        {
+            var delete = MenuItem("MenuDelete", Symbol.Delete);
+            delete.Click += async (_, _) => await DeleteTeamQueryAsync(query).ConfigureAwait(true);
+            menu.Items.Add(new MenuFlyoutSeparator());
+            menu.Items.Add(delete);
+        }
+
         return menu;
+    }
+
+    private async Task DeleteTeamQueryAsync(TeamQuery query)
+    {
+        if (_workbench is not { } workbench || workbench.TeamLibrary.IsPublishing)
+        {
+            return;
+        }
+
+        _teamFailure = null;
+        _deletion = null;
+        _outcome = null;
+        var outcomes = await TeamConnectionDialogs.DeleteAsync(
+            this,
+            workbench,
+            Strings.Get("DeleteSavedQueryTitle"),
+            Strings.Format("TeamDeleteQueryMessage", query.Name, TeamText.Team(workbench.TeamLibrary.TeamName(query.Team))),
+            [(query.Team, new TeamItemRef(TeamItemKind.Query, query.Id))]).ConfigureAwait(true);
+        _deletion = outcomes.Select(TeamText.Deletion).FirstOrDefault();
+        ShowTeams();
+        if (outcomes.Any(outcome => outcome is TeamPublishOutcome.Conflicts))
+        {
+            await ResolveAsync().ConfigureAwait(true);
+        }
     }
 
     private async void OnPublishToTeam(object sender, RoutedEventArgs e) => await PublishAsync().ConfigureAwait(true);
@@ -366,6 +414,7 @@ public sealed partial class SavedQueriesPane
         }
 
         _teamFailure = null;
+        _deletion = null;
         _outcome = null;
         SavedQueryContents contents;
         try
@@ -411,6 +460,7 @@ public sealed partial class SavedQueriesPane
             return;
         }
 
+        _deletion = null;
         _outcome = null;
         await TeamDialogs.ResolveConflictsAsync(this, workbench).ConfigureAwait(true);
         ShowTeams();
@@ -423,6 +473,7 @@ public sealed partial class SavedQueriesPane
             return;
         }
 
+        _deletion = null;
         _outcome = null;
         _teamFailure = await TeamDialogs.DiscardUnsentAsync(this, workbench).ConfigureAwait(true) is { } failure
             ? Strings.Error(failure)

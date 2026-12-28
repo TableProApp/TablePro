@@ -158,6 +158,13 @@ internal struct QueriesNavigatorView: View {
         }
     }
 
+    private func deleteTeamQuery(id: String) {
+        guard let query = allTeamLibraryQueries.first(where: { $0.id == id }), query.canWrite else { return }
+        TeamLibraryDeletion.run(.query(query, teamName: { teamLibrary.teamName(of: $0) }), showConflicts: {
+            showsTeamLibraryConflicts = true
+        })
+    }
+
     private func favoritesList(_ items: [FavoriteNode]) -> some View {
         FavoritesOutlineView(
             input: FavoritesOutlineInput(
@@ -301,8 +308,10 @@ internal struct QueriesNavigatorView: View {
 
     private func deleteNode(_ kind: FavoritesOutlineNode.Kind) {
         switch kind {
-        case .header, .databaseEnvironment, .database, .table, .teamQuery:
+        case .header, .databaseEnvironment, .database, .table:
             break
+        case .teamQuery(let id, _, _):
+            deleteTeamQuery(id: id)
         case .query(let node):
             switch node.content {
             case .favorite(let favorite):
@@ -395,6 +404,8 @@ internal struct QueriesNavigatorView: View {
         case .deleteFolder(let folder):
             folderToDelete = folder
             showDeleteFolderAlert = true
+        case .deleteTeamQuery(let id):
+            deleteTeamQuery(id: id)
         case .newQuery:
             coordinator?.commandActions?.newTab()
         case .publishSavedQueriesToTeam(let teamID):

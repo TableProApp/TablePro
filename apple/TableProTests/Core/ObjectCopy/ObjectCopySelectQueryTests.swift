@@ -38,6 +38,14 @@ struct ObjectCopySelectQueryTests {
             ) == "SELECT \"id\", \"total\" FROM \"public\".\"orders\"")
     }
 
+    @Test("The items that read a value's type follow the columns, with a row limit too")
+    func addedItemsFollowTheColumns() {
+        #expect(ObjectCopySelectQuery.build(
+                columns: ["id", "v"], addedItems: ["TYPE_OF(\"v\")"], table: "orders", schema: "dbo", driver: driver,
+                databaseType: .mssql, scope: PluginExportRowScope(rowLimit: 10)
+            ) == "SELECT \"id\", \"v\", TYPE_OF(\"v\") FROM \"dbo\".\"orders\" LIMIT 10")
+    }
+
     @Test
     func anUnqualifiedTableKeepsThePlainName() {
         #expect(ObjectCopySelectQuery.build(

@@ -91,6 +91,7 @@ internal final class TeamLibrary: ObservableObject {
     private let legacy: TeamLibraryLegacyImport
     private let reportDiscarded: @MainActor ([String]) -> Void
     private let forgetSecrets: @MainActor () -> Void
+    private let forgetRowSecrets: @MainActor ([UUID]) -> Void
     private let stepUp: StepUpRetry
     private var teamNames: [String: String] = [:]
     private var lastStatuses: [TeamScopeStatusInfo] = []
@@ -117,6 +118,11 @@ internal final class TeamLibrary: ObservableObject {
             ConnectionStorage.shared.removeSharedRowSecrets()
             ConnectionEditorSheetController.closeTeamCopyEditors()
         },
+        forgetRowSecrets: @escaping @MainActor ([UUID]) -> Void = { rows in
+            for row in rows {
+                ConnectionStorage.shared.setSharedRowSecrets([:], for: row)
+            }
+        },
         stepUp: StepUpRetry = .live
     ) {
         self.source = source
@@ -124,6 +130,7 @@ internal final class TeamLibrary: ObservableObject {
         self.legacy = legacy
         self.reportDiscarded = reportDiscarded
         self.forgetSecrets = forgetSecrets
+        self.forgetRowSecrets = forgetRowSecrets
         self.stepUp = stepUp
         conflicts = TeamLibraryConflictsModel(engine: { try await source.engine() })
     }
@@ -327,6 +334,16 @@ internal final class TeamLibrary: ObservableObject {
                 folders: folderArguments,
                 queries: queryArguments
             )
+        }
+    }
+
+    // The core leaves an item whose id the team holds twice, in another case, so one still listed was not deleted.
+    func removeItems(
+        _ items: [TeamLibraryItemRef],
+        from destination: TeamLibraryDestination
+    ) async throws(TeamLibraryPublishError) -> TeamLibraryPublishResult {
+        try await publish(to: destination) { engine, owner in
+            try await engine.removeTeamItems(expectedOwner: owner, teamId: destination.teamID, items: items)
         }
     }
 
@@ -622,7 +639,12 @@ internal final class TeamLibrary: ObservableObject {
     ) {
         let next = TeamLibraryContent(teams: teams)
         if next != content {
+            // An open window keeps no password to reconnect with once its connection left the library.
+            let gone = Set(content.connections.map(\.connection.id)).subtracting(next.connections.map(\.connection.id))
             content = next
+            if !gone.isEmpty {
+                forgetRowSecrets(Array(gone))
+            }
             AppEvents.shared.teamLibraryDidUpdate.send()
         }
         teamNames = Dictionary(

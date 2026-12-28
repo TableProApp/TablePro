@@ -299,6 +299,17 @@ struct CascadeDeletePlanTests {
         #expect(CascadeDeleteRoot(operations: [update]) == nil)
     }
 
+    @Test("A deleted row's FLOAT key is counted by the double the DELETE matches it by")
+    func floatKeyIsCountedAsDeleted() {
+        let delete = RowWriteOperation(
+            kind: .delete, target: DataWriteTarget(database: "shop", schema: nil, table: "rates"),
+            columns: ["id", "name"], primaryKeyColumns: ["id"],
+            preImage: [.text("0.3"), .text("0.3")], postImage: nil, writtenColumns: ["id", "name"], refusal: nil
+        )
+        let root = CascadeDeleteRoot(operations: [delete], rowMatchPolicy: RowMatchPolicy(floatColumns: ["id"]))
+        #expect(root?.rows == [[.text("0.30000001192092896"), .text("0.3")]])
+    }
+
     @Test("An edit in the same save to a key column of the table is noticed")
     func editedKeyColumns() {
         let keys = [

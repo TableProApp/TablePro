@@ -103,7 +103,7 @@ internal extension MySQLPluginDriver {
                 flavor: identity.flavor
             )
 
-            return PluginColumnInfo(
+            var column = PluginColumnInfo(
                 name: name,
                 dataType: normalizedType,
                 isNullable: isNullable,
@@ -119,6 +119,8 @@ internal extension MySQLPluginDriver {
                 generationExpression: detail?.generationExpression,
                 generationKind: mysqlGenerationKind(extra: extra)
             )
+            column.isInvisible = mysqlColumnIsInvisible(extra: extra)
+            return column
         }
         let checks = try await mariadbColumnChecks(
             table: table, schema: schema, columns: columns.map(\.name), knownClauses: reads.checkClauses

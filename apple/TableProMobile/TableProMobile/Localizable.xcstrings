@@ -5750,6 +5750,10 @@
         }
       }
     },
+    "A sql_variant holds at most 4,000 characters or 8,000 bytes." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "A string cannot hold a line break, tab or other control character." : {
       "localizations" : {
         "ko" : {

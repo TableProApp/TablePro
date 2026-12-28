@@ -549,6 +549,21 @@ struct PluginMetadataRegistryCuratedCapabilityTests {
         }
     }
 
+    // The engines listed make one column read before a whole-table export, so no other engine pays for it.
+    @Test("Only MySQL and MariaDB are asked whether `SELECT *` leaves a column out")
+    func leavesColumnsOutOfStarPerEngine() {
+        let registry = PluginMetadataRegistry.shared
+        for typeId in ["MySQL", "MariaDB"] {
+            #expect(registry.snapshot(forRegisteredTypeId: typeId)?.capabilities.leavesColumnsOutOfStar == true, "\(typeId)")
+        }
+        for typeId in ["TiDB", "PostgreSQL", "SQLite", "SQL Server", "Oracle"] {
+            #expect(
+                (registry.snapshot(forRegisteredTypeId: typeId)?.capabilities.leavesColumnsOutOfStar ?? false) == false,
+                "\(typeId)"
+            )
+        }
+    }
+
     @Test("Only the engines whose driver settles ties itself keep the key out of a sort")
     func sortsTiesByPrimaryKeyPerEngine() {
         let registry = PluginMetadataRegistry.shared

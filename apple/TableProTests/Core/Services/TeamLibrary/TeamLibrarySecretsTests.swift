@@ -139,6 +139,24 @@ struct TeamLibrarySecretsTests {
         #expect(engine.connectionEdits.isEmpty)
     }
 
+    @Test("A connection a teammate deletes takes the password this Mac opened for it, and the others keep theirs")
+    func deletedConnectionForgetsItsSecrets() async throws {
+        let kept = TeamLibraryFixture.connection("c2", name: "Staging")
+        let engine = FakeTeamLibraryEngine(teams: [TeamLibraryFixture.acme(items: [
+            TeamLibraryFixture.connection("c1", name: "Prod"), kept
+        ])])
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        try await fixture.start()
+        try await waitUntil { fixture.library.content.connections.count == 2 }
+        let deleted = try #require(fixture.library.content.connections.first { $0.id == "c1" })
+        #expect(fixture.forgottenRows.isEmpty)
+
+        engine.hold(teams: [TeamLibraryFixture.acme(items: [kept])])
+        await fixture.library.refresh()
+
+        #expect(fixture.forgottenRows == [deleted.connection.id])
+    }
+
     @Test("A sign-out forgets every team secret this Mac opened")
     func signOutForgetsSecrets() async throws {
         let fixture = try await TeamLibraryFixture()

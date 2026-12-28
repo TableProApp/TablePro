@@ -21,6 +21,9 @@ internal static class WinUiApp
     // What XAML raised on the UI thread during the test, which would otherwise end the process.
     public static List<string> Unhandled { get; } = [];
 
+    // Where the first exception of a test leaves a minidump; none is written with no folder.
+    public static string? DumpFolder { get; set; } = Environment.GetEnvironmentVariable("TABLEPRO_CRASH_DUMPS");
+
     public static async Task RunAsync(Func<Task> body)
     {
         var started = s_queue.Value;
@@ -130,8 +133,12 @@ internal sealed partial class TestApp : Application, IXamlMetadataProvider
         UnhandledException += (_, e) =>
         {
             e.Handled = true;
+            // The managed stack below ends at the message loop when WinUI raises the exception in native code.
+            var dump = WinUiApp.Unhandled.Count == 0 ? CrashDump.Write(WinUiApp.DumpFolder) : null;
             // An exception from XAML itself has no stack of its own; this one says what ran when XAML raised it.
-            WinUiApp.Unhandled.Add($"{e.Message}\n{e.Exception}\nRaised at:\n{Environment.StackTrace}");
+            WinUiApp.Unhandled.Add(
+                $"{e.Message}\n0x{e.Exception.HResult:X8} {e.Exception}\nRaised at:\n{Environment.StackTrace}"
+                + (dump is null ? string.Empty : $"\n{dump}"));
         };
     }
 

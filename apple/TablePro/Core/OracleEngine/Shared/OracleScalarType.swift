@@ -28,13 +28,20 @@ nonisolated enum OracleScalarType {
         return result.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
-    private static let names: Set<String> = [
-        "VARCHAR2", "VARCHAR", "NVARCHAR2", "CHAR", "NCHAR",
+    // The types whose text Oracle reads by the session's NLS settings, so a quoted value fails or means another one.
+    static func isReadByNLSSettings(_ typeName: String) -> Bool {
+        namesReadByNLSSettings.contains(baseName(typeName))
+    }
+
+    private static let names: Set<String> = namesReadByNLSSettings.union([
+        "VARCHAR2", "VARCHAR", "NVARCHAR2", "CHAR", "NCHAR", "RAW", "ROWID", "UROWID", "BOOLEAN"
+    ])
+
+    private static let namesReadByNLSSettings: Set<String> = [
         "NUMBER", "FLOAT", "INTEGER", "INT", "SMALLINT", "DECIMAL", "DEC", "NUMERIC", "REAL", "DOUBLE PRECISION",
         "BINARY_FLOAT", "BINARY_DOUBLE", "BINARY_INTEGER", "PLS_INTEGER",
         "DATE", "TIMESTAMP", "TIMESTAMP WITH TIME ZONE", "TIMESTAMP WITH LOCAL TIME ZONE",
-        "INTERVAL DAY TO SECOND", "INTERVAL YEAR TO MONTH",
-        "RAW", "ROWID", "UROWID", "BOOLEAN"
+        "INTERVAL DAY TO SECOND", "INTERVAL YEAR TO MONTH"
     ]
 }
 

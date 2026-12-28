@@ -8,7 +8,11 @@ import TableProSQLGrammar
 import TableProSQLQuoting
 
 nonisolated enum SQLBuilder {
-    static func stringLiteral(_ value: String, for type: DatabaseType, driver: any DatabaseDriver) -> String {
+    // `typeName` is the type of the column the value is written to or compared with.
+    static func literal(
+        _ value: String, typeName: String? = nil, for type: DatabaseType, driver: any DatabaseDriver
+    ) -> String {
+        if let typeName, let literal = driver.literal(for: value, typeName: typeName) { return literal }
         if type == .mssql { return MSSQLStringLiteral.quoted(value) }
         return "'\(driver.escapeStringLiteral(value))'"
     }
@@ -58,6 +62,13 @@ nonisolated enum SQLBuilder {
         }
     }
 
+    // Every column of a table. `*` leaves out a MySQL INVISIBLE one, so only a table with one names its columns, and
+    // any other keeps `*`, which a column dropped since `columns` was read cannot break.
+    static func everyColumn(_ columns: [ColumnInfo], for type: DatabaseType) -> String {
+        guard columns.contains(where: { $0.isInvisible }) else { return "*" }
+        return columns.map { quoteIdentifier($0.name, for: type) }.joined(separator: ", ")
+    }
+
     // `columns` are the table's, which an 11g page after the first names to leave its row number out.
     private static func pageSelect(
         from quoted: String,
@@ -80,7 +91,7 @@ nonisolated enum SQLBuilder {
                 release: oracleRelease
             )
         }
-        var sql = "SELECT * FROM \(quoted)"
+        var sql = "SELECT \(everyColumn(columns, for: type)) FROM \(quoted)"
         if let condition { sql += " WHERE \(condition)" }
         return "\(sql) \(paginationClause(orderBy: orderBy, limit: limit, offset: offset, for: type))"
     }
@@ -118,7 +129,7 @@ nonisolated enum SQLBuilder {
         let predicate = key.isEmpty
             ? "1 = 0" : keyPredicate(key, columns: columns, type: type, driver: driver, exactText: false)
         return pageSelect(
-            from: quotedTable, where: predicate, orderBy: "", columns: [],
+            from: quotedTable, where: predicate, orderBy: "", columns: columns,
             limit: 1, offset: 0, type: type, oracleRelease: oracleRelease(of: driver)
         )
     }
@@ -138,11 +149,14 @@ nonisolated enum SQLBuilder {
         let predicate = key.map { pair in
             let column = quoteIdentifier(pair.column, for: type)
             let info = FilterColumnKind.column(named: pair.column, in: columns)
+            if let info, let typed = driver.literal(for: pair.value, typeName: info.typeName) {
+                return "\(column) = \(typed)"
+            }
             switch FilterColumnKind.keyLiteral(pair.value, column: info, databaseType: type) {
             case .number(let value):
                 return "\(column) = \(value)"
             case .text(let value):
-                let literal = stringLiteral(value, for: type, driver: driver)
+                let literal = Self.literal(value, for: type, driver: driver)
                 guard exactText, type == .mssql, MSSQLRowMatch.comparesText(typeName: info?.typeName) else {
                     return "\(column) = \(literal)"
                 }
@@ -224,8 +238,8 @@ nonisolated enum SQLBuilder {
         let assignments = changes.map { col, val in
             let qcol = quoteIdentifier(col, for: type)
             guard let val else { return "\(qcol) = NULL" }
-            let literal = stringLiteral(val, for: type, driver: driver)
             let info = FilterColumnKind.column(named: col, in: columns)
+            let literal = Self.literal(val, typeName: info?.typeName, for: type, driver: driver)
             guard type == .mssql, let info, MSSQLVariantValue.isVariant(typeName: info.typeName),
                   let edit = MSSQLVariantEdit(
                       text: val, value: literal, column: qcol, table: quotedTable, match: predicate,
@@ -248,6 +262,7 @@ nonisolated enum SQLBuilder {
         type: DatabaseType,
         driver: any DatabaseDriver,
         columns: [String],
+        columnTypes: [String: String] = [:],
         values: [String?],
         firstWritableColumn: String? = nil
     ) -> String? {
@@ -256,9 +271,9 @@ nonisolated enum SQLBuilder {
             return buildAllDefaultsInsert(qualifiedTable: qualifiedTable, for: type, firstWritableColumn: firstWritableColumn)
         }
         let cols = columns.map { quoteIdentifier($0, for: type) }.joined(separator: ", ")
-        let vals = values.map { val in
-            if let val { return stringLiteral(val, for: type, driver: driver) }
-            return "NULL"
+        let vals = zip(columns, values).map { column, val in
+            guard let val else { return "NULL" }
+            return Self.literal(val, typeName: columnTypes[column], for: type, driver: driver)
         }.joined(separator: ", ")
         return "INSERT INTO \(qualifiedTable) (\(cols)) VALUES (\(vals))"
     }
@@ -389,7 +404,7 @@ nonisolated enum SQLBuilder {
             filters: filters, logicMode: logicMode, columns: columns, type: type, session: session
         )
         let orderBy = buildOrderByClause(sortState, for: type)
-        var sql = "SELECT \((["*"] + added).joined(separator: ", ")) FROM \(quoted)"
+        var sql = "SELECT \(([everyColumn(columns, for: type)] + added).joined(separator: ", ")) FROM \(quoted)"
         if let condition { sql += " WHERE \(condition)" }
         if !orderBy.isEmpty { sql += " \(orderBy)" }
         return sql
@@ -412,7 +427,7 @@ nonisolated enum SQLBuilder {
             "(\(keyPredicate(key, columns: columns, type: type, driver: driver)))"
         }
         let condition = predicates.isEmpty ? "1 = 0" : predicates.joined(separator: " OR ")
-        return "SELECT \((["*"] + added).joined(separator: ", ")) FROM \(quoted) WHERE \(condition)"
+        return "SELECT \(([everyColumn(columns, for: type)] + added).joined(separator: ", ")) FROM \(quoted) WHERE \(condition)"
     }
 
     // MARK: - Search

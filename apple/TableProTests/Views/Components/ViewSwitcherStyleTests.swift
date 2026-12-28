@@ -34,8 +34,13 @@ struct ViewSwitcherStyleTests {
         #if SDK_MACOS_27
         if #available(macOS 27.0, *) {
             #expect(control.role == .tabs)
+            withExtendedLifetime(host) {}
+            return
         }
         #endif
+        if #available(macOS 26.0, *) {
+            #expect(control.selectedSegmentBezelColor == .unemphasizedSelectedContentBackgroundColor)
+        }
         withExtendedLifetime(host) {}
     }
 

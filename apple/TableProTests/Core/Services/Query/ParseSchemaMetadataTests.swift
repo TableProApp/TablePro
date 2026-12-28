@@ -130,4 +130,21 @@ struct ParseSchemaMetadataTests {
         let parsed = QueryExecutor.parseSchemaMetadata(schema)
         #expect(parsed.columnComments.isEmpty)
     }
+
+    @Test("A plain FLOAT read in full is matched by value, and one with declared decimals through its text")
+    func wholeFloatsLeaveTheTextMatch() {
+        let columns = ["float", "float unsigned", "float(7,2)", "double"].map {
+            ColumnInfo(name: $0, dataType: $0, isNullable: true, isPrimaryKey: false)
+        }
+        let schema = FetchedTableSchema(columns: columns, foreignKeys: nil)
+        let prefixes = ["FLOAT", "DOUBLE", "JSON"]
+
+        let page = QueryExecutor.parseSchemaMetadata(schema, rowMatchTextTypePrefixes: prefixes, readsWholeFloats: true)
+        #expect(page.rowMatchPolicy.floatColumns == ["float", "float unsigned"])
+        #expect(page.rowMatchPolicy.textColumns == ["float(7,2)", "double"])
+
+        let query = QueryExecutor.parseSchemaMetadata(schema, rowMatchTextTypePrefixes: prefixes)
+        #expect(query.rowMatchPolicy.floatColumns.isEmpty)
+        #expect(query.rowMatchPolicy.textColumns == Set(columns.map(\.name)))
+    }
 }

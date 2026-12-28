@@ -159,7 +159,9 @@ nonisolated final class SQLExportGroupReads {
         }
         do {
             let fetched = try await read.fetch(databaseName)
-            let complete = fetched.values.reduce(0) { $0 + $1.count } < rowLimit ? fetched : nil
+            // Every table has columns, so a group with none is a source that answers only for one table.
+            let answersNothing = read.kind == .columns && fetched.isEmpty
+            let complete = !answersNothing && fetched.values.reduce(0) { $0 + $1.count } < rowLimit ? fetched : nil
             read.answers.updateValue(complete, forKey: key)
             return complete
         } catch {

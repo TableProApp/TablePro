@@ -373,7 +373,8 @@ impl BackupTarget {
         if !settled.take() {
             return Err(DriverError::Cancelled);
         }
-        std::fs::rename(&self.partial.0, &self.destination).map_err(|error| rename_error(&error, &self.chosen))?;
+        tablepro_core::rename_over(&self.partial.0, &self.destination)
+            .map_err(|error| rename_error(&error, &self.chosen))?;
         // What an earlier database left here would be replayed into the copy.
         remove_sidecars(&self.destination)?;
         // The copy is in place and whole, so this is no failed backup.
@@ -448,6 +449,31 @@ mod tests {
 
         assert_eq!(target.finish(&Settled::default()), Ok(()));
 
+        assert_eq!(std::fs::read(&destination).unwrap(), b"today");
+        assert_eq!(names_in(&directory), ["backup.db", "shop.db"]);
+    }
+
+    // As an antivirus or backup tool has it, sharing reads and writes but no rename.
+    #[cfg(windows)]
+    #[test]
+    fn a_destination_another_program_has_open_for_a_moment_is_replaced() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        const FILE_SHARE_READ_WRITE: u32 = 0x1 | 0x2;
+        let (directory, destination, target) = replacing();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ_WRITE)
+            .open(&destination)
+            .unwrap();
+        let holder = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            drop(held);
+        });
+
+        assert_eq!(target.finish(&Settled::default()), Ok(()));
+
+        holder.join().unwrap();
         assert_eq!(std::fs::read(&destination).unwrap(), b"today");
         assert_eq!(names_in(&directory), ["backup.db", "shop.db"]);
     }

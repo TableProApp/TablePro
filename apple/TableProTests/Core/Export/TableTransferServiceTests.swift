@@ -91,7 +91,86 @@ private final class TransferStubDriver: PluginDriverStub, @unchecked Sendable {
     }
 }
 
+private final class VariantTransferDriver: PluginDriverStub, @unchecked Sendable {
+    let targetType: String
+    private(set) var reads: [String] = []
+    private(set) var writes: [(sql: String, parameters: [PluginCellValue], typeNames: [String?]?)] = []
+
+    init(targetType: String = "sql_variant") { self.targetType = targetType }
+
+    func fetchColumns(table: String, schema: String?) async throws -> [PluginColumnInfo] {
+        [PluginColumnInfo(name: "id", dataType: "int"), PluginColumnInfo(name: "v", dataType: targetType)]
+    }
+
+    func execute(query: String) async throws -> PluginQueryResult { .empty }
+
+    func streamRows(query: String) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        reads.append(query)
+        var columns = ["id", "v"]
+        var typeNames = ["int", "sql_variant"]
+        var first: [PluginCellValue] = ["1", "7"]
+        var second: [PluginCellValue] = ["2", .null]
+        if query.contains("TYPE_OF") {
+            columns.append("")
+            typeNames.append("")
+            first.append("int")
+            second.append(.null)
+        }
+        let header = PluginStreamHeader(columns: columns, columnTypeNames: typeNames)
+        let rows = [first, second]
+        return AsyncThrowingStream { continuation in
+            continuation.yield(.header(header))
+            continuation.yield(.rows(rows))
+            continuation.finish()
+        }
+    }
+
+    func executeParameterized(
+        query: String, parameters: [PluginCellValue], context: PluginStatementContext
+    ) async throws -> PluginQueryResult {
+        writes.append((query, parameters, context.parameterTypeNames))
+        return .empty
+    }
+
+    func literal(for value: PluginCellValue, valueType: String) -> String? {
+        value.asText.map { "TYPED('\($0)', \(valueType))" }
+    }
+
+    func valueTypeExpression(forColumn column: String, typeName: String) -> String? {
+        typeName == "sql_variant" ? "TYPE_OF(\(column))" : nil
+    }
+}
+
 struct TableTransferServiceTests {
+    @MainActor @Test("A SQL Server value with a type of its own keeps it, unless the target column takes another type")
+    func valueTypesAreKept() async throws {
+        func transfer(into targetType: String) async throws -> (VariantTransferDriver, VariantTransferDriver) {
+            let source = VariantTransferDriver()
+            let destination = VariantTransferDriver(targetType: targetType)
+            let connection = DatabaseConnection(name: "Test", type: .mssql)
+            try await TableTransferService().transfer(
+                request: TableTransferService.Request(
+                    objects: [ExportObjectItem(name: "t", kind: .table, isSelected: true)],
+                    sourceType: .mssql, destinationType: .mssql, sourceColumns: ["t": ["id", "v"]], wrapInTransaction: false
+                ),
+                sourceDriver: PluginDriverAdapter(connection: connection, pluginDriver: source),
+                destinationDriver: PluginDriverAdapter(connection: connection, pluginDriver: destination)
+            )
+            return (source, destination)
+        }
+
+        let (source, destination) = try await transfer(into: "sql_variant")
+        #expect(source.reads.first?.contains("*, TYPE_OF(v) FROM") == true)
+        let write = try #require(destination.writes.first)
+        #expect(write.sql.hasSuffix("VALUES (?, TYPED('7', int)), (?, ?)"))
+        #expect(write.parameters == ["1", "2", .null])
+        #expect(write.typeNames == ["int", "int", "sql_variant"])
+
+        let (plainSource, plain) = try await transfer(into: "int")
+        #expect(plainSource.reads.first?.contains("TYPE_OF") == false)
+        #expect(plain.writes.first?.parameters == ["1", "7", "2", .null])
+    }
+
     private func adapter(_ driver: TransferStubDriver, type: DatabaseType) -> PluginDriverAdapter {
         PluginDriverAdapter(connection: DatabaseConnection(name: "Test", type: type), pluginDriver: driver)
     }
@@ -402,6 +481,33 @@ struct TableTransferServiceTests {
             !query.uppercased().hasPrefix("DELETE") && !query.uppercased().hasPrefix("TRUNCATE")
         })
         #expect(destination.insertStatements.isEmpty)
+    }
+
+    @MainActor @Test("A Stop while a MySQL source's columns are read leaves the destination's rows alone")
+    func stopDuringSameEngineColumnReadDeletesNothing() async {
+        let source = TransferStubDriver(header: ["id"], rows: [[.text("1")]], columns: ["id"], types: ["id": "int"])
+        let destination = TransferStubDriver(columns: ["id"], types: ["id": "int"])
+        let service = TableTransferService()
+        source.onFetchColumns = { await MainActor.run { service.cancel() } }
+        let request = TableTransferService.Request(
+            objects: [ExportObjectItem(name: "devices", kind: .table, isSelected: true)],
+            sourceType: .mysql,
+            destinationType: .mysql,
+            sourceColumns: ["devices": ["id"]],
+            deleteExistingRows: true,
+            wrapInTransaction: false
+        )
+
+        _ = try? await service.transfer(
+            request: request,
+            sourceDriver: adapter(source, type: .mysql),
+            destinationDriver: adapter(destination, type: .mysql)
+        )
+
+        #expect(source.events == ["columns"])
+        #expect(destination.executedQueries.allSatisfy { query in
+            !query.uppercased().hasPrefix("DELETE") && !query.uppercased().hasPrefix("TRUNCATE")
+        })
     }
 
     // A SQLite source has no bit string, so its `5` is not a bit to respell; the catalog is still read, as a

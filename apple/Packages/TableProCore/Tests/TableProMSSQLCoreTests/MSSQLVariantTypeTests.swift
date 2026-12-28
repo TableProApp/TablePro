@@ -48,6 +48,12 @@ struct MSSQLVariantTypeTests {
         #expect(try literal(properties, text) == nil)
     }
 
+    // What a column of an ordinary type passes, which keeps the literal its value already gets.
+    @Test("A column's own type name is not a held type", arguments: ["nvarchar(50)", "int", "sql_variant", ""])
+    func ignoresColumnTypeNames(typeName: String) {
+        #expect(MSSQLVariantType.storing("1", properties: typeName) == nil)
+    }
+
     @Test("Bytes keep a varbinary's length, and a binary's only when they fill it")
     func bytes() throws {
         let varbinary = try #require(MSSQLVariantType(properties: "varbinary|0|0|10|"))

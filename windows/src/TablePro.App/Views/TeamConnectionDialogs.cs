@@ -45,6 +45,73 @@ internal static class TeamConnectionDialogs
             : null;
     }
 
+    public static Task<IReadOnlyList<TeamPublishOutcome>> DeleteAsync(
+        FrameworkElement owner,
+        Workbench workbench,
+        IReadOnlyList<TeamConnectionRow> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        return DeleteAsync(
+            owner,
+            workbench,
+            rows is [var only]
+                ? Strings.Format("DeleteConnectionTitle", only.Name)
+                : Strings.Plural("DeleteConnectionsTitle", rows.Count, rows.Count),
+            Strings.Plural(
+                "TeamDeleteConnectionsMessage",
+                rows.Count,
+                rows.Count,
+                Strings.ListAnd([.. rows.Select(row => row.Team).Distinct()
+                    .Select(team => TeamText.Team(workbench.TeamLibrary.TeamName(team)))])),
+            [.. rows.Select(row => (row.Team, new TeamItemRef(TeamItemKind.Connection, row.Id)))]);
+    }
+
+    // One outcome per team; none when the person cancelled.
+    public static async Task<IReadOnlyList<TeamPublishOutcome>> DeleteAsync(
+        FrameworkElement owner,
+        Workbench workbench,
+        string title,
+        string message,
+        IReadOnlyList<(string Team, TeamItemRef Item)> items)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(workbench);
+        ArgumentNullException.ThrowIfNull(items);
+        var library = workbench.TeamLibrary;
+        // Taken before the dialog waits: a deletion under another sign-in never goes.
+        var teams = items
+            .GroupBy(item => item.Team, item => item.Item)
+            .Select(team => (Destination: library.Destination(team.Key), Items: team.ToList()))
+            .ToList();
+        var dialog = KeyDialogs.Dialog(owner, "TeamDeleteDialog");
+        dialog.Title = title;
+        dialog.Content = KeyDialogs.Paragraph(message);
+        dialog.PrimaryButtonText = Strings.Get("DeleteButton");
+        dialog.CloseButtonText = Strings.Get("Cancel");
+        dialog.DefaultButton = ContentDialogButton.Close;
+        using (new KeyDialogs.SessionGuard(workbench, dialog))
+        {
+            if (await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true) != ContentDialogResult.Primary)
+            {
+                return [];
+            }
+        }
+
+        List<TeamPublishOutcome> outcomes = [];
+        foreach (var team in teams)
+        {
+            var outcome = await library.RemoveAsync(team.Destination, team.Items).ConfigureAwait(true);
+            if (outcome is TeamPublishOutcome.Failed failed)
+            {
+                CrashLog.Note("team delete", failed.Code);
+            }
+
+            outcomes.Add(outcome);
+        }
+
+        return outcomes;
+    }
+
     // Asked once per destination before the first connect of a team's copy that would use this computer's own
     // credentials; Cancel is the default, and a connect cancelled meanwhile closes it.
     public static async Task<LocalUseAnswer> AskLocalUseAsync(

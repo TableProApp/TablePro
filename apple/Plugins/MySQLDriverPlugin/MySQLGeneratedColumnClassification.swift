@@ -38,6 +38,12 @@ nonisolated internal func mysqlIdentityKind(extra: String?) -> IdentityKind? {
     return .byDefault
 }
 
+// MySQL separates the words of `Extra` with spaces and MariaDB with commas.
+nonisolated internal func mysqlColumnIsInvisible(extra: String?) -> Bool {
+    guard let extra else { return false }
+    return extra.uppercased().split { $0 == " " || $0 == "," }.contains("INVISIBLE")
+}
+
 /// The kind, from the same `Extra` value. MariaDB 10.1 and older spell stored as "PERSISTENT".
 nonisolated internal func mysqlGenerationKind(extra: String?) -> GenerationKind? {
     guard let extra, mysqlColumnIsGenerated(extra: extra) else { return nil }

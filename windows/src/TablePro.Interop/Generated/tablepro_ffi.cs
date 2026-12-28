@@ -4422,6 +4422,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_queryeditor_held(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      RustBuffer uniffi_tablepro_ffi_fn_method_queryeditor_loss(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -15114,6 +15125,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_queryeditor_held(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_queryeditor_loss(
     );
 
@@ -22838,6 +22860,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_queryeditor_explain();
             if (checksum != 4427) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_queryeditor_explain` checksum `4427`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_queryeditor_held();
+            if (checksum != 3768) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_queryeditor_held` checksum `3768`, library returned `{checksum}`");
             }
         }
         {
@@ -37863,6 +37891,7 @@ internal interface IQueryEditor {
     Task Close();
     string? Database();
     QueryRun Explain(string @variantId, string @statement, RunSettings @settings, RunListener @listener);
+    SessionStateTag[] Held();
     /// <summary>
     /// What went with the editor's connection, as the runs before the loss left it. `None` while the connection is
     /// there. It is never opened again by itself, since none of this would come back with it, so the tab opens a new
@@ -38011,6 +38040,14 @@ internal class QueryEditor : IQueryEditor, IDisposable {
         return CallWithPointer(thisPtr => FfiConverterTypeQueryRun.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_method_queryeditor_explain(thisPtr, FfiConverterString.INSTANCE.Lower(@variantId), FfiConverterString.INSTANCE.Lower(@statement), FfiConverterTypeRunSettings.INSTANCE.Lower(@settings), FfiConverterTypeRunListener.INSTANCE.Lower(@listener), ref _status)
+)));
+    }
+    
+    
+    public SessionStateTag[] Held() {
+        return CallWithPointer(thisPtr => FfiConverterSequenceTypeSessionStateTag.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_queryeditor_held(thisPtr,  ref _status)
 )));
     }
     

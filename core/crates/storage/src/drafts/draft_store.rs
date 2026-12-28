@@ -201,6 +201,7 @@ fn draft_id_of(path: &Path) -> Option<DraftId> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;
@@ -228,6 +229,7 @@ mod tests {
         assert_eq!(read.as_deref(), Some(text.as_str()));
     }
 
+    #[cfg(unix)]
     #[test]
     fn draft_file_mode_0600_dir_0700() {
         let root = tempfile::tempdir().expect("tempdir");

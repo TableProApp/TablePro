@@ -38,15 +38,19 @@ extension QueryExecutionCoordinator {
         )
     }
 
-    func parseSchemaMetadata(_ schema: FetchedTableSchema) -> ParsedSchemaMetadata {
-        QueryExecutor.parseSchemaMetadata(
+    // Only a table tab's rows hold their FLOAT values in full; a typed query keeps the server's text for them.
+    func parseSchemaMetadata(_ schema: FetchedTableSchema, tabId: UUID) -> ParsedSchemaMetadata {
+        let isTableTab = parent.tabManager.tabs.first { $0.id == tabId }?.tabType == .table
+        return QueryExecutor.parseSchemaMetadata(
             schema,
             rowMatchExcludedTypePrefixes: PluginManager.shared.rowMatchExcludedTypePrefixes(
                 for: parent.connection.type
             ),
             rowMatchTextTypePrefixes: PluginManager.shared.rowMatchTextTypePrefixes(
                 for: parent.connection.type
-            )
+            ),
+            readsWholeFloats: isTableTab
+                && MySQLServerValues.sendsWholeFloats(parent.connection.type, server: parent.serverIdentity)
         )
     }
 
@@ -558,7 +562,7 @@ extension QueryExecutionCoordinator {
         tableName: String,
         resultSetId: UUID?
     ) {
-        let parsed = parseSchemaMetadata(schema)
+        let parsed = parseSchemaMetadata(schema, tabId: tabId)
         guard resultStillActive(tabId, resultSetId) else {
             // Dropping it left the result with no account of server-owned columns, and nothing re-fetches on the way back.
             applyPhase2MetadataToInactiveResult(parsed: parsed, tabId: tabId, resultSetId: resultSetId)

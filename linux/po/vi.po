@@ -3441,6 +3441,17 @@ msgstr ""
 
 #: crates/app/src/ui/editor/script_runner.rs
 #, rust-format
+msgid ""
+"This tab moved to “{database}”, which needs a new connection, so what the "
+"tab had set up will be gone: {kinds}. Nothing was run; run again to go "
+"ahead, or switch back to the old database to keep it."
+msgstr ""
+"Tab này đã chuyển sang “{database}”, cần một kết nối mới, nên những gì tab đã "
+"thiết lập sẽ không còn nữa: {kinds}. Chưa có gì được chạy; hãy chạy lại để "
+"tiếp tục, hoặc quay về cơ sở dữ liệu cũ để giữ lại."
+
+#: crates/app/src/ui/editor/script_runner.rs
+#, rust-format
 msgid "Could not move this tab to the database “{database}”: {reason}"
 msgstr "Không chuyển được tab này sang cơ sở dữ liệu “{database}”: {reason}"
 

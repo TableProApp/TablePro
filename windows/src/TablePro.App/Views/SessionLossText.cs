@@ -10,9 +10,13 @@ internal static class SessionLossText
     public static string Stopped(SessionLoss loss) => loss switch
     {
         { Kinds.Count: 0 } => Strings.Get("TransactionLost"),
-        { InTransaction: true } => Strings.Format("TransactionAndStateLost", Names(loss)),
-        _ => Strings.Format("SessionStateLost", Names(loss)),
+        { InTransaction: true } => Strings.Format("TransactionAndStateLost", Names(loss.Kinds)),
+        _ => Strings.Format("SessionStateLost", Names(loss.Kinds)),
     };
+
+    // In place of the first run after a move that takes a new connection.
+    public static string Left(string database, IReadOnlyList<SessionStateKind> kinds) =>
+        Strings.Format("SessionStateLeft", database, Names(kinds));
 
     // After the error of the run that lost it.
     public static string After(CoreError failure, SessionLoss loss)
@@ -28,12 +32,12 @@ internal static class SessionLossText
         {
             { HeldNothing: true } => Strings.Format("ScriptLineLost", error),
             { Kinds.Count: 0 } => Strings.Format("ScriptLineLostInTransaction", error),
-            { InTransaction: true } => Strings.Format("ScriptLineLostTransactionAndState", error, Names(loss)),
-            _ => Strings.Format("ScriptLineLostState", error, Names(loss)),
+            { InTransaction: true } => Strings.Format("ScriptLineLostTransactionAndState", error, Names(loss.Kinds)),
+            _ => Strings.Format("ScriptLineLostState", error, Names(loss.Kinds)),
         };
     }
 
-    private static string Names(SessionLoss loss) => Strings.List(loss.Kinds.Select(Name));
+    private static string Names(IReadOnlyList<SessionStateKind> kinds) => Strings.List(kinds.Select(Name));
 
     private static string Name(SessionStateKind kind) => Strings.Get(kind switch
     {
