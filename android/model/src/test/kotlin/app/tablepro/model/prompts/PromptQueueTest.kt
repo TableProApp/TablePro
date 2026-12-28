@@ -65,7 +65,7 @@ class PromptQueueTest {
     fun `a window asks what it started, one question at a time`() =
         runTest {
             val window =
-                WindowViewModel(SessionStore<DatabaseSession>(backgroundScope) { awaitCancellation() }, prompts)
+                WindowViewModel(SessionStore<DatabaseSession>(backgroundScope) { _, _ -> awaitCancellation() }, prompts)
             backgroundScope.launch { prompts.on("other window").ask(password("x")) }
             backgroundScope.launch { prompts.on("a").ask(password("first")) }
             backgroundScope.launch { prompts.on("b").ask(password("second")) }

@@ -1,0 +1,111 @@
+package app.tablepro.history
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.tablepro.ffi.HistoryOutcomeTag
+import app.tablepro.model.history.HistoryContent
+import app.tablepro.model.history.HistoryDay
+import app.tablepro.model.history.HistoryFilter
+import app.tablepro.model.history.HistoryItem
+import app.tablepro.model.history.HistoryUiState
+import app.tablepro.theme.TableProTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.time.LocalDate
+import kotlin.time.Duration.Companion.milliseconds
+
+@RunWith(AndroidJUnit4::class)
+class HistoryScreenTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val asked = mutableListOf<String>()
+    private val today = LocalDate.now()
+    private val entries =
+        HistoryContent.Loaded(
+            listOf(
+                HistoryDay(
+                    today,
+                    listOf(entry(1, "SELECT 1"), entry(2, "SELEC", HistoryOutcomeTag.Failed("near SELEC"))),
+                ),
+                HistoryDay(today.minusDays(1), listOf(entry(3, "SELECT 3"))),
+            ),
+            hasMore = false,
+        )
+
+    @Test
+    fun `statements are under their day, and a failed one says why`() {
+        show(HistoryUiState(content = entries))
+
+        compose.onNodeWithText("Today").assertIsDisplayed()
+        compose.onNodeWithText("near SELEC").assertIsDisplayed()
+        val list = compose.onNode(hasScrollToNodeAction())
+        list.performScrollToNode(hasText("Yesterday"))
+        list.performScrollToNode(hasText("SELECT 3"))
+        compose.onNodeWithText("SELECT 3").performClick()
+
+        assertEquals(listOf("open SELECT 3"), asked)
+    }
+
+    @Test
+    fun `one entry is deleted at once, and all of them after a question`() {
+        show(HistoryUiState(content = entries))
+        compose.onNodeWithContentDescription("Options for SELECT 1").performClick()
+        compose.onNodeWithText("Delete").performClick()
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Clear history").performClick()
+        compose.onNodeWithText("Clear the history of Shop?").assertIsDisplayed()
+        compose.onNodeWithText("Clear history").performClick()
+
+        assertEquals(listOf("delete 1", "clear"), asked)
+    }
+
+    @Test
+    fun `nothing found is not the same as nothing run`() {
+        show(HistoryUiState(HistoryFilter("tax"), HistoryContent.Loaded(emptyList(), hasMore = false)))
+        compose.onNodeWithText("Nothing matches").assertIsDisplayed()
+        compose.onNodeWithText("Clear search and filter").performClick()
+
+        assertEquals(listOf("search ", "failed false"), asked)
+    }
+
+    @Test
+    fun `an empty history says what will be in it`() {
+        show(HistoryUiState(content = HistoryContent.Loaded(emptyList(), hasMore = false)))
+        compose.onNodeWithText("Nothing has run yet").assertIsDisplayed()
+        compose.onNodeWithText("Search history").assertDoesNotExist()
+    }
+
+    private fun entry(
+        id: Long,
+        sql: String,
+        outcome: HistoryOutcomeTag = HistoryOutcomeTag.Succeeded,
+    ) = HistoryItem(id, sql, System.currentTimeMillis(), 18.milliseconds, rowsAffected = null, outcome)
+
+    private fun show(uiState: HistoryUiState) =
+        compose.setContent {
+            TableProTheme {
+                HistoryScreen(
+                    connectionName = "Shop",
+                    uiState = uiState,
+                    actions =
+                        HistoryActions(
+                            onSearch = { asked += "search $it" },
+                            onOnlyFailed = { asked += "failed $it" },
+                            onOpen = { asked += "open $it" },
+                            onDelete = { asked += "delete $it" },
+                            onClear = { asked += "clear" },
+                        ),
+                )
+            }
+        }
+}

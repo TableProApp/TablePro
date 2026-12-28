@@ -1,6 +1,5 @@
 package app.tablepro.workspace
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -21,16 +20,14 @@ import app.tablepro.model.workspace.WorkspaceStatus
 import app.tablepro.network.rememberLocalNetworkAccess
 import app.tablepro.prompts.Fingerprint
 
-/** Shows [content] while the connection is open, and what to do about it while it is not. */
+/** What to do about a connection that is not open. */
 @Composable
-fun ConnectStatus(
+internal fun ConnectStatus(
     status: WorkspaceStatus,
     onConnect: () -> Unit,
-    onReconnect: () -> Unit,
     onForgetHostKey: () -> Unit,
     onEdit: () -> Unit,
     modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
 ) {
     when (status) {
         WorkspaceStatus.Connecting -> {
@@ -51,12 +48,7 @@ fun ConnectStatus(
             )
         }
 
-        is WorkspaceStatus.Connected -> {
-            Column(modifier) {
-                HealthNotice(status.health, onReconnect, onForgetHostKey)
-                content()
-            }
-        }
+        is WorkspaceStatus.Connected -> {}
     }
 }
 
@@ -128,10 +120,11 @@ private fun HostKeyChanged(
 
 /** What was loaded stays readable while the core reconnects, so this sits above it. */
 @Composable
-private fun HealthNotice(
+internal fun HealthNotice(
     health: SessionHealthTag,
     onReconnect: () -> Unit,
     onForgetHostKey: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val message =
         when (health) {
@@ -143,6 +136,7 @@ private fun HealthNotice(
     val reason = (health as? SessionHealthTag.Failed)?.reason
     val acceptsHostKey = reason?.hostKey?.trustAllowed == true
     ListItem(
+        modifier = modifier,
         supportingContent = reason?.let { { Text(errorWords(it)) } },
         trailingContent = {
             when {

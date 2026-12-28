@@ -91,11 +91,11 @@ internal val NetworkAddress.text: String
     get() = if (':' in host) "[$host]:$port" else "$host:$port"
 
 private val ErrorInfo.hasOwnWords: Boolean
-    get() = blocked != null || tlsFailure?.words != null || code in ERROR_WORDS
+    get() = blocked != null || tlsFailure?.words != null || code in ERROR_WORDS || code in EDIT_WORDS
 
 // The last code is the cause, and the ones before it say what it was a part of.
 private val ErrorInfo.words: Int?
-    @StringRes get() = codes.asReversed().firstNotNullOfOrNull(ERROR_WORDS::get)
+    @StringRes get() = codes.asReversed().firstNotNullOfOrNull { ERROR_WORDS[it] ?: EDIT_WORDS[it] }
 
 private val TlsFailureTag.words: Int?
     @StringRes get() =

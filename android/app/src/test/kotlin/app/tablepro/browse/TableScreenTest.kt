@@ -1,0 +1,189 @@
+package app.tablepro.browse
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.lifecycle.SavedStateHandle
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.tablepro.ffi.ObjectKindTag
+import app.tablepro.model.browse.RowSources
+import app.tablepro.model.browse.Shop
+import app.tablepro.model.browse.TableAddress
+import app.tablepro.model.browse.TableChanges
+import app.tablepro.model.browse.TableViewModel
+import app.tablepro.model.browse.end
+import app.tablepro.model.grid.RowLayout
+import app.tablepro.theme.TableProTheme
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+@RunWith(AndroidJUnit4::class)
+class TableScreenTest {
+    @get:Rule(order = 0)
+    val shop = Shop()
+
+    @get:Rule(order = 1)
+    val compose = createComposeRule()
+
+    private lateinit var table: TableViewModel
+    private val asked = mutableListOf<String>()
+
+    @After
+    fun end() = table.end()
+
+    @Test
+    fun `pages turn, and any of them can be asked for`() {
+        show("customers")
+        waitFor("1–100")
+        compose.onNodeWithContentDescription("Previous page").assertIsNotEnabled()
+
+        compose.onNodeWithContentDescription("Next page").performClick()
+        waitFor("101–200")
+
+        compose.onNodeWithContentDescription("Rows 101–200. Page options", useUnmergedTree = true).performClick()
+        compose.onNodeWithText("Count rows").performClick()
+        waitFor("of 3")
+        compose.onNode(hasSetTextAction()).performTextReplacement("3")
+        compose.onNodeWithText("Go").performClick()
+        waitFor("201–250 of 250")
+        compose.onNodeWithContentDescription("Next page").assertIsNotEnabled()
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp")
+    fun `in a wide window the options are a menu that sorts`() {
+        show("customers")
+        waitFor("1–100")
+
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Sort").performClick()
+        compose.onNode(hasText("name") and hasAnyAncestor(isPopup())).performClick()
+
+        compose.waitUntil("the rows are sorted", WAIT) {
+            table.uiState.value.view.sort
+                ?.ascending == true
+        }
+    }
+
+    @Test
+    fun `picked rows are deleted by name, after a question`() {
+        show("orders")
+        waitFor("1–3 of 3")
+
+        compose.onAllNodesWithText("total", substring = true)[0].performTouchInput { longClick() }
+        compose.onNodeWithText("1 selected").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Delete").performClick()
+        waitFor("Delete 1 row from orders?")
+        compose.onNodeWithText("Delete row").performClick()
+
+        waitFor("1–2 of 2")
+        runBlocking { assertEquals(2, shop.read("SELECT total FROM orders").size) }
+    }
+
+    @Test
+    fun `an empty table offers its first row, and a view offers none`() {
+        runBlocking { shop.run("DELETE FROM orders") }
+        show("orders")
+        waitFor("No rows in orders")
+        compose.onNodeWithContentDescription("Next page").assertDoesNotExist()
+
+        compose.onNode(hasText("Add row")).performClick()
+
+        assertEquals(listOf("add"), asked)
+    }
+
+    @Test
+    fun `the structure lists columns, indexes and foreign keys`() {
+        show("orders")
+        compose.onNodeWithText("Structure").performClick()
+
+        waitFor("customer_id")
+        listOf("orders_by_total", "Foreign keys", "customer_id → customers (id)").forEach {
+            compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(it, substring = true))
+        }
+    }
+
+    @Test
+    fun `a table that cannot be read says why and is tried again`() {
+        show("refunds")
+        waitFor("Couldn’t read the table")
+
+        runBlocking { shop.run("CREATE TABLE refunds (id INTEGER PRIMARY KEY)") }
+        compose.onNodeWithText("Try again").performClick()
+
+        waitFor("No rows in refunds")
+    }
+
+    private fun waitFor(text: String) =
+        compose.waitUntil("$text is shown", WAIT) {
+            compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+
+    private fun show(name: String) {
+        table =
+            TableViewModel(
+                TableAddress(shop.connectionId, database = null, schema = null, name),
+                ObjectKindTag.TABLE,
+                SavedStateHandle(),
+                shop.sessions,
+                RowSources(),
+                TableChanges(),
+            )
+        compose.setContent { TableProTheme { Content(name) } }
+    }
+
+    @Composable
+    private fun Content(name: String) {
+        val uiState by table.uiState.collectAsState()
+        val structure by table.structure.collectAsState()
+        TableScreen(
+            name = name,
+            place = "Shop",
+            uiState = uiState,
+            structure = structure,
+            layout = RowLayout.Cards,
+            actions =
+                TableActions(
+                    onAddRow = { asked += "add" },
+                    onRetry = table::retry,
+                    onSort = table::sort,
+                    onDescribe = table::describe,
+                    onDelete = table::askToDelete,
+                    pages =
+                        PageActions(
+                            onPrevious = table::previous,
+                            onNext = table::next,
+                            onGoTo = table::goToPage,
+                            onResize = table::resize,
+                            onCount = table::count,
+                        ),
+                    delete = SaveActions(table::confirmDelete, table::stopDelete, table::dismissDelete),
+                ),
+        )
+    }
+
+    private companion object {
+        const val WAIT = 10_000L
+    }
+}

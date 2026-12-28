@@ -5,6 +5,7 @@ import app.tablepro.ffi.ConnectionWarningTag
 import app.tablepro.ffi.Core
 import app.tablepro.ffi.FileOpenRequest
 import app.tablepro.ffi.HostKeyFailure
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
@@ -53,7 +54,7 @@ public class Sessions internal constructor(
             // A reconnect the person asks for can have a question too.
             val later = SupervisorJob()
             host.questions = later
-            DatabaseSession(session, later)
+            session.wrapped(later)
         }
 
     /**
@@ -68,7 +69,7 @@ public class Sessions internal constructor(
         driverId: String? = null,
     ): DatabaseSession {
         val request = FileOpenRequest(path, driverId, readOnly, create, key)
-        return DatabaseSession(coreOpen(::disconnect) { cancel -> core.openFile(request, cancel) })
+        return coreOpen(::disconnect) { cancel -> core.openFile(request, cancel) }.wrapped()
     }
 
     /** Logs in with a connection as it stands in a form, and closes it again. */
@@ -102,5 +103,8 @@ public class Sessions internal constructor(
         }
     }
 
-    private suspend fun disconnect(session: CoreDatabaseSession) = DatabaseSession(session).close()
+    private suspend fun disconnect(session: CoreDatabaseSession) = session.wrapped().close()
+
+    private fun CoreDatabaseSession.wrapped(questions: Job? = null): DatabaseSession =
+        DatabaseSession(this, core.drivers().first { it.id == driverId() }.dataModel, questions)
 }

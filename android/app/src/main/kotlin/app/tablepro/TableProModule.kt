@@ -3,6 +3,9 @@ package app.tablepro
 import android.content.Context
 import android.net.ConnectivityManager
 import android.os.storage.StorageManager
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
 import app.tablepro.files.SystemDocuments
 import app.tablepro.interop.DatabaseSession
 import app.tablepro.interop.TableProCore
@@ -10,6 +13,7 @@ import app.tablepro.model.files.AppFiles
 import app.tablepro.model.files.DatabaseCopies
 import app.tablepro.model.files.Documents
 import app.tablepro.model.prompts.PromptQueue
+import app.tablepro.model.query.QueryStore
 import app.tablepro.model.session.SessionStore
 import dagger.Module
 import dagger.Provides
@@ -49,7 +53,10 @@ object TableProModule {
         process: CoroutineScope,
         core: Deferred<TableProCore>,
         prompts: PromptQueue,
-    ): SessionStore<DatabaseSession> = SessionStore(process) { core.await().sessions.connect(it, prompts.on(it)) }
+    ): SessionStore<DatabaseSession> =
+        SessionStore(process) { connectionId, database ->
+            core.await().sessions.connect(connectionId, prompts.on(connectionId), database)
+        }
 
     @Provides
     @Singleton
@@ -79,4 +86,21 @@ object TableProModule {
         files: AppFiles,
         documents: Documents,
     ): DatabaseCopies = DatabaseCopies(core, sessions, files, documents)
+
+    @Provides
+    @Singleton
+    fun queries(
+        process: CoroutineScope,
+        core: Deferred<TableProCore>,
+        sessions: SessionStore<DatabaseSession>,
+    ): QueryStore = QueryStore(process, core, sessions)
+
+    /** What this device alone remembers. Everything else is in the core. */
+    @Provides
+    @Singleton
+    fun settings(
+        @ApplicationContext context: Context,
+        process: CoroutineScope,
+    ): DataStore<Preferences> =
+        PreferenceDataStoreFactory.create(scope = process) { File(context.filesDir, "settings.preferences_pb") }
 }

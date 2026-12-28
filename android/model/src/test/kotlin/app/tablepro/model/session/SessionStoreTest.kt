@@ -93,7 +93,7 @@ class SessionStoreTest {
     @Test
     fun `disconnecting gives up a dial, and what it still opened is closed`() =
         runTest {
-            val store = SessionStore(backgroundScope, GRACE) { withContext(NonCancellable) { open() } }
+            val store = SessionStore(backgroundScope, GRACE) { _, _ -> withContext(NonCancellable) { open() } }
             val waiting = async { errorOf { store.connect("a") } }
             runCurrent()
 
@@ -109,7 +109,7 @@ class SessionStoreTest {
     fun `a dial that fails after it was given up does not show its error`() =
         runTest {
             refusal = TableProException.cancelled()
-            val store = SessionStore(backgroundScope, GRACE) { withContext(NonCancellable) { open() } }
+            val store = SessionStore(backgroundScope, GRACE) { _, _ -> withContext(NonCancellable) { open() } }
             launch { errorOf { store.connect("a") } }
             runCurrent()
 
@@ -188,6 +188,38 @@ class SessionStoreTest {
         }
 
     @Test
+    fun `another database of a connection has a session of its own, and disconnecting closes both`() =
+        runTest {
+            val store = store()
+            val first = store.connect("a")
+            val second = store.connect("a", database = "archive")
+
+            assertNotSame(first, second)
+            assertSame(second, store.connect("a", database = "archive"))
+
+            store.disconnect("a")
+
+            assertTrue(first.isClosed && second.isClosed)
+            assertSame(SessionState.Closed, store.state("a", database = "archive").value)
+        }
+
+    @Test
+    fun `a database nobody looks at any more closes while the connection stays`() =
+        runTest {
+            val store = store()
+            store.hold("a")
+            val first = store.connect("a")
+            val archive = store.hold("a", database = "archive")
+            val second = store.connect("a", database = "archive")
+
+            archive.close()
+            advanceTimeBy(GRACE * 2)
+
+            assertTrue(second.isClosed)
+            assertFalse(first.isClosed)
+        }
+
+    @Test
     fun `a caller that leaves while it disconnects still closes the session`() =
         runTest {
             val store = store()
@@ -262,7 +294,7 @@ class SessionStoreTest {
         }
 
     private fun TestScope.store(givesUpAfter: Duration = Duration.ZERO) =
-        SessionStore(backgroundScope, GRACE) {
+        SessionStore(backgroundScope, GRACE) { _, _ ->
             try {
                 delay(DIAL)
             } catch (error: CancellationException) {

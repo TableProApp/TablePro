@@ -11,6 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -43,19 +44,24 @@ public sealed interface SessionState<out S> {
 /**
  * The process's open connections, one session each. No screen owns one: windows [hold] a connection, and it closes
  * [grace] after the last window lets go. An app that is only hidden still holds its connections.
+ *
+ * A server whose databases are apart, such as PostgreSQL, needs a session for each one that is open. Those go by the
+ * `database` argument, and null is the one the connection was saved with.
  */
 public class SessionStore<S : LiveSession>(
     scope: CoroutineScope,
     private val grace: Duration = 5.seconds,
-    private val dial: suspend (connectionId: String) -> S,
+    private val dial: suspend (connectionId: String, database: String?) -> S,
 ) {
     // A dial that fails must not end the others.
     private val scope = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext.job))
-    private val entries = mutableMapOf<String, Entry<S>>()
+    private val entries = mutableMapOf<Address, Entry<S>>()
     private var hasNetwork = true
 
-    public fun state(connectionId: String): StateFlow<SessionState<S>> =
-        locked { entry(connectionId).state.asStateFlow() }
+    public fun state(
+        connectionId: String,
+        database: String? = null,
+    ): StateFlow<SessionState<S>> = locked { entry(Address(connectionId, database)).state.asStateFlow() }
 
     /** The app came back, or its network changed. A connection that died meanwhile is dialled again at once. */
     public fun checkConnections(): Unit = forEachOpen { it.checkConnection() }
@@ -72,12 +78,18 @@ public class SessionStore<S : LiveSession>(
         locked { entries.values.mapNotNull { it.session }.forEach(signal) }
 
     /** Connects again now. An open transaction is lost. */
-    public fun reconnect(connectionId: String): Unit = locked { entries[connectionId]?.session?.reconnect() }
+    public fun reconnect(
+        connectionId: String,
+        database: String? = null,
+    ): Unit = locked { entries[Address(connectionId, database)]?.session?.reconnect() }
 
     /** Keeps a connection open for one window until the result is closed. It does not connect. */
-    public fun hold(connectionId: String): AutoCloseable =
+    public fun hold(
+        connectionId: String,
+        database: String? = null,
+    ): AutoCloseable =
         locked {
-            val entry = entry(connectionId)
+            val entry = entry(Address(connectionId, database))
             entry.holders += 1
             entry.closing?.cancel()
             Hold(entry)
@@ -88,12 +100,16 @@ public class SessionStore<S : LiveSession>(
      * cancelled leaves it to the others. It throws `TableProException` as [SessionState.Failed] carries it, with the
      * code `cancelled` when [disconnect] came first.
      */
-    public suspend fun connect(connectionId: String): S {
+    public suspend fun connect(
+        connectionId: String,
+        database: String? = null,
+    ): S {
+        val address = Address(connectionId, database)
         val dial =
             locked {
-                val entry = entry(connectionId)
+                val entry = entry(address)
                 entry.session?.let { return it }
-                entry.dial?.takeIf { it.isActive } ?: startDial(connectionId, entry)
+                entry.dial?.takeIf { it.isActive } ?: startDial(address, entry)
             }
         try {
             return dial.await()
@@ -103,8 +119,12 @@ public class SessionStore<S : LiveSession>(
         }
     }
 
-    /** Closes the connection for every window, and gives up a dial under way. */
-    public suspend fun disconnect(connectionId: String): Unit = close(locked { entry(connectionId) })
+    /** Closes the connection for every window, with its other databases, and gives up a dial under way. */
+    public suspend fun disconnect(connectionId: String): Unit =
+        coroutineScope {
+            locked { entries.filterKeys { it.connectionId == connectionId }.values.toList() }
+                .forEach { launch(start = CoroutineStart.UNDISPATCHED) { close(it) } }
+        }
 
     /** Nobody else can reach a session its entry let go of, so a caller that is cancelled still closes it. */
     private suspend fun close(
@@ -125,7 +145,7 @@ public class SessionStore<S : LiveSession>(
         }
 
     private fun startDial(
-        connectionId: String,
+        address: Address,
         entry: Entry<S>,
     ): Deferred<S> {
         val previous = entry.dial
@@ -136,7 +156,7 @@ public class SessionStore<S : LiveSession>(
                 previous?.join()
                 val session =
                     try {
-                        dial(connectionId)
+                        dial(address.connectionId, address.database)
                     } catch (error: TableProException) {
                         locked { if (isActive) entry.state.value = SessionState.Failed(error) }
                         throw error
@@ -195,9 +215,14 @@ public class SessionStore<S : LiveSession>(
             }
         }
 
-    private fun entry(connectionId: String) = entries.getOrPut(connectionId, ::Entry)
+    private fun entry(address: Address) = entries.getOrPut(address, ::Entry)
 
     private inline fun <T> locked(work: () -> T): T = synchronized(entries, work)
+
+    private data class Address(
+        val connectionId: String,
+        val database: String?,
+    )
 
     private class Entry<S> {
         val state = MutableStateFlow<SessionState<S>>(SessionState.Closed)

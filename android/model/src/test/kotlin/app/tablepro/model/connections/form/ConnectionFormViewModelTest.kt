@@ -64,7 +64,7 @@ class ConnectionFormViewModelTest {
         staging = folder.newFolder("staging")
         val documents = FolderDocuments()
         files = AppFiles(storage, staging, documents)
-        sessions = SessionStore(process) { core.sessions.connect(it, noQuestions) }
+        sessions = SessionStore(process) { id, _ -> core.sessions.connect(id, noQuestions) }
         copies = DatabaseCopies(CompletableDeferred(core), sessions, files, documents)
     }
 

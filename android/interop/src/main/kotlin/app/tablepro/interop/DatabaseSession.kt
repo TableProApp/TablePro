@@ -1,11 +1,22 @@
 package app.tablepro.interop
 
 import app.tablepro.ffi.ColumnSort
+import app.tablepro.ffi.DataModelTag
+import app.tablepro.ffi.DatabaseLayoutTag
+import app.tablepro.ffi.KeyListingInfo
 import app.tablepro.ffi.ObjectEntry
+import app.tablepro.ffi.ObjectKindTag
 import app.tablepro.ffi.ObjectScopeArg
+import app.tablepro.ffi.ObjectSource
+import app.tablepro.ffi.RowEstimate
+import app.tablepro.ffi.SchemaEntry
+import app.tablepro.ffi.ScriptPlanInfo
 import app.tablepro.ffi.SessionHealthTag
+import app.tablepro.ffi.StatementSpan
 import app.tablepro.ffi.TableFilterArg
 import app.tablepro.ffi.TableName
+import app.tablepro.ffi.TableStructure
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
@@ -42,13 +53,23 @@ public interface LiveSession {
  */
 public class DatabaseSession internal constructor(
     session: CoreDatabaseSession,
+    dataModel: DataModelTag,
     private val questions: Job? = null,
 ) : LiveSession {
-    private val handle = Handle(session, TableProException::sessionClosed)
+    internal val handle = Handle(session, TableProException::sessionClosed)
 
     public val name: String = session.name()
     public val driverId: String = session.driverId()
     public val isReadOnly: Boolean = session.readOnly()
+
+    /** The database this session opened. Null for an engine without databases. */
+    public val database: String? = session.database()
+
+    /** Whether another database is another session, a schema of this one, or nothing the engine has. */
+    public val databaseLayout: DatabaseLayoutTag = session.databaseLayout()
+
+    /** A key-value store, which has [keys] and neither tables nor views. */
+    public val hasKeys: Boolean = dataModel == DataModelTag.KEY_VALUE
 
     override val health: Flow<SessionHealthTag> =
         flow {
@@ -76,19 +97,65 @@ public class DatabaseSession internal constructor(
             }
         }
 
-    /** Reads [limit] rows from [offset] on a connection of the core's pool. */
+    /** The server's databases. Another one is opened with a session of its own. */
+    public suspend fun databases(): List<SchemaEntry> =
+        handle.borrow { session -> coreCall { cancel -> session.databases(cancel) } }
+
+    /** The schemas of this database, or the server's databases where they are its schemas. */
+    public suspend fun schemas(refresh: Boolean = false): List<SchemaEntry> =
+        handle.borrow { session ->
+            coreCall { cancel -> if (refresh) session.refreshSchemas(cancel) else session.schemas(cancel) }
+        }
+
+    /** What makes an object that is not a table. Null when the server does not say. */
+    public suspend fun definition(entry: ObjectEntry): ObjectSource? =
+        handle.borrow { session -> coreCall { cancel -> session.objectDefinition(entry, cancel) } }
+
+    /** The columns, indexes and foreign keys of a table or a view. [kind] is the one its [ObjectEntry] has. */
+    public suspend fun structure(
+        table: TableName,
+        kind: ObjectKindTag,
+    ): TableStructure = handle.borrow { session -> coreCall { cancel -> session.tableStructure(table, kind, cancel) } }
+
+    /** What the server keeps count of, without reading the table. */
+    public suspend fun rowEstimate(table: TableName): RowEstimate =
+        handle.borrow { session -> coreCall { cancel -> session.tableRowEstimate(table, cancel) } }
+
+    /** Counts every row on the server, which can take long. */
+    public suspend fun rowCount(table: TableName): Long =
+        handle.borrow { session -> coreCall { cancel -> session.tableRowCount(table, null, cancel).toLong() } }
+
+    /** The keys that hold [search] anywhere, or match it as a glob such as `user:*`. Blank text finds every key. */
+    public suspend fun keys(search: String): KeyListingInfo =
+        handle.borrow { session -> coreCall { cancel -> session.keys(search, cancel) } }
+
+    /** Reads one key of a key-value store, a part at a time. */
+    public fun openKey(key: String): KeyReader = KeyReader(handle.borrow { it.openKey(key) })
+
+    /**
+     * Reads [limit] rows on a connection of the core's pool: those after [after], a page that has ended, or those from
+     * [offset].
+     */
     public suspend fun readTablePage(
         table: TableName,
         limit: Int,
         offset: Long = 0,
         sort: ColumnSort? = null,
         filter: TableFilterArg? = null,
+        after: TablePage? = null,
     ): TablePage {
         val pending = PendingEvents()
+        val from = offset.toULong()
         val read =
             handle.borrow { session ->
                 coreOpen { cancel ->
-                    session.readTablePage(table, sort, filter, limit.toULong(), offset.toULong(), null, pending, cancel)
+                    // The page before must stay open for the call: the core gets the resume as an argument.
+                    val resume = after?.resume()
+                    try {
+                        session.readTablePage(table, sort, filter, limit.toULong(), from, resume, pending, cancel)
+                    } finally {
+                        resume?.close()
+                    }
                 }
             }
         return TablePage(read, pending)
@@ -102,6 +169,16 @@ public class DatabaseSession internal constructor(
         TableEditor(
             handle.borrow { session -> coreOpen { cancel -> session.tableEditor(table, refresh, cancel) } },
         )
+
+    /** The statements of [sql] as a run sends them, and what Safe Mode wants asked or refuses now. */
+    public suspend fun plan(sql: String): ScriptPlanInfo =
+        withContext(Dispatchers.Default) { handle.borrow { it.planScript(sql) } }
+
+    /** The statement [caret] is in, or the last one before it. Null where there is none. */
+    public suspend fun statementAt(
+        sql: String,
+        caret: Int,
+    ): StatementSpan? = withContext(Dispatchers.Default) { handle.borrow { it.statementAt(sql, caret.toUInt()) } }
 
     /** [database] opens it in another of the server's databases. */
     public suspend fun openEditor(database: String? = null): QueryEditor =

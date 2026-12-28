@@ -1,0 +1,111 @@
+package app.tablepro.model.workspace
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.tablepro.ffi.ErrorInfo
+import app.tablepro.interop.DatabaseSession
+import app.tablepro.model.query.QueryStore
+import app.tablepro.model.query.TransactionEnd
+import app.tablepro.model.query.TransactionState
+import app.tablepro.model.session.SessionState
+import app.tablepro.model.session.SessionStore
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+public sealed interface DisconnectQuestion {
+    /** A query runs, and it stops with the connection. */
+    public data object Running : DisconnectQuestion
+
+    /** [count] queries hold a transaction. */
+    public data class Transactions(
+        public val count: Int,
+        public val canCommit: Boolean,
+    ) : DisconnectQuestion
+
+    /** The server did not end a transaction, so the connection is still there. */
+    public data class Refused(
+        public val error: ErrorInfo,
+    ) : DisconnectQuestion
+}
+
+/** Closes a connection, and asks before that ends a transaction. */
+@HiltViewModel(assistedFactory = DisconnectViewModel.Factory::class)
+public class DisconnectViewModel
+    @AssistedInject
+    constructor(
+        @Assisted private val connectionId: String,
+        private val sessions: SessionStore<DatabaseSession>,
+        private val queries: QueryStore,
+    ) : ViewModel() {
+        private val mutableQuestion = MutableStateFlow<DisconnectQuestion?>(null)
+        public val question: StateFlow<DisconnectQuestion?> = mutableQuestion.asStateFlow()
+
+        public fun disconnect() {
+            mutableQuestion.value = ask() ?: return disconnectNow()
+        }
+
+        /** The person said the running query may stop. */
+        public fun disconnectNow() {
+            mutableQuestion.value = null
+            viewModelScope.launch { sessions.disconnect(connectionId) }
+        }
+
+        /** Ends every open transaction, then disconnects. */
+        public fun endTransactions(commit: Boolean) {
+            mutableQuestion.value = null
+            viewModelScope.launch {
+                for (query in queries.unfinished(connectionId)) {
+                    when (val end = query.endTransaction(commit)) {
+                        TransactionEnd.Done -> {
+                            continue
+                        }
+
+                        is TransactionEnd.Refused -> {
+                            mutableQuestion.value = DisconnectQuestion.Refused(end.error)
+                        }
+
+                        TransactionEnd.Unsure -> {
+                            mutableQuestion.value = ask() ?: continue
+                        }
+                    }
+                    return@launch
+                }
+                sessions.disconnect(connectionId)
+            }
+        }
+
+        public fun dismiss() {
+            mutableQuestion.value = null
+        }
+
+        private fun ask(): DisconnectQuestion? {
+            val states = queries.unfinished(connectionId).map { it.state.value }
+            val session = (sessions.state(connectionId).value as? SessionState.Open)?.session
+            return when {
+                states.isEmpty() -> {
+                    null
+                }
+
+                states.any { it.running != null } -> {
+                    DisconnectQuestion.Running
+                }
+
+                else -> {
+                    val canCommit =
+                        states.all { it.transaction == TransactionState.Open } && session?.isReadOnly == false
+                    DisconnectQuestion.Transactions(states.size, canCommit)
+                }
+            }
+        }
+
+        @AssistedFactory
+        public interface Factory {
+            public fun create(connectionId: String): DisconnectViewModel
+        }
+    }

@@ -30,6 +30,7 @@ import app.tablepro.model.connections.form.ConnectionFormUiState
 import app.tablepro.model.connections.form.ConnectionFormViewModel
 import app.tablepro.model.connections.form.FormTarget
 import app.tablepro.model.session.WindowViewModel
+import app.tablepro.model.workspace.DisconnectViewModel
 import app.tablepro.model.workspace.WorkspaceViewModel
 import app.tablepro.prompts.PromptDialog
 import app.tablepro.workspace.WorkspaceScreen
@@ -150,10 +151,15 @@ fun TableProNavigation(
                     entry<Workspace> { key ->
                         LaunchedEffect(key) { window.hold(key.connectionId) }
                         WorkspaceScreen(
+                            connectionId = key.connectionId,
                             onBack = { backStack.leave(key) },
                             onEdit = { backStack.open(ConnectionForm(connectionId = key.connectionId)) },
                             viewModel =
                                 hiltViewModel<WorkspaceViewModel, WorkspaceViewModel.Factory> {
+                                    it.create(key.connectionId)
+                                },
+                            disconnecting =
+                                hiltViewModel<DisconnectViewModel, DisconnectViewModel.Factory> {
                                     it.create(key.connectionId)
                                 },
                         )

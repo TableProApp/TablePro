@@ -43,7 +43,7 @@ class DatabaseCopiesTest {
         staging = folder.newFolder("staging")
         files = AppFiles(folder.newFolder("storage"), staging, documents)
         val sessions =
-            SessionStore<DatabaseSession>(process, Duration.ZERO) { core.sessions.connect(it, noQuestions) }
+            SessionStore<DatabaseSession>(process, Duration.ZERO) { id, _ -> core.sessions.connect(id, noQuestions) }
         copies = DatabaseCopies(CompletableDeferred(core), sessions, files, documents)
     }
 

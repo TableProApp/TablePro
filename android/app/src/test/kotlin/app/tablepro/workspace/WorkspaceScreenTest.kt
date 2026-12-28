@@ -1,12 +1,19 @@
 package app.tablepro.workspace
 
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.navigation3.runtime.NavEntry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.tablepro.common.failure
 import app.tablepro.ffi.FailureCauseTag
@@ -16,6 +23,7 @@ import app.tablepro.ffi.SessionHealthTag
 import app.tablepro.interop.TableProException
 import app.tablepro.model.workspace.WorkspaceStatus
 import app.tablepro.model.workspace.WorkspaceUiState
+import app.tablepro.navigation.Connections
 import app.tablepro.theme.TableProTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -33,10 +41,10 @@ class WorkspaceScreenTest {
     fun `an open connection has its three sections`() {
         show(WorkspaceStatus.Connected(SessionHealthTag.Online))
 
-        compose.onNodeWithText("Shop").assertIsDisplayed()
         compose.onNode(hasText("Objects") and isSelectable()).assertIsSelected()
         compose.onNode(hasText("History") and isSelectable()).performClick()
         compose.onNode(hasText("History") and isSelectable()).assertIsSelected()
+        compose.onNodeWithText("The History").assertIsDisplayed()
     }
 
     @Test
@@ -53,7 +61,7 @@ class WorkspaceScreenTest {
     fun `a lost connection keeps the section and offers to reconnect`() {
         show(WorkspaceStatus.Connected(SessionHealthTag.Failed(FailureCauseTag.entries.first(), reason = null)))
 
-        compose.onNode(hasText("Objects") and isSelectable()).assertIsDisplayed()
+        compose.onNodeWithText("The Objects").assertIsDisplayed()
         compose.onNodeWithText("Reconnect").performClick()
 
         assertEquals(listOf("reconnect"), asked)
@@ -92,11 +100,35 @@ class WorkspaceScreenTest {
         assertEquals(listOf("forget"), asked)
     }
 
+    @Test
+    fun `a new query is one tap away, but not without a connection`() {
+        show(WorkspaceStatus.Connected(SessionHealthTag.Online))
+        compose.onNodeWithContentDescription("New query").performClick()
+
+        assertEquals(listOf("new query"), asked)
+    }
+
+    @Test
+    fun `without a connection there is nothing to write a query for`() {
+        show(WorkspaceStatus.Disconnected)
+
+        compose.onNodeWithContentDescription("New query").assertDoesNotExist()
+    }
+
+    /** Each section shows its own name, as the page its list would be. */
+    private fun pages(section: WorkspaceSection) =
+        SectionPages(listOf(NavEntry(Connections) { Text("The ${section.name}") }), onBack = {})
+
     private fun show(status: WorkspaceStatus) =
         compose.setContent {
+            var current by remember { mutableStateOf(WorkspaceSection.Objects) }
             TableProTheme {
                 WorkspaceScreen(
-                    WorkspaceUiState("Shop", status),
+                    uiState = WorkspaceUiState("Shop", status),
+                    sections =
+                        Sections(WorkspaceSection.entries.associateWith { pages(it) }) { asked += "new query" },
+                    current = current,
+                    onSelect = { current = it },
                     onBack = { asked += "back" },
                     onConnect = { asked += "connect" },
                     onReconnect = { asked += "reconnect" },

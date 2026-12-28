@@ -189,7 +189,7 @@ private val ConnectionCommand.failure: Int
     @StringRes get() =
         when (this) {
             ConnectionCommand.Duplicate -> R.string.duplicate_failed
-            ConnectionCommand.Delete -> R.string.delete_failed
+            ConnectionCommand.Delete -> R.string.delete_connection_failed
             ConnectionCommand.SaveCopy -> R.string.save_copy_failed
             ConnectionCommand.SaveBack -> R.string.save_back_failed
         }
@@ -201,22 +201,32 @@ private fun DeleteDialog(
     onDismiss: () -> Unit,
 ) {
     val count = connections.size
-    val body = if (connections.any { it.isFile }) R.plurals.delete_file_body else R.plurals.delete_body
+    val body =
+        if (connections.any {
+                it.isFile
+            }
+        ) {
+            R.plurals.delete_connections_file_body
+        } else {
+            R.plurals.delete_connections_body
+        }
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(painterResource(R.drawable.ic_delete), contentDescription = null) },
         title = {
             Text(
                 if (count == 1) {
-                    stringResource(R.string.delete_one_title, connections.single().name)
+                    stringResource(R.string.delete_connection_title, connections.single().name)
                 } else {
-                    pluralStringResource(R.plurals.delete_title, count, count)
+                    pluralStringResource(R.plurals.delete_connections_title, count, count)
                 },
             )
         },
         text = { Text(pluralStringResource(body, count), Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = {
-            TextButton(onClick = onDelete) { Text(pluralStringResource(R.plurals.delete_action, count, count)) }
+            TextButton(onClick = onDelete) {
+                Text(pluralStringResource(R.plurals.delete_connections_action, count, count))
+            }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )

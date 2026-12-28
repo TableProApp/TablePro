@@ -14,6 +14,7 @@ Drivers, sessions, results and errors belong in the core. This folder only shows
 | `:model` | View models and their state. No Compose UI, no `Context` |
 | `:interop` | How the app calls the core |
 | `:ffi` | The core's libraries and the generated bindings. Nothing by hand |
+| `:benchmark` | Measures scrolling and typing on a phone and writes the baseline profile. Not part of the app |
 | `build-logic` | The build rules the modules share, and the tasks that run Cargo |
 
 Why it is split like this: `docs/decisions/0002-modules.md`. If you reverse a decision in `docs/decisions/`, add a new record that replaces it. `ci/` has the scripts CI and `verify.sh` share.

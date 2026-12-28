@@ -1,0 +1,113 @@
+package app.tablepro.query
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.tablepro.interop.TableProException
+import app.tablepro.model.query.DeleteQuestion
+import app.tablepro.model.query.DeletedQuery
+import app.tablepro.model.query.QueriesContent
+import app.tablepro.model.query.QueriesUiState
+import app.tablepro.model.query.QueryItem
+import app.tablepro.model.query.TransactionState
+import app.tablepro.theme.TableProTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class QueriesScreenTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val asked = mutableListOf<String>()
+
+    @Test
+    fun `each query says what it is doing`() {
+        show(
+            QueriesUiState(
+                QueriesContent.Loaded(
+                    listOf(
+                        item("a", "SELECT 1"),
+                        item("b", "SELECT 2", isRunning = true),
+                        item("c", "SELECT 3", transaction = TransactionState.Open),
+                    ),
+                ),
+            ),
+        )
+
+        compose.onNodeWithText("Edited just now").assertIsDisplayed()
+        compose.onNodeWithText("Running").assertIsDisplayed()
+        compose.onNodeWithText("Transaction open").assertIsDisplayed()
+        compose.onNodeWithText("SELECT 2").performClick()
+        compose.onNodeWithContentDescription("Options for SELECT 3").performClick()
+        compose.onNodeWithText("Delete query").performClick()
+
+        assertEquals(listOf("open b", "delete c"), asked)
+    }
+
+    @Test
+    fun `an empty list offers the first query`() {
+        show(QueriesUiState(QueriesContent.Loaded(emptyList())))
+        compose.onNodeWithText("New query").performClick()
+
+        assertEquals(listOf("new"), asked)
+    }
+
+    @Test
+    fun `a list that cannot be read is tried again`() {
+        show(QueriesUiState(QueriesContent.Failed(TableProException.cancelled())))
+        compose.onNodeWithText("Try again").performClick()
+
+        assertEquals(listOf("retry"), asked)
+    }
+
+    @Test
+    fun `a deleted query can come back`() {
+        show(QueriesUiState(QueriesContent.Loaded(emptyList()), deleted = DeletedQuery("a", "SELECT 1")))
+        compose.onNodeWithText("Query deleted").assertIsDisplayed()
+        compose.onNodeWithText("Undo").performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf("undo"), asked)
+    }
+
+    @Test
+    fun `what a delete would cut short is asked about first`() {
+        show(QueriesUiState(QueriesContent.Loaded(emptyList()), question = DeleteQuestion("a", isRunning = false)))
+        compose.onNodeWithText("rolls the transaction back", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Delete query").performClick()
+
+        assertEquals(listOf("confirm a"), asked)
+    }
+
+    private fun item(
+        id: String,
+        title: String,
+        isRunning: Boolean = false,
+        transaction: TransactionState = TransactionState.None,
+    ) = QueryItem(id, title, System.currentTimeMillis(), isRunning, transaction)
+
+    private fun show(uiState: QueriesUiState) =
+        compose.setContent {
+            TableProTheme {
+                QueriesScreen(
+                    connectionName = "Shop",
+                    uiState = uiState,
+                    actions =
+                        QueriesActions(
+                            onOpen = { asked += "open $it" },
+                            onNew = { asked += "new" },
+                            onDelete = { asked += "delete $it" },
+                            onConfirmDelete = { asked += "confirm $it" },
+                            onUndoDelete = { asked += "undo" },
+                            onRetry = { asked += "retry" },
+                        ),
+                )
+            }
+        }
+}

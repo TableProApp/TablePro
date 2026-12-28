@@ -18,8 +18,10 @@ public class TableProCore private constructor(
 ) {
     /** The databases this app opens. */
     public val engines: List<DriverInfo> = core.drivers()
-    public val library: ConnectionLibrary = ConnectionLibrary(translated { core.library() })
+    public val drafts: EditorDrafts = EditorDrafts(translated { core.editorDrafts() })
+    public val library: ConnectionLibrary = ConnectionLibrary(translated { core.library() }, drafts)
     public val sessions: Sessions = Sessions(core, library)
+    public val history: QueryHistory = QueryHistory { core.history() }
 
     public companion object {
         /** Loads the native library and opens the app's data, off the caller's thread. */

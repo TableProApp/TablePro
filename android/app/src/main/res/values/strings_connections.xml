@@ -33,20 +33,20 @@
     <string name="connection_copy_name">%1$s copy</string>
 
     <!-- %1$s is the connection's name. -->
-    <string name="delete_one_title">Delete “%1$s”?</string>
-    <plurals name="delete_title">
+    <string name="delete_connection_title">Delete “%1$s”?</string>
+    <plurals name="delete_connections_title">
         <item quantity="one">Delete %1$d connection?</item>
         <item quantity="other">Delete %1$d connections?</item>
     </plurals>
-    <plurals name="delete_body">
+    <plurals name="delete_connections_body">
         <item quantity="one">Its saved password is deleted too. You can’t undo this.</item>
         <item quantity="other">Their saved passwords are deleted too. You can’t undo this.</item>
     </plurals>
-    <plurals name="delete_file_body">
+    <plurals name="delete_connections_file_body">
         <item quantity="one">The database file in this app is deleted too. If you still need what’s in it, save a copy first. You can’t undo this.</item>
         <item quantity="other">The database files in this app are deleted too. If you still need what’s in them, save copies first. You can’t undo this.</item>
     </plurals>
-    <plurals name="delete_action">
+    <plurals name="delete_connections_action">
         <item quantity="one">Delete connection</item>
         <item quantity="other">Delete %1$d connections</item>
     </plurals>
@@ -57,7 +57,7 @@
     <string name="saved_back">“%1$s” saved back to the original file</string>
     <string name="saving_file">Saving the file</string>
     <string name="duplicate_failed">Couldn’t duplicate “%1$s”</string>
-    <string name="delete_failed">Couldn’t delete “%1$s”</string>
+    <string name="delete_connection_failed">Couldn’t delete “%1$s”</string>
     <string name="save_copy_failed">Couldn’t save a copy of “%1$s”</string>
     <string name="save_back_failed">Couldn’t save “%1$s” back</string>
     <string name="save_back_title">Replace the original file?</string>

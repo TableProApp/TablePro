@@ -50,7 +50,7 @@ class ConnectionsViewModelTest {
     private val noQuestions = Prompter { error("nothing should be asked") }
     private val documents = FolderDocuments()
     private val sessions =
-        SessionStore<DatabaseSession>(process) { starting.await().sessions.connect(it, noQuestions) }
+        SessionStore<DatabaseSession>(process) { id, _ -> starting.await().sessions.connect(id, noQuestions) }
     private lateinit var files: AppFiles
 
     @Before
