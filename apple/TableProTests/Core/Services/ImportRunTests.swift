@@ -172,6 +172,27 @@ struct ImportStopResultTests {
         #expect(!value.question.contains("leaves them empty"))
     }
 
+    @Test("Where nothing rolls back, the question says a Stop leaves the emptied tables empty")
+    func stoppingLeavesTablesEmpty() {
+        var value = ledger()
+        value.holder = .none
+        value.currentState = .idle
+        #expect(!value.question.contains("leaves them empty"))
+
+        value.effects[1] = ImportFileEffect(
+            index: 1, table: "album", rollback: .nontransactional, admittedWrite: true, deletedRows: true, emptiedAhead: true
+        )
+        #expect(value.question.contains("so stopping now leaves them empty: album."))
+    }
+
+    @Test("Keys cleared for a delete that has not run yet leave only a rollback")
+    func clearedKeysCannotBeCommitted() {
+        var value = ledger()
+        value.clearsKeys = true
+        #expect(!value.canChooseCommit)
+        #expect(value.question.contains("can only be rolled back"))
+    }
+
     @Test("Duplicate target tables keep separate file counts")
     func duplicateTargets() {
         var value = ledger()

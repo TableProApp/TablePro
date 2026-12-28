@@ -15,7 +15,6 @@ enum TableTransferError: LocalizedError {
     case targetMissing(table: String)
     case noMatchingColumns(table: String)
     case contestedDestination(table: String, columns: [String])
-    case brokenForeignKey(table: String, constraint: String)
     case transferFailed(String)
 
     var errorDescription: String? {
@@ -37,8 +36,6 @@ enum TableTransferError: LocalizedError {
                 format: String(localized: "%1$@: more than one source column is mapped to %2$@."),
                 table,
                 columns.joined(separator: ", "))
-        case .brokenForeignKey(let table, let constraint):
-            return ForeignKeyRelaxation.brokenKeyMessage(table: table, constraint: constraint)
         case .transferFailed(let message):
             return String(format: String(localized: "Transfer failed: %@"), message)
         }
@@ -295,8 +292,11 @@ final class TableTransferService: ObservableObject {
             do {
                 try await transferTogether(
                     writes, tablesBefore: tablesBefore, from: source, request: request,
-                    keyChecks: unit.needsRelaxedKeys
-                        ? Self.keyChecks(for: writes, in: order, request: request, destinationDriver: destinationDriver)
+                    emptying: request.deleteExistingRows
+                        ? await emptying(of: unit, in: order, request: request, destinationDriver: destinationDriver)
+                        : nil,
+                    keyChecks: unit.needsRelaxedKeys && request.wrapInTransaction
+                        ? await order.keyChecks(for: unit.members, schema: request.destinationSchema, on: destinationDriver)
                         : [],
                     destinationDriver: destinationDriver, unreadableText: unreadableText)
             } catch {
@@ -313,6 +313,27 @@ final class TableTransferService: ObservableObject {
             try await owner.finishIdentityInsert()
             tablesBefore += writes.count
         }
+    }
+
+    // By position in the unit's tables, which are the ones transferred together.
+    private func emptying(
+        of unit: ForeignKeyWriteOrder.Unit,
+        in order: ForeignKeyWriteOrder,
+        request: Request,
+        destinationDriver: DatabaseDriver
+    ) async -> ForeignKeyWriteOrder.Emptying? {
+        guard request.wrapInTransaction, unit.needsRelaxedKeys,
+              let group = order.groups.first(where: { $0.members == unit.members }) else { return nil }
+        let positions = Dictionary(uniqueKeysWithValues: unit.members.enumerated().map { ($1, $0) })
+        let emptying = await order.emptying(
+            group, only: Set(unit.members), schema: request.destinationSchema, on: destinationDriver
+        )
+        return .init(
+            unlinks: emptying.unlinks.compactMap { unlink in
+                positions[unlink.member].map { .init(member: $0, columns: unlink.columns) }
+            },
+            deletes: emptying.deletes.compactMap { positions[$0] }
+        )
     }
 
     private func prepare(
@@ -368,31 +389,6 @@ final class TableTransferService: ObservableObject {
             .compactMap { column in
                 source.valueTypeExpression(for: column).map { ValueTypeItem(column: column.name, item: $0) }
             }
-    }
-
-    // Empty when a key cannot be counted, and then the destination's own checks stay on.
-    private static func keyChecks(
-        for writes: [TableWrite],
-        in order: ForeignKeyWriteOrder,
-        request: Request,
-        destinationDriver: DatabaseDriver
-    ) -> [KeyCheck] {
-        guard let plugin = destinationDriver.plugin else { return [] }
-        var checks: [KeyCheck] = []
-        for table in writes.map(\.object.name) {
-            guard let found = ObjectCopyPlanner.keyChecks(
-                on: table,
-                foreignKeys: EditableForeignKeyDefinition.grouping(order.foreignKeys[catalogName: table] ?? []),
-                schema: request.destinationSchema, driver: plugin, databaseType: request.destinationType
-            ) else { return [] }
-            checks += found.map { KeyCheck(table: table, check: $0) }
-        }
-        return checks
-    }
-
-    private struct KeyCheck {
-        let table: String
-        let check: ObjectCopyKeyCheck
     }
 
     struct CrossEngineColumnKinds {
@@ -522,7 +518,8 @@ final class TableTransferService: ObservableObject {
         tablesBefore: Int,
         from source: ExportDataSourceAdapter,
         request: Request,
-        keyChecks: [KeyCheck],
+        emptying: ForeignKeyWriteOrder.Emptying?,
+        keyChecks: [ForeignKeyCheck],
         destinationDriver: DatabaseDriver,
         unreadableText: UnreadableTextTally
     ) async throws {
@@ -557,11 +554,20 @@ final class TableTransferService: ObservableObject {
             state.transferredRows = startingCount + written.total
         }
         var emptyTables: [String] = []
+        var relaxed: RelaxedForeignKeys?
         do {
             // A Stop during BEGIN, which is shielded, lands before the delete.
             try checkCancellation()
             if request.deleteExistingRows {
-                for write in writes.reversed() {
+                // Only a rollback can put the cleared keys back.
+                let steps = owner.holdsOwnTransaction ? emptying : nil
+                for unlink in steps?.unlinks ?? [] {
+                    state.currentTable = writes[unlink.member].object.name
+                    try await writes[unlink.member].sink.clearColumnsInTargetTable(unlink.columns)
+                    try checkCancellation()
+                }
+                for position in steps?.deletes ?? writes.indices.reversed() {
+                    let write = writes[position]
                     state.currentTable = write.object.name
                     try await write.sink.deleteAllRowsFromTargetTable()
                     // The delete is the destructive half. A Stop arriving while it ran, or while an
@@ -570,28 +576,32 @@ final class TableTransferService: ObservableObject {
                     try checkCancellation()
                 }
             }
-            // After the deletes: a table outside the run that points at an emptied one keeps its own ON DELETE rule.
-            try await relaxingKeys(
-                // Only a rollback can take back rows that turn out to break a key.
-                owner.holdsOwnTransaction ? keyChecks : [], on: destinationDriver
-            ) {
-                for (offset, write) in writes.enumerated() {
-                    state.currentTable = write.object.name
-                    state.currentTableIndex = tablesBefore + offset + 1
-                    try checkCancellation()
-                    let wroteAnything = try await Self.copyRows(
-                        of: Self.exportTable(for: write.object, from: source, adding: write.valueTypes.map(\.item)),
-                        valueTypeColumns: write.valueTypes.map(\.column), from: source, into: write.sink,
-                        coercerFor: { @MainActor header in
-                            Self.crossEngineCoercer(
-                                for: header, mapping: write.mapping, request: request, kinds: write.columnKinds)
-                        },
-                        cancellation: cancellationFlag, written: written, unreadableText: unreadableText
-                    )
-                    if !wroteAnything { emptyTables.append(write.object.name) }
-                    // The throttle can hold back the last batches, and the commit below can take a while.
-                    state.transferredRows = startingCount + written.total
+            // After the deletes: a table outside the run that points at an emptied one keeps its own ON DELETE rule. And
+            // only where a rollback can take back rows that turn out to break a key.
+            if owner.holdsOwnTransaction {
+                relaxed = try await owner.withImportRead {
+                    try await RelaxedForeignKeys.open(keyChecks, on: destinationDriver) { cancellationFlag.isCancelled }
                 }
+            }
+            for (offset, write) in writes.enumerated() {
+                state.currentTable = write.object.name
+                state.currentTableIndex = tablesBefore + offset + 1
+                try checkCancellation()
+                let wroteAnything = try await Self.copyRows(
+                    of: Self.exportTable(for: write.object, from: source, adding: write.valueTypes.map(\.item)),
+                    valueTypeColumns: write.valueTypes.map(\.column), from: source, into: write.sink,
+                    coercerFor: { @MainActor header in
+                        Self.crossEngineCoercer(
+                            for: header, mapping: write.mapping, request: request, kinds: write.columnKinds)
+                    },
+                    cancellation: cancellationFlag, written: written, unreadableText: unreadableText
+                )
+                if !wroteAnything { emptyTables.append(write.object.name) }
+                // The throttle can hold back the last batches, and the commit below can take a while.
+                state.transferredRows = startingCount + written.total
+            }
+            try await relaxed?.settle { [flag = cancellationFlag] in
+                if flag.isCancelled { throw PluginImportCancellationError() }
             }
             // The last awaited write is not followed by a loop check, so without this a Stop during
             // it committed anyway and reported success.
@@ -600,6 +610,7 @@ final class TableTransferService: ObservableObject {
                 try await owner.commitTransaction()
             }
         } catch {
+            await relaxed?.close()
             if request.wrapInTransaction {
                 do {
                     try await owner.rollbackTransaction()
@@ -643,46 +654,6 @@ final class TableTransferService: ObservableObject {
         )
         table.addedSelectItems = items
         return table
-    }
-
-    // The destination's checks go off only for a driver that can turn them off, while every key can be counted and
-    // holds already: rows that broke one before this run would read as this run's. What replaces the checks is the
-    // same count again before the commit, since turning them back on checks nothing already written.
-    private func relaxingKeys(
-        _ keyChecks: [KeyCheck],
-        on driver: DatabaseDriver,
-        _ fill: () async throws -> Void
-    ) async throws {
-        guard !keyChecks.isEmpty, let plugin = driver.plugin else { return try await fill() }
-        let holds = try await ForeignKeyRelaxation.run(on: plugin, when: true) { relaxed in
-            guard relaxed else { return false }
-            return await keysHold(keyChecks, on: plugin)
-        }
-        try await ForeignKeyRelaxation.run(on: plugin, when: holds) { relaxed in
-            try await fill()
-            guard relaxed else { return }
-            // Counting a table this run filled can outlast the query timeout, which would take every row back.
-            try await BulkReadTimeout.lifted(on: [driver]) {
-                for key in keyChecks {
-                    try checkCancellation()
-                    guard try await ForeignKeyRelaxation.brokenRows(key.check, on: plugin) == 0 else {
-                        throw TableTransferError.brokenForeignKey(table: key.table, constraint: key.check.constraint)
-                    }
-                }
-            }
-        }
-    }
-
-    private func keysHold(_ keyChecks: [KeyCheck], on plugin: any PluginDatabaseDriver) async -> Bool {
-        for key in keyChecks {
-            do {
-                guard !isCancelled, try await ForeignKeyRelaxation.brokenRows(key.check, on: plugin) == 0 else { return false }
-            } catch {
-                Self.logger.warning("Transferring with foreign key checks on: \(error.publicLogShape, privacy: .public)")
-                return false
-            }
-        }
-        return true
     }
 
     // Off the main actor: building each row's dictionary, coercing it, mapping it and writing the INSERT text took main

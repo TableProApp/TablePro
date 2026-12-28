@@ -755,6 +755,7 @@ internal struct ObjectCopyRunner {
         progress: ObjectCopyProgress
     ) async throws -> DataResult {
         let manager = self.manager
+        let emptying = plan.emptying
         let clearGroups = plan.clearGroups
         let steps = plan.dataSteps
         let sourceType = request.source.databaseType
@@ -785,15 +786,29 @@ internal struct ObjectCopyRunner {
             result.joinedSessionTransaction = owner == .session
             // Checks stay on for the clears: a table outside the copy that references a cleared one
             // keeps its own ON DELETE rule, and MySQL cannot prove no other database holds one.
-            // In this phase's own transaction or the session's, so a clear never commits on its own.
+            // In this phase's own transaction or the session's, so a clear never commits on its own. A key is set to
+            // NULL only in this phase's own, where a rollback puts it back.
+            let unlinks = usesTransaction ? emptying?.unlinks ?? [] : []
             let cleared = await Self.execute(
-                clearGroups, on: targetPlugin, errorHandling: errorHandling, committingEach: nil, progress: progress
+                unlinks + clearGroups, on: targetPlugin, errorHandling: errorHandling, committingEach: nil, progress: progress
             )
             result.outcomes += cleared.outcomes.filter { $0.error != nil }
             result.cancelled = cleared.cancelled
             result.stopped = cleared.stopped
-            let clearsUnsettled = cleared.unsettledSession
+            var sessionIsUnsettled = cleared.unsettledSession
 
+            var emptiedKeys: RelaxedForeignKeys?
+            if !result.stopped, usesTransaction, !relaxesRows, let checks = emptying?.keyChecks {
+                do {
+                    emptiedKeys = try await RelaxedForeignKeys.open(
+                        checks, on: targetDriver, isStopped: { progress.isCancelled || Task.isCancelled }
+                    )
+                } catch {
+                    let ended = await transaction.rollback()
+                    await Self.closeIfUnsettled(true, on: targetDriver, after: ended.outcome)
+                    throw ended.error(after: error)
+                }
+            }
             if !result.stopped {
                 // Every table here was just created, so the checks cost nothing yet. One the account
                 // may not run, such as a SELECT on a write-only login, keeps the target's checks on.
@@ -824,6 +839,12 @@ internal struct ObjectCopyRunner {
                     }
                 }
             }
+            if let emptiedKeys {
+                if !result.stopped {
+                    await Self.settle(emptiedKeys, of: steps, into: &result, progress: progress)
+                }
+                if await !emptiedKeys.close() { sessionIsUnsettled = true }
+            }
             // Where DDL is transactional the restarts run before the commit, so one the account may not run takes the
             // rows back with it rather than leaving copied keys ahead of the sequence. PostgreSQL's setval outlives a
             // rollback, but it only moves a sequence forward, so a rolled-back run leaves a gap, never a collision.
@@ -841,7 +862,7 @@ internal struct ObjectCopyRunner {
             }
 
             let ended = await transaction.finish(keeping: !result.stopped)
-            await Self.closeIfUnsettled(clearsUnsettled, on: targetDriver, after: ended.outcome)
+            await Self.closeIfUnsettled(sessionIsUnsettled, on: targetDriver, after: ended.outcome)
             guard usesTransaction else { return result }
             switch ended.outcome {
             case .committed:
@@ -1117,9 +1138,9 @@ internal struct ObjectCopyRunner {
                 do {
                     guard let broken = try await ForeignKeyRelaxation.brokenRows(check, on: driver), broken > 0
                     else { continue }
-                    failure = ForeignKeyRelaxation.brokenKeyMessage(
+                    failure = BrokenForeignKeyError(
                         table: step.qualifiedTargetName, constraint: check.constraint
-                    )
+                    ).localizedDescription
                 } catch {
                     failure = error.localizedDescription
                 }
@@ -1127,6 +1148,28 @@ internal struct ObjectCopyRunner {
                 result.stopped = true
                 return
             }
+        }
+    }
+
+    nonisolated private static func settle(
+        _ keys: RelaxedForeignKeys,
+        of steps: [ObjectCopyTableStep],
+        into result: inout DataResult,
+        progress: ObjectCopyProgress
+    ) async {
+        do {
+            try await keys.settle { if progress.isCancelled || Task.isCancelled { throw CancellationError() } }
+        } catch {
+            result.stopped = true
+            guard !progress.isCancelled, !Task.isCancelled else {
+                result.cancelled = true
+                return
+            }
+            let table = (error as? BrokenForeignKeyError)?.table
+            guard let step = steps.first(where: { $0.targetTable == table }) ?? steps.last else { return }
+            result.outcomes.append(ObjectCopyObjectOutcome(
+                selection: step.selection, rowsCopied: 0, error: error.localizedDescription
+            ))
         }
     }
 

@@ -3,16 +3,16 @@
 
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::json;
-use tablepro_keys::encoding::AccountId;
+use tablepro_keys::encoding::{AccountId, TeamId, random_uuid};
 use tablepro_records::envelope::SecretKind;
 use tablepro_sync::api::key_flows::{DeviceFlows, TeamFlows};
-use tablepro_sync::api::scopes::Role;
+use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::team_library::{TeamConnection, TeamLibraryControl, TeamSecret, TeamSecrets};
 use uuid::Uuid;
 
 use super::device::Device;
 use super::harness::new_account;
-use super::team_library_sealed::{World, approve_all, sealed_world, unsealed_world, v};
+use super::team_library_sealed::{World, approve_all, joined, sealed_world, unsealed_world, v};
 
 const BEFORE: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00D1;
 const AFTER: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00D2;
@@ -74,7 +74,11 @@ async fn mover(world: &World) -> (AccountId, SecretString) {
 }
 
 async fn recovered(world: &World, account: AccountId, key: SecretString) -> Device {
-    let new = Device::with_team_library(&world.server, account, "dev_new", world.dir.path()).await;
+    recovered_on(world, account, key, "dev_new").await
+}
+
+async fn recovered_on(world: &World, account: AccountId, key: SecretString, row: &str) -> Device {
+    let new = Device::with_team_library(&world.server, account, row, world.dir.path()).await;
     new.pass().await;
     new.keys.recover(key).await.unwrap();
     new.approve().await;
@@ -155,4 +159,115 @@ async fn a_person_who_recovers_while_out_of_the_team_rotates_it_once_they_are_ba
     share(&new, &world, AFTER, "after").await;
 
     assert_eq!(password(&world.owner, &world, AFTER).await.as_deref(), Some("after"));
+}
+
+// The computer in between never synced, so nothing wrapped the team's key to the keys the last one has. That one asks,
+// and the owner's app rotates the team at its next sync.
+#[tokio::test]
+async fn two_recoveries_in_a_row_leave_the_team_s_passwords_readable_on_the_last_computer() {
+    for sealed in [false, true] {
+        let world = world(sealed).await;
+        let (account, key) = mover(&world).await;
+
+        recovered_on(&world, account, key.clone(), "dev_between").await;
+        world.server.set_rotation_due(world.team, true);
+        let last = recovered_on(&world, account, key, "dev_last").await;
+        last.pass().await;
+        let asked = world.server.stop_reports(world.team);
+        for _ in 0..3 {
+            last.pass().await;
+            world.owner.pass().await;
+        }
+        share(&world.owner, &world, AFTER, "after").await;
+
+        let keys = last.keys.team_keys(world.team).await.unwrap();
+        assert_eq!((keys.version, keys.rotation_due), (Some(v(2)), false), "{keys:?}");
+        assert_eq!(
+            asked
+                .iter()
+                .map(|report| (report.account, report.version))
+                .collect::<Vec<_>>(),
+            [(account, v(1))]
+        );
+        assert_eq!(password(&last, &world, BEFORE).await.as_deref(), Some("before"));
+        assert_eq!(password(&last, &world, AFTER).await.as_deref(), Some("after"));
+        assert!(world.server.stop_reports(world.team).is_empty());
+    }
+}
+
+// The person who created the team made every wrap of its first version under the keys they left. Their last computer
+// still takes the version another owner's app writes for it, and does not stop there.
+#[tokio::test]
+async fn a_team_s_creator_who_recovers_twice_gets_its_passwords_back_from_an_admin() {
+    // The creator may have rotated the team before, so their keys signed more than its first version.
+    for (sealed, rotated) in [(false, false), (false, true), (true, false), (true, true)] {
+        let case = format!("sealed {sealed}, rotated {rotated}");
+        let world = world(sealed).await;
+        let (creator, admin) = (new_account(), new_account());
+        let team = TeamId(random_uuid().unwrap());
+        let roster = [(creator, Role::Owner), (admin, Role::Admin)];
+        world.server.add_team(team, &roster);
+        world.server.set_library(team, sealed.then_some(LibraryState::Sealed));
+        let old = Device::with_team_library(&world.server, creator, "dev_old", world.dir.path()).await;
+        let key = old.genesis().await;
+        old.pass().await;
+        old.keys.create_team_keys(team).await.unwrap();
+        let admin = joined(&world.server, admin, "dev_admin", world.dir.path()).await;
+        old.pass().await;
+        old.keys.confirm_member(team, admin.account).await.unwrap();
+        admin.pass().await;
+        if rotated {
+            world.server.set_rotation_due(team, true);
+            old.pass().await;
+            admin.pass().await;
+            let keys = admin.keys.team_keys(team).await.unwrap();
+            assert_eq!(
+                (keys.version, keys.rotation_due),
+                (Some(v(2)), false),
+                "{case}, {keys:?}"
+            );
+        }
+        let world = World { team, ..world };
+        share(&old, &world, BEFORE, "before").await;
+        admin.pass().await;
+
+        recovered_on(&world, creator, key.clone(), "dev_between").await;
+        world.server.set_rotation_due(team, true);
+        let last = recovered_on(&world, creator, key, "dev_last").await;
+        for _ in 0..3 {
+            last.pass().await;
+            admin.pass().await;
+        }
+        share(&admin, &world, AFTER, "after").await;
+
+        let keys = last.keys.team_keys(team).await.unwrap();
+        let version = v(if rotated { 3 } else { 2 });
+        assert_eq!(
+            (keys.version, keys.rotation_due),
+            (Some(version), false),
+            "{case}, {keys:?}"
+        );
+        assert_eq!(password(&last, &world, BEFORE).await.as_deref(), Some("before"));
+        assert_eq!(password(&last, &world, AFTER).await.as_deref(), Some("after"));
+        assert!(world.server.stop_reports(team).is_empty());
+    }
+}
+
+// Only owners and admins read the report, so an editor's app leaves the rotation where it was.
+#[tokio::test]
+async fn a_teammate_who_manages_no_keys_rotates_nothing_for_a_computer_that_asks() {
+    let world = world(false).await;
+    let (account, key) = mover(&world).await;
+
+    recovered_on(&world, account, key.clone(), "dev_between").await;
+    world.server.set_rotation_due(world.team, true);
+    let last = recovered_on(&world, account, key, "dev_last").await;
+    for _ in 0..3 {
+        last.pass().await;
+        world.editor.pass().await;
+    }
+
+    let keys = world.editor.keys.team_keys(world.team).await.unwrap();
+    assert_eq!((keys.version, keys.rotation_due), (Some(v(1)), true), "{keys:?}");
+    assert!(keys.stopped.is_empty());
 }

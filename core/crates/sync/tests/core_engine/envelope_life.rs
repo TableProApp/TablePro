@@ -27,15 +27,15 @@ use super::team_library_sealed::{
     publish_connection, query, unsent,
 };
 
-fn envelope() -> String {
+pub(super) fn envelope() -> String {
     format!("{LIBRARY_CONNECTION}/{}/password", id(CONNECTION))
 }
 
-fn password_lives(world: &World) -> bool {
+pub(super) fn password_lives(world: &World) -> bool {
     world.row("secret_envelope", &envelope()).deleted.is_none()
 }
 
-fn revision(world: &World) -> u64 {
+pub(super) fn revision(world: &World) -> u64 {
     world.row(LIBRARY_CONNECTION, &id(CONNECTION)).revision
 }
 
@@ -44,7 +44,7 @@ async fn reads_password(device: &Device, world: &World) -> bool {
     secrets.unwrap().len() == 1
 }
 
-async fn passwords(device: &Device, world: &World) -> Vec<String> {
+pub(super) async fn passwords(device: &Device, world: &World) -> Vec<String> {
     let secrets = device.sync.team_connection_secrets(world.team, id(CONNECTION)).await;
     let secrets = secrets.unwrap();
     secrets
@@ -53,7 +53,7 @@ async fn passwords(device: &Device, world: &World) -> Vec<String> {
         .collect()
 }
 
-async fn remove(device: &Device, world: &World) -> TeamPublish {
+pub(super) async fn remove(device: &Device, world: &World) -> TeamPublish {
     let shop = TeamItemRef {
         kind: TeamLibraryKind::Connection,
         id: id(CONNECTION),
@@ -62,7 +62,7 @@ async fn remove(device: &Device, world: &World) -> TeamPublish {
 }
 
 // The team takes the connection's deletion, and the push of its password's is cut.
-async fn half_removed(world: &World) {
+pub(super) async fn half_removed(world: &World) {
     let before = revision(world);
     let (reached, release) = world.owner.wire.hold_next_password_deletion();
     tokio::join!(remove(&world.owner, world), async {
@@ -74,7 +74,7 @@ async fn half_removed(world: &World) {
 }
 
 // The connection beside another item, so the team is never empty.
-async fn shop_world(encrypted: bool) -> World {
+pub(super) async fn shop_world(encrypted: bool) -> World {
     let world = connection_world().await;
     publish(&world.editor, world.team, vec![query(SECOND, "Orders", "select 2")]).await;
     settle(&world).await;
@@ -86,7 +86,7 @@ async fn shop_world(encrypted: bool) -> World {
     world
 }
 
-async fn everyone_catches_up(world: &World) {
+pub(super) async fn everyone_catches_up(world: &World) {
     for _ in 0..3 {
         for device in [&world.owner, &world.editor, &world.viewer] {
             device.pass().await;
@@ -399,14 +399,14 @@ async fn killed_removing(world: &mut World, killed: Killed) {
     assert!(revision(world) > before && password_lives(world), "{killed:?}");
 }
 
-fn untouched() -> TeamSecrets {
+pub(super) fn untouched() -> TeamSecrets {
     TeamSecrets::Edit {
         set: Vec::new(),
         cleared: Vec::new(),
     }
 }
 
-async fn answer(device: &Device, choice: ConflictChoice) {
+pub(super) async fn answer(device: &Device, choice: ConflictChoice) {
     for conflict in device.sync.conflicts().await.unwrap() {
         let (key, digest) = (conflict.key, conflict.digest);
         device.sync.resolve_conflict(key, digest, choice).await.unwrap();
@@ -577,7 +577,7 @@ async fn a_connection_saved_again_before_the_answer_keeps_the_password() {
     }
 }
 
-fn copies_here(device: &Device, world: &World) -> usize {
+pub(super) fn copies_here(device: &Device, world: &World) -> usize {
     let scope = ScopeName::Team(world.team).wire();
     let store = device.store.as_ref().unwrap();
     let held = store
@@ -691,7 +691,7 @@ async fn a_connection_removed_and_added_again_offline_brings_no_password_back() 
     }
 }
 
-fn clearing() -> TeamSecrets {
+pub(super) fn clearing() -> TeamSecrets {
     TeamSecrets::Edit {
         set: Vec::new(),
         cleared: vec![SecretKind::Password],
@@ -832,9 +832,9 @@ impl Meets {
     }
 }
 
-const SAVED_PORT: u16 = 6000;
+pub(super) const SAVED_PORT: u16 = 6000;
 
-fn setting(value: &str) -> TeamSecrets {
+pub(super) fn setting(value: &str) -> TeamSecrets {
     TeamSecrets::Edit {
         set: vec![TeamSecret {
             kind: SecretKind::Password,
@@ -1111,19 +1111,19 @@ async fn keep_mine_sends_no_password_when_the_team_has_none_since_the_connection
             ] {
                 let case = format!("encrypted {encrypted}, {port}, {back:?}, {then:?}");
                 let world = keep_mine_over_one_added_back(encrypted, (name, port), back, then).await;
-                nobody_has_a_password(&world, &case).await;
+                nobody_has_a_password(&world, "Mine", &case).await;
             }
         }
     }
 }
 
-async fn nobody_has_a_password(world: &World, case: &str) {
+pub(super) async fn nobody_has_a_password(world: &World, name: &str, case: &str) {
     assert!(!password_lives(world), "{case}");
     assert!(nobody_reads_it(world).await, "{case}");
     for device in [&world.owner, &world.editor, &world.viewer] {
         assert_eq!(
             held_here(device, world).unwrap()["name"],
-            json!("Mine"),
+            json!(name),
             "{case}, {:?}",
             device.row
         );
@@ -1152,7 +1152,7 @@ async fn keep_mine_after_a_second_removal_sends_the_team_s_last_password() {
 
                 match value {
                     Some(value) => everyone_has(&world, "Mine", port, value, &case).await,
-                    None => nobody_has_a_password(&world, &case).await,
+                    None => nobody_has_a_password(&world, "Mine", &case).await,
                 }
             }
         }
@@ -1268,7 +1268,7 @@ impl Next {
     }
 }
 
-async fn added_back(world: &World, copy: TeamConnection) {
+pub(super) async fn added_back(world: &World, copy: TeamConnection) {
     publish_connection(&world.owner, world.team, copy).await;
     answer(&world.owner, ConflictChoice::KeepMine).await;
     world.owner.pass().await;
@@ -1280,14 +1280,14 @@ async fn asked_and_unsent(world: &World, case: &str) {
     assert_eq!(unsent(&world.editor).await, 1, "{case}");
 }
 
-fn held_here(device: &Device, world: &World) -> Option<serde_json::Value> {
+pub(super) fn held_here(device: &Device, world: &World) -> Option<serde_json::Value> {
     let store = device.store.as_ref().unwrap();
     let team = store.team_blocking(&ScopeName::Team(world.team).wire()).unwrap()?;
     let mut items = team.items.into_iter();
     items.find(|item| item.id == id(CONNECTION)).map(|item| item.fields)
 }
 
-async fn everyone_has(world: &World, name: &str, port: u16, value: &str, case: &str) {
+pub(super) async fn everyone_has(world: &World, name: &str, port: u16, value: &str, case: &str) {
     for device in [&world.owner, &world.editor, &world.viewer] {
         let held = held_here(device, world).unwrap_or_default();
         assert_eq!(
@@ -1510,7 +1510,7 @@ async fn a_tunnel_a_teammate_adds_with_the_connection_waits_beside_the_edit() {
     }
 }
 
-async fn refuse_all(device: &Device) {
+pub(super) async fn refuse_all(device: &Device) {
     for one in device.sync.approvals().await.unwrap() {
         device
             .sync

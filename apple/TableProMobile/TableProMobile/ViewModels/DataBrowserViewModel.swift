@@ -62,6 +62,8 @@ final class DataBrowserViewModel {
     @ObservationIgnored private var loadGeneration = 0
     @ObservationIgnored private var hasSeededFilters = false
     @ObservationIgnored private var foreignKeysRead = false
+    // A page names some columns, so one dropped elsewhere fails it until the next load reads the columns again.
+    @ObservationIgnored private var columnsMayBeStale = false
     // Bumped when what the count counts changes; a page turn, a sort or a page size change leaves it.
     @ObservationIgnored private var countEpoch = 0
     @ObservationIgnored private var countingEpoch: Int?
@@ -255,10 +257,11 @@ final class DataBrowserViewModel {
         session: ConnectionSession, table: TableInfo, isInitial: Bool, keepsRows: Bool, generation: Int
     ) async {
         do {
-            if columnDetails.isEmpty || isInitial {
+            if columnDetails.isEmpty || isInitial || columnsMayBeStale {
                 let fetched = try await session.driver.fetchColumns(table: table.name, schema: schema, database: database)
                 guard isCurrent(generation) else { return }
                 columnDetails = fetched
+                columnsMayBeStale = false
             }
 
             // A full value read by key would return another row's value where the key is not unique.
@@ -281,6 +284,7 @@ final class DataBrowserViewModel {
 
             if case .error(let err) = phase {
                 loadError = err
+                columnsMayBeStale = true
                 return
             }
             settleTotalRowsFromShortPage()
@@ -446,7 +450,12 @@ final class DataBrowserViewModel {
     }
 
     private func searchableColumns() -> [ColumnInfo] {
-        columns.filter { !Cell.holdsBytes(typeName: $0.typeName) }
+        // Before a page has landed only the catalog has the columns.
+        (columns.isEmpty ? columnDetails : columns).filter { column in
+            // MySQL refuses to cast a VECTOR to text, which would fail the whole search.
+            let isMySQLVector = SQLBuilder.speaksMySQLDialect(databaseType) && column.typeName.uppercased().hasPrefix("VECTOR")
+            return !isMySQLVector && !Cell.holdsBytes(typeName: column.typeName)
+        }
     }
 
     private func fetchTotalRows(session: ConnectionSession, table: TableInfo) async {
@@ -894,7 +903,11 @@ final class DataBrowserViewModel {
                 oracleRelease: SQLBuilder.oracleRelease(of: driver)
             )
         default:
-            query = "SELECT \(column) FROM \(table) WHERE \(predicate) LIMIT 1"
+            let floats = FilterColumnKind.cutFloatNames(
+                columnDetails.filter { $0.name == ref.column }, databaseType: databaseType
+            )
+            let items = [column] + SQLBuilder.wholeFloatItems(floats, for: databaseType)
+            query = "SELECT \(items.joined(separator: ", ")) FROM \(table) WHERE \(predicate) LIMIT 1"
         }
 
         let result = try await driver.execute(query: query)

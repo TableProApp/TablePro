@@ -226,12 +226,42 @@ impl KeyService {
                 return Ok(Step::Done);
             }
         }
+        // Only a holder that opens the version can rotate it. The next one an owner or admin writes for this device's
+        // report brings the key back, and the step runs again only when a marked member holds it.
+        if self.team_key_lost(team).await? {
+            return Ok(Step::Retry(keys.version.unwrap_or(Version::FIRST)));
+        }
         match self.rotate_team_owed(team, av, &marked).await {
             Err(SyncError::Rejected {
                 code: RejectedCode::CreateOnly,
             }) => Ok(Step::Retry(keys.version.unwrap_or(Version::FIRST))),
             other => other.map(|()| Step::Done),
         }
+    }
+
+    // The teams a flow named whose step has not run yet. What answers a report ends the step only once the step itself met
+    // the version it cannot open, so the report waits for it.
+    pub(crate) async fn steps_not_run(&self, txn: &mut dyn StateTxn) -> Result<Vec<TeamId>, SyncError> {
+        let mut teams = Vec::new();
+        for flow in team_step_flows(&mut *txn).await? {
+            let Some(Row::KeyPending(row)) = txn.get(&RowKey::KeyPending(flow)).await? else {
+                continue;
+            };
+            let steps = TeamSteps::decode(&row.state)?;
+            let ran = |team: &TeamId| {
+                steps.done.contains(team)
+                    || steps.stuck.contains(team)
+                    || steps.retry.iter().any(|(retried, _)| retried == team)
+            };
+            teams.extend(steps.held.iter().flatten().copied().filter(|team| !ran(team)));
+        }
+        Ok(teams)
+    }
+
+    async fn team_key_lost(&self, team: TeamId) -> Result<bool, SyncError> {
+        let _serial = self.serialized().await;
+        let mut txn = self.begin().await?;
+        self.team_key_out_of_reach(txn.as_mut(), team).await
     }
 
     // Due unless a holder of the version in force wrapped it to this account at `av` or later, by a wrap that verifies,
@@ -412,9 +442,9 @@ enum TeamRow {
 // Where one team's step stands after this pass.
 enum Step {
     Done,
-    // Met `create_only` while this device held the version named: waits for a pull past it.
+    // Met `create_only` while this device held the version named, or cannot open that version: waits for a pull past it.
     Retry(Version),
-    // A pull has not moved past the version a `create_only` was met at.
+    // A pull has not moved past the version named by an earlier `Retry`, or the team's row is not there to judge.
     Wait,
 }
 

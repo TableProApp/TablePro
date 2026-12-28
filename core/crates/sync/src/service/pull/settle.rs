@@ -148,7 +148,20 @@ impl ServiceSync {
             .map(|record| RecordKey::new(pull.scope, record.kind.clone(), record.record_id.clone()))
             .collect();
         let inputs = self.settle_inputs(&keys).await?;
-        self.drop_envelopes_before(pull.scope, &records).await?;
+        // By the last copy of each: a snapshot can bring an older one before it.
+        let mut lost = HashSet::new();
+        for (key, record) in keys.iter().zip(&records) {
+            if key.kind.known() != Some(Kind::SecretEnvelope) {
+                continue;
+            }
+            let judgement = pull.judge(Kind::SecretEnvelope, key, inputs.bases.get(key), record);
+            if matches!(judgement, Judgement::LocalWins) {
+                lost.insert(key.record_id.clone());
+            } else {
+                lost.remove(&key.record_id);
+            }
+        }
+        self.drop_envelopes_before(pull.scope, &records, &lost).await?;
         // One read of the stores for the page and the floor's copies alike, the one their writes are judged against.
         let locals = local_indexes(pull.scope, adapters, &records, &writes.repairs).await?;
         keep_repairs(pull, &locals, writes);
@@ -428,7 +441,13 @@ impl ServiceSync {
             .filter_map(|base| {
                 here.iter().find(|held| held.id == base.key.record_id)?;
                 // With none of the team's here, the store's is the person's own, which gives way to no later one.
-                let theirs = before.iter().find(|held| held.key == base.key)?.fields.clone()?;
+                let held = before.iter().find(|held| held.key == base.key)?;
+                let mut pulled = writes.bases.iter().rev();
+                let newer = pulled.find(|pulled| pulled.key == base.key && pulled.deleted.is_none());
+                if newer.is_none() && from_before_a_return(held, base, &stored, writes) {
+                    return None;
+                }
+                let theirs = newer.unwrap_or(held).fields.clone()?;
                 Some(TeamLibraryEnvelope {
                     id: base.key.record_id.clone(),
                     fields: theirs,
@@ -686,6 +705,30 @@ impl ServiceSync {
         }
         Ok(inputs)
     }
+}
+
+// Whether this device's copy of an envelope is from before a removal whose connection came back and went again with
+// nothing of it pulled here: `base` is what the page makes of the copy. The one the team had last is not known then.
+fn from_before_a_return(held: &BaseRow, base: &BaseRow, stored: &[BaseRow], writes: &PageWrites) -> bool {
+    let Some((_, connection, _)) = parse_envelope_id(&held.key.record_id) else {
+        return false;
+    };
+    let Some(removed) = stored.iter().find(|stored| {
+        stored.deleted == Some(DeletedReason::User) && library_ids_match(&stored.key.record_id, connection)
+    }) else {
+        return false;
+    };
+    if base.deleted.is_some() {
+        let versions = held.version.zip(base.version);
+        return held.epoch == base.epoch && versions.is_some_and(|(held, gone)| gone > held + 1);
+    }
+    writes.bases.iter().any(|base| {
+        base.key.kind.known() == Some(Kind::LibraryConnection)
+            && library_ids_match(&base.key.record_id, connection)
+            && base.deleted.is_some()
+            && base.epoch == removed.epoch
+            && base.revision > removed.revision
+    })
 }
 
 fn live_fields(base: Option<&BaseRow>) -> Option<&serde_json::Value> {

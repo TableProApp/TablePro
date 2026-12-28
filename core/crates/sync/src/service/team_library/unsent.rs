@@ -223,6 +223,7 @@ impl ServiceSync {
                 });
                 local.imports.clear();
                 local.kept_envelopes.clear();
+                local.agreed_envelopes.clear();
                 local.claims.retain(|claim| {
                     !reverted.iter().any(|key| {
                         claim.kind == key.0 && tablepro_records::record_id::library_ids_match(&claim.id, &key.1)
