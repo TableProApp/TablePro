@@ -173,11 +173,8 @@ public struct ExportDataTool: MCPToolImplementation {
             connectionId: connectionId,
             services: services
         )
-        let named = try await Self.namingColumns(
+        let statements = try await Self.settledByDriver(
             built, format: format, maxRows: maxRows, scope: scope, meta: meta, services: services
-        )
-        let statements = try await Self.boundByDriver(
-            named, maxRows: maxRows, scope: scope, meta: meta, services: services
         )
         let classifications = try Self.classify(statements, meta: meta, context: context)
 
@@ -338,6 +335,20 @@ public struct ExportDataTool: MCPToolImplementation {
         try statements.map { statement in
             try MCPStatementGate.classify(sql: statement.sql, meta: meta, allowsDestructive: false, context: context)
         }
+    }
+
+    private static func settledByDriver(
+        _ statements: [ExportStatement],
+        format: MCPExportFormat,
+        maxRows: Int,
+        scope: DatabaseScope,
+        meta: ToolConnectionMetadata,
+        services: MCPToolServices
+    ) async throws -> [ExportStatement] {
+        let named = try await namingColumns(
+            statements, format: format, maxRows: maxRows, scope: scope, meta: meta, services: services
+        )
+        return try await boundByDriver(named, maxRows: maxRows, scope: scope, meta: meta, services: services)
     }
 
     // A whole table is labelled by its name, and only a connection can say whether `SELECT *` returns what the format

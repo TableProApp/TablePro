@@ -40,7 +40,7 @@ extension MCPConnectionBridge {
     // in `shop.orders`.
     func exportedColumnNames(in table: String, scope: DatabaseScope, forInserts: Bool) async throws -> [String]? {
         let databaseType = try await ensureConnected(scope.connectionId)
-        guard forInserts || StarSelectList.canLeaveColumnsOut(databaseType) else { return nil }
+        guard StarSelectList.canLeaveColumnsOut(databaseType) else { return nil }
         let parts = table.split(separator: ".").map(String.init)
         let columns = try await DatabaseManager.shared.withMetadataDriver(scope: scope) { driver in
             try await driver.fetchColumns(table: parts.last ?? table, schema: parts.dropLast().last ?? scope.schema)

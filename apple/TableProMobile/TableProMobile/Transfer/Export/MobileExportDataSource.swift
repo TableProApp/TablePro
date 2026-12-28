@@ -113,15 +113,13 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
         databaseType == .mysql || databaseType == .mariadb
     }
 
-    // A failed read fails the table's export, so no file is written with a column missing.
+    // Asked of the driver, whose `SHOW FULL COLUMNS` DBLE, MyCat and ShardingSphere-Proxy answer where their
+    // INFORMATION_SCHEMA does not. A failed read fails the table's export, so no file is written with a column missing.
     private func columnsForStar(of object: PluginExportTable) async throws -> [String] {
         let key = Self.columnNamesKey(table: object.name, databaseName: object.databaseName)
         if let known = columnNamesForStar.withLock({ $0[key] }) { return known }
-        let columns = try await fetchColumns(table: object.name, databaseName: object.databaseName)
-        guard columns.isEmpty else { return Self.namesForStar(columns) }
-        // DBLE and ShardingSphere-Proxy list no columns in INFORMATION_SCHEMA and answer `SHOW FULL COLUMNS`.
-        let shown = try await driver.fetchColumns(table: object.name, schema: container(of: object))
-        let names = shown.contains { $0.isInvisible } ? shown.map(\.name) : []
+        let columns = try await driver.fetchColumns(table: object.name, schema: container(of: object))
+        let names = columns.contains { $0.isInvisible } ? columns.map(\.name) : []
         columnNamesForStar.withLock { $0[key] = names }
         return names
     }

@@ -173,19 +173,20 @@ struct MobileExportDataSourceTests {
         #expect(driver.executed == ["SELECT * FROM \"public\".\"t\""])
     }
 
-    private func invisibleKeyCatalog() -> StubExportCatalog {
-        var key = PluginColumnInfo(name: "my_row_id", dataType: "BIGINT", isNullable: false, isPrimaryKey: true)
-        key.isInvisible = true
-        let catalog = StubExportCatalog(databaseTypeId: "MySQL")
-        catalog.columns = ["t": [key, PluginColumnInfo(name: "name", dataType: "TEXT")]]
-        return catalog
+    private func driverWithInvisibleKey() -> RecordingTransferDriver {
+        let driver = RecordingTransferDriver()
+        driver.shownColumns = ["t": [
+            ColumnInfo(name: "my_row_id", typeName: "bigint", isPrimaryKey: true, ordinalPosition: 0, isInvisible: true),
+            ColumnInfo(name: "name", typeName: "text", ordinalPosition: 1)
+        ]]
+        return driver
     }
 
     @Test("A MySQL export names every column of a table with an invisible one, whole or narrowed")
     func invisibleColumnsAreExported() async throws {
-        let driver = RecordingTransferDriver()
+        let driver = driverWithInvisibleKey()
         let source = MobileExportDataSource(
-            catalog: invisibleKeyCatalog(), driver: driver, databaseType: .mysql, readOnly: false
+            catalog: StubExportCatalog(databaseTypeId: "MySQL"), driver: driver, databaseType: .mysql, readOnly: false
         )
         _ = try await collect(source.streamRows(for: table("t", schema: "shop")))
         _ = try await collect(source.streamRows(for: table("t", schema: "shop", scope: PluginExportRowScope(rowLimit: 5))))
@@ -197,25 +198,24 @@ struct MobileExportDataSourceTests {
         ])
     }
 
-    @Test("A proxy whose INFORMATION_SCHEMA lists no columns is asked through the driver, so none is left out")
-    func emptyCatalogAsksTheDriver() async throws {
+    @Test("The columns a format already read name the rows' columns too")
+    func bulkColumnReadNamesTheColumns() async throws {
+        var hidden = PluginColumnInfo(name: "note", dataType: "TEXT")
+        hidden.isInvisible = true
+        let catalog = StubExportCatalog(databaseTypeId: "MySQL")
+        catalog.columns = ["t": [PluginColumnInfo(name: "id", dataType: "INT"), hidden]]
         let driver = RecordingTransferDriver()
-        driver.shownColumns = ["orders": [
-            ColumnInfo(name: "id", typeName: "bigint", ordinalPosition: 0, isInvisible: true),
-            ColumnInfo(name: "total", typeName: "int", ordinalPosition: 1)
-        ]]
-        let source = MobileExportDataSource(
-            catalog: StubExportCatalog(databaseTypeId: "MySQL"), driver: driver, databaseType: .mysql, readOnly: false
-        )
-        _ = try await collect(source.streamRows(for: table("orders", schema: "shop")))
-        #expect(driver.executed == ["SELECT \"id\", \"total\" FROM \"shop\".\"orders\""])
+        let source = MobileExportDataSource(catalog: catalog, driver: driver, databaseType: .mariadb, readOnly: false)
+        _ = try await source.fetchAllColumns(databaseName: "")
+        _ = try await collect(source.streamRows(for: table("t", schema: "shop")))
+        #expect(driver.executed == ["SELECT \"id\", \"note\" FROM \"shop\".\"t\""])
     }
 
     @Test("An export on any other engine keeps `*`")
     func otherEnginesKeepTheStar() async throws {
-        let driver = RecordingTransferDriver()
+        let driver = driverWithInvisibleKey()
         let source = MobileExportDataSource(
-            catalog: invisibleKeyCatalog(), driver: driver, databaseType: .postgresql, readOnly: false
+            catalog: StubExportCatalog(), driver: driver, databaseType: .postgresql, readOnly: false
         )
         _ = try await collect(source.streamRows(for: table("t")))
         #expect(driver.executed == ["SELECT * FROM \"public\".\"t\""])
