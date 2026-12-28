@@ -31,6 +31,7 @@ extension MainContentCoordinator {
     func selectColumns(for tab: QueryTab, schema: SchemaColumnStore.Entry?) -> [String]? {
         guard let schema else { return nil }
         if let scoped = scopedColumns(for: tab, schema: schema) { return scoped }
+        guard !schema.hasInvisibleColumns else { return schema.columns }
         // A deferred column is spelled out in the select list, so the list cannot be `*`.
         return unloadedValuePlan(for: tab, selecting: schema.columns, schema: schema) == nil ? nil : schema.columns
     }

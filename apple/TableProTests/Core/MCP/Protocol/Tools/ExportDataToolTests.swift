@@ -276,6 +276,16 @@ struct ExportDataToolStatementTests {
         #expect(statements.last?.sql == "SELECT * FROM \"orders\" LIMIT 101")
     }
 
+    @Test("A table export names its columns where `*` would leave some out")
+    func tableExportNamesItsColumns() throws {
+        let statement = try ExportDataTool.tableStatement(
+            "shop.orders", columns: ["my_row_id", "total"], maxRows: 100, databaseType: .mysql
+        )
+        #expect(statement.label == "shop.orders")
+        #expect(statement.sql == "SELECT `my_row_id`, `total` FROM `shop`.`orders` LIMIT 101")
+        #expect(statement.unlimitedSelect == "SELECT `my_row_id`, `total` FROM `shop`.`orders`")
+    }
+
     @Test("Exporting whole tables on an engine with no SQL dialect is reported as unsupported")
     func tableExportsNeedADialect() async throws {
         for databaseType in [DatabaseType.redis, .mongodb, .etcd] {

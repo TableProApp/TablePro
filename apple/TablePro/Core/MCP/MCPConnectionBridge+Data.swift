@@ -36,6 +36,19 @@ extension MCPConnectionBridge {
         return driver.windowedStatement(select, columns: [], limit: limit, offset: 0)
     }
 
+    // The columns a whole-table export names, or nil where `SELECT *` returns them. `table` may name its container, as
+    // in `shop.orders`.
+    func exportedColumnNames(in table: String, scope: DatabaseScope, forInserts: Bool) async throws -> [String]? {
+        let databaseType = try await ensureConnected(scope.connectionId)
+        guard StarSelectList.canLeaveColumnsOut(databaseType) else { return nil }
+        let parts = table.split(separator: ".").map(String.init)
+        // On the session the SELECT runs on, where a temporary table can stand in front of a permanent one.
+        let columns = try await DatabaseManager.shared.withMetadataRead(scope: scope.sessionBound) { driver in
+            try await driver.fetchColumns(table: parts.last ?? table, schema: parts.dropLast().last ?? scope.schema)
+        }
+        return forInserts ? StarSelectList.insertedNames(over: columns) : StarSelectList.names(over: columns)
+    }
+
     func literalWriter(
         for connectionId: UUID
     ) async throws -> @Sendable (_ value: PluginCellValue, _ type: String) -> String? {
@@ -53,7 +66,9 @@ extension MCPConnectionBridge {
         let pagination = await MainActor.run { PluginManager.shared.paginationCapability(for: databaseType) }
         let limit = try MCPConnectionBridge.browseLimit(for: request, pagination: pagination)
 
-        let (sql, selected) = try await DatabaseManager.shared.withMetadataDriver(scope: scope) { driver -> (String, [String]?) in
+        // The columns named are the ones the session's own table has, a temporary one in front of a permanent one too.
+        let columnScope = StarSelectList.canLeaveColumnsOut(databaseType) ? scope.sessionBound : scope
+        let (sql, selected) = try await DatabaseManager.shared.withMetadataRead(scope: columnScope) { driver -> (String, [String]?) in
             let columnInfos = try await driver.fetchColumns(table: request.table, schema: schema)
             guard !columnInfos.isEmpty else {
                 throw DatabaseAccessError.notFound(
@@ -82,7 +97,7 @@ extension MCPConnectionBridge {
             // back to the requested columns.
             let selected = requested.map { projection in
                 projection + sortColumnNames.filter { !projection.contains($0) && names.contains($0) }
-            }
+            } ?? StarSelectList.names(over: columnInfos)
             guard !request.filters.isEmpty else {
                 let query = builder.buildBaseQuery(
                     tableName: request.table,

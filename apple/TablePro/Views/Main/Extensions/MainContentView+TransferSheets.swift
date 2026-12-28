@@ -41,7 +41,7 @@ extension MainContentView {
                         isPresented: dismissBinding,
                         mode: .queryResults(
                             connection: connectionWithCurrentDatabase,
-                            tableRows: coordinator.tabSessionRegistry.tableRows(for: tab.id),
+                            tableRows: coordinator.exportedRows(of: tab),
                             suggestedFileName: fileName,
                             fillUnloaded: coordinator.unloadedValueFill(for: tab),
                             hasMoreRows: tab.pagination.hasMoreRows

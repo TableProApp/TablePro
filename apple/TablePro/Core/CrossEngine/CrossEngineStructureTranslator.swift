@@ -230,6 +230,7 @@ internal enum CrossEngineStructureTranslator {
         translated.dropCatalogSpellings()
         /// `ON UPDATE CURRENT_TIMESTAMP` is MySQL's alone; no other engine has a column-level one.
         translated.onUpdate = targetFamily == .mysql ? column.onUpdate : nil
+        translated.isInvisible = targetFamily == .mysql && column.isInvisible
 
         /// Named by the spelling the source was read from, which is the one carrying its length:
         /// `character varying(5000)` says why a key was cut where `CHARACTER VARYING` does not.

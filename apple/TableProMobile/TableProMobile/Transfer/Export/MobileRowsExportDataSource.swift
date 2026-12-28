@@ -12,9 +12,12 @@ nonisolated struct ExportRowSet: Sendable {
     let rows: [[PluginCellValue]]
     // Per row, as `Row.valueTypes`; empty when no value has a type of its own.
     let valueTypes: [[Int: String]]
+    // Left out of an INSERT, which cannot set them.
+    let generatedColumns: Set<CatalogName>
 
     init(columns: [String], columnTypeNames: [String], rows: [[PluginCellValue]]) {
         valueTypes = []
+        generatedColumns = []
         self.columns = columns
         self.columnTypeNames = columnTypeNames
         self.rows = rows
@@ -24,12 +27,14 @@ nonisolated struct ExportRowSet: Sendable {
     init(
         columns: [ColumnInfo],
         cells: [[Cell]],
-        valueTypes: [[Int: String]] = []
+        valueTypes: [[Int: String]] = [],
+        generatedColumns: Set<CatalogName> = []
     ) throws(ClipboardExporter.IncompleteValues) {
         let incomplete = ClipboardExporter.incompleteColumns(columns: columns, rows: cells)
         guard incomplete.isEmpty else { throw ClipboardExporter.IncompleteValues(columns: incomplete) }
         self.columns = columns.map(\.name)
         self.columnTypeNames = columns.map(\.typeName)
+        self.generatedColumns = generatedColumns
         self.valueTypes = valueTypes.contains { !$0.isEmpty } ? valueTypes : []
         self.rows = cells.map { row in
             columns.indices.map { index -> PluginCellValue in
@@ -84,21 +89,24 @@ nonisolated final class MobileRowsExportDataSource: PluginExportDataSource, @unc
 
     // Pulled a slice at a time, so a writer that stops early never formats the rest.
     func streamRows(table: String, databaseName: String) -> AsyncThrowingStream<PluginStreamElement, Error> {
-        streamed(rowSet, typeColumns: nil, table: table)
+        streamed(rowSet, typeColumns: nil, table: table, leavingOut: [])
     }
 
     func streamRows(for object: PluginExportTable) -> AsyncThrowingStream<PluginStreamElement, Error> {
         guard object.readsValueTypes, !rowSet.valueTypes.isEmpty else {
-            return streamRows(table: object.name, databaseName: object.databaseName)
+            return streamed(rowSet, typeColumns: nil, table: object.name, leavingOut: object.unwrittenColumns)
         }
         let typed = rowSet.addingValueTypes()
-        return streamed(typed.rows, typeColumns: typed.typeColumns, table: object.name)
+        return streamed(
+            typed.rows, typeColumns: typed.typeColumns, table: object.name, leavingOut: object.unwrittenColumns
+        )
     }
 
     private func streamed(
         _ rowSet: ExportRowSet,
         typeColumns: [Int: Int]?,
-        table: String
+        table: String,
+        leavingOut unwritten: [String]
     ) -> AsyncThrowingStream<PluginStreamElement, Error> {
         let cursor = RowSliceCursor(total: rowSet.rows.count, sliceSize: Self.rowsPerElement)
         let rows = AsyncThrowingStream<PluginStreamElement, Error>(unfolding: {
@@ -117,11 +125,19 @@ nonisolated final class MobileRowsExportDataSource: PluginExportDataSource, @unc
                 return .rows(Array(rowSet.rows[range]))
             }
         })
-        return unreadableText.counting(rows, table: table)
+        return unreadableText.counting(
+            rows, table: table, rewriteFor: UnreadableTextTally.leavingOut(unwritten, then: nil)
+        )
     }
 
     func fetchApproximateRowCount(table: String, databaseName: String) async throws -> Int? {
         rowSet.rows.count
+    }
+
+    func fetchColumns(table: String, databaseName: String) async throws -> [PluginColumnInfo] {
+        zip(rowSet.columns, rowSet.columnTypeNames).filter { rowSet.generatedColumns.contains(CatalogName($0.0)) }.map {
+            PluginColumnInfo(name: $0.0, dataType: $0.1, isGenerated: true)
+        }
     }
 
     func fetchTableDDL(table: String, databaseName: String) async throws -> String {

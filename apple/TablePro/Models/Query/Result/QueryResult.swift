@@ -303,6 +303,7 @@ struct ColumnInfo: Identifiable, Hashable {
     let columnCheck: String?
 
     let identity: PluginIdentityOptions?
+    let isInvisible: Bool
 
     /// What a classifier reads. Every display reads `dataType`, and these differ on PostgreSQL:
     /// `status` is shown and `ENUM` is classified, `posint` is shown and `INTEGER` is classified.
@@ -329,7 +330,8 @@ struct ColumnInfo: Identifiable, Hashable {
         ddlCollation: String? = nil,
         classificationTypeName: String? = nil,
         columnCheck: String? = nil,
-        identity: PluginIdentityOptions? = nil
+        identity: PluginIdentityOptions? = nil,
+        isInvisible: Bool = false
     ) {
         self.name = name
         self.dataType = dataType
@@ -352,6 +354,7 @@ struct ColumnInfo: Identifiable, Hashable {
         self.classificationTypeName = classificationTypeName
         self.columnCheck = columnCheck
         self.identity = identity
+        self.isInvisible = isInvisible
     }
 }
 
