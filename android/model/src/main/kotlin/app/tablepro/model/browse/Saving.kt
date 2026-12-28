@@ -81,7 +81,7 @@ internal class RowSave(
         // A job of its own, so stopping it leaves its caller to say how it ended.
         val job =
             process.launch {
-                writes.during(RunningWrite(RunningWrite.Kind.Rows, table.connectionId, ::stop)) {
+                writes.during(RunningWrite(RunningWrite.Kind.Rows, table.connectionId) { stop() }) {
                     result =
                         try {
                             editor.save(rows, confirmed = true).toResult()
@@ -92,12 +92,19 @@ internal class RowSave(
                 }
             }
         sending = job
-        job.join()
+        try {
+            job.join()
+        } finally {
+            sending = null
+        }
         return result
     }
 
-    fun stop() {
-        sending?.cancel()
+    /** False when nothing is being sent. Otherwise [save] still returns how it ended. */
+    fun stop(): Boolean {
+        val job = sending ?: return false
+        job.cancel()
+        return true
     }
 
     sealed interface Result {

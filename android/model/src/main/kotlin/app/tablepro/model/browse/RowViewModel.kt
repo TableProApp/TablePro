@@ -191,8 +191,8 @@ public class RowViewModel
 
         /** Stops a save or a delete under way, which still says how it ended. */
         public fun stopSaving() {
-            preparing?.cancel()
-            save?.stop()
+            // Once it is sent, the row may be there, and only the answer says so.
+            if (save?.stop() != true) preparing?.cancel()
         }
 
         public fun dismissStep() {

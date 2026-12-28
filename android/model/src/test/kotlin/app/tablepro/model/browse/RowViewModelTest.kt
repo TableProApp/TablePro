@@ -5,8 +5,10 @@ import app.tablepro.ffi.EditLock
 import app.tablepro.model.MainDispatcherRule
 import app.tablepro.model.grid.GridCopied
 import app.tablepro.model.grid.GridSort
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import org.junit.After
@@ -326,6 +328,26 @@ class RowViewModelTest {
             row.confirmSave()
             row.uiState.reach { it == RowUiState.Done }
             assertEquals(2, shop.read("SELECT id FROM customers WHERE name = 'Ada'").size)
+        }
+
+    @Test
+    fun `a save that is stopped as it goes through is still shown as saved`() =
+        runBlocking<Unit> {
+            val row = open("customers", place = null)
+            row.editing { true }
+            row.type("name", "Ada")
+            // The table is told once the row is written, before the form has the answer.
+            val stopping =
+                launch(Dispatchers.Unconfined) {
+                    changes.of(address("customers")).first()
+                    row.stopSaving()
+                }
+
+            row.save()
+
+            stopping.join()
+            row.uiState.reach { it == RowUiState.Done }
+            assertEquals(1, shop.read("SELECT id FROM customers WHERE name = 'Ada'").size)
         }
 
     @Test

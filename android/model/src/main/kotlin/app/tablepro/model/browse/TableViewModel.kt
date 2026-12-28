@@ -220,7 +220,9 @@ public class TableViewModel
         public fun confirmDelete(): Unit = delete(isConfirmed = true)
 
         /** Stops a delete under way, which still says whether the rows are gone. */
-        public fun stopDelete(): Unit = save.stop()
+        public fun stopDelete() {
+            save.stop()
+        }
 
         public fun dismissDelete(): Unit = endDelete(null)
 
