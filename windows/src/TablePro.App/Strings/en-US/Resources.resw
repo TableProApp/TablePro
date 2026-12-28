@@ -9040,6 +9040,9 @@ New fingerprint: {2}</value>
   <data name="Error_sync_step_up_required" xml:space="preserve">
     <value>Confirm it's you, then try again.</value>
   </data>
+  <data name="Error_sync_account_choice" xml:space="preserve">
+    <value>Another account's data on this computer waits for your choice, so your queries stay on this computer. Choose Move my data or Start empty in Settings &gt; Sync.</value>
+  </data>
   <data name="Error_sync_device_not_approved" xml:space="preserve">
     <value>This computer isn't approved for your keys yet. Approve it from another device, or use your recovery key.</value>
   </data>
@@ -9131,10 +9134,10 @@ New fingerprint: {2}</value>
     <value>The connections went to the team without their passwords, because password sync is off for this team or on this computer.</value>
   </data>
   <data name="Error_sync_team_library_not_confirmed" xml:space="preserve">
-    <value>The connections went to the team without their passwords, because this computer doesn't hold the team key yet. An owner or admin needs to confirm you.</value>
+    <value>Passwords and encrypted items didn't go to the team, because this computer doesn't hold the team key yet. An owner or admin needs to confirm you.</value>
   </data>
   <data name="Error_sync_team_library_rotation_due" xml:space="preserve">
-    <value>The connections went to the team without their passwords, because the team key is being changed. Publish them again once a computer that holds the key has synced.</value>
+    <value>Passwords and encrypted items didn't go to the team, because the team key is being changed. Once a computer that holds the key has synced, queries go by themselves. Publish connections again to send their passwords.</value>
   </data>
   <data name="Error_sync_team_library_passwords_role" xml:space="preserve">
     <value>The connections went to the team without their passwords, because your role on this team doesn't share passwords.</value>
@@ -9168,6 +9171,12 @@ New fingerprint: {2}</value>
   </data>
   <data name="Error_sync_team_library_only_on_this_computer" xml:space="preserve">
     <value>This query wouldn't sync outside the team, because its connection isn't in your list or stays on this computer. The team keeps its copy.</value>
+  </data>
+  <data name="Error_sync_team_library_not_in_icloud" xml:space="preserve">
+    <value>The team keeps its copy until iCloud has this query too.</value>
+  </data>
+  <data name="Error_sync_team_library_came_back" xml:space="preserve">
+    <value>This query was deleted in the other place, so TablePro put it back.</value>
   </data>
   <data name="Error_sync_team_library_encryption_off" xml:space="preserve">
     <value>Turn on encryption for this team before you share anything with it.</value>
