@@ -136,6 +136,12 @@ impl EditorSessionSlot {
             ..EditorSessionOptions::default()
         };
         match session.open_editor_session(options, cancel).await {
+            // Stopped too late to end the open: what the old session lost is
+            // still to be said if the tab goes back.
+            Ok(editor) if cancel.is_cancelled() && !lock(&self.state).untold.is_empty() => {
+                close_quietly(editor, close_timeout).await;
+                Err(AcquireError::Cancelled)
+            }
             Ok(editor) => match self.adopt(session, editor.clone()) {
                 Ok(()) => {
                     self.reach_database(session, editor, (statement_timeout, close_timeout), cancel)
@@ -649,9 +655,25 @@ pub(super) mod tests {
         assert_eq!(slot.database().as_deref(), Some("shop"));
     }
 
+    /// Stop the run once its new session is being opened.
+    async fn stopped_as_it_opens(
+        slot: &EditorSessionSlot,
+        session: &Arc<Session>,
+        connection: &tablepro_test_support::FakeConnection,
+    ) -> Result<Arc<dyn EditorSession>, AcquireError> {
+        let cancel = CancellationToken::new();
+        let stop = async {
+            while tablepro_test_support::CallCounters::get(&connection.counters().open_editor_session) < 2 {
+                tokio::task::yield_now().await;
+            }
+            cancel.cancel();
+        };
+        tokio::join!(slot.acquire(session, None, CLOSE, &cancel), stop).0
+    }
+
     #[tokio::test]
     async fn a_move_stopped_as_its_session_opens_keeps_the_old_one() {
-        use tablepro_test_support::{CallCounters, FakeReply};
+        use tablepro_test_support::FakeReply;
 
         let (shop, analytics) = (bound_to("shop"), bound_to("analytics"));
         let (session, connection) = session_answering(vec![
@@ -661,14 +683,7 @@ pub(super) mod tests {
         let (slot, first) = moved_from_shop(&session).await;
         assert_says_what_stays_behind(&slot, &session, "analytics").await;
 
-        let cancel = CancellationToken::new();
-        let stop = async {
-            while CallCounters::get(&connection.counters().open_editor_session) < 2 {
-                tokio::task::yield_now().await;
-            }
-            cancel.cancel();
-        };
-        let (stopped, ()) = tokio::join!(slot.acquire(&session, None, CLOSE, &cancel), stop);
+        let stopped = stopped_as_it_opens(&slot, &session, &connection).await;
         assert!(matches!(stopped, Err(AcquireError::Cancelled)), "{:?}", stopped.err());
 
         assert_eq!(slot.database().as_deref(), Some("analytics"));
@@ -679,6 +694,32 @@ pub(super) mod tests {
             .expect("the session in shop");
         assert_eq!(back.id(), first);
         assert_eq!(shop.close_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_stopped_move_from_a_lost_session_still_says_what_went() {
+        use tablepro_test_support::FakeReply;
+
+        let (shop, analytics) = (bound_to("shop"), bound_to("analytics"));
+        let (session, connection) = session_answering(vec![
+            FakeReply::ok(shop.clone()),
+            FakeReply::StoppedWith(Ok(analytics.clone())),
+        ]);
+        let (slot, _) = moved_from_shop(&session).await;
+        assert_says_what_stays_behind(&slot, &session, "analytics").await;
+        shop.lose();
+
+        let stopped = stopped_as_it_opens(&slot, &session, &connection).await;
+        assert!(matches!(stopped, Err(AcquireError::Cancelled)), "{:?}", stopped.err());
+        assert_eq!(analytics.close_count(), 1);
+
+        slot.set_database("shop".to_owned());
+        let refused = slot.acquire(&session, None, CLOSE, &CancellationToken::new()).await;
+        assert!(
+            matches!(refused, Err(AcquireError::SessionLost(_))),
+            "{:?}",
+            refused.err()
+        );
     }
 
     /// The run that stopped already said it, so losing the old connection
