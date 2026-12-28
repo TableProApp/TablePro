@@ -78,11 +78,13 @@ class PageActions(
 internal fun PagesBar(
     uiState: PagesUiState,
     actions: PageActions,
+    areOptionsOpen: Boolean,
+    onOpenOptions: (Boolean) -> Unit,
     onAdd: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) = BottomAppBar(
     modifier = modifier,
-    actions = { PageButtons(uiState, actions) },
+    actions = { PageButtons(uiState, actions, areOptionsOpen, onOpenOptions) },
     floatingActionButton =
         onAdd?.let {
             {
@@ -107,13 +109,17 @@ class PagesUiState(
     val canSeek: Boolean,
 )
 
-/** Back, the rows on the screen with the options for pages behind them, and on. */
+/**
+ * Back, the rows on the screen with the options for pages behind them, and on. The page keeps [areOptionsOpen], since
+ * turning the device moves these from one of its bars to the other.
+ */
 @Composable
 internal fun RowScope.PageButtons(
     uiState: PagesUiState,
     actions: PageActions,
+    areOptionsOpen: Boolean,
+    onOpenOptions: (Boolean) -> Unit,
 ) {
-    var isOpen by rememberSaveable { mutableStateOf(false) }
     val range = rangeText(uiState.view, uiState.rowsShown, uiState.rowCount)
     val label = stringResource(R.string.table_page_options, range)
     BarButton(
@@ -123,7 +129,7 @@ internal fun RowScope.PageButtons(
         enabled = uiState.view.offset > 0,
     )
     Box(Modifier.weight(1f, fill = false)) {
-        TextButton(onClick = { isOpen = true }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+        TextButton(onClick = { onOpenOptions(true) }, contentPadding = PaddingValues(horizontal = 12.dp)) {
             Text(
                 // How many there are is a tap away, and the rows here are not.
                 if (isLargeText() ||
@@ -138,8 +144,8 @@ internal fun RowScope.PageButtons(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (isOpen) {
-            PagesSheet(uiState.view, uiState.canSeek, uiState.rowCount, actions, onClose = { isOpen = false })
+        if (areOptionsOpen) {
+            PagesSheet(uiState.view, uiState.canSeek, uiState.rowCount, actions, onClose = { onOpenOptions(false) })
         }
     }
     BarButton(

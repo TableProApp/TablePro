@@ -17,12 +17,12 @@ import app.tablepro.R
 @Composable
 internal fun SayDialog(
     title: String,
-    body: String,
+    body: String?,
     onClose: () -> Unit,
 ) = AlertDialog(
     onDismissRequest = onClose,
     title = { Text(title) },
-    text = { Text(body, Modifier.verticalScroll(rememberScrollState())) },
+    text = body?.let { { Text(it, Modifier.verticalScroll(rememberScrollState())) } },
     confirmButton = { DialogButton(stringResource(R.string.close), onClose) },
 )
 
