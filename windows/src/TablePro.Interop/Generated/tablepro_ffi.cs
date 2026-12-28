@@ -55025,7 +55025,9 @@ class FfiConverterTypeQrModulesInfo: FfiConverterRustBuffer<QrModulesInfo> {
 internal record QueryCopyInfo (
     string Digest, 
     string Name, 
-    string? Keyword
+    string Query, 
+    string? Keyword, 
+    string? ConnectionId
 ) {
 }
 
@@ -55036,7 +55038,9 @@ class FfiConverterTypeQueryCopyInfo: FfiConverterRustBuffer<QueryCopyInfo> {
         return new QueryCopyInfo(
             Digest: FfiConverterString.INSTANCE.Read(stream),
             Name: FfiConverterString.INSTANCE.Read(stream),
-            Keyword: FfiConverterOptionalString.INSTANCE.Read(stream)
+            Query: FfiConverterString.INSTANCE.Read(stream),
+            Keyword: FfiConverterOptionalString.INSTANCE.Read(stream),
+            ConnectionId: FfiConverterOptionalString.INSTANCE.Read(stream)
         );
     }
 
@@ -55044,13 +55048,17 @@ class FfiConverterTypeQueryCopyInfo: FfiConverterRustBuffer<QueryCopyInfo> {
         return 0
             + FfiConverterString.INSTANCE.AllocationSize(value.Digest)
             + FfiConverterString.INSTANCE.AllocationSize(value.Name)
-            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Keyword);
+            + FfiConverterString.INSTANCE.AllocationSize(value.Query)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Keyword)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.ConnectionId);
     }
 
     public override void Write(QueryCopyInfo value, BigEndianStream stream) {
             FfiConverterString.INSTANCE.Write(value.Digest, stream);
             FfiConverterString.INSTANCE.Write(value.Name, stream);
+            FfiConverterString.INSTANCE.Write(value.Query, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.Keyword, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.ConnectionId, stream);
     }
 }
 
@@ -55133,6 +55141,7 @@ internal record QueryMoveStatusInfo (
     string? Name, 
     QueryPlaceTag From, 
     QueryPlaceTag To, 
+    bool HasSource, 
     QueryMoveStateTag State
 ) {
 }
@@ -55146,6 +55155,7 @@ class FfiConverterTypeQueryMoveStatusInfo: FfiConverterRustBuffer<QueryMoveStatu
             Name: FfiConverterOptionalString.INSTANCE.Read(stream),
             From: FfiConverterTypeQueryPlaceTag.INSTANCE.Read(stream),
             To: FfiConverterTypeQueryPlaceTag.INSTANCE.Read(stream),
+            HasSource: FfiConverterBoolean.INSTANCE.Read(stream),
             State: FfiConverterTypeQueryMoveStateTag.INSTANCE.Read(stream)
         );
     }
@@ -55156,6 +55166,7 @@ class FfiConverterTypeQueryMoveStatusInfo: FfiConverterRustBuffer<QueryMoveStatu
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Name)
             + FfiConverterTypeQueryPlaceTag.INSTANCE.AllocationSize(value.From)
             + FfiConverterTypeQueryPlaceTag.INSTANCE.AllocationSize(value.To)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.HasSource)
             + FfiConverterTypeQueryMoveStateTag.INSTANCE.AllocationSize(value.State);
     }
 
@@ -55164,6 +55175,7 @@ class FfiConverterTypeQueryMoveStatusInfo: FfiConverterRustBuffer<QueryMoveStatu
             FfiConverterOptionalString.INSTANCE.Write(value.Name, stream);
             FfiConverterTypeQueryPlaceTag.INSTANCE.Write(value.From, stream);
             FfiConverterTypeQueryPlaceTag.INSTANCE.Write(value.To, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.HasSource, stream);
             FfiConverterTypeQueryMoveStateTag.INSTANCE.Write(value.State, stream);
     }
 }
@@ -60331,7 +60343,8 @@ internal record TeamPublishInfo (
     uint Conflicts, 
     uint Unsent, 
     string? Problem, 
-    string? SecretsLeftOut = null
+    string? SecretsLeftOut = null, 
+    TeamLibraryItemRef[] LeftOut = null
 ) {
 }
 
@@ -60344,7 +60357,8 @@ class FfiConverterTypeTeamPublishInfo: FfiConverterRustBuffer<TeamPublishInfo> {
             Conflicts: FfiConverterUInt32.INSTANCE.Read(stream),
             Unsent: FfiConverterUInt32.INSTANCE.Read(stream),
             Problem: FfiConverterOptionalString.INSTANCE.Read(stream),
-            SecretsLeftOut: FfiConverterOptionalString.INSTANCE.Read(stream)
+            SecretsLeftOut: FfiConverterOptionalString.INSTANCE.Read(stream),
+            LeftOut: FfiConverterSequenceTypeTeamLibraryItemRef.INSTANCE.Read(stream)
         );
     }
 
@@ -60354,7 +60368,8 @@ class FfiConverterTypeTeamPublishInfo: FfiConverterRustBuffer<TeamPublishInfo> {
             + FfiConverterUInt32.INSTANCE.AllocationSize(value.Conflicts)
             + FfiConverterUInt32.INSTANCE.AllocationSize(value.Unsent)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Problem)
-            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.SecretsLeftOut);
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.SecretsLeftOut)
+            + FfiConverterSequenceTypeTeamLibraryItemRef.INSTANCE.AllocationSize(value.LeftOut);
     }
 
     public override void Write(TeamPublishInfo value, BigEndianStream stream) {
@@ -60363,6 +60378,7 @@ class FfiConverterTypeTeamPublishInfo: FfiConverterRustBuffer<TeamPublishInfo> {
             FfiConverterUInt32.INSTANCE.Write(value.Unsent, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.Problem, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.SecretsLeftOut, stream);
+            FfiConverterSequenceTypeTeamLibraryItemRef.INSTANCE.Write(value.LeftOut, stream);
     }
 }
 
@@ -74494,6 +74510,7 @@ internal record QueryMoveStateTag {
     public record Differs (
         QueryCopyInfo Source,
         QueryCopyInfo Target,
+        string[] Fields,
         bool SourceChanged,
         bool TargetChanged,
         bool KeepsBoth,
@@ -74526,6 +74543,7 @@ class FfiConverterTypeQueryMoveStateTag : FfiConverterRustBuffer<QueryMoveStateT
                 return new QueryMoveStateTag.Differs(
                     FfiConverterTypeQueryCopyInfo.INSTANCE.Read(stream),
                     FfiConverterTypeQueryCopyInfo.INSTANCE.Read(stream),
+                    FfiConverterSequenceString.INSTANCE.Read(stream),
                     FfiConverterBoolean.INSTANCE.Read(stream),
                     FfiConverterBoolean.INSTANCE.Read(stream),
                     FfiConverterBoolean.INSTANCE.Read(stream),
@@ -74552,6 +74570,7 @@ class FfiConverterTypeQueryMoveStateTag : FfiConverterRustBuffer<QueryMoveStateT
                 return 4
                     + FfiConverterTypeQueryCopyInfo.INSTANCE.AllocationSize(variant_value.Source)
                     + FfiConverterTypeQueryCopyInfo.INSTANCE.AllocationSize(variant_value.Target)
+                    + FfiConverterSequenceString.INSTANCE.AllocationSize(variant_value.Fields)
                     + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.SourceChanged)
                     + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.TargetChanged)
                     + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.KeepsBoth)
@@ -74578,6 +74597,7 @@ class FfiConverterTypeQueryMoveStateTag : FfiConverterRustBuffer<QueryMoveStateT
                 stream.WriteInt(3);
                 FfiConverterTypeQueryCopyInfo.INSTANCE.Write(variant_value.Source, stream);
                 FfiConverterTypeQueryCopyInfo.INSTANCE.Write(variant_value.Target, stream);
+                FfiConverterSequenceString.INSTANCE.Write(variant_value.Fields, stream);
                 FfiConverterBoolean.INSTANCE.Write(variant_value.SourceChanged, stream);
                 FfiConverterBoolean.INSTANCE.Write(variant_value.TargetChanged, stream);
                 FfiConverterBoolean.INSTANCE.Write(variant_value.KeepsBoth, stream);
