@@ -19,12 +19,17 @@ class Messages(
 ) {
     private var current: Job? = null
 
+    /** The person went on to something else, where the message would come back as old news. */
+    fun clear() {
+        current?.cancel()
+    }
+
     fun show(
         text: String,
         actionLabel: String? = null,
         onAction: () -> Unit = {},
     ) {
-        current?.cancel()
+        clear()
         current =
             scope.launch {
                 val duration = if (actionLabel == null) SnackbarDuration.Short else SnackbarDuration.Long

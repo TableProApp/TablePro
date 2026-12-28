@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -68,7 +67,7 @@ class WorkspaceBarActions(
 
 /**
  * The bar the three lists share. It says which connection and which place the window looks at, and a tap on that picks
- * another place. A list adds [actions], and [items] above the connection's own in the menu.
+ * another place. A list puts its own [items] above the connection's in the menu.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,7 +78,6 @@ internal fun WorkspaceBar(
     scrolling: TopAppBarScrollBehavior,
     modifier: Modifier = Modifier,
     items: @Composable ColumnScope.(close: () -> Unit) -> Unit = {},
-    actions: @Composable RowScope.() -> Unit = {},
 ) = TopAppBar(
     title = {
         Box {
@@ -98,7 +96,6 @@ internal fun WorkspaceBar(
     modifier = modifier,
     navigationIcon = { BackButton(onBack) },
     actions = {
-        actions()
         Box {
             MoreMenu { close ->
                 items(close)

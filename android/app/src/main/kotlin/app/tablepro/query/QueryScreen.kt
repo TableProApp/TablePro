@@ -251,9 +251,10 @@ private fun ColumnScope.Editor(
 ) {
     val focus = remember { FocusRequester() }
     var wasOpened by rememberSaveable { mutableStateOf(false) }
+    val hasKeyboard = hasHardwareKeyboard()
     LaunchedEffect(field) {
-        // There is nothing to read in a new query, so the keyboard comes at once.
-        if (!wasOpened && field.text.isEmpty()) focus.requestFocus()
+        // There is nothing to read in a new query, so the keyboard comes at once. A real one is there to type on.
+        if (hasKeyboard || (!wasOpened && field.text.isEmpty())) focus.requestFocus()
         wasOpened = true
     }
     val results = query.results?.takeIf { query.running == null && it !== text.closedError }

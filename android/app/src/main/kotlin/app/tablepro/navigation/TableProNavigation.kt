@@ -53,7 +53,10 @@ fun TableProNavigation(
     val command by connections.command.collectAsStateWithLifecycle()
     val question by window.question.collectAsStateWithLifecycle()
 
-    fun open(connectionId: String) = backStack.open(Workspace(connectionId))
+    fun open(connectionId: String) {
+        messages.clear()
+        backStack.open(Workspace(connectionId))
+    }
 
     fun showDetails(connectionId: String) {
         backStack.removeAll { it is ConnectionDetails }

@@ -19,10 +19,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldValue.Hidden
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldValue.Visible
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.material3.adaptive.navigationsuite.rememberNavigationSuiteScaffoldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,7 +55,7 @@ import app.tablepro.browse.UnsavedChangesDialog
 import app.tablepro.browse.rememberUnsavedChanges
 import app.tablepro.common.PageBar
 import app.tablepro.common.Place
-import app.tablepro.common.hasRail
+import app.tablepro.common.isWideWindow
 import app.tablepro.ffi.SessionHealthTag
 import app.tablepro.interop.Environment
 import app.tablepro.model.browse.ObjectsViewModel
@@ -156,13 +159,16 @@ internal fun WorkspaceScreen(
     val shown = sections.pages.getValue(current)
     val status = uiState.status
     val isConnected = status is WorkspaceStatus.Connected
+    val hasRail = isWideWindow()
+    val suite = suiteType(hasRail)
     // A page needs the room the bar takes. The rail takes none it needs.
-    val hasBar = hasRail() || shown.entries.size == 1 || !isConnected
+    val hasBar = hasRail || shown.entries.size == 1 || !isConnected
     val bar = rememberNavigationSuiteScaffoldState(if (hasBar) Visible else Hidden)
     LaunchedEffect(bar, hasBar) { if (hasBar) bar.show() else bar.hide() }
 
     NavigationSuiteScaffold(
         modifier = modifier.onPreviewKeyEvent { isConnected && it.isNewQuery && true.also { sections.onNewQuery() } },
+        navigationSuiteType = suite,
         state = bar,
         primaryActionContent = { if (hasBar && isConnected) NewQueryButton(sections.onNewQuery) },
         navigationItems = {
@@ -172,6 +178,7 @@ internal fun WorkspaceScreen(
                     onClick = { onSelect(section) },
                     icon = { Icon(painterResource(section.icon), contentDescription = null) },
                     label = { Text(stringResource(section.label)) },
+                    navigationSuiteType = suite,
                 )
             }
         },
@@ -208,10 +215,19 @@ private fun Connected(
     }
 }
 
+/** Left alone Material puts a bar under a phone on its side, where the height is what is short. */
+@Composable
+private fun suiteType(hasRail: Boolean) =
+    if (hasRail) {
+        NavigationSuiteType.WideNavigationRailCollapsed
+    } else {
+        NavigationSuiteScaffoldDefaults.navigationSuiteType(currentWindowAdaptiveInfoV2())
+    }
+
 @Composable
 private fun NewQueryButton(onClick: () -> Unit) =
     // A rail does not center it over the sections by itself.
-    FloatingActionButton(onClick, if (hasRail()) Modifier.padding(start = 20.dp) else Modifier) {
+    FloatingActionButton(onClick, if (isWideWindow()) Modifier.padding(start = 20.dp) else Modifier) {
         Icon(painterResource(R.drawable.ic_add), stringResource(R.string.query_new))
     }
 

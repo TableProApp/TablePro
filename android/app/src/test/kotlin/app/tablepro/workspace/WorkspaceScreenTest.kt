@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
@@ -29,6 +30,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
 
 @RunWith(AndroidJUnit4::class)
 class WorkspaceScreenTest {
@@ -115,26 +117,46 @@ class WorkspaceScreenTest {
         compose.onNodeWithContentDescription("New query").assertDoesNotExist()
     }
 
-    /** Each section shows its own name, as the page its list would be. */
-    private fun pages(section: WorkspaceSection) =
-        SectionPages(listOf(NavEntry(Connections) { Text("The ${section.name}") }), onBack = {})
+    @Test
+    @Config(qualifiers = "w411dp-h914dp")
+    fun `on a phone a page has the room of the sections`() {
+        show(WorkspaceStatus.Connected(SessionHealthTag.Online), depth = 2)
 
-    private fun show(status: WorkspaceStatus) =
-        compose.setContent {
-            var current by remember { mutableStateOf(WorkspaceSection.Objects) }
-            TableProTheme {
-                WorkspaceScreen(
-                    uiState = WorkspaceUiState(shopConnection, status),
-                    sections =
-                        Sections(WorkspaceSection.entries.associateWith { pages(it) }) { asked += "new query" },
-                    current = current,
-                    onSelect = { current = it },
-                    onBack = { asked += "back" },
-                    onConnect = { asked += "connect" },
-                    onReconnect = { asked += "reconnect" },
-                    onForgetHostKey = { asked += "forget" },
-                    onEdit = { asked += "edit" },
-                )
-            }
+        compose.onNode(hasText("Queries") and isSelectable()).assertIsNotDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w914dp-h411dp-land")
+    fun `on a phone on its side the sections are beside the pages`() {
+        show(WorkspaceStatus.Connected(SessionHealthTag.Online), depth = 2)
+
+        compose.onNode(hasText("Queries") and isSelectable()).assertIsDisplayed()
+    }
+
+    /** Each section shows its own name, as the page its list would be. */
+    private fun pages(
+        section: WorkspaceSection,
+        depth: Int,
+    ) = SectionPages(List(depth) { NavEntry(Connections, it) { Text("The ${section.name}") } }, onBack = {})
+
+    private fun show(
+        status: WorkspaceStatus,
+        depth: Int = 1,
+    ) = compose.setContent {
+        var current by remember { mutableStateOf(WorkspaceSection.Objects) }
+        TableProTheme {
+            WorkspaceScreen(
+                uiState = WorkspaceUiState(shopConnection, status),
+                sections =
+                    Sections(WorkspaceSection.entries.associateWith { pages(it, depth) }) { asked += "new query" },
+                current = current,
+                onSelect = { current = it },
+                onBack = { asked += "back" },
+                onConnect = { asked += "connect" },
+                onReconnect = { asked += "reconnect" },
+                onForgetHostKey = { asked += "forget" },
+                onEdit = { asked += "edit" },
+            )
         }
+    }
 }

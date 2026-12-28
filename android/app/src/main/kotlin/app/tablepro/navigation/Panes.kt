@@ -12,6 +12,7 @@ import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldDefaults
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
 import androidx.compose.material3.adaptive.layout.PaneAdaptedValue
 import androidx.compose.material3.adaptive.layout.PaneExpansionState
+import androidx.compose.material3.adaptive.layout.PaneScaffoldDirective
 import androidx.compose.material3.adaptive.layout.ThreePaneScaffoldScope
 import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
 import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
@@ -52,15 +53,22 @@ internal fun rememberPanes(isAlone: Boolean = false): SceneStrategy<NavKey> {
     val isRoomy = window.windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXTRA_LARGE_LOWER_BOUND)
     return rememberListDetailSceneStrategy(
         directive =
-            material.copy(
+            PaneScaffoldDirective(
                 maxHorizontalPartitions =
                     when {
                         isAlone -> 1
                         isRoomy -> material.maxHorizontalPartitions
                         else -> min(material.maxHorizontalPartitions, 2)
                     },
+                horizontalPartitionSpacerSize = material.horizontalPartitionSpacerSize,
                 // A tall phone would get two half pages, one over the other.
                 maxVerticalPartitions = if (isMedium) material.maxVerticalPartitions else 1,
+                verticalPartitionSpacerSize = material.verticalPartitionSpacerSize,
+                defaultPanePreferredWidth = material.defaultPanePreferredWidth,
+                defaultPanePreferredHeight = material.defaultPanePreferredHeight,
+                excludedBounds = material.excludedBounds,
+                // It would put the cursor in the first field of a page, and the keyboard over the page.
+                shouldAutoFocusCurrentDestination = false,
             ),
         adaptStrategies =
             ListDetailPaneScaffoldDefaults.adaptStrategies(

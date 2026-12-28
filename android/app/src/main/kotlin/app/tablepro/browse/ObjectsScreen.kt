@@ -94,9 +94,15 @@ fun ObjectsScreen(
     Scaffold(
         modifier = modifier.nestedScroll(scrolling.nestedScrollConnection),
         topBar = {
-            WorkspaceBar(bar, on, onBack, scrolling) {
-                BarButton(R.drawable.ic_refresh, stringResource(R.string.objects_refresh), actions.onRefresh)
-            }
+            WorkspaceBar(
+                bar,
+                on,
+                onBack,
+                scrolling,
+                items = { close ->
+                    MenuAction(stringResource(R.string.objects_refresh), close, onClick = actions.onRefresh)
+                },
+            )
         },
     ) { insets ->
         val sides = insets.withoutTop()
