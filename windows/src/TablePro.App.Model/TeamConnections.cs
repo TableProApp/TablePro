@@ -55,6 +55,12 @@ public static class TeamConnections
         ];
     }
 
+    public static bool CanDelete(IReadOnlyList<TeamConnectionRow> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        return rows.Count > 0 && rows.All(row => row.CanWrite);
+    }
+
     // The same place as the core seals a team secret for: the server, the account, TLS and every SSH hop.
     public static bool SignsInAlike(TeamConnectionRow left, TeamConnectionRow right)
     {

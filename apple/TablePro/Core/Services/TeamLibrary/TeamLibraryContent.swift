@@ -35,6 +35,9 @@ internal struct TeamLibraryQuery: Equatable, Identifiable, Sendable {
     let keyword: String?
     let folderName: String?
     let lastWriter: String?
+    let teamID: String
+    // As on `TeamLibraryConnection`.
+    let canWrite: Bool
 
     var detail: String? {
         lastWriter ?? folderName
@@ -139,7 +142,9 @@ internal struct TeamLibraryContent: Equatable, Sendable {
                         query: query.query,
                         keyword: query.keyword,
                         folderName: folder?.name,
-                        lastWriter: Self.writer(of: item)
+                        lastWriter: Self.writer(of: item),
+                        teamID: team.teamId,
+                        canWrite: team.canWrite
                     ), query.sortOrder)
                 case .folder:
                     continue

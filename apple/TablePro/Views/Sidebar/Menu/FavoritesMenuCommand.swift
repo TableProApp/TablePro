@@ -57,6 +57,8 @@ internal enum FavoritesMenuCommand: Equatable {
     case newFolder(parentId: UUID?)
     case deleteFolder(SQLFavoriteFolder)
 
+    case deleteTeamQuery(id: String)
+
     case newQuery
     case publishSavedQueriesToTeam(teamID: String)
     case resolveTeamLibraryConflicts

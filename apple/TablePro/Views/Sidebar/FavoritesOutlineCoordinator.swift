@@ -365,7 +365,8 @@ internal final class FavoritesOutlineCoordinator<Row: View>: NSObject, NSOutline
             activeDatabase: owner.input.activeDatabase,
             linkedFileGitStates: owner.input.linkedFileGitStates,
             linkedFolderGitStates: owner.input.linkedFolderGitStates,
-            sharesLinks: ShareAvailability.isAvailable
+            sharesLinks: ShareAvailability.isAvailable,
+            editableTeamQueryIds: Set(owner.input.teamQueries.filter(\.canWrite).map(\.id))
         )
     }
 
