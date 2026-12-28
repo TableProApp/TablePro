@@ -122,14 +122,15 @@ struct SQLStatementGeneratorRowMatchTextTests {
         #expect(keyless.parameters[2] as? String == "0.30000001192092896")
 
         let keyed = try generator(primaryKeyColumns: ["ratio"], textColumns: [], floatColumns: ["ratio"])
-        let update = try #require(try keyed.generateUpdateSQL(for: update()))
-        #expect(update.sql == "UPDATE `t` SET `qty` = ? WHERE `ratio` = ?")
-        #expect(update.parameters.last as? String == "0.30000001192092896")
+        let byKey = try #require(try keyed.generateUpdateSQL(for: update()))
+        #expect(byKey.sql == "UPDATE `t` SET `qty` = ? WHERE `ratio` = ?")
+        #expect(byKey.parameters.count == 2)
+        #expect(byKey.parameters[1] as? String == "0.30000001192092896")
 
         let delete = RowChange(rowID: .existing(0), type: .delete, cellChanges: [], originalRow: originalRow)
         let deletes = try keyed.generateStatements(
             from: [delete], insertedRowData: [:], deletedRowIDs: [.existing(0)], insertedRowIDs: []
         )
-        #expect(deletes.first?.parameters.first as? String == "0.30000001192092896")
+        #expect(deletes.first?.parameters[0] as? String == "0.30000001192092896")
     }
 }

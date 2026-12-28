@@ -345,9 +345,11 @@ struct RewindPlanner {
             guard let index = operation.columns.firstIndex(of: column), index < image.count else { return nil }
             held[index] = image[index]
         }
-        return RowLookup(
+        var lookup = RowLookup(
             query: ParameterizedStatement(sql: query, parameters: []), rowCount: 1, pinsRows: false, heldValues: held
         )
+        lookup.heldTypeNames = Array((record.columnTypeNames ?? [:]).values)
+        return lookup
     }
 
     private func keyedRead(of image: [PluginCellValue], for operation: RowWriteOperation) -> String? {

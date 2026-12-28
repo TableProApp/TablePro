@@ -20,14 +20,20 @@ enum MySQLServerValues {
         return name.split(separator: " ").first == "float"
     }
 
-    // A read sent with no parameters rather than nil parameters tells the driver to expect a FLOAT, which saves it
-    // reading the rows twice to find one.
-    static func readParameters(
-        typeNames: some Sequence<String>,
-        databaseType: DatabaseType,
-        server: PluginServerIdentity?
-    ) -> [Any?]? {
-        sendsWholeFloats(databaseType, server: server) && typeNames.contains(where: isFloatWithoutDecimals) ? [] : nil
+    // Whether to send a read with no parameters rather than nil ones, which tells the driver to expect a FLOAT and saves
+    // it reading the rows twice to find one.
+    static func expectsFloats(typeNames: [String], databaseType: DatabaseType, server: PluginServerIdentity?) -> Bool {
+        sendsWholeFloats(databaseType, server: server) && typeNames.contains(where: isFloatWithoutDecimals)
+    }
+
+    // Reads rows as a table tab does, so a FLOAT compares equal to the value the tab showed.
+    static func execute(query: String, typeNames: [String], on driver: DatabaseDriver) async throws -> QueryResult {
+        guard expectsFloats(
+            typeNames: typeNames, databaseType: driver.connection.type, server: driver.serverIdentity
+        ) else { return try await driver.execute(query: query) }
+        return try await driver.executeUserQuery(
+            query: query, rowCap: nil, parameters: [], context: PluginStatementContext()
+        )
     }
 
     private static func isServer(

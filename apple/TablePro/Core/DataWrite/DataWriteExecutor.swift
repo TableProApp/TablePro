@@ -428,7 +428,11 @@ enum DataWriteExecutor {
         let table = step.tableName ?? ""
         let rows: [[PluginCellValue]]
         do {
-            rows = try await fetch(lookup.query, on: driver).rows
+            rows = lookup.heldTypeNames.isEmpty
+                ? try await fetch(lookup.query, on: driver).rows
+                : try await MySQLServerValues.execute(
+                    query: lookup.query.sql, typeNames: lookup.heldTypeNames, on: driver
+                ).rows
         } catch {
             throw DataWriteError.changeRefused(
                 table: table,

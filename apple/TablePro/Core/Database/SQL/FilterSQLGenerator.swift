@@ -529,8 +529,12 @@ struct FilterSQLGenerator {
     // MARK: - Value Escaping
 
     private func renderLiteral(_ value: String, columnType: ColumnType?) -> RenderedLiteral {
-        guard !FilterOperand.readsAsNullLiteral(value, columnType: columnType) else { return .null }
         let trimmed = value.trimmingCharacters(in: .whitespaces)
+        // Ahead of the NULL keyword: `null` is a JSON value, and not the same as a column that holds NULL.
+        if comparesJSONByValue(columnType), MySQLJSONLiteral.isJSON(trimmed) {
+            return .value(MySQLJSONLiteral.cast(quotedLiteral(escapeStringValue(trimmed))))
+        }
+        guard !FilterOperand.readsAsNullLiteral(value, columnType: columnType) else { return .null }
 
         if let booleanLiteral = booleanLiteral(for: trimmed, columnType: columnType) {
             return .value(booleanLiteral)
@@ -548,8 +552,7 @@ struct FilterSQLGenerator {
             return .value(temporal)
         }
 
-        let literal = quotedLiteral(escapeStringValue(trimmed))
-        return .value(comparesJSONByValue(columnType) && MySQLJSONLiteral.isJSON(trimmed) ? MySQLJSONLiteral.cast(literal) : literal)
+        return .value(quotedLiteral(escapeStringValue(trimmed)))
     }
 
     private func comparesJSONByValue(_ columnType: ColumnType?) -> Bool {

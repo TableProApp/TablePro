@@ -580,13 +580,14 @@ struct FilterSQLGeneratorTests {
     }
 
     private func mysqlJSONClause(
-        _ op: TableProModels.FilterOperator, _ value: String, secondValue: String = "", typeName: String = "json"
+        _ op: TableProModels.FilterOperator, _ value: String, secondValue: String = "", typeName: String = "json",
+        databaseType: DatabaseType = .mysql
     ) -> String {
         let mysql = SQLDialectDescriptor(
             identifierQuote: "`", keywords: [], functions: [], dataTypes: [], likeEscapeStyle: .implicit
         )
         let filter = TableFilter(columnName: "doc", filterOperator: op, value: value, secondValue: secondValue)
-        return FilterSQLGenerator(dialect: mysql, databaseType: .mysql)
+        return FilterSQLGenerator(dialect: mysql, databaseType: databaseType)
             .generateWhereClause(from: [filter], logicMode: .and, columns: [ColumnInfo(name: "doc", typeName: typeName)])
     }
 
@@ -609,6 +610,8 @@ struct FilterSQLGeneratorTests {
 
     @Test("MariaDB lists a JSON column as longtext, which is compared as text")
     func mariadbJSONStaysText() {
-        #expect(mysqlJSONClause(.equal, "5", typeName: "longtext") == "WHERE `doc` = '5'")
+        for databaseType in [DatabaseType.mysql, .mariadb] {
+            #expect(mysqlJSONClause(.equal, "5", typeName: "longtext", databaseType: databaseType) == "WHERE `doc` = '5'")
+        }
     }
 }

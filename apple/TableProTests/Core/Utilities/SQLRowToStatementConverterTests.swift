@@ -791,7 +791,7 @@ struct SQLRowToStatementConverterTests {
             primaryKeyColumns: [],
             databaseType: .mysql,
             rowMatchPolicy: RowMatchPolicy(floatColumns: ["ratio"]),
-            dialect: nil
+            dialect: Self.mysqlDialect
         )
         let result = converter.generateUpdates(rows: plain([["3.1415927", "1"]]))
         #expect(result.contains("SET `ratio` = '3.1415927'"))

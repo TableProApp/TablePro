@@ -7,15 +7,18 @@ struct MySQLServerValuesTests {
         PluginServerIdentity(product: product, version: nil, report: nil)
     }
 
-    @Test("A page with a FLOAT is sent with no parameters, any other with nil")
-    func readParameters() {
-        let float = MySQLServerValues.readParameters(typeNames: ["int", "FLOAT"], databaseType: .mysql, server: server("MySQL"))
-        #expect(float?.isEmpty == true)
-        for typeNames in [["int", "double"], ["float(7,2)"], []] {
-            #expect(MySQLServerValues.readParameters(typeNames: typeNames, databaseType: .mysql, server: nil) == nil)
-        }
-        #expect(MySQLServerValues.readParameters(typeNames: ["float"], databaseType: .postgresql, server: nil) == nil)
-        #expect(MySQLServerValues.readParameters(typeNames: ["float"], databaseType: .mysql, server: server("StarRocks")) == nil)
+    @Test("Only a FLOAT the server cuts is expected, on a server the driver reads in full", arguments: [
+        (["int", "FLOAT"], DatabaseType.mysql, "MySQL", true),
+        (["float unsigned"], .mysql, "MariaDB", true),
+        (["int", "double"], .mysql, "MySQL", false),
+        (["float(7,2)"], .mysql, "MySQL", false),
+        (["float"], .mysql, "StarRocks", false),
+        (["float"], .postgresql, "PostgreSQL", false)
+    ] as [([String], DatabaseType, String, Bool)])
+    func expectsFloats(typeNames: [String], databaseType: DatabaseType, product: String, expected: Bool) {
+        #expect(MySQLServerValues.expectsFloats(
+            typeNames: typeNames, databaseType: databaseType, server: server(product)
+        ) == expected)
     }
 
     @Test("The server answers before the connection's type does")

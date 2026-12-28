@@ -1826,28 +1826,37 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         return try prepared(stmt, sentAt)
     }
 
-    // Nil, with nothing run, for a result with no such column and for a statement the server or a proxy will not
-    // prepare. The caller closes the one it gets.
+    // Only a server or a proxy that prepares nothing: text in place of any other refusal would pass a cut value off as
+    // whole, and a save could then find another row. A save there is refused as well, since it is prepared too.
+    private static let unpreparedServerCodes: Set<UInt32> = [UInt32(ER_UNSUPPORTED_PS), UInt32(ER_UNKNOWN_COM_ERROR)]
+
+    // Nil, with nothing run, for a result with no such column. The caller closes the statement it gets.
     private func prepareWithCutFloats(
         _ query: String,
         on mysql: UnsafeMutablePointer<MYSQL>,
         generation: Int
     ) throws -> UnsafeMutablePointer<MYSQL_STMT>? {
-        guard let stmt = mysql_stmt_init(mysql) else { return nil }
-        guard query.withCString({ mysql_stmt_prepare(stmt, $0, UInt(query.utf8.count)) }) == 0 else {
-            defer { mysql_stmt_close(stmt) }
-            let failure = noting(getStmtError(stmt), generation: generation)
-            if cancellationGate.isCancelled(generation) || mysqlClientErrorCodes.contains(failure.code) { throw failure }
-            return nil
+        guard let stmt = mysql_stmt_init(mysql) else {
+            throw MariaDBPluginError(code: 0, message: "Failed to initialize prepared statement", sqlState: nil)
         }
-        guard mysql_stmt_param_count(stmt) == 0, let metadata = mysql_stmt_result_metadata(stmt) else {
+        do {
+            guard query.withCString({ mysql_stmt_prepare(stmt, $0, UInt(query.utf8.count)) }) == 0 else {
+                let failure = getStmtError(stmt)
+                guard Self.unpreparedServerCodes.contains(failure.code) else { throw noting(failure, generation: generation) }
+                mysql_stmt_close(stmt)
+                return nil
+            }
+            if cancellationGate.isCancelled(generation) { throw CancellationError() }
+        } catch {
             mysql_stmt_close(stmt)
-            return nil
+            throw error
         }
-        defer { mysql_free_result(metadata) }
+        // Some proxies describe the result only once it runs.
+        guard let metadata = mysql_stmt_result_metadata(stmt) else { return stmt }
         let columns = MariaDBCharacterSet.describeColumns(
             of: mysql_fetch_fields(metadata), count: Int(mysql_num_fields(metadata)), encoding: connectionEncoding
         )
+        mysql_free_result(metadata)
         guard columns.cutsFloats else {
             mysql_stmt_close(stmt)
             return nil
@@ -2053,12 +2062,23 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         return ParameterBindings(binds: binds, buffers: buffers)
     }
 
-    // Hands each row's cells to `onRow`, which answers whether to read on. The bytes are only valid inside it.
+    // One fetched row. Its bytes are valid until the next fetch.
+    private struct PreparedRow {
+        let binds: [MYSQL_BIND]
+        let buffers: [UnsafeMutableRawPointer]
+
+        func bytes(at column: Int) -> UnsafeRawBufferPointer? {
+            guard binds[column].is_null?.pointee != 1 else { return nil }
+            return UnsafeRawBufferPointer(start: buffers[column], count: Int(binds[column].length?.pointee ?? 0))
+        }
+    }
+
+    // `onRow` answers whether to read on.
     private func readPreparedRows(
         of stmt: UnsafeMutablePointer<MYSQL_STMT>,
         columns: MySQLResultColumns,
         generation: Int,
-        onRow: ((Int) -> UnsafeRawBufferPointer?) throws -> Bool
+        onRow: (PreparedRow) throws -> Bool
     ) throws {
         let numFields = columns.count
         var resultBinds: [MYSQL_BIND] = Array(repeating: MYSQL_BIND(), count: numFields)
@@ -2085,6 +2105,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
             resultBinds[i].buffer = buffer
             resultBinds[i].buffer_length = UInt(bufferSize)
             resultBinds[i].length = UnsafeMutablePointer<UInt>.allocate(capacity: 1)
+            resultBinds[i].length?.initialize(to: isFloat ? UInt(bufferSize) : 0)
             resultBinds[i].is_null = UnsafeMutablePointer<my_bool>.allocate(capacity: 1)
             resultBinds[i].error = UnsafeMutablePointer<my_bool>.allocate(capacity: 1)
         }
@@ -2123,12 +2144,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
                 }
             }
 
-            let readsOn = try onRow { index in
-                guard resultBinds[index].is_null?.pointee != 1 else { return nil }
-                let length = Int(resultBinds[index].length?.pointee ?? 0)
-                return UnsafeRawBufferPointer(start: resultBuffers[index], count: length)
-            }
-            guard readsOn else { return }
+            guard try onRow(PreparedRow(binds: resultBinds, buffers: resultBuffers)) else { return }
         }
     }
 
@@ -2147,7 +2163,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         byteLimit: Int?,
         generation: Int,
         sentAt: Date,
-        keep: ((Int) -> UnsafeRawBufferPointer?) -> Int
+        keep: (PreparedRow) -> Int
     ) throws -> PreparedRowTally {
         let maxRows = mysqlClampedRowCap(rowCap) ?? PluginRowLimits.emergencyMax
         let fetchLimit = maxRows == PluginRowLimits.emergencyMax ? maxRows : maxRows + 1
@@ -2160,7 +2176,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         /// returns a row proves the server produced one.
         var firstRowTime: TimeInterval?
 
-        try readPreparedRows(of: stmt, columns: columns, generation: generation) { value in
+        try readPreparedRows(of: stmt, columns: columns, generation: generation) { row in
             if firstRowTime == nil { firstRowTime = Date().timeIntervalSince(sentAt) }
             if cancellationGate.isCancelled(generation) { throw CancellationError() }
             if fetched >= fetchLimit {
@@ -2169,7 +2185,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
             }
             fetched += 1
             guard fetched <= maxRows else { return true }
-            bytes += keep(value)
+            bytes += keep(row)
             stoppedAtByteLimit = byteLimit.map { bytes > $0 } ?? false
             return !stoppedAtByteLimit
         }
@@ -2315,10 +2331,10 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         var rows: [[PluginCellValue]] = []
         let tally = try readCappedRows(
             of: stmt, columns: columns, rowCap: rowCap, byteLimit: byteLimit, generation: generation, sentAt: sentAt
-        ) { value in
-            let row = columns.row(encoding: connectionEncoding, value: value)
-            rows.append(row)
-            return byteLimit == nil ? 0 : mysqlDecodedByteCount(of: row)
+        ) { row in
+            let cells = columns.row(encoding: connectionEncoding, value: row.bytes(at:))
+            rows.append(cells)
+            return byteLimit == nil ? 0 : mysqlDecodedByteCount(of: cells)
         }
         let resultSetsNotShown = try consumeTrailingResults(of: stmt, generation: generation)
 
@@ -2352,8 +2368,8 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         sink.begin(columns: columns.names, columnTypeNames: columns.typeNames, columnKinds: nil)
         let tally = try readCappedRows(
             of: stmt, columns: columns, rowCap: rowCap, byteLimit: byteLimit, generation: generation, sentAt: sentAt
-        ) { value in
-            let bytes = columns.writeRow(encoding: connectionEncoding, into: sink, value: value)
+        ) { row in
+            let bytes = columns.writeRow(encoding: connectionEncoding, into: sink, value: row.bytes(at:))
             _ = sink.endRow()
             return bytes
         }
@@ -2528,24 +2544,24 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         )), to: continuation, stops: stops)
 
         var batch = PluginRowBatcher()
-        try readPreparedRows(of: stmt, columns: columns, generation: generation) { value in
-            if abort.isAborted || stops() {
-                killStatementOnServer(on: mysql, generation: generation)
-                return false
+        var isStopping = false
+        do {
+            try readPreparedRows(of: stmt, columns: columns, generation: generation) { row in
+                if isStopping { return true }
+                if abort.isAborted || stops() {
+                    // The rest is read while its buffers are still bound, so no later statement pays for the kill.
+                    isStopping = true
+                    killStatementOnServer(on: mysql, generation: generation)
+                    return true
+                }
+                if batch.append(columns.row(encoding: connectionEncoding, value: row.bytes(at:))),
+                   PluginRowStream.deliverBlocking(.rows(batch.rows), to: continuation, stops: stops) {
+                    batch.removeAll()
+                }
+                return true
             }
-            if batch.append(columns.row(encoding: connectionEncoding, value: value)),
-               PluginRowStream.deliverBlocking(.rows(batch.rows), to: continuation, stops: stops) {
-                batch.removeAll()
-            }
-            return true
-        }
-        if abort.isAborted || stops() {
-            // Read to the end here, so the kill's own error is seen and no later statement pays for it.
-            var status = mysql_stmt_fetch(stmt)
-            while status == 0 || status == MYSQL_DATA_TRUNCATED { status = mysql_stmt_fetch(stmt) }
-            if status == 1 { _ = noting(getStmtError(stmt), generation: generation) }
-            throw CancellationError()
-        }
+        } catch where isStopping {}
+        if isStopping || abort.isAborted || stops() { throw CancellationError() }
         let delivered = batch.isEmpty
             || PluginRowStream.deliverBlocking(.rows(batch.rows), to: continuation, stops: stops)
         try consumeTrailingResults(of: stmt, generation: generation)

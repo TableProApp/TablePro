@@ -1725,7 +1725,8 @@ extension MySQLPluginDriver {
     var providesColumnBatchSink: Bool { true }
 
     // The column-batch sink read (#4523): a plain user statement (no parameters, no read-only transaction, not Databend)
-    // writes each cell straight into the store, byte-identical to the row path. Every other shape keeps the frozen `[[PluginCellValue]]` path and replays it through the sink, so nothing regresses.
+    // writes each cell straight into the store, byte-identical to the row path. Every other shape keeps the frozen
+    // `[[PluginCellValue]]` path and replays it through the sink, so nothing regresses.
     func executeUserQuery(
         query: String,
         rowCap: Int?,

@@ -547,7 +547,14 @@ struct FilterSQLGeneratorColumnTypeTests {
     @Test("Text that is not JSON stays a string literal, which finds a JSON string")
     func plainTextIsNotCast() {
         #expect(Self.jsonCondition(.equal, "abc") == "`doc` = 'abc'")
-        #expect(Self.jsonCondition(.equal, "{\"a\": 'x'}") == "`doc` = '{\"a\": \\'x\\'}'")
+        #expect(Self.jsonCondition(.equal, "{\"a\": 'x'}") == "`doc` = '{\"a\": ''x''}'")
+    }
+
+    @Test("A JSON null is a value, and NULL is not")
+    func jsonNull() {
+        #expect(Self.jsonCondition(.equal, "null") == "`doc` = CAST('null' AS JSON)")
+        #expect(Self.jsonCondition(.equal, "NULL") == "`doc` IS NULL")
+        #expect(Self.jsonCondition(.inList, "null, NULL") == "(`doc` IN (CAST('null' AS JSON)) OR `doc` IS NULL)")
     }
 
     @Test("A JSON list keeps the commas inside its values")

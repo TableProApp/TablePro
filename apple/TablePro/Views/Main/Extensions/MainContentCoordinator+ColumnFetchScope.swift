@@ -249,10 +249,14 @@ extension MainContentCoordinator {
         services.databaseManager.driver(for: connectionId)?.serverIdentity
     }
 
-    // Nil for a read the driver needs no hint for.
-    func tableReadParameters(for tab: QueryTab) -> [Any?]? {
-        guard tab.tabType == .table, let columns = cachedSchemaColumns(for: tab) else { return nil }
-        return MySQLServerValues.readParameters(
+    // A view not read before counts, since the driver would run it twice to find a FLOAT, and a view can write.
+    func tableReadExpectsFloats(for tab: QueryTab) -> Bool {
+        guard tab.tabType == .table else { return false }
+        guard let columns = cachedSchemaColumns(for: tab) else {
+            return tab.tableContext.knowsView(named: tab.tableContext.tableName)
+                && MySQLServerValues.sendsWholeFloats(connection.type, server: serverIdentity)
+        }
+        return MySQLServerValues.expectsFloats(
             typeNames: columns.columnTypes.values.compactMap(\.rawType), databaseType: connection.type, server: serverIdentity
         )
     }

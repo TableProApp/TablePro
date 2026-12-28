@@ -175,6 +175,8 @@ struct RowLookup: Sendable {
     let check: ParameterizedStatement?
     // By position in the query's columns: what the one row found must still hold, or another writer changed it.
     let heldValues: [Int: PluginCellValue]
+    // The columns' types, when `heldValues` were read by a table tab.
+    var heldTypeNames: [String] = []
 
     init(
         query: ParameterizedStatement,
