@@ -382,7 +382,7 @@ internal static class JsonFile
     {
         try
         {
-            using var stream = File.OpenRead(path);
+            using var stream = Open(path);
             return JsonSerializer.Deserialize(stream, type);
         }
         catch (Exception exception) when (exception is IOException or JsonException or UnauthorizedAccessException)
@@ -390,6 +390,10 @@ internal static class JsonFile
             return null;
         }
     }
+
+    // Shared for everything, so reading a file never makes another program's own open fail.
+    public static FileStream Open(string path) => HeldFile.Retry(
+        () => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
 
     // Written beside the file, then moved over it, so a crash mid-write leaves the old file whole.
     public static void Write<T>(string path, T value, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type)
@@ -401,13 +405,13 @@ internal static class JsonFile
         }
 
         var temporary = path + ".tmp";
-        using (var stream = File.Create(temporary))
+        using (var stream = HeldFile.Retry(() => File.Create(temporary)))
         {
             JsonSerializer.Serialize(stream, value, type);
             // On disk before the rename is, so a power cut after the move cannot leave a file of zeros.
             stream.Flush(flushToDisk: true);
         }
 
-        File.Move(temporary, path, overwrite: true);
+        HeldFile.Retry(() => File.Move(temporary, path, overwrite: true));
     }
 }

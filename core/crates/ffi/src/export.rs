@@ -792,7 +792,7 @@ impl PartFile {
 
     // A rename replaces the file that was there in one step.
     pub(crate) fn place(&self) -> Result<(), CoreError> {
-        std::fs::rename(&self.path, &self.target).map_err(|error| io_error(&self.target, &error))?;
+        tablepro_core::rename_over(&self.path, &self.target).map_err(|error| io_error(&self.target, &error))?;
         self.placed.store(true, Ordering::Release);
         Ok(())
     }

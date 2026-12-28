@@ -93,7 +93,7 @@ public static class SqlFile
         ArgumentException.ThrowIfNullOrEmpty(path);
         // Taken before the bytes, so a write in between reads as a change later rather than going unseen.
         var stamp = Stamp(path) ?? throw new FileNotFoundException(null, path);
-        var (text, format) = Decode(File.ReadAllBytes(path));
+        var (text, format) = Decode(HeldFile.Retry(() => File.ReadAllBytes(path)));
         return new SqlFileRead(text, format, stamp);
     }
 
@@ -154,15 +154,17 @@ public static class SqlFile
             }
 
             // Replace keeps the file's own attributes and access list, which a move would swap for the folder's.
-            if (File.Exists(full))
+            HeldFile.Retry(() =>
             {
-                File.Replace(temporary, full, destinationBackupFileName: null, ignoreMetadataErrors: false);
-            }
-            else
-            {
-                File.Move(temporary, full);
-            }
-
+                if (File.Exists(full))
+                {
+                    File.Replace(temporary, full, destinationBackupFileName: null, ignoreMetadataErrors: false);
+                }
+                else
+                {
+                    File.Move(temporary, full);
+                }
+            });
             moved = true;
         }
         finally
