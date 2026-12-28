@@ -6,9 +6,11 @@ import app.tablepro.ffi.ObjectKindTag
 import app.tablepro.model.MainDispatcherRule
 import app.tablepro.model.grid.CellContent
 import app.tablepro.model.grid.GridSort
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.toSet
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -188,24 +190,21 @@ class TableViewModelTest {
     fun `the page before stays until the next one is read`() =
         runBlocking<Unit> {
             val table = open("customers")
-            val first = table.read().page
+            table.read()
+            val pages =
+                // It watches from before the next page is asked for: that one can be here at once.
+                async(Dispatchers.Unconfined) {
+                    table.uiState
+                        .map { it.page?.view?.number }
+                        .transformWhile { number ->
+                            emit(number)
+                            number != 2L
+                        }.toSet()
+                }
 
             table.next()
 
-            val pages =
-                table.uiState
-                    .takeWhile { it.isReading || it.page === first }
-                    .map { it.page?.view?.number }
-                    .toSet()
-            assertEquals(
-                setOf(1L, 2L),
-                pages +
-                    table
-                        .read()
-                        .page
-                        ?.view
-                        ?.number,
-            )
+            assertEquals(setOf(1L, 2L), pages.await())
         }
 
     private fun open(
