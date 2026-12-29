@@ -21,6 +21,18 @@ struct PromptedPasswordKeyTests {
         #expect(DatabaseManager.promptCacheKey(for: orders) == DatabaseManager.promptCacheKey(for: billing))
     }
 
+    @Test("A token typed for one connection never becomes the password of another on the same profile")
+    func tokenIsNotSharedAsAPassword() {
+        let profileId = UUID()
+        var token = DatabaseConnection(name: "Azure", host: "azure.example.com", type: .mssql)
+        token.credentialMode = .profile(id: profileId)
+        token.additionalFields = ["mssqlAuthMethod": "entra", "entraSignIn": "token"]
+        var password = token
+        password.additionalFields = ["mssqlAuthMethod": "sql"]
+
+        #expect(DatabaseManager.promptCacheKey(for: token) != DatabaseManager.promptCacheKey(for: password))
+    }
+
     // A link's password was approved for that link's server, and the profile's answer opens every connection on it.
     @Test("A password a link carries never becomes the answer of a profile that asks every time")
     func linkPasswordIsNotShared() async throws {

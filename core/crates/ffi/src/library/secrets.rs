@@ -1,13 +1,15 @@
 use std::sync::Arc;
 
 use secrecy::SecretString;
+use tablepro_core::AuthMode;
 use tablepro_core::credentials::{SecretKind, SecretLookup, SecretVault};
 use tablepro_session::runtime::Tasks;
 use tablepro_storage::{ConnectionStore, SavedConnection, SecretOwner, english_secret_label};
 use uuid::Uuid;
 
 use super::form::opens_file;
-use super::{ConnectionLibrary, LibraryWrites, secret_error};
+use super::{ConnectionLibrary, ConnectionRecord, LibraryWrites, secret_error};
+use crate::drivers::AuthModeTag;
 use crate::error::CoreError;
 use crate::host::SecretDeletionTag;
 use crate::runtime::on_runtime;
@@ -47,8 +49,10 @@ pub(crate) async fn keep_proved_secrets(
     };
     for (kind, secret) in typed {
         // The connect asked for it because none was stored, so one stored now came from a save since. Only one key opens
-        // a file, and an SSH server refused what was stored before it took an answer, so both replace it.
-        if !replaces_stored && !matches!(vault.load(id, kind).await, Ok(SecretLookup::NotStored)) {
+        // a file, and an SSH server refused what was stored before it took an answer, so both replace it. A token is asked
+        // for again only once the stored one was turned down.
+        let is_token = kind == SecretKind::DatabasePassword && proved.login_mode() == AuthMode::EntraToken;
+        if !replaces_stored && !is_token && !matches!(vault.load(id, kind).await, Ok(SecretLookup::NotStored)) {
             continue;
         }
         let target = current.secret_target(kind);
@@ -124,12 +128,13 @@ impl ConnectionLibrary {
         .await
     }
 
-    // A server's password would become the key of a new file, and a file's key would go to a server, so an engine of
-    // the other kind starts with neither. Gone before the record changes, so no moment pairs the two.
+    // A server's password would become the key of a new file or go out as an access token, and a key or a token would go
+    // to a server as its password, so the other kind starts with none. Gone before the record changes, so no moment
+    // pairs the two.
     pub(super) async fn drop_password_of_other_kind(
         &self,
         id: Uuid,
-        driver_id: &str,
+        record: &ConnectionRecord,
     ) -> Result<Option<(SavedConnection, SecretString)>, CoreError> {
         let stored = self
             .blocking(move |store| {
@@ -137,7 +142,11 @@ impl ConnectionLibrary {
                 Ok(list.connections.iter().find(|saved| saved.id == id).cloned())
             })
             .await?;
-        let Some(stored) = stored.filter(|stored| opens_file(&stored.driver_id) != opens_file(driver_id)) else {
+        let changes_kind = |stored: &SavedConnection| {
+            opens_file(&stored.driver_id) != opens_file(&record.driver_id)
+                || (stored.login_mode() == AuthMode::EntraToken) != (record.auth_mode == AuthModeTag::EntraToken)
+        };
+        let Some(stored) = stored.filter(changes_kind) else {
             return Ok(None);
         };
         let vault = self.secrets.clone();

@@ -210,7 +210,7 @@ final class MSSQLPlugin: NSObject, TableProPlugin, DriverPlugin {
             )
         ),
         ConnectionField(id: "mssqlSchema", label: "Schema", placeholder: "dbo", defaultValue: "dbo")
-    ] + EntraAuthFields.standard(
+    ] + EntraAuthFields.browserOrToken(
         gatedBy: MSSQLConnectionOptions.AdditionalFieldKey.authMethod,
         value: MSSQLAuthMethod.entra.rawValue
     )

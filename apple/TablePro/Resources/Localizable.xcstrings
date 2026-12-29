@@ -92189,6 +92189,10 @@
         }
       }
     },
+    "Browser" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Browser Sign-In" : {
       "localizations" : {
         "fr" : {
@@ -187348,6 +187352,10 @@
         }
       }
     },
+    "Enter a Microsoft Entra ID access token." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Enter a name for the new table." : {
       "localizations" : {
         "fr" : {
@@ -188871,6 +188879,9 @@
           }
         }
       }
+    },
+    "Enter the Access Token for “%@”" : {
+
     },
     "Enter the address of jump host %lld." : {
       "localizations" : {
@@ -208782,6 +208793,9 @@
         }
       }
     },
+    "Finish the sign-in in your browser. This sheet closes when you're done." : {
+
+    },
     "Finish the reset and start empty?" : {
       "localizations" : {
         "fr" : {
@@ -216430,6 +216444,9 @@
           }
         }
       }
+    },
+    "Getting a code from Microsoft…" : {
+
     },
     "Getting Started" : {
       "localizations" : {
@@ -332120,6 +332137,9 @@
         }
       }
     },
+    "Prompt for Access Token" : {
+
+    },
     "Prompt for API token" : {
       "localizations" : {
         "fr" : {
@@ -372736,6 +372756,9 @@
         }
       }
     },
+    "Save Access Token" : {
+
+    },
     "Save Anyway" : {
       "localizations" : {
         "fr" : {
@@ -400691,6 +400714,8 @@
       }
     },
     "Sign In With" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -401939,6 +401964,9 @@
           }
         }
       }
+    },
+    "Signed in to Microsoft Entra ID. You can close this window and return to TablePro." : {
+
     },
     "Signed in to Vault. You can close this window and return to TablePro." : {
       "localizations" : {
@@ -428255,6 +428283,9 @@
         }
       }
     },
+    "TablePro could not listen for the browser's answer. Try again." : {
+
+    },
     "TablePro could not look up “%@” in DNS to find the AWS endpoint it points to. Check the network and try again." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -428378,6 +428409,9 @@
           }
         }
       }
+    },
+    "TablePro could not open your browser." : {
+
     },
     "TablePro could not reach %@ to see whether it offers TLS. Check that the server is running and reachable, then try again." : {
       "localizations" : {
@@ -440752,6 +440786,9 @@
           }
         }
       }
+    },
+    "The access token wasn’t accepted. Try again." : {
+
     },
     "The account that made this team key didn't hold the key before it, so this Mac won't use it." : {
       "localizations" : {
@@ -476384,6 +476421,9 @@
         }
       }
     },
+    "The sign-in did not finish. Close this window and try again in TablePro." : {
+
+    },
     "The sign-in wasn't finished in your browser in time. Try again." : {
       "localizations" : {
         "fr" : {
@@ -501036,6 +501076,10 @@
           }
         }
       }
+    },
+    "This isn't an access token. Enter only the token, without quotes or the JSON around it." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "This item changed again. Review the new version, then choose." : {
       "localizations" : {
@@ -529535,6 +529579,9 @@
           }
         }
       }
+    },
+    "Use a Code Instead" : {
+
     },
     "Use a Company Server" : {
       "localizations" : {

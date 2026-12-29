@@ -747,6 +747,80 @@ async fn a_change_of_engine_that_is_refused_keeps_the_server_and_its_password() 
     );
 }
 
+fn sql_server(auth_mode: AuthModeTag) -> ConnectionRecord {
+    ConnectionRecord {
+        driver_id: "mssql".to_owned(),
+        port: 1433,
+        auth_mode,
+        ..server()
+    }
+}
+
+// The password would go out as the token, and the token as the password.
+#[tokio::test]
+async fn a_stored_password_never_becomes_the_access_token_nor_the_token_a_password() {
+    for (from, to) in [
+        (AuthModeTag::Password, AuthModeTag::EntraToken),
+        (AuthModeTag::EntraToken, AuthModeTag::Password),
+        (AuthModeTag::EntraToken, AuthModeTag::Integrated),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let secrets = RefusingSecrets::default();
+        let core = core(dir.path(), secrets.clone());
+        let library = core.library().unwrap();
+        let saved = library.save(sql_server(from), with_password("old")).await.unwrap();
+        let held = || secrets.value(&saved.id, SecretKindTag::DatabasePassword);
+        let mut changed = saved.clone();
+        changed.auth_mode = to;
+
+        library.save(saved.clone(), ConnectionSecrets::default()).await.unwrap();
+        let unchanged = held();
+        library
+            .save(changed.clone(), ConnectionSecrets::default())
+            .await
+            .unwrap();
+        let left = held();
+        library.save(saved.clone(), with_password("old")).await.unwrap();
+        library.save(changed, with_password("new")).await.unwrap();
+
+        assert_eq!(unchanged.as_deref(), Some("old"), "{from:?} to {to:?}");
+        assert_eq!(left, None, "{from:?} to {to:?}");
+        assert_eq!(held().as_deref(), Some("new"), "{from:?} to {to:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_change_of_sign_in_that_is_refused_keeps_the_sign_in_and_its_secret() {
+    for (from, to) in [
+        (AuthModeTag::Password, AuthModeTag::EntraToken),
+        (AuthModeTag::EntraToken, AuthModeTag::Password),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let secrets = RefusingSecrets::default();
+        let core = core(dir.path(), secrets.clone());
+        let library = core.library().unwrap();
+        let saved = library.save(sql_server(from), with_password("old")).await.unwrap();
+        let mut changed = saved.clone();
+        changed.auth_mode = to;
+
+        secrets.refuse(&[SecretKindTag::SshPassword], false);
+        let ssh = ConnectionSecrets {
+            ssh_password: Some(SecretString::from("hop")),
+            ..with_password("new")
+        };
+        let refused = library.save(changed, ssh).await.unwrap_err();
+        let snapshot = library.snapshot().await.unwrap();
+
+        assert_eq!(refused.code(), "secret.locked");
+        assert_eq!(snapshot.connections[0].auth_mode, from);
+        assert_eq!(
+            secrets.value(&saved.id, SecretKindTag::DatabasePassword).as_deref(),
+            Some("old"),
+            "{from:?} to {to:?}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn an_edit_refused_at_its_second_secret_takes_back_the_first() {
     let dir = tempfile::tempdir().unwrap();

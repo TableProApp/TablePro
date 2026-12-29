@@ -235,7 +235,16 @@ struct EntraCredentialResolverTests {
 }
 
 struct EntraAuthFieldsTests {
-    private let fields = EntraAuthFields.standard(gatedBy: "mssqlAuthMethod", value: "entra")
+    private let fields = EntraAuthFields.browserOrToken(gatedBy: "mssqlAuthMethod", value: "entra")
+
+    @Test("A driver built before the choice existed offers the browser alone")
+    func olderDriversKeepTheBrowser() {
+        let older = EntraAuthFields.standard(gatedBy: "mssqlAuthMethod", value: "entra")
+        #expect(older.map(\.id) == [EntraField.tenantId, EntraField.clientId])
+        #expect(older.allSatisfy {
+            $0.visibleWhen == FieldVisibilityRule(fieldId: "mssqlAuthMethod", values: ["entra"])
+        })
+    }
 
     @Test("Sign In With follows the driver's Entra option, and the app registration follows Browser")
     func gatesTheFields() {

@@ -119,14 +119,16 @@ internal sealed class FakeConnectionView : IConnectionView<FakeDatabase>
 
     public void ShowCancelledKeepsTabs() => Shown.Add("cancelled, tabs kept");
 
-    public Task<SecretAnswer?> AskSecretAsync(SecretKind kind, Guid id, CancellationToken cancellationToken)
+    public Task<SecretAnswer?> AskSecretAsync(
+        SecretKind kind, PromptReason reason, Guid id, CancellationToken cancellationToken)
     {
-        Shown.Add($"asked {kind}");
+        Shown.Add(reason == PromptReason.NotStored ? $"asked {kind}" : $"asked {kind}, {reason}");
         return Task.FromResult(Answer(kind));
     }
 
-    public Task<SecretAnswer?> AskSecretAsync(SecretKind kind, SavedConnection copy, CancellationToken cancellationToken) =>
-        AskSecretAsync(kind, copy.Id ?? Guid.Empty, cancellationToken);
+    public Task<SecretAnswer?> AskSecretAsync(
+        SecretKind kind, PromptReason reason, SavedConnection copy, CancellationToken cancellationToken) =>
+        AskSecretAsync(kind, reason, copy.Id ?? Guid.Empty, cancellationToken);
 
     // The answers to the questions about a file's key, in turn; none left closes the question.
     public Queue<SecretAnswer> FileKeyAnswers { get; } = new();

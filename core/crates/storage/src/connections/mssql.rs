@@ -1,6 +1,6 @@
 use tablepro_core::AuthMode;
 
-use super::SavedConnection;
+use super::{SavedConnection, core_driver};
 
 const MSSQL: &str = "mssql";
 
@@ -9,22 +9,28 @@ const METHOD_FIELD: &str = "mssqlAuthMethod";
 const ENTRA_SIGN_IN_FIELD: &str = "entraSignIn";
 
 impl SavedConnection {
+    // The Apple apps' store names the engine as the Mac does.
+    fn is_sql_server(&self) -> bool {
+        core_driver(&self.driver_id) == MSSQL
+    }
+
     // How the connection signs in. `auth_mode` alone misses what a Mac wrote, so everything but the store and the sync
     // record reads this.
     pub fn login_mode(&self) -> AuthMode {
-        if self.driver_id != MSSQL || self.auth_mode != AuthMode::Password {
+        if !self.is_sql_server() || self.auth_mode != AuthMode::Password {
             return self.auth_mode;
         }
         let field = |key: &str| self.details.additional_fields.get(key).map(String::as_str);
-        match field(METHOD_FIELD) {
-            Some("windows") => AuthMode::Kerberos,
-            Some("entra") if field(ENTRA_SIGN_IN_FIELD) == Some("token") => AuthMode::EntraToken,
+        // A method of `windows` stays a password login: signing in with this computer's own ticket or account would
+        // need the person's consent on a shared connection first.
+        match (field(METHOD_FIELD), field(ENTRA_SIGN_IN_FIELD)) {
+            (Some("entra"), Some("token")) => AuthMode::EntraToken,
             _ => AuthMode::Password,
         }
     }
 
     pub fn set_login_mode(&mut self, mode: AuthMode) {
-        if self.driver_id != MSSQL {
+        if !self.is_sql_server() {
             self.auth_mode = mode;
             return;
         }
@@ -52,12 +58,17 @@ impl SavedConnection {
         }
     }
 
-    // A whole-library write carries the details a Mac edited beside the `auth_mode` it was last given. A method moved
-    // off Windows there takes the Kerberos mode with it, which would otherwise win over the new method.
+    // A whole-library write carries the details a Mac edited beside the `auth_mode` it was last given. A sign-in chosen
+    // there takes the Kerberos mode with it, which would otherwise win. `sql` on a record that named no method is no
+    // choice: a Mac's form starts from it.
     pub fn follow_login_fields(&mut self, before: &SavedConnection) {
-        let method = |saved: &SavedConnection| saved.details.additional_fields.get(METHOD_FIELD).cloned();
-        let now = method(self);
-        if self.driver_id == MSSQL && now != method(before) && now.as_deref() != Some("windows") {
+        let sign_in = |saved: &SavedConnection| {
+            [METHOD_FIELD, ENTRA_SIGN_IN_FIELD].map(|key| saved.details.additional_fields.get(key).cloned())
+        };
+        let (was, now) = (sign_in(before), sign_in(self));
+        let left_windows = was[0] != now[0] && was[0].as_deref() == Some("windows");
+        let chose_entra = was != now && now[0].as_deref() == Some("entra");
+        if self.is_sql_server() && (left_windows || chose_entra) {
             self.auth_mode = AuthMode::Password;
         }
     }
@@ -106,7 +117,7 @@ mod tests {
         let cases: [(&[(&str, &str)], AuthMode); 7] = [
             (&[], AuthMode::Password),
             (&[(METHOD_FIELD, "sql")], AuthMode::Password),
-            (&[(METHOD_FIELD, "windows")], AuthMode::Kerberos),
+            (&[(METHOD_FIELD, "windows")], AuthMode::Password),
             (&[(METHOD_FIELD, "entra")], AuthMode::Password),
             (
                 &[(METHOD_FIELD, "entra"), (ENTRA_SIGN_IN_FIELD, "browser")],
@@ -123,7 +134,9 @@ mod tests {
             ),
         ];
         for (fields, expected) in cases {
-            assert_eq!(connection("mssql", fields).login_mode(), expected, "{fields:?}");
+            for driver in ["mssql", "SQL Server"] {
+                assert_eq!(connection(driver, fields).login_mode(), expected, "{driver} {fields:?}");
+            }
         }
     }
 
@@ -216,20 +229,31 @@ mod tests {
     }
 
     #[test]
-    fn a_method_moved_off_windows_takes_the_kerberos_mode_with_it() {
-        let mut before = connection("mssql", &[]);
-        before.set_login_mode(AuthMode::Kerberos);
-        let mut moved = before.clone();
-        moved
-            .details
-            .additional_fields
-            .insert(METHOD_FIELD.to_owned(), "sql".to_owned());
-        let mut untouched = before.clone();
+    fn a_sign_in_chosen_on_a_mac_takes_the_kerberos_mode_with_it() {
+        type Fields = &'static [(&'static str, &'static str)];
+        let token: Fields = &[(METHOD_FIELD, "entra"), (ENTRA_SIGN_IN_FIELD, "token")];
+        let windows: Fields = &[(METHOD_FIELD, "windows")];
+        let cases: [(Fields, Fields, AuthMode); 7] = [
+            (windows, &[(METHOD_FIELD, "sql")], AuthMode::Password),
+            (windows, &[(METHOD_FIELD, "entra")], AuthMode::Password),
+            (windows, token, AuthMode::EntraToken),
+            (windows, windows, AuthMode::Kerberos),
+            (&[], token, AuthMode::EntraToken),
+            (&[(METHOD_FIELD, "entra")], token, AuthMode::EntraToken),
+            // A Mac shows a record with no method as `sql`, so a save there that changes something else adds it.
+            (&[], &[(METHOD_FIELD, "sql")], AuthMode::Kerberos),
+        ];
+        for driver in ["mssql", "SQL Server"] {
+            for (was, now, expected) in cases {
+                let mut before = connection(driver, was);
+                before.auth_mode = AuthMode::Kerberos;
+                let mut edited = connection(driver, now);
+                edited.auth_mode = AuthMode::Kerberos;
 
-        moved.follow_login_fields(&before);
-        untouched.follow_login_fields(&before);
+                edited.follow_login_fields(&before);
 
-        assert_eq!(moved.login_mode(), AuthMode::Password);
-        assert_eq!(untouched.login_mode(), AuthMode::Kerberos);
+                assert_eq!(edited.login_mode(), expected, "{driver} {was:?} {now:?}");
+            }
+        }
     }
 }

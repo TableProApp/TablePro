@@ -64,12 +64,12 @@ Up to `VerifyFull`, TLS is negotiated inside the TDS 7.4 pre-login exchange, aft
   - Windows: always, through SSPI and winauth 0.0.5, as the signed-in account. winauth asks SSPI for the NTLM package, so the login is NTLM even in a domain, and a domain that refuses NTLM refuses it. Kerberos on Windows is the next step of [core ADR 0005](../decisions/0005-sql-server-transport.md). An SSPI failure reaches the driver as an I/O error with no I/O kind, and is reported as `IntegratedAuth`.
 - **Microsoft Entra ID access token (`AuthMode::EntraToken`)**: a token the person already holds, issued for `https://database.windows.net/`, sent through tiberius's `AuthMethod::AADToken`. It is kept where the password is, and no user name or password goes out.
   - The pre-login asks for federated authentication, and LOGIN7 carries the token in its FEDAUTH feature extension, as UTF-16LE.
-  - tiberius sends the token in the clear when neither side asks for encryption, so the driver refuses it before dialing under TLS `Disable` (`AccessTokenNeedsTls`), over an SSH tunnel too. `Require` is allowed: it encrypts, and checks no certificate.
+  - tiberius sends the token in the clear when neither side asks for encryption, so the driver refuses it before dialing under TLS `Disable` and `Prefer` (`AccessTokenNeedsTls`), over an SSH tunnel too. `Require` is allowed: it encrypts, and checks no certificate.
   - Blanks around the token are trimmed. An empty one is `AccessTokenMissing`; one with a blank inside or a character outside ASCII is `AccessTokenInvalid`.
-  - A refusal (18456) is `AccessTokenRefused` in place of `Auth`, since an expired token is the usual cause.
+  - A refusal (18456) is `AccessTokenRefused` in place of `Auth`, since an expired token is the usual cause. A connect the person asked for then offers to take a new one, and a password or a token never stays stored for the other sign-in.
   - TablePro does not renew the token. Connections already open keep working after it expires; a new one, such as a reconnect, needs a new token.
   - sqlcmd takes no ready-made token, so the terminal opens no client for such a connection.
-  - The mode is kept as the Mac keeps it, in the connection's `mssqlAuthMethod` and `entraSignIn` fields (`SavedConnection::login_mode`). Signing in through the browser is on macOS and iOS alone, and such a connection reads as Password here.
+  - The mode is kept as the Mac keeps it, in the connection's `mssqlAuthMethod` and `entraSignIn` fields (`SavedConnection::login_mode`). The Apple apps' store names the engine `SQL Server`, so both names are read. Signing in through the browser is on macOS and iOS alone, and such a connection reads as Password here. So does the Mac's `windows` method without `AuthMode::Kerberos` beside it, since a shared connection must not use this computer's own ticket or account unasked.
 
 ### Kerberos inside Flatpak
 

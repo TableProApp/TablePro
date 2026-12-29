@@ -1506,6 +1506,52 @@ mod tests {
         assert_eq!(after_save.as_deref(), Some("saved since"));
     }
 
+    // The app asks for a token again once the server refused the stored one, so the one that logged in replaces it.
+    #[tokio::test]
+    async fn a_token_a_connect_proved_replaces_the_stored_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConnectionStore::new(&storage_paths(dir.path()));
+        let vault: Arc<dyn SecretVault> = Arc::new(Vault::default());
+        let tasks = runtime::tasks().unwrap();
+        let writes = LibraryWrites::default();
+        for (mode, expected) in [
+            (tablepro_core::AuthMode::EntraToken, "typed"),
+            (tablepro_core::AuthMode::Password, "stored"),
+        ] {
+            let mut saved = blank(Uuid::new_v4());
+            saved.driver_id = "mssql".to_owned();
+            saved.host = "db.internal".to_owned();
+            saved.set_login_mode(mode);
+            store.upsert_blocking(saved.clone()).unwrap();
+            for kind in [SecretKind::DatabasePassword, SecretKind::SshPassword] {
+                vault
+                    .store(saved.id, kind, &SecretString::from("stored"), "label")
+                    .await
+                    .unwrap();
+            }
+            let typed = [SecretKind::DatabasePassword, SecretKind::SshPassword]
+                .map(|kind| (kind, SecretString::from("typed")))
+                .to_vec();
+
+            keep_proved_secrets(&store, &vault, &writes, &tasks, &saved, typed, false).await;
+
+            let held = |kind| {
+                let vault = vault.clone();
+                async move { vault.load(saved.id, kind).await.unwrap().found().unwrap() }
+            };
+            assert_eq!(
+                held(SecretKind::DatabasePassword).await.expose_secret(),
+                expected,
+                "{mode:?}"
+            );
+            assert_eq!(
+                held(SecretKind::SshPassword).await.expose_secret(),
+                "stored",
+                "{mode:?}"
+            );
+        }
+    }
+
     // A key replaces a stored one, so a connect that ends after its file became a server must not reach that rule.
     #[tokio::test]
     async fn a_file_s_key_is_not_kept_for_the_server_its_connection_became() {

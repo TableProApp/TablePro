@@ -460,7 +460,7 @@ impl ConnectionLibrary {
             None => Vec::new(),
         };
         let dropped = match id {
-            Some(id) => self.drop_password_of_other_kind(id, &record.driver_id).await?,
+            Some(id) => self.drop_password_of_other_kind(id, &record).await?,
             None => None,
         };
         let written = self

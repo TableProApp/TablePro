@@ -572,16 +572,10 @@ public sealed class ConnectionDraft
         return new ConnectionSecrets(PasswordToStore(), sshPassword);
     }
 
-    // An access token left behind would go out as the password once the connection takes one again, so it is cleared.
-    private string? PasswordToStore()
-    {
-        if (AuthMode == AuthMode.Integrated)
-        {
-            return IsNew || KeepsPassword(AuthMode) ? null : string.Empty;
-        }
-
-        return KeepsPassword(AuthMode) && Password.Length == 0 ? null : Password;
-    }
+    // The core drops a stored password or token as the connection moves to the other, so an empty field is a login with
+    // no password, as on a new connection.
+    private string? PasswordToStore() =>
+        AuthMode == AuthMode.Integrated || (KeepsPassword(AuthMode) && Password.Length == 0) ? null : Password;
 
     // A list left as it was shown keeps its stored entries, so an import's several entries are not counted as an edit.
     private IReadOnlyList<string> JumpHostList()

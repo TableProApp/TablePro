@@ -72,10 +72,12 @@ public interface IConnectionView<TSession>
     void ShowCancelledKeepsTabs();
 
     // Null when the dialog was closed, which cancels the connect.
-    Task<SecretAnswer?> AskSecretAsync(SecretKind kind, Guid id, CancellationToken cancellationToken);
+    Task<SecretAnswer?> AskSecretAsync(
+        SecretKind kind, PromptReason reason, Guid id, CancellationToken cancellationToken);
 
     // The same for a team's copy, which the library does not hold.
-    Task<SecretAnswer?> AskSecretAsync(SecretKind kind, SavedConnection copy, CancellationToken cancellationToken);
+    Task<SecretAnswer?> AskSecretAsync(
+        SecretKind kind, PromptReason reason, SavedConnection copy, CancellationToken cancellationToken);
 
     // The same for the key of an encrypted file, which the question names.
     Task<SecretAnswer?> AskFileKeyAsync(PromptPurpose.FileKey question, CancellationToken cancellationToken);
@@ -111,6 +113,9 @@ public sealed class ConnectionLife<TSession>
     // The next connect is the person's, which may ask before a team row uses this computer's credentials.
     private bool _byPerson;
     private ConnectionSecrets _typed = ConnectionSecrets.None;
+    // What a connect started with when its access token was turned down. The next one the person asks for that would
+    // start the same way asks for a token first, rather than send that one again.
+    private ConnectionSecrets? _refused;
 
     public ConnectionLife(
         SessionConnection origin,
@@ -202,6 +207,7 @@ public sealed class ConnectionLife<TSession>
     // The core read the saved connection as the connect began, so one saved since takes a connect that starts over.
     public Task RestartConnectAsync()
     {
+        _refused = null;
         // A connect the user cancelled is still ending, and ends as cancelled.
         if (State != ConnectionState.Connecting
             || _connecting is not { } superseded
@@ -270,7 +276,7 @@ public sealed class ConnectionLife<TSession>
         try
         {
             var session = Origin.ConnectionId is { } id
-                ? await ConnectSavedAsync(id, typed, connecting.Token).ConfigureAwait(true)
+                ? await ConnectSavedAsync(id, typed, byPerson, connecting.Token).ConfigureAwait(true)
                 : Origin.TeamRow is { } row
                     ? await ConnectTeamRowAsync(row, byPerson, connecting.Token).ConfigureAwait(true)
                     : await OpenFileAsync(Origin.FilePath!, connecting.Token).ConfigureAwait(true);
@@ -287,6 +293,7 @@ public sealed class ConnectionLife<TSession>
             _view.ShowConnected(share, _restore, adopted: false);
             _restore = null;
             _keepOnCancel = false;
+            _refused = null;
         }
         catch (OperationCanceledException) when (ReferenceEquals(_connecting, connecting))
         {
@@ -344,13 +351,33 @@ public sealed class ConnectionLife<TSession>
             ?? throw new OperationCanceledException(cancellationToken);
     }
 
-    // A secret with none saved is asked for, as macOS asks; closing the dialog cancels the connect.
-    private async Task<TSession> ConnectSavedAsync(Guid id, ConnectionSecrets typed, CancellationToken cancellationToken)
+    // A secret with none saved is asked for, as macOS asks; closing the dialog cancels the connect. An access token the
+    // server turned down is asked for once more, when the person asked for the connect.
+    private async Task<TSession> ConnectSavedAsync(
+        Guid id, ConnectionSecrets typed, bool byPerson, CancellationToken cancellationToken)
     {
         var secrets = typed;
         var remembered = ConnectionSecrets.None;
         var prompted = new HashSet<SecretKind>();
         var replaced = new HashSet<string>(StringComparer.Ordinal);
+
+        async Task AskAsync(SecretKind kind, PromptReason reason)
+        {
+            _ = prompted.Add(kind);
+            var answer = await _view.AskSecretAsync(kind, reason, id, cancellationToken).ConfigureAwait(true)
+                ?? throw new OperationCanceledException(cancellationToken);
+            secrets = WithSecret(secrets, kind, answer.Secret);
+            if (answer.Save)
+            {
+                remembered = WithSecret(remembered, kind, answer.Secret);
+            }
+        }
+
+        if (byPerson && typed == _refused)
+        {
+            await AskAsync(SecretKind.DatabasePassword, PromptReason.Rejected).ConfigureAwait(true);
+        }
+
         while (true)
         {
             try
@@ -370,18 +397,23 @@ public sealed class ConnectionLife<TSession>
             catch (TableProException exception) when (exception.Code == "keyring.secret_not_stored")
             {
                 var kind = exception.Error.Secret ?? SecretKind.DatabasePassword;
-                if (!prompted.Add(kind))
+                if (prompted.Contains(kind))
                 {
                     throw;
                 }
 
-                var answer = await _view.AskSecretAsync(kind, id, cancellationToken).ConfigureAwait(true)
-                    ?? throw new OperationCanceledException(cancellationToken);
-                secrets = WithSecret(secrets, kind, answer.Secret);
-                if (answer.Save)
+                await AskAsync(kind, PromptReason.NotStored).ConfigureAwait(true);
+            }
+            catch (TableProException exception) when (AccessTokens.NeedsAnother(exception.Error))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                _refused = typed;
+                if (!byPerson || prompted.Contains(SecretKind.DatabasePassword))
                 {
-                    remembered = WithSecret(remembered, kind, answer.Secret);
+                    throw;
                 }
+
+                await AskAsync(SecretKind.DatabasePassword, PromptReason.Rejected).ConfigureAwait(true);
             }
             catch (TableProException exception) when (FileKeys.Question(exception.Error) is { } question)
             {
@@ -395,7 +427,7 @@ public sealed class ConnectionLife<TSession>
 
     // Read from the team at each connect. A row that would use this computer's credentials asks first, once per
     // destination; Cancel cancels the connect as closing a password prompt does. A secret the team keeps none of is
-    // asked for and lasts the session only.
+    // asked for and lasts the session only, as is an access token in place of one the server turned down.
     private async Task<TSession> ConnectTeamRowAsync(SessionTeamRow row, bool byPerson, CancellationToken cancellationToken)
     {
         var rows = _teamRows ?? throw new TableProException(TeamConnections.Gone);
@@ -417,9 +449,25 @@ public sealed class ConnectionLife<TSession>
             throw new TableProException(refusal);
         }
 
-        var secrets = await rows.SecretsAsync(found).ConfigureAwait(true) ?? ConnectionSecrets.None;
+        var kept = await rows.SecretsAsync(found).ConfigureAwait(true) ?? ConnectionSecrets.None;
+        var secrets = kept;
         var prompted = new HashSet<SecretKind>();
         var replaced = new HashSet<string>(StringComparer.Ordinal);
+
+        async Task AskAsync(SecretKind kind, PromptReason reason)
+        {
+            _ = prompted.Add(kind);
+            var answer = await _view.AskSecretAsync(kind, reason, found.Connection, cancellationToken).ConfigureAwait(true)
+                ?? throw new OperationCanceledException(cancellationToken);
+            secrets = WithSecret(secrets, kind, answer.Secret);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (byPerson && kept == _refused)
+        {
+            await AskAsync(SecretKind.DatabasePassword, PromptReason.Rejected).ConfigureAwait(true);
+        }
+
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -440,14 +488,23 @@ public sealed class ConnectionLife<TSession>
             catch (TableProException exception) when (exception.Code == "keyring.secret_not_stored")
             {
                 var kind = exception.Error.Secret ?? SecretKind.DatabasePassword;
-                if (!prompted.Add(kind))
+                if (prompted.Contains(kind))
                 {
                     throw;
                 }
 
-                var answer = await _view.AskSecretAsync(kind, found.Connection, cancellationToken).ConfigureAwait(true)
-                    ?? throw new OperationCanceledException(cancellationToken);
-                secrets = WithSecret(secrets, kind, answer.Secret);
+                await AskAsync(kind, PromptReason.NotStored).ConfigureAwait(true);
+            }
+            catch (TableProException exception) when (AccessTokens.NeedsAnother(exception.Error))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                _refused = kept;
+                if (!byPerson || prompted.Contains(SecretKind.DatabasePassword))
+                {
+                    throw;
+                }
+
+                await AskAsync(SecretKind.DatabasePassword, PromptReason.Rejected).ConfigureAwait(true);
             }
             catch (TableProException exception) when (FileKeys.Question(exception.Error) is { } question)
             {

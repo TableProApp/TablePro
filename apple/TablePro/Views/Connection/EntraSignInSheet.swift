@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import Combine
 import SwiftUI
 import TableProHTTP
 
@@ -60,7 +61,7 @@ struct EntraSignInSheet: View {
     private var lead: String {
         switch presenter.step {
         case .browser:
-            return String(localized: "Finish signing in in your browser. This sheet closes when you're done.")
+            return String(localized: "Finish the sign-in in your browser. This sheet closes when you're done.")
         case .requestingCode:
             return String(localized: "Getting a code from Microsoft…")
         case .code:
@@ -74,6 +75,7 @@ final class EntraSignInPresenter: ObservableObject {
     @Published private(set) var step: EntraSignInStep = .browser(nil)
     private(set) var wantsCode = false
     private var stopWork: (() -> Void)?
+    private var isStopped = false
     private var sheet: NSWindow?
 
     var page: URL? {
@@ -87,14 +89,19 @@ final class EntraSignInPresenter: ObservableObject {
     // Cancel, Use a Code Instead and the caller's own cancellation all end the work in progress.
     func untilStopped<Value: Sendable>(_ work: @escaping @Sendable () async throws -> Value) async throws -> Value {
         try Task.checkCancellation()
+        isStopped = false
         let task = Task { try await work() }
         stopWork = { task.cancel() }
         defer { stopWork = nil }
-        return try await withTaskCancellationHandler {
+        let value = try await withTaskCancellationHandler {
             try await task.value
         } onCancel: {
             task.cancel()
         }
+        // Work that finished as it was stopped still returns its answer, which nobody wants any more.
+        guard !isStopped else { throw CancellationError() }
+        try Task.checkCancellation()
+        return value
     }
 
     func openBrowser(_ url: URL) -> Bool {
@@ -110,7 +117,7 @@ final class EntraSignInPresenter: ObservableObject {
     func useCode() {
         wantsCode = true
         step = .requestingCode
-        stopWork?()
+        stop()
     }
 
     func showCode(_ code: String, url: URL) {
@@ -119,6 +126,11 @@ final class EntraSignInPresenter: ObservableObject {
 
     func cancel() {
         wantsCode = false
+        stop()
+    }
+
+    private func stop() {
+        isStopped = true
         stopWork?()
     }
 

@@ -99,15 +99,33 @@ struct EntraBrowserSignInTests {
 
 @MainActor
 struct EntraSignInPresenterTests {
+    // Returns once the work is running, so that stopping it is never lost before it starts.
+    private func start(
+        _ presenter: EntraSignInPresenter,
+        _ work: @escaping @Sendable () async throws -> String
+    ) async -> Task<String, any Error> {
+        let started = AsyncStream<Void>.makeStream()
+        let run = Task {
+            try await presenter.untilStopped {
+                started.continuation.yield()
+                return try await work()
+            }
+        }
+        for await _ in started.stream { break }
+        return run
+    }
+
+    private static let waits: @Sendable () async throws -> String = {
+        try await Task.sleep(for: .seconds(60))
+        return "TOKEN"
+    }
+
     @Test("Use a Code Instead ends the browser wait and asks for a code")
     func switchesToACode() async {
         let presenter = EntraSignInPresenter()
-        let run = Task {
-            try await presenter.untilStopped { try await Task.sleep(for: .seconds(60)) }
-        }
-        await Task.yield()
+        let run = await start(presenter, Self.waits)
         presenter.useCode()
-        await #expect(throws: CancellationError.self) { try await run.value }
+        await #expect(throws: CancellationError.self) { _ = try await run.value }
         #expect(presenter.wantsCode)
         #expect(presenter.step == .requestingCode)
         #expect(presenter.page == nil)
@@ -116,13 +134,22 @@ struct EntraSignInPresenterTests {
     @Test("Cancel ends the sign-in without asking for a code")
     func cancelEndsTheSignIn() async {
         let presenter = EntraSignInPresenter()
-        let run = Task {
-            try await presenter.untilStopped { try await Task.sleep(for: .seconds(60)) }
-        }
-        await Task.yield()
+        let run = await start(presenter, Self.waits)
         presenter.cancel()
-        await #expect(throws: CancellationError.self) { try await run.value }
+        await #expect(throws: CancellationError.self) { _ = try await run.value }
         #expect(!presenter.wantsCode)
+    }
+
+    @Test("A token that arrives although the sign-in was stopped is dropped")
+    func lateAnswerIsDropped() async {
+        let presenter = EntraSignInPresenter()
+        // Ignores its cancellation, as an exchange that already has its answer does.
+        let run = await start(presenter) {
+            try? await Task.sleep(for: .seconds(60))
+            return "TOKEN"
+        }
+        presenter.cancel()
+        await #expect(throws: CancellationError.self) { _ = try await run.value }
     }
 }
 

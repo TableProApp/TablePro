@@ -195,6 +195,26 @@ struct ConnectionEditorStoreAuthTests {
         #expect(store.testRecord(testId: UUID()).usePgpass)
     }
 
+    @Test("Changing between a password and an access token empties the field, and going back brings the saved one back")
+    func passwordIsNeverReusedAsAToken() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let row = connection(source: nil, type: .mssql)
+        fixture.seed([row])
+        fixture.storage.savePassword("hunter2", for: row.id)
+        let store = fixture.makeStore(.edit(connectionId: row.id))
+        #expect(store.draft.credentials.password == "hunter2")
+
+        store.setFieldValue("entra", for: "mssqlAuthMethod")
+        store.setFieldValue("token", for: "entraSignIn")
+        #expect(store.passwordKind == .accessToken)
+        #expect(store.draft.credentials.password.isEmpty)
+        #expect(ConnectionEditorEngine.clearsStoredPassword(store.draft, store.traits))
+
+        store.setFieldValue("sql", for: "mssqlAuthMethod")
+        #expect(store.passwordKind == .password)
+        #expect(store.draft.credentials.password == "hunter2")
+    }
+
     @Test("A connection with only a source can still be saved as a profile")
     func sourceAloneIsPromotable() throws {
         let fixture = try ConnectionEditorStoreFixture()

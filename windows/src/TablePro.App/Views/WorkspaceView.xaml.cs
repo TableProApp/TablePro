@@ -252,14 +252,14 @@ public sealed partial class WorkspaceView : UserControl
     internal CredentialDialogs CredentialPrompter => new CredentialDialogs(this);
 
     internal async Task<SecretAnswer?> AskSecretAsync(
-        SecretKind kind, AuthMode mode, CancellationToken cancellationToken)
+        SecretKind kind, PromptReason reason, AuthMode mode, CancellationToken cancellationToken)
     {
         PromptPurpose purpose = kind switch
         {
-            SecretKind.SshPassword => new PromptPurpose.SshPassword(PromptReason.NotStored),
-            SecretKind.SshPassphrase => new PromptPurpose.SshPassphrase(string.Empty, PromptReason.NotStored),
-            _ when mode == AuthMode.EntraToken => new PromptPurpose.AccessToken(PromptReason.NotStored),
-            _ => new PromptPurpose.DatabasePassword(PromptReason.NotStored),
+            SecretKind.SshPassword => new PromptPurpose.SshPassword(reason),
+            SecretKind.SshPassphrase => new PromptPurpose.SshPassphrase(string.Empty, reason),
+            _ when mode == AuthMode.EntraToken => new PromptPurpose.AccessToken(reason),
+            _ => new PromptPurpose.DatabasePassword(reason),
         };
         var answer = await CredentialPrompter.PromptAsync(new CredentialPrompt(
             purpose, _connection.Name, [new PromptField(string.Empty, true)], _connection.TeamRow is null), cancellationToken)

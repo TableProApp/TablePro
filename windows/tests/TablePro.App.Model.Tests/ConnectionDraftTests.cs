@@ -716,7 +716,7 @@ public sealed class ConnectionDraftTests
     [InlineData(AuthMode.Integrated, AuthMode.Password, true, null)]
     [InlineData(AuthMode.Password, AuthMode.Integrated, true, null)]
     [InlineData(AuthMode.EntraToken, AuthMode.Password, false, "")]
-    [InlineData(AuthMode.EntraToken, AuthMode.Integrated, false, "")]
+    [InlineData(AuthMode.EntraToken, AuthMode.Integrated, false, null)]
     [InlineData(AuthMode.Password, AuthMode.EntraToken, false, "")]
     public void AnEmptyFieldKeepsOnlyASecretOfTheSameKind(AuthMode saved, AuthMode now, bool keeps, string? stored)
     {

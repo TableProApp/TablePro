@@ -99,7 +99,15 @@ extension ConnectionEditorStore {
     }
 
     func setFieldValue(_ value: String, for fieldID: String) {
-        update { $0.setFieldValue(value, for: fieldID) }
+        let fields = traits.fields
+        let takesToken = { (draft: ConnectionDraft) in fields.takesEntraAccessToken(forValues: draft.fieldValues) }
+        update { next in
+            let tookToken = takesToken(next)
+            next.setFieldValue(value, for: fieldID)
+            guard takesToken(next) != tookToken else { return }
+            // A password is no access token, nor the other way round. Going back brings back the one that was saved.
+            next.credentials.password = takesToken(baseline) == takesToken(next) ? baseline.credentials.password : ""
+        }
     }
 
     func forgetAlwaysAllowed(_ tool: String) {

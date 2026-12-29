@@ -16,6 +16,7 @@ mod cloud;
 mod connect_timeout;
 mod details;
 mod document;
+mod driver_names;
 pub mod field_trust;
 mod file_access;
 mod file_edit;
@@ -46,6 +47,7 @@ pub use details::{
     SshRouteTarget, TunnelCommand, TunnelCommandMethod, VaultAuth, VaultDatabaseRole,
 };
 use document::{ConnectionsDocument, decode};
+pub use driver_names::{DRIVER_TYPES, core_driver, wire_type};
 pub use file_access::{ALLOW_FILE_ACCESS_FIELD, FILE_ACCESS_PATH_FIELD, offers_file_access};
 pub use file_edit::FileEdit;
 pub use handover::{HandedProfile, ProfileHandoverPlan, PulledProfileDeletion};

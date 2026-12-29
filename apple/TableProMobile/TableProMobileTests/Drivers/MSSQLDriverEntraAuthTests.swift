@@ -90,6 +90,7 @@ final class MSSQLDriverEntraAuthTests: XCTestCase {
         }
     }
 
+    @MainActor
     func testTheFormFollowsTheSignIn() {
         let browser = ConnectionFormViewModel(editing: connection(fields: ["mssqlAuthMethod": "entra"]))
         XCTAssertEqual(browser.entraSignIn, .browser)
@@ -102,5 +103,21 @@ final class MSSQLDriverEntraAuthTests: XCTestCase {
         )
         XCTAssertNil(password.entraSignIn)
         XCTAssertNil(ConnectionFormViewModel().entraSignIn)
+    }
+
+    @MainActor
+    func testATokenIsNotCarriedToAnotherEngine() {
+        let form = ConnectionFormViewModel(
+            editing: connection(fields: ["mssqlAuthMethod": "entra", "entraSignIn": "token"])
+        )
+        form.password = "eyJ0.eyJh.c2ln"
+        form.type = .postgresql
+        XCTAssertEqual(form.password, "")
+        XCTAssertTrue(form.leavesPasswordBehind)
+        XCTAssertNil(form.entraSignIn)
+
+        form.type = .mssql
+        XCTAssertFalse(form.leavesPasswordBehind)
+        XCTAssertEqual(form.entraSignIn, .token)
     }
 }

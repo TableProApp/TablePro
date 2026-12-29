@@ -227,16 +227,16 @@ internal sealed class OpenConnection : IConnectionView<DatabaseSession>
     }
 
     async Task<SecretAnswer?> IConnectionView<DatabaseSession>.AskSecretAsync(
-        SecretKind kind, Guid id, CancellationToken cancellationToken)
+        SecretKind kind, PromptReason reason, Guid id, CancellationToken cancellationToken)
     {
         var saved = await SavedAsync(id).ConfigureAwait(true);
-        return await View.AskSecretAsync(kind, saved?.AuthMode ?? AuthMode.Password, cancellationToken)
+        return await View.AskSecretAsync(kind, reason, saved?.AuthMode ?? AuthMode.Password, cancellationToken)
             .ConfigureAwait(true);
     }
 
     Task<SecretAnswer?> IConnectionView<DatabaseSession>.AskSecretAsync(
-        SecretKind kind, SavedConnection copy, CancellationToken cancellationToken) =>
-        View.AskSecretAsync(kind, copy.AuthMode, cancellationToken);
+        SecretKind kind, PromptReason reason, SavedConnection copy, CancellationToken cancellationToken) =>
+        View.AskSecretAsync(kind, reason, copy.AuthMode, cancellationToken);
 
     Task<SecretAnswer?> IConnectionView<DatabaseSession>.AskFileKeyAsync(
         PromptPurpose.FileKey question, CancellationToken cancellationToken) =>

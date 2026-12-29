@@ -155,7 +155,7 @@ struct UsernameHidingTests {
     @Test("Entra ID in the browser hides both built-in credentials, and a token keeps the password that holds it")
     func entraHidesWhatItReplaces() {
         let fields = mssqlAuthFields()
-            + EntraAuthFields.standard(gatedBy: "mssqlAuthMethod", value: "entra")
+            + EntraAuthFields.browserOrToken(gatedBy: "mssqlAuthMethod", value: "entra")
         let browser = ["mssqlAuthMethod": "entra"]
         let token = ["mssqlAuthMethod": "entra", "entraSignIn": "token"]
         #expect(fields.hidesUsername(forValues: browser))
@@ -169,7 +169,7 @@ struct UsernameHidingTests {
     @Test("A token chosen under Entra ID changes nothing once another method is chosen")
     func staleEntraChoiceIsIgnored() {
         let fields = mssqlAuthFields()
-            + EntraAuthFields.standard(gatedBy: "mssqlAuthMethod", value: "entra")
+            + EntraAuthFields.browserOrToken(gatedBy: "mssqlAuthMethod", value: "entra")
         let stale = ["mssqlAuthMethod": "sql", "entraSignIn": "token"]
         #expect(!fields.hidesUsername(forValues: stale))
         #expect(!fields.takesEntraAccessToken(forValues: stale))
@@ -179,7 +179,7 @@ struct UsernameHidingTests {
     @Test("The password is named after what it holds")
     func namesThePassword() {
         let fields = mssqlAuthFields()
-            + EntraAuthFields.standard(gatedBy: "mssqlAuthMethod", value: "entra")
+            + EntraAuthFields.browserOrToken(gatedBy: "mssqlAuthMethod", value: "entra")
         func kind(_ mode: ConnectionMode, _ values: [String: String]) -> ConnectionPasswordKind {
             ConnectionPasswordKind(connectionMode: mode, fields: fields, values: values)
         }

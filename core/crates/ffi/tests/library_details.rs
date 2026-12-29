@@ -381,6 +381,42 @@ async fn a_sql_server_token_sign_in_from_the_mac_shows_in_the_form_and_a_save_ke
     );
 }
 
+// The Apple apps name the engine as the Mac does, and hand the mode back as the library last gave it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_windows_sign_in_moved_to_a_token_on_a_mac_reads_as_a_token() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = started(dir.path());
+    let library = core.library().unwrap();
+    let mut mac = mac_library();
+    let connection = &mut mac.connections[0];
+    connection.connection.driver_id = "SQL Server".to_owned();
+    connection.connection.auth_mode = AuthModeTag::Integrated;
+    connection.details = signing_in(&[("mssqlAuthMethod", "windows")]);
+    let first = library.replace_library(mac.clone(), None).await.unwrap();
+    let mut edited = library.library_contents().await.unwrap().connections;
+    let integrated = library_connection_form(edited[0].clone()).auth_mode;
+
+    edited[0].details = signing_in(&[("mssqlAuthMethod", "entra"), ("entraSignIn", "token")]);
+    library
+        .replace_library(
+            LibraryWriteRecord {
+                connections: edited,
+                ..mac
+            },
+            first.digest,
+        )
+        .await
+        .unwrap();
+
+    let mirrored = library.library_contents().await.unwrap().connections.remove(0);
+    let shown = library.snapshot().await.unwrap().connections.remove(0);
+    assert_eq!(integrated, AuthModeTag::Integrated);
+    assert_eq!(mirrored.connection.driver_id, "SQL Server");
+    assert_eq!(mirrored.connection.auth_mode, AuthModeTag::Password);
+    assert_eq!(library_connection_form(mirrored).auth_mode, AuthModeTag::EntraToken);
+    assert_eq!(shown.auth_mode, AuthModeTag::EntraToken);
+}
+
 #[test]
 fn a_team_copy_takes_the_sign_in_the_form_chose() {
     let copy = LibraryConnectionRecord {

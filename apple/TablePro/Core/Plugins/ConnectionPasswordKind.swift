@@ -3,6 +3,7 @@
 //  TablePro
 //
 
+import Foundation
 import TableProPluginKit
 
 // What a connection's built-in password holds, which decides the words the form and the prompts use for it.
