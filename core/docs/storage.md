@@ -78,7 +78,7 @@ Each store carries a `StoreIdentity`, a `generation` and a `sequence` ([core ADR
 
 ## Team Library
 
-`TeamLibraryStore` keeps one account's Team Library items, per team, at `$XDG_STATE_HOME/<dir>/team-library/<digest>.json`, the digest a SHA-256 over a fixed label, the server's API origin and the account id, so a server's id never names a path. The file records its owner, and a file bound to another one is refused with `StoreOwnerMismatch`. An item is its kind (`connection`, `folder` or `query`), the client id the team stores, byte for byte, and its fields as a JSON object the store does not read. Beside the items, `arrivals` lists the moves that still wait, each with where the item came from ([0157](decisions/0157-a-vault-is-a-team-scope-and-queries-move-into-it.md)): a move into a team is on the team it goes to, a move out to My Queries on the team it leaves.
+`TeamLibraryStore` keeps one account's Team Library items, per team, at `$XDG_STATE_HOME/<dir>/team-library/<digest>.json`, the digest a SHA-256 over a fixed label, the server's API origin and the account id, so a server's id never names a path. The file records its owner, and a file bound to another one is refused with `StoreOwnerMismatch`. An item is its kind (`connection`, `folder` or `query`), the client id the team stores, byte for byte, and its fields as a JSON object the store does not read. Beside the teams, `moves` lists the queries and folders on their way between two places, with what each side said and what the move wrote, and the moves that ended without the person knowing yet ([0157](decisions/0157-a-vault-is-a-team-scope-and-queries-move-into-it.md)). It belongs to no team, so it outlives one the account lost.
 
 ## Writing files
 

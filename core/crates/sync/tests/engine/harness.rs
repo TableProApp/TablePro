@@ -358,7 +358,7 @@ pub struct Wire {
     drop_next_push: AtomicBool,
     // How many more pushes the network carries.
     pub pushes_left: AtomicUsize,
-    lose_next_answer: AtomicBool,
+    pub lose_next_answer: AtomicBool,
     expire_next_cursor: AtomicBool,
     new_epoch_before_push: AtomicBool,
     new_epoch_before_pull: AtomicBool,
@@ -587,7 +587,7 @@ pub struct KeyLog {
     answered: Mutex<Vec<Vec<ChangeOutcome>>>,
     verdict: Mutex<Option<PushBackVerdict>>,
     newest: Mutex<BTreeMap<String, u32>>,
-    waiting_for_approval: AtomicBool,
+    pub waiting_for_approval: AtomicBool,
     rebuilding: AtomicBool,
     // A lock the flows report, and whether this device's own approval session runs meanwhile.
     locked: Mutex<Option<LockCause>>,
@@ -605,6 +605,8 @@ pub struct KeyLog {
     // The newest PK version and the root of the PK chain, 1 until a test moves them (0114).
     pk_newest: AtomicU32,
     pk_root: AtomicU32,
+    // Whether this account opens every team's key, for a server that calls a team encrypted.
+    pub team_opens: Mutex<Option<bool>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -931,6 +933,12 @@ impl ResetFlows for KeyLog {
 
 #[async_trait]
 impl TeamFlows for KeyLog {
+    async fn team_opens(&self, _team: TeamId) -> Result<bool, SyncError> {
+        lock(&self.team_opens).ok_or(SyncError::Unimplemented {
+            what: "keys.team_opens",
+        })
+    }
+
     async fn apply_team_objects(&self, arrival: KeyArrival) -> Result<KeyApplied, SyncError> {
         Ok(self.applied(&arrival, "team"))
     }
@@ -1000,6 +1008,8 @@ impl StopFlows for KeyLog {
 pub struct Crashing {
     inner: Arc<dyn StateStore>,
     pub armed: Arc<AtomicBool>,
+    // While set, no commit that asks about a conflict lands.
+    pub asks_nothing: Arc<AtomicBool>,
 }
 
 impl Crashing {
@@ -1007,6 +1017,7 @@ impl Crashing {
         Arc::new(Self {
             inner,
             armed: Arc::new(AtomicBool::new(false)),
+            asks_nothing: Arc::new(AtomicBool::new(false)),
         })
     }
 }
@@ -1025,6 +1036,8 @@ impl StateStore for Crashing {
         Ok(Box::new(CrashingTxn {
             inner: self.inner.begin().await?,
             armed: Arc::clone(&self.armed),
+            asks_nothing: Arc::clone(&self.asks_nothing),
+            asks: false,
         }))
     }
 
@@ -1036,6 +1049,8 @@ impl StateStore for Crashing {
 struct CrashingTxn {
     inner: Box<dyn StateTxn>,
     armed: Arc<AtomicBool>,
+    asks_nothing: Arc<AtomicBool>,
+    asks: bool,
 }
 
 #[async_trait]
@@ -1049,6 +1064,7 @@ impl StateTxn for CrashingTxn {
     }
 
     async fn put(&mut self, row: Row) -> Result<(), StateError> {
+        self.asks |= matches!(row, Row::Conflict(_));
         self.inner.put(row).await
     }
 
@@ -1065,7 +1081,8 @@ impl StateTxn for CrashingTxn {
     }
 
     async fn commit(self: Box<Self>) -> Result<Committed, StateError> {
-        if self.armed.swap(false, Ordering::SeqCst) {
+        let cut = self.asks && self.asks_nothing.load(Ordering::SeqCst);
+        if cut || self.armed.swap(false, Ordering::SeqCst) {
             return Err(StateError::Io {
                 detail: "the process ended before the commit".to_owned(),
             });

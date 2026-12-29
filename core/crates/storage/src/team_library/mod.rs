@@ -136,10 +136,10 @@ pub struct TeamLibraryQuestion {
     pub theirs: Option<Value>,
 }
 
-// A query or folder on its way between two places (core ADR 0157), kept with the team it goes to, or with the team it
-// leaves for My Queries. The source goes once the target has the item and the source still reads as `digest`.
+// A query or folder on its way between two places (core ADR 0157), or a move that is over and that the person has not
+// read about yet. The digests say what each side held, so nothing is removed that the move did not see or did not write.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TeamLibraryArrival {
+pub struct TeamLibraryMove {
     pub kind: TeamLibraryKind,
     pub id: String,
     // Each a team, or None for My Queries.
@@ -147,12 +147,41 @@ pub struct TeamLibraryArrival {
     pub from: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
-    pub digest: String,
+    // What the source said as the move read it, or as the person last picked over it.
+    pub source: String,
+    // The whole copy the move wrote to the target. None when the target already had one, which no undo takes away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wrote: Option<String>,
+    // What the target may say other than the source: the person edited it here, or picked it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepted: Option<String>,
+    // What a folder held as its move began. An undo brings back these and leaves what was put in since.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub brought: Vec<TeamLibraryRef>,
+    // Why the move is over, until the person has read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<String>,
+    // The person took the move back while nobody knew whether the target has the copy. It goes from there once a pull
+    // says so.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub undone: bool,
 }
 
-impl TeamLibraryArrival {
+impl TeamLibraryMove {
     pub fn names(&self, kind: TeamLibraryKind, id: &str) -> bool {
         self.kind == kind && self.id.to_lowercase() == id.to_lowercase()
+    }
+}
+
+// What a save changes beside a team's items: what this device knows of each team, and the moves between them.
+pub struct TeamLibraryLedger<'a> {
+    pub locals: &'a mut Vec<TeamLibraryLocal>,
+    pub moves: &'a mut Vec<TeamLibraryMove>,
+}
+
+impl TeamLibraryLedger<'_> {
+    pub fn local(&mut self, team_id: &str) -> &mut TeamLibraryLocal {
+        local_in(self.locals, team_id)
     }
 }
 
@@ -182,7 +211,7 @@ pub struct TeamLibraryWriter {
 // 0085), the value both sides last had of each password that waits here while the team has a newer one (core ADR 0152),
 // the passwords a save that moved their connection left for the old place, the questions a save raised that the state
 // file does not have yet, whether sync already asked about the tunnel commands a build before core ADR 0126 kept out of
-// the store, and the moves not finished yet.
+// the store, and the items a move put there, which a publish of everything leaves alone.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TeamLibraryLocal {
     pub team_id: String,
@@ -211,7 +240,7 @@ pub struct TeamLibraryLocal {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tunnels_asked: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub arrivals: Vec<TeamLibraryArrival>,
+    pub moved_in: Vec<TeamLibraryRef>,
 }
 
 impl TeamLibraryLocal {
@@ -233,6 +262,8 @@ struct TeamLibraryDocument {
     teams: Vec<TeamLibraryTeam>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     local: Vec<TeamLibraryLocal>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    moves: Vec<TeamLibraryMove>,
 }
 
 impl VersionedDocument for TeamLibraryDocument {
@@ -414,6 +445,21 @@ impl TeamLibraryStore {
         Ok(local_of(self.read()?.local, team_id))
     }
 
+    pub fn moves_blocking(&self) -> Result<Vec<TeamLibraryMove>, StorageError> {
+        let _held = self.lock();
+        Ok(self.read()?.moves)
+    }
+
+    pub fn update_ledger_blocking(&self, change: impl FnOnce(&mut TeamLibraryLedger<'_>)) -> Result<(), StorageError> {
+        self.write(|document| {
+            change(&mut TeamLibraryLedger {
+                locals: &mut document.local,
+                moves: &mut document.moves,
+            });
+            Vec::new()
+        })
+    }
+
     // Device-local state changes no item, so the journal hears nothing of it.
     pub fn update_local_blocking<T>(
         &self,
@@ -518,6 +564,15 @@ impl TeamLibraryStore {
         save: TeamLibrarySave,
         change: impl FnOnce(&mut TeamLibraryLocal),
     ) -> Result<(), StorageError> {
+        self.save_with_ledger_blocking(team_id, save, |ledger| change(ledger.local(team_id)))
+    }
+
+    pub fn save_with_ledger_blocking(
+        &self,
+        team_id: &str,
+        save: TeamLibrarySave,
+        change: impl FnOnce(&mut TeamLibraryLedger<'_>),
+    ) -> Result<(), StorageError> {
         if let Some(item) = save.items.iter().find(|item| !matches!(item.fields, Value::Object(_))) {
             return Err(StorageError::Schema(format!(
                 "the fields of the team library {:?} item are not an object",
@@ -541,7 +596,10 @@ impl TeamLibraryStore {
                     .iter()
                     .any(|(kind, id)| *kind == writer.kind && *id == writer.id)
             });
-            change(local);
+            change(&mut TeamLibraryLedger {
+                locals: &mut document.local,
+                moves: &mut document.moves,
+            });
             let team = team_mut(document, team_id);
             let mut deleted = Vec::new();
             team.items.retain(|held| {
@@ -638,6 +696,7 @@ impl TeamLibraryStore {
                     store: None,
                     teams: Vec::new(),
                     local: Vec::new(),
+                    moves: Vec::new(),
                 });
             }
             Err(source) => {
@@ -860,17 +919,21 @@ impl std::fmt::Debug for TeamLibraryStore {
 }
 
 fn local_mut<'a>(document: &'a mut TeamLibraryDocument, team_id: &str) -> &'a mut TeamLibraryLocal {
-    let index = match document.local.iter().position(|local| local.team_id == team_id) {
+    local_in(&mut document.local, team_id)
+}
+
+fn local_in<'a>(locals: &'a mut Vec<TeamLibraryLocal>, team_id: &str) -> &'a mut TeamLibraryLocal {
+    let index = match locals.iter().position(|local| local.team_id == team_id) {
         Some(index) => index,
         None => {
-            document.local.push(TeamLibraryLocal {
+            locals.push(TeamLibraryLocal {
                 team_id: team_id.to_owned(),
                 ..TeamLibraryLocal::default()
             });
-            document.local.len() - 1
+            locals.len() - 1
         }
     };
-    &mut document.local[index]
+    &mut locals[index]
 }
 
 fn team_mut<'a>(document: &'a mut TeamLibraryDocument, team_id: &str) -> &'a mut TeamLibraryTeam {

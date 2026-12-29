@@ -1,24 +1,30 @@
 // A Mac with Team Library attached: its engine, its Team Library store on disk and the sign-in it was opened with.
 
-use std::sync::Arc;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
+use async_trait::async_trait;
 use serde_json::{Value, json};
 use tablepro_keys::encoding::TeamId;
+use tablepro_records::Kind;
 use tablepro_storage::TeamLibraryKind;
 use tablepro_storage::{SavedQueryDatabase, StoragePaths, TeamLibraryOwner, TeamLibraryStore};
 use tablepro_sync::adapters::saved_queries::SavedQueryAdapter;
+use tablepro_sync::adapters::settings::ConnectionStanding;
 use tablepro_sync::adapters::team_library::TeamLibraryAdapter;
+use tablepro_sync::api::adapter::{LocalChange, LocalRecords, RecordAdapter, StoreStamp};
 use tablepro_sync::api::control::{ConflictChoice, SyncControl};
+use tablepro_sync::api::error::AdapterError;
 use tablepro_sync::api::ids::{RecordKey, ScopeName};
 use tablepro_sync::api::scopes::Role;
-use tablepro_sync::api::state::StateStore;
+use tablepro_sync::api::state::{Standing, StateFiles, StateStore};
 use tablepro_sync::api::team_library::{SignInGuard, TeamFolder, TeamItemRef, TeamLibraryPolicy, TeamQuery};
-use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::ScopeOwner;
+use tablepro_sync_testing::{FakeServer, MemoryStateFiles};
 use uuid::Uuid;
 
-use crate::harness::{ACCOUNT, Device, DeviceBuilder, account};
+use crate::harness::{ACCOUNT, Crashing, Device, DeviceBuilder, account};
 
 pub fn team() -> TeamId {
     TeamId(Uuid::from_u128(0x0191_0000_0000_7000_8000_0000_0000_00AA))
@@ -48,11 +54,75 @@ impl SignInGuard for Toggle {
     }
 }
 
+// Whether each connection of the device syncs; one it does not list is one it does not have.
+#[derive(Default)]
+pub struct Standings(Mutex<HashMap<Uuid, Standing>>);
+
+impl Standings {
+    pub fn set(&self, connection: Uuid, standing: Standing) {
+        self.0.lock().unwrap().insert(connection, standing);
+    }
+}
+
+impl ConnectionStanding for Standings {
+    fn standing(&self, connection: Uuid) -> Standing {
+        self.0
+            .lock()
+            .unwrap()
+            .get(&connection)
+            .copied()
+            .unwrap_or(Standing::Unknown)
+    }
+}
+
+// My Queries whose file refuses a kind's writes while told to, as a full disk does.
+struct Refusing {
+    inner: Arc<dyn RecordAdapter>,
+    refused: Arc<Mutex<Option<Kind>>>,
+}
+
+#[async_trait]
+impl RecordAdapter for Refusing {
+    fn kind(&self) -> Kind {
+        self.inner.kind()
+    }
+
+    fn store(&self) -> &str {
+        self.inner.store()
+    }
+
+    async fn identity(&self) -> Result<StoreStamp, AdapterError> {
+        self.inner.identity().await
+    }
+
+    async fn records(&self, scope: ScopeName) -> Result<LocalRecords, AdapterError> {
+        self.inner.records(scope).await
+    }
+
+    async fn apply(&self, scope: ScopeName, changes: Vec<LocalChange>) -> Result<StoreStamp, AdapterError> {
+        let writes = changes.iter().any(|change| matches!(change, LocalChange::Put { .. }));
+        if writes && *self.refused.lock().unwrap() == Some(self.inner.kind()) {
+            return Err(AdapterError::Store {
+                store: "saved_queries.db".to_owned(),
+                detail: "disk full".to_owned(),
+            });
+        }
+        self.inner.apply(scope, changes).await
+    }
+
+    async fn tombstones_pushed(&self, scope: ScopeName, record_ids: Vec<String>) -> Result<(), AdapterError> {
+        self.inner.tombstones_pushed(scope, record_ids).await
+    }
+}
+
 pub struct Mac {
     pub device: Device,
     pub store: TeamLibraryStore,
     // My Queries.
     pub saved: SavedQueryDatabase,
+    pub standings: Arc<Standings>,
+    // The kind of My Queries whose writes fail.
+    pub refuse_personal: Arc<Mutex<Option<Kind>>>,
     pub sign_in: Arc<Toggle>,
     // What the managed policy says of this sign-in's server.
     pub policy_allows: Arc<AtomicBool>,
@@ -94,6 +164,21 @@ impl Mac {
         (Self::open(server, row, dir, Some(state), false).await, path)
     }
 
+    // A Mac whose state file takes no question while the flag is set, as when the app dies between its two files.
+    pub async fn cut_between_files(
+        server: &Arc<FakeServer>,
+        row: &str,
+        dir: &std::path::Path,
+    ) -> (Self, Arc<AtomicBool>) {
+        let state = MemoryStateFiles::new()
+            .open(crate::harness::identity(row))
+            .await
+            .unwrap();
+        let state = Crashing::new(state);
+        let cut = Arc::clone(&state.asks_nothing);
+        (Self::open(server, row, dir, Some(state), false).await, cut)
+    }
+
     // The same device after a quit: its state file and its store's file, a new engine over them.
     pub async fn reopen(self, server: &Arc<FakeServer>, row: &str, dir: &std::path::Path) -> Self {
         let state = Arc::clone(&self.device.state);
@@ -118,8 +203,12 @@ impl Mac {
             builder = builder.extra_adapter(adapter);
         }
         let saved = SavedQueryDatabase::open(&paths).await.unwrap();
-        for adapter in SavedQueryAdapter::all(&saved, None) {
-            builder = builder.extra_adapter(adapter);
+        let standings = Arc::<Standings>::default();
+        let refuse_personal = Arc::<Mutex<Option<Kind>>>::default();
+        let connections = Arc::clone(&standings) as Arc<dyn ConnectionStanding>;
+        for inner in SavedQueryAdapter::all(&saved, Some(connections)) {
+            let refused = Arc::clone(&refuse_personal);
+            builder = builder.extra_adapter(Arc::new(Refusing { inner, refused }));
         }
         if let Some(state) = state {
             builder = builder.state(state);
@@ -141,6 +230,8 @@ impl Mac {
             device,
             store,
             saved,
+            standings,
+            refuse_personal,
             sign_in,
             policy_allows,
             paths,
