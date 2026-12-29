@@ -38,6 +38,7 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
     private(set) var imports: [[TeamLibraryImportArg]] = []
     private(set) var passes = 0
     private(set) var namedOwners: [TeamLibraryOwnerArg] = []
+    let moveBook = FakeQueryMoves()
     // What `FakeTeamEncryption.swift` answers with.
     let encryption = FakeTeamEncryption()
 
@@ -321,6 +322,7 @@ final class TeamLibraryFixture {
     private(set) var stepUps: [StepUpChallenge] = []
     var stepUpFailure: AccountError?
     private(set) var library: TeamLibrary!
+    private(set) var savedQueryPushes = 0
 
     init(engine: FakeTeamLibraryEngine = FakeTeamLibraryEngine(), signedIn: Bool = true) async throws {
         account = try AccountFixture()
@@ -359,6 +361,10 @@ final class TeamLibraryFixture {
             legacy: legacy,
             reportDiscarded: { [weak self] in self?.discarded.append($0) },
             forgetRowSecrets: { [weak self] in self?.forgottenRows += $0 },
+            pushSavedQueries: { [weak self] in
+                self?.savedQueryPushes += 1
+                return true
+            },
             stepUp: StepUpRetry { [weak self] challenge in
                 self?.stepUps.append(challenge)
                 if let failure = self?.stepUpFailure { throw failure }

@@ -1,0 +1,174 @@
+//
+//  FakeQueryMoves.swift
+//  TableProTests
+//
+
+import Foundation
+@testable import TablePro
+import TableProFFI
+import TableProTestSupport
+
+// What the core answers about moves of saved queries, and what it was asked.
+final class FakeQueryMoves: @unchecked Sendable {
+    struct Move: Equatable {
+        let from: QueryPlaceTag
+        let to: QueryPlaceTag
+        let toFolder: String?
+        let items: [TeamLibraryItemRef]
+    }
+
+    struct Answer: Equatable {
+        let item: TeamLibraryItemRef
+        let seen: QueryMoveSeenArg?
+        let copy: QueryMoveKeepTag
+    }
+
+    private let state = NSLock()
+    private var held: Result<[QueryMoveStatusInfo], CoreError> = .success([])
+    private var moveAnswer: Result<QueryMoveInfo, CoreError>?
+    private var answerResult: Result<Bool, CoreError> = .success(false)
+    private var saveAnswer: Result<TeamPublishInfo, CoreError> = .success(
+        TeamPublishInfo(edits: 1, conflicts: 0, unsent: 0, problem: nil)
+    )
+    private var gate: AsyncGate?
+    private var asked: [Move] = []
+    private var given: [Answer] = []
+    private var dropped: [TeamLibraryItemRef] = []
+    private var edits: [TeamQueryEditArg] = []
+    private var copies: [TeamLibraryItemRef] = []
+
+    var moves: [Move] { state.withLock { asked } }
+    var answers: [Answer] { state.withLock { given } }
+    var dismissed: [TeamLibraryItemRef] { state.withLock { dropped } }
+    var savedEdits: [TeamQueryEditArg] { state.withLock { edits } }
+    var copied: [TeamLibraryItemRef] { state.withLock { copies } }
+
+    func hold(_ statuses: Result<[QueryMoveStatusInfo], CoreError>) {
+        state.withLock { held = statuses }
+    }
+
+    func answerMoves(with answer: Result<QueryMoveInfo, CoreError>) {
+        state.withLock { moveAnswer = answer }
+    }
+
+    func answerAnswers(with answer: Result<Bool, CoreError>) {
+        state.withLock { answerResult = answer }
+    }
+
+    func answerSaves(with answer: Result<TeamPublishInfo, CoreError>) {
+        state.withLock { saveAnswer = answer }
+    }
+
+    // The next move waits at the gate before it answers.
+    func holdNextMove(at gate: AsyncGate) {
+        state.withLock { self.gate = gate }
+    }
+
+    fileprivate func statuses() throws -> [QueryMoveStatusInfo] {
+        try state.withLock { try held.get() }
+    }
+
+    fileprivate func move(_ move: Move) async throws -> QueryMoveInfo {
+        let gate = state.withLock { () -> AsyncGate? in
+            defer { self.gate = nil }
+            asked.append(move)
+            return self.gate
+        }
+        await gate?.wait()
+        return try state.withLock {
+            try moveAnswer?.get() ?? QueryMoveInfo(
+                moved: UInt32(move.items.count), waiting: 0, refused: [], keptBoth: [], problem: nil
+            )
+        }
+    }
+
+    fileprivate func answer(_ answer: Answer) throws -> Bool {
+        try state.withLock {
+            given.append(answer)
+            return try answerResult.get()
+        }
+    }
+
+    fileprivate func dismiss(_ item: TeamLibraryItemRef) {
+        state.withLock { dropped.append(item) }
+    }
+
+    fileprivate func save(_ queries: [TeamQueryEditArg]) throws -> TeamPublishInfo {
+        try state.withLock {
+            edits += queries
+            return try saveAnswer.get()
+        }
+    }
+
+    fileprivate func copy(_ items: [TeamLibraryItemRef]) -> [TeamLibraryItemRef] {
+        state.withLock {
+            copies += items
+            return items
+        }
+    }
+}
+
+extension FakeTeamLibraryEngine {
+    func moveSavedQueries(
+        expectedOwner: TeamLibraryOwnerArg,
+        from: QueryPlaceTag,
+        to: QueryPlaceTag,
+        toFolder: String?,
+        items: [TeamLibraryItemRef]
+    ) async throws -> QueryMoveInfo {
+        try check(expectedOwner)
+        try signedIn()
+        return try await moveBook.move(FakeQueryMoves.Move(from: from, to: to, toFolder: toFolder, items: items))
+    }
+
+    func queryMoves(expectedOwner: TeamLibraryOwnerArg) async throws -> [QueryMoveStatusInfo] {
+        try check(expectedOwner)
+        try signedIn()
+        return try moveBook.statuses()
+    }
+
+    func answerQueryMove(
+        expectedOwner: TeamLibraryOwnerArg,
+        item: TeamLibraryItemRef,
+        from: QueryPlaceTag,
+        to: QueryPlaceTag,
+        seen: QueryMoveSeenArg?,
+        keepCopy: QueryMoveKeepTag
+    ) async throws -> Bool {
+        try check(expectedOwner)
+        try signedIn()
+        return try moveBook.answer(FakeQueryMoves.Answer(item: item, seen: seen, copy: keepCopy))
+    }
+
+    func dismissQueryMove(
+        expectedOwner: TeamLibraryOwnerArg,
+        item: TeamLibraryItemRef,
+        from: QueryPlaceTag,
+        to: QueryPlaceTag
+    ) async throws {
+        try check(expectedOwner)
+        try signedIn()
+        moveBook.dismiss(item)
+    }
+
+    func saveTeamQueries(
+        expectedOwner: TeamLibraryOwnerArg,
+        teamId: String,
+        folders: [TeamFolderEditArg],
+        queries: [TeamQueryEditArg]
+    ) async throws -> TeamPublishInfo {
+        try check(expectedOwner)
+        try signedIn()
+        return try moveBook.save(queries)
+    }
+
+    func copyTeamItemsToMyQueries(
+        expectedOwner: TeamLibraryOwnerArg,
+        teamId: String,
+        items: [TeamLibraryItemRef]
+    ) async throws -> [TeamLibraryItemRef] {
+        try check(expectedOwner)
+        try signedIn()
+        return moveBook.copy(items)
+    }
+}

@@ -16,9 +16,11 @@ internal enum TeamLibrarySavedQueriesPublishing {
         let destination = library.destination(teamID)
         let createsKeys = library.writableTeams.first { $0.id == teamID }?.createsKeys ?? false
         Task { @MainActor in
-            let favorites = await SQLFavoriteManager.shared.fetchFavorites()
-            let folders = await SQLFavoriteManager.shared.fetchFolders()
-            guard !favorites.isEmpty else {
+            await library.movesFinished()
+            let moving = library.moves.leftOutOfPublish
+            let count = await SQLFavoriteManager.shared.fetchFavorites()
+                .count { !moving.contains(QueryItemKey(kind: .query, id: $0.id.uuidString)) }
+            guard count > 0 else {
                 TeamLibraryPublishNotice.shared.message = TeamLibraryPublishing.Message(
                     title: String(localized: "No Saved Queries to Publish"),
                     text: String(localized: "Save a query first, then publish it to the team."),
@@ -26,7 +28,11 @@ internal enum TeamLibrarySavedQueriesPublishing {
                 )
                 return
             }
-            guard await confirm(count: favorites.count, createsKeys: createsKeys) else { return }
+            guard await confirm(count: count, createsKeys: createsKeys) else { return }
+            // A move can have run behind the question, and its queries are the team's now.
+            await library.movesFinished()
+            let favorites = await SQLFavoriteManager.shared.fetchFavorites()
+            let folders = await SQLFavoriteManager.shared.fetchFolders()
             let outcome: TeamLibraryPublishOutcome
             do throws(TeamLibraryPublishError) {
                 outcome = .finished(try await library.publishSavedQueries(
