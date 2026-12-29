@@ -309,8 +309,9 @@ public sealed class QueryTabTeamTests
     {
         await _teams.Library.RefreshAsync();
         _teams.Calls.Gone.Add("Q-2");
-        var tabs = new[] { "Q-1", "Q-2", "Q-3" }.Select(id =>
+        var tabs = Enumerable.Range(1, 3).Select(number =>
         {
+            var id = $"Q-{number}";
             var view = new FakeQueryView();
             var teamView = new FakeTeamView(view);
             var origin = TeamQueryOrigin.Of(_teams.Library.Query(QueryMoveFixture.Acme, id)!);

@@ -73,8 +73,8 @@ public sealed partial class LocalizationTests
             {
                 TeamProblems.SeatRequired, TeamLibraryModel.NotWritable, TeamLibraryModel.UnknownTeam, "sync.signed_out",
             }.Select(code => QueryMoveWords.SaveKey(code)!))
-            .Concat(new[] { "QueryMoveFolderQueries", "QueryMoveFoldersQueries" }
-                .SelectMany(key => new[] { key + "_one", key + "_other" }))
+            .Concat(["QueryMoveFolderQueries_one", "QueryMoveFolderQueries_other"])
+            .Concat(["QueryMoveFoldersQueries_one", "QueryMoveFoldersQueries_other"])
             .Concat(["QueryMoveUndo", "QueryMoveUndoNone", "QueryMoveRedo", "QueryMoveRedoNone"]);
 
         Assert.Empty(names.Where(name => !s_strings.Value.ContainsKey(name)).ToList());
