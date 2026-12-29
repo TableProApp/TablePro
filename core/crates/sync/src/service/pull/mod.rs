@@ -3,6 +3,7 @@
 // envelopes and sealed personal records wait until it is caught up; it commits its cursor only then.
 
 mod commit;
+mod newer_suite;
 mod opened;
 mod settle;
 mod snapshot;
@@ -17,23 +18,25 @@ use tablepro_records::Kind;
 use tablepro_records::move_marker;
 use tablepro_records::schema::readable;
 
-use super::keys::{Family, HistoryOpens, KeyMark, Opens, family, key_mark};
+use super::keys::{Family, HistoryOpens, Opens, family, key_mark};
 use super::library_seal::{is_marker, is_sealed_body, is_team_data};
 use super::refill::Cut;
 use super::scopes::{kind_off, refresh};
 use super::sealed::{Place, Sealing, is_sealed};
-use super::{PassCtx, ServiceSync};
+use super::{PassCtx, ServiceSync, Session};
 use crate::adapters::categories::DeviceCategories;
 use crate::api::adapter::RecordAdapter;
 use crate::api::error::SyncError;
 use crate::api::ids::{Cursor, KindName, RecordKey, ScopeName};
 use crate::api::key_flows::{ArrivalOrder, CaughtUp};
 use crate::api::scopes::{Role, ScopeInfo};
-use crate::api::state::{BaseRow, HeldReason, ScopeRow, SealedFloorRow};
+use crate::api::state::{BaseRow, HeldReason, HeldRow, ScopeRow, SealedFloorRow};
 use crate::api::transport::{Proof, PullRequest, PulledPage, PulledRecord, TransportError};
 use crate::engine::{Judgement, base_of};
 use crate::moves::Arrival;
 use commit::PageWrites;
+pub(super) use newer_suite::Look;
+use newer_suite::ends_holds;
 use waiting::held;
 
 struct Pull {
@@ -87,6 +90,11 @@ struct Pull {
     // The floor each copy taken moves to, written only with the base its settle writes.
     sealed_floors: HashMap<RecordKey, SealedFloorRow>,
     team: TeamPull,
+    // Key objects this build now reads that an earlier one held (0051, Key suites): a snapshot judges them with what the
+    // server serves, and lets go of the rows.
+    read_now: Vec<HeldRow>,
+    // Whether a key object held for an update that this snapshot leaves out is let go.
+    ends_holds: bool,
 }
 
 // What a team scope's pull knows of its sealed library (0152, Reading).
@@ -168,7 +176,7 @@ impl ServiceSync {
     pub(super) async fn pull_scope(
         &self,
         ctx: &mut PassCtx,
-        waited: &mut HashMap<ScopeName, KeyMark>,
+        session: &mut Session,
         info: &ScopeInfo,
     ) -> Result<(), SyncError> {
         let scope = info.scope;
@@ -217,7 +225,7 @@ impl ServiceSync {
                 .await?
                 .is_empty()
                 || self.in_force_short(scope, row.key_version).await?)
-            && waited.get(&scope) != Some(&key_mark(&self.state, scope, can_open, rebuilding).await?);
+            && session.waited.get(&scope) != Some(&key_mark(&self.state, scope, can_open, rebuilding).await?);
         // A build that reads a kind the last pull did not fetches again what it held for it (0054, Rules).
         // A kind this device turned off is not read, so turning it on reads it again the same way.
         let keys_only = scope == ScopeName::Personal && !can_open;
@@ -229,7 +237,19 @@ impl ServiceSync {
             .collect();
         reading.sort();
         let reads_more = reading.iter().any(|kind| !row.read_kinds.contains(kind));
-        let snapshot = row.cursor.is_none() || row.refill || !pull_wins.is_empty() || waiting || reads_more;
+        let read_now = self.key_objects_read_now(scope).await?;
+        let looked = session.looked.get(&scope).copied();
+        let look = Look {
+            at: self.clock.now_ms(),
+            epoch: ctx.body.epoch,
+        };
+        let snapshot = row.cursor.is_none()
+            || row.refill
+            || !pull_wins.is_empty()
+            || waiting
+            || reads_more
+            || !read_now.is_empty()
+            || self.held_keys_due(scope, looked, look, ctx.person).await?;
         let team = self.team_pull(ctx, info, &adapters).await?;
         let mut pull = Pull {
             scope,
@@ -262,6 +282,8 @@ impl ServiceSync {
             sealed_settle: HashMap::new(),
             sealed_floors: HashMap::new(),
             team,
+            read_now,
+            ends_holds: ends_holds(row.refill, looked, look, ctx.person),
         };
         refresh(&mut row, info);
         pull.passwords = scope == ScopeName::Personal
@@ -287,12 +309,19 @@ impl ServiceSync {
                 .is_empty()
                 && !self.in_force_short(scope, row.key_version).await?
             {
-                waited.remove(&scope);
+                session.waited.remove(&scope);
             } else {
-                waited.insert(scope, key_mark(&self.state, scope, can_open, rebuilding).await?);
+                session
+                    .waited
+                    .insert(scope, key_mark(&self.state, scope, can_open, rebuilding).await?);
             }
         } else if pull.new_waits {
-            waited.remove(&scope);
+            session.waited.remove(&scope);
+        }
+        // The scope's first pull held nothing to look for unless it was a snapshot. One that ended nothing leaves the
+        // time of the look before it, or a refill that stays open would never end one.
+        if looked.is_none_or(|before| before.epoch != look.epoch) || (pull.snapshot && pull.ends_holds) {
+            session.looked.insert(scope, look);
         }
         if pull.team.pinned_now {
             ctx.newly_pinned.insert(scope);
@@ -533,6 +562,9 @@ impl ServiceSync {
                 // What the server holds now, which a push-back after a restore judges by (0051, After a restore).
                 // With its fields, so a different record at the id never reads as this device's copy.
                 writes.bases.push(base_of(&key, false, &record));
+                let Some(record) = self.hold_newer_suite(&mut writes, key, record).await? else {
+                    continue;
+                };
                 if pull.snapshot {
                     pull.keep(record)?;
                 } else {
@@ -665,6 +697,8 @@ impl ServiceSync {
             sealed_settle: HashMap::new(),
             sealed_floors: HashMap::new(),
             team: TeamPull::default(),
+            read_now: Vec::new(),
+            ends_holds: true,
         };
         row.older_cursor = page.cursor.clone().filter(|_| !page.records.is_empty());
         let writes = self.take_page(&mut pull, &adapters, page.records).await?;

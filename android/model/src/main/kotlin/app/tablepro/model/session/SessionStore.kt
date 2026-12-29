@@ -63,6 +63,9 @@ public class SessionStore<S : LiveSession>(
         database: String? = null,
     ): StateFlow<SessionState<S>> = locked { entry(Address(connectionId, database)).state.asStateFlow() }
 
+    /** How often [disconnect] closed the connection. With it, [connect] refuses work from before the last one. */
+    public fun disconnects(connectionId: String): Int = locked { entry(Address(connectionId, null)).disconnects }
+
     /** The app came back, or its network changed. A connection that died meanwhile is dialled again at once. */
     public fun checkConnections(): Unit = forEachOpen { it.checkConnection() }
 
@@ -98,15 +101,17 @@ public class SessionStore<S : LiveSession>(
     /**
      * The open session, or a new one. Callers that come while it connects wait for the same dial, and one that is
      * cancelled leaves it to the others. It throws `TableProException` as [SessionState.Failed] carries it, with the
-     * code `cancelled` when [disconnect] came first.
+     * code `cancelled` when [disconnect] came first, also when [disconnects] has moved past [since].
      */
     public suspend fun connect(
         connectionId: String,
         database: String? = null,
+        since: Int? = null,
     ): S {
         val address = Address(connectionId, database)
         val dial =
             locked {
+                if (since != null && since != disconnects(connectionId)) throw TableProException.cancelled()
                 val entry = entry(address)
                 entry.session?.let { return it }
                 entry.dial?.takeIf { it.isActive } ?: startDial(address, entry)
@@ -122,8 +127,10 @@ public class SessionStore<S : LiveSession>(
     /** Closes the connection for every window, with its other databases, and gives up a dial under way. */
     public suspend fun disconnect(connectionId: String): Unit =
         coroutineScope {
-            locked { entries.filterKeys { it.connectionId == connectionId }.values.toList() }
-                .forEach { launch(start = CoroutineStart.UNDISPATCHED) { close(it) } }
+            locked {
+                entry(Address(connectionId, null)).disconnects += 1
+                entries.filterKeys { it.connectionId == connectionId }.values.toList()
+            }.forEach { launch(start = CoroutineStart.UNDISPATCHED) { close(it) } }
         }
 
     /** Nobody else can reach a session its entry let go of, so a caller that is cancelled still closes it. */
@@ -227,6 +234,7 @@ public class SessionStore<S : LiveSession>(
     private class Entry<S> {
         val state = MutableStateFlow<SessionState<S>>(SessionState.Closed)
         var holders = 0
+        var disconnects = 0
         var dial: Deferred<S>? = null
         var session: S? = null
         var health: Job? = null

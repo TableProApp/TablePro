@@ -191,7 +191,8 @@ public sealed class TeamEncryptionTests
     [Theory]
     [InlineData(TeamProblems.KeyStopped)]
     [InlineData(TeamProblems.KeyEnded)]
-    public void AStoppedOrEndedKeyHoldsTheEditsHere(string code) => Assert.True(TeamProblems.Holds(code));
+    [InlineData(TeamProblems.UpdateNeeded)]
+    public void AKeyThisComputerCanNotUseHoldsTheEditsHere(string code) => Assert.True(TeamProblems.Holds(code));
 
     [Theory]
     [InlineData(TeamAccess.Ready, TeamRole.Owner, null, TeamLibraryNoticeAction.None)]
@@ -209,6 +210,8 @@ public sealed class TeamEncryptionTests
     [InlineData(TeamAccess.KeyStopped, TeamRole.Owner, TeamLibraryNotice.KeyStopped, TeamLibraryNoticeAction.OpenTeamKeys)]
     [InlineData(TeamAccess.KeyEnded, TeamRole.Admin, TeamLibraryNotice.KeyEnded, TeamLibraryNoticeAction.None)]
     [InlineData(TeamAccess.KeyEnded, TeamRole.Owner, TeamLibraryNotice.KeyEndedOwner, TeamLibraryNoticeAction.None)]
+    [InlineData(TeamAccess.UpdateNeeded, TeamRole.Owner, TeamLibraryNotice.UpdateNeeded, TeamLibraryNoticeAction.OpenTeamKeys)]
+    [InlineData(TeamAccess.RotationBlocked, TeamRole.Admin, TeamLibraryNotice.RotationBlocked, TeamLibraryNoticeAction.OpenTeamKeys)]
     public void EachAccessSaysWhyTheItemsAreMissingAndWhatThePersonCanDo(
         TeamAccess? access,
         TeamRole role,
@@ -228,8 +231,10 @@ public sealed class TeamEncryptionTests
     [InlineData(TeamEncryptionState.Undone, TeamAccess.ApprovalNeeded, true)]
     [InlineData(TeamEncryptionState.Sealed, TeamAccess.Ready, false)]
     [InlineData(TeamEncryptionState.Sealed, TeamAccess.RotationDue, false)]
+    [InlineData(TeamEncryptionState.Sealed, TeamAccess.RotationBlocked, false)]
     [InlineData(TeamEncryptionState.Sealed, TeamAccess.KeyStopped, true)]
     [InlineData(TeamEncryptionState.Sealed, TeamAccess.KeyEnded, true)]
+    [InlineData(TeamEncryptionState.Sealed, TeamAccess.UpdateNeeded, true)]
     [InlineData(TeamEncryptionState.Sealing, TeamAccess.Ready, false)]
     [InlineData(TeamEncryptionState.Sealing, TeamAccess.Ready, true, 2)]
     [InlineData(TeamEncryptionState.Sealed, TeamAccess.Ready, true, 1)]

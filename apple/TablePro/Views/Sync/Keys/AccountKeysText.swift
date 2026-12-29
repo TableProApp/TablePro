@@ -45,6 +45,8 @@ internal enum AccountKeysText {
             return String(localized: "This Mac signed in with a license key. Sign in to your TablePro account in Settings > Account, then try again.")
         case "keys.stale", "keys.step":
             return String(localized: "Your keys changed on another device. Try again in a moment.")
+        case "keys.suite":
+            return lockMessage(.updateNeeded)
         case "sync.unimplemented":
             return String(localized: "This version of TablePro can't do this yet.")
         default:
@@ -107,6 +109,7 @@ internal enum AccountKeysText {
         case .accountEnded: String(localized: "Your Keys Could Not Be Restored")
         case .unanchored: String(localized: "This Mac's Keys Can't Be Checked")
         case .personalStopped: String(localized: "Your Personal Keys Can't Be Checked")
+        case .updateNeeded: String(localized: "Your Keys May Need a Newer TablePro")
         }
     }
 
@@ -124,6 +127,14 @@ internal enum AccountKeysText {
             String(localized: "Nothing personal syncs here until another device approves this Mac or you use your recovery key.")
         case .personalStopped:
             String(localized: "The server showed keys this Mac couldn't verify, so nothing personal syncs here. Approve it again or use your recovery key.")
+        case .updateNeeded:
+            String(
+                localized: """
+                    A newer version of TablePro on another device may have changed your keys. Nothing on this Mac is lost. Update \
+                    TablePro on this Mac to sync again. If it's already up to date, use Check Again in Settings > Account > \
+                    End-to-End Encryption.
+                    """
+            )
         }
     }
 
@@ -131,14 +142,14 @@ internal enum AccountKeysText {
     static func canAskForApproval(_ cause: LockCauseTag) -> Bool {
         switch cause {
         case .leftOutOfRotation, .ownAccountReset, .unanchored, .personalStopped: true
-        case .deviceRemoved, .accountEnded: false
+        case .deviceRemoved, .accountEnded, .updateNeeded: false
         }
     }
 
     static func canRecover(_ cause: LockCauseTag) -> Bool {
         switch cause {
         case .leftOutOfRotation, .unanchored, .personalStopped: true
-        case .deviceRemoved, .ownAccountReset, .accountEnded: false
+        case .deviceRemoved, .ownAccountReset, .accountEnded, .updateNeeded: false
         }
     }
 
