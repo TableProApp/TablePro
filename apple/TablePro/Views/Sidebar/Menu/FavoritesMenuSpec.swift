@@ -101,7 +101,7 @@ internal enum FavoritesMenuSpec {
             FavoritesMenuSection([.command(String(localized: "Open in New Tab"), .openTeamQuery(id: query.rowID))]),
             FavoritesMenuSection(edits + moves),
             FavoritesMenuSection(
-                query.canWrite ? [.command(String(localized: "Delete"), .deleteTeamQuery(id: query.rowID))] : []
+                node.canEdit ? [.command(String(localized: "Delete"), .deleteTeamQuery(id: query.rowID))] : []
             )
         ]
     }

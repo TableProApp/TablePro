@@ -146,6 +146,7 @@ struct QueryMoveRulesTests {
     }
 }
 
+@MainActor
 struct TeamLibraryTreeTests {
     private typealias Fixture = QueryMoveFixture
 
@@ -188,6 +189,18 @@ struct TeamLibraryTreeTests {
         )
 
         #expect(Self.sections(content).flatMap(\.nodes).map(\.key.id) == ["f1", "f2"])
+    }
+
+    @Test("A row names who last changed the query, and where its move stands while it has one")
+    func rowDetail() {
+        let query = TeamLibraryQuery(
+            id: "q1", name: "Orders", query: "select 1", keyword: nil, folderName: "Reports", lastWriter: "Grace Hopper",
+            teamID: Fixture.acme, canWrite: true
+        )
+
+        #expect(TeamLibraryNode(content: .query(query), canEdit: true).detail == "Grace Hopper")
+        #expect(TeamLibraryNode(content: .query(query), canEdit: true, mark: .paused).detail == "Move paused")
+        #expect(Fixture.query("q1").detail == nil)
     }
 
     @Test("Two teams are two sections with their names, and an empty one shows only while nothing is searched")

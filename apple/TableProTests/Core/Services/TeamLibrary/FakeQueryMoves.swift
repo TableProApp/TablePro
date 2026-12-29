@@ -31,6 +31,7 @@ final class FakeQueryMoves: @unchecked Sendable {
         TeamPublishInfo(edits: 1, conflicts: 0, unsent: 0, problem: nil)
     )
     private var gate: AsyncGate?
+    private var saveGate: AsyncGate?
     private var asked: [Move] = []
     private var given: [Answer] = []
     private var dropped: [TeamLibraryItemRef] = []
@@ -64,6 +65,11 @@ final class FakeQueryMoves: @unchecked Sendable {
         state.withLock { self.gate = gate }
     }
 
+    // The next save waits at the gate before it answers.
+    func holdNextSave(at gate: AsyncGate) {
+        state.withLock { saveGate = gate }
+    }
+
     fileprivate func statuses() throws -> [QueryMoveStatusInfo] {
         try state.withLock { try held.get() }
     }
@@ -93,11 +99,14 @@ final class FakeQueryMoves: @unchecked Sendable {
         state.withLock { dropped.append(item) }
     }
 
-    fileprivate func save(_ queries: [TeamQueryEditArg]) throws -> TeamPublishInfo {
-        try state.withLock {
+    fileprivate func save(_ queries: [TeamQueryEditArg]) async throws -> TeamPublishInfo {
+        let gate = state.withLock { () -> AsyncGate? in
+            defer { saveGate = nil }
             edits += queries
-            return try saveAnswer.get()
+            return saveGate
         }
+        await gate?.wait()
+        return try state.withLock { try saveAnswer.get() }
     }
 
     fileprivate func copy(_ items: [TeamLibraryItemRef]) -> [TeamLibraryItemRef] {
@@ -159,7 +168,7 @@ extension FakeTeamLibraryEngine {
     ) async throws -> TeamPublishInfo {
         try check(expectedOwner)
         try signedIn()
-        return try moveBook.save(queries)
+        return try await moveBook.save(queries)
     }
 
     func copyTeamItemsToMyQueries(

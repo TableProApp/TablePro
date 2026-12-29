@@ -306,11 +306,9 @@ struct TeamLibraryTests {
         let folder = SQLFavoriteFolder(id: UUID(), name: "Reports", parentId: nil, connectionId: nil, sortOrder: 2, createdAt: Date(), updatedAt: Date())
         let orders = TeamLibraryFixture.favorite(name: "Orders", folderID: folder.id)
 
-        _ = try await fixture.library.publishSavedQueries(
-            favorites: [orders],
-            folders: [folder],
-            to: fixture.library.destination(TeamLibraryFixture.team)
-        )
+        _ = try await fixture.library.publishSavedQueries(to: fixture.library.destination(TeamLibraryFixture.team)) {
+            SavedQueryList(favorites: [orders], folders: [folder])
+        }
 
         let sent = try #require(fixture.engine.queryPublishes.first)
         #expect(sent.folders == [TeamFolderArg(id: folder.id.uuidString.lowercased(), name: "Reports", parentId: nil, sortOrder: 2)])

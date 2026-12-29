@@ -595,7 +595,7 @@ internal final class FavoritesOutlineCoordinator<Row: View>: NSObject, NSOutline
             return node
         case .query(let favoriteNode):
             if case .folder = favoriteNode.content { return node }
-            return (outlineView?.parent(forItem: node) as? FavoritesOutlineNode).flatMap(dropHolder)
+            return (outlineView?.parent(forItem: node) as? FavoritesOutlineNode).flatMap { dropHolder(of: $0) }
                 ?? nodeCache[FavoritesOutlineNode.queriesHeaderId]
         case .team(let teamNode):
             if teamNode.isFolder { return node }

@@ -67,19 +67,22 @@ internal final class QueryMoveFlow {
             String(localized: "Move"),
             window
         )
-        guard isConfirmed, let moved = await run(request, as: destination, window: window) else { return }
-        registerUndo(of: moved, named: QueryMoveText.actionName(to: request.to, names: names), on: undoManager, window: window)
-        if request.to == .myQueries, Self.leavesList(moved, shownConnectionID: shownConnectionID) {
+        guard isConfirmed, let run = await run(request, as: destination, window: window) else { return }
+        registerUndo(of: run.moved, named: QueryMoveText.actionName(to: request.to, names: names), on: undoManager, window: window)
+        if run.isSettled, request.to == .myQueries, Self.leavesList(run.moved, shownConnectionID: shownConnectionID) {
             presenter.note(QueryMoveText.movedToOtherConnectionNotice)
         }
     }
 
-    // What moved or is on its way, or nil when nothing did.
+    // What moved or is on its way, or nil when nothing did. Settled once nothing waits and nothing was kept twice, each of
+    // which has a notice of its own.
     private func run(
         _ request: QueryMoveRequest,
         as destination: TeamLibraryDestination,
         window: NSWindow?
-    ) async -> QueryMoveRequest? {
+    ) async -> (moved: QueryMoveRequest, isSettled: Bool)? {
+        // A move of its own: an earlier one of the same item, cancelled or not, says nothing about it.
+        takenBack = takenBack.filter { !request.concerns($0) }
         let isOwner = !request.teamIDs.contains { !library.ownedTeamIDs.contains($0) }
         do throws(SavedQueryFailure) {
             let answer = try await library.moveSavedQueries(request, as: destination)
@@ -100,7 +103,8 @@ internal final class QueryMoveFlow {
                     window
                 )
             }
-            return request.without(Set(refused.map(\.key)).union(answer.keptBoth.map(QueryItemKey.init)))
+            let left = Set(refused.map(\.key)).union(answer.keptBoth.map { QueryItemKey($0) })
+            return request.without(left).map { ($0, answer.waiting == 0 && answer.keptBoth.isEmpty) }
         } catch {
             guard let reason = QueryMoveText.reason(error, isOwner: isOwner) else { return nil }
             let name = request.items.count == 1 ? request.items.first?.name : nil
@@ -119,7 +123,7 @@ internal final class QueryMoveFlow {
     }
 
     private static func leavesList(_ request: QueryMoveRequest, shownConnectionID: UUID?) -> Bool {
-        let shown = shownConnectionID.map(TeamLibraryID.of)
+        let shown = shownConnectionID.map { TeamLibraryID.of($0) }
         return request.items.contains { item in
             item.connectionIDs.contains { $0.lowercased() != shown }
         }
@@ -170,8 +174,21 @@ internal final class QueryMoveFlow {
     // MARK: - A move that needs a person
 
     func cancel(_ entry: QueryMoveEntry, window: NSWindow?) async {
-        takenBack.insert(entry.id)
-        await answer(entry, seen: nil, keeping: .source, window: window)
+        guard let destination = destination(of: entry) else { return }
+        do throws(SavedQueryFailure) {
+            if try await library.answerMove(entry, seen: nil, keeping: .source, as: destination) {
+                presenter.note(QueryMoveText.keptBothNotice)
+            }
+            // Still listed, so the core couldn't take it back yet.
+            if library.moves.entries.contains(where: { $0.id == entry.id }) {
+                takenBack.insert(entry.id)
+            } else {
+                takenBack.remove(entry.id)
+            }
+        } catch {
+            takenBack.remove(entry.id)
+            await fail(entry, error, window: window)
+        }
     }
 
     // A move that asks which copy to keep has its own sheet.
@@ -200,9 +217,13 @@ internal final class QueryMoveFlow {
         }
     }
 
-    func copyToMyQueries(_ items: [QueryItemKey], teamID: String, window: NSWindow?) async {
+    func copyToMyQueries(_ items: [QueryItemKey], teamID: String, shownConnectionID: UUID?, window: NSWindow?) async {
+        let copied = library.content.request(for: items, from: teamID)
         do throws(SavedQueryFailure) {
-            _ = try await library.copyToMyQueries(items, from: library.destination(teamID))
+            let copies = try await library.copyToMyQueries(items, from: library.destination(teamID))
+            if copies > 0, Self.leavesList(copied, shownConnectionID: shownConnectionID) {
+                presenter.note(QueryMoveText.copiedToOtherConnectionNotice)
+            }
         } catch {
             guard let reason = QueryMoveText.reason(error, isOwner: library.ownedTeamIDs.contains(teamID)) else { return }
             await presenter.fail(String(localized: "Couldn't Copy to My Queries"), reason, window)

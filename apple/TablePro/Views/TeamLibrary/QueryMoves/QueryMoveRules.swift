@@ -139,7 +139,39 @@ internal enum QueryMoveDropResolver {
     }
 }
 
+internal extension TeamLibraryContent {
+    // The team's items as one request out of it, with what each folder holds.
+    func request(for keys: [QueryItemKey], from teamID: String) -> QueryMoveRequest {
+        let items = keys.map { key in
+            let query = queries.first { $0.teamID == teamID && QueryItemKey(kind: .query, id: $0.id) == key }
+            return QueryMoveItem(
+                key: key,
+                name: query?.name ?? "",
+                folderID: nil,
+                queryCount: 0,
+                connectionIDs: Set([query?.connectionID].compactMap { $0?.lowercased() })
+            )
+        }
+        return counting(QueryMoveRequest(items: items, from: .team(teamID), to: .myQueries), in: teamID)
+    }
+
+    func counting(_ request: QueryMoveRequest, in teamID: String) -> QueryMoveRequest {
+        request.counting(
+            folders: folders.filter { $0.teamID == teamID }.map {
+                QueryMoveRequest.Folder(id: $0.id, parentID: $0.parentID, connectionID: nil)
+            },
+            queries: queries.filter { $0.teamID == teamID }.map {
+                QueryMoveRequest.Query(folderID: $0.folderID, connectionID: $0.connectionID)
+            }
+        )
+    }
+}
+
 internal extension QueryMoveRequest {
+    func concerns(_ move: QueryMoveEntry.ID) -> Bool {
+        items.contains { $0.key == move.item } && Set([from, to]) == Set([move.from, move.to])
+    }
+
     struct Folder: Equatable {
         let id: String
         let parentID: String?

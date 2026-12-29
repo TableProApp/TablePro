@@ -258,6 +258,13 @@ struct FavoritesMenuSpecTests {
         ])
     }
 
+    @Test("A team whose plan ended offers no Delete, whatever this account's role")
+    func endedPlanOffersNoDelete() {
+        let node = QueryMoveFixture.query("q1", team: Self.acme.id, canEdit: false, canWrite: true)
+
+        #expect(!commands(FavoritesMenuSpec.sections(for: context(clicked: .team(node)))).contains(.deleteTeamQuery(id: node.rowID)))
+    }
+
     @Test("Move to lists this person's folders, then the teams that take a move")
     func moveToListsTeams() throws {
         let folder = SQLFavoriteFolder(name: "Reports")

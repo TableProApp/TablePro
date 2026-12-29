@@ -16,8 +16,6 @@ internal struct TeamQueryOrigin: Codable, Hashable, Sendable {
     var folderID: String?
     var connectionID: String?
     var sortOrder: Int
-    // Saved here and not taken by the team yet. The library shows the team's old text until then.
-    var unsentQuery: String?
 
     init(_ query: TeamLibraryQuery) {
         teamID = query.teamID
@@ -45,24 +43,22 @@ internal struct TeamQueryOrigin: Codable, Hashable, Sendable {
     }
 
     func isDirty(_ text: String) -> Bool {
-        !(text as NSString).isEqual(to: unsentQuery ?? query)
+        !(text as NSString).isEqual(to: query)
     }
 
-    mutating func recordSave(of text: String, isSent: Bool) {
-        if isSent {
-            query = text
-            unsentQuery = nil
-        } else {
-            unsentQuery = text
-        }
+    // The library shows a save at once, sent or not, so the next one starts from it.
+    mutating func recordSave(of text: String) {
+        query = text
     }
 
-    // What the tab becomes when the team's query is `current` now, or nil to leave the person's own text alone.
-    func following(_ current: TeamLibraryQuery, text: String) -> (origin: TeamQueryOrigin, text: String)? {
+    // What the tab becomes when the team's query is `current` now, or nil to leave the person's own text alone. While the
+    // team doesn't have the last save, `current` can be that same text and says nothing about it.
+    func following(_ current: TeamLibraryQuery, text: String, hold: TeamQueryHold?) -> (origin: TeamQueryOrigin, text: String)? {
+        guard hold == nil else { return nil }
         let next = TeamQueryOrigin(current)
         guard next != self else { return nil }
         if (current.query as NSString).isEqual(to: text) { return (next, text) }
-        guard unsentQuery == nil, !isDirty(text) else { return nil }
+        guard !isDirty(text) else { return nil }
         return (next, current.query)
     }
 }

@@ -30,17 +30,14 @@ internal enum TeamLibrarySavedQueriesPublishing {
                 return
             }
             guard await confirm(count: count, createsKeys: createsKeys) else { return }
-            // A move can have run behind the question, and its queries are the team's now.
-            await library.movesFinished()
-            let favorites = await SQLFavoriteManager.shared.fetchFavorites()
-            let folders = await SQLFavoriteManager.shared.fetchFolders()
             let outcome: TeamLibraryPublishOutcome
             do throws(TeamLibraryPublishError) {
-                outcome = .finished(try await library.publishSavedQueries(
-                    favorites: favorites,
-                    folders: folders,
-                    to: destination
-                ))
+                outcome = .finished(try await library.publishSavedQueries(to: destination) {
+                    SavedQueryList(
+                        favorites: await SQLFavoriteManager.shared.fetchFavorites(),
+                        folders: await SQLFavoriteManager.shared.fetchFolders()
+                    )
+                })
             } catch {
                 outcome = .ended(by: error)
             }

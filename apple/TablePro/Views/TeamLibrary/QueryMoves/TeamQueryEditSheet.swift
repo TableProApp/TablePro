@@ -64,13 +64,16 @@ internal struct TeamQueryEditSheet: View {
     @State private var draft: TeamQueryDraft
     @State private var isSaving = false
     @State private var failure: String?
+    @State private var isGone = false
     @State private var showsConflicts = false
     @FocusState private var isNameFocused: Bool
 
     private let origin: TeamQueryOrigin
     private let folders: [TeamQueryFolderChoice]
+    private let saveAsNew: (String) -> Void
 
-    init(query: TeamLibraryQuery, folders: [TeamLibraryFolder]) {
+    init(query: TeamLibraryQuery, folders: [TeamLibraryFolder], saveAsNew: @escaping (String) -> Void) {
+        self.saveAsNew = saveAsNew
         origin = TeamQueryOrigin(query)
         self.folders = TeamQueryFolderChoice.all(folders)
         _draft = State(initialValue: TeamQueryDraft(query))
@@ -119,6 +122,13 @@ internal struct TeamQueryEditSheet: View {
                         NoticeLabel(failure, severity: .error)
                             .font(.callout)
                     }
+                    if isGone {
+                        Button(String(localized: "Save as New Query…")) {
+                            saveAsNew(draft.query)
+                            dismiss()
+                        }
+                        .accessibilityIdentifier("team-query-save-as-new")
+                    }
                 }
             }
             .formStyle(.grouped)
@@ -133,6 +143,7 @@ internal struct TeamQueryEditSheet: View {
     private func save() {
         isSaving = true
         failure = nil
+        isGone = false
         Task {
             let outcome = await TeamQuerySaving.save(draft.applied(to: origin), origin: origin, through: .shared)
             isSaving = false
@@ -140,6 +151,9 @@ internal struct TeamQueryEditSheet: View {
             case .saved: dismiss()
             case .conflicts: showsConflicts = true
             case .canceled: break
+            case .gone(let reason):
+                failure = reason
+                isGone = true
             case .failed(let reason): failure = reason
             }
         }

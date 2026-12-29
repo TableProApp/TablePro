@@ -60,6 +60,13 @@ final class MainContentCommandActions: ObservableObject {
         await AlertHelper.confirmSaveChanges(message: message, window: window)
     }
 
+    // The query's name, why its save failed, and the button; true when the person wants a copy of their own.
+    var offerQueryCopy: (String, String, String, NSWindow?) async -> Bool = { name, reason, button, window in
+        await MainContentCommandActions.askToKeepCopy(of: name, reason: reason, button: button, in: window)
+    }
+
+    var teamQuerySaves: [UUID: Task<Bool, Never>] = [:]
+
     var runningWork: (RunningWorkScope) -> [RunningWork] = { RunningWorkRegistry.shared.items(in: $0) }
 
     var confirmStoppingWork: (RunningWorkPrompt, NSWindow?) async -> Bool = { prompt, window in

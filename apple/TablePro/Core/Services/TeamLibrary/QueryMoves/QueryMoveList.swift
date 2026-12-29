@@ -122,8 +122,25 @@ internal enum QueryMoveMark: Equatable, Sendable {
 
 internal struct QueryMoveList: Equatable, Sendable {
     var entries: [QueryMoveEntry] = []
-    // Moves the app asked for and the core has not answered yet.
-    var running: Set<QueryItemPlace> = []
+    // Moves the app asked for and the core has not answered yet, counted: an undo can overlap the redo after it.
+    private(set) var running: [QueryItemPlace: Int] = [:]
+
+    init(entries: [QueryMoveEntry] = []) {
+        self.entries = entries
+    }
+
+    mutating func begin(_ places: Set<QueryItemPlace>) {
+        for place in places {
+            running[place, default: 0] += 1
+        }
+    }
+
+    mutating func end(_ places: Set<QueryItemPlace>) {
+        for place in places {
+            guard let count = running[place] else { continue }
+            running[place] = count > 1 ? count - 1 : nil
+        }
+    }
 
     func entry(for key: QueryItemKey, in place: QueryPlace) -> QueryMoveEntry? {
         entries.first { $0.item == key && ($0.from == place || $0.to == place) }
@@ -134,7 +151,7 @@ internal struct QueryMoveList: Equatable, Sendable {
     }
 
     func isRunning(_ key: QueryItemKey, in place: QueryPlace) -> Bool {
-        running.contains(QueryItemPlace(key: key, place: place))
+        running[QueryItemPlace(key: key, place: place)] != nil
     }
 
     func mark(for key: QueryItemKey, in place: QueryPlace) -> QueryMoveMark? {

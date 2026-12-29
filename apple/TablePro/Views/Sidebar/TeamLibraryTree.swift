@@ -67,6 +67,12 @@ internal struct TeamLibraryNode: Equatable, Identifiable {
     }
 
     internal var isFolder: Bool { query == nil }
+
+    // Beside the name: where a move of it stands, else who last changed it.
+    @MainActor internal var detail: String? {
+        if let mark { return QueryMoveText.label(for: mark) }
+        return query?.lastWriter
+    }
 }
 
 internal struct TeamLibrarySection: Equatable {
@@ -92,13 +98,21 @@ internal enum TeamLibraryTree {
         if search.isEmpty {
             teamIDs.formUnion(input.moveTeams.map(\.id))
         }
-        let shown = teamIDs
-            .map { teamID in (id: teamID, name: input.teamName(teamID) ?? String(localized: "Unnamed team"), nodes: nodes(of: teamID, input)) }
-            .map { ($0.id, $0.name, search.isEmpty ? $0.nodes : filter($0.nodes, by: search)) }
-            .filter { search.isEmpty || !$0.2.isEmpty }
-            .sorted { ($0.1.localizedLowercase, $0.0) < ($1.1.localizedLowercase, $1.0) }
-        return shown.map { id, name, nodes in
-            TeamLibrarySection(teamID: id, title: shown.count == 1 ? String(localized: "Team Library") : name, nodes: nodes)
+        var shown: [TeamLibrarySection] = []
+        for teamID in teamIDs {
+            let all = nodes(of: teamID, input)
+            let found = search.isEmpty ? all : filter(all, by: search)
+            guard search.isEmpty || !found.isEmpty else { continue }
+            let name = input.teamName(teamID) ?? String(localized: "Unnamed team")
+            shown.append(TeamLibrarySection(teamID: teamID, title: name, nodes: found))
+        }
+        if shown.count == 1, let only = shown.first {
+            return [TeamLibrarySection(teamID: only.teamID, title: String(localized: "Team Library"), nodes: only.nodes)]
+        }
+        return shown.sorted { left, right in
+            let leftName = left.title.localizedLowercase
+            let rightName = right.title.localizedLowercase
+            return leftName == rightName ? left.teamID < right.teamID : leftName < rightName
         }
     }
 

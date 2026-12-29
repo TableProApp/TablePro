@@ -50,38 +50,31 @@ struct TeamQueryOriginTests {
         let origin = TeamQueryOrigin(QueryMoveFixture.teamQuery("q1"))
         let newer = QueryMoveFixture.teamQuery("q1", name: "All orders", query: "select 3")
 
-        let followed = try #require(origin.following(newer, text: "select 1"))
+        let followed = try #require(origin.following(newer, text: "select 1", hold: nil))
         #expect(followed.text == "select 3")
         #expect(followed.origin.name == "All orders")
-        #expect(origin.following(newer, text: "select 2") == nil)
-        #expect(origin.following(newer, text: "select 3")?.origin.query == "select 3")
-        #expect(origin.following(QueryMoveFixture.teamQuery("q1"), text: "select 1") == nil)
+        #expect(origin.following(newer, text: "select 2", hold: nil) == nil)
+        #expect(origin.following(newer, text: "select 3", hold: nil)?.origin.query == "select 3")
+        #expect(origin.following(QueryMoveFixture.teamQuery("q1"), text: "select 1", hold: nil) == nil)
     }
 
-    @Test("A save still waiting on this Mac isn't replaced by the team's old SQL, nor sent as what the team had")
-    func waitingSave() {
+    @Test("A second save starts from the first one's text, sent or not, so it never contests itself")
+    func secondSave() {
         var origin = TeamQueryOrigin(QueryMoveFixture.teamQuery("q1"))
-        origin.recordSave(of: "select 2", isSent: false)
+        origin.recordSave(of: "select 2")
 
         #expect(!origin.isDirty("select 2"))
-        #expect(origin.argument.query == "select 1")
-        #expect(origin.following(QueryMoveFixture.teamQuery("q1"), text: "select 2") == nil)
-
-        origin.recordSave(of: "select 2", isSent: true)
         #expect(origin.argument.query == "select 2")
-        #expect(origin.unsentQuery == nil)
     }
 
-    @Test("Saving a query that left the team sends nothing, since that would bring it back")
-    func queryThatLeft() async throws {
-        let fixture = try await TeamLibraryFixture()
-        try await fixture.start()
-        let origin = TeamQueryOrigin(QueryMoveFixture.teamQuery("q1", team: TeamLibraryFixture.team))
+    @Test("While the team doesn't have the last save, the library's text changes nothing in the tab", arguments: [
+        TeamQueryHold.conflict, TeamQueryHold.refused(code: "too_large")
+    ])
+    func heldSave(hold: TeamQueryHold) {
+        let origin = TeamQueryOrigin(QueryMoveFixture.teamQuery("q1"))
 
-        let outcome = await TeamQuerySaving.save(origin.argument, origin: origin, through: fixture.library, note: { _ in })
-
-        #expect(outcome == .failed("This item isn't there anymore. Someone may have moved or deleted it."))
-        #expect(fixture.engine.moveBook.savedEdits.isEmpty)
+        #expect(origin.following(QueryMoveFixture.teamQuery("q1", query: "select 2"), text: "select 2", hold: hold) == nil)
+        #expect(origin.following(QueryMoveFixture.teamQuery("q1", query: "select 3"), text: "select 1", hold: hold) == nil)
     }
 
     @Test("The sheet's edit changes only what the person changed")

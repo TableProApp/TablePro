@@ -27,6 +27,8 @@ internal struct QueriesNavigatorView: View {
     @State private var showsTeamLibraryConflicts = false
     @State private var moveToAnswer: QueryMoveEntry?
     @State private var teamQueryToEdit: TeamLibraryQuery?
+    // The text of a team query that is gone, for the sheet that follows once Edit… closed.
+    @State private var textToKeep: String?
     let connectionId: UUID
     @ObservedObject private var sharedSidebarState: SharedSidebarState
     private var coordinator: MainContentCoordinator?
@@ -111,8 +113,10 @@ internal struct QueriesNavigatorView: View {
         .sheet(item: $moveToAnswer) { entry in
             QueryMoveAnswerSheet(entry: entry, databaseType: databaseType)
         }
-        .sheet(item: $teamQueryToEdit) { query in
-            TeamQueryEditSheet(query: query, folders: teamLibrary.content.folders.filter { $0.teamID == query.teamID })
+        .sheet(item: $teamQueryToEdit, onDismiss: saveKeptText) { query in
+            TeamQueryEditSheet(query: query, folders: teamLibrary.content.folders.filter { $0.teamID == query.teamID }) {
+                textToKeep = $0
+            }
         }
         .sheet(item: $linkedMetadataTarget) { file in
             LinkedFavoriteMetadataDialog(
@@ -172,10 +176,16 @@ internal struct QueriesNavigatorView: View {
     }
 
     private func deleteTeamQuery(id: String) {
-        guard let query = teamLibrary.content.query(rowID: id), query.canWrite else { return }
+        guard let query = teamLibrary.content.query(rowID: id), teamLibrary.editableTeamIDs.contains(query.teamID) else { return }
         TeamLibraryDeletion.run(.query(query, teamName: { teamLibrary.teamName(of: $0) }), showConflicts: {
             showsTeamLibraryConflicts = true
         })
+    }
+
+    private func saveKeptText() {
+        guard let text = textToKeep else { return }
+        textToKeep = nil
+        viewModel.createFavorite(query: text)
     }
 
     private func move(_ request: QueryMoveRequest, undoManager: UndoManager?, window: NSWindow?) {
@@ -208,14 +218,7 @@ internal struct QueriesNavigatorView: View {
                 }
             )
         }
-        return request.counting(
-            folders: teamLibrary.content.folders.filter { $0.teamID == teamID }.map {
-                QueryMoveRequest.Folder(id: $0.id, parentID: $0.parentID, connectionID: nil)
-            },
-            queries: teamLibrary.content.queries.filter { $0.teamID == teamID }.map {
-                QueryMoveRequest.Query(folderID: $0.folderID, connectionID: $0.connectionID)
-            }
-        )
+        return teamLibrary.content.counting(request, in: teamID)
     }
 
     private func showMoveStatus(_ entry: QueryMoveEntry) {
@@ -227,11 +230,20 @@ internal struct QueriesNavigatorView: View {
     }
 
     private func copyTeamItems(teamID: String, items: [QueryItemKey]) {
-        Task { await QueryMoveFlow.shared.copyToMyQueries(items, teamID: teamID, window: coordinator?.contentWindow) }
+        Task {
+            await QueryMoveFlow.shared.copyToMyQueries(
+                items,
+                teamID: teamID,
+                shownConnectionID: connectionId,
+                window: coordinator?.contentWindow
+            )
+        }
     }
 
     private func favoritesList(_ items: [FavoriteNode], teamSections: [TeamLibrarySection]) -> some View {
-        FavoritesOutlineView(
+        // The status is the whole library's, so the first team's header carries it.
+        let statusHeaderId = teamSections.first.map { FavoritesOutlineNode.teamHeaderId($0.teamID) }
+        return FavoritesOutlineView(
             input: FavoritesOutlineInput(
                 connectionId: connectionId,
                 activeDatabase: activeDatabase,
@@ -261,13 +273,13 @@ internal struct QueriesNavigatorView: View {
                 performMenuCommand: { perform($0) },
                 moveQueries: { move($0, undoManager: $1, window: $2) }
             ),
-            row: { outlineRow($0) }
+            row: { outlineRow($0, showsStatus: $0.id == statusHeaderId) }
         )
     }
 
     // `NSHostingView` centers a narrower root view, so the row claims the full width or short content drifts.
-    private func outlineRow(_ node: FavoritesOutlineNode) -> some View {
-        rowContent(node)
+    private func outlineRow(_ node: FavoritesOutlineNode, showsStatus: Bool) -> some View {
+        rowContent(node, showsStatus: showsStatus)
             .font(resolvedRowSize.rowFont)
             .imageScale(.medium)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -284,10 +296,9 @@ internal struct QueriesNavigatorView: View {
 
     // No `.contextMenu`: the outline owns the menu, so AppKit sets `clickedRow` and answers below the last row.
     @ViewBuilder
-    private func rowContent(_ node: FavoritesOutlineNode) -> some View {
+    private func rowContent(_ node: FavoritesOutlineNode, showsStatus: Bool) -> some View {
         switch node.kind {
-        // The status is the whole library's, so the first team's header carries it.
-        case .header(let title) where teamLibrarySections.first.map({ FavoritesOutlineNode.teamHeaderId($0.teamID) }) == node.id:
+        case .header(let title) where showsStatus:
             TeamLibraryHeader(title: title, font: .caption.weight(.semibold)) {
                 showsTeamLibraryConflicts = true
             }
@@ -341,7 +352,7 @@ internal struct QueriesNavigatorView: View {
             HStack(spacing: 6) {
                 Text(node.name)
                     .lineLimit(1)
-                if let detail = node.mark.map({ QueryMoveText.label(for: $0) }) ?? node.query?.lastWriter {
+                if let detail = node.detail {
                     Text(detail)
                         .font(.caption)
                         .foregroundStyle(.secondary)

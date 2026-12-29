@@ -65,12 +65,12 @@ internal extension HostedTabRouting {
     }
 
     // As a file does, a team's query has one tab in the app, whichever connection it was opened on.
-    func revealTab(editing origin: TeamQueryOrigin) -> Bool {
+    func revealTab(editing origin: TeamQueryOrigin) -> MainContentCoordinator? {
         for coordinator in allCoordinators() {
             let match = coordinator.tabManager.tabs.first { $0.content.teamOrigin?.rowID == origin.rowID }
-            if let match, reveal(coordinator, match.id) { return true }
+            if let match, reveal(coordinator, match.id) { return coordinator }
         }
-        return false
+        return nil
     }
 
     /// Reveals the first tab of the connection that matches, trying the next one when a reveal

@@ -37,6 +37,17 @@ struct QueryMoveFlowTests {
 
     private static let team = QueryPlace.team(TeamLibraryFixture.team)
 
+    private static func status(of entry: QueryMoveEntry) -> QueryMoveStatusInfo {
+        QueryMoveStatusInfo(
+            item: entry.item.reference,
+            name: entry.name,
+            from: entry.from.tag,
+            to: entry.to.tag,
+            hasSource: entry.hasSource,
+            state: entry.state
+        )
+    }
+
     private static func request(_ items: [QueryMoveItem] = [QueryMoveFixture.item("q1")]) -> QueryMoveRequest {
         QueryMoveRequest(items: items, from: .myQueries, to: team)
     }
@@ -162,11 +173,85 @@ struct QueryMoveFlowTests {
         #expect(asked.notes == [QueryMoveText.movedToOtherConnectionNotice])
     }
 
+    @Test("Nothing says a query of another connection arrived while it waits or was kept twice", arguments: [
+        QueryMoveInfo(moved: 0, waiting: 1, refused: [], keptBoth: [], problem: "sync.locked"),
+        QueryMoveInfo(moved: 1, waiting: 0, refused: [], keptBoth: [TeamLibraryItemRef(kind: .query, id: "q2")], problem: nil)
+    ])
+    func unsettledMove(answer: QueryMoveInfo) async throws {
+        let asked = Asked()
+        let (fixture, flow) = try await Self.setUp(asked)
+        fixture.engine.moveBook.answerMoves(with: .success(answer))
+        let items = [
+            QueryMoveFixture.item("q1", connections: ["another"]), QueryMoveFixture.item("q2", connections: ["another"])
+        ]
+
+        await flow.move(
+            QueryMoveRequest(items: items, from: Self.team, to: .myQueries),
+            shownConnectionID: UUID(),
+            undoManager: nil,
+            window: nil
+        )
+
+        #expect(asked.notes.map(\.title) == [answer.waiting > 0 ? "Not Moved Yet" : "Kept in Both Places"])
+    }
+
+    @Test("A copy says it shows with its own connection when that isn't the window's, also inside a folder", arguments: [
+        TeamLibraryItemRef(kind: .query, id: "q1"), TeamLibraryItemRef(kind: .folder, id: "f1")
+    ])
+    func copyOfAnotherConnection(item: TeamLibraryItemRef) async throws {
+        let asked = Asked()
+        let connection = UUID()
+        let fields: [String: Any] = [
+            "name": "Orders", "query": "select 1", "sort_order": 0, "folder_client_id": "f1",
+            "connection_client_id": connection.uuidString.lowercased()
+        ]
+        let engine = FakeTeamLibraryEngine(teams: [TeamLibraryFixture.acme(items: [
+            TeamLibraryFixture.item(.folder, "f1", ["name": "Reports", "sort_order": 0]),
+            TeamLibraryFixture.item(.query, "q1", fields)
+        ])])
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        try await fixture.start()
+        let flow = QueryMoveFlow(library: fixture.library, presenter: asked.presenter)
+
+        await flow.copyToMyQueries(
+            [QueryItemKey(item)], teamID: TeamLibraryFixture.team, shownConnectionID: connection, window: nil
+        )
+        #expect(asked.notes.isEmpty)
+
+        await flow.copyToMyQueries([QueryItemKey(item)], teamID: TeamLibraryFixture.team, shownConnectionID: UUID(), window: nil)
+        #expect(asked.notes == [QueryMoveText.copiedToOtherConnectionNotice])
+    }
+
+    @Test("Stop Trying isn't offered for a cancel that failed, that finished, or that belongs to an earlier move")
+    func cancelStartsOver() async throws {
+        let asked = Asked()
+        let (fixture, flow) = try await Self.setUp(asked)
+        let book = fixture.engine.moveBook
+        let entry = QueryMoveFixture.entry("q1", .blocked(code: "sync.locked"), to: Self.team)
+        book.hold(.success([Self.status(of: entry)]))
+
+        book.answerAnswers(with: .failure(TeamConflictFixture.failure("sync.network")))
+        await flow.cancel(entry, window: nil)
+        book.answerAnswers(with: .success(false))
+        await flow.showStatus(of: entry, window: nil)
+        #expect(book.dismissed.isEmpty)
+
+        await flow.move(Self.request(), shownConnectionID: nil, undoManager: nil, window: nil)
+        await flow.showStatus(of: entry, window: nil)
+        #expect(book.dismissed.isEmpty)
+
+        book.hold(.success([]))
+        await flow.cancel(entry, window: nil)
+        await flow.showStatus(of: entry, window: nil)
+        #expect(book.dismissed.isEmpty)
+    }
+
     @Test("Cancel Move keeps the copy it started from; a second one that still can't stops trying")
     func cancelThenStop() async throws {
         let asked = Asked()
         let (fixture, flow) = try await Self.setUp(asked)
         let entry = QueryMoveFixture.entry("q1", .blocked(code: "sync.locked"), to: Self.team)
+        fixture.engine.moveBook.hold(.success([Self.status(of: entry)]))
 
         await flow.showStatus(of: entry, window: nil)
         #expect(fixture.engine.moveBook.answers.map(\.copy) == [.source])

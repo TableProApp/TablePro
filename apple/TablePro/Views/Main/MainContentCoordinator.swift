@@ -419,6 +419,8 @@ final class MainContentCoordinator: ObservableObject {
     internal private(set) var activationCount = 0
     private var externalFileModCancellable: AnyCancellable?
     private var teamLibraryCancellable: AnyCancellable?
+    // A var so a test can hand in a library of its own.
+    lazy var teamLibrary = TeamLibrary.shared
     internal lazy var sourceFileDiskChangeMonitor = SourceFileDiskChangeMonitor(tabManager: tabManager)
     private var schemaSwitchCancellable: AnyCancellable?
     private var selectedTabEditsCancellable: AnyCancellable?
@@ -755,7 +757,7 @@ final class MainContentCoordinator: ObservableObject {
         teamLibraryCancellable = services.appEvents.teamLibraryDidUpdate
             .receive(on: RunLoop.main)
             .sink { [weak self] in
-                self?.followTeamQueries(in: TeamLibrary.shared.content)
+                self?.followTeamQueries()
             }
 
         schemaSwitchCancellable = services.appEvents.currentSchemaChanged

@@ -100,9 +100,9 @@ struct TeamLibraryQueryMovesTests {
         try await fixture.start()
         let favorites = ids.map { SQLFavorite(id: $0, name: "Orders", query: "select 1") }
 
-        _ = try await fixture.library.publishSavedQueries(
-            favorites: favorites, folders: [], to: fixture.library.destination(TeamLibraryFixture.team)
-        )
+        _ = try await fixture.library.publishSavedQueries(to: fixture.library.destination(TeamLibraryFixture.team)) {
+            SavedQueryList(favorites: favorites)
+        }
 
         let sent = try #require(engine.queryPublishes.first).queries.map { $0.id.lowercased() }
         #expect(sent == [ids[3], ids[4]].map { $0.uuidString.lowercased() })
@@ -115,11 +115,9 @@ struct TeamLibraryQueryMovesTests {
         fixture.engine.moveBook.hold(.failure(TeamConflictFixture.failure("sync.adapter.store")))
 
         await #expect(throws: TeamLibraryPublishError.self) {
-            _ = try await fixture.library.publishSavedQueries(
-                favorites: [SQLFavorite(name: "Orders", query: "select 1")],
-                folders: [],
-                to: fixture.library.destination(TeamLibraryFixture.team)
-            )
+            _ = try await fixture.library.publishSavedQueries(to: fixture.library.destination(TeamLibraryFixture.team)) {
+                SavedQueryList(favorites: [SQLFavorite(name: "Orders", query: "select 1")])
+            }
         }
         #expect(fixture.engine.queryPublishes.isEmpty)
     }
@@ -143,6 +141,60 @@ struct TeamLibraryQueryMovesTests {
         _ = try await move.value
 
         #expect(await wait.value)
+    }
+
+    @Test("A publish reads this Mac's list only once the team's keys exist, so a move that ended meanwhile sends no copy")
+    func publishReadsAfterTheKeys() async throws {
+        let engine = FakeTeamLibraryEngine()
+        engine.encryption.update {
+            $0.statuses[TeamLibraryFixture.team] = TeamEncryptionFixtures.status(.sealed, access: .noTeamKey)
+        }
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        try await fixture.start()
+        let moved = SQLFavorite(name: "Moved", query: "select 1")
+        let kept = SQLFavorite(name: "Kept", query: "select 2")
+
+        _ = try await fixture.library.publishSavedQueries(to: fixture.library.destination(TeamLibraryFixture.team)) {
+            SavedQueryList(favorites: engine.encryption.calls == [.createKeys] ? [kept] : [moved, kept])
+        }
+
+        #expect(try #require(engine.queryPublishes.first).queries.map(\.name) == ["Kept"])
+    }
+
+    @Test("A move that starts while a publish reads the list makes it read again")
+    func publishReadsAgain() async throws {
+        let fixture = try await TeamLibraryFixture()
+        try await fixture.start()
+        let library = try #require(fixture.library)
+        let moved = SQLFavorite(name: "Moved", query: "select 1")
+        let places: Set<QueryItemPlace> = [QueryItemPlace(key: QueryItemKey(Self.query), place: .myQueries)]
+        var reads = 0
+
+        _ = try await library.publishSavedQueries(to: library.destination(TeamLibraryFixture.team)) {
+            reads += 1
+            guard reads == 1 else { return SavedQueryList() }
+            library.beginMove(places)
+            Task { library.endMove(places) }
+            return SavedQueryList(favorites: [moved])
+        }
+
+        #expect(reads == 2)
+        #expect(try #require(fixture.engine.queryPublishes.first).queries.isEmpty)
+    }
+
+    @Test("An undo that ends while its redo runs leaves the row marked as moving")
+    func overlappingMoves() {
+        let key = QueryItemKey(Self.query)
+        let places: Set<QueryItemPlace> = [QueryItemPlace(key: key, place: .myQueries)]
+        var moves = QueryMoveList()
+
+        moves.begin(places)
+        moves.begin(places)
+        moves.end(places)
+        #expect(moves.mark(for: key, in: .myQueries) == .moving)
+
+        moves.end(places)
+        #expect(moves.running.isEmpty)
     }
 
     @Test("Only a team that takes changes takes a move")
@@ -186,7 +238,7 @@ struct TeamLibraryQueryMovesTests {
         let item = TeamLibraryFixture.item(.query, "q1", ["name": "Orders", "query": "select 1", "sort_order": 0])
         let content = TeamLibraryContent(teams: [
             TeamLibraryFixture.acme(items: [item]),
-            TeamLibraryTeamInfo(teamId: "team_beta", name: "Beta", role: .viewer, canWrite: false, items: [item])
+            TeamLibraryTeamInfo(teamId: "team_beta", name: "Beta", role: .member, canWrite: false, items: [item])
         ])
 
         #expect(Set(content.queries.map(\.teamID)) == [TeamLibraryFixture.team, "team_beta"])

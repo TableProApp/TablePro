@@ -181,6 +181,14 @@ internal enum QueryMoveText {
         )
     }
 
+    static var copiedToOtherConnectionNotice: TeamLibraryPublishing.Message {
+        TeamLibraryPublishing.Message(
+            title: String(localized: "Copied to My Queries"),
+            text: String(localized: "It shows with the connection it belongs to."),
+            isError: false
+        )
+    }
+
     static var movedToOtherConnectionNotice: TeamLibraryPublishing.Message {
         TeamLibraryPublishing.Message(
             title: String(localized: "Moved to My Queries"),
