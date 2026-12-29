@@ -9175,6 +9175,9 @@ New fingerprint: {2}</value>
   <data name="Error_sync_team_library_not_in_icloud" xml:space="preserve">
     <value>The team keeps its copy until iCloud has this query too.</value>
   </data>
+  <data name="Error_sync_team_library_my_queries_not_synced" xml:space="preserve">
+    <value>The team keeps its copy until your own queries sync again.</value>
+  </data>
   <data name="Error_sync_team_library_came_back" xml:space="preserve">
     <value>This query was deleted in the other place, so TablePro put it back.</value>
   </data>

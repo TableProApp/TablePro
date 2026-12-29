@@ -19,7 +19,7 @@ mod transfers;
 
 pub use identity::unsent_changes;
 use push::AfterPush;
-pub use team_library::keep_team_pins;
+pub use team_library::{keep_departed_queries, keep_team_pins};
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -42,8 +42,8 @@ use crate::api::state::{
 };
 use crate::api::transport::{ServiceTransport, TransportError};
 use crate::engine::{
-    Adapters, Clock, EngineEvents, EngineHooks, Journal, JournalEntry, JournalIds, StopSignal, Waiting, retry_after_ms,
-    retryable,
+    Adapters, Clock, EngineEvents, EngineHooks, Journal, JournalEntry, JournalIds, QueryCarrier, StopSignal, Waiting,
+    retry_after_ms, retryable,
 };
 use crate::moves::Arrival;
 
@@ -72,6 +72,8 @@ pub struct ServiceParts {
     pub categories: SyncCategories,
     // Known before the first pass, so no pass of a device on iCloud or Off ever carries personal data.
     pub mode: ServiceMode,
+    // Who carries My Queries while `mode` leaves them out.
+    pub carrier: QueryCarrier,
     // This account follows another account or server on this device: the changes the last one's file held unsent,
     // which the opener counts with `unsent_changes`. Nothing personal goes up until the person chooses (0054,
     // Another account or server).
@@ -95,6 +97,7 @@ pub struct ServiceSync {
     events: Option<Arc<dyn EngineEvents>>,
     // Changed only under the session lock, so one pass and one decision each see one mode.
     mode: Mutex<ServiceMode>,
+    carrier: QueryCarrier,
     // What the last full pass found to send, per scope, so the count shown leaves out the scopes that rest.
     queued: Mutex<HashMap<ScopeName, usize>>,
     // The managed values forbid personal data on TablePro Sync for this engine's life.
@@ -306,6 +309,7 @@ pub(crate) async fn begin(state: &Arc<dyn StateStore>) -> Result<Box<dyn StateTx
 
 impl ServiceSync {
     pub fn new(parts: ServiceParts) -> Self {
+        parts.carrier.service_wakes(&parts.journal);
         Self {
             transport: parts.transport,
             state: parts.state,
@@ -319,6 +323,7 @@ impl ServiceSync {
             journal: parts.journal,
             events: parts.events,
             mode: Mutex::new(parts.mode),
+            carrier: parts.carrier,
             queued: Mutex::default(),
             policy_forbids: std::sync::atomic::AtomicBool::new(false),
             stale_move_dropped: std::sync::atomic::AtomicBool::new(false),
@@ -418,7 +423,6 @@ impl ServiceSync {
         }
         drop(session);
         if changed {
-            self.forget_carrier();
             self.refresh_counts().await;
             let queued = self.queued_shown();
             self.status_lock().queued_changes = queued;

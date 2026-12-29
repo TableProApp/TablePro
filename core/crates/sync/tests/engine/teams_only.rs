@@ -126,7 +126,7 @@ async fn teams_only(server: &Arc<FakeServer>) -> TeamsOnly {
     let secrets = MemoryAdapter::new(Kind::SecretEnvelope, "secrets", StoreFile::new());
     let queries = MemoryAdapter::new(Kind::LibraryQuery, "team_library", StoreFile::new());
     let device = DeviceBuilder::new(server, "dev_mini")
-        .teams_only()
+        .teams_only(tablepro_sync::engine::QueryCarrier::nobody())
         .keys(Arc::clone(&keys))
         .adapter(ScopeName::Personal, Arc::clone(&secrets))
         .adapter(ScopeName::Team(team()), Arc::clone(&queries))
@@ -314,7 +314,10 @@ async fn a_pass_queued_between_a_switch_on_and_a_later_switch_off_carries_nothin
     let mac = Device::new(&server, "dev_mac").await;
     mac.connections.put(&id(1), connection("Prod"));
     mac.sync().await;
-    let mini = DeviceBuilder::new(&server, "dev_mini").teams_only().build().await;
+    let mini = DeviceBuilder::new(&server, "dev_mini")
+        .teams_only(tablepro_sync::engine::QueryCarrier::nobody())
+        .build()
+        .await;
     let (reached, release) = mini.wire.hold_next_pull(ScopeName::Personal);
 
     let queued = async {

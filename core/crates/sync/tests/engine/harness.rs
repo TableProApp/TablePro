@@ -29,7 +29,7 @@ use tablepro_sync::api::transport::{
     Change, ChangeOp, ChangeOutcome, ClearedKeyDevice, DeletedReason, DpopKey, Proof, PullRequest, PulledPage,
     PushAnswer, PushBatch, RowKeyDevice, ServiceTransport, Transport, TransportError,
 };
-use tablepro_sync::engine::{Adapters, Clock, EngineEvents, EngineHooks, Journal, StopSignal, Wake};
+use tablepro_sync::engine::{Adapters, Clock, EngineEvents, EngineHooks, Journal, QueryCarrier, StopSignal, Wake};
 use tablepro_sync::service::{PassReport, ServiceMode, ServiceParts, ServiceSync};
 use tablepro_sync::state::SqliteStateFiles;
 use tablepro_sync_testing::service::{ScopeOwner, StoredRecord};
@@ -1084,8 +1084,11 @@ pub struct Device {
 pub struct DeviceBuilder {
     server: Arc<FakeServer>,
     row: String,
+    // Another person's, for a test of a team two people are in.
+    pub signed_in_as: AccountId,
     approved: bool,
     mode: ServiceMode,
+    carrier: QueryCarrier,
     state: Option<Arc<dyn StateStore>>,
     connections: Option<(Arc<MemoryAdapter>, Arc<StoreFile>)>,
     extra: Vec<(ScopeName, Arc<MemoryAdapter>)>,
@@ -1114,8 +1117,10 @@ impl DeviceBuilder {
         Self {
             server: Arc::clone(server),
             row: row.to_owned(),
+            signed_in_as: account(),
             approved: true,
             mode: ServiceMode::Personal,
+            carrier: QueryCarrier::nobody(),
             state: None,
             connections: None,
             extra: Vec::new(),
@@ -1167,8 +1172,9 @@ impl DeviceBuilder {
     }
 
     // A device whose personal provider is iCloud or Off: Team Library and the key objects only.
-    pub fn teams_only(mut self) -> Self {
+    pub fn teams_only(mut self, carrier: QueryCarrier) -> Self {
         self.mode = ServiceMode::TeamsOnly;
+        self.carrier = carrier;
         self
     }
 
@@ -1237,7 +1243,7 @@ impl DeviceBuilder {
                 );
             }
         }
-        let wire = Wire::new(self.server.client(account(), row));
+        let wire = Wire::new(self.server.client(self.signed_in_as, row));
         let state = match self.state {
             Some(state) => state,
             None => MemoryStateFiles::new().open(identity(&self.row)).await.unwrap(),
@@ -1279,6 +1285,7 @@ impl DeviceBuilder {
                 passwords: true,
             },
             mode: self.mode,
+            carrier: self.carrier,
             follows: self.follows,
         }));
         sync.read_last_synced().await;

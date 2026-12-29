@@ -45,7 +45,7 @@ async fn an_edit_whose_save_was_cut_survives_the_answer_to_another_move() {
     let server = team_server(Role::Editor);
     plant(&server, team(), Kind::LibraryQuery, 4, revenue("select 4"));
     let dir = tempfile::tempdir().unwrap();
-    let (mac, cut) = Mac::cut_between_files(&server, "dev_mac", dir.path()).await;
+    let (mac, cut) = Mac::cut_between_files(&server, None, "dev_mac", dir.path()).await;
     save(&mac, Vec::new(), vec![personal_query(3, "Revenue", "select 1", None)]).await;
     begun_row(&mac, moving(MINE, ours(), &[(QUERY, 3)])).await;
     mac.saved.saved_queries().set_query(uuid(3), "select 2").await.unwrap();

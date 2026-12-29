@@ -15,6 +15,7 @@ mod harness;
 mod any_order;
 mod close;
 mod delete;
+mod icloud;
 mod import;
 mod move_answers;
 mod moves;

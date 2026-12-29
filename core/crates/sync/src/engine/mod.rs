@@ -4,6 +4,7 @@
 
 mod backoff;
 mod batch;
+mod carrier;
 mod diff;
 mod held;
 mod hooks;
@@ -15,6 +16,8 @@ use std::sync::Arc;
 
 pub use backoff::{Backoff, offline, retry_after_ms, retryable};
 pub use batch::{change_bytes, split};
+pub use carrier::QueryCarrier;
+pub(crate) use carrier::{MY_QUERIES, Word};
 pub(crate) use diff::owner;
 pub use diff::{
     Diffed, KeptOff, Pending, PendingOp, diff, forget_kept_off, hold_kept_off, hold_left_behind, kept_off_connections,

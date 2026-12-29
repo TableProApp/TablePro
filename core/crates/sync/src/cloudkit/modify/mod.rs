@@ -91,6 +91,8 @@ pub struct PushReport {
     pub queued: usize,
     pub saved: u32,
     pub deleted: u32,
+    // The records behind `deleted`, each gone from this device's store first.
+    pub gone: Vec<RecordKey>,
     // Saves refused with `serverRecordChanged` and merged onto the server's copy.
     pub merged: u32,
     // Saves answered `unknownItem`, settled by the deletion rules.

@@ -3,6 +3,7 @@
 // it (`arrivals.rs`). A crash in between leaves both copies, and the row.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use serde_json::Value;
 use tablepro_keys::encoding::TeamId;
@@ -18,7 +19,7 @@ use super::placed::{self, Landing, Placed, personal_kind};
 use super::plan::TeamView;
 use super::secrets::EnvelopeWrites;
 use super::{library_kind, with_writers, writes};
-use crate::api::adapter::LocalChange;
+use crate::api::adapter::{LocalChange, RecordAdapter};
 use crate::api::control::PassReason;
 use crate::api::error::{AdapterError, SyncError};
 use crate::api::ids::ScopeName;
@@ -27,6 +28,7 @@ use crate::api::team_library::{
     LibraryPlace, QueryMove, QueryMoveAnswer, QueryMoveKeep, QueryMoveState, QueryMoveStatus, QueryMoved, TeamItem,
     TeamItemRef, TeamLibraryError,
 };
+use crate::engine::Adapters;
 
 // A store changed between its read and the write over it answers an error, and the write is planned again.
 pub(super) const TRIES: usize = 3;
@@ -55,6 +57,34 @@ pub(super) fn scope_of(place: LibraryPlace) -> ScopeName {
 
 pub(super) fn store_changed(error: &SyncError) -> bool {
     matches!(error, SyncError::Adapter(AdapterError::Store { .. }))
+}
+
+pub(super) fn personal_adapter(
+    adapters: &Adapters,
+    kind: TeamLibraryKind,
+) -> Result<Arc<dyn RecordAdapter>, SyncError> {
+    personal_kind(kind)
+        .and_then(|kind| {
+            adapters
+                .in_scope(ScopeName::Personal)
+                .into_iter()
+                .find(|adapter| adapter.kind() == kind)
+        })
+        .ok_or(SyncError::NotAllowed {
+            what: "keep saved queries of its own",
+        })
+}
+
+pub(super) async fn my_queries(adapters: &Adapters) -> Result<Vec<Placed>, SyncError> {
+    let mut out = Vec::new();
+    for kind in [TeamLibraryKind::Folder, TeamLibraryKind::Query] {
+        let records = personal_adapter(adapters, kind)?
+            .records(ScopeName::Personal)
+            .await?
+            .records;
+        out.extend(records.iter().map(|record| Placed::of_personal(kind, record)));
+    }
+    Ok(out)
 }
 
 // What the request did so far. A plan made again after a store changed leaves what is settled alone.
@@ -164,29 +194,11 @@ impl ServiceSync {
             let items = self.team_items(ScopeName::Team(team)).await?;
             return Ok(items.iter().filter_map(Placed::of_team).collect());
         }
-        let mut out = Vec::new();
-        for kind in [TeamLibraryKind::Folder, TeamLibraryKind::Query] {
-            let adapter = self.personal_adapter(kind)?;
-            let records = adapter.records(ScopeName::Personal).await?.records;
-            out.extend(records.iter().map(|record| Placed::of_personal(kind, record)));
-        }
-        Ok(out)
+        my_queries(&self.adapters).await
     }
 
-    pub(super) fn personal_adapter(
-        &self,
-        kind: TeamLibraryKind,
-    ) -> Result<std::sync::Arc<dyn crate::api::adapter::RecordAdapter>, SyncError> {
-        personal_kind(kind)
-            .and_then(|kind| {
-                self.adapters
-                    .in_scope(ScopeName::Personal)
-                    .into_iter()
-                    .find(|adapter| adapter.kind() == kind)
-            })
-            .ok_or(SyncError::NotAllowed {
-                what: "keep saved queries of its own",
-            })
+    pub(super) fn personal_adapter(&self, kind: TeamLibraryKind) -> Result<Arc<dyn RecordAdapter>, SyncError> {
+        personal_adapter(&self.adapters, kind)
     }
 
     pub(super) async fn write_personal(

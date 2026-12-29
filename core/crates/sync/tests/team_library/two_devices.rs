@@ -4,16 +4,17 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use tablepro_keys::encoding::AccountId;
 use tablepro_records::Kind;
-use tablepro_storage::{TeamLibraryDeparted, TeamLibraryItem};
+use tablepro_storage::{TeamLibraryDeparted, TeamLibraryItem, TeamLibrarySave};
 use tablepro_sync::api::control::{ConflictChoice, SyncCategories, SyncControl};
 use tablepro_sync::api::ids::{KindName, RecordKey, ScopeName};
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::team_library::{
-    LibraryPlace, MyQueriesCarrier, QueryMoveKeep, QueryMoveState, TeamEdit, TeamItemRef, TeamLibraryControl, TeamQuery,
+    LibraryPlace, QueryMoveKeep, QueryMoveState, TeamEdit, TeamLibraryControl, TeamQuery,
 };
 use tablepro_sync_testing::FakeServer;
-use tablepro_sync_testing::service::ScopeOwner;
+use tablepro_sync_testing::service::{Policies, ScopeOwner};
 
 use crate::harness::account;
 use crate::moves::{
@@ -22,21 +23,21 @@ use crate::moves::{
 };
 use crate::support::{Mac, item, lower, resolve, scope, team, team_server, uuid};
 
-fn theirs() -> LibraryPlace {
+pub fn theirs() -> LibraryPlace {
     LibraryPlace::Team(other_team())
 }
 
-fn two_teams() -> Arc<FakeServer> {
+pub fn two_teams() -> Arc<FakeServer> {
     let server = team_server(Role::Editor);
     server.add_team(other_team(), &[(account(), Role::Editor)]);
     server
 }
 
-fn departed(mac: &Mac) -> Vec<TeamLibraryDeparted> {
+pub fn departed(mac: &Mac) -> Vec<TeamLibraryDeparted> {
     mac.store.departed_blocking().unwrap()
 }
 
-fn sqls(items: &[(String, String)]) -> Vec<&str> {
+pub fn sqls(items: &[(String, String)]) -> Vec<&str> {
     items.iter().map(|(_, sql)| sql.as_str()).collect()
 }
 
@@ -48,7 +49,7 @@ fn items_of(mac: &Mac, place: LibraryPlace) -> Vec<TeamLibraryItem> {
     held.map(|held| held.items).unwrap_or_default()
 }
 
-async fn passes(macs: &[&Mac]) {
+pub async fn passes(macs: &[&Mac]) {
     for _ in 0..4 {
         for mac in macs {
             mac.device.sync().await;
@@ -57,7 +58,7 @@ async fn passes(macs: &[&Mac]) {
 }
 
 // Every text of the query this device can read, whatever place it is in.
-async fn texts(mac: &Mac) -> Vec<String> {
+pub async fn texts(mac: &Mac) -> Vec<String> {
     let mut out: Vec<String> = mine(mac).await.into_iter().map(|(_, sql)| sql).collect();
     for place in [ours(), theirs()] {
         out.extend(
@@ -70,7 +71,7 @@ async fn texts(mac: &Mac) -> Vec<String> {
     out
 }
 
-fn came_back(shown: &[tablepro_sync::api::team_library::QueryMoveStatus]) -> Vec<(LibraryPlace, LibraryPlace)> {
+pub fn came_back(shown: &[tablepro_sync::api::team_library::QueryMoveStatus]) -> Vec<(LibraryPlace, LibraryPlace)> {
     shown
         .iter()
         .filter(|status| status.state == QueryMoveState::CameBack)
@@ -108,6 +109,108 @@ async fn two_devices_moving_one_query_opposite_ways_leave_it_somewhere() {
         assert!(!texts(&mac).await.is_empty(), "first {first}");
         assert!(departed(&mac).is_empty() && departed(&mini).is_empty());
         assert!(!came_back(&moves(&mac).await).is_empty() || !came_back(&moves(&mini).await).is_empty());
+    }
+}
+
+// Three devices send the query round its three places, and each deletion waits until all three were taken.
+#[tokio::test]
+async fn three_devices_moving_one_query_in_a_circle_leave_it_somewhere() {
+    for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+        let server = two_teams();
+        let dir = tempfile::tempdir().unwrap();
+        let (mac, mini) = moved_in_unsent(&server, dir.path()).await;
+        run(&mini, moving(ours(), theirs(), &[(QUERY, 3)])).await;
+        let air = Mac::new(&server, "dev_air", dir.path()).await;
+        air.device.sync().await;
+        let seen = texts(&air).await.len();
+        run(&air, moving(theirs(), MINE, &[(QUERY, 3)])).await;
+        let macs = [&mac, &mini, &air];
+        let waiting: Vec<usize> = macs.iter().map(|mac| departed(mac).len()).collect();
+
+        for who in order {
+            macs[who].device.sync().await;
+        }
+        passes(&macs).await;
+
+        assert_eq!((seen, waiting), (3, vec![1, 1, 1]), "{order:?}");
+        for held in macs {
+            assert!(!texts(held).await.is_empty(), "{order:?}");
+            assert_eq!(texts(held).await, texts(&mac).await, "{order:?}");
+            assert!(departed(held).is_empty(), "{order:?}");
+        }
+    }
+}
+
+fn teammate() -> AccountId {
+    AccountId(uuid(0xADA))
+}
+
+fn two_people() -> Arc<FakeServer> {
+    let server = team_server(Role::Editor);
+    for team in [team(), other_team()] {
+        server.add_team(team, &[(account(), Role::Editor), (teammate(), Role::Editor)]);
+    }
+    server
+}
+
+// A teammate takes the copy a move counts on into queries of their own, which no one else can read.
+#[tokio::test]
+async fn a_copy_a_teammate_took_for_themself_brings_the_query_back_for_the_others() {
+    for sent_before in [false, true] {
+        let server = two_people();
+        plant(&server, team(), Kind::LibraryQuery, 3, revenue("select 1"));
+        let dir = tempfile::tempdir().unwrap();
+        let mac = Mac::new(&server, "dev_mac", dir.path()).await;
+        mac.device.sync().await;
+        let ada = Mac::teammate(&server, teammate(), "dev_ada", dir.path()).await;
+        run(&mac, moving(ours(), theirs(), &[(QUERY, 3)])).await;
+        ada.device.sync().await;
+        run(&ada, moving(theirs(), MINE, &[(QUERY, 3)])).await;
+        if sent_before {
+            // The mac pulled with both copies there, and its deletion follows the teammate's.
+            carry_pushes(&mac, 0);
+            let _ = mac.device.pass().await;
+            carry_pushes(&mac, usize::MAX);
+            let (reached, release) = mac.device.wire.hold_next_pull(ScopeName::Team(other_team()));
+            let meanwhile = async {
+                reached.notified().await;
+                ada.device.sync().await;
+                release.notify_one();
+            };
+            tokio::join!(mac.device.sync(), meanwhile);
+        } else {
+            ada.device.sync().await;
+        }
+
+        passes(&[&mac, &ada]).await;
+
+        assert_eq!(sqls(&mine(&ada).await), ["select 1"], "sent before {sent_before}");
+        assert_eq!(sql_in(&server, team(), 3).as_deref(), Some("select 1"));
+        assert_eq!(texts(&mac).await, ["select 1"], "sent before {sent_before}");
+        assert!(departed(&mac).is_empty() && departed(&ada).is_empty());
+    }
+}
+
+// Two people each take the team's query for themselves: each has one, and neither puts it back in the team.
+#[tokio::test]
+async fn two_people_taking_one_query_each_keep_it() {
+    let server = two_people();
+    plant(&server, team(), Kind::LibraryQuery, 3, revenue("select 1"));
+    let dir = tempfile::tempdir().unwrap();
+    let mac = Mac::new(&server, "dev_mac", dir.path()).await;
+    mac.device.sync().await;
+    let ada = Mac::teammate(&server, teammate(), "dev_ada", dir.path()).await;
+    ada.device.sync().await;
+
+    run(&mac, moving(ours(), MINE, &[(QUERY, 3)])).await;
+    run(&ada, moving(ours(), MINE, &[(QUERY, 3)])).await;
+    passes(&[&mac, &ada]).await;
+
+    assert_eq!(sql_in(&server, team(), 3), None);
+    for held in [&mac, &ada] {
+        assert_eq!(sqls(&mine(held).await), ["select 1"]);
+        assert_eq!(texts(held).await.len(), 1);
+        assert!(departed(held).is_empty() && moves(held).await.is_empty());
     }
 }
 
@@ -278,6 +381,33 @@ async fn a_text_put_back_never_writes_over_one_that_arrived_meanwhile() {
     }
 }
 
+// An organization's switch deletes every query on the server and none here.
+#[tokio::test]
+async fn sync_turned_off_and_on_by_a_policy_adds_no_copy() {
+    let server = two_teams();
+    let dir = tempfile::tempdir().unwrap();
+    let mac = mac_with_query(&server, dir.path()).await;
+    let mini = Mac::new(&server, "dev_mini", dir.path()).await;
+    passes(&[&mac, &mini]).await;
+    server.set_policies(Policies {
+        personal_sync: false,
+        ..Policies::default()
+    });
+    passes(&[&mac, &mini]).await;
+    for (held, sql) in [(&mac, "select 'mac'"), (&mini, "select 'mini'")] {
+        held.saved.saved_queries().set_query(uuid(3), sql).await.unwrap();
+        held.device.sync().await;
+    }
+    server.set_policies(Policies::default());
+    // Both read the organization's deletion before either sends its own copy.
+    carry_pushes(&mini, 0);
+    let _ = mini.device.pass().await;
+    carry_pushes(&mini, usize::MAX);
+    passes(&[&mac, &mini]).await;
+
+    assert_eq!((mine(&mac).await.len(), mine(&mini).await.len()), (1, 1));
+}
+
 // Someone edited the query in the place it left while the deletion waited to go up.
 #[tokio::test]
 async fn an_edit_of_the_copy_a_move_deleted_brings_it_back_beside_the_moved_one() {
@@ -356,6 +486,50 @@ async fn a_watched_deletion_holds_back_no_new_move_and_follows_the_query() {
     assert!(departed(&mac).is_empty() && rows(&mac).is_empty() && moves(&mac).await.is_empty());
 }
 
+// Two moves in a row leave two records of one query, and one text comes back for both.
+#[tokio::test]
+async fn a_query_that_came_back_and_is_deleted_again_stays_deleted() {
+    let server = two_teams();
+    let dir = tempfile::tempdir().unwrap();
+    let (mac, mini) = moved_in_unsent(&server, dir.path()).await;
+    let first = departed(&mac).remove(0);
+    run(&mac, moving(ours(), theirs(), &[(QUERY, 3)])).await;
+    // As when no pull of the first team ended in between.
+    let still = TeamLibraryDeparted {
+        relies_on: Some(ScopeName::Team(other_team()).wire()),
+        ..first
+    };
+    mac.store
+        .update_ledger_blocking(|ledger| ledger.departed.insert(0, still))
+        .unwrap();
+    let records = departed(&mac).len();
+    server.delete_as_user(ScopeOwner::Team(other_team()), "library_query", &lower(3));
+    let mut put_back = Vec::new();
+    for _ in 0..4 {
+        if put_back.is_empty() {
+            let _ = mac.device.pass().await;
+            put_back = texts(&mac).await;
+        }
+    }
+    let left = departed(&mac).len();
+
+    let deleted = TeamLibrarySave {
+        removed_items: vec![(QUERY, lower(3))],
+        ..TeamLibrarySave::default()
+    };
+    mac.store
+        .save_with_ledger_blocking(&scope().wire(), deleted, |_| {})
+        .unwrap();
+    passes(&[&mac, &mini]).await;
+
+    assert_eq!(records, 2);
+    assert_eq!(put_back, ["select 1"]);
+    assert_eq!(texts(&mac).await, texts(&mini).await);
+    assert!(texts(&mac).await.is_empty(), "it came back again");
+    assert_eq!(left, 0);
+    assert!(departed(&mac).is_empty());
+}
+
 // The team the query was in takes no writes any more, or is gone, so My Queries keeps the text.
 #[tokio::test]
 async fn a_query_whose_old_team_takes_no_writes_comes_back_to_my_queries() {
@@ -422,15 +596,21 @@ async fn a_restart_or_a_death_between_the_files_loses_no_record() {
     assert!(departed(&mac).is_empty());
 }
 
-// Sign Out deletes the account's Team Library with the record in it.
+// Sign Out deletes the account's Team Library with the record in it. My Queries can go up to the next account, so a
+// team's text stays with the team.
 #[tokio::test]
-async fn a_sign_out_keeps_the_text_of_a_deletion_nobody_checked() {
-    for sent in [false, true] {
+async fn a_sign_out_keeps_the_text_that_left_my_queries_and_never_a_team_s() {
+    for (from_team, sent) in [(false, false), (false, true), (true, false), (true, true)] {
         let server = two_teams();
-        plant(&server, team(), Kind::LibraryQuery, 3, revenue("select 1"));
         let dir = tempfile::tempdir().unwrap();
-        let mac = mac_with(&server, dir.path()).await;
-        run(&mac, moving(ours(), theirs(), &[(QUERY, 3)])).await;
+        let mac = if from_team {
+            plant(&server, team(), Kind::LibraryQuery, 3, revenue("select 1"));
+            let mac = mac_with(&server, dir.path()).await;
+            run(&mac, moving(ours(), theirs(), &[(QUERY, 3)])).await;
+            mac
+        } else {
+            moved_in_unsent(&server, dir.path()).await.0
+        };
         if sent {
             mac.device.sync().await;
         }
@@ -440,12 +620,13 @@ async fn a_sign_out_keeps_the_text_of_a_deletion_nobody_checked() {
         mac.device.stop.stop();
         mac.device.sync.delete_team_library_data().await.unwrap();
 
+        let kept: Vec<&str> = if sent && !from_team {
+            vec!["select 1"]
+        } else {
+            Vec::new()
+        };
         assert_eq!(record, 1);
-        assert_eq!(
-            sqls(&mine(&mac).await),
-            if sent { vec!["select 1"] } else { Vec::new() }
-        );
-        assert_eq!(sql_in(&server, team(), 3).is_some(), !sent);
+        assert_eq!(sqls(&mine(&mac).await), kept, "from_team {from_team}, sent {sent}");
         assert!(!mac.store.path().exists());
     }
 }
@@ -526,116 +707,4 @@ async fn with_personal_queries_turned_off_a_move_out_and_back_ends_with_one_copy
     assert_eq!(texts(&mac).await, ["select 1"]);
     assert_eq!(sql_in(&server, team(), 3).as_deref(), Some("select 1"));
     assert!(departed(&mac).is_empty() && moves(&mac).await.is_empty());
-}
-
-async fn held_in_icloud(mac: &Mac, held: &[u128]) -> bool {
-    let fetch = mac.device.sync.icloud_fetch_starts().await.unwrap();
-    icloud_holds(mac, fetch, held).await
-}
-
-async fn icloud_holds(mac: &Mac, fetch: u64, held: &[u128]) -> bool {
-    let held: Vec<TeamItemRef> = held.iter().map(|n| item(QUERY, lower(*n))).collect();
-    let carrier = MyQueriesCarrier::Icloud { fetch, held };
-    mac.device.sync.my_queries_carried_by(carrier).await.unwrap()
-}
-
-#[tokio::test]
-async fn with_personal_sync_elsewhere_the_team_keeps_its_copy_until_icloud_has_one() {
-    let server = two_teams();
-    plant(&server, team(), Kind::LibraryQuery, 3, revenue("select 1"));
-    let dir = tempfile::tempdir().unwrap();
-    let mac = Mac::teams_only(&server, "dev_mac", dir.path()).await;
-    let not_yet = QueryMoveState::Blocked {
-        code: "sync.team_library.not_in_icloud".to_owned(),
-    };
-
-    let begun = run(&mac, moving(ours(), MINE, &[(QUERY, 3)])).await;
-    let unsaid = moves(&mac).await;
-    let without = held_in_icloud(&mac, &[]).await;
-    mac.device.sync().await;
-    let still = (moves(&mac).await, sql_in(&server, team(), 3).is_some());
-    let with = held_in_icloud(&mac, &[3]).await;
-    mac.device.sync().await;
-    mac.device.sync().await;
-
-    assert_eq!((begun.moved, begun.waiting), (0, 1));
-    assert_eq!(unsaid[0].state, not_yet);
-    assert!(without && with);
-    assert_eq!((&still.0[0].state, still.1), (&not_yet, true));
-    assert_eq!(sql_in(&server, team(), 3), None);
-    assert_eq!(mine(&mac).await.len(), 1);
-    assert!(rows(&mac).is_empty());
-}
-
-// The team took the deletion, and iCloud's word is from before that.
-#[tokio::test]
-async fn an_icloud_fetch_from_before_the_deletion_settles_nothing() {
-    let server = two_teams();
-    plant(&server, team(), Kind::LibraryQuery, 3, revenue("select 1"));
-    let dir = tempfile::tempdir().unwrap();
-    let mac = Mac::teams_only(&server, "dev_mac", dir.path()).await;
-    run(&mac, moving(ours(), MINE, &[(QUERY, 3)])).await;
-    held_in_icloud(&mac, &[3]).await;
-    for _ in 0..3 {
-        mac.device.sync().await;
-    }
-    let waits = departed(&mac).len();
-    // Another computer deleted it in iCloud, which a fetch after the team's deletion says.
-    let fetch = mac.device.sync.icloud_fetch_starts().await.unwrap();
-    mac.saved.saved_queries().delete(uuid(3)).await.unwrap();
-    let heard = icloud_holds(&mac, fetch, &[]).await;
-    passes(&[&mac]).await;
-
-    assert_eq!(waits, 1);
-    assert!(heard);
-    assert_eq!(sql_in(&server, team(), 3).as_deref(), Some("select 1"));
-    assert_eq!(came_back(&moves(&mac).await), [(ours(), MINE)]);
-    assert!(departed(&mac).is_empty());
-}
-
-// Out of My Queries, what iCloud was asked before the deletion does not count.
-#[tokio::test]
-async fn a_move_out_of_my_queries_in_icloud_is_watched_until_icloud_took_the_deletion() {
-    let server = two_teams();
-    let dir = tempfile::tempdir().unwrap();
-    let mac = Mac::teams_only(&server, "dev_mac", dir.path()).await;
-    save(&mac, Vec::new(), vec![personal_query(3, "Revenue", "select 1", None)]).await;
-    let early = mac.device.sync.icloud_fetch_starts().await.unwrap();
-
-    let done = run(&mac, moving(MINE, ours(), &[(QUERY, 3)])).await;
-    let heard = icloud_holds(&mac, early, &[]).await;
-    passes(&[&mac]).await;
-    let watched = departed(&mac).len();
-    held_in_icloud(&mac, &[]).await;
-    passes(&[&mac]).await;
-
-    assert_eq!(done.moved, 1);
-    assert!(!heard, "asked before the query left");
-    assert_eq!(watched, 1);
-    assert!(departed(&mac).is_empty());
-    assert_eq!(sql_in(&server, team(), 3).as_deref(), Some("select 1"));
-}
-
-#[tokio::test]
-async fn my_queries_kept_on_this_computer_alone_need_no_word_from_icloud() {
-    let server = two_teams();
-    let dir = tempfile::tempdir().unwrap();
-    let mac = Mac::teams_only(&server, "dev_mac", dir.path()).await;
-    save(&mac, Vec::new(), vec![personal_query(3, "Revenue", "select 1", None)]).await;
-    let said = mac
-        .device
-        .sync
-        .my_queries_carried_by(MyQueriesCarrier::ThisComputer)
-        .await;
-
-    let into = run(&mac, moving(MINE, ours(), &[(QUERY, 3)])).await;
-    let gone = mine(&mac).await;
-    let out = run(&mac, moving(ours(), MINE, &[(QUERY, 3)])).await;
-    passes(&[&mac]).await;
-
-    assert!(said.unwrap());
-    assert_eq!((into.moved, out.moved), (1, 1));
-    assert!(gone.is_empty() && departed(&mac).is_empty());
-    assert_eq!(mine(&mac).await.len(), 1);
-    assert_eq!(sql_in(&server, team(), 3), None);
 }

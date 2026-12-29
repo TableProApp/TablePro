@@ -4,29 +4,33 @@
 // its own text back. That needs only the order of commits. Revisions of two scopes don't give it: the server holds the
 // writer's account with a shared lock, so a lower revision can land after a higher one.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::PoisonError;
 
 use serde_json::Value;
+use tablepro_records::Kind;
 use tablepro_records::record_id::{library_ids_match, uuid_id};
 use tablepro_storage::{
-    TeamLibraryDeparted, TeamLibraryItem, TeamLibraryKind, TeamLibraryMove, TeamLibrarySave, TeamLibraryStore,
+    SavedQueryDatabase, TeamLibraryDeparted, TeamLibraryItem, TeamLibraryKind, TeamLibraryMove, TeamLibrarySave,
+    TeamLibraryStore,
 };
 use uuid::Uuid;
 
 use super::super::{PassCtx, ServiceMode, ServiceSync, begin};
 use super::arrivals::Reading;
 use super::ledger::Ledger;
-use super::moves::{place, scope_of, store_changed, wire};
+use super::moves::{TRIES, my_queries, personal_adapter, place, scope_of, store_changed, wire};
 use super::placed::{self, Placed, personal_kind};
 use super::plan::kind_of;
+use crate::adapters::saved_queries::SavedQueryAdapter;
 use crate::api::adapter::LocalChange;
 use crate::api::control::PassReason;
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::scopes::ScopesBody;
-use crate::api::state::RowKey;
-use crate::api::team_library::{LibraryPlace, MyQueriesCarrier, TeamItemRef, TeamLibraryError};
+use crate::api::state::{BaseRow, RowKey};
+use crate::api::team_library::{LibraryPlace, TeamItemRef, TeamLibraryError};
+use crate::engine::{Adapters, QueryCarrier};
 
 // What this device knows of an item in one place, after a pull of it in this pass.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,38 +50,9 @@ pub(super) enum Seen {
 enum Fate {
     Keep,
     Over,
+    // The person deleted the query here.
+    Deleted,
     Back,
-}
-
-// What the app said of My Queries while personal sync is not TablePro Sync's.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub(super) enum Elsewhere {
-    #[default]
-    Unsaid,
-    ThisComputer,
-    Icloud {
-        held: HashSet<(TeamLibraryKind, String)>,
-        // The departures that were taken before the fetch began.
-        taken: Vec<TeamLibraryDeparted>,
-    },
-}
-
-#[derive(Default)]
-pub(super) struct ElsewhereSlot {
-    pub(super) said: Elsewhere,
-    fetches: u64,
-    // The fetch under way, and the departures taken before it.
-    fetching: Option<(u64, Vec<TeamLibraryDeparted>)>,
-}
-
-impl ElsewhereSlot {
-    // What a fetch saw before My Queries lost an item says nothing of that.
-    fn forget_fetch(&mut self) {
-        self.fetching = None;
-        if matches!(self.said, Elsewhere::Icloud { .. }) {
-            self.said = Elsewhere::Unsaid;
-        }
-    }
 }
 
 // The departures the places had taken before a pass pulled anything.
@@ -86,43 +61,70 @@ pub(in crate::service) struct Taken(Vec<TeamLibraryDeparted>);
 
 type Readings = HashMap<LibraryPlace, Reading>;
 
-fn seen(readings: &Readings, place: LibraryPlace, record: &TeamLibraryDeparted, taken: bool) -> Seen {
-    let Some(reading) = readings.get(&place) else {
-        return Seen::Unknown;
-    };
-    match (reading.seen(record.kind, &record.id), &reading.elsewhere) {
-        // iCloud said so before it was asked about this deletion.
-        (Seen::Live, Some(Elsewhere::Icloud { taken: known, .. })) if taken && !known.contains(record) => Seen::Here,
-        (seen, _) => seen,
-    }
+// One record, and what is known of its own deletion.
+struct Watched<'r> {
+    record: &'r TeamLibraryDeparted,
+    // Its place had taken the deletion before this pass pulled anything.
+    taken: bool,
+    // What iCloud said of My Queries was asked for after that.
+    asked_since: bool,
+    // The push that may have had it in was never answered.
+    unanswered: bool,
 }
 
-fn fate(readings: &Readings, record: &TeamLibraryDeparted, taken: bool, unanswered: bool) -> Fate {
-    let (Some(from), Some(relied)) = (place(record.from.as_deref()), place(record.relies_on.as_deref())) else {
-        return Fate::Over;
-    };
-    let left = seen(readings, from, record, taken);
-    if matches!(left, Seen::Live | Seen::Here) {
-        return Fate::Over;
+impl Watched<'_> {
+    fn seen(&self, readings: &Readings, place: LibraryPlace) -> Seen {
+        let Some(reading) = readings.get(&place) else {
+            return Seen::Unknown;
+        };
+        let seen = reading.seen(self.record.kind, &self.record.id);
+        if place != LibraryPlace::Personal || !self.taken || self.asked_since {
+            return seen;
+        }
+        match seen {
+            Seen::Live => Seen::Here,
+            Seen::Gone => Seen::Unknown,
+            seen => seen,
+        }
     }
-    let others: Vec<Seen> = readings
-        .keys()
-        .filter(|place| **place != from)
-        .map(|place| seen(readings, *place, record, taken))
-        .collect();
-    let counted_on = seen(readings, relied, record, taken);
-    if others.contains(&Seen::Live) {
-        return if taken { Fate::Over } else { Fate::Keep };
+
+    fn fate(&self, readings: &Readings) -> Fate {
+        let (Some(from), Some(relied)) = (
+            place(self.record.from.as_deref()),
+            place(self.record.relies_on.as_deref()),
+        ) else {
+            return Fate::Over;
+        };
+        let left = self.seen(readings, from);
+        if matches!(left, Seen::Live | Seen::Here) {
+            return Fate::Over;
+        }
+        let others: Vec<Seen> = readings
+            .keys()
+            .filter(|place| **place != from)
+            .map(|place| self.seen(readings, *place))
+            .collect();
+        let counted_on = self.seen(readings, relied);
+        if others.contains(&Seen::Live) {
+            return if self.taken { Fate::Over } else { Fate::Keep };
+        }
+        let sent = matches!(counted_on, Seen::Gone | Seen::Unknown)
+            && readings
+                .get(&relied)
+                .is_some_and(|reading| reading.sent_deletion(self.record.kind, &self.record.id));
+        if counted_on == Seen::DeletedHere || sent {
+            return Fate::Deleted;
+        }
+        if others.contains(&Seen::Here) || left == Seen::Unknown || counted_on == Seen::Unknown {
+            return Fate::Keep;
+        }
+        let back = if left == Seen::DeletedHere {
+            !self.unanswered
+        } else {
+            self.taken
+        };
+        if back { Fate::Back } else { Fate::Keep }
     }
-    // The person deleted the query here.
-    if counted_on == Seen::DeletedHere {
-        return Fate::Over;
-    }
-    if others.contains(&Seen::Here) || left == Seen::Unknown || counted_on == Seen::Unknown {
-        return Fate::Keep;
-    }
-    let back = if left == Seen::DeletedHere { !unanswered } else { taken };
-    if back { Fate::Back } else { Fate::Keep }
 }
 
 fn placed(record: &TeamLibraryDeparted) -> Option<Placed> {
@@ -151,63 +153,9 @@ fn notice(record: &TeamLibraryDeparted, item: &Placed, now: LibraryPlace) -> Tea
 }
 
 impl ServiceSync {
-    pub(super) fn elsewhere(&self) -> Option<Elsewhere> {
-        (self.mode() != ServiceMode::Personal).then(|| self.elsewhere_slot().said.clone())
-    }
-
-    fn elsewhere_slot(&self) -> std::sync::MutexGuard<'_, ElsewhereSlot> {
-        self.team_library
-            .elsewhere
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-
-    // Another carrier says nothing of what the last one held.
-    pub(in crate::service) fn forget_carrier(&self) {
-        let mut slot = self.elsewhere_slot();
-        slot.forget_fetch();
-        slot.said = Elsewhere::Unsaid;
-    }
-
-    pub(super) async fn icloud_fetch(&self) -> Result<u64, SyncError> {
-        self.signed_in()?;
-        let session = self.session.lock().await;
-        let taken = self.taken().await?;
-        let mut slot = self.elsewhere_slot();
-        slot.fetches += 1;
-        let fetch = slot.fetches;
-        slot.fetching = Some((fetch, taken));
-        drop(slot);
-        drop(session);
-        Ok(fetch)
-    }
-
-    pub(super) async fn carried_by(&self, carrier: MyQueriesCarrier) -> Result<bool, SyncError> {
-        self.signed_in()?;
-        let session = self.session.lock().await;
-        let mut slot = self.elsewhere_slot();
-        slot.said = match carrier {
-            MyQueriesCarrier::ThisComputer => {
-                slot.fetching = None;
-                Elsewhere::ThisComputer
-            }
-            MyQueriesCarrier::Icloud { fetch, held } => {
-                let Some((_, taken)) = slot.fetching.take_if(|(began, _)| *began == fetch) else {
-                    return Ok(false);
-                };
-                Elsewhere::Icloud {
-                    held: held
-                        .into_iter()
-                        .map(|item| (item.kind, item.id.to_lowercase()))
-                        .collect(),
-                    taken,
-                }
-            }
-        };
-        drop(slot);
-        drop(session);
-        self.journal.pass_soon(PassReason::Person);
-        Ok(true)
+    // None while TablePro Sync carries My Queries.
+    pub(super) fn carrier(&self) -> Option<&QueryCarrier> {
+        (self.mode() != ServiceMode::Personal).then_some(&self.carrier)
     }
 
     async fn departures(&self) -> Result<Vec<TeamLibraryDeparted>, SyncError> {
@@ -215,10 +163,7 @@ impl ServiceSync {
     }
 
     // Each of `gone` goes from `place` because the place beside it has it.
-    pub(super) fn departing(&self, place: LibraryPlace, gone: &[(&Placed, LibraryPlace)]) -> Vec<TeamLibraryDeparted> {
-        if place == LibraryPlace::Personal {
-            self.elsewhere_slot().forget_fetch();
-        }
+    pub(super) fn departing(place: LibraryPlace, gone: &[(&Placed, LibraryPlace)]) -> Vec<TeamLibraryDeparted> {
         gone.iter()
             .map(|(item, relied)| TeamLibraryDeparted {
                 kind: item.kind,
@@ -230,37 +175,98 @@ impl ServiceSync {
             .collect()
     }
 
-    // The departures whose place no longer has the item, by what the state and iCloud say now.
+    // What My Queries' carrier has of a kind, or None while nobody can say. A provider that carries the kind no more still
+    // applies its deletions to what it left agreed, once it is turned on again.
+    pub(super) async fn carried_bases(&self, kind: Kind) -> Result<Option<Vec<BaseRow>>, SyncError> {
+        let word = match self.carrier() {
+            Some(carrier) => match carrier.word().filter(|word| !word.unread) {
+                Some(word) => Some(word),
+                None => return Ok(None),
+            },
+            None => None,
+        };
+        let mut bases = Vec::new();
+        if word.as_ref().is_none_or(|word| !word.kinds.contains(&kind)) {
+            bases = self.bases_in(ScopeName::Personal, kind).await?;
+        }
+        let of_kind = |base: &&BaseRow| base.key.kind.known() == Some(kind);
+        bases.extend(word.iter().flat_map(|word| word.bases.iter().filter(of_kind).cloned()));
+        Ok(Some(bases))
+    }
+
+    // The departures whose place no longer has the item, by what the state and iCloud say now. Each is noted with the
+    // iCloud passes begun so far, since what an earlier one saw of My Queries says nothing about it.
     async fn taken(&self) -> Result<Vec<TeamLibraryDeparted>, SyncError> {
+        let records = self.departures().await?;
         let mut out = Vec::new();
-        for record in self.departures().await? {
-            let Some(from) = place(record.from.as_deref()) else {
-                continue;
+        for record in &records {
+            let bases = match place(record.from.as_deref()) {
+                None => continue,
+                Some(LibraryPlace::Personal) => match personal_kind(record.kind) {
+                    Some(kind) => self.carried_bases(kind).await?,
+                    None => Some(Vec::new()),
+                },
+                Some(team) => Some(self.bases_in(scope_of(team), kind_of(record.kind)).await?),
             };
-            let elsewhere = self.elsewhere().filter(|_| from == LibraryPlace::Personal);
-            let has = match elsewhere {
-                Some(Elsewhere::Unsaid) => true,
-                Some(Elsewhere::ThisComputer) => false,
-                Some(Elsewhere::Icloud { held, .. }) => held.contains(&(record.kind, record.id.to_lowercase())),
-                None => {
-                    let kind = match from {
-                        LibraryPlace::Personal => personal_kind(record.kind),
-                        LibraryPlace::Team(_) => Some(kind_of(record.kind)),
-                    };
-                    let bases = match kind {
-                        Some(kind) => self.bases_in(scope_of(from), kind).await?,
-                        None => Vec::new(),
-                    };
-                    bases
-                        .iter()
-                        .any(|base| base.deleted.is_none() && library_ids_match(&base.key.record_id, &record.id))
-                }
-            };
-            if !has {
-                out.push(record);
+            let live = |base: &BaseRow| base.deleted.is_none() && library_ids_match(&base.key.record_id, &record.id);
+            if bases.is_some_and(|bases| !bases.iter().any(live)) {
+                out.push(record.clone());
             }
         }
+        self.note_taken(&records, &out);
         Ok(out)
+    }
+
+    fn note_taken(&self, records: &[TeamLibraryDeparted], taken: &[TeamLibraryDeparted]) {
+        let carrier = self.carrier().filter(|_| !records.is_empty());
+        let passes = self.carrier.passes();
+        let mut noted = self
+            .team_library
+            .taken_at
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        noted.retain(|(record, _)| records.contains(record));
+        for record in taken {
+            if !noted.iter().any(|(known, _)| known == record) {
+                noted.push((record.clone(), passes));
+            }
+        }
+        if let Some(carrier) = carrier {
+            carrier.wait_for_word();
+            if let Some(last) = noted.iter().map(|(_, passes)| *passes).max() {
+                carrier.pass_after(last);
+            }
+        }
+    }
+
+    // Whether `reading` of My Queries was asked for after the place of `record` had taken its deletion.
+    fn asked_since(&self, reading: Option<&Reading>, record: &TeamLibraryDeparted) -> bool {
+        let Some(carrier) = self.carrier() else { return true };
+        let noted = self
+            .team_library
+            .taken_at
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let taken_at = noted
+            .iter()
+            .find(|(known, _)| known == record)
+            .map(|(_, passes)| *passes);
+        reading
+            .and_then(|reading| reading.word.as_deref())
+            .zip(taken_at)
+            .is_some_and(|(word, passes)| carrier.is_after(word, passes))
+    }
+
+    // Whether the push that may have had the deletion in was never answered. iCloud answers with its next word.
+    async fn deletion_unanswered(&self, record: &TeamLibraryDeparted) -> Result<bool, SyncError> {
+        match place(record.from.as_deref()) {
+            Some(LibraryPlace::Personal) if self.carrier().is_some() => Ok(false),
+            Some(from) => {
+                let outbox = RowKey::Outbox(scope_of(from));
+                Ok(begin(&self.state).await?.get(&outbox).await?.is_some())
+            }
+            None => Ok(false),
+        }
     }
 
     pub(in crate::service) async fn departures_before_pull(&self) -> Taken {
@@ -325,19 +331,34 @@ impl ServiceSync {
         }
         let mut over = Vec::new();
         let mut back: Vec<TeamLibraryDeparted> = Vec::new();
-        // The newest text of an item is that of its last departure.
+        let (mut waiting, mut deleted) = (Vec::new(), Vec::new());
+        let has = |list: &[TeamItemRef], item: &TeamItemRef| list.iter().any(|held| held == item);
+        // The newest text of an item is that of its last departure, which settles or holds up the ones before it.
         for record in records.into_iter().rev() {
-            let unanswered = match place(record.from.as_deref()) {
-                Some(from) => {
-                    let outbox = RowKey::Outbox(scope_of(from));
-                    begin(&self.state).await?.get(&outbox).await?.is_some()
-                }
-                None => false,
+            let item = TeamItemRef {
+                kind: record.kind,
+                id: record.id.to_lowercase(),
             };
-            match fate(&readings, &record, before.0.contains(&record), unanswered) {
-                Fate::Keep => {}
+            if has(&deleted, &item) || back.iter().any(|held| held.names(record.kind, &record.id)) {
+                over.push(record);
+                continue;
+            }
+            let watched = Watched {
+                record: &record,
+                taken: before.0.contains(&record),
+                asked_since: self.asked_since(readings.get(&LibraryPlace::Personal), &record),
+                unanswered: self.deletion_unanswered(&record).await?,
+            };
+            match watched.fate(&readings) {
+                Fate::Keep => waiting.push(item),
                 Fate::Over => over.push(record),
-                Fate::Back if back.iter().any(|held| held.names(record.kind, &record.id)) => {}
+                Fate::Deleted => {
+                    if !has(&waiting, &item) {
+                        deleted.push(item);
+                    }
+                    over.push(record);
+                }
+                Fate::Back if has(&waiting, &item) => {}
                 Fate::Back => back.push(record),
             }
         }
@@ -415,80 +436,100 @@ impl ServiceSync {
         self.update_ledger(came_back(&back, LibraryPlace::Personal)).await
     }
 
-    async fn personal_writes(&self, items: Vec<&Placed>) -> Result<Vec<(TeamLibraryKind, Uuid, Value)>, SyncError> {
-        let held = self.placed_in(LibraryPlace::Personal).await?;
-        let back: Vec<Placed> = items.into_iter().cloned().collect();
-        let named: Vec<TeamItemRef> = back.iter().map(Placed::item).collect();
-        // Each folder before what it holds.
-        Ok(placed::with_contents(&back, &named)
-            .iter()
-            .map(|item| {
-                let parent = item
-                    .parent
-                    .as_deref()
-                    .filter(|parent| {
-                        [&held, &back]
-                            .iter()
-                            .any(|items| placed::find(items, TeamLibraryKind::Folder, parent).is_some())
-                    })
-                    .and_then(|parent| Uuid::parse_str(parent).ok());
-                let id = item.uuid().unwrap_or_else(Uuid::new_v4);
-                (item.kind, id, item.personal_fields(parent))
-            })
-            .collect())
+    async fn personal_writes(&self, items: Vec<&Placed>) -> Result<Vec<PersonalWrite>, SyncError> {
+        Ok(writes_of(&self.placed_in(LibraryPlace::Personal).await?, items))
     }
 
-    // Deleting this account's Team Library here takes the records along, and with them the only text of a query whose
-    // other copy may be gone. My Queries keeps it, unless it has the query. A deletion that never went up needs nothing:
-    // the place still has the query.
+    // Deleting this account's Team Library here takes the records along, and with them the only text of a query of this
+    // person's own whose other copy may be gone. My Queries keeps it, unless it has the query. A deletion that never went
+    // up needs nothing: the account still has the query. A team's text stays with the team, since My Queries can go up to
+    // whoever signs in next.
     pub(super) async fn keep_departures(&self) -> Result<(), SyncError> {
         let records = self.departures().await?;
-        if records.is_empty() {
+        if records.iter().all(|record| record.from.is_some()) {
             return Ok(());
         }
         let taken = self.taken().await?;
-        let mut keep: Vec<Placed> = Vec::new();
-        for record in records.iter().rev() {
-            let unsure = match place(record.from.as_deref()) {
-                Some(from) => {
-                    let outbox = RowKey::Outbox(scope_of(from));
-                    begin(&self.state).await?.get(&outbox).await?.is_some()
-                }
-                None => false,
-            };
-            if (unsure || taken.contains(record)) && placed::find(&keep, record.kind, &record.id).is_none() {
-                keep.extend(placed(record));
+        let unsaid = self
+            .carrier()
+            .is_some_and(|carrier| carrier.word().is_none_or(|word| word.unread));
+        let mut keep = Vec::new();
+        for record in records {
+            if unsaid || taken.contains(&record) || self.deletion_unanswered(&record).await? {
+                keep.push(record);
             }
         }
         // A stop holds back passes, and not what a sign-out leaves behind.
-        let writes = self.personal_writes(keep.iter().collect()).await?;
-        for kind in [TeamLibraryKind::Folder, TeamLibraryKind::Query] {
-            let mut tries = 0;
-            loop {
-                tries += 1;
-                let held = self.placed_in(LibraryPlace::Personal).await?;
-                let puts: Vec<LocalChange> = writes
-                    .iter()
-                    .filter(|(held_kind, id, _)| {
-                        *held_kind == kind && placed::find(&held, kind, &uuid_id(*id)).is_none()
-                    })
-                    .map(|(_, id, fields)| LocalChange::Put {
-                        record_id: uuid_id(*id),
-                        fields: fields.clone(),
-                    })
-                    .collect();
-                if puts.is_empty() {
-                    break;
-                }
-                match self.personal_adapter(kind)?.apply(ScopeName::Personal, puts).await {
-                    Err(error) if store_changed(&error.clone().into()) && tries < super::moves::TRIES => {}
-                    Err(error) => return Err(error.into()),
-                    Ok(_) => break,
-                }
+        keep_in_my_queries(&self.adapters, &keep).await
+    }
+}
+
+type PersonalWrite = (TeamLibraryKind, Uuid, Value);
+
+fn writes_of(held: &[Placed], items: Vec<&Placed>) -> Vec<PersonalWrite> {
+    let back: Vec<Placed> = items.into_iter().cloned().collect();
+    let named: Vec<TeamItemRef> = back.iter().map(Placed::item).collect();
+    // Each folder before what it holds.
+    placed::with_contents(&back, &named)
+        .iter()
+        .map(|item| {
+            let parent = item
+                .parent
+                .as_deref()
+                .filter(|parent| {
+                    [held, &back]
+                        .iter()
+                        .any(|items| placed::find(items, TeamLibraryKind::Folder, parent).is_some())
+                })
+                .and_then(|parent| Uuid::parse_str(parent).ok());
+            let id = item.uuid().unwrap_or_else(Uuid::new_v4);
+            (item.kind, id, item.personal_fields(parent))
+        })
+        .collect()
+}
+
+// The last text of each item that left My Queries, where My Queries has none.
+async fn keep_in_my_queries(adapters: &Adapters, records: &[TeamLibraryDeparted]) -> Result<(), SyncError> {
+    let mut keep: Vec<Placed> = Vec::new();
+    for record in records.iter().rev().filter(|record| record.from.is_none()) {
+        if placed::find(&keep, record.kind, &record.id).is_none() {
+            keep.extend(placed(record));
+        }
+    }
+    let writes = writes_of(&my_queries(adapters).await?, keep.iter().collect());
+    for kind in [TeamLibraryKind::Folder, TeamLibraryKind::Query] {
+        let mut tries = 0;
+        loop {
+            tries += 1;
+            let held = my_queries(adapters).await?;
+            let puts: Vec<LocalChange> = writes
+                .iter()
+                .filter(|(held_kind, id, _)| *held_kind == kind && placed::find(&held, kind, &uuid_id(*id)).is_none())
+                .map(|(_, id, fields)| LocalChange::Put {
+                    record_id: uuid_id(*id),
+                    fields: fields.clone(),
+                })
+                .collect();
+            if puts.is_empty() {
+                break;
+            }
+            match personal_adapter(adapters, kind)?.apply(ScopeName::Personal, puts).await {
+                Err(error) if store_changed(&error.clone().into()) && tries < TRIES => {}
+                Err(error) => return Err(error.into()),
+                Ok(_) => break,
             }
         }
-        Ok(())
     }
+    Ok(())
+}
+
+// For the data of an account whose service does not run: nothing says whether its deletions went up, so every text comes
+// back that My Queries has not.
+pub async fn keep_departed_queries(
+    saved: &SavedQueryDatabase,
+    records: &[TeamLibraryDeparted],
+) -> Result<(), SyncError> {
+    keep_in_my_queries(&Adapters::new(SavedQueryAdapter::all(saved, None)), records).await
 }
 
 fn came_back(back: &[(TeamLibraryDeparted, Placed)], now: LibraryPlace) -> Ledger {

@@ -3,8 +3,8 @@
 
 use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::team_library::{
-    LibraryPlace, MyQueriesCarrier, QueryCopy, QueryMove, QueryMoveAnswer, QueryMoveKeep, QueryMoveSeen,
-    QueryMoveState, QueryMoveStatus, QueryMoved, TeamEdit,
+    LibraryPlace, QueryCopy, QueryMove, QueryMoveAnswer, QueryMoveKeep, QueryMoveSeen, QueryMoveState, QueryMoveStatus,
+    QueryMoved, TeamEdit,
 };
 
 use super::service::SyncService;
@@ -56,8 +56,9 @@ pub enum QueryMoveStateTag {
     Waiting,
     // Goes on by itself once `code` no longer holds, which may take the person or the team's owner; both copies show.
     // `sync.team_library.only_on_this_computer` is a copy in My Queries that does not sync, as when its connection is not
-    // on this person's list. `sync.team_library.not_in_icloud` waits for `my_queries_carried_by`, and
-    // `sync.account_choice` for the person's Move my data or Start empty. The rest are the team's own problem code,
+    // on this person's list. `sync.team_library.not_in_icloud` waits for a pass of iCloud that leaves the copy there, and
+    // `sync.team_library.my_queries_not_synced` for the chosen provider to run again, as after a policy forbade it.
+    // `sync.account_choice` waits for the person's Move my data or Start empty. The rest are the team's own problem code,
     // `sync.locked`, or a `sync.` code of the account.
     // One taken back can be blocked with no copy in `to`: this device cannot read whether `to` has one.
     Blocked {
@@ -88,15 +89,6 @@ pub enum QueryMoveStateTag {
     // its other copy was deleted on another device, so the core put it back in `from`, or in My Queries when `from`
     // takes no writes.
     CameBack,
-}
-
-// What My Queries sync with while TablePro Sync does not carry them.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
-pub enum MyQueriesCarrierArg {
-    // Nothing: personal sync is off, and this computer is where they are kept.
-    ThisComputer,
-    // `held` is every query and folder iCloud has with the content this computer has.
-    Icloud { fetch: u64, held: Vec<TeamLibraryItemRef> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -305,39 +297,6 @@ impl SyncService {
         let (item, from, to) = (item_ref(item), place(from)?, place(to)?);
         self.on_team_library(expected_owner, move |control| async move {
             control.dismiss_query_move(item, from, to).await
-        })
-        .await
-    }
-
-    // For an app whose My Queries sync with iCloud, or with nothing. The core does not see iCloud, so a query that goes
-    // from a team to My Queries keeps its team copy, `Blocked` with `sync.team_library.not_in_icloud`, until
-    // `my_queries_carried_by` names it. Nothing of this is kept: say it again after a start, after each change of what
-    // carries My Queries, and after each CloudKit pass.
-    //
-    // Call this first, then fetch from iCloud, and pass the number with what the fetch found.
-    pub async fn icloud_fetch_starts(&self, expected_owner: TeamLibraryOwnerArg) -> Result<u64, CoreError> {
-        self.on_team_library(expected_owner, move |control| async move {
-            control.icloud_fetch_starts().await
-        })
-        .await
-    }
-
-    // Leave out of `held` what iCloud has not confirmed, and what differs from this computer's copy. False: another fetch
-    // began since, or one ended with this number, so fetch again.
-    pub async fn my_queries_carried_by(
-        &self,
-        expected_owner: TeamLibraryOwnerArg,
-        carrier: MyQueriesCarrierArg,
-    ) -> Result<bool, CoreError> {
-        let carrier = match carrier {
-            MyQueriesCarrierArg::ThisComputer => MyQueriesCarrier::ThisComputer,
-            MyQueriesCarrierArg::Icloud { fetch, held } => MyQueriesCarrier::Icloud {
-                fetch,
-                held: held.into_iter().map(item_ref).collect(),
-            },
-        };
-        self.on_team_library(expected_owner, move |control| async move {
-            control.my_queries_carried_by(carrier).await
         })
         .await
     }

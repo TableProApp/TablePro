@@ -33,7 +33,8 @@ use async_trait::async_trait;
 use tablepro_keys::encoding::{AccountId, Origin, TeamId};
 use tablepro_records::Kind;
 use tablepro_storage::{
-    StorageError, TeamLibraryItem, TeamLibraryKind, TeamLibraryLocal, TeamLibraryStore, TeamLibraryWriter,
+    StorageError, TeamLibraryDeparted, TeamLibraryItem, TeamLibraryKind, TeamLibraryLocal, TeamLibraryStore,
+    TeamLibraryWriter,
 };
 use uuid::Uuid;
 
@@ -51,14 +52,14 @@ use crate::api::team_encryption::{
     TeamRestartPreview,
 };
 use crate::api::team_library::{
-    LibraryPlace, MyQueriesCarrier, QueryMove, QueryMoveAnswer, QueryMoveStatus, QueryMoved, SignInGuard,
-    TeamConnection, TeamEdit, TeamFolder, TeamItem, TeamItemRef, TeamLibraryControl, TeamLibraryError,
-    TeamLibraryImport, TeamLibraryPolicy, TeamLibraryTeam, TeamPublish, TeamQuery, TeamScopeStatus, TeamSecret,
-    UnsentTeamEdit,
+    LibraryPlace, QueryMove, QueryMoveAnswer, QueryMoveStatus, QueryMoved, SignInGuard, TeamConnection, TeamEdit,
+    TeamFolder, TeamItem, TeamItemRef, TeamLibraryControl, TeamLibraryError, TeamLibraryImport, TeamLibraryPolicy,
+    TeamLibraryTeam, TeamPublish, TeamQuery, TeamScopeStatus, TeamSecret, UnsentTeamEdit,
 };
 use crate::engine::Fence;
 
 pub use delete::keep_team_pins;
+pub use departed::keep_departed_queries;
 pub(in crate::service) use plan::with_unknown_members;
 
 pub(crate) const LIBRARY_KINDS: [TeamLibraryKind; 3] = [
@@ -114,8 +115,8 @@ pub(crate) struct TeamLibrarySlot {
     named_at_ms: Mutex<Option<i64>>,
     // The connections of each publish under way, from before its first pass.
     publishing: Mutex<Vec<(ScopeName, String)>>,
-    // What the app said of My Queries while personal sync is not TablePro Sync's.
-    elsewhere: Mutex<departed::ElsewhereSlot>,
+    // How many iCloud passes had begun when each deletion of a move was first seen to be taken.
+    taken_at: Mutex<Vec<(TeamLibraryDeparted, u64)>>,
 }
 
 // As often as the Swift app read the profile.
@@ -627,14 +628,6 @@ impl TeamLibraryControl for ServiceSync {
         to: LibraryPlace,
     ) -> Result<(), SyncError> {
         self.dismiss_move(&item, from, to).await
-    }
-
-    async fn icloud_fetch_starts(&self) -> Result<u64, SyncError> {
-        self.icloud_fetch().await
-    }
-
-    async fn my_queries_carried_by(&self, carrier: MyQueriesCarrier) -> Result<bool, SyncError> {
-        self.carried_by(carrier).await
     }
 
     async fn copy_team_items(&self, team: TeamId, items: Vec<TeamItemRef>) -> Result<Vec<TeamItemRef>, SyncError> {

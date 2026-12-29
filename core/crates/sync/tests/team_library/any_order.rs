@@ -12,6 +12,7 @@ use tablepro_keys::encoding::TeamId;
 use tablepro_records::Kind;
 use tablepro_storage::saved_queries::SavedQuery;
 use tablepro_storage::{TeamLibraryDeparted, TeamLibraryItem};
+use tablepro_sync::api::cloudkit::CloudKitFailure;
 use tablepro_sync::api::control::SyncControl;
 use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::scopes::{LibraryState, Role};
@@ -20,8 +21,8 @@ use tablepro_sync::api::team_library::{
     LibraryPlace, QueryCopy, QueryMove, QueryMoveAnswer, QueryMoveKeep, QueryMoveSeen, QueryMoveState, QueryMoveStatus,
     TeamEdit, TeamLibraryControl, TeamPublish, TeamQuery,
 };
-use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::ScopeOwner;
+use tablepro_sync_testing::{FakeCloudKit, FakeServer};
 use tokio::task::JoinSet;
 
 use crate::harness::account;
@@ -226,6 +227,7 @@ fn copy_says(copy: &QueryCopy) -> String {
 
 struct World {
     server: Arc<FakeServer>,
+    cloud: Option<Arc<FakeCloudKit>>,
     dir: tempfile::TempDir,
     macs: Vec<Mac>,
     cut: Arc<AtomicBool>,
@@ -239,8 +241,15 @@ struct World {
     // Both devices moved these, so a copy taken back by one can be the one the other put there.
     shared: BTreeSet<u128>,
     movers: BTreeSet<(u128, usize)>,
-    finished: u32,
+    ran: Ran,
     keys_lost: bool,
+}
+
+// What one seed got done, so a run that never met the case it is for does not pass for one that did.
+#[derive(Debug, Clone, Copy, Default)]
+struct Ran {
+    finished: u32,
+    came_back: u32,
 }
 
 fn index(place: LibraryPlace) -> usize {
@@ -249,6 +258,14 @@ fn index(place: LibraryPlace) -> usize {
 
 fn know_connection(mac: &Mac) {
     mac.standings.set(uuid(SHARED), Standing::Syncs);
+}
+
+async fn sync(mac: &Mac) {
+    // A failure an earlier pass did not meet ends the first one.
+    if mac.icloud_pass().await.is_err() {
+        mac.icloud_pass().await.unwrap();
+    }
+    mac.device.sync().await;
 }
 
 async fn my_queries(mac: &Mac) -> Vec<SavedQuery> {
@@ -268,12 +285,17 @@ impl World {
         linked["connection_client_id"] = json!(lower(CONNECTION));
         plant(&server, team(), Kind::LibraryQuery, LINKED, linked);
         let dir = tempfile::tempdir().unwrap();
-        let (mac, cut) = Mac::cut_between_files(&server, ROWS[0], dir.path()).await;
+        // Some of the people keep their own queries in iCloud, whose engine runs passes of its own.
+        let cloud = (seed % 3 == 2).then(|| Arc::new(FakeCloudKit::signed_in("_user")));
+        let (mac, cut) = Mac::cut_between_files(&server, cloud.as_ref(), ROWS[0], dir.path()).await;
         let held = (3..5).map(|n| personal_query(n, &format!("Q{n}"), &format!("mark{n};"), Some(1)));
         save(&mac, vec![personal_folder(1, "Reports", None)], held.collect()).await;
-        mac.device.sync().await;
-        let mini = Mac::new(&server, ROWS[1], dir.path()).await;
-        mini.device.sync().await;
+        sync(&mac).await;
+        let mini = match &cloud {
+            Some(cloud) => Mac::on_icloud(&server, cloud, ROWS[1], dir.path()).await,
+            None => Mac::new(&server, ROWS[1], dir.path()).await,
+        };
+        sync(&mini).await;
         let macs = vec![mac, mini];
         macs.iter().for_each(know_connection);
         let marks = QUERIES.map(|n| Mark {
@@ -284,6 +306,7 @@ impl World {
         });
         Self {
             server,
+            cloud,
             dir,
             macs,
             cut,
@@ -293,7 +316,7 @@ impl World {
             dismissed: BTreeSet::new(),
             shared: BTreeSet::new(),
             movers: BTreeSet::new(),
-            finished: 0,
+            ran: Ran::default(),
             keys_lost: false,
         }
     }
@@ -364,7 +387,7 @@ impl World {
             }
         }
         if let Ok(moved) = self.macs[who].device.sync.move_queries(request).await {
-            self.finished += moved.moved;
+            self.ran.finished += moved.moved;
             let kept = |n: &u128| moved.kept_both.iter().any(|item| item.id == lower(*n));
             self.know(who, ends, kept);
         }
@@ -432,6 +455,7 @@ impl World {
                     QueryMoveState::Refused { kept_both: true, .. } => self.told(who, &status),
                     QueryMoveState::CameBack => {
                         let is = at(&status);
+                        self.ran.came_back += u32::from(QUERIES.into_iter().any(&is));
                         self.taken_back.retain(|(n, _)| !is(*n));
                         self.know(who, [index(status.from), index(status.to)], |n| is(*n));
                     }
@@ -642,15 +666,13 @@ impl World {
             opened: Some(opened),
             edited,
         };
+        let sync = &self.macs[who].device.sync;
+        let saved = sync.save_team_queries(into, Vec::new(), vec![edit]).await;
+        let Some(member) = member else { return };
+        let is_there = self.texts().await.contains(mark.as_str());
+        assert!(is_there || saved.is_err(), "Q{n} was saved without {mark}: {saved:?}");
         // A save that met a dead state file still has the text, so what the stores say decides.
-        let _ = self.macs[who]
-            .device
-            .sync
-            .save_team_queries(into, Vec::new(), vec![edit])
-            .await;
-        if let Some(member) = member
-            && self.texts().await.contains(mark.as_str())
-        {
+        if is_there {
             self.marked(Mark {
                 any_of: vec![mark],
                 n,
@@ -844,6 +866,25 @@ impl World {
         }
     }
 
+    // The two engines run on their own, so either can be the only one that ran.
+    async fn pass(&mut self, who: usize) {
+        let mac = &self.macs[who];
+        if mac.icloud.is_some() && !mac.device.wire.offline.load(Ordering::SeqCst) {
+            let one = self.dice.roll(3);
+            // iCloud's changes are in the store by then, and this device's never get there.
+            if let Some(cloud) = self.cloud.as_ref().filter(|_| self.dice.roll(3) == 0) {
+                cloud.fail_next_modify(CloudKitFailure::Network);
+            }
+            if one != 0 {
+                let _ = mac.icloud_pass().await;
+            }
+            if one == 1 {
+                return;
+            }
+        }
+        let _ = mac.device.pass().await;
+    }
+
     fn let_go(&self, who: usize) {
         let wire = &self.macs[who].device.wire;
         carry_pushes(&self.macs[who], usize::MAX);
@@ -904,7 +945,7 @@ impl World {
             Action::Deleted => self.deleted(who, n).await,
             Action::Publish => self.publish_everything(who).await,
             Action::Pass => {
-                let _ = self.macs[who].device.pass().await;
+                self.pass(who).await;
             }
             Action::Between => self.between(who).await,
             hold => self.hold(who, hold).await,
@@ -924,7 +965,7 @@ impl World {
     async fn passes(&self) {
         for _ in 0..4 {
             for mac in &self.macs {
-                mac.device.sync().await;
+                sync(mac).await;
             }
         }
     }
@@ -937,7 +978,7 @@ impl World {
         for n in QUERIES {
             let home = if n == LINKED { ours() } else { MINE };
             let copies = Self::copies(&self.macs[0], n).await;
-            self.finished += u32::from(!copies.is_empty() && copies.iter().all(|(place, _)| *place != home));
+            self.ran.finished += u32::from(!copies.is_empty() && copies.iter().all(|(place, _)| *place != home));
         }
         for who in 0..2 {
             self.device_at_rest(who, said).await;
@@ -1041,7 +1082,7 @@ impl World {
             let request = moving(*from, to, &[(QUERY, n)]);
             let done = mac.device.sync.move_queries(request).await.unwrap();
             assert_eq!(done.moved, 1, "Q{n} does not move from {from:?}: {done:?}, {said}");
-            self.finished += 1;
+            self.ran.finished += 1;
         }
     }
 }
@@ -1058,7 +1099,7 @@ fn as_team_query(n: u128, fields: &Value) -> TeamQuery {
     }
 }
 
-async fn run_of(seed: u64) -> u32 {
+async fn run_of(seed: u64) -> Ran {
     let mut world = World::new(seed).await;
     let mut done: Vec<Step> = Vec::new();
     for _ in 0..5 {
@@ -1077,17 +1118,31 @@ async fn run_of(seed: u64) -> u32 {
     }
     let said = format!("seed {seed} after {done:?}");
     world.at_rest(&said).await;
-    world.finished
+    world.ran
 }
 
+// `MOVE_SEEDS=1000 cargo test -p tablepro-sync --test team_library no_order` runs more of them.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn no_order_of_moves_edits_answers_and_failures_loses_a_text_or_hides_a_query() {
-    let mut runs: JoinSet<(u64, u32)> = JoinSet::new();
-    for seed in 0..60 {
-        runs.spawn(async move { (seed, run_of(seed).await) });
+    let count = std::env::var("MOVE_SEEDS").map_or(60, |count| count.parse().unwrap());
+    let mut seeds = 0..count;
+    let mut runs: JoinSet<Ran> = JoinSet::new();
+    let (mut good, mut idle, mut came_back) = (0, 0, 0);
+    loop {
+        while runs.len() < 8
+            && let Some(seed) = seeds.next()
+        {
+            runs.spawn(run_of(seed));
+        }
+        let Some(run) = runs.join_next().await else { break };
+        // A bad seed said why as it failed, and the others still run.
+        if let Ok(ran) = run {
+            good += 1;
+            idle += u32::from(ran.finished == 0);
+            came_back += ran.came_back;
+        }
     }
-    while let Some(run) = runs.join_next().await {
-        let (seed, finished) = run.unwrap();
-        assert!(finished > 0, "no move finished with seed {seed}");
-    }
+    println!("{good} of {count} seeds are good, {idle} finished no move, {came_back} notices of a query put back");
+    assert_eq!((good, idle), (count, 0));
+    assert!(came_back > 0, "no seed put a query back");
 }
