@@ -47,7 +47,7 @@ public sealed partial class ShellTests
         // Past the last field the caret goes to the end, and the statement runs as written.
         app.Chord(() => SelectedText(app, "Query 1").Length == 0, VirtualKeyShort.TAB);
         app.Chord(
-            () => app.Find("QueryStatus").Name.StartsWith("Rows:", StringComparison.Ordinal),
+            () => AppSession.TextOf(app.Find("QueryStatus")).StartsWith("Rows:", StringComparison.Ordinal),
             VirtualKeyShort.CONTROL,
             VirtualKeyShort.ENTER);
     }

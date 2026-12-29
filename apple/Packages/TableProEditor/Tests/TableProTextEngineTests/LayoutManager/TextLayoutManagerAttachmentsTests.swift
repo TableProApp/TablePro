@@ -48,6 +48,49 @@ struct TextLayoutManagerAttachmentsTests {
         #expect((textStorage.string as NSString).substring(with: NSRange(start: 13, end: 15)) == "01")
     }
 
+    // MARK: - Uncovered Lines
+
+    @Test("Lines a fold uncovers stay laid out when the pass that uncovers them also gets them highlighted")
+    func uncoveredLinesSurviveHighlighting() throws {
+        let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
+        let textView = TextView(string: (0..<100).map { "line \($0)" }.joined(separator: "\n"), wrapLines: true)
+        textView.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+        scrollView.documentView = textView
+        textView.updateFrameIfNeeded()
+        textView.layout()
+
+        let layoutManager = try #require(textView.layoutManager)
+        let firstHidden = try #require(layoutManager.textLineForIndex(1)?.range)
+        let lastHidden = try #require(layoutManager.textLineForIndex(95)?.range)
+        let uncovered = NSRange(start: lastHidden.max, end: textView.textStorage.length)
+
+        // The highlighter styles the visible text when the frame changes.
+        let token = NotificationCenter.default.addObserver(
+            forName: NSView.frameDidChangeNotification,
+            object: textView,
+            queue: nil
+        ) { _ in
+            MainActor.assumeIsolated {
+                textView.textStorage.addAttribute(.foregroundColor, value: NSColor.red, range: uncovered)
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+
+        layoutManager.attachments.add(
+            DemoTextAttachment(),
+            for: NSRange(start: firstHidden.max - 1, end: lastHidden.max - 1)
+        )
+        textView.layout()
+
+        let color = textView.textStorage.attribute(.foregroundColor, at: uncovered.location, effectiveRange: nil)
+        #expect(color as? NSColor == .red, "The fold has to change the frame for this to test anything")
+        let lines = Array(layoutManager.linesInRange(uncovered))
+        #expect(lines.count == 4)
+        for line in lines {
+            #expect(!line.data.lineFragments.isEmpty, "Line \(line.index + 1) is blank")
+        }
+    }
+
     // MARK: - Determine Visible Line Tests
 
     @Test(arguments: [0, 2])

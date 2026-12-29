@@ -47,6 +47,52 @@ struct TeamKeysPresentationTests {
         #expect(TeamKeysPresentation.status(read, team: F.keysTeam(role: .owner)) == .noKeys(canCreate: true))
     }
 
+    @Test("A team key only a newer TablePro reads asks for the update and offers no key action")
+    func newerKeyAsksForTheUpdate() {
+        let waiting = F.member(F.ana, status: .awaitingConfirmation)
+        let newer = F.member(F.bo, status: .updateNeeded)
+        let held = F.snapshot(members: [waiting], needsUpdate: true)
+        let unread = F.snapshot(version: nil, holder: false, members: [], rosterKnown: false, needsUpdate: true)
+        let current = F.snapshot(members: [waiting, newer])
+        let owner = F.keysTeam(role: .owner)
+
+        #expect(TeamKeysPresentation.status(held, team: owner) == .updateNeeded)
+        #expect(TeamKeysPresentation.status(unread, team: owner) == .updateNeeded)
+        #expect(TeamKeysPresentation.action(for: waiting, in: held, team: owner) == nil)
+        #expect(TeamKeysPresentation.action(for: waiting, in: current, team: owner) == .confirm)
+        #expect(TeamKeysPresentation.action(for: newer, in: current, team: owner) == nil)
+        #expect(TeamKeysFailureText.message(code: "keys.suite") == TeamKeysFailureText.updateNeeded)
+    }
+
+    @Test("A stopped, held or ended team key shows before the update a newer one waits for")
+    func alarmsShowBeforeTheUpdate() {
+        let owner = F.keysTeam(role: .owner)
+        let shown: [(TeamKeysSnapshot, TeamKeyStatus)] = [
+            (F.snapshot(state: .ended, needsUpdate: true), .ended),
+            (F.snapshot(state: .stopped, stoppedCause: .restartHeld, needsUpdate: true), .restartHeld),
+            (F.snapshot(state: .stopped, stoppedCause: .restoreWait, needsUpdate: true), .restoreWait),
+            (F.snapshot(state: .stopped, stoppedCause: .catchUp, needsUpdate: true), .stoppedCatchUp(version: 3)),
+        ]
+        for (snapshot, status) in shown {
+            #expect(TeamKeysPresentation.status(snapshot, team: owner) == status)
+        }
+    }
+
+    @Test("A due rotation names the holders whose newest keys this version can't read, and they still count as holders")
+    func rotationWaitsForHoldersPastThisVersion() {
+        let newer = F.member(F.bo, name: "Bo", status: .updateNeeded, isHolder: true)
+        let unconfirmed = F.member(F.ana, name: "Ana", status: .updateNeeded)
+        let owner = F.keysTeam(role: .owner)
+        let due = F.snapshot(rotationDue: true, members: [newer, unconfirmed])
+        let fine = F.snapshot(members: [newer, unconfirmed])
+        let left = F.snapshot(holder: false, members: [newer])
+
+        #expect(TeamKeysPresentation.status(due, team: owner) == .rotationWaits(for: [newer]))
+        #expect(TeamKeysPresentation.status(fine, team: owner) == .holder(version: 3))
+        #expect(TeamKeysPresentation.status(left, team: owner) == .awaitingConfirmation)
+        #expect(TeamKeysPresentation.rotationWaitsText(for: [newer]).contains("Bo"))
+    }
+
     @Test("With no holder on the roster only an owner is offered the restart")
     func noHolderLeftOffersTheOwnerARestart() {
         let snapshot = F.snapshot(holder: false, members: [

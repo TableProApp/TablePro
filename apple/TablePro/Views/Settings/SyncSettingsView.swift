@@ -643,6 +643,7 @@ extension SyncServiceStatus {
         case .needsApproval: String(localized: "Waiting for Approval")
         case .locked(.deviceRemoved): String(localized: "Removed from Your Account")
         case .locked(.accountEnded): String(localized: "Keys Couldn't Be Restored")
+        case .locked(.updateNeeded): String(localized: "Update Needed")
         case .locked: String(localized: "Needs Approval Again")
         case .needsRecoveryKey: String(localized: "Recovery Key Needed")
         }

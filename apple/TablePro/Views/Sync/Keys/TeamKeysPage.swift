@@ -87,6 +87,21 @@ internal struct TeamKeysPage: View {
                 Task { await model.rotate() }
             }
         }
+        .messageAlert(isPresented: $model.asksRotationWithoutThem) { [model] in
+            let members = model.rotationWaitsFor
+            return .command(
+                String(format: String(localized: "Rotate the Team Key Without %@?"), TeamKeysPresentation.names(members)),
+                message: String(
+                    localized: """
+                        They can't open anything the team shares after this until an owner or admin confirms them again, which may \
+                        take a newer version of TablePro. Everyone else who is confirmed gets the new key.
+                        """
+                ),
+                verb: String(localized: "Rotate")
+            ) {
+                Task { await model.rotate(without: members.map(\.account)) }
+            }
+        }
         .messageAlert($model.pendingReconfirm) { [model] device in
             .command(
                 device.deviceName.map { String(format: String(localized: "Confirm “%@” Again?"), $0) }
@@ -194,6 +209,13 @@ private struct TeamKeyStatusSection: View {
                 String(localized: "This team's keys ended on this Mac. An owner needs to create a new team and share its connections again."),
                 severity: .error
             )
+        case .updateNeeded:
+            actionRow(NoticeLabel(TeamKeysFailureText.updateNeeded), title: String(localized: "Check Again")) {
+                Task { await model.checkAgain() }
+            }
+            if model.checkedJustNow {
+                RecentCheckLabel(expired: model.forgetCheck)
+            }
         case .stoppedCatchUp(let version):
             NoticeLabel(stoppedText(version))
         case .restoreWait:
@@ -256,6 +278,15 @@ private struct TeamKeyStatusSection: View {
                     : String(localized: "A team key rotation is due. New passwords for this team wait until the key is rotated.")),
                 title: String(localized: "Rotate Team Key…")
             ) { model.asksRotation = true }
+        case .rotationWaits(let members):
+            if model.team.managesKeys {
+                actionRow(
+                    NoticeLabel(TeamKeysPresentation.rotationWaitsText(for: members)),
+                    title: String(localized: "Rotate Without Them…")
+                ) { model.asksRotationWithoutThem = true }
+            } else {
+                NoticeLabel(TeamKeysPresentation.rotationWaitsText(for: members))
+            }
         case .holder(let version):
             LabeledContent(String(localized: "Team key")) {
                 Text(String(format: String(localized: "Version %lld"), Int64(version)))
@@ -288,7 +319,7 @@ private struct TeamKeyStatusSection: View {
             Spacer(minLength: 12)
             Button(title, action: action)
                 .fixedSize()
-                .disabled(model.work != nil)
+                .disabled(model.work != nil || model.isChecking)
         }
     }
 }
@@ -370,7 +401,7 @@ private struct TeamStoppedDevicesSection: View {
         Section {
             ForEach(snapshot.stoppedDevices) { device in
                 SettingsRecordRow(title: title(device), subtitle: subtitle(device)) {
-                    if device.canReconfirm {
+                    if device.canReconfirm, !snapshot.needsUpdate {
                         Button(String(localized: "Confirm Again…")) { model.pendingReconfirm = device }
                             .fixedSize()
                             .disabled(model.work != nil)

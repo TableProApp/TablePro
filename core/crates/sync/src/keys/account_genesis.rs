@@ -93,6 +93,9 @@ impl KeyService {
             if self.served_license_key() {
                 return Ok(KeyState::InteractiveSignInRequired);
             }
+            if self.account_needs_update(txn).await? {
+                return Ok(locked(LockCause::UpdateNeeded));
+            }
             if self.account_has_keys(txn).await? {
                 return Ok(KeyState::NeedsApproval {
                     request: pending_request(txn).await?,
@@ -120,6 +123,10 @@ impl KeyService {
                 Some(KeyVersionState::Stopped) => return Ok(locked(LockCause::PersonalStopped)),
                 _ => {}
             }
+        }
+        // After the alarms: a server that makes such an object up must not cover one.
+        if self.account_needs_update(txn).await? {
+            return Ok(locked(LockCause::UpdateNeeded));
         }
         match self.own_account(txn).await? {
             Some(own) => Ok(KeyState::Approved {
