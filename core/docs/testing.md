@@ -293,6 +293,7 @@ They read the stack from the environment:
 | `TABLEPRO_CLOUD_CHROME` | A Chrome or chrome-headless-shell binary |
 | `NODE_PATH` | Where `puppeteer` and `pg` are installed |
 | `TABLEPRO_CLOUD_REPO` | The tablepro-cloud clone whose stack runs, for the rehearsal, which kills and starts its server |
+| `TABLEPRO_CLOUD_PG_DUMP` | A `pg_dump` at least as new as the stack's Postgres, for the rehearsal; `pg_dump` on the path when unset |
 
 ```bash
 cargo test -p tablepro-account --test cloud_stack -- --ignored --test-threads=1
@@ -312,11 +313,11 @@ No CI job runs them. They never point at a production host.
 
 `core/crates/sync/tests/cloud_stack/` runs three accounts of one team, each with its own folder, account, keys, state file, Team Library store and `ServiceSync`, over the real server and Postgres. It refuses an address that is not this machine's. `story.rs` takes the team from a library an old app wrote to the end of its plan. `faults.rs` cuts the start, the conversion and two key changes, and kills the server under them.
 
-After each step `team.rs` checks three things: everyone who should read the library reads its exact text; someone who should not sees nothing, and cannot open the server's sealed rows with the keys they still have; and no table of the database holds a word of it, in the clear, in hex or in base64 (`core/crates/account/tests/browser/database.cjs`).
+After each step `team.rs` checks three things: everyone who should read the library reads its exact text; someone who should not sees nothing, and cannot open the server's sealed rows with the keys they still have; and neither a table of the database nor a `pg_dump` of all of it holds a word of it, in the clear, in hex or in base64 (`core/crates/account/tests/browser/database.cjs`).
 
 - The operating system's keychain is `FakeDeviceStore`, and no scheduler runs: the test asks for each pass.
-- The search reads live rows. It does not read the WAL, dead rows, backups or the server's logs.
-- `core/crates/account/tests/browser/server.mjs` starts the server again on its own, so stopping the stack leaves that one running. Stop it with `lsof -ti tcp:5184 -sTCP:LISTEN | xargs kill`.
+- The search does not read the WAL, dead rows or the server's logs.
+- `core/crates/account/tests/browser/server.mjs` starts the server again on its own, so stopping the stack leaves that one running. Stop it with `node core/crates/account/tests/browser/server.mjs stop`, which checks that the listener is that stack's server.
 
 ### Server releases
 

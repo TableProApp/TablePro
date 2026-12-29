@@ -2,6 +2,7 @@
 
 // What the stack's database holds, for a test that says what it must not. Same NODE_PATH as portal.cjs.
 
+const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const { Client } = require('pg');
 
@@ -34,7 +35,7 @@ function spellings(needle) {
   return [...found];
 }
 
-// Every row of every table, a line per find: `table needle`. TABLEPRO_CLOUD_NEEDLES has one needle per line.
+// Every row of every table and a pg_dump, a line per find: `table needle` or `pg_dump needle`. TABLEPRO_CLOUD_NEEDLES has one needle per line.
 async function scan(client) {
   const needles = env('TABLEPRO_CLOUD_NEEDLES').split('\n');
   const tables = await client.query(
@@ -56,7 +57,42 @@ async function scan(client) {
     );
     found.push(...rows.map((row) => `${table.schema}.${table.name} ${row.needle}`));
   }
-  return found.join('\n');
+  return [...found, ...(await inDump(needles)).map((needle) => `pg_dump ${needle}`)].join('\n');
+}
+
+// The needles a plain pg_dump of the whole database holds, which is what a backup keeps: large objects, defaults and
+// comments too. TABLEPRO_CLOUD_PG_DUMP names a pg_dump at least as new as the server.
+function inDump(needles) {
+  const asked = needles.map((needle) => [needle, spellings(needle)]);
+  const longest = Math.max(...asked.flatMap(([, all]) => all.map((spelling) => spelling.length)));
+  const dump = spawn(process.env.TABLEPRO_CLOUD_PG_DUMP ?? 'pg_dump', ['--dbname', env('TABLEPRO_CLOUD_DATABASE_URL')], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  const found = new Set();
+  let size = 0;
+  let tail = '';
+  // Bytes as characters: a needle is ASCII, and a chunk may end inside a character.
+  dump.stdout.setEncoding('latin1');
+  dump.stdout.on('data', (chunk) => {
+    const text = tail + chunk;
+    size += chunk.length;
+    for (const [needle, all] of asked) {
+      if (all.some((spelling) => text.includes(spelling))) {
+        found.add(needle);
+      }
+    }
+    tail = text.slice(-longest);
+  });
+  return new Promise((resolve, reject) => {
+    dump.on('error', reject);
+    dump.on('close', (code) => {
+      if (code !== 0 || size === 0) {
+        reject(new Error(`pg_dump ended with ${code} after ${size} characters`));
+      } else {
+        resolve([...found]);
+      }
+    });
+  });
 }
 
 // The team's records as the server would serve them, as JSON.

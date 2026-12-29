@@ -55,11 +55,12 @@ pub async fn check_unencrypted(team: TeamId, library: &Library, name: &str, read
         assert_eq!(read, expected, "{name}: what {} reads", reader.user.email);
     }
     let found = in_the_database(&[library.mark.clone(), library.password_mark.clone()]).await;
-    let records = format!("public.sync_records {}", library.mark);
-    assert!(
-        found.contains(&records),
-        "{name}: the search misses what the server holds"
-    );
+    for place in ["public.sync_records", "pg_dump"] {
+        assert!(
+            found.contains(&format!("{place} {}", library.mark)),
+            "{name}: the search of {place} misses what the server holds"
+        );
+    }
     assert!(
         !found.iter().any(|line| line.ends_with(&library.password_mark)),
         "{name}: the database holds {found:?}"

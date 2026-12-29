@@ -109,7 +109,8 @@ pub async fn portal_answers(person: &Browser, calls: &[String]) -> Vec<String> {
     taken(&output).lines().map(str::to_owned).collect()
 }
 
-// `table needle` for every row of the database that holds one, in the clear, in hex or in base64.
+// `table needle` for every table that holds one, and `pg_dump needle` for a dump of the whole database: in the clear, in
+// hex or in base64.
 pub async fn in_the_database(needles: &[String]) -> Vec<String> {
     let found = answer(
         "database.cjs",
