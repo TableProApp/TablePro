@@ -3,6 +3,7 @@
 // epochs with their cuts, the scopes body, and 0114's sealed personal records under keyed ids. It checks no signature or key-object statement: those are the real
 // server's (S3K) and the hostile fake's (K7). One `FakeServer` serves many devices, each through its own `FakeClient`.
 
+mod events;
 mod pull;
 mod push;
 mod scopes;
@@ -22,6 +23,7 @@ use tablepro_sync::api::scopes::{LibraryState, Role, StopReport};
 use tablepro_sync::api::transport::{DeletedReason, LibraryPerson, Proof, TransportError};
 use uuid::Uuid;
 
+pub use events::Streams;
 pub use pull::PAGE_BYTES;
 
 // Where a scope's records live: an account's personal and history scopes, or a team's.
@@ -247,6 +249,7 @@ pub struct Backup(State);
 pub struct FakeServer {
     state: Mutex<State>,
     cursors: Mutex<HashMap<String, CursorState>>,
+    events: Mutex<events::Events>,
 }
 
 pub(crate) fn planted(state: &mut State, kind: tablepro_records::Kind, record_id: &str, fields: Value) -> StoredRecord {
@@ -314,6 +317,7 @@ impl FakeServer {
         Arc::new(Self {
             state: Mutex::new(state),
             cursors: Mutex::new(HashMap::new()),
+            events: Mutex::default(),
         })
     }
 

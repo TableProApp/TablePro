@@ -1,11 +1,14 @@
 // `GET /v2/sync/scopes`, the calls beyond pull and push, and the transport traits over them.
 
+use std::time::Duration;
+
 use async_trait::async_trait;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest, Sha256};
 use tablepro_keys::encoding::{AccountId, KeyDeviceId, TeamId, Version};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
+use tablepro_sync::api::events::{EVENTS, EventStream, NoStream};
 use tablepro_sync::api::ids::{DeviceRowId, ScopeName};
 use tablepro_sync::api::scopes::{
     LibraryInfo, LibraryState, LineageEpoch, Role, ScopeInfo, ScopePolicies, ScopesAnswer, ScopesBody, ServerLimits,
@@ -55,13 +58,14 @@ impl FakeClient {
             capabilities: [
                 (state.sealed_records, "sealed_records"),
                 (state.sealed_library, "sealed_library"),
+                (self.server.lists_events(), EVENTS),
             ]
             .into_iter()
             .filter(|(listed, _)| *listed)
             .map(|(_, capability)| capability.to_owned())
             .collect(),
             idempotency_retention_secs: 86_400,
-            poll_interval_secs: 60,
+            poll_interval_secs: self.server.poll_secs(),
         }
     }
 
@@ -299,7 +303,10 @@ impl Transport for FakeClient {
     }
 
     async fn push(&self, batch: PushBatch) -> Result<PushAnswer, TransportError> {
-        self.push_batch(&batch)
+        let was = self.server.horizon(ScopeOwner::of(batch.scope, self.account));
+        let answer = self.push_batch(&batch);
+        self.tell_if_moved(batch.scope, was);
+        answer
     }
 }
 
@@ -322,6 +329,10 @@ impl ServiceTransport for FakeClient {
                 .contains(&self.device_row)
                 .then_some(SignInMethod::LicenseKey),
         })
+    }
+
+    async fn events(&self, first_comment_within: Duration) -> Result<Box<dyn EventStream>, NoStream> {
+        self.open_events(first_comment_within).await
     }
 
     async fn revoke_key_device(&self, proof: DpopKey) -> Result<(), TransportError> {
@@ -348,13 +359,20 @@ impl ServiceTransport for FakeClient {
             version,
         };
         state.stopped.insert((team, self.device_row.clone()), report);
+        drop(state);
+        // The server's trigger fires for a report that says the same again.
+        self.server.tell(ScopeOwner::Team(team));
         Ok(())
     }
 
     async fn withdraw_stopped(&self, team: TeamId, proof: DpopKey) -> Result<(), TransportError> {
         let mut state = self.server.lock();
         self.stop_gate(&mut state, team, &proof)?;
-        state.stopped.remove(&(team, self.device_row.clone()));
+        let held = state.stopped.remove(&(team, self.device_row.clone())).is_some();
+        drop(state);
+        if held {
+            self.server.tell(ScopeOwner::Team(team));
+        }
         Ok(())
     }
 

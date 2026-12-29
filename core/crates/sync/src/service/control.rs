@@ -38,7 +38,7 @@ impl Pass for ServiceSync {
             .ok()
             .and_then(|session| session.body.as_ref().map(|body| body.poll_interval_secs))
             .unwrap_or(60);
-        Duration::from_secs(secs.max(1))
+        self.signal.pace(Duration::from_secs(secs.max(1)))
     }
 
     // Once the backoff ends, the retry it held runs now: still a wait until the server answers it.

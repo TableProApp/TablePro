@@ -26,6 +26,9 @@ impl ServiceSync {
             }
             ScopesAnswer::NotModified => {}
         }
+        if let Some(body) = &session.body {
+            self.offer_events(body);
+        }
         session.body.clone().ok_or(SyncError::Transport(TransportError::Server {
             status: 304,
             code: "not_modified_without_body".to_owned(),

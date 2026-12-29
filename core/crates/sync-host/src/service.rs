@@ -363,6 +363,12 @@ impl SyncHost {
         }
     }
 
+    // At once. Whether the app is in front, which a phone's app says each time it changes: TablePro Sync's event stream
+    // is open only then (core ADR 0159). A desktop app counts as in front and never calls this.
+    pub fn set_in_front(&self, in_front: bool) {
+        self.service.set_in_front(in_front);
+    }
+
     // Each running engine takes them; the iCloud engine reads a category turned on whole on its next fetch.
     pub fn set_categories(&self, categories: SyncCategories) -> Call<()> {
         if let Ok(engine) = &self.icloud {
