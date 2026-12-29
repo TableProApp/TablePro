@@ -19,7 +19,9 @@ pub const MAX_CSV_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// gigabyte file still opens the dialog at once.
 pub const MAX_PREVIEW_ROWS: usize = 50;
 
-/// Check the field count before allocating a string for each one.
+/// The most fields one record may have. No engine takes a table this
+/// wide (MySQL stops at 4,096 columns), and a line of nothing but commas
+/// must not decide how much is allocated.
 pub const MAX_FIELDS: usize = 4_096;
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -76,40 +78,31 @@ impl Default for CsvImportOptions {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CsvSheet {
     /// The header record, or one empty name per field of the widest row
-    /// when the file has no header.
+    /// when the file has no header, for the app to name by position.
     pub headers: Vec<String>,
-    /// Each row ends at the last field the file supplies.
+    /// Each row as long as the file wrote it. A field a short row lacks
+    /// is not an empty one: `row_to_cells` leaves it to the default.
     pub rows: Vec<Vec<String>>,
-    /// Rows past `MAX_PREVIEW_ROWS` when the read was a preview, so the
-    /// dialog can say how much more there is.
+    /// Rows past `limit` when the read was a preview, so the dialog can
+    /// say how much more there is.
     pub truncated: bool,
 }
 
-/// Keep each row as written so a preview samples only fields the file supplies.
+impl CsvSheet {
+    /// The fields of the widest record, which a mapping can name.
+    pub fn width(&self) -> usize {
+        let widest_row = self.rows.iter().map(Vec::len).max().unwrap_or(0);
+        self.headers.len().max(widest_row)
+    }
+}
+
+/// Read `bytes` as CSV. `limit` caps the rows returned, for the preview
+/// the mapping dialog draws before the user commits to anything.
+///
+/// Ragged records are kept rather than refused, because the mapping
+/// decides which fields matter and a file the user already has is not
+/// improved by refusing to look at it.
 pub fn read_csv(bytes: &[u8], options: &CsvImportOptions, limit: Option<usize>) -> Result<CsvSheet, ImportError> {
-    let records = read_csv_records(bytes, options, limit)?;
-    Ok(CsvSheet {
-        headers: records.headers,
-        rows: records.rows,
-        truncated: records.truncated,
-    })
-}
-
-/// The widest record sets the range of valid mappings. A short row
-/// leaves the missing fields to the table's defaults.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct CsvRecords {
-    pub headers: Vec<String>,
-    pub rows: Vec<Vec<String>>,
-    pub width: usize,
-    pub truncated: bool,
-}
-
-pub fn read_csv_records(
-    bytes: &[u8],
-    options: &CsvImportOptions,
-    limit: Option<usize>,
-) -> Result<CsvRecords, ImportError> {
     if let Err(error) = std::str::from_utf8(bytes) {
         return Err(ImportError::NotUtf8 {
             offset: error.valid_up_to(),
@@ -144,20 +137,19 @@ pub fn read_csv_records(
         rows.push(record.iter().map(str::to_owned).collect());
     }
 
-    let width = headers.len().max(rows.iter().map(Vec::len).max().unwrap_or(0));
+    let mut sheet = CsvSheet {
+        headers,
+        rows,
+        truncated,
+    };
+    let width = sheet.width();
     if width == 0 {
         return Err(ImportError::NoColumns);
     }
-    let headers = match headers.is_empty() {
-        true => vec![String::new(); width],
-        false => headers,
-    };
-    Ok(CsvRecords {
-        headers,
-        rows,
-        width,
-        truncated,
-    })
+    if sheet.headers.is_empty() {
+        sheet.headers = vec![String::new(); width];
+    }
+    Ok(sheet)
 }
 
 pub(super) fn malformed(error: csv::Error) -> ImportError {
@@ -227,7 +219,9 @@ pub fn row_to_cells(
         .collect()
 }
 
-fn cell_for(text: &str, column: &ColumnInfo, options: &CsvImportOptions) -> Result<CellInput, EditParseError> {
+/// What one field writes into its column. The preview asks this too, so
+/// it shows what the import stores.
+pub fn cell_for(text: &str, column: &ColumnInfo, options: &CsvImportOptions) -> Result<CellInput, EditParseError> {
     if text == options.null_marker {
         // An empty string is a value in its own right for a text
         // column, and the marker being empty is the common case. The
@@ -346,8 +340,8 @@ mod tests {
     }
 
     #[test]
-    fn a_preview_distinguishes_a_missing_field_from_an_empty_one() {
-        let sheet = read_csv(b"id,city\n1\n2,\n3,\"\"\n", &options(), Some(MAX_PREVIEW_ROWS)).expect("read");
+    fn a_missing_field_is_kept_apart_from_an_empty_one() {
+        let sheet = read_csv(b"id,city\n1\n2,\n3,\"\"\n", &options(), None).expect("read");
 
         assert_eq!(sheet.rows[0], ["1"]);
         assert_eq!(sheet.rows[1], ["2", ""]);
@@ -360,12 +354,11 @@ mod tests {
             has_header: false,
             ..options()
         };
-        let records = read_csv_records(b"1\n2,3,4\n", &options, None).expect("records");
+        let sheet = read_csv(b"1\n2,3,4\n", &options, None).expect("read");
 
-        assert_eq!(records.width, 3);
-        assert_eq!(records.headers, ["", "", ""]);
-        assert_eq!(records.rows[0], ["1"]);
-        assert_eq!(records.rows[1], ["2", "3", "4"]);
+        assert_eq!(sheet.headers, ["", "", ""]);
+        assert_eq!(sheet.rows[0], ["1"]);
+        assert_eq!(sheet.rows[1], ["2", "3", "4"]);
     }
 
     #[test]
@@ -373,6 +366,7 @@ mod tests {
         let sheet = read_csv(b"a,b\n1,2,3\n", &options(), None).expect("read");
 
         assert_eq!(sheet.rows[0], vec!["1".to_owned(), "2".to_owned(), "3".to_owned()]);
+        assert_eq!(sheet.width(), 3);
     }
 
     #[test]

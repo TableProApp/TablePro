@@ -9,7 +9,7 @@ use tablepro_core::edit::CellInput;
 use tablepro_core::export::CsvDelimiter;
 use tablepro_core::import::{
     CsvImportOptions, CsvRowError, ImportColumn, ImportError, MAX_CSV_FILE_BYTES, MAX_PREVIEW_ROWS, plan_import,
-    read_csv, read_csv_records, row_to_cells, suggest_mapping,
+    read_csv, row_to_cells, suggest_mapping,
 };
 use tablepro_core::meta::TableRef;
 use tablepro_core::{CallOptions, DriverError, ErrorCategory, WriteBatch, WriteKind};
@@ -47,7 +47,7 @@ pub struct CsvReadOptions {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CsvPreview {
     pub headers: Vec<String>,
-    // A row can be shorter than the header. Only sample the fields it supplies.
+    // As long as the file wrote each: the import leaves a field a short row lacks to the column's default.
     pub rows: Vec<Vec<String>>,
     // More rows follow the ones shown; the import reads them all.
     pub truncated: bool,
@@ -368,9 +368,9 @@ fn plan_file(
     gate: SaveGate,
 ) -> Result<Result<Option<Planned>, CsvRowFault>, CoreError> {
     let bytes = read_file(path)?;
-    let records = read_csv_records(&bytes, options, None).map_err(read_error)?;
+    let sheet = read_csv(&bytes, options, None).map_err(read_error)?;
     drop(bytes);
-    let width = records.width;
+    let width = sheet.width();
     let mapping: Vec<Option<usize>> = mapping
         .iter()
         .map(|field| field.and_then(|field| usize::try_from(field).ok()))
@@ -381,12 +381,12 @@ fn plan_file(
             format!("field {field} is past the file's {width} fields"),
         ));
     }
-    if records.rows.is_empty() {
+    if sheet.rows.is_empty() {
         return Ok(Ok(None));
     }
     let first_line = if options.has_header { 2 } else { 1 };
-    let mut rows: Vec<Vec<CellInput>> = Vec::with_capacity(records.rows.len());
-    for (index, row) in records.rows.into_iter().enumerate() {
+    let mut rows: Vec<Vec<CellInput>> = Vec::with_capacity(sheet.rows.len());
+    for (index, row) in sheet.rows.into_iter().enumerate() {
         match row_to_cells(&row, &mapping, columns, options, first_line + index) {
             Ok(cells) => rows.push(cells),
             Err(error) => return Ok(Err(CsvRowFault::from(error))),

@@ -480,17 +480,17 @@ async fn read_columns(session: Arc<Session>, table: TableRef) -> Result<Vec<Impo
 /// The whole file is read here rather than in the dialog, which only
 /// ever saw the preview.
 fn import_rows(import: &CsvImport) -> Result<Vec<Vec<CellInput>>, String> {
-    use tablepro_core::import::{read_csv_records, row_to_cells};
+    use tablepro_core::import::{read_csv, row_to_cells};
 
-    let records = read_csv_records(&import.bytes, &import.options, None).map_err(|error| import_error_text(&error))?;
+    let sheet = read_csv(&import.bytes, &import.options, None).map_err(|error| import_error_text(&error))?;
     let first_line = first_data_line(import);
-    records
+    sheet
         .rows
-        .into_iter()
+        .iter()
         .enumerate()
         .map(|(index, row)| {
             row_to_cells(
-                &row,
+                row,
                 &import.mapping,
                 &import.columns,
                 &import.options,
