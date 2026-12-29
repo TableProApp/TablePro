@@ -480,17 +480,17 @@ async fn read_columns(session: Arc<Session>, table: TableRef) -> Result<Vec<Impo
 /// The whole file is read here rather than in the dialog, which only
 /// ever saw the preview.
 fn import_rows(import: &CsvImport) -> Result<Vec<Vec<CellInput>>, String> {
-    use tablepro_core::import::{read_csv, row_to_cells};
+    use tablepro_core::import::{read_csv_records, row_to_cells};
 
-    let sheet = read_csv(&import.bytes, &import.options, None).map_err(|error| import_error_text(&error))?;
+    let records = read_csv_records(&import.bytes, &import.options, None).map_err(|error| import_error_text(&error))?;
     let first_line = first_data_line(import);
-    sheet
+    records
         .rows
-        .iter()
+        .into_iter()
         .enumerate()
         .map(|(index, row)| {
             row_to_cells(
-                row,
+                &row,
                 &import.mapping,
                 &import.columns,
                 &import.options,
@@ -815,10 +815,12 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_field_is_kept_as_what_the_file_said() {
-        let rows = import_rows(&import("name,city\nGrace,\n")).unwrap();
+    fn an_empty_field_stays_empty_and_a_missing_one_takes_the_default() {
+        let rows = import_rows(&import("name,city\nGrace,\nAda\n")).unwrap();
 
-        assert_eq!(rows.len(), 1);
+        assert_eq!(rows.len(), 2);
         assert_eq!(rows[0][0], CellInput::Value(Value::Text("Grace".to_owned())));
+        assert_eq!(rows[0][1], CellInput::Value(Value::Text(String::new())));
+        assert_eq!(rows[1][1], CellInput::Default);
     }
 }

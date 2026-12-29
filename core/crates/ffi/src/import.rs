@@ -8,8 +8,8 @@ use tablepro_core::dialect::SqlDialect;
 use tablepro_core::edit::CellInput;
 use tablepro_core::export::CsvDelimiter;
 use tablepro_core::import::{
-    CsvImportOptions, CsvRowError, ImportColumn, ImportError, MAX_CSV_FILE_BYTES, MAX_PREVIEW_ROWS, padded_row,
-    plan_import, read_csv, read_csv_records, row_to_cells, suggest_mapping,
+    CsvImportOptions, CsvRowError, ImportColumn, ImportError, MAX_CSV_FILE_BYTES, MAX_PREVIEW_ROWS, plan_import,
+    read_csv, read_csv_records, row_to_cells, suggest_mapping,
 };
 use tablepro_core::meta::TableRef;
 use tablepro_core::{CallOptions, DriverError, ErrorCategory, WriteBatch, WriteKind};
@@ -47,6 +47,7 @@ pub struct CsvReadOptions {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CsvPreview {
     pub headers: Vec<String>,
+    // A row can be shorter than the header. Only sample the fields it supplies.
     pub rows: Vec<Vec<String>>,
     // More rows follow the ones shown; the import reads them all.
     pub truncated: bool,
@@ -385,9 +386,7 @@ fn plan_file(
     }
     let first_line = if options.has_header { 2 } else { 1 };
     let mut rows: Vec<Vec<CellInput>> = Vec::with_capacity(records.rows.len());
-    // One row padded at a time, as read_csv pads them all, so a wide record cannot multiply every other row.
     for (index, row) in records.rows.into_iter().enumerate() {
-        let row = padded_row(row, width);
         match row_to_cells(&row, &mapping, columns, options, first_line + index) {
             Ok(cells) => rows.push(cells),
             Err(error) => return Ok(Err(CsvRowFault::from(error))),
