@@ -15,10 +15,10 @@ use std::time::{Duration, Instant};
 use secrecy::{ExposeSecret, SecretString};
 use tablepro_cli::{Exit, Host, HostError, Terminal};
 use tablepro_ffi::{
-    ConnectionRecord, ConnectionSecrets, Core, DatabaseSession, ExternalAccessTag, FileOpenRequest, HostConfig,
-    HostSecretError, HostSecrets, McpAppHost, McpListener, McpService, McpStatusTag, McpWriteRequest, ProfileKindTag,
-    RunListener, RunOutcome, RunSettings, SafeModeTag, SecretDeletionTag, SecretItemTag, SecretKindTag, TlsModeTag,
-    TlsSettings, mcp_address,
+    AuthModeTag, ConnectionRecord, ConnectionSecrets, Core, DatabaseSession, ExternalAccessTag, FileOpenRequest,
+    HostConfig, HostSecretError, HostSecrets, McpAppHost, McpListener, McpService, McpStatusTag, McpWriteRequest,
+    ProfileKindTag, RunListener, RunOutcome, RunSettings, SafeModeTag, SecretDeletionTag, SecretItemTag, SecretKindTag,
+    TlsModeTag, TlsSettings, mcp_address,
 };
 
 fn shown(text: impl Into<String>, connection: Option<String>) -> tablepro_ffi::HistoryFilterArg {
@@ -251,7 +251,7 @@ fn record(name: &str, path: &Path, access: Option<ExternalAccessTag>) -> Connect
         port: 0,
         database: path.display().to_string(),
         username: String::new(),
-        integrated_auth: false,
+        auth_mode: AuthModeTag::Password,
         tls: TlsSettings {
             mode: TlsModeTag::Disable,
             ca_file: None,

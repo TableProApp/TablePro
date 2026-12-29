@@ -7,6 +7,7 @@ pub enum FormField {
     File,
     AuthMode,
     Username,
+    AccessToken,
     Encryption,
     CaFile,
     ClientCertificate,

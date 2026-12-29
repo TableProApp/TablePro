@@ -55,6 +55,10 @@ public sealed partial class ConnectionFormWindow : Window
     // no longer holds what it showed.
     private readonly ConnectionSecrets? _teamShown;
 
+    // What the password field holds, and what was typed there for the other kind of secret.
+    private bool _showsToken;
+    private string _otherPassword = string.Empty;
+
     internal ConnectionFormWindow(
         Workbench workbench, Window owner, SavedConnection? existing, ConnectionDraft? draft = null)
     {
@@ -291,7 +295,6 @@ public sealed partial class ConnectionFormWindow : Window
         FileKeyInput.Password = draft.Key ?? string.Empty;
         // A team's passwords fill the fields, so one of those left empty has nothing saved to keep.
         var keepsSecrets = !draft.IsNew && _teamShown is null;
-        PasswordInput.PlaceholderText = keepsSecrets ? Strings.Get("PasswordKeptPlaceholder") : string.Empty;
         FileKeyInput.PlaceholderText =
             Strings.Get(keepsSecrets ? "FileKeyKeptPlaceholder" : "DatabaseOptionalPlaceholder");
         var oracle = draft.OffersOracleLogin ? Visibility.Visible : Visibility.Collapsed;
@@ -316,8 +319,9 @@ public sealed partial class ConnectionFormWindow : Window
             ? Strings.Get("PasswordKeptPlaceholder")
             : string.Empty;
         SshJumpHostsBox.Text = draft.JumpHosts;
-        AuthBox.Visibility = engine.SupportsIntegratedAuth ? Visibility.Visible : Visibility.Collapsed;
-        AuthBox.SelectedIndex = draft.IntegratedAuth ? 1 : 0;
+        _showsToken = draft.AuthMode == AuthMode.EntraToken;
+        _otherPassword = string.Empty;
+        FillAuthModes(engine, draft.AuthMode);
         FillTlsModes(engine, draft.TlsMode);
         CaFileBox.Text = draft.CaFile;
         ServerNameBox.Text = draft.ServerName;
@@ -371,7 +375,7 @@ public sealed partial class ConnectionFormWindow : Window
             draft.Host = HostBox.Text;
             draft.Port = PortBox.Text;
             draft.UserName = UserBox.Text;
-            draft.IntegratedAuth = AuthBox.SelectedIndex == 1;
+            draft.AuthMode = SelectedAuthMode;
             draft.Password = PasswordInput.Password;
             draft.Database = DatabaseBox.Text;
             draft.NamesSid = PicksSid;
@@ -453,7 +457,8 @@ public sealed partial class ConnectionFormWindow : Window
             {
                 SshExpander.IsExpanded = true;
             }
-            else if (error.Field is FormField.CaFile or FormField.ClientCertificate or FormField.ClientKey)
+            else if (error.Field is FormField.TlsMode or FormField.CaFile or FormField.ClientCertificate
+                or FormField.ClientKey)
             {
                 TlsExpander.IsExpanded = true;
             }
@@ -468,12 +473,14 @@ public sealed partial class ConnectionFormWindow : Window
         return false;
     }
 
-    private TextBox Field(FormField field) => field switch
+    private Control Field(FormField field) => field switch
     {
         FormField.Host => HostBox,
         FormField.Port => PortBox,
         FormField.Database => DatabaseBox,
         FormField.File => FileBox,
+        FormField.Token => PasswordInput,
+        FormField.TlsMode => TlsModeBox,
         FormField.SshHost => SshHostBox,
         FormField.SshPort => SshPortBox,
         FormField.SshKey => SshKeyBox,
@@ -487,7 +494,9 @@ public sealed partial class ConnectionFormWindow : Window
 
     private string Message(FieldError error) => (error.Field, error.Problem) switch
     {
-        (_, FieldProblem.NotText) => Strings.Format("PathNotText", Field(error.Field).Text),
+        (_, FieldProblem.NotText) => Strings.Format("PathNotText", ((TextBox)Field(error.Field)).Text),
+        (FormField.Token, FieldProblem.Invalid) => Strings.Get("Error_config_access_token_invalid"),
+        (FormField.TlsMode, _) => Strings.Get("Error_config_access_token_needs_tls"),
         (FormField.ClientKey, _) => Strings.Get("FieldClientPair"),
         (FormField.JumpHosts, _) => Strings.Get("FieldJumpHosts"),
         (_, FieldProblem.Required) => Strings.Get("FieldRequired"),
@@ -515,6 +524,9 @@ public sealed partial class ConnectionFormWindow : Window
             case PasswordBox box:
                 box.Description = text;
                 break;
+            case ComboBox box:
+                box.Description = text;
+                break;
             default:
                 break;
         }
@@ -532,6 +544,11 @@ public sealed partial class ConnectionFormWindow : Window
             box.Description = null;
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetFullDescription(box, string.Empty);
         }
+
+        PasswordInput.Description = null;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetFullDescription(PasswordInput, string.Empty);
+        TlsModeBox.Description = null;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetFullDescription(TlsModeBox, string.Empty);
     }
 
     private void SetStatus(string text, bool? success)
@@ -686,11 +703,51 @@ public sealed partial class ConnectionFormWindow : Window
         }
     }
 
+    private AuthMode SelectedAuthMode => ModeOf(AuthBox.SelectedItem as ComboBoxItem);
+
+    private static AuthMode ModeOf(ComboBoxItem? item) =>
+        Enum.TryParse<AuthMode>(item?.Tag as string, out var mode) ? mode : AuthMode.Password;
+
+    // A stored sign-in the engine does not offer on this PC still shows, so a save keeps it.
+    private void FillAuthModes(DatabaseEngine engine, AuthMode selected)
+    {
+        AuthBox.Visibility = engine.AuthModes.Any(mode => mode != AuthMode.Password)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        foreach (var item in AuthBox.Items.OfType<ComboBoxItem>())
+        {
+            var mode = ModeOf(item);
+            item.Visibility = mode == selected || engine.AuthModes.Contains(mode)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            if (mode == selected)
+            {
+                AuthBox.SelectedItem = item;
+            }
+        }
+    }
+
     private void UpdateAuthentication()
     {
-        var visibility = AuthBox.SelectedIndex == 1 ? Visibility.Collapsed : Visibility.Visible;
-        UserBox.Visibility = visibility;
-        PasswordInput.Visibility = visibility;
+        var mode = SelectedAuthMode;
+        var token = mode == AuthMode.EntraToken;
+        UserBox.Visibility = mode == AuthMode.Password ? Visibility.Visible : Visibility.Collapsed;
+        PasswordInput.Visibility = mode == AuthMode.Integrated ? Visibility.Collapsed : Visibility.Visible;
+        if (mode == AuthMode.Integrated)
+        {
+            return;
+        }
+
+        if (token != _showsToken)
+        {
+            (PasswordInput.Password, _otherPassword) = (_otherPassword, PasswordInput.Password);
+            _showsToken = token;
+        }
+
+        PasswordInput.Header = Strings.Get(token ? "Secret_AccessToken" : "PasswordInput/Header");
+        PasswordInput.PlaceholderText = _teamShown is null && _draft?.KeepsPassword(mode) == true
+            ? Strings.Get("PasswordKeptPlaceholder")
+            : token ? Strings.Get("AccessTokenPlaceholder") : string.Empty;
     }
 
     private void UpdateTls()
@@ -1251,6 +1308,13 @@ public sealed partial class ConnectionFormWindow : Window
     private List<TeamSecretChange> TeamSecretChanges(ConnectionDraft draft)
     {
         var changes = new List<TeamSecretChange>();
+        // A password never stays with the team as the token, nor the token as a password.
+        if (!draft.KeepsPassword(draft.AuthMode))
+        {
+            changes.Add(new TeamSecretChange(
+                SecretKind.DatabasePassword, draft.AuthMode == AuthMode.Integrated ? string.Empty : draft.Password));
+        }
+
         void Compare(SecretKind kind, bool used, string typed, string? shown)
         {
             if (used && !string.Equals(typed, shown ?? string.Empty, StringComparison.Ordinal))
@@ -1259,7 +1323,11 @@ public sealed partial class ConnectionFormWindow : Window
             }
         }
 
-        Compare(SecretKind.DatabasePassword, !draft.IntegratedAuth, draft.Password, _teamShown?.DatabasePassword);
+        Compare(
+            SecretKind.DatabasePassword,
+            draft.AuthMode != AuthMode.Integrated && draft.KeepsPassword(draft.AuthMode),
+            draft.Password,
+            _teamShown?.DatabasePassword);
         Compare(
             SecretKind.SshPassword,
             draft.UseSsh && draft.SshAuth == SshAuthMethod.Password,

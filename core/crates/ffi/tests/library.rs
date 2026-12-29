@@ -14,10 +14,10 @@ use russh::keys::ssh_key::PrivateKey;
 use russh::keys::ssh_key::private::Ed25519Keypair;
 use secrecy::{ExposeSecret, SecretString};
 use tablepro_ffi::{
-    ConnectionRecord, ConnectionSecrets, Core, CoreError, FileOpenRequest, HostConfig, HostPrompter, HostSecretError,
-    HostSecrets, ObjectScopeArg, ProfileKindTag, PromptAnswer, PromptPurposeTag, PromptReasonTag, PromptRequest,
-    RunOutcome, RunSettings, SafeModeTag, SecretDeletionTag, SecretItemTag, SecretKindTag, SshAuthTag, SshSettings,
-    TableName, TlsModeTag, TlsSettings,
+    AuthModeTag, ConnectionRecord, ConnectionSecrets, Core, CoreError, FileOpenRequest, HostConfig, HostPrompter,
+    HostSecretError, HostSecrets, ObjectScopeArg, ProfileKindTag, PromptAnswer, PromptPurposeTag, PromptReasonTag,
+    PromptRequest, RunOutcome, RunSettings, SafeModeTag, SecretDeletionTag, SecretItemTag, SecretKindTag, SshAuthTag,
+    SshSettings, TableName, TlsModeTag, TlsSettings,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -183,7 +183,7 @@ fn record(name: &str, driver_id: &str, database: &str) -> ConnectionRecord {
         port: 0,
         database: database.to_owned(),
         username: String::new(),
-        integrated_auth: false,
+        auth_mode: AuthModeTag::Password,
         tls: TlsSettings {
             mode: TlsModeTag::Disable,
             ca_file: None,

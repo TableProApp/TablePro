@@ -259,7 +259,7 @@ private extension LibraryConnectionRecord {
         record.connection.color = "teal"
         record.connection.aiPolicy = .never
         record.connection.externalAccess = .readWrite
-        record.connection.integratedAuth = true
+        record.connection.authMode = .integrated
         record.connection.lastOpenedMs = 1_700_000_000_000
         guard var ssh = record.connection.ssh else { return nil }
         ssh.auth = .privateKey(path: "/keys/id_ed25519", hasPassphrase: true)

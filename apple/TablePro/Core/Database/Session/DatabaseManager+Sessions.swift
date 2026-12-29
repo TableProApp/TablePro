@@ -293,7 +293,7 @@ extension DatabaseManager {
             connectionName: connection.name,
             user: connection.username,
             host: connection.host,
-            isAPIToken: pluginManager.connectionMode(for: connection.type) == .apiOnly,
+            kind: pluginManager.passwordKind(for: connection),
             refused: PasswordPromptRecord.current?.refused ?? false,
             offersRemember: Self.offersRememberingPassword(for: connection)
         )

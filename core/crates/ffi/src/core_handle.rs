@@ -10,8 +10,8 @@ use tablepro_core::credentials::{
     CredentialInteraction, CredentialPrompter, SecretError, SecretItems, SecretKind, SecretLookup, SecretVault,
 };
 use tablepro_core::{
-    ConnectEnvironment, ConnectionWarning, Credentials, DatabaseDriver, DriverError, DriverRegistry, FileEndpoint,
-    FileKey, LivenessPolicy, SafeModeLevel, UnsupportedFeature, WorkspaceSettings,
+    ConnectEnvironment, ConnectionWarning, DatabaseDriver, DriverError, DriverRegistry, FileEndpoint, FileKey,
+    LivenessPolicy, SafeModeLevel, UnsupportedFeature, WorkspaceSettings,
 };
 use tablepro_mcp::TokenVault;
 use tablepro_session::runtime::Tasks;
@@ -333,10 +333,10 @@ impl Core {
             let mut keep = keep.into_typed();
             keep.retain(|(kind, _)| answers.iter().all(|answer| answer.kind != *kind));
             // A login the database refused went through the SSH server first.
-            if logged_in
-                .as_ref()
-                .map_or_else(|error| error.code() == "driver.auth", |_| true)
-            {
+            if logged_in.as_ref().map_or_else(
+                |error| matches!(error.code(), "driver.auth" | "driver.access_token_refused"),
+                |_| true,
+            ) {
                 let accepted = answers.into_iter().filter(|answer| answer.remember);
                 let accepted = accepted.map(|answer| (answer.kind, answer.secret)).collect();
                 keep_proved_secrets(&store, &vault, &writes, &tasks, &saved, accepted, true).await;
@@ -845,7 +845,7 @@ fn request_secret(request: &ConnectRequest, kind: SecretKind) -> Option<&SecretS
         }
     };
     match (kind, credentials, ssh.as_ref().map(|ssh| &ssh.auth)) {
-        (SecretKind::DatabasePassword, Credentials::Password { password, .. }, _) => Some(password),
+        (SecretKind::DatabasePassword, login, _) => login.secret(),
         (SecretKind::SshPassword, _, Some(SshAuth::Password { password })) => Some(password),
         (SecretKind::SshPassphrase, _, Some(SshAuth::PrivateKey { passphrase, .. })) => passphrase.as_ref(),
         _ => None,
@@ -865,7 +865,11 @@ fn fill(request: &mut ConnectRequest, typed: &[(SecretKind, SecretString)]) {
     for (kind, secret) in typed {
         let secret = secret.clone();
         match (kind, &mut *credentials, ssh.as_mut().map(|ssh| &mut ssh.auth)) {
-            (SecretKind::DatabasePassword, Credentials::Password { password, .. }, _) => *password = secret,
+            (SecretKind::DatabasePassword, login, _) => {
+                if let Some(slot) = login.secret_mut() {
+                    *slot = secret;
+                }
+            }
             (SecretKind::SshPassword, _, Some(SshAuth::Password { password })) => *password = secret,
             (SecretKind::SshPassphrase, _, Some(SshAuth::PrivateKey { passphrase, .. })) => {
                 *passphrase = Some(secret);
@@ -1610,7 +1614,7 @@ mod tests {
 
     fn value(request: &ConnectRequest, kind: SecretKind) -> &str {
         let RequestTarget::Network {
-            credentials: Credentials::Password { password, .. },
+            credentials: tablepro_core::Credentials::Password { password, .. },
             ssh: Some(ssh),
             ..
         } = &request.target

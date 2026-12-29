@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use secrecy::SecretString;
 use tablepro_ffi::{
-    AiPolicyTag, AwsTargetKindTag, CloudflareAuthTag, CloudflareTunnelRecord, ConnectionDetailsRecord,
+    AiPolicyTag, AuthModeTag, AwsTargetKindTag, CloudflareAuthTag, CloudflareTunnelRecord, ConnectionDetailsRecord,
     ConnectionRecord, ConnectionSecrets, Core, CredentialPasswordRecord, CredentialProfileRecord,
     CredentialReferenceRecord, DeviceSettingsRecord, ExternalAccessTag, GroupRecord, HostConfig, HostSecretError,
     HostSecrets, LibraryConnectionRecord, LibraryWriteRecord, LocalPasswordSourceRecord, OracleEncryptionTag,
@@ -19,7 +19,8 @@ use tablepro_ffi::{
     SecretDeletionTag, SecretItemTag, SecretKindTag, SshAuthTag, SshJumpAuthTag, SshJumpHostRecord, SshOptionsRecord,
     SshProfileRecord, SshSettings, SshTotpAlgorithmTag, SshTotpModeTag, SshTotpRecord, TableFolderItemRecord,
     TableRefRecord, TagRecord, TlsModeTag, TlsSettings, TunnelCommandMethodTag, TunnelCommandRecord, VaultAuthRecord,
-    connection_details_with_connect_timeout, library_icon_for_symbol, library_icon_symbol, parse_jump_hosts,
+    connection_details_with_connect_timeout, library_connection_form, library_connection_with_auth_mode,
+    library_icon_for_symbol, library_icon_symbol, parse_jump_hosts,
 };
 
 struct NoSecrets;
@@ -150,7 +151,7 @@ fn record(name: &str) -> ConnectionRecord {
         port: 5432,
         database: "app".to_owned(),
         username: "app".to_owned(),
-        integrated_auth: false,
+        auth_mode: AuthModeTag::Password,
         tls: TlsSettings {
             mode: TlsModeTag::VerifyFull,
             ca_file: None,
@@ -342,6 +343,86 @@ async fn an_oracle_connection_from_the_mac_edits_as_one_name_and_keeps_its_other
     assert_eq!(fields.get("oracleSID").map(String::as_str), Some("ORCL"));
     assert_eq!(fields.get("oracleServiceName").map(String::as_str), Some("ORDERS"));
     assert_eq!(fields.get(&encryption.0), Some(&encryption.1));
+}
+
+// The Mac names SQL Server's sign-in in the fields, so the library hands both over as stored and a form shows one mode.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sql_server_token_sign_in_from_the_mac_shows_in_the_form_and_a_save_keeps_or_changes_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = started(dir.path());
+    let library = core.library().unwrap();
+    let saved = library.save(sql_server(), ConnectionSecrets::default()).await.unwrap();
+    let token = [("mssqlAuthMethod", "entra"), ("entraSignIn", "token")];
+    library
+        .set_connection_details(saved.id.clone(), signing_in(&token))
+        .await
+        .unwrap();
+
+    let shown = library.snapshot().await.unwrap().connections.remove(0);
+    let mirrored = library.library_contents().await.unwrap().connections.remove(0);
+    let kept = library.save(shown.clone(), ConnectionSecrets::default()).await.unwrap();
+    let kept_fields = library.connection_details(saved.id.clone()).await.unwrap();
+    let integrated = ConnectionRecord {
+        auth_mode: AuthModeTag::Integrated,
+        ..shown.clone()
+    };
+    let changed = library.save(integrated, ConnectionSecrets::default()).await.unwrap();
+    let changed_fields = library.connection_details(saved.id).await.unwrap().additional_fields;
+
+    assert_eq!(shown.auth_mode, AuthModeTag::EntraToken);
+    assert_eq!(mirrored.connection.auth_mode, AuthModeTag::Password);
+    assert_eq!(library_connection_form(mirrored).auth_mode, AuthModeTag::EntraToken);
+    assert_eq!(kept.auth_mode, AuthModeTag::EntraToken);
+    assert_eq!(kept_fields, signing_in(&token));
+    assert_eq!(changed.auth_mode, AuthModeTag::Integrated);
+    assert_eq!(
+        changed_fields.get("mssqlAuthMethod").map(String::as_str),
+        Some("windows")
+    );
+}
+
+#[test]
+fn a_team_copy_takes_the_sign_in_the_form_chose() {
+    let copy = LibraryConnectionRecord {
+        connection: ConnectionRecord {
+            id: uuid::Uuid::new_v4().to_string(),
+            ..sql_server()
+        },
+        details: details(),
+        device: DeviceSettingsRecord::default(),
+    };
+
+    let token = library_connection_with_auth_mode(copy.clone(), AuthModeTag::EntraToken).unwrap();
+    let password = library_connection_with_auth_mode(token.clone(), AuthModeTag::Password).unwrap();
+    let field = |record: &LibraryConnectionRecord, name: &str| record.details.additional_fields.get(name).cloned();
+
+    assert_eq!(field(&token, "mssqlAuthMethod").as_deref(), Some("entra"));
+    assert_eq!(field(&token, "entraSignIn").as_deref(), Some("token"));
+    assert_eq!(library_connection_form(token).auth_mode, AuthModeTag::EntraToken);
+    assert_eq!(field(&password, "mssqlAuthMethod").as_deref(), Some("sql"));
+    assert_eq!(library_connection_form(password).auth_mode, AuthModeTag::Password);
+    assert_eq!(
+        library_connection_with_auth_mode(copy.clone(), AuthModeTag::Password).unwrap(),
+        copy
+    );
+}
+
+fn sql_server() -> ConnectionRecord {
+    ConnectionRecord {
+        driver_id: "mssql".to_owned(),
+        port: 1433,
+        ..record("orders")
+    }
+}
+
+fn signing_in(fields: &[(&str, &str)]) -> ConnectionDetailsRecord {
+    ConnectionDetailsRecord {
+        additional_fields: fields
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect(),
+        ..details()
+    }
 }
 
 #[test]

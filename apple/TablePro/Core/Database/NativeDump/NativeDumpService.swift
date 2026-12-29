@@ -423,7 +423,9 @@ final class NativeDumpService: ObservableObject {
         formatId: String?,
         totalBytesEstimate: Int64?
     ) async throws {
-        guard let descriptor = NativeDumpRegistry.descriptor(for: connection.type, formatId: formatId) else {
+        guard let descriptor = NativeDumpRegistry.descriptor(for: connection.type, formatId: formatId),
+              !NativeDumpRegistry.signsInWithEntra(connection)
+        else {
             throw NativeDumpError.unsupportedDatabase
         }
 

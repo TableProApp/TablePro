@@ -9,6 +9,8 @@ public enum FormField
     Port,
     Database,
     File,
+    Token,
+    TlsMode,
     SshHost,
     SshPort,
     SshKey,
@@ -46,6 +48,7 @@ public sealed class ConnectionDraft
     public const int MaxConnectTimeoutSeconds = 600;
 
     private SshSettings? _savedSsh;
+    private AuthMode? _savedAuthMode;
 
     // The record's own, which a save leaves as it was unless the form changed it.
     private AiPolicy? _savedAiPolicy;
@@ -101,9 +104,10 @@ public sealed class ConnectionDraft
 
     public string UserName { get; set; } = string.Empty;
 
-    public bool IntegratedAuth { get; set; }
+    public AuthMode AuthMode { get; set; }
 
-    // Left empty while editing, the stored password stays. For an engine that encrypts its files, the key.
+    // Left empty while editing, the stored password stays. For an engine that encrypts its files, the key; for a sign-in
+    // with an access token, the token.
     public string Password { get; set; } = string.Empty;
 
     public bool UseSsh { get; set; }
@@ -179,6 +183,11 @@ public sealed class ConnectionDraft
     // The saved connection signed in to SSH with a password, which a save keeps while the field is empty.
     public bool KeepsSshPassword => _savedSsh is { Auth: SshAuthMethod.Password };
 
+    // Whether an empty field keeps the stored secret under a sign-in: a password never goes out as a token, nor a token
+    // as a password.
+    public bool KeepsPassword(AuthMode mode) =>
+        !IsNew && (mode == AuthMode.EntraToken) == (_savedAuthMode == AuthMode.EntraToken);
+
     public bool VerifiesCertificate => TlsMode is TlsMode.VerifyCa or TlsMode.VerifyFull or TlsMode.Strict;
 
     public bool UsesClientIdentity => SupportsClientIdentity && TlsMode != TlsMode.Disable;
@@ -235,6 +244,7 @@ public sealed class ConnectionDraft
         return new ConnectionDraft
         {
             _savedSsh = connection.Ssh,
+            _savedAuthMode = connection.AuthMode,
             Id = connection.Id,
             EngineId = connection.EngineId,
             IsFileEngine = engine.DefaultPort is null,
@@ -253,7 +263,7 @@ public sealed class ConnectionDraft
             OracleEncryption = connection.Oracle?.Encryption ?? OracleEncryption.Accepted,
             AllowsFileAccess = connection.AllowsFileAccess ?? false,
             UserName = connection.UserName,
-            IntegratedAuth = connection.IntegratedAuth,
+            AuthMode = connection.AuthMode,
             UseSsh = connection.Ssh is not null,
             SshHost = connection.Ssh?.Host ?? string.Empty,
             SshPort = connection.Ssh?.Port?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
@@ -371,6 +381,7 @@ public sealed class ConnectionDraft
             errors.Add(new FieldError(FormField.Database, FieldProblem.Required));
         }
 
+        CheckToken(errors);
         if (UseSsh)
         {
             if (string.IsNullOrWhiteSpace(SshHost))
@@ -418,7 +429,7 @@ public sealed class ConnectionDraft
 
     private object?[] Held() =>
     [
-        Name, Host, Port, Database, NamesSid, OracleRole, OracleEncryption, UserName, IntegratedAuth, Password,
+        Name, Host, Port, Database, NamesSid, OracleRole, OracleEncryption, UserName, AuthMode, Password,
         UseSsh, SshHost, SshPort, SshUserName, SshAuth, SshKeyPath, SshPassword, JumpHosts,
         TlsMode, CaFile, ServerName, ClientCertificate, ClientKey,
         SafeMode, AiPolicy, ExternalAccess, LocalOnly, AllowsFileAccess, Timeout, ConnectTimeout, Color,
@@ -475,7 +486,7 @@ public sealed class ConnectionDraft
                 UsesClientIdentity ? Blank(ClientKey) : null,
                 ShowsServerName ? Blank(ServerName) : null),
             SafeMode,
-            IntegratedAuth: IntegratedAuth,
+            AuthMode: AuthMode,
             Ssh: UseSsh
                 ? new SshSettings(
                     SshHost.Trim(),
@@ -555,11 +566,21 @@ public sealed class ConnectionDraft
             return new ConnectionSecrets(Key);
         }
 
-        var password = !IntegratedAuth && (IsNew || Password.Length > 0) ? Password : null;
         var sshPassword = UseSsh && SshAuth == SshAuthMethod.Password && (IsNew || SshPassword.Length > 0)
             ? SshPassword
             : null;
-        return new ConnectionSecrets(password, sshPassword);
+        return new ConnectionSecrets(PasswordToStore(), sshPassword);
+    }
+
+    // An access token left behind would go out as the password once the connection takes one again, so it is cleared.
+    private string? PasswordToStore()
+    {
+        if (AuthMode == AuthMode.Integrated)
+        {
+            return IsNew || KeepsPassword(AuthMode) ? null : string.Empty;
+        }
+
+        return KeepsPassword(AuthMode) && Password.Length == 0 ? null : Password;
     }
 
     // A list left as it was shown keeps its stored entries, so an import's several entries are not counted as an edit.
@@ -572,6 +593,30 @@ public sealed class ConnectionDraft
         }
 
         return Blank(JumpHosts) is { } list ? [list] : [];
+    }
+
+    // The core's rules for a token, checked here so that the form names the field.
+    private void CheckToken(List<FieldError> errors)
+    {
+        if (AuthMode != AuthMode.EntraToken)
+        {
+            return;
+        }
+
+        var token = Password.Trim();
+        if (token.Length == 0 && (Password.Length > 0 || !KeepsPassword(AuthMode)))
+        {
+            errors.Add(new FieldError(FormField.Token, FieldProblem.Required));
+        }
+        else if (token.Any(letter => letter is <= ' ' or > '~'))
+        {
+            errors.Add(new FieldError(FormField.Token, FieldProblem.Invalid));
+        }
+
+        if (TlsMode is TlsMode.Disable or TlsMode.Prefer)
+        {
+            errors.Add(new FieldError(FormField.TlsMode, FieldProblem.Invalid));
+        }
     }
 
     // A file the core reads by a name it cannot be handed would be another file (Utf8Text).

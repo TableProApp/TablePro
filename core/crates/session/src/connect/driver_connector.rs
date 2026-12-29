@@ -292,6 +292,7 @@ fn validate(request: &ConnectRequest) -> Result<(), ConnectError> {
                 _ if tls.mode != TlsMode::Disable => return refuse(ConfigError::UnsupportedTlsMode.into()),
                 _ => {}
             }
+            credentials.check(tls.mode).map_err(DriverError::from)?;
             if let Some(route) = request.target.transport_class() {
                 options.validate(capabilities, route).map_err(DriverError::from)?;
             }
@@ -703,6 +704,35 @@ mod tests {
             ConnectError::Driver(DriverError::Config(ConfigError::AuthModeUnsupported))
         );
         assert!(driver.requests().is_empty(), "the driver was asked anyway");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_access_token_that_cannot_be_sent_safely_never_reaches_the_driver() {
+        static TOKEN: DriverCapabilities = DriverCapabilities {
+            auth_modes: &[tablepro_core::AuthMode::EntraToken],
+            ..FakeDriver::NETWORK_CAPABILITIES
+        };
+        let token = |text: &str| Credentials::AccessToken(SecretString::from(text));
+        let cases = [
+            (token("eyJ0"), TlsConfig::disabled(), ConfigError::AccessTokenNeedsTls),
+            (token(" "), TlsConfig::verify_full(), ConfigError::AccessTokenMissing),
+            (token("a b"), TlsConfig::verify_full(), ConfigError::AccessTokenInvalid),
+        ];
+        for (credentials, tls, expected) in cases {
+            let driver = Arc::new(FakeDriver::connecting(&TOKEN, cataloguing()));
+
+            let refused = establish(
+                request(driver.clone(), network(credentials, tls, None)),
+                CancellationToken::new(),
+            )
+            .await;
+
+            assert_eq!(
+                refused.unwrap_err(),
+                ConnectError::Driver(DriverError::Config(expected))
+            );
+            assert!(driver.requests().is_empty(), "the driver was asked anyway");
+        }
     }
 
     #[tokio::test(start_paused = true)]

@@ -24,6 +24,7 @@ mod import_file;
 mod library;
 mod libsql;
 mod list;
+mod mssql;
 mod oracle;
 mod placement;
 mod profiles;

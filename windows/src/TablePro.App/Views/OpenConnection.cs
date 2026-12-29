@@ -226,8 +226,17 @@ internal sealed class OpenConnection : IConnectionView<DatabaseSession>
         View.ShowFailed(message, message);
     }
 
+    async Task<SecretAnswer?> IConnectionView<DatabaseSession>.AskSecretAsync(
+        SecretKind kind, Guid id, CancellationToken cancellationToken)
+    {
+        var saved = await SavedAsync(id).ConfigureAwait(true);
+        return await View.AskSecretAsync(kind, saved?.AuthMode ?? AuthMode.Password, cancellationToken)
+            .ConfigureAwait(true);
+    }
+
     Task<SecretAnswer?> IConnectionView<DatabaseSession>.AskSecretAsync(
-        SecretKind kind, CancellationToken cancellationToken) => View.AskSecretAsync(kind, cancellationToken);
+        SecretKind kind, SavedConnection copy, CancellationToken cancellationToken) =>
+        View.AskSecretAsync(kind, copy.AuthMode, cancellationToken);
 
     Task<SecretAnswer?> IConnectionView<DatabaseSession>.AskFileKeyAsync(
         PromptPurpose.FileKey question, CancellationToken cancellationToken) =>
@@ -236,8 +245,7 @@ internal sealed class OpenConnection : IConnectionView<DatabaseSession>
     async Task<bool> IConnectionView<DatabaseSession>.RecoverHostKeyAsync(
         Guid id, HostKeyFailure failure, CancellationToken cancellationToken)
     {
-        var snapshot = await _workbench.Library.GetSnapshotAsync().ConfigureAwait(true);
-        var saved = snapshot.Connections.FirstOrDefault(connection => connection.Id == id);
+        var saved = await SavedAsync(id).ConfigureAwait(true);
         return saved is not null && await View.CredentialPrompter.RecoverHostKeyAsync(
             _workbench.Core, saved, failure, cancellationToken).ConfigureAwait(true);
     }
@@ -256,6 +264,12 @@ internal sealed class OpenConnection : IConnectionView<DatabaseSession>
 
     SessionConnection IConnectionView<DatabaseSession>.Snapshot(SessionConnection origin, bool withWork) =>
         View.Snapshot(origin, withWork);
+
+    private async Task<SavedConnection?> SavedAsync(Guid id)
+    {
+        var snapshot = await _workbench.Library.GetSnapshotAsync().ConfigureAwait(true);
+        return snapshot.Connections.FirstOrDefault(connection => connection.Id == id);
+    }
 
     private static Style Badge(string key) => (Style)Application.Current.Resources[key];
 

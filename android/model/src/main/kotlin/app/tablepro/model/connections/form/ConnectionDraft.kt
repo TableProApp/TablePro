@@ -1,5 +1,6 @@
 package app.tablepro.model.connections.form
 
+import app.tablepro.ffi.AuthModeTag
 import app.tablepro.ffi.ConnectionRecord
 import app.tablepro.ffi.DriverInfo
 import app.tablepro.ffi.EndpointInfo
@@ -259,7 +260,7 @@ public data class ConnectionDraft(
                 port = 0u,
                 database = "",
                 username = "",
-                integratedAuth = false,
+                authMode = AuthModeTag.PASSWORD,
                 tls = TlsSettings(TlsModeTag.DISABLE, null, null, null, null),
                 ssh = null,
                 safeMode = SafeModeTag.SILENT,

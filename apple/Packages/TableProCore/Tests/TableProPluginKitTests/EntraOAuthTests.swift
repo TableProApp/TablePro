@@ -235,27 +235,67 @@ struct EntraCredentialResolverTests {
 }
 
 struct EntraAuthFieldsTests {
-    @Test("Both fields appear only for the driver's own Entra option")
-    func gatesOnTheDriverAuthMethod() {
-        let fields = EntraAuthFields.standard(gatedBy: "mssqlAuthMethod", value: "entra")
-        #expect(fields.count == 2)
-        for field in fields {
-            #expect(field.section == .authentication)
-            #expect(field.visibleWhen?.fieldId == "mssqlAuthMethod")
-            #expect(field.visibleWhen?.values == ["entra"])
-        }
+    private let fields = EntraAuthFields.standard(gatedBy: "mssqlAuthMethod", value: "entra")
+
+    @Test("Sign In With follows the driver's Entra option, and the app registration follows Browser")
+    func gatesTheFields() {
+        #expect(fields.map(\.id) == [EntraField.signIn, EntraField.tenantId, EntraField.clientId])
+        #expect(fields.allSatisfy { $0.section == .authentication })
+        #expect(fields[0].visibleWhen == FieldVisibilityRule(fieldId: "mssqlAuthMethod", values: ["entra"]))
+        #expect(fields[1].visibleWhen == FieldVisibilityRule(fieldId: EntraField.signIn, values: ["browser"]))
+        #expect(fields[2].visibleWhen == FieldVisibilityRule(fieldId: EntraField.signIn, values: ["browser"]))
     }
 
-    @Test("Entra ID replaces both built-in credentials")
-    func hidesUsernameAndPassword() {
-        let fields = EntraAuthFields.standard(gatedBy: "mssqlAuthMethod", value: "entra")
-        #expect(fields.contains { $0.id == EntraField.tenantId && $0.hidesUsername })
-        #expect(fields.contains { $0.id == EntraField.clientId && $0.hidesPassword })
+    @Test("A connection saved before the choice existed signs in with the browser")
+    func browserIsTheDefault() {
+        #expect(fields[0].defaultValue == EntraSignInMethod.browser.rawValue)
+        #expect(EntraSignInMethod(fields: [:]) == .browser)
+        #expect(EntraSignInMethod(fields: [EntraField.signIn: "later"]) == .browser)
+        #expect(EntraSignInMethod(fields: [EntraField.signIn: "token"]) == .token)
     }
 
-    @Test("Neither field is secure, so no token can be persisted through the form")
+    @Test("No field is secure: a token is the connection's password")
     func declaresNoSecretFields() {
-        let fields = EntraAuthFields.standard(gatedBy: "mssqlAuthMethod", value: "entra")
         #expect(fields.allSatisfy { !$0.isSecure })
+    }
+}
+
+struct EntraCodeExchangeTests {
+    private func exchange(_ script: AWSSSOScriptedProtocol.Script) async throws -> EntraToken {
+        try await EntraOAuth.exchangeCode(
+            "CODE",
+            verifier: "VERIFIER",
+            redirectURI: "http://localhost:50000",
+            tenantId: "contoso.onmicrosoft.com",
+            clientId: "CID",
+            session: AWSSSOScriptedProtocol.session(for: script)
+        )
+    }
+
+    @Test("The code goes to the tenant's token endpoint with its verifier and redirect URI")
+    func sendsTheVerifier() async throws {
+        let script = AWSSSOScriptedProtocol.Script { _, _ in
+            .json(#"{"access_token":"AT","refresh_token":"RT","expires_in":3600}"#)
+        }
+        let token = try await exchange(script)
+        #expect(token.accessToken == "AT")
+        #expect(token.refreshToken == "RT")
+
+        let sent = try #require(script.calls(to: "/contoso.onmicrosoft.com/oauth2/v2.0/token").first)
+        let body = String(bytes: sent.body, encoding: .utf8) ?? ""
+        #expect(body.contains("grant_type=authorization_code"))
+        #expect(body.contains("code=CODE"))
+        #expect(body.contains("code_verifier=VERIFIER"))
+        #expect(body.contains("redirect_uri=http%3A%2F%2Flocalhost%3A50000"))
+    }
+
+    @Test("A refusal keeps the first line of Microsoft's reason")
+    func refusalNamesTheReason() async {
+        let script = AWSSSOScriptedProtocol.Script { _, _ in
+            .json(#"{"error":"invalid_grant","error_description":"AADSTS53003: Access was blocked.\r\nTrace ID: 1"}"#, status: 400)
+        }
+        await #expect(throws: EntraOAuthError.serverError("AADSTS53003: Access was blocked.")) {
+            _ = try await exchange(script)
+        }
     }
 }

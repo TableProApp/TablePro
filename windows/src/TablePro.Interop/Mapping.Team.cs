@@ -70,17 +70,20 @@ internal static partial class Mapping
         var ssh = record.Ssh is { } typed
             ? typed with { Options = copy.Connection.Ssh?.Options }
             : copy.Connection.Ssh is { Enabled: false } off ? off : null;
-        return copy with
+        var kept = copy with
         {
             Connection = record with
             {
                 Id = copy.Connection.Id,
+                AuthMode = copy.Connection.AuthMode,
                 Icon = copy.Connection.Icon,
                 Order = copy.Connection.Order,
                 Ssh = ssh,
             },
             Details = Native.CoreMethods.ConnectionDetailsWithConnectTimeout(copy.Details, record.ConnectTimeoutSecs),
         };
+        // The copy holds SQL Server's sign-in in its details too.
+        return CoreCall.Run(() => Native.CoreMethods.LibraryConnectionWithAuthMode(kept, record.AuthMode));
     }
 
     public static LocalUse LocalUse(Native.LocalUseInfo use) => use switch

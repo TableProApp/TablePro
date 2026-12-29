@@ -145,6 +145,7 @@ public enum ConnectionFieldCatalog {
         "duckdbSSLMode": .setting,
         "esAuthMethod": .setting,
         "esSkipTLSVerify": .setting,
+        "entraSignIn": .setting,
         "etcdKeyPrefix": .setting,
         "etcdTlsMode": .setting,
         "gssEncryptionMode": .setting,

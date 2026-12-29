@@ -541,6 +541,9 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     /// offer a browser sign-in, and wrapping it in a plugin error would erase that.
     private func resolveEntraTokenIfNeeded(authMethod: MSSQLAuthMethod) async throws -> String? {
         guard authMethod == .entra else { return nil }
+        guard EntraSignInMethod(fields: config.additionalFields) == .browser else {
+            return try MSSQLAccessToken.validated(config.password)
+        }
         return try await EntraCredentialResolver.shared.accessToken(
             fields: config.additionalFields,
             session: MSSQLEntraConnectSession.shared

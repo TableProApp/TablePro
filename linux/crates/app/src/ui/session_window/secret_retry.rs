@@ -3,7 +3,7 @@
 //! copy, which is the one that was just refused.
 
 use tablepro_core::credentials::SecretKind;
-use tablepro_core::{AuthMode, DriverError, SshFailure, TransportError};
+use tablepro_core::{AuthMode, ConfigError, DriverError, SshFailure, TransportError};
 use tablepro_session::{ConnectError, ConnectSource, SessionKey};
 use tablepro_storage::{CredentialDemand, SavedConnection, SavedSshAuth};
 
@@ -16,7 +16,7 @@ impl SessionWindow {
     pub(super) fn on_retry_with_new_secret(&self, key: &SessionKey, kind: SecretKind) {
         let offered = self
             .with_failure(key, |source, failure| {
-                matches!(source, ConnectSource::Saved(_)) && failure.reenter == Some(kind)
+                matches!(source, ConnectSource::Saved(_)) && failure.reenter.is_some_and(|refused| refused.kind == kind)
             })
             .unwrap_or(false);
         if !offered {
@@ -35,11 +35,15 @@ impl SessionWindow {
 /// one, ssh asks for it at each connect anyway. A keyring that could
 /// not be read refused nothing, so it is not offered: the retry's
 /// prompt would say the server turned the secret down.
-pub(super) fn refused_secret(error: &ConnectError, saved: &SavedConnection) -> Option<SecretKind> {
+fn refused_secret(error: &ConnectError, saved: &SavedConnection) -> Option<SecretKind> {
     match error {
         ConnectError::Driver(DriverError::Auth { .. }) => {
-            (saved.auth_mode == AuthMode::Password).then_some(SecretKind::DatabasePassword)
+            (saved.login_mode() == AuthMode::Password).then_some(SecretKind::DatabasePassword)
         }
+        ConnectError::Driver(
+            DriverError::AccessTokenRefused { .. }
+            | DriverError::Config(ConfigError::AccessTokenMissing | ConfigError::AccessTokenInvalid),
+        ) => Some(SecretKind::DatabasePassword),
         ConnectError::Driver(DriverError::Transport(TransportError::Ssh(SshFailure::AuthenticationRejected {
             ..
         }))) => match saved.ssh.as_ref().map(|ssh| &ssh.auth)? {
@@ -56,12 +60,30 @@ pub(super) fn refused_secret(error: &ConnectError, saved: &SavedConnection) -> O
     }
 }
 
-/// The label of the failed page's button for typing `kind` again.
-pub(super) fn reenter_label(kind: SecretKind) -> String {
-    match kind {
-        SecretKind::DatabasePassword => crate::i18n::gettext("_Enter Password…"),
-        SecretKind::SshPassword => crate::i18n::gettext("_Enter SSH Password…"),
-        SecretKind::SshPassphrase => crate::i18n::gettext("_Enter Passphrase…"),
+/// The secret a failed connect offers to take again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RefusedSecret {
+    pub kind: SecretKind,
+    // The database password is an access token.
+    pub is_token: bool,
+}
+
+impl RefusedSecret {
+    pub(super) fn of(error: &ConnectError, saved: &SavedConnection) -> Option<Self> {
+        refused_secret(error, saved).map(|kind| Self {
+            kind,
+            is_token: kind == SecretKind::DatabasePassword && saved.login_mode() == AuthMode::EntraToken,
+        })
+    }
+
+    /// The label of the failed page's button for typing it again.
+    pub(super) fn label(self) -> String {
+        match self.kind {
+            SecretKind::DatabasePassword if self.is_token => crate::i18n::gettext("_Enter Access Token…"),
+            SecretKind::DatabasePassword => crate::i18n::gettext("_Enter Password…"),
+            SecretKind::SshPassword => crate::i18n::gettext("_Enter SSH Password…"),
+            SecretKind::SshPassphrase => crate::i18n::gettext("_Enter Passphrase…"),
+        }
     }
 }
 
@@ -146,6 +168,25 @@ mod tests {
             None,
             "a Kerberos login has no password to type"
         );
+    }
+
+    #[test]
+    fn a_token_the_server_or_the_app_turned_down_is_offered_to_be_typed_again() {
+        let mut token = saved(AuthMode::Password, None);
+        token.driver_id = "mssql".to_owned();
+        token.set_login_mode(AuthMode::EntraToken);
+        let offered = |error: DriverError| RefusedSecret::of(&ConnectError::Driver(error), &token);
+
+        for error in [
+            DriverError::AccessTokenRefused { diagnostics: None },
+            ConfigError::AccessTokenMissing.into(),
+            ConfigError::AccessTokenInvalid.into(),
+        ] {
+            let refused = offered(error).expect("the token can be typed");
+            assert_eq!(refused.kind, SecretKind::DatabasePassword);
+            assert_eq!(refused.label(), "_Enter Access Token…");
+        }
+        assert_eq!(offered(ConfigError::AccessTokenNeedsTls.into()), None);
     }
 
     #[test]

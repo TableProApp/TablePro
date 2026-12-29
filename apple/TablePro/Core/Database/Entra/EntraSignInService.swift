@@ -4,31 +4,39 @@ import TableProHTTP
 import TableProPluginKit
 
 enum EntraSignInService {
-    /// True when the driver failed only because nobody has signed in yet, or the saved sign-in
-    /// can no longer be refreshed. The connection form offers the browser flow on these.
     static func needsSignIn(_ error: Error) -> Bool {
         guard let entraError = error as? EntraOAuthError else { return false }
         return entraError.needsSignIn
     }
 
-    // The code shows in a sheet until the sign-in finishes; Cancel there ends the wait.
+    // The browser flow needs a redirect URI on the app registration. One without it signs in with a code instead.
     @MainActor
     static func signIn(fields: [String: String], window: NSWindow?) async throws {
-        let presenter = EntraDeviceCodePresenter()
+        let clientId = EntraAppRegistration.clientId(from: fields)
+        guard !clientId.isEmpty else { throw EntraOAuthError.notConfigured }
+        let browser = EntraBrowserSignIn(tenantId: EntraAppRegistration.tenantId(from: fields), clientId: clientId)
+
+        let presenter = EntraSignInPresenter()
         defer { presenter.close() }
-        let work = Task { @MainActor in
-            try await EntraCredentialResolver.shared.signIn(
-                fields: fields,
-                presentCode: { url, userCode in
-                    Task { @MainActor in presenter.show(url: url, code: userCode, parent: window) }
-                }
+        presenter.show(parent: window)
+
+        do {
+            let token = try await presenter.untilStopped {
+                try await browser.run { url in await presenter.openBrowser(url) }
+            }
+            EntraKeychainTokenStore.shared.save(
+                EntraStoredToken(token),
+                key: EntraCredentialResolver.cacheKey(fields: fields)
             )
-        }
-        presenter.onCancel = { work.cancel() }
-        try await withTaskCancellationHandler {
-            try await work.value
-        } onCancel: {
-            work.cancel()
+        } catch where presenter.wantsCode {
+            try await presenter.untilStopped {
+                try await EntraCredentialResolver.shared.signIn(
+                    fields: fields,
+                    presentCode: { url, code in
+                        Task { @MainActor in presenter.showCode(code, url: url) }
+                    }
+                )
+            }
         }
     }
 

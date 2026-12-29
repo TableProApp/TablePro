@@ -35,10 +35,53 @@ public sealed class ConnectionLibraryTests : IDisposable
         Assert.Equal(TlsMode.VerifyFull, clickHouse.NewConnectionTls(8443));
         Assert.Equal(["mysql", "oracle"], _core.Engines.Where(engine => engine.DatabaseRequired).Select(engine => engine.Id));
         Assert.Equal(["oracle"], _core.Engines.Where(engine => engine.OffersOracleLogin).Select(engine => engine.Id));
+        Assert.Contains(AuthMode.EntraToken, sqlServer.AuthModes);
+        Assert.All(_core.Engines.Where(engine => engine.Id != "mssql"),
+            engine => Assert.DoesNotContain(AuthMode.EntraToken, engine.AuthModes));
         if (OperatingSystem.IsWindows())
         {
-            Assert.True(sqlServer.SupportsIntegratedAuth);
+            Assert.Equal([AuthMode.Password, AuthMode.Integrated, AuthMode.EntraToken], sqlServer.AuthModes);
         }
+    }
+
+    [Fact]
+    public async Task AnAccessTokenSignInComesBackAndLeavesWithItsMethod()
+    {
+        var library = _core.Library;
+        var token = Network("orders") with
+        {
+            EngineId = "mssql",
+            Port = 1433,
+            Tls = new TlsSettings(TlsMode.VerifyFull),
+            AuthMode = AuthMode.EntraToken,
+        };
+
+        var saved = await library.SaveAsync(token, new ConnectionSecrets("eyJ0.eyJh.c2ln"));
+        var read = Assert.Single((await library.GetSnapshotAsync()).Connections);
+        await library.SaveAsync(read with { AuthMode = AuthMode.Password }, ConnectionSecrets.None);
+        var changed = Assert.Single((await library.GetSnapshotAsync()).Connections);
+
+        Assert.Equal(AuthMode.EntraToken, saved.AuthMode);
+        Assert.Equal(AuthMode.EntraToken, read.AuthMode);
+        Assert.Equal(AuthMode.Password, changed.AuthMode);
+    }
+
+    [Theory]
+    [InlineData(TlsMode.Disable, "eyJ0.eyJh.c2ln", "config.access_token_needs_tls")]
+    [InlineData(TlsMode.VerifyFull, "eyJ0 eyJh", "config.access_token_invalid")]
+    public async Task AnAccessTokenThatCannotGoOutIsRefusedBeforeAnythingIsDialed(TlsMode tls, string token, string code)
+    {
+        var connection = Network("orders") with
+        {
+            EngineId = "mssql",
+            Tls = new TlsSettings(tls),
+            AuthMode = AuthMode.EntraToken,
+        };
+
+        var refused = await Assert.ThrowsAsync<TableProException>(
+            () => _core.TestConnectionAsync(connection, new ConnectionSecrets(token)));
+
+        Assert.Contains(code, refused.Error.Codes);
     }
 
     [Fact]

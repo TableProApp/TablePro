@@ -74,4 +74,33 @@ final class MSSQLDriverEntraAuthTests: XCTestCase {
             // Any non-DatabaseError means it got past the platform rejection, which is the point.
         }
     }
+
+    func testTokenSignInNeverAsksForABrowser() async {
+        let driver = MSSQLDriver(
+            connection: connection(fields: ["mssqlAuthMethod": "entra", "entraSignIn": "token"]),
+            password: nil
+        )
+        do {
+            try await driver.connect()
+            XCTFail("A connection with no token should not reach the server")
+        } catch let error as DatabaseError {
+            XCTAssertTrue(error.message.contains("access token"), "Got: \(error.message)")
+        } catch {
+            XCTFail("Expected the missing token to be named, got \(error)")
+        }
+    }
+
+    func testTheFormFollowsTheSignIn() {
+        let browser = ConnectionFormViewModel(editing: connection(fields: ["mssqlAuthMethod": "entra"]))
+        XCTAssertEqual(browser.entraSignIn, .browser)
+        let token = ConnectionFormViewModel(
+            editing: connection(fields: ["mssqlAuthMethod": "entra", "entraSignIn": "token"])
+        )
+        XCTAssertEqual(token.entraSignIn, .token)
+        let password = ConnectionFormViewModel(
+            editing: connection(fields: ["mssqlAuthMethod": "sql", "entraSignIn": "token"])
+        )
+        XCTAssertNil(password.entraSignIn)
+        XCTAssertNil(ConnectionFormViewModel().entraSignIn)
+    }
 }

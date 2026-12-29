@@ -72,7 +72,10 @@ public interface IConnectionView<TSession>
     void ShowCancelledKeepsTabs();
 
     // Null when the dialog was closed, which cancels the connect.
-    Task<SecretAnswer?> AskSecretAsync(SecretKind kind, CancellationToken cancellationToken);
+    Task<SecretAnswer?> AskSecretAsync(SecretKind kind, Guid id, CancellationToken cancellationToken);
+
+    // The same for a team's copy, which the library does not hold.
+    Task<SecretAnswer?> AskSecretAsync(SecretKind kind, SavedConnection copy, CancellationToken cancellationToken);
 
     // The same for the key of an encrypted file, which the question names.
     Task<SecretAnswer?> AskFileKeyAsync(PromptPurpose.FileKey question, CancellationToken cancellationToken);
@@ -372,7 +375,7 @@ public sealed class ConnectionLife<TSession>
                     throw;
                 }
 
-                var answer = await _view.AskSecretAsync(kind, cancellationToken).ConfigureAwait(true)
+                var answer = await _view.AskSecretAsync(kind, id, cancellationToken).ConfigureAwait(true)
                     ?? throw new OperationCanceledException(cancellationToken);
                 secrets = WithSecret(secrets, kind, answer.Secret);
                 if (answer.Save)
@@ -442,7 +445,7 @@ public sealed class ConnectionLife<TSession>
                     throw;
                 }
 
-                var answer = await _view.AskSecretAsync(kind, cancellationToken).ConfigureAwait(true)
+                var answer = await _view.AskSecretAsync(kind, found.Connection, cancellationToken).ConfigureAwait(true)
                     ?? throw new OperationCanceledException(cancellationToken);
                 secrets = WithSecret(secrets, kind, answer.Secret);
             }

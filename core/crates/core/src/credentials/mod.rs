@@ -14,7 +14,7 @@ mod secret_lookup;
 mod secret_save;
 mod secret_vault;
 
-pub use connect_credentials::Credentials;
+pub use connect_credentials::{Credentials, access_token};
 pub use credential_interaction::CredentialInteraction;
 pub use credential_prompt::CredentialPrompt;
 pub use credential_prompter::CredentialPrompter;

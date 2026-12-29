@@ -23,6 +23,7 @@ use super::super::service::{
 use super::{HostSyncedSecrets, SyncedSecretParentTag, SyncedSecretRef, core_secrets};
 use crate::account::SyncProviderTag;
 use crate::core_handle::Core;
+use crate::drivers::AuthModeTag;
 use crate::host::{
     HostConfig, HostSecretError, HostSecrets, ProfileKindTag, SecretDeletionTag, SecretItemTag, SecretKindTag,
 };
@@ -186,7 +187,7 @@ fn record(name: &str, host: &str) -> ConnectionRecord {
         port: 5432,
         database: "shop".to_owned(),
         username: "app".to_owned(),
-        integrated_auth: false,
+        auth_mode: AuthModeTag::Password,
         tls: TlsSettings {
             mode: TlsModeTag::Disable,
             ca_file: None,

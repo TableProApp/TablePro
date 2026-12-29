@@ -585,19 +585,27 @@ struct ConnectionFormView: View {
                     input: .number
                 )
             }
-            LabeledFormField(
-                "Username",
-                text: $viewModel.username,
-                prompt: Text("Optional"),
-                input: .identifier(.asciiCapable)
-            )
-            if !viewModel.signsInWithIAM {
-                LabeledFormField("Password", text: $viewModel.password, prompt: Text("Optional"), input: .secret)
+            if let entraSignIn = viewModel.entraSignIn {
+                if entraSignIn == .token {
+                    LabeledFormField("Access Token", text: $viewModel.password, prompt: Text("Required"), input: .secret)
+                }
+            } else {
+                LabeledFormField(
+                    "Username",
+                    text: $viewModel.username,
+                    prompt: Text("Optional"),
+                    input: .identifier(.asciiCapable)
+                )
+                if !viewModel.signsInWithIAM {
+                    LabeledFormField("Password", text: $viewModel.password, prompt: Text("Optional"), input: .secret)
+                }
             }
         } header: {
             Text("Server")
         } footer: {
-            if viewModel.type == .redis {
+            if viewModel.entraSignIn == .token {
+                Text("Access tokens expire. Paste a new one when the server refuses it.")
+            } else if viewModel.type == .redis {
                 Text("Username is for Redis 6 and later ACL users. Leave it empty for password-only servers.")
             } else if viewModel.type == .mongodb {
                 if let issue = viewModel.mongoHostsIssue {
