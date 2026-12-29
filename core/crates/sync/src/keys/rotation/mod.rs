@@ -148,8 +148,30 @@ impl DeviceFlows for KeyService {
                 lost.push(key_device);
             }
         }
+        // One whose newer certificate this build does not read is no device it can keep, so the review says it asks for
+        // approval again (0051, Key suites).
+        let unread: Vec<AccountDevice> = self
+            .devices_past_this_suite(txn.as_mut())
+            .await?
+            .into_iter()
+            .filter(|key_device| {
+                rows.iter().any(|row| row.key_device == *key_device)
+                    && !devices.iter().any(|device| device.key_device == *key_device)
+            })
+            .map(|key_device| AccountDevice {
+                key_device,
+                device: None,
+                requested_by: None,
+                name: None,
+                platform: None,
+                added_at_us: None,
+                this_device: false,
+                compared: false,
+            })
+            .collect();
         let devices: Vec<ReviewedDevice> = devices
             .into_iter()
+            .chain(unread)
             .map(|device| reviewed_device(device, &rows, &lost))
             .collect();
         let keepable = devices

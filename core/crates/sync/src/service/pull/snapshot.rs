@@ -31,7 +31,8 @@ impl ServiceSync {
         info: &ScopeInfo,
     ) -> Result<(), SyncError> {
         let mut writes = PageWrites::default();
-        let keys = std::mem::take(&mut pull.held_keys);
+        let mut keys = std::mem::take(&mut pull.held_keys);
+        self.take_read_now(pull, &mut keys, &mut writes).await?;
         if !keys.is_empty() {
             pull.in_force = self.arrive_set(pull.scope, keys).await?;
         }

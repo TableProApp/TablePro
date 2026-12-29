@@ -593,6 +593,8 @@ impl Device {
             stopped: Vec::new(),
             approved: None,
             library: None,
+            team: None,
+            name: None,
         };
         let page = tablepro_sync::api::transport::PulledPage {
             records: Vec::new(),

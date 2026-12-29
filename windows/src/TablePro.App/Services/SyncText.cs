@@ -26,6 +26,7 @@ internal static class SyncText
             {
                 SyncLockCause.DeviceRemoved => "SyncStatusRemoved",
                 SyncLockCause.AccountEnded => "SyncStatusKeysLost",
+                SyncLockCause.UpdateNeeded => "SyncStatusUpdateNeeded",
                 _ => "SyncStatusApproveAgain",
             })
             : Status(pane.Status ?? SyncStatusKind.Starting);

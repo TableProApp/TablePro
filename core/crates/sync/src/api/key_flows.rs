@@ -570,6 +570,18 @@ pub trait TeamFlows: Send + Sync {
         unimplemented("keys.team_opens")
     }
 
+    // Whether a key of the team, or this account's own, moved to a suite this build does not know (0051, Key suites).
+    async fn team_needs_update(&self, team: TeamId) -> Result<bool, SyncError> {
+        let _ = team;
+        Ok(false)
+    }
+
+    // Whether a rotation the team is due waits for a holder whose own keys moved to such a suite.
+    async fn team_rotation_blocked(&self, team: TeamId) -> Result<bool, SyncError> {
+        let _ = team;
+        Ok(false)
+    }
+
     // Each body opened under TK at its own version. One that only waits for a key answers `NotAllowed`; one that names
     // a secret at any depth is `keys.encoding`, as the server refused it while it could read it.
     async fn open_team_records(&self, team: TeamId, records: Vec<RecordToOpen>) -> Result<OpenedRecords, SyncError> {
@@ -685,6 +697,8 @@ pub enum LockCause {
     Unanchored,
     // A personal or history catch-up it could not verify (`keys.stale`).
     PersonalStopped,
+    // The account's keys moved to a suite this build does not know: only an update clears it (0051, Key suites).
+    UpdateNeeded,
 }
 
 // R as the person sees it once, and the two of its 14 groups they type back.
@@ -1067,6 +1081,9 @@ pub struct TeamKeys {
     pub members: Vec<MemberKeys>,
     // The stop reports owners and admins see (0051, A stopped device).
     pub stopped: Vec<StoppedDevice>,
+    // A newer key of the team, or of this account, is of a suite this build does not know: what the rest says is of the
+    // older key, and no team key action runs before an update (0051, Key suites).
+    pub needs_update: bool,
 }
 
 impl TeamKeys {
@@ -1079,7 +1096,7 @@ impl TeamKeys {
             .iter()
             .any(|member| member.account == me && member.role.manages_keys())
             && !others().any(|member| member.role.manages_keys())
-            && others().any(|member| member.status == MemberKeyStatus::Holder)
+            && others().any(|member| member.holder)
     }
 }
 
@@ -1097,6 +1114,8 @@ pub struct MemberKeys {
     pub account: AccountId,
     pub role: Role,
     pub status: MemberKeyStatus,
+    // It holds the current version under no alert, whatever else `status` says: a rotation keeps it, or waits for it.
+    pub holder: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -1108,6 +1127,8 @@ pub enum MemberKeyStatus {
     Holder,
     // A key-change alert: nothing is wrapped to it until re-confirmed.
     Alert,
+    // Its newest certificate is of a suite this build does not know (0051, Key suites).
+    UpdateNeeded,
 }
 
 // A team scope as one scopes body gives it. A device decides on the roster only after its pull of that team is caught

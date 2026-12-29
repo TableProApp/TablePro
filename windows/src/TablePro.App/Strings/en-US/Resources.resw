@@ -8725,6 +8725,9 @@ New fingerprint: {2}</value>
   <data name="SyncStatusKeysLost" xml:space="preserve">
     <value>Keys couldn't be restored</value>
   </data>
+  <data name="SyncStatusUpdateNeeded" xml:space="preserve">
+    <value>Update needed</value>
+  </data>
   <data name="SyncUnsyncedUnreadable_one" xml:space="preserve">
     <value>{0:N0} item is in a form this version of TablePro can't read. Update TablePro to apply it.</value>
     <comment>{0} is the number of items.</comment>
@@ -8844,6 +8847,12 @@ New fingerprint: {2}</value>
   <data name="SyncLockMessage_PersonalStopped" xml:space="preserve">
     <value>The server showed keys this computer couldn't verify, so nothing personal syncs here. Approve it again or use your recovery key.</value>
   </data>
+  <data name="SyncLockTitle_UpdateNeeded" xml:space="preserve">
+    <value>Your keys may need a newer TablePro</value>
+  </data>
+  <data name="SyncLockMessage_UpdateNeeded" xml:space="preserve">
+    <value>Your keys may have been changed by a newer version of TablePro on another device. Nothing on this computer is lost. Update TablePro on this computer to sync again. If it is already up to date, select Check again under Settings &gt; Sync &gt; End-to-end encryption.</value>
+  </data>
   <data name="SyncPolicy_PersonalSyncOff" xml:space="preserve">
     <value>Your server doesn't keep personal data, so this computer keeps its own. Your account's keys go on syncing.</value>
   </data>
@@ -8870,6 +8879,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="SyncUploadKeys_Locked" xml:space="preserve">
     <value>This computer can no longer read your account's keys. Approve it again from another device, then check again.</value>
+  </data>
+  <data name="SyncUploadKeys_UpdateTablePro" xml:space="preserve">
+    <value>Your keys may have been changed by a newer version of TablePro on another device. Update TablePro on this computer, then check again.</value>
   </data>
   <data name="SyncUploadKeys_NoDeviceStore" xml:space="preserve">
     <value>This computer has no place to keep its device keys, so it can't use TablePro Sync.</value>
@@ -8946,6 +8958,12 @@ New fingerprint: {2}</value>
   </data>
   <data name="SyncUploadButton" xml:space="preserve">
     <value>Upload</value>
+  </data>
+  <data name="KeysCheckAgain" xml:space="preserve">
+    <value>Check again</value>
+  </data>
+  <data name="KeysCheckedJustNow" xml:space="preserve">
+    <value>Checked just now. Try again in a minute.</value>
   </data>
   <data name="SyncUploadCheckAgain" xml:space="preserve">
     <value>Check again</value>
@@ -9193,6 +9211,9 @@ New fingerprint: {2}</value>
   <data name="Error_sync_team_library_key_ended" xml:space="preserve">
     <value>This computer can no longer use this team's key, so your edits stay on this computer. The team's owner needs to create a new team and share the items there.</value>
   </data>
+  <data name="Error_sync_team_library_update_needed" xml:space="preserve">
+    <value>Keys this team uses may have been changed by a newer version of TablePro, so your edits stay on this computer for now. Update TablePro. If it is already up to date, select Check again under Settings &gt; Sync &gt; Team keys.</value>
+  </data>
   <data name="Error_sync_team_library_item_gone" xml:space="preserve">
     <value>This item isn't there anymore. Someone may have moved or deleted it.</value>
   </data>
@@ -9209,7 +9230,7 @@ New fingerprint: {2}</value>
     <value>The server keeps asking for items that are already encrypted. Ask your server's administrator, then try again.</value>
   </data>
   <data name="Error_keys_suite" xml:space="preserve">
-    <value>Your keys use a format this version can't read. Update TablePro.</value>
+    <value>Some of these keys use a format this version can't read. Update TablePro. If it is already up to date, select Check again on this team's keys, or on End-to-end encryption for your own.</value>
   </data>
   <data name="Error_keys_encoding" xml:space="preserve">
     <value>Your keys couldn't be read. Try again.</value>
@@ -9358,6 +9379,9 @@ New fingerprint: {2}</value>
   <data name="SyncUploadKeysAction_Locked" xml:space="preserve">
     <value>Open end-to-end encryption</value>
   </data>
+  <data name="SyncUploadKeysAction_UpdateTablePro" xml:space="preserve">
+    <value>Open end-to-end encryption</value>
+  </data>
   <data name="SyncUploadKeysAction_NoDeviceStore" xml:space="preserve">
     <value>Upload</value>
   </data>
@@ -9460,6 +9484,9 @@ New fingerprint: {2}</value>
   <data name="KeysResetSignOutFirst" xml:space="preserve">
     <value>To reset your keys from this computer, sign out, then sign in again.</value>
   </data>
+  <data name="KeysResetUpdateFirst" xml:space="preserve">
+    <value>To reset your keys from this computer, update TablePro first.</value>
+  </data>
   <data name="KeysResetLockedSignOut" xml:space="preserve">
     <value>This computer can't reset your keys while it's locked. Sign out, then sign in again to reset them.</value>
   </data>
@@ -9480,6 +9507,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="KeysResetCancelButton" xml:space="preserve">
     <value>Cancel reset</value>
+  </data>
+  <data name="KeysResetCancelWithKeyButton" xml:space="preserve">
+    <value>Cancel with recovery key...</value>
   </data>
   <data name="KeysResetFinishButton" xml:space="preserve">
     <value>Finish reset</value>
@@ -10365,11 +10395,20 @@ New fingerprint: {2}</value>
   <data name="TeamRotateButton" xml:space="preserve">
     <value>Rotate</value>
   </data>
+  <data name="TeamRotateWithout" xml:space="preserve">
+    <value>Rotate without them...</value>
+  </data>
   <data name="TeamRotateTitle" xml:space="preserve">
     <value>Rotate the team key?</value>
   </data>
   <data name="TeamRotateMessage" xml:space="preserve">
     <value>Every confirmed member gets the new key. New passwords for this team can be saved again once it is done.</value>
+  </data>
+  <data name="TeamRotateWithoutTitle" xml:space="preserve">
+    <value>Rotate the team key without {0}?</value>
+  </data>
+  <data name="TeamRotateWithoutMessage" xml:space="preserve">
+    <value>They can't open anything the team shares after this until an owner or admin confirms them again, which may take a newer version of TablePro. Everyone else who is confirmed gets the new key.</value>
   </data>
   <data name="TeamReconfirmTitle" xml:space="preserve">
     <value>Confirm this device again?</value>
@@ -10404,6 +10443,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamKeyStatus_EndedOwner" xml:space="preserve">
     <value>This computer can no longer use this team's key. Create a new team and share the items there.</value>
+  </data>
+  <data name="TeamKeyStatus_UpdateNeeded" xml:space="preserve">
+    <value>Keys this team uses may have been changed by a newer version of TablePro. Update TablePro on this computer. If it is already up to date, select Check again.</value>
   </data>
   <data name="TeamKeyStatus_StoppedCatchUp" xml:space="preserve">
     <value>This computer couldn't check a newer version of this team's key. An owner or admin who held the version it stopped at needs to confirm this computer again in their team keys.</value>
@@ -10444,6 +10486,9 @@ New fingerprint: {2}</value>
   <data name="TeamKeyStatus_RotationDue" xml:space="preserve">
     <value>A team key rotation is due. New passwords for this team wait until the key is rotated.</value>
   </data>
+  <data name="TeamKeyStatus_RotationWaits" xml:space="preserve">
+    <value>A team key rotation is due, but this version of TablePro can't read the newest keys of {0}. Update TablePro on this computer. If it is already up to date, an owner or admin can rotate the key without them.</value>
+  </data>
   <data name="TeamKeyStatus_Holder" xml:space="preserve">
     <value>Version {0:N0}. This computer holds the team key and can share passwords with the team.</value>
     <comment>{0} is the team key's version.</comment>
@@ -10459,6 +10504,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamMemberStatus_Alert" xml:space="preserve">
     <value>Keys changed</value>
+  </data>
+  <data name="TeamMemberStatus_UpdateNeeded" xml:space="preserve">
+    <value>May use a newer TablePro. Update this computer to share keys with this person.</value>
   </data>
   <data name="TeamRole_Owner" xml:space="preserve">
     <value>Owner</value>
@@ -11639,6 +11687,9 @@ New fingerprint: {2}</value>
   <data name="TeamLibraryNotice_KeyEndedOwner" xml:space="preserve">
     <value>This computer can no longer use this team's key, so your edits stay on this computer. Create a new team and share the items there.</value>
   </data>
+  <data name="TeamLibraryNotice_UpdateNeeded" xml:space="preserve">
+    <value>Keys this team uses may have been changed by a newer version of TablePro, so your edits stay on this computer for now. Update TablePro. If it is already up to date, select Check again under Settings &gt; Sync &gt; Team keys.</value>
+  </data>
   <data name="TeamLibraryNotice_ItemsWaiting_one" xml:space="preserve">
     <value>This library isn't complete on this computer. {0:N0} item shows once the owner's computer has encrypted it.</value>
     <comment>{0} is the count.</comment>
@@ -11654,6 +11705,9 @@ New fingerprint: {2}</value>
   <data name="TeamLibraryNotice_ItemsWaitingOwner_other" xml:space="preserve">
     <value>{0:N0} items show once your computer has encrypted them.</value>
     <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamLibraryNotice_RotationBlocked" xml:space="preserve">
+    <value>The team key has to change first, and this version of TablePro can't read the newest keys of someone who holds it, so your edits wait here. Settings &gt; Sync &gt; Team keys says who.</value>
   </data>
   <data name="TeamLibraryNotice_RotationDue" xml:space="preserve">
     <value>Changes upload once the key change is finished. A computer that holds the key finishes it the next time it syncs.</value>

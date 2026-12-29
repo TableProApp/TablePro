@@ -13,7 +13,7 @@ public sealed class TeamKeysTests
     private readonly FakeTeamCalls _calls = new();
 
     private static MemberKeys Member(string account, MemberKeyStatus status, bool self = false) =>
-        new(account, account, null, self, TeamRole.Member, status);
+        new(account, account, null, self, TeamRole.Member, status, status == MemberKeyStatus.Holder);
 
     private static TeamKeys Keys(
         long? version = 3,
@@ -40,6 +40,98 @@ public sealed class TeamKeysTests
             TeamKeyStatus.AwaitingConfirmation,
             TeamKeysModel.StatusOf(Keys(holder: false, members: [Member("A", MemberKeyStatus.Holder)]), Admin));
         Assert.Equal(TeamKeyStatus.Holder, TeamKeysModel.StatusOf(Keys(), Admin));
+    }
+
+    [Fact]
+    public async Task AKeyOnlyANewerTableProReadsAsksForTheUpdateAndOffersNoAction()
+    {
+        var waiting = Member("A", MemberKeyStatus.AwaitingConfirmation);
+        var newer = Member("B", MemberKeyStatus.UpdateNeeded);
+        var model = Model(Admin);
+        _calls.Keys = Keys(members: [waiting, newer]);
+        await model.LoadAsync();
+        Assert.Equal(TeamMemberAction.Confirm, model.ActionFor(waiting));
+        Assert.Null(model.ActionFor(newer));
+
+        _calls.Keys = _calls.Keys with { NeedsUpdate = true };
+        await model.LoadAsync();
+
+        Assert.Equal(TeamKeyStatus.UpdateNeeded, model.Status);
+        Assert.Null(model.ActionFor(waiting));
+        Assert.Equal(
+            TeamKeyStatus.UpdateNeeded,
+            TeamKeysModel.StatusOf(Keys(version: null, holder: false) with { RosterKnown = false, NeedsUpdate = true }, Owner));
+    }
+
+    [Theory]
+    [InlineData(TeamKeyState.Ended, null, TeamKeyStatus.Ended)]
+    [InlineData(TeamKeyState.Stopped, StopCause.RestartHeld, TeamKeyStatus.RestartHeld)]
+    [InlineData(TeamKeyState.Stopped, StopCause.RestoreWait, TeamKeyStatus.RestoreWait)]
+    [InlineData(TeamKeyState.Stopped, StopCause.CatchUp, TeamKeyStatus.StoppedCatchUp)]
+    public void AKeyThatStoppedOrEndedShowsBeforeTheUpdateANewerOneWaitsFor(
+        TeamKeyState state,
+        StopCause? cause,
+        TeamKeyStatus status) => Assert.Equal(
+        status,
+        TeamKeysModel.StatusOf(Keys() with { State = state, StoppedCause = cause, NeedsUpdate = true }, Owner));
+
+    [Fact]
+    public async Task CheckAgainRunsAPassForATeamThisComputerHasReadAndSaysWhenItFails()
+    {
+        _calls.Keys = Keys() with { NeedsUpdate = true };
+        var admin = Model(Admin);
+        await admin.RefreshAsync();
+        Assert.Equal(TeamKeyStatus.UpdateNeeded, admin.Status);
+        Assert.DoesNotContain("keys now", _calls.Calls);
+
+        _calls.Fails["keys"] = SyncErrors.Of("sync.network");
+        await admin.CheckAgainAsync();
+        Assert.Equal(TeamKeyStatus.UpdateNeeded, admin.Status);
+        Assert.Equal("sync.network", admin.LoadFailure?.Code);
+
+        Assert.False(admin.CheckedJustNow);
+
+        _calls.Fails.Remove("keys");
+        await admin.CheckAgainAsync();
+        Assert.Equal(TeamKeyStatus.UpdateNeeded, admin.Status);
+        Assert.True(admin.CheckedJustNow);
+
+        _calls.KeysAfterPass = Keys();
+        await admin.CheckAgainAsync();
+        Assert.Equal(TeamKeyStatus.Holder, admin.Status);
+        Assert.Null(admin.LoadFailure);
+        Assert.False(admin.CheckedJustNow);
+    }
+
+    [Fact]
+    public async Task ADueRotationNamesTheHoldersItWaitsForAndGoesOnWithoutThem()
+    {
+        var newer = Member("B", MemberKeyStatus.UpdateNeeded) with { Holder = true };
+        var unconfirmed = Member("C", MemberKeyStatus.UpdateNeeded);
+        var model = Model(Admin);
+        _calls.Keys = Keys(members: [newer, unconfirmed, Member("A", MemberKeyStatus.Holder)]);
+        await model.LoadAsync();
+        Assert.Empty(model.RotationWaitsFor);
+
+        _calls.Keys = _calls.Keys with { RotationDue = true };
+        await model.LoadAsync();
+
+        Assert.Equal(TeamKeyStatus.RotationDue, model.Status);
+        Assert.Equal([newer], model.RotationWaitsFor);
+        Assert.True(await model.RotateAsync(["B"]));
+        Assert.Contains($"rotate {Team} B", _calls.Calls);
+    }
+
+    // The holder left may be one whose newest keys this version can't read, and a restart would take the key from them.
+    [Fact]
+    public void AHolderWhoseKeysNeedAnUpdateIsStillAHolder()
+    {
+        var newer = Member("B", MemberKeyStatus.UpdateNeeded);
+
+        Assert.Equal(
+            TeamKeyStatus.AwaitingConfirmation,
+            TeamKeysModel.StatusOf(Keys(holder: false, members: [newer with { Holder = true }]), Owner));
+        Assert.Equal(TeamKeyStatus.NoHolderLeft, TeamKeysModel.StatusOf(Keys(holder: false, members: [newer]), Owner));
     }
 
     // Every member sees what someone who left could read, as the macOS app lists Credentials to Rotate.
@@ -193,7 +285,7 @@ public sealed class TeamKeysTests
         _calls.Fails["rotate"] = SyncErrors.Of("sync.rejected");
         var owner = Model(Owner);
 
-        var rotated = await owner.RotateAsync();
+        var rotated = await owner.RotateAsync([]);
 
         Assert.False(rotated);
         Assert.Equal("sync.rejected", owner.Failure?.Code);

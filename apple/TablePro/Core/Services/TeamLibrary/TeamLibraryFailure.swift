@@ -34,6 +34,8 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
     case keyStopped
     // This Mac takes no new key of the team, so its edits never go up.
     case keyEnded
+    // The team key is one only a newer TablePro reads; the edits go up after an update.
+    case updateNeeded
     // The server says an encrypted team no longer is, so this Mac sends it nothing.
     case sealingUndone
     case serverTooOld
@@ -79,6 +81,8 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
             self = .keyStopped
         case "sync.team_library.key_ended":
             self = .keyEnded
+        case "sync.team_library.update_needed", "keys.suite":
+            self = .updateNeeded
         case "sync.team_library.sealing_undone":
             self = .sealingUndone
         case "sync.server_too_old":
@@ -119,6 +123,7 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
         case .rotationDue: "rotationDue"
         case .keyStopped: "keyStopped"
         case .keyEnded: "keyEnded"
+        case .updateNeeded: "updateNeeded"
         case .sealingUndone: "sealingUndone"
         case .serverTooOld: "serverTooOld"
         case .unavailable: "unavailable"
@@ -132,7 +137,7 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
             true
         case .signedOut, .licenseKeySignIn, .unreadable, .writeForbidden, .licenseExpired, .refused, .deletePending,
              .stateUnreadable, .encryptionOff, .noTeamKey, .keysNotCreated, .notConfirmed, .approvalNeeded, .rotationDue,
-             .keyStopped, .keyEnded, .sealingUndone, .serverTooOld, .unavailable:
+             .keyStopped, .keyEnded, .updateNeeded, .sealingUndone, .serverTooOld, .unavailable:
             false
         }
     }
@@ -141,7 +146,7 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
     var waitsOnTeam: Bool {
         switch self {
         case .encryptionOff, .noTeamKey, .keysNotCreated, .notConfirmed, .approvalNeeded, .rotationDue, .keyStopped,
-             .sealingUndone, .serverTooOld:
+             .updateNeeded, .sealingUndone, .serverTooOld:
             true
         case .offline, .rateLimited, .server, .signedOut, .licenseKeySignIn, .unreadable, .writeForbidden, .licenseExpired,
              .refused, .deletePending, .stateUnreadable, .keyEnded, .unavailable:

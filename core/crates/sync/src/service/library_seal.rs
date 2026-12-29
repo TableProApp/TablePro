@@ -265,6 +265,9 @@ impl ServiceSync {
         if !writes(info.role) {
             return Ok(TeamPush::Waits(TeamLibraryError::NotWritable.code()));
         }
+        if self.keys.team_needs_update(team).await? {
+            return Ok(TeamPush::Waits(self.no_key_error(team).await?.code()));
+        }
         if !ctx.keys_ready || !ctx.approved {
             return Ok(TeamPush::Waits(TeamLibraryError::NotConfirmed.code()));
         }
@@ -304,7 +307,17 @@ impl ServiceSync {
         })
     }
 
+    // An alarm about the team's key says more than the update it also waits for (0051, Key suites).
+    pub(super) async fn waits_only_for_update(&self, team: TeamId) -> Result<bool, SyncError> {
+        Ok(self.keys.team_needs_update(team).await?
+            && self.team_key_wait(team).await?.is_none()
+            && self.keys.version_behind_key_change(team).await?.is_none())
+    }
+
     pub(super) async fn no_key_error(&self, team: TeamId) -> Result<TeamLibraryError, SyncError> {
+        if self.waits_only_for_update(team).await? {
+            return Ok(TeamLibraryError::UpdateNeeded);
+        }
         if self.team_has_no_key(team).await? {
             return Ok(TeamLibraryError::NoTeamKey);
         }
@@ -370,7 +383,9 @@ impl ServiceSync {
         {
             return Ok(met);
         }
-        Ok(if self.team_has_no_key(team).await? {
+        Ok(if self.waits_only_for_update(team).await? {
+            TeamLibraryError::UpdateNeeded.code()
+        } else if self.team_has_no_key(team).await? {
             TeamLibraryError::NoTeamKey.code()
         } else {
             TeamLibraryError::NotConfirmed.code()

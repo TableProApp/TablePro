@@ -27,7 +27,7 @@ public sealed class TeamTurnOnFlowTests
         null,
         false,
         version is not null,
-        [new MemberKeys("acct-ana", "Ana", "ana@example.com", false, TeamRole.Editor, MemberKeyStatus.Holder)],
+        [new MemberKeys("acct-ana", "Ana", "ana@example.com", false, TeamRole.Editor, MemberKeyStatus.Holder, true)],
         []);
 
     private static TeamView View(TeamEncryptionState state = TeamEncryptionState.Off) => new(
