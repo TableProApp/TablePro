@@ -40,6 +40,8 @@ final class RedisScriptedServer: @unchecked Sendable {
         onCommand: @escaping @Sendable ([String]) -> Void = { _ in },
         answer: @escaping @Sendable (_ session: Int, _ command: [String]) -> Answer = { _, _ in .reply }
     ) throws {
+        // As the app does at launch: these tests run without it.
+        signal(SIGPIPE, SIG_IGN)
         self.onCommand = onCommand
         self.answer = answer
         let socketFD = socket(AF_INET, SOCK_STREAM, 0)

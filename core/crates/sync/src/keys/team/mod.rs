@@ -180,6 +180,18 @@ impl TeamFlows for KeyService {
         self.holds_newest(team).await
     }
 
+    async fn team_needs_update(&self, team: TeamId) -> Result<bool, SyncError> {
+        let _serial = self.serialized().await;
+        let mut txn = self.begin().await?;
+        self.needs_newer_suite(&mut *txn, team).await
+    }
+
+    async fn team_rotation_blocked(&self, team: TeamId) -> Result<bool, SyncError> {
+        let _serial = self.serialized().await;
+        let mut txn = self.begin().await?;
+        self.rotation_needs_update(&mut *txn, team).await
+    }
+
     async fn open_team_records(&self, team: TeamId, records: Vec<RecordToOpen>) -> Result<OpenedRecords, SyncError> {
         let _serial = self.serialized().await;
         self.open_items(team, &records).await

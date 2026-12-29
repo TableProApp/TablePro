@@ -62,6 +62,9 @@ public class OpenQuery internal constructor(
     private var work: Job? = null
     private var script: ScriptRun? = null
 
+    // Of the connection, when the run began.
+    private var disconnects = 0
+
     private val watcher =
         process.launch {
             sessions.state(key.connectionId).collect { session ->
@@ -111,7 +114,7 @@ public class OpenQuery internal constructor(
             start {
                 val end =
                     try {
-                        val session = sessions.connect(key.connectionId)
+                        val session = sessions.connect(key.connectionId, since = disconnects)
                         val engine = core.await().engines.find { it.id == session.driverId }
                         val plan = session.plan(endTransactionSql(engine?.dataModel, commit))
                         perform(plan, 0, null, { _, _ -> }) { ended, _ -> ended.results.transactionEnd(commit) }
@@ -153,6 +156,7 @@ public class OpenQuery internal constructor(
             val progress = QueryProgress(TimeSource.Monotonic.markNow())
             mutableState.update { it.copy(running = progress, failure = null, lost = null, notEnded = null) }
             script = null
+            disconnects = sessions.disconnects(key.connectionId)
             process
                 .async(start = CoroutineStart.LAZY) { turn.withLock { run() } }
                 .also { job ->
@@ -181,7 +185,7 @@ public class OpenQuery internal constructor(
     ): T? =
         // The connection stays open until this ends, also when the last window goes.
         sessions.hold(key.connectionId).use {
-            val session = sessions.connect(key.connectionId)
+            val session = sessions.connect(key.connectionId, since = disconnects)
             val line = line(session, database) ?: return null
             val ranIn = line.editor.database ?: session.database
             val startedAtMs = System.currentTimeMillis()
@@ -270,7 +274,7 @@ public class OpenQuery internal constructor(
     /** The core lets a statement go on after its session was closed. */
     @Synchronized
     private fun stopIfDisconnected() {
-        if (script != null && sessions.state(key.connectionId).value is SessionState.Closed) stop()
+        if (script != null && sessions.disconnects(key.connectionId) != disconnects) stop()
     }
 
     private suspend fun follow(session: SessionState<DatabaseSession>) {

@@ -5,13 +5,16 @@ use secrecy::{ExposeSecret, SecretString};
 use serde_json::json;
 use tablepro_keys::encoding::{AccountId, TeamId, random_uuid};
 use tablepro_records::envelope::SecretKind;
+use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::{DeviceFlows, TeamFlows};
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::team_library::{TeamConnection, TeamLibraryControl, TeamSecret, TeamSecrets};
+use tablepro_sync_testing::service::ScopeOwner;
 use uuid::Uuid;
 
 use super::device::Device;
 use super::harness::new_account;
+use super::newer_suite::{held, newer_version, relabel_newer};
 use super::team_library_sealed::{World, approve_all, joined, sealed_world, unsealed_world, v};
 
 const BEFORE: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00D1;
@@ -270,4 +273,92 @@ async fn a_teammate_who_manages_no_keys_rotates_nothing_for_a_computer_that_asks
     let keys = world.editor.keys.team_keys(world.team).await.unwrap();
     assert_eq!((keys.version, keys.rotation_due), (Some(v(1)), true), "{keys:?}");
     assert!(keys.stopped.is_empty());
+}
+
+// A computer that lost the team's key and also holds a newer one it cannot read asks for nothing: no rotation gives it a
+// version it reads before it is updated. It asks once nothing newer is served.
+#[tokio::test]
+async fn a_computer_that_waits_for_an_update_asks_for_no_rotation() {
+    for (version, suite) in [(2, "tp2"), (2_147_483_647, "tp65535")] {
+        let world = world(false).await;
+        let (account, key) = mover(&world).await;
+        recovered_on(&world, account, key.clone(), "dev_between").await;
+        let last = recovered_on(&world, account, key, "dev_last").await;
+        let planted = newer_version(&world.server, account, world.team, version, suite);
+        world.server.set_rotation_due(world.team, true);
+        for _ in 0..3 {
+            last.pass().await;
+            world.owner.pass().await;
+        }
+
+        assert!(last.keys.team_keys(world.team).await.unwrap().needs_update);
+        assert_eq!(world.server.stop_reports(world.team), Vec::new(), "{suite}");
+        let keys = world.owner.keys.team_keys(world.team).await.unwrap();
+        assert_eq!(keys.version, Some(v(1)), "{suite}");
+
+        world.server.lose(world.scope(), "key.version", &planted);
+        world.server.expire_cursors();
+        let _ = (last.try_pass().await, world.owner.try_pass().await);
+        for _ in 0..3 {
+            last.pass().await;
+            world.owner.pass().await;
+        }
+        let keys = last.keys.team_keys(world.team).await.unwrap();
+        assert_eq!(
+            (keys.version, keys.rotation_due),
+            (Some(v(2)), false),
+            "{suite}, {keys:?}"
+        );
+        assert!(world.server.stop_reports(world.team).is_empty());
+    }
+}
+
+// The account moved to a newer suite on another computer, and the team's key went to its new keys. The computer left
+// behind keeps the version it opens, so the team rotates no more for it, also once an owner leaves the person out.
+#[tokio::test]
+async fn an_outdated_computer_never_makes_the_team_rotate_again() {
+    let world = world(false).await;
+    let account = new_account();
+    world.server.set_role(world.team, account, Some(Role::Editor));
+    let old = Device::with_team_library(&world.server, account, "dev_old", world.dir.path()).await;
+    let key = old.genesis().await;
+    old.pass().await;
+    world.owner.pass().await;
+    world.owner.keys.confirm_member(world.team, account).await.unwrap();
+    old.pass().await;
+    let before = world.server.horizon(ScopeOwner::Personal(account));
+    let updated = recovered(&world, account, key).await;
+    world.server.set_rotation_due(world.team, true);
+    for _ in 0..2 {
+        updated.pass().await;
+        world.owner.pass().await;
+    }
+    let version = world.owner.keys.team_keys(world.team).await.unwrap().version;
+    assert_eq!(version, Some(v(2)));
+    relabel_newer(&world.server, ScopeOwner::Personal(account), |record| {
+        record.revision > before
+    });
+    let certificate = format!("{}/2", account.to_wire());
+    relabel_newer(&world.server, world.scope(), |record| record.record_id == certificate);
+
+    for left_out in [false, true] {
+        if left_out {
+            world.owner.keys.rotate_team(world.team, vec![account]).await.unwrap();
+        }
+        let version = world.owner.keys.team_keys(world.team).await.unwrap().version;
+        for _ in 0..3 {
+            old.pass().await;
+            world.owner.pass().await;
+        }
+
+        assert!(!held(&old, ScopeName::Personal).await.is_empty());
+        assert!(old.keys.team_keys(world.team).await.unwrap().needs_update);
+        assert_eq!(world.server.stop_reports(world.team), Vec::new(), "left out {left_out}");
+        let keys = world.owner.keys.team_keys(world.team).await.unwrap();
+        assert_eq!(
+            (keys.version, keys.rotation_due),
+            (version, false),
+            "left out {left_out}"
+        );
+    }
 }

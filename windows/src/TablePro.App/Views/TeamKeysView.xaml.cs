@@ -463,7 +463,14 @@ public sealed partial class TeamKeysView : UserControl
             TeamKeyStatus.Ended when model.Team.IsOwner => Strings.Get("TeamKeyStatus_EndedOwner"),
             // The pass that reads the team failed, as offline.
             TeamKeyStatus.ReadingKeys when model.LoadFailure is { } failure => Strings.Error(failure),
+            // The check a person asked for failed.
+            TeamKeyStatus.UpdateNeeded when model.LoadFailure is { } failure =>
+                Strings.Sentences(TeamText.KeyStatus(status), Strings.Error(failure)),
+            TeamKeyStatus.UpdateNeeded when model.CheckedJustNow =>
+                Strings.Sentences(TeamText.KeyStatus(status), Strings.Get("KeysCheckedJustNow")),
             TeamKeyStatus.Holder => Strings.Format("TeamKeyStatus_Holder", snapshot.Version ?? 0),
+            TeamKeyStatus.RotationDue when model.RotationWaitsFor is { Count: > 0 } waits =>
+                Strings.Format("TeamKeyStatus_RotationWaits", Names(waits)),
             _ => TeamText.KeyStatus(status),
         };
     }
@@ -481,6 +488,8 @@ public sealed partial class TeamKeysView : UserControl
         {
             TeamKeyStatus.ReadingKeys when model.LoadFailure is not null =>
                 ActionButton("TeamKeysTryAgain", "AccountTryAgain", model.RefreshAsync),
+            TeamKeyStatus.UpdateNeeded =>
+                ActionButton("TeamKeysCheckAgain", "KeysCheckAgain", model.CheckAgainAsync),
             TeamKeyStatus.RestartHeld =>
                 ActionButton("TeamKeysCompare", "TeamCompareWords", () => TeamDialogs.HeldRestartAsync(this, _workbench, model)),
             TeamKeyStatus.NoKeys when model.Team.IsOwner =>
@@ -493,6 +502,8 @@ public sealed partial class TeamKeysView : UserControl
                     _encryption.GetValueOrDefault(model.Team.Id))),
             TeamKeyStatus.AwaitingConfirmation or TeamKeyStatus.AwaitingAnotherAdmin =>
                 ActionButton("TeamKeysShowWords", "TeamShowMyWordsButton", () => TeamDialogs.OwnWordsAsync(this, _workbench)),
+            TeamKeyStatus.RotationDue when model.Team.ManagesKeys && model.RotationWaitsFor is { Count: > 0 } waits =>
+                ActionButton("TeamKeysRotateWithout", "TeamRotateWithout", () => RotateWithoutAsync(model, waits)),
             TeamKeyStatus.RotationDue when model.Team.ManagesKeys =>
                 ActionButton("TeamKeysRotate", "TeamRotate", () => RotateAsync(model, "TeamRotateTitle", "TeamRotateMessage")),
             _ => null,
@@ -557,7 +568,7 @@ public sealed partial class TeamKeysView : UserControl
         var who = device.IsSelf
             ? Strings.Get("TeamStoppedOwnDevice")
             : Strings.Format("TeamStoppedDevice", device.Name ?? device.Email ?? Strings.Get("KeysUnnamedTeammate"));
-        var action = device.CanReconfirm
+        var action = device.CanReconfirm && model.Snapshot is { NeedsUpdate: false }
             ? ActionButton("TeamStoppedConfirm", "TeamConfirmAgain", () =>
                 RotateAsync(model, "TeamReconfirmTitle", "TeamReconfirmMessage"))
             : null;
@@ -577,9 +588,25 @@ public sealed partial class TeamKeysView : UserControl
                 Strings.Get("TeamRotateButton"),
                 "TeamRotateDialog").ConfigureAwait(true))
         {
-            await model.RotateAsync().ConfigureAwait(true);
+            await model.RotateAsync([]).ConfigureAwait(true);
         }
     }
+
+    private async Task RotateWithoutAsync(TeamKeysModel model, IReadOnlyList<MemberKeys> waits)
+    {
+        if (await KeyDialogs.ConfirmAsync(
+                this,
+                Strings.Format("TeamRotateWithoutTitle", Names(waits)),
+                Strings.Get("TeamRotateWithoutMessage"),
+                Strings.Get("TeamRotateButton"),
+                "TeamRotateWithoutDialog").ConfigureAwait(true))
+        {
+            await model.RotateAsync([.. waits.Select(member => member.Account)]).ConfigureAwait(true);
+        }
+    }
+
+    private static string Names(IReadOnlyList<MemberKeys> members) =>
+        Strings.ListAnd([.. members.Select(TeamText.MemberName)]);
 
     private async void OnShowMyWords(object sender, RoutedEventArgs e) =>
         await TeamDialogs.OwnWordsAsync(this, _workbench).ConfigureAwait(true);

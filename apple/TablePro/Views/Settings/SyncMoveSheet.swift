@@ -349,6 +349,8 @@ struct SyncMoveSheet: View {
         switch state {
         case .needsApproval:
             String(localized: "Approve this Mac from another device signed in to your account, or use your recovery key, then check again.")
+        case .locked(.updateNeeded):
+            AccountKeysText.lockMessage(.updateNeeded)
         case .locked:
             String(localized: "This Mac can no longer read your account's keys. Approve it again from another device, then check again.")
         case .noDeviceStore:

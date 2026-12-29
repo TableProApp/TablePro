@@ -169,10 +169,11 @@ private final class Fixture {
         transport = CloudKitCoreTransport(database: database)
         let host = SyncEngineHost(
             transport: transport,
-            keepICloudAccount: { [unowned self] in keptAccounts.append($0) },
-            keepServiceAccount: { [unowned self] in keptServiceAccounts.append($0) },
+            keepICloudAccount: { [weak self] in self?.keptAccounts.append($0) },
+            keepServiceAccount: { [weak self] in self?.keptServiceAccounts.append($0) },
             signInChanges: signInChanges.eraseToAnyPublisher(),
-            open: { [unowned self] provider, listener in
+            open: { [weak self] provider, listener in
+                guard let self else { throw CancellationError() }
                 openAttempts.append(provider)
                 await opening?.wait()
                 guard opens else { throw AccountError.network("the account did not open") }
@@ -190,13 +191,14 @@ private final class Fixture {
         self.host = host
         coordinator = SyncProviderCoordinator(
             host: host,
-            loadSettings: { [unowned self] in
+            loadSettings: { [weak self] in
+                guard let self else { return .default }
                 var settings = settings
                 settings.enabled = enabled
                 return settings
             },
             licenseGate: { nil },
-            policyGate: { [unowned self] in policy },
+            policyGate: { [weak self] in self?.policy },
             policyChanges: policyChanges.eraseToAnyPublisher(),
             licenseChanges: Empty().eraseToAnyPublisher(),
             journal: journal,

@@ -33,6 +33,10 @@ private struct ResetKeysRows: View {
                 Text("To reset your keys from this Mac, sign out, then sign in again.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+            } else if model.resetsAfterUpdating {
+                Text("To reset your keys from this Mac, update TablePro first.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             } else if model.isLoading {
                 HStack(spacing: 8) {
                     ProgressView()
@@ -137,7 +141,8 @@ private struct ResetKeysRows: View {
                 if model.cancelsWithoutRecoveryKey {
                     Button(String(localized: "Stop Reset…")) { model.pendingCancel = reset }
                         .disabled(model.work != nil)
-                } else {
+                }
+                if model.offersRecoveryKeyToCancel {
                     Button(String(localized: "Stop with Recovery Key…")) { model.cancelsWithRecoveryKey = ResetCancelRequest(reset: reset) }
                         .disabled(model.work != nil)
                 }

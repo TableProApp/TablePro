@@ -41,6 +41,10 @@ internal enum TeamLibraryAccess: Equatable, Sendable {
     case keyStopped(TeamKeyStop)
     // The items show, and this Mac takes no new key of the team.
     case keyEnded
+    // The items this Mac opens show and edits wait, until an update reads the team's newer key.
+    case updateNeeded
+    // As `rotationDue`, but the rotation waits for people whose newest keys this version can't read.
+    case rotationBlocked
 }
 
 // Who can start a stopped team key again (core ADR 0056, Teams).

@@ -120,6 +120,22 @@ class SessionStoreTest {
         }
 
     @Test
+    fun `work from before a disconnect does not dial again`() =
+        runTest {
+            val store = store()
+            store.connect("a")
+            val before = store.disconnects("a")
+            store.disconnect("a")
+
+            assertTrue(errorOf { store.connect("a", since = before) }.isCancelled)
+
+            assertEquals(1, dialed.size)
+            assertSame(SessionState.Closed, store.state("a").value)
+            store.connect("a", since = store.disconnects("a"))
+            assertEquals(2, dialed.size)
+        }
+
+    @Test
     fun `a new dial waits for the one given up`() =
         runTest {
             val store = store(givesUpAfter = 3.seconds)

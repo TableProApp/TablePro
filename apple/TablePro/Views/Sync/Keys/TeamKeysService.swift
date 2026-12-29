@@ -45,6 +45,8 @@ nonisolated internal struct TeamMemberKeys: Equatable, Sendable, Identifiable {
     let isYou: Bool
     let role: TeamRoleTag
     let status: MemberKeyStatusTag
+    // Whether they hold the current key, which `updateNeeded` does not say.
+    let isHolder: Bool
 
     var id: String { account }
 
@@ -89,6 +91,8 @@ nonisolated internal struct TeamKeysSnapshot: Equatable, Sendable {
     var holdersKnown = true
     // False until a pass read the team's roster, as right after the web portal made the team (core ADR 0120).
     var rosterKnown = true
+    // A newer key of the team, or of this account, is one only a newer TablePro reads (core ADR 0051, Key suites).
+    var needsUpdate = false
 
     func member(_ account: String) -> TeamMemberKeys? {
         members.first { $0.account == account }

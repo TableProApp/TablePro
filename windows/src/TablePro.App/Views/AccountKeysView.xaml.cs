@@ -207,10 +207,24 @@ public sealed partial class AccountKeysView : UserControl
                     ways.Add(ActionButton("KeysRecoverButton", "KeysUseRecoveryKeyButton", RecoverAsync));
                 }
 
+                var message = SyncText.LockMessage(locked.Cause);
+                if (locked.Cause == SyncLockCause.UpdateNeeded)
+                {
+                    ways.Add(ActionButton("KeysCheckAgain", "KeysCheckAgain", _page.CheckAgainAsync));
+                    if (_page.Pass is KeysPass.Failed offline)
+                    {
+                        message = Strings.Sentences(message, Strings.Error(offline.Error));
+                    }
+                    else if (_page.CheckedJustNow)
+                    {
+                        message = Strings.Sentences(message, Strings.Get("KeysCheckedJustNow"));
+                    }
+                }
+
                 StateHost.Children.Add(Card(
                     "KeysStateCard",
                     SyncText.LockTitle(locked.Cause),
-                    SyncText.LockMessage(locked.Cause),
+                    message,
                     ways.Count > 0 ? Actions([.. ways]) : null));
                 break;
             case KeyState.Approved:
@@ -377,10 +391,20 @@ public sealed partial class AccountKeysView : UserControl
 
         if (_resets.Pending is { } pending)
         {
-            var actions = new List<Button>
+            var actions = new List<Button>();
+            if (_resets.CancelsWithoutRecoveryKey)
             {
-                ActionButton("KeysResetCancel", "KeysResetCancelButton", () => CancelResetAsync(pending)),
-            };
+                actions.Add(ActionButton("KeysResetCancel", "KeysResetCancelButton", () => CancelResetAsync(pending)));
+            }
+
+            if (_resets.CancelsWithRecoveryKey)
+            {
+                actions.Add(ActionButton(
+                    _resets.CancelsWithoutRecoveryKey ? "KeysResetCancelWithKey" : "KeysResetCancel",
+                    _resets.CancelsWithoutRecoveryKey ? "KeysResetCancelWithKeyButton" : "KeysResetCancelButton",
+                    () => CancelResetWithKeyAsync(pending)));
+            }
+
             if (_resets.CanActivate(pending))
             {
                 actions.Add(ActionButton("KeysResetFinish", "KeysResetFinishButton", () => ActivateResetAsync(pending)));
@@ -406,6 +430,14 @@ public sealed partial class AccountKeysView : UserControl
                 "KeysResetSignOutFirst",
                 Strings.Get("KeysResetCardTitle"),
                 Strings.Get("KeysResetSignOutFirst"),
+                null));
+        }
+        else if (_resets.ResetsAfterUpdating)
+        {
+            ResetHost.Children.Add(Card(
+                "KeysResetUpdateFirst",
+                Strings.Get("KeysResetCardTitle"),
+                Strings.Get("KeysResetUpdateFirst"),
                 null));
         }
     }
@@ -456,21 +488,19 @@ public sealed partial class AccountKeysView : UserControl
 
     private async Task CancelResetAsync(PendingReset reset)
     {
-        if (_resets.CancelsWithoutRecoveryKey)
+        if (await KeyDialogs.ConfirmAsync(
+                this,
+                Strings.Get("KeysResetCancelTitle"),
+                Strings.Get("KeysResetCancelMessage"),
+                Strings.Get("KeysResetCancelButton"),
+                "KeysResetCancelDialog").ConfigureAwait(true))
         {
-            if (await KeyDialogs.ConfirmAsync(
-                    this,
-                    Strings.Get("KeysResetCancelTitle"),
-                    Strings.Get("KeysResetCancelMessage"),
-                    Strings.Get("KeysResetCancelButton"),
-                    "KeysResetCancelDialog").ConfigureAwait(true))
-            {
-                await _resets.CancelAsync(reset, null).ConfigureAwait(true);
-            }
-
-            return;
+            await _resets.CancelAsync(reset, null).ConfigureAwait(true);
         }
+    }
 
+    private async Task CancelResetWithKeyAsync(PendingReset reset)
+    {
         if (await KeyDialogs.AskRecoveryKeyAsync(
                 this,
                 Strings.Get("KeysResetCancelTitle"),

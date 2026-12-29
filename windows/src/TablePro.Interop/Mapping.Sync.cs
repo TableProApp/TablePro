@@ -108,6 +108,7 @@ internal static partial class Mapping
         Native.LockCauseTag.OwnAccountReset => SyncLockCause.OwnAccountReset,
         Native.LockCauseTag.AccountEnded => SyncLockCause.AccountEnded,
         Native.LockCauseTag.Unanchored => SyncLockCause.Unanchored,
+        Native.LockCauseTag.UpdateNeeded => SyncLockCause.UpdateNeeded,
         _ => SyncLockCause.PersonalStopped,
     };
 
