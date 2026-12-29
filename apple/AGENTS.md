@@ -45,6 +45,7 @@ Don't pass `SWIFT_VERSION=`, or turn on parallel testing or retries. Don't run `
 
 - **`main.swift` starts the app, and `MainMenuBuilder` builds the menus.** A SwiftUI `App` would replace them.
 - **Refreshing never clears what's on screen.** Fetch first, then swap. Show a spinner only when there's nothing yet, and keep the old data if it fails.
+- **Both apps ignore SIGPIPE at launch**, so a write to a closed connection fails with `EPIPE`. Write to a pipe with `write(contentsOf:)`: `FileHandle.write(_:)` raises an exception that ends the app. Plugin tests run without the app, so their fake servers ignore the signal too.
 - **`Task.cancel()` doesn't stop a C call.** Use `runCancellableBlocking`, and check `ConnectionAttemptRegistry` before you use a driver that arrives late.
 - **Stores, preferences and the Keychain go through `AppStorageEnvironment.shared`**, and names AppKit saves by go through `SplitViewAutosaveName.current(_:)`. Otherwise tests write into real data.
 - **Don't add test-only code to the app.** Pass the dependency in.
