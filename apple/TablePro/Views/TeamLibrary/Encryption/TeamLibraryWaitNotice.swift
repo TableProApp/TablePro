@@ -127,12 +127,7 @@ internal struct TeamLibraryWaitPresentation: Equatable {
         case .rotationBlocked:
             severity = .warning
             title = Self.format(String(localized: "Changes to “%@” are waiting"), wait)
-            detail = String(
-                localized: """
-                    The team key has to change first, and this version of TablePro can't read the newest keys of someone who holds \
-                    it. Team Settings says who.
-                    """
-            )
+            detail = TeamKeysFailureText.rotationBlocked
             action = team
         case .itemsInTheClear(let count):
             severity = .info

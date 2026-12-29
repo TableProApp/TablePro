@@ -436282,6 +436282,9 @@
         }
       }
     },
+    "Team Library holds an item this version can't read." : {
+
+    },
     "Team Library isn't available on this Mac right now." : {
       "localizations" : {
         "fr" : {
@@ -482171,7 +482174,7 @@
     "The team key ended on this Mac. Create a new team and share the items there." : {
 
     },
-    "The team key has to change first, and this version of TablePro can't read the newest keys of someone who holds it. Team Settings says who." : {
+    "The team key has to change first, and this version of TablePro can't read the newest keys of someone who holds it, so your edits wait here. Update TablePro. If it's already up to date, Team Settings says who it is." : {
 
     },
     "The team key needs to be rotated first." : {

@@ -308,6 +308,15 @@ internal enum TeamKeysFailureText {
         )
     }
 
+    nonisolated static var rotationBlocked: String {
+        String(
+            localized: """
+                The team key has to change first, and this version of TablePro can't read the newest keys of someone who holds it, so \
+                your edits wait here. Update TablePro. If it's already up to date, Team Settings says who it is.
+                """
+        )
+    }
+
     nonisolated static var accountChoice: String {
         String(
             localized: """
@@ -380,12 +389,9 @@ internal enum TeamKeysFailureText {
     private static func queryMove(_ code: String) -> String? {
         switch code {
         case "sync.team_library.rotation_blocked":
-            String(
-                localized: """
-                    The team key has to change first, and this version of TablePro can't read the newest keys of someone who holds \
-                    it. Team Settings says who.
-                    """
-            )
+            rotationBlocked
+        case "sync.team_library.malformed":
+            String(localized: "Team Library holds an item this version can't read.")
         case "sync.team_library.only_on_this_computer":
             String(
                 localized: """
