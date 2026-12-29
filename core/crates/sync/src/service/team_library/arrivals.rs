@@ -658,10 +658,16 @@ impl ServiceSync {
                     .filter(|base| live(base))
                     .map(|base| named(kind, &base.key.record_id)),
             );
+            let cut_short = if is_team {
+                Vec::new()
+            } else {
+                self.removals_cut_short(record).await?
+            };
             reading.deleted.extend(
                 bases
                     .iter()
                     .filter(|base| !live(base))
+                    .chain(&cut_short)
                     .map(|base| named(kind, &base.key.record_id)),
             );
             let name = KindName::of(record);
@@ -707,18 +713,28 @@ impl ServiceSync {
             );
             if word.kinds.contains(&record) {
                 reading.syncs(kind, &bases);
+            } else {
+                // One saved again since goes once TablePro Sync is on, as one that is agreed does.
+                let cut_short = self.removals_cut_short(record).await?;
+                reading
+                    .based
+                    .extend(cut_short.iter().map(|base| named(kind, &base.key.record_id)));
             }
             let of_kind = |key: &&RecordKey| key.kind.known() == Some(record);
             let unsure = word.unsure.iter().filter(of_kind);
             reading.held.extend(unsure.map(|key| named(kind, &key.record_id)));
-            // What TablePro Sync deleted here before the person turned it off counts too. One saved again since is in the
-            // bases as well, until the next fetch.
-            let tombstones = bases.iter().filter(|base| base.deleted.is_some()).map(|base| &base.key);
-            let deleted = word.deleted.iter().filter(of_kind).chain(tombstones);
+            // Saved again since, it is in the bases too, until the next fetch.
+            let deleted = word.deleted.iter().filter(of_kind);
             let deleted = deleted.map(|key| named(kind, &key.record_id));
             reading
                 .deleted
                 .extend(deleted.filter(|key| !reading.based.contains(key)));
+            // What TablePro Sync deleted here before the person turned it off. An iCloud file from before a move to it can
+            // still name the query, and says nothing newer.
+            let tombstones = bases.iter().filter(|base| base.deleted.is_some());
+            reading
+                .deleted
+                .extend(tombstones.map(|base| named(kind, &base.key.record_id)));
         }
         reading.word = Some(word);
         Ok(reading)

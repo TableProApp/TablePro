@@ -277,6 +277,7 @@ async fn drop_personal_rows(txn: &mut dyn StateTxn) -> Result<(), SyncError> {
     let scope = ScopeName::Personal;
     for table in [
         Table::Bases,
+        Table::PendingBases,
         Table::Held,
         Table::Deferred,
         Table::Approvals,
@@ -285,7 +286,7 @@ async fn drop_personal_rows(txn: &mut dyn StateTxn) -> Result<(), SyncError> {
     ] {
         for row in txn.scan(&RowRange::Scope(table, scope)).await? {
             let key = match &row {
-                Row::Base(row) => &row.key,
+                Row::Base(row) | Row::PendingBase(row) => &row.key,
                 Row::Held(row) => &row.key,
                 Row::Deferred(row) => &row.key,
                 Row::Approval(row) => &row.key,

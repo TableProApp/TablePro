@@ -389,9 +389,12 @@ impl ServiceSync {
                 });
             }
             ctx.report.pulled += page.records.len();
-            let writes = self.take_page(pull, adapters, page.records).await?;
+            let mut writes = self.take_page(pull, adapters, page.records).await?;
             ctx.report.store_refused.extend(writes.refused.iter().cloned());
             pull.cursor = next;
+            if caught_up && !pull.snapshot {
+                writes.cut_short = self.removals_read_again(pull).await?;
+            }
             if pull.snapshot {
                 if !writes.is_empty() {
                     self.commit_page(writes, None).await?;

@@ -14,6 +14,7 @@ mod harness;
 
 mod any_order;
 mod close;
+mod cut_short;
 mod delete;
 mod icloud;
 mod import;

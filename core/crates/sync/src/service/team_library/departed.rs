@@ -26,9 +26,9 @@ use crate::adapters::saved_queries::SavedQueryAdapter;
 use crate::api::adapter::LocalChange;
 use crate::api::control::PassReason;
 use crate::api::error::SyncError;
-use crate::api::ids::ScopeName;
+use crate::api::ids::{KindName, ScopeName};
 use crate::api::scopes::ScopesBody;
-use crate::api::state::{BaseRow, RowKey};
+use crate::api::state::{BaseRow, Row, RowKey, RowRange, Table};
 use crate::api::team_library::{LibraryPlace, TeamItemRef, TeamLibraryError};
 use crate::engine::{Adapters, QueryCarrier};
 
@@ -188,10 +188,27 @@ impl ServiceSync {
         let mut bases = Vec::new();
         if word.as_ref().is_none_or(|word| !word.kinds.contains(&kind)) {
             bases = self.bases_in(ScopeName::Personal, kind).await?;
+            let cut_short = self.removals_cut_short(kind).await?;
+            bases.retain(|base| !cut_short.iter().any(|removal| removal.key == base.key));
+            bases.extend(cut_short);
         }
         let of_kind = |base: &&BaseRow| base.key.kind.known() == Some(kind);
         bases.extend(word.iter().flat_map(|word| word.bases.iter().filter(of_kind).cloned()));
         Ok(Some(bases))
+    }
+
+    // What a pull of TablePro Sync took out of My Queries and did not commit, as when the person turned personal sync off
+    // or the app ended in between. The next pull settles it, which may never come.
+    pub(in crate::service) async fn removals_cut_short(&self, kind: Kind) -> Result<Vec<BaseRow>, SyncError> {
+        let range = RowRange::ScopeKind(Table::PendingBases, ScopeName::Personal, KindName::of(kind));
+        let rows = begin(&self.state).await?.scan(&range).await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::PendingBase(base) if base.deleted.is_some() => Some(base),
+                _ => None,
+            })
+            .collect())
     }
 
     // The departures whose place no longer has the item, by what the state and iCloud say now. Each is noted with the

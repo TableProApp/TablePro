@@ -79,10 +79,14 @@ impl ConnectionStanding for Standings {
     }
 }
 
+// Runs once, as a pull is about to take something out of My Queries. The write fails when it answers false.
+pub type OnRemoval = Arc<Mutex<Option<Box<dyn FnOnce() -> bool + Send>>>>;
+
 // My Queries whose file refuses a kind's writes while told to, as a full disk does.
 struct Refusing {
     inner: Arc<dyn RecordAdapter>,
     refused: Arc<Mutex<Option<Kind>>>,
+    on_removal: OnRemoval,
 }
 
 #[async_trait]
@@ -105,7 +109,14 @@ impl RecordAdapter for Refusing {
 
     async fn apply(&self, scope: ScopeName, changes: Vec<LocalChange>) -> Result<StoreStamp, AdapterError> {
         let writes = changes.iter().any(|change| matches!(change, LocalChange::Put { .. }));
-        if writes && *self.refused.lock().unwrap() == Some(self.inner.kind()) {
+        let removes = changes
+            .iter()
+            .any(|change| matches!(change, LocalChange::Delete { .. }));
+        let on_removal = self.on_removal.lock().unwrap().take_if(|_| removes);
+        let fails = on_removal.is_some_and(|run| !run());
+        // What it spawned runs up to its first wait.
+        tokio::task::yield_now().await;
+        if fails || (writes && *self.refused.lock().unwrap() == Some(self.inner.kind())) {
             return Err(AdapterError::Store {
                 store: "saved_queries.db".to_owned(),
                 detail: "disk full".to_owned(),
@@ -133,6 +144,7 @@ pub struct Mac {
     pub standings: Arc<Standings>,
     // The kind of My Queries whose writes fail.
     pub refuse_personal: Arc<Mutex<Option<Kind>>>,
+    pub on_removal: OnRemoval,
     pub sign_in: Arc<Toggle>,
     // What the managed policy says of this sign-in's server.
     pub policy_allows: Arc<AtomicBool>,
@@ -259,6 +271,17 @@ impl Mac {
         (mac, cut)
     }
 
+    // A Mac whose state file loses its next commit while the flag is set, as when the app dies before it.
+    pub async fn dying(server: &Arc<FakeServer>, row: &str, dir: &std::path::Path) -> (Self, Arc<AtomicBool>) {
+        let state = MemoryStateFiles::new()
+            .open(crate::harness::identity(row))
+            .await
+            .unwrap();
+        let state = Crashing::new(state);
+        let dies = Arc::clone(&state.armed);
+        (Self::open(server, row, dir, Some(state), None).await, dies)
+    }
+
     // The same device after a quit: its state file and its store's file, a new engine over them.
     pub async fn reopen(self, server: &Arc<FakeServer>, row: &str, dir: &std::path::Path) -> Self {
         let state = Arc::clone(&self.device.state);
@@ -272,9 +295,19 @@ impl Mac {
 
     // The same, once the person turned personal sync off.
     pub async fn reopen_with_sync_off(self, server: &Arc<FakeServer>, row: &str, dir: &std::path::Path) -> Self {
+        self.reopen_carried_by(QueryCarrier::this_computer(false), server, row, dir)
+            .await
+    }
+
+    pub async fn reopen_carried_by(
+        self,
+        carrier: QueryCarrier,
+        server: &Arc<FakeServer>,
+        row: &str,
+        dir: &std::path::Path,
+    ) -> Self {
         let state = Arc::clone(&self.device.state);
         drop(self);
-        let carrier = QueryCarrier::this_computer(false);
         Self::open(server, row, dir, Some(state), Some(carrier)).await
     }
 
@@ -309,10 +342,14 @@ impl Mac {
         let saved = SavedQueryDatabase::open(&paths).await.unwrap();
         let standings = Arc::<Standings>::default();
         let refuse_personal = Arc::<Mutex<Option<Kind>>>::default();
+        let on_removal = OnRemoval::default();
         let connections = Arc::clone(&standings) as Arc<dyn ConnectionStanding>;
         for inner in SavedQueryAdapter::all(&saved, Some(connections)) {
-            let refused = Arc::clone(&refuse_personal);
-            builder = builder.extra_adapter(Arc::new(Refusing { inner, refused }));
+            builder = builder.extra_adapter(Arc::new(Refusing {
+                inner,
+                refused: Arc::clone(&refuse_personal),
+                on_removal: Arc::clone(&on_removal),
+            }));
         }
         if let Some(state) = state {
             builder = builder.state(state);
@@ -337,6 +374,7 @@ impl Mac {
             saved,
             standings,
             refuse_personal,
+            on_removal,
             sign_in,
             policy_allows,
             paths,

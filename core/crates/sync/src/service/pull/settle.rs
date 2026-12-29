@@ -13,7 +13,7 @@ use super::super::library_seal::is_team_data;
 use super::super::team_library::{against_deletion, colliding_ids, library_kind};
 use super::super::{ServiceSync, begin};
 use super::Pull;
-use super::commit::{PageWrites, tell_writers, writers_of};
+use super::commit::{PageWrites, lands_first, tell_writers, writers_of};
 use super::waiting::{held, keep_repairs, kept_copy_base};
 use crate::adapters::approval::{self, Split};
 use crate::adapters::{conflict, local_view, unsettled};
@@ -42,7 +42,8 @@ struct SettleInputs {
 }
 
 // A kill between the stores' write and the page's commit leaves an item in the store that no base names, which would read
-// as the person's edit. What the page meant to agree on stands for the base while the store still holds it.
+// as the person's edit, or takes one out that a base still names, which would read as their deletion. What the page
+// meant to agree on stands for the base while the store is as the page left it.
 fn landed<'a>(landing: Option<&'a BaseRow>, stored: Option<&serde_json::Value>) -> Option<&'a BaseRow> {
     landing.filter(|base| match stored {
         Some(fields) => base.deleted.is_none() && base.fields.as_ref() == Some(fields),
@@ -669,7 +670,7 @@ impl ServiceSync {
             if let Some(Row::Base(base)) = txn.get(&RowKey::Base(key.clone())).await? {
                 inputs.bases.insert(key.clone(), base);
             }
-            if is_team_data(key.scope, &key.kind)
+            if lands_first(key)
                 && let Some(Row::PendingBase(base)) = txn.get(&RowKey::PendingBase(key.clone())).await?
             {
                 inputs.landing.insert(key.clone(), base);
