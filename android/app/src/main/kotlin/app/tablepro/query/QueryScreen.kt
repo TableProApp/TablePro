@@ -358,6 +358,8 @@ internal fun TransactionEnd(
         stringResource(if (ended) R.string.transaction_committed else R.string.transaction_rolled_back)
     val currentOnShow by rememberUpdatedState(onShow)
     LaunchedEffect(ended) {
+        // What the run before said has been read, and would hold this back for seconds.
+        snackbar.currentSnackbarData?.dismiss()
         scope.launch { snackbar.showSnackbar(words) }
         currentOnShow()
     }

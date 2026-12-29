@@ -745,6 +745,26 @@ async fn a_result_traces_to_the_table_it_reads() {
     assert_eq!(origins(&found), [origin("app", "t", "id")]);
 }
 
+// 25.4 can resolve the name again for the lookup there, and find a table the result was not read from.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_result_read_at_read_committed_has_no_table() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    setup(connection.as_ref(), &["CREATE TABLE t (id int PRIMARY KEY)"]).await;
+    let editor = session(connection.as_ref()).await;
+    let read = "SELECT id FROM t";
+
+    run_ok(editor.as_ref(), "SET default_transaction_isolation = 'read committed'").await;
+    assert_eq!(origins(&run_ok(editor.as_ref(), read).await), [None]);
+
+    run_ok(editor.as_ref(), "SET default_transaction_isolation = 'serializable'").await;
+    assert_eq!(
+        origins(&run_ok(editor.as_ref(), read).await),
+        [origin("public", "t", "id")]
+    );
+}
+
 // What lets the origin lookup go without PostgreSQL's pg_locks check.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires docker"]
@@ -761,7 +781,7 @@ async fn a_transaction_resolves_a_name_to_the_table_it_first_read() {
 
     run_ok(
         editor.as_ref(),
-        "SET search_path = app, public; BEGIN ISOLATION LEVEL READ COMMITTED; SELECT id FROM t",
+        "SET search_path = app, public; BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT id FROM t",
     )
     .await;
     setup(connection.as_ref(), &["CREATE TABLE app.t (id int PRIMARY KEY)"]).await;
