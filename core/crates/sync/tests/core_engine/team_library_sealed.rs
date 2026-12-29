@@ -1766,7 +1766,7 @@ async fn mover(world: &World) -> (Device, Arc<MemoryAdapter>) {
     (editor, queries)
 }
 
-fn moving(from: LibraryPlace, to: LibraryPlace, query: u128) -> QueryMove {
+pub(super) fn moving(from: LibraryPlace, to: LibraryPlace, query: u128) -> QueryMove {
     QueryMove {
         from,
         to,
