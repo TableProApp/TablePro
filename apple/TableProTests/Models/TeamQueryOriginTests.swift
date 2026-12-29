@@ -37,6 +37,14 @@ struct TeamQueryOriginTests {
         #expect(restored.content.isTeamQueryDirty)
     }
 
+    @Test("A restored tab that lost its long text lets go of the team's query, so Save can't empty it")
+    func lostText() {
+        var persisted = Self.tab(text: "").toPersistedTab()
+        persisted.overflowFileName = "missing.sql"
+
+        #expect(QueryTab(from: persisted, defaultPageSize: 1_000).content.teamOrigin == nil)
+    }
+
     @Test("A teammate's version shows in a clean tab, and never over the person's own SQL")
     func followsTheTeam() throws {
         let origin = TeamQueryOrigin(QueryMoveFixture.teamQuery("q1"))

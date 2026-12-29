@@ -1,4 +1,5 @@
 import SwiftUI
+import TableProFFI
 import TableProImport
 import TableProPluginKit
 import TableProUtilities
@@ -340,7 +341,7 @@ internal struct QueriesNavigatorView: View {
             HStack(spacing: 6) {
                 Text(node.name)
                     .lineLimit(1)
-                if let detail = node.mark.map(QueryMoveText.label) ?? node.query?.lastWriter {
+                if let detail = node.mark.map({ QueryMoveText.label(for: $0) }) ?? node.query?.lastWriter {
                     Text(detail)
                         .font(.caption)
                         .foregroundStyle(.secondary)

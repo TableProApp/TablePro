@@ -189,7 +189,8 @@ struct QueryTab: Identifiable, Equatable {
             unrepeatableCall: persisted.unrepeatableCall,
             sourceFileURL: persisted.sourceFileURL,
             sourceFileEncoding: persisted.sourceFileEncoding,
-            teamOrigin: persisted.teamOrigin
+            // Without its text back, a tab still tied to the team's query would save an empty one over it.
+            teamOrigin: persisted.overflowFileName != nil && persisted.query.isEmpty ? nil : persisted.teamOrigin
         )
         self.execution = TabExecutionState()
         self.tableContext = TabTableContext(

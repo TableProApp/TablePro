@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProFFI
 import TableProUtilities
 
 internal struct TeamLibraryNode: Equatable, Identifiable {

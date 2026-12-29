@@ -134,7 +134,7 @@ internal final class QueryMoveFlow {
         on undoManager: UndoManager?,
         window: NSWindow?
     ) {
-        guard let destination = request.teamIDs.first.map(library.destination) else { return }
+        guard let destination = request.teamIDs.first.map({ library.destination($0) }) else { return }
         register(named: name, on: undoManager) { [weak undoManager, weak window] flow in
             MainActor.assumeIsolated {
                 flow.registerRedo(of: request, named: name, on: undoManager, window: window)
@@ -148,7 +148,7 @@ internal final class QueryMoveFlow {
     }
 
     private func registerRedo(of request: QueryMoveRequest, named name: String, on undoManager: UndoManager?, window: NSWindow?) {
-        guard let destination = request.teamIDs.first.map(library.destination) else { return }
+        guard let destination = request.teamIDs.first.map({ library.destination($0) }) else { return }
         register(named: name, on: undoManager) { [weak undoManager, weak window] flow in
             MainActor.assumeIsolated {
                 flow.registerUndo(of: request, named: name, on: undoManager, window: window)
@@ -244,7 +244,7 @@ internal final class QueryMoveFlow {
     }
 
     private func destination(of entry: QueryMoveEntry) -> TeamLibraryDestination? {
-        [entry.from, entry.to].lazy.compactMap(\.teamID).first.map(library.destination)
+        [entry.from, entry.to].lazy.compactMap(\.teamID).first.map { library.destination($0) }
     }
 
     private func fail(_ entry: QueryMoveEntry, _ failure: SavedQueryFailure, window: NSWindow?) async {

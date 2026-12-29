@@ -4,10 +4,10 @@
 //
 
 import Foundation
+@testable import TablePro
+import TableProFFI
 import TableProPluginKit
 import Testing
-
-@testable import TablePro
 
 struct FavoritesMenuSpecTests {
     private func context(

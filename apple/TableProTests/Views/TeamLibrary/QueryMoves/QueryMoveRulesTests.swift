@@ -63,10 +63,10 @@ struct QueryMoveRulesTests {
 
     @Test("An item on its way starts no other move, and one whose move is over does", arguments: [
         (QueryMoveStateTag.waiting, false),
-        (.blocked(code: "sync.team_library.pull_only"), false),
+        (QueryMoveStateTag.blocked(code: "sync.team_library.pull_only"), false),
         (QueryMoveFixture.differs(), false),
-        (.refused(code: "too_large", keptBoth: false), true),
-        (.cameBack, true)
+        (QueryMoveStateTag.refused(code: "too_large", keptBoth: false), true),
+        (QueryMoveStateTag.cameBack, true)
     ])
     func itemsOnTheirWay(state: QueryMoveStateTag, moves: Bool) throws {
         let list = QueryMoveList(entries: [Fixture.entry("q1", state, from: .team(Fixture.acme), to: .myQueries)])

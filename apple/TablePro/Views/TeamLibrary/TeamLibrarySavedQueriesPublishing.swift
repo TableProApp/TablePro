@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import TableProFFI
 
 // One publish of every saved query and folder for the Favorites menu and File > Publish Saved Queries to Team.
 @MainActor
