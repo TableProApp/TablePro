@@ -251,10 +251,10 @@ async fn read_last_icloud(
             None
         }
     };
-    if let (Some(carrier), Some(state)) = (carrier, &state) {
-        if let Err(error) = tell_last_file(state.as_ref(), &carrier).await {
-            tracing::warn!(code = error.code(), "the last iCloud file named no saved queries");
-        }
+    if let (Some(carrier), Some(state)) = (carrier, &state)
+        && let Err(error) = tell_last_file(state.as_ref(), &carrier).await
+    {
+        tracing::warn!(code = error.code(), "the last iCloud file named no saved queries");
     }
     if let Some(marks) = marks
         && let Err(error) = marks.owners_from(state.as_deref()).await
