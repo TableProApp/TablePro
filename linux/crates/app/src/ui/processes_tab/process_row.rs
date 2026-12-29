@@ -81,17 +81,6 @@ impl LiveRow for ProcessRow {
             .into()
     }
 
-    fn look(&self, column: ProcessColumn) -> Option<Look> {
-        if column != ProcessColumn::Id {
-            return None;
-        }
-        let process = self.imp().process.borrow();
-        let is_number = process
-            .as_ref()
-            .is_some_and(|process| process.id.parse::<i64>().is_ok());
-        Some(if is_number { Look::Number } else { Look::Text })
-    }
-
     fn connect_changed(&self, changed: impl Fn(&Self) + 'static) -> glib::SignalHandlerId {
         self.connect_revision_notify(changed)
     }

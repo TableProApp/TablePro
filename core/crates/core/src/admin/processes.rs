@@ -75,6 +75,8 @@ pub enum ProcessActivity {
 /// without the privilege to read it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerProcess {
+    /// The server's own name for it, a number on most engines. An app shows it and compares it, and a dialect checks its
+    /// form before it goes into a statement.
     pub id: String,
     /// What tells this session from a later one the server gives the same id, absent where the server hides it.
     pub session_key: Option<String>,
@@ -285,13 +287,12 @@ pub(super) fn text_of(value: &Value) -> Option<String> {
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
-pub(super) fn id_of(value: &Value) -> Option<String> {
+fn id_of(value: &Value) -> Option<String> {
     match value {
         Value::Int32(integer) => Some(integer.to_string()),
         Value::Int(integer) => Some(integer.to_string()),
         Value::UInt(integer) => Some(integer.to_string()),
-        Value::Text(_) | Value::Bytes(_) => text_of(value),
-        _ => None,
+        _ => text_of(value),
     }
 }
 
@@ -456,16 +457,19 @@ mod tests {
     }
 
     #[test]
-    fn a_session_id_accepts_integers_text_and_bytes_and_rejects_empty_or_other_values() {
-        assert_eq!(id_of(&Value::Int32(7)).as_deref(), Some("7"));
-        assert_eq!(id_of(&Value::Int(42)).as_deref(), Some("42"));
-        assert_eq!(id_of(&Value::UInt(99)).as_deref(), Some("99"));
-        assert_eq!(id_of(&text(" 18f40a2b ")).as_deref(), Some("18f40a2b"));
-        assert_eq!(id_of(&Value::Bytes(b"deadbeef".to_vec())).as_deref(), Some("deadbeef"));
-        assert_eq!(id_of(&Value::Null), None);
-        assert_eq!(id_of(&text("   ")), None);
-        assert_eq!(id_of(&Value::Float64(1.5)), None);
-        assert_eq!(id_of(&Value::Bool(true)), None);
+    fn an_id_is_kept_as_the_server_words_it() {
+        for (value, id) in [
+            (Value::Int32(7), Some("7")),
+            (Value::UInt(u64::MAX), Some("18446744073709551615")),
+            (
+                text("18f5d7b8b965d4ea0000000000000001"),
+                Some("18f5d7b8b965d4ea0000000000000001"),
+            ),
+            (text(" "), None),
+            (Value::Null, None),
+        ] {
+            assert_eq!(id_of(&value).as_deref(), id, "{value:?}");
+        }
     }
 
     #[test]

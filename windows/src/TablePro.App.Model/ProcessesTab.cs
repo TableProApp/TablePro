@@ -419,7 +419,7 @@ public sealed class ProcessesTab : IWorkspaceTab
 
         Comparison<ServerProcessInfo> compare = order.Column switch
         {
-            ProcessColumn.Id => CompareProcessId,
+            ProcessColumn.Id => CompareId,
             ProcessColumn.OpenTransactions => (left, right) => Nullable.Compare(left.OpenTransactions, right.OpenTransactions),
             ProcessColumn.Seconds => (left, right) => Nullable.Compare(left.Seconds, right.Seconds),
             _ => (left, right) => StringComparer.CurrentCultureIgnoreCase.Compare(
@@ -431,17 +431,11 @@ public sealed class ProcessesTab : IWorkspaceTab
             : [.. listed.OrderByDescending(process => process, comparer)];
     }
 
-    private static int CompareProcessId(ServerProcessInfo left, ServerProcessInfo right)
+    // A shorter number is the smaller one, and hexadecimal ids are all as long.
+    private static int CompareId(ServerProcessInfo left, ServerProcessInfo right)
     {
-        var leftIsNumber = long.TryParse(left.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var leftNumber);
-        var rightIsNumber = long.TryParse(right.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var rightNumber);
-        return (leftIsNumber, rightIsNumber) switch
-        {
-            (true, true) => leftNumber.CompareTo(rightNumber),
-            (true, false) => -1,
-            (false, true) => 1,
-            (false, false) => StringComparer.Ordinal.Compare(left.Id, right.Id),
-        };
+        var byLength = left.Id.Length.CompareTo(right.Id.Length);
+        return byLength != 0 ? byLength : string.CompareOrdinal(left.Id, right.Id);
     }
 
     private void SetSelected(ServerProcessInfo? process)

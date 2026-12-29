@@ -23,6 +23,7 @@ use tablepro_core::sql_syntax::{
 use tablepro_core::statement::{BoundParam, ParamType};
 use tablepro_core::value::{Temporal, Value};
 
+use crate::cockroach_activity::CockroachActivity;
 use crate::codec::{array_text, high_char};
 use crate::driver::COCKROACH_EXPLAIN_VARIANTS;
 use crate::dump::{CockroachImport, PgDump};
@@ -216,7 +217,10 @@ impl SqlDialect for PgDialect {
     }
 
     fn activity(&self) -> Option<&dyn ActivityDialect> {
-        Some(self as &dyn ActivityDialect)
+        match self.product {
+            ServerProduct::PostgreSql => Some(self),
+            ServerProduct::CockroachDb => Some(&CockroachActivity),
+        }
     }
 
     fn dump(&self) -> Option<&dyn DumpDialect> {

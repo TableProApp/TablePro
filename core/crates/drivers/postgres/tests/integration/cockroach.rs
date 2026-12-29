@@ -12,9 +12,9 @@ use tablepro_core::meta::{IndexInfo, IndexKey, ObjectScope, RowCountEstimate, Ta
 use tablepro_core::plan::parse;
 use tablepro_core::statement::GuardedStatement;
 use tablepro_core::{
-    Connection, Credentials, DriverError, EditorSession, ErrorCategory, NetworkEndpoint, ReadStatement, RunEnd,
-    RunOptions, StatementOutcome, TableRef, TlsConfig, TransactionState, Transport, UserSql, Value, WorkspaceSettings,
-    WriteKind,
+    Connection, Credentials, DriverError, EditorSession, ErrorCategory, NetworkEndpoint, ReadStatement, RowLimit,
+    RunEnd, RunOptions, StatementOutcome, TableRef, TlsConfig, TransactionState, Transport, UserSql, Value,
+    WorkspaceSettings, WriteKind,
 };
 use tablepro_net::LocalSocketTransport;
 use tablepro_test_fixtures::{CockroachFixture, CockroachPoolerFixture};
@@ -794,98 +794,118 @@ async fn a_transaction_resolves_a_name_to_the_table_it_first_read() {
     assert_eq!(after.rows(), [[Value::Text("f".to_owned())]]);
 }
 
+async fn sessions(connection: &dyn Connection, activity: &dyn ActivityDialect) -> Vec<ServerProcess> {
+    let listing = statement(&activity.processes_sql());
+    let result = connection
+        .query_bound(&listing, RowLimit::EDITOR_DEFAULT, within(CALL))
+        .await
+        .expect("the sessions");
+    ProcessList::read(activity, &result).expect("a list with ids").processes
+}
+
+async fn listed_as(connection: &dyn Connection, id: &str, activity: ProcessActivity) -> ServerProcess {
+    let dialect = connection.dialect();
+    let dialect = dialect.activity().expect("a session list");
+    let shown = async {
+        loop {
+            let listed = sessions(connection, dialect).await;
+            if let Some(process) = listed
+                .into_iter()
+                .find(|process| process.id == id && process.activity == activity)
+            {
+                return process;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    tokio::time::timeout(CALL, shown)
+        .await
+        .expect("the session in its state")
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires docker"]
-async fn server_sessions_are_listed_and_can_be_cancelled_and_ended() {
+async fn a_statement_is_cancelled_then_its_open_transaction_ended() {
     let fixture = start().await;
     let connection = connect(&fixture, false).await;
+    let connection = connection.as_ref();
     let dialect = connection.dialect();
-    let activity = dialect.activity().expect("CockroachDB offers server sessions");
-    assert_eq!(activity.lock_waits_sql(), None);
-    assert_eq!(activity.uptime_sql(), None);
-
-    let worker = session(connection.as_ref()).await;
-    let admin = session(connection.as_ref()).await;
-    let worker_id = text(&run_ok(worker.as_ref(), "SHOW session_id").await.rows()[0][0]);
-
-    async fn list_sessions(connection: &dyn Connection, activity: &dyn ActivityDialect) -> Vec<ServerProcess> {
-        let result = connection
-            .query_bound(
-                &statement(&activity.processes_sql()),
-                tablepro_core::RowLimit::EDITOR_DEFAULT,
-                within(CALL),
-            )
-            .await
-            .expect("the cluster sessions");
-        ProcessList::read(activity, &result).expect("a list with ids").processes
-    }
+    let activity = dialect.activity().expect("a session list");
+    let worker = session(connection).await;
+    let admin = session(connection).await;
+    let id = text(&run_ok(worker.as_ref(), "SHOW session_id").await.rows()[0][0]);
+    let order = |action, process: &ServerProcess| activity.process_action_sql(action, process).expect("a statement");
 
     let cancelling = async {
-        let running = tokio::time::timeout(CALL, async {
-            loop {
-                if let Some(process) = list_sessions(connection.as_ref(), activity)
-                    .await
-                    .into_iter()
-                    .find(|p| p.id == worker_id && p.activity == ProcessActivity::Running && p.statement_key.is_some())
-                {
-                    return process;
-                }
-                tokio::time::sleep(Duration::from_millis(50)).await;
-            }
-        })
-        .await
-        .expect("the running session");
-        assert!(running.takes(ProcessAction::Cancel));
-        let cancel_sql = activity
-            .process_action_sql(ProcessAction::Cancel, &running)
-            .expect("cancel SQL");
-        let events = run_ok(admin.as_ref(), &cancel_sql).await;
-        assert!(activity.process_action_reached(events.rows().first().and_then(|row| row.first())));
+        let running = listed_as(connection, &id, ProcessActivity::Running).await;
+        assert_eq!(running.query.as_deref(), Some("SELECT pg_sleep(60)"));
+        assert!(running.seconds.is_some() && running.takes(ProcessAction::Cancel));
+        run_ok(admin.as_ref(), &order(ProcessAction::Cancel, &running)).await;
         running
     };
     let ((summary, _), cancelled) = tokio::join!(run(worker.as_ref(), "SELECT pg_sleep(60)"), cancelling);
     assert!(matches!(summary.end, RunEnd::Failed(_)), "{:?}", summary.end);
 
-    let (late_cancel, _) = run(
-        admin.as_ref(),
-        &activity
-            .process_action_sql(ProcessAction::Cancel, &cancelled)
-            .expect("cancel SQL"),
-    )
-    .await;
+    let idle = listed_as(connection, &id, ProcessActivity::Idle).await;
+    assert_eq!((idle.seconds, idle.takes(ProcessAction::Cancel)), (None, false));
+    run_ok(worker.as_ref(), "BEGIN").await;
+    let open = listed_as(connection, &id, ProcessActivity::IdleInTransaction).await;
+    assert!(open.is_still(&cancelled, ProcessAction::Terminate));
+    run_ok(admin.as_ref(), &order(ProcessAction::Terminate, &open)).await;
+
+    for late in [
+        order(ProcessAction::Cancel, &cancelled),
+        order(ProcessAction::Terminate, &open),
+    ] {
+        let missed = async {
+            loop {
+                match run(admin.as_ref(), &late).await.0.end {
+                    RunEnd::Failed(error) if activity.process_action_missed(&error) => return,
+                    // The server takes a second order until the session is gone.
+                    RunEnd::Completed => tokio::time::sleep(Duration::from_millis(50)).await,
+                    end => panic!("{late}: {end:?}"),
+                }
+            }
+        };
+        tokio::time::timeout(CALL, missed).await.expect("a target already gone");
+    }
     assert!(
-        matches!(&late_cancel.end, RunEnd::Failed(error) if activity.process_action_missed(error)),
-        "{:?}",
-        late_cancel.end
-    );
-
-    let listed = list_sessions(connection.as_ref(), activity)
-        .await
-        .into_iter()
-        .find(|p| p.id == worker_id)
-        .expect("the idle session");
-    let terminate_sql = activity
-        .process_action_sql(ProcessAction::Terminate, &listed)
-        .expect("terminate SQL");
-    let events = run_ok(admin.as_ref(), &terminate_sql).await;
-    assert!(activity.process_action_reached(events.rows().first().and_then(|row| row.first())));
-
-    tokio::time::timeout(CALL, async {
-        while list_sessions(connection.as_ref(), activity)
+        !sessions(connection, activity)
             .await
             .iter()
-            .any(|p| p.id == worker_id)
-        {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .expect("the session ended");
+            .any(|process| process.id == id)
+    );
+}
 
-    let (late_terminate, _) = run(admin.as_ref(), &terminate_sql).await;
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_function_ahead_of_the_catalog_does_not_change_the_session_list() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let connection = connection.as_ref();
+    let dialect = connection.dialect();
+    let activity = dialect.activity().expect("a session list");
+    let admin = session(connection).await;
+    let own = text(&run_ok(admin.as_ref(), "SHOW session_id").await.rows()[0][0]);
+    let worker = session(connection).await;
+    let other = text(&run_ok(worker.as_ref(), "SHOW session_id").await.rows()[0][0]);
+    for sql in [
+        "CREATE SCHEMA ahead",
+        "CREATE FUNCTION ahead.\"left\"(a text, b int) RETURNS text LANGUAGE SQL AS $$ SELECT 'ahead' $$",
+        "SET search_path = ahead, pg_catalog",
+    ] {
+        run_ok(admin.as_ref(), sql).await;
+    }
+
+    let rows = run_ok(admin.as_ref(), &activity.processes_sql()).await.rows();
+
+    let row = rows
+        .iter()
+        .find(|row| text(&row[0]) == other)
+        .expect("the other session");
+    assert_ne!(text(row.last().expect("the statement")), "ahead");
     assert!(
-        matches!(&late_terminate.end, RunEnd::Failed(error) if activity.process_action_missed(error)),
-        "{:?}",
-        late_terminate.end
+        !rows.iter().any(|row| text(&row[0]) == own),
+        "the reading session is left out"
     );
 }

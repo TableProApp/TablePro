@@ -73,18 +73,18 @@ public sealed class ProcessesTabTests
     }
 
     [Fact]
-    public async Task IdsSortNumericallyWhenBothAreNumbersAndOrdinallyOtherwise()
+    public async Task IdsSortAsNumbersAndHexadecimalOnesByTheirDigits()
     {
         await _tab.LoadAsync();
         _tab.Sort(new ProcessOrder(ProcessColumn.Id, Ascending: true));
         Assert.Equal<string>(["7", "8", "30"], _tab.Rows.Select(row => row.Id));
 
         var hexA = Process("18f40a", "h1", "SELECT 1", seconds: 1);
-        var hexB = Process("18f40B", "h2", "SELECT 2", seconds: 2);
+        var hexB = Process("18f40b", "h2", "SELECT 2", seconds: 2);
         var hexC = Process("09a001", "h3", "SELECT 3", seconds: 3);
         _server.Lists.Enqueue([hexB, hexA, hexC]);
         await _tab.LoadAsync();
-        Assert.Equal<string>(["09a001", "18f40B", "18f40a"], _tab.Rows.Select(row => row.Id));
+        Assert.Equal<string>(["09a001", "18f40a", "18f40b"], _tab.Rows.Select(row => row.Id));
     }
 
     [Fact]

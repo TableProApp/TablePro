@@ -35,10 +35,6 @@ pub(super) trait LiveRow: IsA<glib::Object> {
 
     fn cell(&self, column: Self::Column) -> CellText;
 
-    fn look(&self, _column: Self::Column) -> Option<Look> {
-        None
-    }
-
     fn connect_changed(&self, changed: impl Fn(&Self) + 'static) -> glib::SignalHandlerId;
 }
 
@@ -80,37 +76,22 @@ pub(super) fn build_column<R: LiveRow>(column: R::Column, title: &str, look: Loo
         .build()
 }
 
-fn apply_look(label: &gtk::Label, look: Look) {
-    match look {
-        Look::Text => {
-            label.set_xalign(0.0);
-            label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            label.remove_css_class("numeric");
-            label.remove_css_class("monospace");
-        }
-        Look::Number => {
-            label.set_xalign(1.0);
-            // Part of a number reads as another number.
-            label.set_ellipsize(gtk::pango::EllipsizeMode::None);
-            label.add_css_class("numeric");
-            label.remove_css_class("monospace");
-        }
-        Look::Statement => {
-            label.set_xalign(0.0);
-            label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            label.remove_css_class("numeric");
-            label.add_css_class("monospace");
-        }
-    }
-}
-
 fn set_up_cell<R: LiveRow>(cell: &gtk::ColumnViewCell, column: R::Column, look: Look) {
     let label = gtk::Label::builder()
         .xalign(0.0)
         .ellipsize(gtk::pango::EllipsizeMode::End)
         .single_line_mode(true)
         .build();
-    apply_look(&label, look);
+    match look {
+        Look::Text => {}
+        Look::Number => {
+            label.set_xalign(1.0);
+            // Part of a number reads as another number.
+            label.set_ellipsize(gtk::pango::EllipsizeMode::None);
+            label.add_css_class("numeric");
+        }
+        Look::Statement => label.add_css_class("monospace"),
+    }
     cell.set_child(Some(&label));
     let label = label.downgrade();
     // The handler on the row the cell shows, dropped with it.
@@ -133,8 +114,6 @@ fn show_cell<R: LiveRow>(label: &glib::WeakRef<gtk::Label>, row: &R, column: R::
         return;
     };
     let CellText { text, note } = row.cell(column);
-    let look = row.look(column).unwrap_or(look);
-    apply_look(&label, look);
     if label.label() == text {
         return;
     }
