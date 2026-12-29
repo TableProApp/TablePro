@@ -85,7 +85,7 @@ final class OpenQuicklyCommandUITests: UITestCase {
         app.children(matching: .any).matching(identifier: "quick-switcher-panel").firstMatch
     }
 
-    // A segment carries its selection in its value, 1 or 0; `isSelected` covers tabs on macOS 27.
+    // Before macOS 27 a segment is a radio button, which carries its selection in its value alone, 1 or 0.
     private func isSelected(_ segment: XCUIElement) -> Bool {
         segment.isSelected || (segment.value as? NSNumber)?.intValue == 1
     }

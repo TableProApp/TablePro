@@ -29,12 +29,11 @@ struct ViewSwitcherStyleTests {
     }
 
     @Test(
-        "A view switcher keeps its size, with the tabs role on macOS 27",
-        arguments: [ControlSize.small, .large]
+        "A view switcher takes the size it is given, with the tabs role on macOS 27 and a neutral selection on macOS 26",
+        arguments: zip([ControlSize.small, .large], [NSControl.ControlSize.small, .large])
     )
-    func styleMatchesPlatform(_ controlSize: ControlSize) throws {
-        let (host, control) = try hostedControl(controlSize: controlSize)
-        let expected: NSControl.ControlSize = controlSize == .large ? .large : .small
+    func sizeAndNeutralSelection(size: ControlSize, expected: NSControl.ControlSize) throws {
+        let (host, control) = try hostedControl(controlSize: size)
         #expect(control.controlSize == expected)
         #if SDK_MACOS_27
         if #available(macOS 27.0, *) {
