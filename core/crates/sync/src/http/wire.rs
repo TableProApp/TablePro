@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::value::RawValue;
 use tablepro_cloud_api::v2::types;
-use tablepro_keys::encoding::{AccountId, KeyDeviceId, Version};
+use tablepro_keys::encoding::{AccountId, KeyDeviceId, TeamId, Version};
 
 use crate::api::ids::{ChangeTag, Cursor, DeviceRowId, EpochId, KindName, ScopeName, parse_typeid, typeid};
 use crate::api::scopes::{
@@ -251,27 +251,51 @@ struct LibraryScope {
     library: Option<LibraryMember>,
 }
 
-#[derive(Deserialize)]
-struct LibraryScopes {
-    scopes: Vec<LibraryScope>,
+// What a scope says that the generated client does not name yet, or would fail a whole body over.
+#[derive(Debug, Default, Clone)]
+pub(super) struct ScopeExtras {
+    library: Option<LibraryInfo>,
+    team: Option<TeamId>,
+    name: Option<String>,
 }
 
-pub(super) fn libraries(body: &[u8]) -> Result<HashMap<String, LibraryInfo>, Malformed> {
-    let answer: LibraryScopes = serde_json::from_slice(body).map_err(|_| Malformed)?;
-    Ok(answer
-        .scopes
-        .into_iter()
-        .filter_map(|scope| {
-            let library = scope.library?;
-            Some((
-                scope.id,
-                LibraryInfo {
+const NAME_CHARS: usize = 200;
+
+// None for a scope that names itself, as every team scope of today's server does: it is its own team.
+fn owning_team(id: &str, value: &serde_json::Value) -> Option<TeamId> {
+    match ScopeName::parse(value.as_str().filter(|team| *team != id)?) {
+        Ok(ScopeName::Team(team)) => Some(team),
+        _ => None,
+    }
+}
+
+fn scope_title(value: &serde_json::Value) -> Option<String> {
+    let name = value.as_str()?.trim();
+    let shows = !name.is_empty() && name.chars().count() <= NAME_CHARS && !name.chars().any(char::is_control);
+    shows.then(|| name.to_owned())
+}
+
+// Takes `team` and `name` out of the body, so an odd one reads as missing and never as a body this build cannot take.
+pub(super) fn extras(body: &mut serde_json::Value) -> Result<HashMap<String, ScopeExtras>, Malformed> {
+    let scopes = body.get_mut("scopes").and_then(|scopes| scopes.as_array_mut());
+    scopes
+        .ok_or(Malformed)?
+        .iter_mut()
+        .map(|scope| {
+            let mut take = |member: &str| scope.get_mut(member).map(serde_json::Value::take).unwrap_or_default();
+            let (team, name) = (take("team"), take("name"));
+            let scope = LibraryScope::deserialize(&*scope).map_err(|_| Malformed)?;
+            let extras = ScopeExtras {
+                library: scope.library.map(|library| LibraryInfo {
                     state: LibraryState::parse(&library.state).unwrap_or(LibraryState::Sealing),
                     required_after: library.required_after,
-                },
-            ))
+                }),
+                team: owning_team(&scope.id, &team),
+                name: scope_title(&name),
+            };
+            Ok((scope.id, extras))
         })
-        .collect())
+        .collect()
 }
 
 #[derive(Deserialize)]
@@ -376,10 +400,7 @@ pub(super) fn sealing(body: &[u8]) -> Result<LibrarySeal, Malformed> {
     library_seal(&answer.state, answer.sealed_from)
 }
 
-pub(super) fn scopes(
-    body: types::SyncScopes,
-    libraries: &HashMap<String, LibraryInfo>,
-) -> Result<ScopesBody, Malformed> {
+pub(super) fn scopes(body: types::SyncScopes, extras: &HashMap<String, ScopeExtras>) -> Result<ScopesBody, Malformed> {
     let limits = &body.limits;
     let narrow = |value: i64| u32::try_from(value).map_err(|_| Malformed);
     Ok(ScopesBody {
@@ -397,7 +418,7 @@ pub(super) fn scopes(
         scopes: body
             .scopes
             .into_iter()
-            .filter_map(|scope| scope_info(scope, libraries).transpose())
+            .filter_map(|scope| scope_info(scope, extras).transpose())
             .collect::<Result<Vec<_>, _>>()?,
         server_version: body.server_version,
         capabilities: body.capabilities,
@@ -407,14 +428,12 @@ pub(super) fn scopes(
 }
 
 // A scope whose id this build cannot name, as a type a newer server adds, is left out.
-fn scope_info(
-    scope: types::SyncScope,
-    libraries: &HashMap<String, LibraryInfo>,
-) -> Result<Option<ScopeInfo>, Malformed> {
+fn scope_info(scope: types::SyncScope, extras: &HashMap<String, ScopeExtras>) -> Result<Option<ScopeInfo>, Malformed> {
     let Ok(name) = ScopeName::parse(&scope.id) else {
         return Ok(None);
     };
     let team = matches!(name, ScopeName::Team(_));
+    let extras = extras.get(&scope.id).filter(|_| team).cloned().unwrap_or_default();
     let members = scope
         .members
         .unwrap_or_default()
@@ -463,7 +482,9 @@ fn scope_info(
         members,
         stopped,
         approved: scope.approved,
-        library: team.then(|| libraries.get(&scope.id).cloned()).flatten(),
+        library: extras.library,
+        team: extras.team,
+        name: extras.name,
     }))
 }
 

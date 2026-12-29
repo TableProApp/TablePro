@@ -73,13 +73,19 @@ public sealed class ResetKeys
             or SyncLockCause.PersonalStopped,
     };
 
-    // Only a device certified at the current keys cancels without the recovery key.
-    public bool CancelsWithoutRecoveryKey => KeyState is Interop.KeyState.Approved;
+    // Keys this version can't read are not lost, so a reset waits for the update.
+    public bool ResetsAfterUpdating => KeyState is Interop.KeyState.Locked { Cause: SyncLockCause.UpdateNeeded };
+
+    // Only a device certified at the current keys cancels without the recovery key. A PC that waits for an update may be
+    // one, so it offers both ways.
+    public bool CancelsWithoutRecoveryKey => KeyState is Interop.KeyState.Approved || ResetsAfterUpdating;
+
+    public bool CancelsWithRecoveryKey => KeyState is not Interop.KeyState.Approved;
 
     public bool CanActivate(PendingReset reset)
     {
         ArgumentNullException.ThrowIfNull(reset);
-        return reset.Mine && reset.State == ResetState.Pending && _now() >= reset.HeldUntil;
+        return reset.Mine && reset.State == ResetState.Pending && _now() >= reset.HeldUntil && !ResetsAfterUpdating;
     }
 
     // Another account's reset and notices never show under the next one.

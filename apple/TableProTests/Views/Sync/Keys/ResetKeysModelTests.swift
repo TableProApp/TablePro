@@ -95,6 +95,34 @@ struct ResetKeysModelTests {
         #expect(!model.resetsAfterSigningOut)
     }
 
+    @Test("A pending reset can be stopped while an update is needed, and is not finished before it")
+    func pendingResetWhileAnUpdateIsNeeded() async throws {
+        service.update {
+            $0.keyState = .locked(cause: .updateNeeded)
+            $0.pending = R.pending()
+        }
+        let model = model(now: R.held.addingTimeInterval(60))
+
+        await model.load()
+
+        let pending = try #require(model.pending)
+        #expect(model.cancelsWithoutRecoveryKey)
+        #expect(model.offersRecoveryKeyToCancel)
+        #expect(model.resetsAfterUpdating)
+        #expect(!model.canActivate(pending))
+    }
+
+    @Test("Keys only a newer TablePro reads offer no reset, and a new sign-in would not help")
+    func keysPastThisVersionOfferNothing() async {
+        service.update { $0.keyState = .locked(cause: .updateNeeded) }
+        let model = model()
+
+        await model.load()
+
+        #expect(model.offeredKind == nil)
+        #expect(!model.resetsAfterSigningOut)
+    }
+
     @Test("A reset this Mac's lock refuses says to sign out, never that the server refused it")
     func lockedRefusalSaysSignOut() async {
         service.update { $0.failures["beginReset"] = [F.failure("sync.locked", sync: .locked(cause: .personalStopped))] }

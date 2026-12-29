@@ -467,7 +467,10 @@ impl KeyService {
             });
         }
         match self.state_of_keys(txn).await? {
-            KeyState::Approved { .. } => self.approved_account(txn).await,
+            KeyState::Approved { .. } => {
+                self.check_device_suites(txn).await?;
+                self.approved_account(txn).await
+            }
             KeyState::Locked { cause } => Err(SyncError::Locked { cause }),
             _ => Err(SyncError::NotAllowed {
                 what: "rotate the account keys on a device that holds none",

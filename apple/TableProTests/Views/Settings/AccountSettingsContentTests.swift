@@ -510,7 +510,7 @@ struct AccountSettingsContentTests {
             .expired(at: Self.now, isOfflineFile: true),
             .verificationFailed(message: nil)
         ]
-        let locks: [LockCauseTag] = [.deviceRemoved, .leftOutOfRotation, .ownAccountReset, .accountEnded, .unanchored, .personalStopped]
+        let locks: [LockCauseTag] = [.deviceRemoved, .leftOutOfRotation, .ownAccountReset, .accountEnded, .unanchored, .personalStopped, .updateNeeded]
         let titles = notices.map { $0.title } + locks.map { AccountKeysText.lockTitle($0) } + [LicensePresentation.licenseKeySignInTitle]
         let short: Set<String> = ["a", "from", "in", "on", "the", "to", "with"]
 
