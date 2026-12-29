@@ -1,5 +1,5 @@
 // The same team on a bad day: the start, the conversion and two key changes each cut off, answered to nobody, or taken
-// by the server as the app died, and the server killed under both. `held` below is the key version Chi last had.
+// by the server as the app died, and the server killed under both.
 
 use tablepro_sync::api::key_flows::TeamFlows;
 use tablepro_sync::api::team_encryption::{TeamConversionPhase, TeamEncryption};
@@ -38,7 +38,7 @@ async fn a_start_and_a_key_change_cut_off_anywhere_lose_nothing_and_end_encrypte
 
     Box::pin(the_start_is_cut_off(&team)).await;
     Box::pin(the_conversion_is_cut_off(&mut team)).await;
-    Box::pin(the_server_dies_under_the_conversion(&mut team)).await;
+    Box::pin(the_server_dies_under_the_conversion(&team)).await;
     Box::pin(a_key_change_is_cut_off(&mut team)).await;
     Box::pin(the_app_dies_in_a_key_change(&mut team)).await;
 }
@@ -51,6 +51,18 @@ async fn pass_fails(computer: &Computer, name: &str) {
         "{name}: the pass never made that call: {went:?}"
     );
     assert!(went.is_err(), "{name}: {went:?}");
+}
+
+// The pass that hears of the removal may not be the one that changes the key.
+async fn passes_until_spent(computer: &Computer, name: &str) {
+    let mut last = None;
+    for _ in 0..3 {
+        last = Some(computer.try_pass().await);
+        if !computer.wire().is_armed() {
+            return;
+        }
+    }
+    panic!("{name}: no pass tried the key change: {last:?}");
 }
 
 // Whatever the server holds sealed and in the clear, everyone reads the whole library.
@@ -152,7 +164,7 @@ async fn the_conversion_is_cut_off(team: &mut Rehearsal) {
     all_still_read(team, "half encrypted").await;
 }
 
-async fn the_server_dies_under_the_conversion(team: &mut Rehearsal) {
+async fn the_server_dies_under_the_conversion(team: &Rehearsal) {
     let (ana, id) = (&team.ana, team.team);
     ana.sync()
         .resume_team_conversion(id)
@@ -205,13 +217,12 @@ async fn a_key_change_is_cut_off(team: &mut Rehearsal) {
 
     team.remove_chi().await;
     team.ana.wire().arm(Call::Rotation, Fault::Cut);
-    let cut = team.ana.try_pass().await;
-    assert!(!team.ana.wire().is_armed(), "the removal changed no key: {cut:?}");
+    passes_until_spent(&team.ana, "a key change cut off").await;
     let now = keys(&team.ana, id).await;
     assert_eq!(
         (version(&team.ana, id).await, now.rotation_due),
         (held, true),
-        "{cut:?}"
+        "{now:?}"
     );
 
     kill_server().await;
@@ -220,11 +231,7 @@ async fn a_key_change_is_cut_off(team: &mut Rehearsal) {
     start_server().await;
 
     team.ana.wire().arm(Call::Rotation, Fault::AnswerLost);
-    let lost = team.ana.try_pass().await;
-    assert!(
-        !team.ana.wire().is_armed(),
-        "no pass tried the key change again: {lost:?}"
-    );
+    passes_until_spent(&team.ana, "a key change whose answer was lost").await;
     team.ben.wire().set_offline(false);
     settle(&[&team.ana, &team.ben]).await;
     assert_eq!(version(&team.ana, id).await, held + 1, "one removal is one key change");

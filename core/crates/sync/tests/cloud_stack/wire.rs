@@ -1,5 +1,5 @@
-// The real `/v2/sync` transport with a link the test can cut: before a call leaves, after the server took it, or with the
-// app killed in between.
+// The real `/v2/sync` transport with a link the test can cut: before a call leaves, after the server took it, or with
+// the app killed in between.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};

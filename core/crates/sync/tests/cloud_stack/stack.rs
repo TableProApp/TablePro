@@ -1,4 +1,5 @@
-// The stack's side of the rehearsal: its team, its database and its server, through the node scripts beside the portal's.
+// The stack's side of the rehearsal: its team, its database and its server, through the node scripts beside the
+// portal's.
 
 use std::path::{Path, PathBuf};
 
