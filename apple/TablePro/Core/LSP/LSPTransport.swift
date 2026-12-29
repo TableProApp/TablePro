@@ -40,11 +40,7 @@ final class LSPMessageWriter: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.TablePro.LSPTransport.writer")
     private var isClosed = false
 
-    init(_ handle: FileHandle) throws {
-        // Without it, a write to a server that has exited raises SIGPIPE and ends the app.
-        guard fcntl(handle.fileDescriptor, F_SETNOSIGPIPE, 1) == 0 else {
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-        }
+    init(_ handle: FileHandle) {
         self.handle = handle
     }
 
@@ -107,7 +103,7 @@ actor LSPTransport {
         proc.standardOutput = stdout
         proc.standardError = stderr
 
-        self.writer = try LSPMessageWriter(stdin.fileHandleForWriting)
+        self.writer = LSPMessageWriter(stdin.fileHandleForWriting)
         self.stdinPipe = stdin
         self.stdoutPipe = stdout
         self.stderrPipe = stderr
