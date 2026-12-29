@@ -1410,6 +1410,15 @@
     "“%@” has no team keys yet" : {
 
     },
+    "“%@” has two versions" : {
+
+    },
+    "“%@” hasn't finished moving" : {
+
+    },
+    "“%@” Hasn't Finished Moving" : {
+
+    },
     "“%@” holds no file to import." : {
       "localizations" : {
         "fr" : {
@@ -4573,6 +4582,18 @@
           }
         }
       }
+    },
+    "“%@” was put back" : {
+
+    },
+    "“%@” Was Put Back" : {
+
+    },
+    "“%@” wasn't moved" : {
+
+    },
+    "“%@” Wasn't Moved" : {
+
     },
     "“%@” will be disconnected and any in-flight requests will be cancelled." : {
       "localizations" : {
@@ -17996,6 +18017,9 @@
       }
     },
     "%@ TablePro finishes once the team library answers again." : {
+
+    },
+    "%@ TablePro finishes the move by itself after that." : {
 
     },
     "%@ TablePro publishes your changes once the team library answers again." : {
@@ -36802,6 +36826,12 @@
         }
       }
     },
+    "%lld queries go with the folder." : {
+
+    },
+    "%lld queries in the folders go with them." : {
+
+    },
     "%lld relationship(s) created" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -43423,6 +43453,12 @@
           }
         }
       }
+    },
+    "1 query goes with the folder." : {
+
+    },
+    "1 query in the folders goes with them." : {
+
     },
     "1 relationship" : {
       "localizations" : {
@@ -51639,6 +51675,9 @@
           }
         }
       }
+    },
+    "A newer version of TablePro added details that My Queries can't hold." : {
+
     },
     "A newer version of TablePro is required for this plugin. Update TablePro to keep using it." : {
       "localizations" : {
@@ -91166,6 +91205,9 @@
           }
         }
       }
+    },
+    "Both copies stay." : {
+
     },
     "Both Results Stopped at the Row Cap" : {
       "localizations" : {
@@ -132298,6 +132340,9 @@
         }
       }
     },
+    "Copied to My Queries" : {
+
+    },
     "Copied!" : {
       "localizations" : {
         "fr" : {
@@ -136525,6 +136570,9 @@
           }
         }
       }
+    },
+    "Copy to My Queries" : {
+
     },
     "Copy to:" : {
       "localizations" : {
@@ -142922,6 +142970,9 @@
         }
       }
     },
+    "Couldn't Copy to My Queries" : {
+
+    },
     "Couldn't Count the Values" : {
       "localizations" : {
         "fr" : {
@@ -145452,6 +145503,12 @@
         }
       }
     },
+    "Couldn't Move “%@”" : {
+
+    },
+    "Couldn't Move %lld Items" : {
+
+    },
     "Couldn't Move File to Trash" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -145532,6 +145589,9 @@
           }
         }
       }
+    },
+    "Couldn't Move the Item" : {
+
     },
     "Couldn't Move the Theme to the Trash" : {
       "localizations" : {
@@ -170188,6 +170248,9 @@
         }
       }
     },
+    "Details…" : {
+
+    },
     "Detected" : {
       "localizations" : {
         "fr" : {
@@ -194426,6 +194489,27 @@
           }
         }
       }
+    },
+    "Everyone else in %@ loses it." : {
+
+    },
+    "Everyone else in %@ loses them." : {
+
+    },
+    "Everyone in %@ can see it, and editors can change it. It leaves My Queries." : {
+
+    },
+    "Everyone in %@ can see them, and editors can change them. They leave My Queries." : {
+
+    },
+    "Everyone in %@ sees the change." : {
+
+    },
+    "Everyone in %1$@ can see it. Everyone in %2$@ who isn't in %1$@ loses it." : {
+
+    },
+    "Everyone in %1$@ can see them. Everyone in %2$@ who isn't in %1$@ loses them." : {
+
     },
     "Everyone on your team will see the host, port, user, database and SSH settings, and can use the passwords, which are encrypted so only the team's members can read them. Publishing again updates the team's copy." : {
       "localizations" : {
@@ -226816,6 +226900,9 @@
         }
       }
     },
+    "If you keep the one in %1$@, %2$@ keeps its copy too." : {
+
+    },
     "Ignore" : {
       "localizations" : {
         "fr" : {
@@ -241355,6 +241442,9 @@
         }
       }
     },
+    "It shows with the connection it belongs to." : {
+
+    },
     "It stays on this Mac and never syncs, because it can name a command to run." : {
       "localizations" : {
         "fr" : {
@@ -241651,6 +241741,9 @@
           }
         }
       }
+    },
+    "It was changed in one place while it moved." : {
+
     },
     "It was changed outside TablePro and no longer loads. Settings > Appearance > Manage Themes lists it under Couldn't Load with the reason." : {
       "localizations" : {
@@ -245047,6 +245140,9 @@
         }
       }
     },
+    "Keep in %@" : {
+
+    },
     "Keep it on paper or in a password manager. You need it to remove a lost device." : {
       "localizations" : {
         "fr" : {
@@ -246133,6 +246229,9 @@
           }
         }
       }
+    },
+    "Kept in Both Places" : {
+
     },
     "Kept on this Mac and uploaded when the team library takes them. Signing out asks first." : {
       "localizations" : {
@@ -248091,6 +248190,9 @@
           }
         }
       }
+    },
+    "Keyword: %@" : {
+
     },
     "Keywords" : {
       "localizations" : {
@@ -272736,6 +272838,9 @@
         }
       }
     },
+    "Move" : {
+
+    },
     "Move “%@” to Connection" : {
       "localizations" : {
         "fr" : {
@@ -272816,6 +272921,9 @@
         }
       }
     },
+    "Move “%1$@” to %2$@?" : {
+
+    },
     "Move %@ to the Trash" : {
       "localizations" : {
         "fr" : {
@@ -272855,6 +272963,9 @@
           }
         }
       }
+    },
+    "Move %1$lld Items to %2$@?" : {
+
     },
     "Move and Delete %lld Items" : {
       "localizations" : {
@@ -273629,6 +273740,9 @@
         }
       }
     },
+    "Move paused" : {
+
+    },
     "Move Right" : {
       "localizations" : {
         "fr" : {
@@ -274149,6 +274263,9 @@
         }
       }
     },
+    "Move to %@" : {
+
+    },
     "Move to Beginning of Document" : {
       "localizations" : {
         "fr" : {
@@ -274668,6 +274785,12 @@
           }
         }
       }
+    },
+    "Moved to My Queries" : {
+
+    },
+    "Moving" : {
+
     },
     "Moving Back to iCloud Didn't Finish" : {
       "localizations" : {
@@ -298945,6 +299068,12 @@
         }
       }
     },
+    "Not moved" : {
+
+    },
+    "Not Moved Yet" : {
+
+    },
     "Not Now" : {
       "localizations" : {
         "fr" : {
@@ -299509,6 +299638,9 @@
           }
         }
       }
+    },
+    "Not Sent Yet" : {
+
     },
     "Not set" : {
       "localizations" : {
@@ -306606,6 +306738,9 @@
         }
       }
     },
+    "One of them just changed. Check them again." : {
+
+    },
     "One project only" : {
       "localizations" : {
         "fr" : {
@@ -308426,6 +308561,9 @@
       }
     },
     "Only the team's owner can do this." : {
+
+    },
+    "Only the team's owner, admins and editors can change its library." : {
 
     },
     "Only the team's owner, admins and editors can delete from its library." : {
@@ -334236,6 +334374,9 @@
           }
         }
       }
+    },
+    "Put back" : {
+
     },
     "Put column names in the first row" : {
       "extractionState" : "manual",
@@ -372942,6 +373083,9 @@
         }
       }
     },
+    "Save as New Query…" : {
+
+    },
     "Save as Preset…" : {
       "localizations" : {
         "fr" : {
@@ -374351,6 +374495,9 @@
           }
         }
       }
+    },
+    "Save to My Queries…" : {
+
     },
     "Save to:" : {
       "localizations" : {
@@ -394508,6 +394655,9 @@
         }
       }
     },
+    "Show Move Status…" : {
+
+    },
     "Show My Words…" : {
       "localizations" : {
         "fr" : {
@@ -400535,6 +400685,9 @@
           }
         }
       }
+    },
+    "Sign in to your TablePro account to save this query." : {
+
     },
     "Sign in to your TablePro account to see this team's members and share passwords with it. This Mac keeps its data." : {
       "localizations" : {
@@ -417624,6 +417777,9 @@
         }
       }
     },
+    "Stop Trying" : {
+
+    },
     "Stop with Recovery Key…" : {
       "localizations" : {
         "fr" : {
@@ -418269,6 +418425,9 @@
           }
         }
       }
+    },
+    "Stopping leaves both copies." : {
+
     },
     "Stopping…" : {
       "localizations" : {
@@ -430901,6 +431060,9 @@
           }
         }
       }
+    },
+    "TablePro finishes the move by itself." : {
+
     },
     "TablePro has no server dashboard for this engine." : {
       "localizations" : {
@@ -463702,6 +463864,9 @@
         }
       }
     },
+    "The other copy was changed meanwhile, so nothing was deleted." : {
+
+    },
     "The other device approved this Mac before you canceled, so TablePro took the approval back." : {
       "localizations" : {
         "fr" : {
@@ -482159,6 +482324,9 @@
         }
       }
     },
+    "The team has two items under this id, so TablePro can't move it." : {
+
+    },
     "The team keeps its copy until iCloud has this query too." : {
 
     },
@@ -482459,6 +482627,9 @@
           }
         }
       }
+    },
+    "The team library is full." : {
+
     },
     "The team library refused “%@”. It may be too large or hold a field the library never stores." : {
       "localizations" : {
@@ -501135,6 +501306,9 @@
       }
     },
     "This item is still being moved. Try again once it has arrived." : {
+
+    },
+    "This item is too large for the team library." : {
 
     },
     "This item isn't there anymore. Someone may have moved or deleted it." : {
@@ -520811,6 +520985,9 @@
         }
       }
     },
+    "Two versions" : {
+
+    },
     "Two-Factor Authentication" : {
       "localizations" : {
         "fr" : {
@@ -526333,6 +526510,12 @@
           }
         }
       }
+    },
+    "Untitled Folder" : {
+
+    },
+    "Untitled Query" : {
+
     },
     "Untracked" : {
       "localizations" : {
@@ -543346,6 +543529,9 @@
         }
       }
     },
+    "Which “%@” Do You Want to Keep?" : {
+
+    },
     "Which columns in %@ are indexed?" : {
       "localizations" : {
         "fr" : {
@@ -547679,6 +547865,9 @@
         }
       }
     },
+    "You can view this query, not change it." : {
+
+    },
     "You changed the same fields of this item on this Mac while sync was off and on your other devices. Choose the version to keep." : {
       "localizations" : {
         "fr" : {
@@ -548343,6 +548532,12 @@
           }
         }
       }
+    },
+    "You need a seat on this team to change its library." : {
+
+    },
+    "You need a seat on this team to save this query." : {
+
     },
     "You need a seat on this team to turn on its encryption. Assign yourself one on the web, then try again." : {
 
