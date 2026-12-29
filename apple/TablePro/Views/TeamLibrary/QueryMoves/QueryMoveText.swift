@@ -161,7 +161,7 @@ internal enum QueryMoveText {
 
     // MARK: - After a move
 
-    static func waitingNotice(problem: String?, isOwner: Bool) -> TeamLibraryPublishing.Message? {
+    static func waitingNotice(for items: [QueryItemKey], problem: String?, isOwner: Bool) -> TeamLibraryPublishing.Message? {
         guard let problem else { return nil }
         return TeamLibraryPublishing.Message(
             title: String(localized: "Not Moved Yet"),
@@ -169,7 +169,8 @@ internal enum QueryMoveText {
                 format: String(localized: "%@ TablePro finishes the move by itself after that."),
                 reason(code: problem, isOwner: isOwner)
             ),
-            isError: false
+            isError: false,
+            wait: .move(Set(items))
         )
     }
 

@@ -16,6 +16,8 @@ internal struct TeamQueryOrigin: Codable, Hashable, Sendable {
     var folderID: String?
     var connectionID: String?
     var sortOrder: Int
+    // The SQL this tab sent last, when the team turned it down.
+    private(set) var refusedQuery: String?
 
     init(_ query: TeamLibraryQuery) {
         teamID = query.teamID
@@ -42,6 +44,13 @@ internal struct TeamQueryOrigin: Codable, Hashable, Sendable {
         )
     }
 
+    var refusedArgument: TeamQueryArg? {
+        guard let refusedQuery else { return nil }
+        var refused = argument
+        refused.query = refusedQuery
+        return refused
+    }
+
     func isDirty(_ text: String) -> Bool {
         !(text as NSString).isEqual(to: query)
     }
@@ -49,6 +58,11 @@ internal struct TeamQueryOrigin: Codable, Hashable, Sendable {
     // The library shows a save at once, sent or not, so the next one starts from it.
     mutating func recordSave(of text: String) {
         query = text
+        refusedQuery = nil
+    }
+
+    mutating func recordRefusal(of text: String) {
+        refusedQuery = text
     }
 
     // What the tab becomes when the team's query is `current` now, or nil to leave the person's own text alone. While the

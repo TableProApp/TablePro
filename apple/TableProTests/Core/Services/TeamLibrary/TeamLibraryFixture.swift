@@ -23,6 +23,7 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
     private var deleteFailure: CoreError?
     private var importFailure: CoreError?
     private var unsentFailure: CoreError?
+    private var teamsFailure: CoreError?
     private var ended = false
     private var teamReadGate: AsyncGate?
     private var reads = 0
@@ -86,6 +87,10 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
         state.withLock { unsentFailure = error }
     }
 
+    func failTeamReads(with error: CoreError?) {
+        state.withLock { teamsFailure = error }
+    }
+
     // The next pass waits at the gate before it answers.
     func holdNextPass(at gate: AsyncGate) {
         state.withLock { passGate = gate }
@@ -126,7 +131,8 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
     func teamLibrary(expectedOwner: TeamLibraryOwnerArg) async throws -> [TeamLibraryTeamInfo] {
         try check(expectedOwner)
         try signedIn()
-        let (answer, gate) = state.withLock { () -> ([TeamLibraryTeamInfo], AsyncGate?) in
+        let (answer, gate) = try state.withLock { () throws -> ([TeamLibraryTeamInfo], AsyncGate?) in
+            if let teamsFailure { throw teamsFailure }
             reads += 1
             let gate = teamReadGate
             teamReadGate = nil

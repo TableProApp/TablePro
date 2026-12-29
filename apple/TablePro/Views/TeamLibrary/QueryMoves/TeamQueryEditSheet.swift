@@ -161,9 +161,11 @@ internal struct TeamQueryEditSheet: View {
             case .gone(let reason):
                 failure = reason
                 isGone = true
-            case .failed(let reason):
+            case .refused(let reason):
                 failure = reason
                 refused = edited
+            case .failed(let reason):
+                failure = reason
             }
         }
     }

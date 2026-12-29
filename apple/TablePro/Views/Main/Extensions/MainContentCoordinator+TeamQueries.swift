@@ -95,7 +95,10 @@ extension MainContentCommandActions {
         let text = tab.content.query
         var edited = origin.argument
         edited.query = text
-        switch await TeamQuerySaving.save(edited, origin: origin, through: coordinator.teamLibrary) {
+        let outcome = await TeamQuerySaving.save(
+            edited, origin: origin, refused: origin.refusedArgument, through: coordinator.teamLibrary
+        )
+        switch outcome {
         case .saved:
             coordinator.flushEditorText(forTab: tabId)
             coordinator.tabManager.mutate(tabId: tabId) { $0.content.teamOrigin?.recordSave(of: text) }
@@ -114,6 +117,10 @@ extension MainContentCommandActions {
                 coordinator?.tabManager.mutate(tabId: tabId) { $0.content.teamOrigin = nil }
                 coordinator?.refreshUnsavedIndicator()
             }
+            return false
+        case .refused(let reason):
+            coordinator.tabManager.mutate(tabId: tabId) { $0.content.teamOrigin?.recordRefusal(of: text) }
+            await offerCopy(ofTab: tabId, reason: reason, button: String(localized: "Save to My Queries…"))
             return false
         case .failed(let reason):
             await offerCopy(ofTab: tabId, reason: reason, button: String(localized: "Save to My Queries…"))

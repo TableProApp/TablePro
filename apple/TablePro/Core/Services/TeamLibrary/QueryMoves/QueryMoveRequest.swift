@@ -43,9 +43,13 @@ internal struct QueryMoveRequest: Equatable, Sendable {
 
     // What `refused` leaves, or nil when nothing moved, which leaves nothing to undo.
     func without(_ refused: Set<QueryItemKey>) -> QueryMoveRequest? {
-        let moved = items.filter { !refused.contains($0.key) }
-        guard !moved.isEmpty else { return nil }
-        return QueryMoveRequest(items: moved, from: from, to: to, toFolder: toFolder)
+        keeping(Set(items.map(\.key)).subtracting(refused))
+    }
+
+    func keeping(_ keys: Set<QueryItemKey>) -> QueryMoveRequest? {
+        let kept = items.filter { keys.contains($0.key) }
+        guard !kept.isEmpty else { return nil }
+        return QueryMoveRequest(items: kept, from: from, to: to, toFolder: toFolder)
     }
 }
 

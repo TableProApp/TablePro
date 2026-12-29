@@ -53,10 +53,10 @@ internal struct QueriesNavigatorView: View {
         VStack(spacing: 0) {
             TeamLibraryFailureNoticeBar()
             TeamLibraryWaitNoticeBar()
-            TeamLibraryPublishNoticeBar()
             if featureAccess.isAvailable(.teamLibrary) {
                 QueryMoveNoticeBar { showMoveStatus($0) }
             }
+            TeamLibraryPublishNoticeBar()
             queriesContent
         }
     }

@@ -17,10 +17,14 @@ struct TeamQuerySavingTests {
         TeamLibraryFixture.item(.query, "q1", ["name": "Orders", "query": query, "sort_order": 0])
     }
 
-    private static func save(_ query: String = "select 2", through library: TeamLibrary) async -> TeamQuerySaving.Outcome {
+    private static func save(
+        _ query: String = "select 2",
+        after refused: TeamQueryArg? = nil,
+        through library: TeamLibrary
+    ) async -> TeamQuerySaving.Outcome {
         var edited = origin.argument
         edited.query = query
-        return await TeamQuerySaving.save(edited, origin: origin, through: library, note: { _ in })
+        return await TeamQuerySaving.save(edited, origin: origin, refused: refused, through: library, note: { _ in })
     }
 
     private static func fixture(_ team: TeamLibraryTeamInfo = TeamLibraryFixture.acme(items: [held()])) async throws -> TeamLibraryFixture {
@@ -35,7 +39,7 @@ struct TeamQuerySavingTests {
         (nil, TeamQuerySaving.Outcome.saved),
         (UnsentTeamEditTag.pending, TeamQuerySaving.Outcome.saved),
         (UnsentTeamEditTag.conflict, TeamQuerySaving.Outcome.conflicts),
-        (UnsentTeamEditTag.refused(code: "too_large"), TeamQuerySaving.Outcome.failed("This item is too large for the team library."))
+        (UnsentTeamEditTag.refused(code: "too_large"), TeamQuerySaving.Outcome.refused("This item is too large for the team library."))
     ] as [(UnsentTeamEditTag?, TeamQuerySaving.Outcome)])
     func unchanged(state: UnsentTeamEditTag?, outcome: TeamQuerySaving.Outcome) async throws {
         let fixture = try await Self.fixture()
@@ -76,23 +80,83 @@ struct TeamQuerySavingTests {
         fixture.engine.moveBook.answerSaves(with: .success(Self.answer()))
         try await fixture.start()
 
-        #expect(await Self.save(through: fixture.library) == .failed(TeamLibraryPublishing.failureText(.stateUnreadable)))
+        #expect(await Self.save(through: fixture.library) == .refused(TeamLibraryPublishing.failureText(.stateUnreadable)))
     }
 
-    @Test("After a refusal the next save starts from the refused text this Mac holds, and keeps a teammate's new name")
-    func saveAfterARefusal() async throws {
+    @Test("A save the team took is saved, also when the list of unsent changes can't be read after it")
+    func savedThoughTheListFails() async throws {
+        let fixture = try await Self.fixture()
+        fixture.engine.failUnsentReads(with: TeamConflictFixture.failure("sync.state.integrity"))
+        try await fixture.start()
+
+        #expect(await Self.save(through: fixture.library) == .saved)
+    }
+
+    @Test("After a refusal the next save starts from the refused text this Mac holds, also when the list of unsent changes can't be read", arguments: [
+        true, false
+    ])
+    func saveAfterARefusal(readsList: Bool) async throws {
         let refused = TeamLibraryFixture.item(.query, "q1", ["name": "All orders", "query": "select 2", "sort_order": 0])
         let fixture = try await Self.fixture(TeamLibraryFixture.acme(items: [refused]))
         fixture.engine.hold(unsent: [TeamLibraryFixture.unsent("q1", state: .refused(code: "too_large"))])
+        if !readsList {
+            fixture.engine.failUnsentReads(with: TeamConflictFixture.failure("sync.state.integrity"))
+        }
         try await fixture.start()
+        var sentFirst = Self.origin.argument
+        sentFirst.query = "select 2"
 
-        #expect(await Self.save("select 3", through: fixture.library) == .saved)
+        #expect(await Self.save("select 3", after: sentFirst, through: fixture.library) == .saved)
 
         let sent = try #require(fixture.engine.moveBook.savedEdits.first)
         #expect(sent.opened?.query == "select 2")
-        #expect(sent.opened?.name == "All orders")
         #expect(sent.edited.query == "select 3")
-        #expect(sent.edited.name == "All orders")
+        // The same in both, so the team's own name stays.
+        #expect(sent.opened?.name == "Orders")
+        #expect(sent.edited.name == "Orders")
+    }
+
+    @Test("A teammate's text nobody saw here is never what a save starts from, after a refusal or a discarded edit", arguments: [
+        [TeamLibraryFixture.unsent("q1", state: .refused(code: "too_large"))], []
+    ])
+    func unseenText(unsent: [UnsentTeamEditInfo]) async throws {
+        let held = TeamLibraryFixture.item(.query, "q1", ["name": "Too long", "query": "select 9", "sort_order": 0])
+        let fixture = try await Self.fixture(TeamLibraryFixture.acme(items: [held]))
+        fixture.engine.hold(unsent: unsent)
+        try await fixture.start()
+        var refused = Self.origin.argument
+        refused.name = "Too long"
+        refused.query = "select 2"
+
+        _ = await Self.save("select 3", after: refused, through: fixture.library)
+
+        let sent = try #require(fixture.engine.moveBook.savedEdits.first)
+        #expect(sent.opened?.query == "select 1")
+        #expect(sent.opened?.name == "Too long")
+    }
+
+    @Test("After a refusal nothing is sent until the library was read again, so the save starts from what it holds")
+    func refusalThenUnreadLibrary() async throws {
+        let fixture = try await Self.fixture()
+        try await fixture.start()
+        let book = fixture.engine.moveBook
+        book.answerSaves(with: .success(Self.answer(unsent: 1, problem: "too_large")))
+        fixture.engine.hold(teams: [TeamLibraryFixture.acme(items: [Self.held("select 2")])])
+        fixture.engine.failTeamReads(with: TeamConflictFixture.failure("sync.state.integrity"))
+        guard case .refused = await Self.save("select 2", through: fixture.library) else {
+            Issue.record("The refused save wasn't told apart")
+            return
+        }
+        var refused = Self.origin.argument
+        refused.query = "select 2"
+
+        #expect(await Self.save("select 3", after: refused, through: fixture.library)
+            == .failed(TeamLibraryPublishing.failureText(.stateUnreadable)))
+        #expect(book.savedEdits.count == 1)
+
+        fixture.engine.failTeamReads(with: nil)
+        _ = await Self.save("select 3", after: refused, through: fixture.library)
+        #expect(book.savedEdits.map(\.opened?.query) == ["select 1", "select 2"])
     }
 
     @Test("Edit… can take back a field the team refused")

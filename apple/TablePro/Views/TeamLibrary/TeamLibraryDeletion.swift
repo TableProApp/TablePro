@@ -108,7 +108,8 @@ internal enum TeamLibraryDeletion {
             return TeamLibraryPublishing.Message(
                 title: String(localized: "Deletion Not Finished Yet"),
                 text: String(format: format, TeamLibraryPublishing.failureText(failure)),
-                isError: false
+                isError: false,
+                wait: .edits
             )
         case .failed(let error):
             return TeamLibraryPublishing.Message(
@@ -141,7 +142,8 @@ internal enum TeamLibraryDeletion {
         let notice = TeamLibraryPublishing.Message(
             title: first.title,
             text: waiting.map(\.text).joined(separator: "\n"),
-            isError: false
+            isError: false,
+            wait: first.wait
         )
         return [notice] + messages.filter(\.isError)
     }

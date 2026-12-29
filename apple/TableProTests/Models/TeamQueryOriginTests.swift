@@ -67,6 +67,19 @@ struct TeamQueryOriginTests {
         #expect(origin.argument.query == "select 2")
     }
 
+    @Test("What the team refused comes back with the saved tab, until a save goes through")
+    func refusedText() throws {
+        var tab = Self.tab(text: "select 2")
+        tab.content.teamOrigin?.recordRefusal(of: "select 2")
+        let data = try JSONEncoder().encode(tab.toPersistedTab())
+        var origin = try #require(try JSONDecoder().decode(PersistedTab.self, from: data).teamOrigin)
+
+        #expect(origin.refusedArgument?.query == "select 2")
+        #expect(origin.argument.query == "select 1")
+        origin.recordSave(of: "select 3")
+        #expect(origin.refusedArgument == nil)
+    }
+
     @Test("While the team doesn't have the last save, the library's text changes nothing in the tab", arguments: [
         TeamQueryHold.conflict, TeamQueryHold.refused(code: "too_large"), TeamQueryHold.unknown(.stateUnreadable)
     ])

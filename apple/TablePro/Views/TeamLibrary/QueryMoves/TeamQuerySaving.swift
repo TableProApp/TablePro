@@ -15,6 +15,8 @@ internal enum TeamQuerySaving {
         case canceled
         // The team doesn't have the query anymore, so the text needs a new one.
         case gone(String)
+        // The core keeps the text as this Mac's copy, and the team doesn't have it.
+        case refused(String)
         case failed(String)
     }
 
@@ -30,16 +32,15 @@ internal enum TeamQuerySaving {
         note: @MainActor (TeamLibraryPublishing.Message) -> Void = { TeamLibraryPublishNotice.shared.message = $0 }
     ) async -> Outcome {
         if let block = await library.saveBlock(of: origin.teamID) { return .failed(reason(block)) }
-        var edited = edited
         var opened = origin.argument
-        // The core keeps a refused save as this Mac's copy, so against the text from before it the next one would contest
-        // this person's own.
-        if case .refused = library.hold(teamID: origin.teamID, queryID: origin.id),
-           let current = library.content.query(rowID: origin.rowID) {
-            let base = TeamQueryOrigin(current).argument
-            edited = edited.rebased(onto: base, leavingWhatEquals: [opened, refused].compactMap { $0 })
-            opened = base
+        // Against the text from before a refused save, the next one would contest this person's own.
+        if let refused {
+            if let failure = await library.unreadFailure() { return .failed(TeamLibraryPublishing.failureText(failure)) }
+            if let current = library.content.query(rowID: origin.rowID) {
+                opened = opened.taking(refused, whereHeldIn: TeamQueryOrigin(current).argument)
+            }
         }
+        let isOwner = library.ownedTeamIDs.contains(origin.teamID)
         do throws(SavedQueryFailure) {
             let result = try await library.saveTeamQuery(
                 edited,
@@ -51,8 +52,8 @@ internal enum TeamQuerySaving {
                 // The core plans nothing for a text it already holds, whether or not the team took it.
                 switch library.hold(teamID: origin.teamID, queryID: origin.id) {
                 case .conflict: return .conflicts
-                case .refused(let code): throw .code(code)
-                case .unknown(let failure): throw .library(failure)
+                case .refused(let code): return .refused(QueryMoveText.reason(code: code, isOwner: isOwner))
+                case .unknown(let failure): return .refused(TeamLibraryPublishing.failureText(failure))
                 case nil: return .saved
                 }
             case .published, .publishedWithoutPasswords:
@@ -64,7 +65,8 @@ internal enum TeamQuerySaving {
                         format: String(localized: "%@ Your changes stay on this Mac until then."),
                         TeamLibraryPublishing.failureText(failure)
                     ),
-                    isError: false
+                    isError: false,
+                    wait: .save(teamID: origin.teamID, QueryItemKey(kind: .query, id: origin.id))
                 ))
                 return .saved
             case .conflicts:
@@ -72,9 +74,13 @@ internal enum TeamQuerySaving {
             }
         } catch {
             if error == .code(inConflict) { return .conflicts }
-            let isOwner = library.ownedTeamIDs.contains(origin.teamID)
             guard let reason = QueryMoveText.reason(error, isOwner: isOwner) else { return .canceled }
-            return error == .code(itemGone) ? .gone(reason) : .failed(reason)
+            switch error {
+            case .code(itemGone): return .gone(reason)
+            // A code is the core saying no before it wrote anything.
+            case .code, .canceled: return .failed(reason)
+            case .library: return .refused(reason)
+            }
         }
     }
 
@@ -89,20 +95,21 @@ internal enum TeamQuerySaving {
 }
 
 private extension TeamQueryArg {
-    // A field equal in every one of `copies` is one the person left alone, and takes what `base` has.
-    func rebased(onto base: TeamQueryArg, leavingWhatEquals copies: [TeamQueryArg]) -> TeamQueryArg {
+    // The fields of `refused` that `held` still has are this person's own. Any other in `held` is a teammate's, or came
+    // back when the edit was discarded, and nobody here has seen it.
+    func taking(_ refused: TeamQueryArg, whereHeldIn held: TeamQueryArg) -> TeamQueryArg {
         var next = self
-        func leave<Value: Equatable>(_ field: WritableKeyPath<TeamQueryArg, Value>) {
-            if copies.allSatisfy({ $0[keyPath: field] == self[keyPath: field] }) {
-                next[keyPath: field] = base[keyPath: field]
+        func take<Value: Equatable>(_ field: WritableKeyPath<TeamQueryArg, Value>) {
+            if refused[keyPath: field] == held[keyPath: field] {
+                next[keyPath: field] = held[keyPath: field]
             }
         }
-        leave(\.name)
-        leave(\.query)
-        leave(\.keyword)
-        leave(\.folderId)
-        leave(\.connectionId)
-        leave(\.sortOrder)
+        take(\.name)
+        take(\.query)
+        take(\.keyword)
+        take(\.folderId)
+        take(\.connectionId)
+        take(\.sortOrder)
         return next
     }
 }

@@ -37,6 +37,7 @@ final class FakeQueryMoves: @unchecked Sendable {
         TeamPublishInfo(edits: 1, conflicts: 0, unsent: 0, problem: nil)
     )
     private var departed: [String: Departure] = [:]
+    private var goneFolders: Set<String> = []
     private var gate: AsyncGate?
     private var saveGate: AsyncGate?
     private var asked: [Move] = []
@@ -74,6 +75,11 @@ final class FakeQueryMoves: @unchecked Sendable {
         state.withLock { departed[id] = departure }
     }
 
+    // A move into a folder that is gone is refused whole (`moves.rs`).
+    func loseFolder(_ id: String) {
+        state.withLock { _ = goneFolders.insert(id) }
+    }
+
     // The next move waits at the gate before it answers.
     func holdNextMove(at gate: AsyncGate) {
         state.withLock { self.gate = gate }
@@ -96,7 +102,10 @@ final class FakeQueryMoves: @unchecked Sendable {
         }
         await gate?.wait()
         return try state.withLock {
-            try moveAnswer?.get() ?? QueryMoveInfo(
+            if let folder = move.toFolder, goneFolders.contains(folder) {
+                throw TeamConflictFixture.failure("sync.team_library.item_gone")
+            }
+            return try moveAnswer?.get() ?? QueryMoveInfo(
                 moved: UInt32(move.items.count), waiting: 0, refused: [], keptBoth: [], problem: nil
             )
         }

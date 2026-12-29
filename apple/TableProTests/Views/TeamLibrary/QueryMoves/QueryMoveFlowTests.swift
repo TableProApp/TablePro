@@ -120,6 +120,161 @@ struct QueryMoveFlowTests {
         #expect(asked.questions.count == 1)
     }
 
+    private static let answeredMove = QueryMoveInfo(moved: 1, waiting: 0, refused: [], keptBoth: [], problem: nil)
+
+    private static func undoManager() -> UndoManager {
+        let manager = UndoManager()
+        manager.groupsByEvent = false
+        return manager
+    }
+
+    @Test("An undo that fails can be undone again before the move under it, and leaves nothing to redo")
+    func failedUndo() async throws {
+        let asked = Asked()
+        let (fixture, flow) = try await Self.setUp(asked)
+        let undoManager = Self.undoManager()
+        let book = fixture.engine.moveBook
+        for id in ["q1", "q2"] {
+            await flow.move(Self.request([QueryMoveFixture.item(id)]), shownConnectionID: nil, undoManager: undoManager, window: nil)
+        }
+
+        book.answerMoves(with: .failure(TeamConflictFixture.failure("sync.network")))
+        undoManager.undo()
+        try await waitUntil { asked.failures.count == 1 && !undoManager.canRedo }
+
+        book.answerMoves(with: .success(Self.answeredMove))
+        undoManager.undo()
+        try await waitUntil { book.moves.count == 4 }
+        #expect(book.moves.last?.items.map(\.id) == ["q2"])
+        #expect(book.moves.last?.to == .myQueries)
+        try await waitUntil { fixture.library.moves.running.isEmpty }
+        undoManager.undo()
+        try await waitUntil { book.moves.count == 5 }
+        #expect(book.moves.last?.items.map(\.id) == ["q1"])
+    }
+
+    @Test("After an undo that one of two queries refused, the next undo takes back that one alone")
+    func partlyFailedUndo() async throws {
+        let asked = Asked()
+        let (fixture, flow) = try await Self.setUp(asked)
+        let undoManager = Self.undoManager()
+        let book = fixture.engine.moveBook
+        await flow.move(
+            Self.request([QueryMoveFixture.item("q1"), QueryMoveFixture.item("q2")]),
+            shownConnectionID: nil,
+            undoManager: undoManager,
+            window: nil
+        )
+
+        book.answerMoves(with: .success(QueryMoveInfo(
+            moved: 1,
+            waiting: 0,
+            refused: [RefusedQueryMoveInfo(item: TeamLibraryItemRef(kind: .query, id: "q2"), code: "too_large")],
+            keptBoth: [],
+            problem: nil
+        )))
+        undoManager.undo()
+        try await waitUntil { asked.failures.count == 1 && undoManager.canUndo }
+
+        book.answerMoves(with: .success(Self.answeredMove))
+        undoManager.undo()
+        try await waitUntil { book.moves.count == 3 }
+        #expect(book.moves.last?.items.map(\.id) == ["q2"])
+    }
+
+    @Test("A redo that fails leaves no undo for a move that didn't happen")
+    func failedRedo() async throws {
+        let asked = Asked()
+        let (fixture, flow) = try await Self.setUp(asked)
+        let undoManager = Self.undoManager()
+        let book = fixture.engine.moveBook
+        await flow.move(Self.request(), shownConnectionID: nil, undoManager: undoManager, window: nil)
+        undoManager.undo()
+        try await waitUntil { book.moves.count == 2 && fixture.library.moves.running.isEmpty }
+
+        book.answerMoves(with: .failure(TeamConflictFixture.failure("sync.network")))
+        undoManager.redo()
+
+        try await waitUntil { asked.failures.count == 1 && !undoManager.canUndo }
+    }
+
+    @Test("Undo and Redo land at the top level when the folder is gone; a move into such a folder is refused")
+    func goneFolder() async throws {
+        let asked = Asked()
+        let (fixture, flow) = try await Self.setUp(asked)
+        let undoManager = Self.undoManager()
+        let book = fixture.engine.moveBook
+        var request = Self.request([QueryMoveFixture.item("q1", folder: "f1")])
+        request.toFolder = "f2"
+        await flow.move(request, shownConnectionID: nil, undoManager: undoManager, window: nil)
+        book.loseFolder("f1")
+        book.loseFolder("f2")
+
+        undoManager.undo()
+        try await waitUntil { book.moves.count == 3 && fixture.library.moves.running.isEmpty }
+        #expect(book.moves.map(\.toFolder) == ["f2", "f1", nil])
+        undoManager.redo()
+        try await waitUntil { book.moves.count == 5 && fixture.library.moves.running.isEmpty }
+        #expect(book.moves.suffix(2).map(\.toFolder) == ["f2", nil])
+        #expect(asked.failures.isEmpty)
+
+        await flow.move(request, shownConnectionID: nil, undoManager: nil, window: nil)
+        #expect(book.moves.count == 6)
+        #expect(asked.failures.map(\.title) == ["Couldn't Move “Orders”"])
+    }
+
+    // MARK: - Notices
+
+    @Test("“Not Moved Yet” goes once the move arrived or needs a person, and stays while it is on its way", arguments: [
+        (nil, false), (QueryMoveStateTag.blocked(code: "sync.locked"), false), (QueryMoveStateTag.waiting, true)
+    ] as [(QueryMoveStateTag?, Bool)])
+    func moveNoticeEnds(state: QueryMoveStateTag?, stays: Bool) async throws {
+        let (fixture, _) = try await Self.setUp(Asked())
+        let entry = QueryMoveFixture.entry("q1", .waiting, to: Self.team)
+        fixture.engine.moveBook.hold(.success([Self.status(of: entry)]))
+        await fixture.library.refresh()
+        let notice = TeamLibraryPublishNotice(library: fixture.library)
+        notice.message = QueryMoveText.waitingNotice(for: [entry.item], problem: "sync.locked", isOwner: true)
+        #expect(notice.message != nil)
+
+        fixture.engine.moveBook.hold(.success(state.map {
+            [Self.status(of: QueryMoveFixture.entry("q1", $0, to: Self.team))]
+        } ?? []))
+        await fixture.library.refresh()
+
+        #expect((notice.message != nil) == stays)
+    }
+
+    @Test("A notice about unsent changes goes once the team took or refused them, and one that waits for nothing stays")
+    func editNoticeEnds() async throws {
+        let (fixture, _) = try await Self.setUp(Asked())
+        fixture.engine.hold(unsent: [TeamLibraryFixture.unsent("q1"), TeamLibraryFixture.unsent("q2")])
+        await fixture.library.refresh()
+        let save = TeamLibraryPublishNotice(library: fixture.library)
+        save.message = TeamLibraryPublishing.Message(
+            title: "Not Sent Yet",
+            text: "",
+            isError: false,
+            wait: .save(teamID: TeamLibraryFixture.team, QueryItemKey(kind: .query, id: "Q1"))
+        )
+        let publish = TeamLibraryPublishNotice(library: fixture.library)
+        publish.message = TeamLibraryPublishing.message(for: .queued(.offline))
+        let news = TeamLibraryPublishNotice(library: fixture.library)
+        news.message = QueryMoveText.keptBothNotice
+
+        fixture.engine.hold(unsent: [
+            TeamLibraryFixture.unsent("q1", state: .refused(code: "too_large")), TeamLibraryFixture.unsent("q2")
+        ])
+        await fixture.library.refresh()
+        #expect(save.message == nil)
+        #expect(publish.message != nil)
+
+        fixture.engine.hold(unsent: [])
+        await fixture.library.refresh()
+        #expect(publish.message == nil)
+        #expect(news.message == QueryMoveText.keptBothNotice)
+    }
+
     @Test("A refused query is named with the reason, and only what moved can be undone")
     func refused() async throws {
         let asked = Asked()

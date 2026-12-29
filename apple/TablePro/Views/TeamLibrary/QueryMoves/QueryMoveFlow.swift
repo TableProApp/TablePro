@@ -67,30 +67,41 @@ internal final class QueryMoveFlow {
             String(localized: "Move"),
             window
         )
-        guard isConfirmed, let run = await run(request, as: destination, window: window) else { return }
-        registerUndo(of: run.moved, named: QueryMoveText.actionName(to: request.to, names: names), on: undoManager, window: window)
-        if run.isSettled, request.to == .myQueries, Self.leavesList(run.moved, shownConnectionID: shownConnectionID) {
+        guard isConfirmed else { return }
+        let answered = await run(request, as: destination, window: window)
+        guard let moved = answered.moved else { return }
+        registerUndo(of: moved, named: QueryMoveText.actionName(to: request.to, names: names), on: undoManager, window: window)
+        if answered.isSettled, request.to == .myQueries, Self.leavesList(moved, shownConnectionID: shownConnectionID) {
             presenter.note(QueryMoveText.movedToOtherConnectionNotice)
         }
     }
 
-    // What moved or is on its way, or nil when nothing did. Settled once nothing waits and nothing was kept twice, each of
-    // which has a notice of its own.
+    private struct Run {
+        // What moved or is on its way, or nil when nothing did.
+        let moved: QueryMoveRequest?
+        let stayed: Set<QueryItemKey>
+        // Nothing waits and nothing was kept twice, each of which has a notice of its own.
+        let isSettled: Bool
+    }
+
     private func run(
         _ request: QueryMoveRequest,
         as destination: TeamLibraryDestination,
-        window: NSWindow?
-    ) async -> (moved: QueryMoveRequest, isSettled: Bool)? {
+        window: NSWindow?,
+        topLevelIfFolderGone: Bool = false
+    ) async -> Run {
         // A move of its own: an earlier one of the same item, cancelled or not, says nothing about it.
         takenBack = takenBack.filter { !request.concerns($0) }
         let isOwner = !request.teamIDs.contains { !library.ownedTeamIDs.contains($0) }
         do throws(SavedQueryFailure) {
-            let answer = try await library.moveSavedQueries(request, as: destination)
+            let answer = try await send(request, as: destination, topLevelIfFolderGone: topLevelIfFolderGone)
             let refused = answer.refused.map { (key: QueryItemKey($0.item), code: $0.code) }
             if !answer.keptBoth.isEmpty {
                 presenter.note(QueryMoveText.keptBothNotice)
             } else if answer.waiting > 0,
-                      let notice = QueryMoveText.waitingNotice(problem: answer.problem, isOwner: isOwner) {
+                      let notice = QueryMoveText.waitingNotice(
+                          for: request.items.map(\.key), problem: answer.problem, isOwner: isOwner
+                      ) {
                 presenter.note(notice)
             }
             if !refused.isEmpty {
@@ -103,17 +114,38 @@ internal final class QueryMoveFlow {
                     window
                 )
             }
-            let left = Set(refused.map(\.key)).union(answer.keptBoth.map { QueryItemKey($0) })
-            return request.without(left).map { ($0, answer.waiting == 0 && answer.keptBoth.isEmpty) }
+            let stayed = Set(refused.map(\.key))
+            return Run(
+                moved: request.without(stayed.union(answer.keptBoth.map { QueryItemKey($0) })),
+                stayed: stayed,
+                isSettled: answer.waiting == 0 && answer.keptBoth.isEmpty
+            )
         } catch {
-            guard let reason = QueryMoveText.reason(error, isOwner: isOwner) else { return nil }
+            let nothing = Run(moved: nil, stayed: Set(request.items.map(\.key)), isSettled: false)
+            guard let reason = QueryMoveText.reason(error, isOwner: isOwner) else { return nothing }
             let name = request.items.count == 1 ? request.items.first?.name : nil
             await presenter.fail(
                 QueryMoveText.refusedTitle(names: name.map { [$0] } ?? request.items.map(\.name), of: request.items.count),
                 reason,
                 window
             )
-            return nil
+            return nothing
+        }
+    }
+
+    // The core refuses the whole call for a folder that is gone, and names a missing item in its answer instead.
+    private func send(
+        _ request: QueryMoveRequest,
+        as destination: TeamLibraryDestination,
+        topLevelIfFolderGone: Bool
+    ) async throws(SavedQueryFailure) -> QueryMoveInfo {
+        do throws(SavedQueryFailure) {
+            return try await library.moveSavedQueries(request, as: destination)
+        } catch {
+            guard topLevelIfFolderGone, request.toFolder != nil, error == .code("sync.team_library.item_gone") else { throw error }
+            var atTopLevel = request
+            atTopLevel.toFolder = nil
+            return try await library.moveSavedQueries(atTopLevel, as: destination)
         }
     }
 
@@ -131,44 +163,98 @@ internal final class QueryMoveFlow {
 
     // MARK: - Undo
 
+    // One entry of the undo stack and its own target there, so an entry for a move that failed can be taken away.
+    @MainActor
+    private final class Step {
+        var request: QueryMoveRequest
+        let destination: TeamLibraryDestination
+
+        init(_ request: QueryMoveRequest, destination: TeamLibraryDestination) {
+            self.request = request
+            self.destination = destination
+        }
+    }
+
     // An undo is a move back. Its redo is registered while the undo runs, which is when AppKit files it as one.
+    @discardableResult
     private func registerUndo(
         of request: QueryMoveRequest,
         named name: String,
         on undoManager: UndoManager?,
         window: NSWindow?
-    ) {
-        guard let destination = request.teamIDs.first.map({ library.destination($0) }) else { return }
-        register(named: name, on: undoManager) { [weak undoManager, weak window] flow in
-            MainActor.assumeIsolated {
-                flow.registerRedo(of: request, named: name, on: undoManager, window: window)
-                Task {
-                    for back in request.undoing {
-                        _ = await flow.run(back, as: destination, window: window)
-                    }
-                }
+    ) -> Step? {
+        register(request, named: name, on: undoManager) { [weak undoManager, weak window] step in
+            self.undo(step, named: name, on: undoManager, window: window)
+        }
+    }
+
+    private func registerRedo(
+        of request: QueryMoveRequest,
+        named name: String,
+        on undoManager: UndoManager?,
+        window: NSWindow?
+    ) -> Step? {
+        register(request, named: name, on: undoManager) { [weak undoManager, weak window] step in
+            self.redo(step, named: name, on: undoManager, window: window)
+        }
+    }
+
+    private func undo(_ step: Step, named name: String, on undoManager: UndoManager?, window: NSWindow?) {
+        let request = step.request
+        let redo = registerRedo(of: request, named: name, on: undoManager, window: window)
+        Task { [weak undoManager, weak window] in
+            var stayed: Set<QueryItemKey> = []
+            var back: Set<QueryItemKey> = []
+            for part in request.undoing {
+                let answered = await run(part, as: step.destination, window: window, topLevelIfFolderGone: true)
+                stayed.formUnion(answered.stayed)
+                back.formUnion(answered.moved?.items.map(\.key) ?? [])
+            }
+            keep(redo, of: request.keeping(back), on: undoManager)
+            // Undo again takes back what stayed, not the move before it. AppKit drops the redo of the rest for it.
+            if let left = request.keeping(stayed) {
+                registerUndo(of: left, named: name, on: undoManager, window: window)
             }
         }
     }
 
-    private func registerRedo(of request: QueryMoveRequest, named name: String, on undoManager: UndoManager?, window: NSWindow?) {
-        guard let destination = request.teamIDs.first.map({ library.destination($0) }) else { return }
-        register(named: name, on: undoManager) { [weak undoManager, weak window] flow in
-            MainActor.assumeIsolated {
-                flow.registerUndo(of: request, named: name, on: undoManager, window: window)
-                Task { _ = await flow.run(request, as: destination, window: window) }
-            }
+    private func redo(_ step: Step, named name: String, on undoManager: UndoManager?, window: NSWindow?) {
+        let request = step.request
+        let undo = registerUndo(of: request, named: name, on: undoManager, window: window)
+        Task { [weak undoManager, weak window] in
+            let answered = await run(request, as: step.destination, window: window, topLevelIfFolderGone: true)
+            keep(undo, of: answered.moved, on: undoManager)
+        }
+    }
+
+    // `step` was registered before its move was answered, so it keeps only what moved.
+    private func keep(_ step: Step?, of moved: QueryMoveRequest?, on undoManager: UndoManager?) {
+        guard let step else { return }
+        if let moved {
+            step.request = moved
+        } else {
+            undoManager?.removeAllActions(withTarget: step)
         }
     }
 
     // An undo manager that doesn't group by event raises on a registration outside a group.
-    private func register(named name: String, on undoManager: UndoManager?, _ handler: @escaping (QueryMoveFlow) -> Void) {
-        guard let undoManager else { return }
+    private func register(
+        _ request: QueryMoveRequest,
+        named name: String,
+        on undoManager: UndoManager?,
+        _ action: @escaping @MainActor (Step) -> Void
+    ) -> Step? {
+        guard let undoManager, let teamID = request.teamIDs.first else { return nil }
+        let step = Step(request, destination: library.destination(teamID))
         let opensOwnGroup = !undoManager.groupsByEvent && undoManager.groupingLevel == 0
         if opensOwnGroup { undoManager.beginUndoGrouping() }
-        undoManager.registerUndo(withTarget: self, handler: handler)
+        // The undo manager doesn't hold its target, so the handler does.
+        undoManager.registerUndo(withTarget: step) { _ in
+            MainActor.assumeIsolated { action(step) }
+        }
         undoManager.setActionName(name)
         if opensOwnGroup { undoManager.endUndoGrouping() }
+        return step
     }
 
     // MARK: - A move that needs a person

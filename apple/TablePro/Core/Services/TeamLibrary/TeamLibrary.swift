@@ -436,6 +436,13 @@ internal final class TeamLibrary: ObservableObject {
         return role == nil ? .unread(.offline) : .viewer
     }
 
+    // Nil once `content` is what the core holds now, read again when it wasn't.
+    func unreadFailure() async -> TeamLibraryFailure? {
+        guard !isContentCurrent else { return nil }
+        await readForBlockedSaves()
+        return isContentCurrent ? nil : readFailure ?? .offline
+    }
+
     // One read for every save that waits on it: a read each would drop the other's answer.
     private func readForBlockedSaves() async {
         if let blockedSaveRead {
