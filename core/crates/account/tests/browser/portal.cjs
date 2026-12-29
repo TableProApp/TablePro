@@ -1,6 +1,6 @@
 'use strict';
 
-// The browser steps of tests/cloud_stack.rs. CommonJS: NODE_PATH reaches require() only.
+// The browser steps of the tests that take tests/way_in. CommonJS: NODE_PATH reaches require() only.
 
 const fs = require('node:fs');
 const puppeteer = require('puppeteer');
@@ -21,6 +21,7 @@ const chrome = env('TABLEPRO_CLOUD_CHROME');
 const email = env('TABLEPRO_CLOUD_EMAIL');
 const machineName = env('TABLEPRO_CLOUD_MACHINE_NAME');
 const profile = env('TABLEPRO_CLOUD_PROFILE');
+const appName = process.env.TABLEPRO_CLOUD_APP_NAME ?? 'TablePro for Linux';
 const grant = process.env.TABLEPRO_CLOUD_GRANT ?? '';
 // Licensed devices to give the account before the app asks, the first with an offline file.
 const seedDevices = Number(process.env.TABLEPRO_CLOUD_SEED_DEVICES ?? '0');
@@ -67,8 +68,13 @@ async function signInToPortal(page) {
   if (await hasSession(page)) {
     return;
   }
-  const seen = (await signInEmails()).length;
   await page.goto(`${accountURL}/sign-in`);
+  await enterCode(page);
+  await page.locator('::-p-aria([name="Sign out"][role="button"])').wait();
+}
+
+async function enterCode(page) {
+  const seen = (await signInEmails()).length;
   await page.locator('::-p-aria(Email)').fill(email);
   await page.locator('::-p-aria([name="Continue with email"][role="button"])').click();
   await page.locator('::-p-aria([name="Check your email"][role="heading"])').wait();
@@ -77,8 +83,8 @@ async function signInToPortal(page) {
   await page.waitForFunction(() => location.pathname === '/sign-in/passkey' || !location.pathname.startsWith('/sign-in'));
   if (new URL(page.url()).pathname === '/sign-in/passkey') {
     await page.locator('::-p-aria([name="Skip"][role="button"])').click();
+    await page.waitForFunction(() => !location.pathname.startsWith('/sign-in'));
   }
-  await page.locator('::-p-aria([name="Sign out"][role="button"])').wait();
 }
 
 // The rows an admin grant writes, as tablepro-cloud's web/e2e/src/seed.ts does.
@@ -135,16 +141,47 @@ async function approve(page) {
     });
   }
   await page.goto(authorizeURL);
-  const heading = await page.locator('h1').map((element) => element.textContent).wait();
-  if (!heading.includes(machineName)) {
-    throw new Error(`the confirmation screen does not name the machine: ${heading}`);
+  let shown = await shows(page, callback.origin, ['consent', 'sign-in']);
+  while (shown !== 'app') {
+    if (shown === 'consent') {
+      const heading = await page.locator('h1').map((element) => element.textContent).wait();
+      if (!heading.includes(machineName)) {
+        throw new Error(`the confirmation screen does not name the machine: ${heading}`);
+      }
+      await page.locator(`::-p-aria([name="Sign in to ${appName}"][role="button"])`).click();
+      shown = await shows(page, callback.origin, ['app', 'stale', 'sign-in']);
+    } else if (shown === 'stale') {
+      await page.locator('::-p-aria([name="Sign in again"][role="button"])').click();
+      shown = await shows(page, callback.origin, ['sign-in']);
+    } else {
+      await enterCode(page);
+      shown = await shows(page, callback.origin, ['app', 'consent']);
+    }
   }
-  const landed = page.waitForNavigation({ waitUntil: 'load' });
-  await page.locator('::-p-aria([name="Sign in to TablePro for Linux"][role="button"])').click();
-  await landed;
-  if (!page.url().startsWith(callback.origin)) {
-    throw new Error(`the browser went to ${page.url()} instead of ${callback.origin}`);
-  }
+}
+
+// A step-up's request is refused on the consent page until the person signs in again, then asked once more.
+async function shows(page, appOrigin, expected) {
+  const found = await page.waitForFunction(
+    (origin, consent, wanted) => {
+      const button = (name) =>
+        [...document.querySelectorAll('button')].some(
+          (element) => !element.disabled && (element.getAttribute('aria-label') ?? element.textContent).trim() === name,
+        );
+      const now = [
+        ['app', () => location.origin === origin && document.readyState === 'complete'],
+        ['sign-in', () => location.pathname === '/sign-in' && document.querySelector('input') !== null],
+        ['stale', () => button('Sign in again')],
+        ['consent', () => button(consent)],
+      ].find(([name, holds]) => wanted.includes(name) && holds());
+      return now?.[0];
+    },
+    {},
+    appOrigin,
+    `Sign in to ${appName}`,
+    expected,
+  );
+  return found.jsonValue();
 }
 
 async function offlineFile(page) {
@@ -174,6 +211,56 @@ async function removeDevice(page) {
   await page.waitForFunction((name) => document.body.innerText.includes(`Removed ${name}.`), {}, machineName);
 }
 
+// The team's page calls this too. TABLEPRO_CLOUD_TEAM is the team's TypeID, TABLEPRO_CLOUD_MEMBER_EMAIL the member.
+async function removeMember(page) {
+  const team = env('TABLEPRO_CLOUD_TEAM');
+  const member = env('TABLEPRO_CLOUD_MEMBER_EMAIL');
+  const remove = () =>
+    page.evaluate(
+      async (path, address) => {
+        const listed = await fetch(path);
+        if (!listed.ok) {
+          return [listed.status, await listed.text()];
+        }
+        const found = (await listed.json()).data.find((one) => one.email === address);
+        if (found === undefined) {
+          return [404, `no member ${address}`];
+        }
+        const response = await fetch(`${path}/${found.id}`, { method: 'DELETE' });
+        return [response.status, await response.text()];
+      },
+      `/api/teams/${team}/members`,
+      member,
+    );
+  let [status, body] = await remove();
+  if (status === 403 && body.includes('reauthentication_required')) {
+    await page.goto(`${accountURL}/sign-in?reauthenticate=true`);
+    await enterCode(page);
+    [status, body] = await remove();
+  }
+  if (status !== 204) {
+    throw new Error(`the portal answered ${status}: ${body}`);
+  }
+}
+
+// The portal's own calls, as a page of an old tab makes them. Writes `METHOD path status body` per line.
+async function call(page) {
+  const lines = [];
+  for (const asked of env('TABLEPRO_CLOUD_CALLS').split('\n')) {
+    const [method, path] = asked.split(' ');
+    const [status, body] = await page.evaluate(
+      async (verb, target) => {
+        const response = await fetch(target, { method: verb });
+        return [response.status, await response.text()];
+      },
+      method,
+      path,
+    );
+    lines.push(`${asked} ${status} ${body}`);
+  }
+  fs.writeFileSync(env('TABLEPRO_CLOUD_OUTPUT'), lines.join('\n'));
+}
+
 async function main() {
   const browser = await puppeteer.launch({
     executablePath: chrome,
@@ -196,8 +283,12 @@ async function main() {
       await removeDevice(page);
     } else if (step === 'offline-file') {
       await offlineFile(page);
+    } else if (step === 'remove-member') {
+      await removeMember(page);
+    } else if (step === 'call') {
+      await call(page);
     } else {
-      throw new Error(`no step ${step}: approve <authorize URL>, remove-device or offline-file`);
+      throw new Error(`no step ${step}: approve <authorize URL>, remove-device, offline-file, remove-member or call`);
     }
   } finally {
     await browser.close();
