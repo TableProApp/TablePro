@@ -950,7 +950,7 @@ mod tests {
         caps(&tablepro_driver_mssql::MssqlDriver)
     }
 
-    // Exercise integrated credentials even when the local driver was built without GSSAPI.
+    // A build with -Dkerberos=false links a driver that offers a password alone.
     fn mssql_with_kerberos() -> DriverCapabilities {
         DriverCapabilities {
             auth_modes: &[AuthMode::Password, AuthMode::Kerberos],
@@ -1123,23 +1123,15 @@ mod tests {
         let errors = form.validate(postgres()).err().expect("an unsupported login");
 
         assert!(errors.has(FormField::AuthMode), "{errors:?}");
-
+        #[cfg(feature = "kerberos")]
+        assert!(mssql().supports(AuthMode::Kerberos));
+        let sql_server = &mssql_with_kerberos();
         let kerberos = ConnectForm {
             auth: AuthMode::Kerberos,
-            ..filled("mssql", mssql())
+            ..filled("mssql", sql_server)
         };
-        let supported = mssql().supports(AuthMode::Kerberos);
-        #[cfg(feature = "kerberos")]
-        assert!(supported, "the app enables Kerberos for SQL Server");
-
-        let result = kerberos.validate(mssql());
-        if supported {
-            let valid = result.expect("SQL Server takes Kerberos");
-            assert!(matches!(network(&valid.target).1, Credentials::Integrated));
-        } else {
-            let errors = result.err().expect("an unsupported login");
-            assert!(errors.has(FormField::AuthMode), "{errors:?}");
-        }
+        let valid = kerberos.validate(sql_server).expect("SQL Server takes Kerberos");
+        assert!(matches!(network(&valid.target).1, Credentials::Integrated));
     }
 
     #[test]
