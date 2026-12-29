@@ -145,17 +145,6 @@ public sealed partial class TableProSync
             () => _service.SaveTeamQueries(expected, teamId, [], queries)).ConfigureAwait(false));
     }
 
-    // Null once the team no longer has it, or while this computer cannot open the team.
-    public async Task<TeamItem?> GetTeamItemAsync(TeamLibraryOwner owner, string teamId, TeamItemRef item)
-    {
-        var expected = Owner(owner);
-        ArgumentException.ThrowIfNullOrEmpty(teamId);
-        ArgumentNullException.ThrowIfNull(item);
-        var named = Mapping.ItemRef(item);
-        return await CoreCall.RunAsync(() => _service.TeamLibraryItem(expected, teamId, named)).ConfigureAwait(false)
-            is { } found ? Mapping.Item(found) : null;
-    }
-
     // The copies, whose ids are new.
     public async Task<IReadOnlyList<TeamItemRef>> CopyTeamItemsToMyQueriesAsync(
         TeamLibraryOwner owner,

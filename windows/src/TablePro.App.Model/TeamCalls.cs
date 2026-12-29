@@ -130,8 +130,6 @@ public interface IQueryMoveCalls
 
     Task<TeamPublish> SaveTeamQueryAsync(TeamLibraryOwner owner, string teamId, TeamQueryEdit opened, TeamQueryEdit edited);
 
-    Task<TeamItem?> GetTeamItemAsync(TeamLibraryOwner owner, string teamId, TeamItemRef item);
-
     Task<IReadOnlyList<TeamItemRef>> CopyTeamItemsToMyQueriesAsync(
         TeamLibraryOwner owner,
         string teamId,

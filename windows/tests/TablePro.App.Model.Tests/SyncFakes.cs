@@ -721,12 +721,20 @@ internal sealed class FakeTeamCalls : ITeamCalls
     // What a save leaves the library at.
     public Action<TeamQueryEdit>? SaveDoes { get; set; }
 
+    // The queries that moved away, which the core refuses a save of.
+    public HashSet<string> Gone { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     public Task<TeamPublish> SaveTeamQueryAsync(
         TeamLibraryOwner owner,
         string teamId,
         TeamQueryEdit opened,
         TeamQueryEdit edited)
     {
+        if (Gone.Contains(edited.Id))
+        {
+            return Task.FromException<TeamPublish>(new TableProException(SyncErrors.Of(TeamLibraryModel.ItemGone)));
+        }
+
         var answer = Answer($"save {teamId} {edited.Id}", Publish, owner);
         if (answer.IsCompletedSuccessfully)
         {
@@ -736,19 +744,6 @@ internal sealed class FakeTeamCalls : ITeamCalls
 
         return answer;
     }
-
-    // The items the core still has where Teams, as a model read them earlier, may not be up to date.
-    public HashSet<string> Gone { get; } = new(StringComparer.OrdinalIgnoreCase);
-
-    public Task<TeamItem?> GetTeamItemAsync(TeamLibraryOwner owner, string teamId, TeamItemRef item) =>
-        Answer(
-            $"item {teamId} {item.Id}",
-            Gone.Contains(item.Id)
-                ? null
-                : Teams.Where(team => team.TeamId == teamId)
-                    .SelectMany(team => team.Items)
-                    .FirstOrDefault(each => string.Equals(each.Id, item.Id, StringComparison.OrdinalIgnoreCase)),
-            owner);
 
     public Task<IReadOnlyList<TeamItemRef>> CopyTeamItemsToMyQueriesAsync(
         TeamLibraryOwner owner,

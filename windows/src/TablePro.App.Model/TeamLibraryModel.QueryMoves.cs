@@ -186,6 +186,23 @@ public sealed partial class TeamLibraryModel
             : opened;
     }
 
+    // A field the person left alone takes what the copy it is saved over has.
+    public (TeamQueryEdit Opened, TeamQueryEdit Edited) Over(string teamId, TeamQueryEdit opened, TeamQueryEdit edited)
+    {
+        ArgumentNullException.ThrowIfNull(opened);
+        ArgumentNullException.ThrowIfNull(edited);
+        var held = Opened(teamId, opened);
+        return (held, edited with
+        {
+            Name = edited.Name == opened.Name ? held.Name : edited.Name,
+            Query = edited.Query == opened.Query ? held.Query : edited.Query,
+            Keyword = edited.Keyword == opened.Keyword ? held.Keyword : edited.Keyword,
+            FolderId = edited.FolderId == opened.FolderId ? held.FolderId : edited.FolderId,
+            ConnectionId = held.ConnectionId,
+            SortOrder = held.SortOrder,
+        });
+    }
+
     // Edit gives the query as the person last read or saved it, so their own last save is no one else's change, and as it
     // is now. It's asked once the library is known to take changes, whose read can have brought either; null when nothing
     // is left to save.
@@ -212,23 +229,11 @@ public sealed partial class TeamLibraryModel
         TeamPublish publish;
         try
         {
-            var saved = await OnQueriesAsync(destination, async (calls, owner) =>
-            {
-                // The core writes an item the team no longer has again, which would be a moved query's second copy.
-                var item = new TeamItemRef(TeamItemKind.Query, edited.Id);
-                return await calls.GetTeamItemAsync(owner, teamId, item).ConfigureAwait(true) is null
-                    ? null
-                    : await calls.SaveTeamQueryAsync(owner, teamId, opened, edited).ConfigureAwait(true);
-            }).ConfigureAwait(true);
+            // One query per call: the core refuses the whole call for one that moved away, and names none.
+            publish = await OnQueriesAsync(
+                destination,
+                (calls, owner) => calls.SaveTeamQueryAsync(owner, teamId, opened, edited)).ConfigureAwait(true);
             await ReadLatestAsync().ConfigureAwait(true);
-            if (saved is null)
-            {
-                // A team this computer can't open answers no item either.
-                var held = Statuses.FirstOrDefault(status => status.TeamId == teamId)?.Problem;
-                return new TeamSaveOutcome.Failed(TeamProblems.Holds(held) ? held! : ItemGone);
-            }
-
-            publish = saved;
         }
         catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
         {

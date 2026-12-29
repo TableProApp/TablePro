@@ -110,6 +110,7 @@ internal static class SaveQueryDialog
             string.Equals(each.Id, query.FolderId, StringComparison.OrdinalIgnoreCase)).Choice?.Id;
         var draft = new Draft(Guid.Empty, query.Name, query.Sql, held, query.Keyword);
         TeamSaveOutcome? outcome = null;
+        var sent = false;
 
         // A teammate may use the keyword too, so one of the person's own queries having it is no reason to refuse.
         async Task<KeywordCheck> CheckAsync(string keyword)
@@ -125,16 +126,19 @@ internal static class SaveQueryDialog
             var folder = draft.FolderChosen
                 ? folders.FirstOrDefault(each => each.Choice.Id == draft.FolderId).Id
                 : query.FolderId;
-            return (
-                library.Opened(query.Team, opened),
-                opened with
-                {
-                    Name = draft.Name,
-                    // The box has its own line breaks and trims, which are no change of the text.
-                    Query = draft.Sql == TextDocument.Normalize(query.Sql).Trim() ? query.Sql : draft.Sql,
-                    Keyword = draft.Keyword.Length == 0 ? null : draft.Keyword,
-                    FolderId = folder,
-                });
+            var edited = opened with
+            {
+                Name = draft.Name,
+                // The box has its own line breaks and trims, which are no change of the text.
+                Query = draft.Sql == TextDocument.Normalize(query.Sql).Trim() ? query.Sql : draft.Sql,
+                Keyword = draft.Keyword.Length == 0 ? null : draft.Keyword,
+                FolderId = folder,
+            };
+            // After a refusal the library has what this dialog sent, so every field is the person's own by then.
+            var (over, first) = library.Over(query.Team, opened, edited);
+            var again = sent;
+            sent = true;
+            return (over, again ? edited : first);
         }
 
         async Task<bool> CommitAsync()

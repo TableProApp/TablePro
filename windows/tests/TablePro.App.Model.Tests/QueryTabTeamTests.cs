@@ -363,18 +363,39 @@ public sealed class QueryTabTeamTests
         Assert.True(tab.IsDirty);
     }
 
+    // The team deleted it and nothing else has it, so the person is asked, and the text stays until they answer.
     [Fact]
-    public async Task TheCoresOwnRefusalOfAGoneQueryReadsTheSame()
+    public async Task AChangeOfAQueryATeammateDeletedAsksInTheConflictSheet()
     {
         await _teams.Library.RefreshAsync();
         var tab = Tab();
         Type(tab, "SELECT 33");
-        _teams.Calls.Fails["save"] = SyncErrors.Of(TeamLibraryModel.ItemGone);
+        _teams.Calls.SaveDoes = edited =>
+        {
+            LibraryShows(edited.Query, UnsentTeamEditState.Conflict);
+            _teams.Calls.Teams = [QueryMoveFixture.Team(QueryMoveFixture.Acme, [])];
+        };
 
         Assert.False(await tab.SaveAsync());
 
-        Assert.Equal<(string, string)>([(TeamLibraryModel.ItemGone, "SELECT 33")], _teamView.Failures);
+        Assert.Equal(1, _teamView.ConflictsShown);
+        Assert.Empty(_teamView.Failures);
         Assert.True(tab.IsDirty);
+        Assert.Equal("SELECT 33", _view.WholeText);
+    }
+
+    [Fact]
+    public async Task AFieldLeftAloneTakesWhatARefusedSaveLeftInTheLibrary()
+    {
+        await _teams.Library.RefreshAsync();
+        var opened = TeamQueryOrigin.Of(_teams.Library.Query(QueryMoveFixture.Acme, "Q-3")!).Edit();
+        LibraryShows("SELECT 33", UnsentTeamEditState.Refused, "too_large", name: "Renamed");
+        await _teams.Library.RefreshAsync();
+
+        var (over, edited) = _teams.Library.Over(QueryMoveFixture.Acme, opened, opened with { Keyword = "loose" });
+
+        Assert.Equal(("Renamed", "SELECT 33"), (over.Name, over.Query));
+        Assert.Equal(("Renamed", "SELECT 33", "loose"), (edited.Name, edited.Query, edited.Keyword));
     }
 
     [Fact]

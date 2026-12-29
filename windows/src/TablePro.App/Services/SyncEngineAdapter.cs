@@ -265,9 +265,6 @@ internal sealed class TeamCallsAdapter(TableProSync sync, ConnectionLibrary libr
         TeamQueryEdit opened,
         TeamQueryEdit edited) => sync.SaveTeamQueryAsync(owner, teamId, opened, edited);
 
-    public Task<TeamItem?> GetTeamItemAsync(TeamLibraryOwner owner, string teamId, TeamItemRef item) =>
-        sync.GetTeamItemAsync(owner, teamId, item);
-
     public Task<IReadOnlyList<TeamItemRef>> CopyTeamItemsToMyQueriesAsync(
         TeamLibraryOwner owner,
         string teamId,
