@@ -27,7 +27,7 @@ use crate::sqlite_standalone::SqliteStandalone;
 
 /// How long past the grace a stop waits for the copy to go. On Windows
 /// that takes until SQLite has closed it, and a flush can slow it down.
-const HELD_UP_LIMIT: Duration = Duration::from_secs(30);
+pub(super) const HELD_UP_LIMIT: Duration = Duration::from_secs(30);
 
 /// The database a backup copies, and how to open it.
 #[derive(Debug)]
@@ -77,17 +77,17 @@ async fn put_in_place(calls: &OwnedCalls, target: BackupTarget, options: &CallOp
     Err(stopped_before_running(Some(stopped)))
 }
 
-async fn remove(partial: Arc<Partial>) {
+pub(super) async fn remove(partial: Arc<Partial>) {
     let _ = tokio::task::spawn_blocking(move || partial.remove()).await;
 }
 
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, DriverError> + Send + 'static,
 ) -> Result<T, DriverError> {
     joined(tokio::task::spawn_blocking(work).await)
 }
 
-fn joined<T>(ended: Result<Result<T, DriverError>, tokio::task::JoinError>) -> Result<T, DriverError> {
+pub(super) fn joined<T>(ended: Result<Result<T, DriverError>, tokio::task::JoinError>) -> Result<T, DriverError> {
     ended.map_err(|error| DriverError::Protocol(format!("writing the backup stopped: {error}")))?
 }
 
@@ -261,18 +261,24 @@ fn vacuum_into(partial: &Path, chosen: &Path) -> Result<String, DriverError> {
 /// Who had the last word on a copy: the caller, who gave up on it, or the
 /// rename. Whoever takes it first.
 #[derive(Debug, Clone, Default)]
-struct Settled(Arc<AtomicBool>);
+pub(super) struct Settled(Arc<AtomicBool>);
 
 impl Settled {
-    fn take(&self) -> bool {
+    pub(super) fn take(&self) -> bool {
         !self.0.swap(true, Ordering::SeqCst)
     }
 }
 
 /// Gives the copy up when its caller goes away.
-struct GiveUp {
+pub(super) struct GiveUp {
     settled: Settled,
     partial: Arc<Partial>,
+}
+
+impl GiveUp {
+    pub(super) fn new(settled: Settled, partial: Arc<Partial>) -> Self {
+        Self { settled, partial }
+    }
 }
 
 impl Drop for GiveUp {
@@ -286,7 +292,7 @@ impl Drop for GiveUp {
 /// The file the copy is written to, gone with its last holder unless it
 /// was renamed.
 #[derive(Debug)]
-struct Partial(PathBuf);
+pub(super) struct Partial(PathBuf);
 
 impl Partial {
     /// Made before SQLite writes to it, which would let others read it.
@@ -300,7 +306,17 @@ impl Partial {
         Ok(partial)
     }
 
-    fn sync(&self) -> std::io::Result<()> {
+    /// Made with private permissions and kept open for copying bytes in.
+    pub(super) fn create_file(path: PathBuf) -> std::io::Result<(Self, std::fs::File)> {
+        let file = private_file().open(&path)?;
+        Ok((Self(path), file))
+    }
+
+    pub(super) fn path(&self) -> &Path {
+        &self.0
+    }
+
+    pub(super) fn sync(&self) -> std::io::Result<()> {
         // Windows flushes only a handle opened for writing.
         let file = std::fs::OpenOptions::new().write(true).open(&self.0)?;
         #[cfg(unix)]
@@ -312,7 +328,7 @@ impl Partial {
 
     /// Also run while the file is still being flushed or, on Unix, written:
     /// its name goes at once, and its space when the last handle closes.
-    fn remove(&self) {
+    pub(super) fn remove(&self) {
         for path in sidecars(&self.0).chain([self.0.clone()]) {
             match std::fs::remove_file(&path) {
                 Err(error) if error.kind() != ErrorKind::NotFound => {
@@ -402,7 +418,7 @@ fn refuse_open_file(source: &Path, destination: &Path, chosen: &Path) -> Result<
 
 /// Whether SQLite keeps, or would make, the journal, log or index of
 /// `source` at `path`.
-fn is_beside(source: &Path, path: &Path) -> bool {
+pub(super) fn is_beside(source: &Path, path: &Path) -> bool {
     let source = std::fs::canonicalize(source).unwrap_or_else(|_| source.to_path_buf());
     let folder = |path: &Path| path.parent().and_then(FileIdentity::of);
     let name = |path: &Path| path.file_name().map(std::ffi::OsStr::to_ascii_lowercase);

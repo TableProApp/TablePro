@@ -204,6 +204,16 @@ pub trait Connection: Send + Sync {
         })
     }
 
+    /// Replace the whole database with the file at `source`. The source
+    /// is staged beside the database, validated, flushed, and renamed over
+    /// it so a failure or stop leaves the database untouched. Offered
+    /// where `FileFormat::backs_up_to_file` is set.
+    async fn restore_from_file(&self, _source: &Path, _options: CallOptions) -> Result<(), DriverError> {
+        Err(DriverError::Unsupported {
+            feature: UnsupportedFeature::FileRestore,
+        })
+    }
+
     /// The server's databases the login can open, the connection's own
     /// marked as the default and the engine's own as system.
     async fn list_databases(&self, _options: CallOptions) -> Result<Vec<SchemaInfo>, DriverError> {

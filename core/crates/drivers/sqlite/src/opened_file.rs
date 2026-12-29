@@ -14,7 +14,7 @@ use tablepro_sqlite_dialect::{SqliteVersion, check_runtime_version};
 
 /// SQLCipher's smallest page, and so what the size of any file it wrote
 /// is a multiple of.
-const SMALLEST_PAGE: u64 = 1024;
+pub(crate) const SMALLEST_PAGE: u64 = 1024;
 
 /// The workspace's pool on a file it has read.
 #[derive(Debug)]

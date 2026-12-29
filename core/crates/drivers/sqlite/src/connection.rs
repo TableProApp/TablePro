@@ -36,6 +36,7 @@ use crate::errors::{map_error, map_open_error};
 use crate::interrupt::{InterruptFlag, SqliteStop};
 use crate::open::connect_options;
 use crate::opened_file::{FileOpener, OpenedFile};
+use crate::restore::{RestoreTarget, restore_file};
 use crate::result_stream::{StreamOutcome, collect, count, run_bound, run_script, stream_bound as stream_bound_rows};
 use crate::sqlite_pooled::SqlitePooled;
 use crate::sqlite_standalone::SqliteStandalone;
@@ -57,6 +58,9 @@ pub(crate) struct SqliteConnection {
     server_info: ServerInfo,
     dialect: Arc<SqliteDialect>,
     calls: OwnedCalls,
+    // Held in read mode while acquiring from `pool` or probing, and in write mode while restore closes the pooled
+    // connection and renames over the file so nothing reopens the old file mid-swap.
+    restoring: tokio::sync::RwLock<()>,
     link: LinkWatch,
     closed: AtomicBool,
 }
@@ -116,6 +120,7 @@ impl SqliteConnection {
             server_info,
             dialect: Arc::new(SqliteDialect::new(version)),
             calls: OwnedCalls::new(liveness.cancel_grace),
+            restoring: tokio::sync::RwLock::new(()),
             link: LinkWatch::new(),
             closed: AtomicBool::new(false),
         })
@@ -155,7 +160,10 @@ impl SqliteConnection {
                 phase: TimeoutPhase::Statement,
                 server_cancelled: false,
             }),
-            acquired = self.pool.acquire() => acquired.map(SqlitePooled::new).map_err(map_error),
+            acquired = async {
+                let _restoring = self.restoring.read().await;
+                self.pool.acquire().await
+            } => acquired.map(SqlitePooled::new).map_err(map_error),
         }
     }
 
@@ -392,6 +400,9 @@ impl Connection for SqliteConnection {
 
     async fn probe(&self, options: CallOptions) -> Result<(), DriverError> {
         self.ensure_open()?;
+        let Ok(_restoring) = self.restoring.try_read() else {
+            return Ok(());
+        };
         let probed = match self.pool.try_acquire() {
             Some(connection) => {
                 let pooled = SqlitePooled::new(connection);
@@ -457,6 +468,30 @@ impl Connection for SqliteConnection {
             lock_timeout: self.settings.lock_timeout,
         };
         back_up(&self.calls, source, destination, options).await
+    }
+
+    async fn restore_from_file(&self, source: &Path, options: CallOptions) -> Result<(), DriverError> {
+        self.ensure_open()?;
+        if self.settings.read_only {
+            return Err(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard));
+        }
+        refuse_stopped(&options)?;
+        let target = RestoreTarget {
+            path: self.path.clone(),
+            options: self.options(true),
+            access: self.access.clone(),
+            lock_timeout: self.settings.lock_timeout,
+        };
+        restore_file(
+            &self.calls,
+            &self.pool,
+            &self.restoring,
+            &self.closed,
+            target,
+            source,
+            options,
+        )
+        .await
     }
 
     async fn fetch_columns(&self, table: &TableRef, options: CallOptions) -> Result<Vec<ColumnInfo>, DriverError> {

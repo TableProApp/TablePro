@@ -11,7 +11,8 @@ use tablepro_core::plan::ExplainVariant;
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::{
     CallOptions, ColumnInfo, ConnectionWarning, DatabaseDriver, DriverError, EditorSession, EditorSessionOptions,
-    FileEndpoint, SafeModeLevel, ServerInfo, TableRef, TlsConfig, UnsupportedFeature, WorkspaceSettings,
+    FileEndpoint, ReadOnlyRefusal, SafeModeLevel, ServerInfo, TableRef, TlsConfig, UnsupportedFeature,
+    WorkspaceSettings, WriteKind,
 };
 use tablepro_storage::{CredentialDemand, KeyringError};
 use tokio::sync::watch;
@@ -228,6 +229,32 @@ impl Session {
                         .map_err(OperationError::from)
                 }
             })
+            .await
+    }
+
+    /// Replace the whole database with the file at `source`
+    /// (`Connection::restore_from_file`).
+    pub async fn restore_from_file(&self, source: &Path, cancel: &CancellationToken) -> Result<(), OperationError> {
+        if self.read_only() || self.safe_mode().blocks_writes() {
+            return Err(OperationError::Driver(DriverError::ReadOnly(
+                ReadOnlyRefusal::ClientGuard,
+            )));
+        }
+        let source = source.to_path_buf();
+        self.runner
+            .run_cancellable(
+                OperationKind::Save(WriteKind::DatabaseChanges),
+                cancel,
+                move |lease, options| {
+                    let source = source.clone();
+                    async move {
+                        lease
+                            .restore_from_file(&source, options)
+                            .await
+                            .map_err(OperationError::from)
+                    }
+                },
+            )
             .await
     }
 

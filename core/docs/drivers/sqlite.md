@@ -78,6 +78,17 @@ A disk that refuses a write is a `FileIo` that names the destination, never SQLi
 
 The database itself, a file SQLite keeps beside it and any file this app has open are refused as `FileIo` with `ResourceBusy`, at the start and again before the rename.
 
+### Restores
+
+`restore_from_file` replaces a writable database file from a local backup file. Read-only connections refuse it before touching disk. Missing files, directories, special files, empty files, the open database itself, any link to it and its `-wal`, `-shm` or `-journal` sidecars are refused before copying.
+
+1. The source is copied in chunks into a private (mode 0600 on Unix) temporary file beside the target database, checking cancellation and deadlines between chunks.
+2. The staged copy is opened read-only on a standalone connection and checked with `SELECT count(*) FROM sqlite_schema`. For encrypted sessions the session's key and SQLCipher version must open it (`FileKeyRefused` otherwise). For plain sessions an unreadable file whose size is a multiple of 1,024 bytes returns `FileKeyRequired` when SQLCipher is linked, and `NotADatabase` otherwise.
+3. The staged file is flushed before the pool write guard is taken, so a stop during flush leaves the open connection untouched.
+4. Under the pool write guard, the workspace connection is closed synchronously so SQLite releases its OS file handle. The staged file is then renamed over the target, stale sidecars are removed, and the folder is flushed.
+
+On Windows, if another handle (such as an open editor tab or another program) keeps the target open without delete sharing, the rename fails as `Busy(FileLocked)` and leaves the original database untouched.
+
 ## Stops and timeouts
 
 SQLite has no statement timeout and no out-of-band cancel. Each call installs a fresh flag, and a progress handler checks it every 1,000 virtual-machine instructions; when the flag is up the statement ends with `SQLITE_INTERRUPT`. The flag names the call, not the connection, so a stop that arrives late cannot reach the next call: `StopDelivery::OutOfBand(StopScope::Statement)`. `sqlite3_interrupt` is not used, because sqlx's handle to the connection waits for the worker thread to finish its current command, which is the statement the stop was meant for.
