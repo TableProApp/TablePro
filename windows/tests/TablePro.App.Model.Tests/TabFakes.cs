@@ -505,40 +505,19 @@ internal sealed class FakeEditor(FakeSession session) : ITabEditor
 
     public IReadOnlyList<SessionStateKind> Held { get; set; } = [];
 
-    private readonly TaskCompletionSource<SessionLoss> _lost =
-        new(TaskCreationOptions.RunContinuationsAsynchronously);
-
     public SessionLoss? Loss { get; set; }
 
-    public int LossWatchCancellations { get; private set; }
+    // Set without the flag to continue elsewhere, so the tab hears of it before Lose returns, as on the UI thread.
+    private readonly TaskCompletionSource _lost = new();
 
+    // Lost as a driver that watches an idle connection finds it; Loss alone is one only the next run finds.
     public void Lose(SessionLoss loss)
     {
         Loss = loss;
-        _lost.TrySetResult(loss);
+        _lost.TrySetResult();
     }
 
-    public Task<SessionLoss> WaitForLossAsync(CancellationToken cancellationToken)
-    {
-        if (Loss is { } loss)
-        {
-            return Task.FromResult(loss);
-        }
-
-        return _lost.Task.WaitAsync(cancellationToken).ContinueWith(
-            task =>
-            {
-                if (task.IsCanceled)
-                {
-                    LossWatchCancellations++;
-                }
-
-                return task.GetAwaiter().GetResult();
-            },
-            CancellationToken.None,
-            TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
-    }
+    public Task WaitForLossAsync() => _lost.Task;
 
     public Gate? Disposing { get; set; }
 
@@ -591,6 +570,7 @@ internal sealed class FakeEditor(FakeSession session) : ITabEditor
     public async ValueTask DisposeAsync()
     {
         Disposals++;
+        _lost.TrySetCanceled();
         if (Disposing is { } disposing)
         {
             await disposing.PassAsync(CancellationToken.None);

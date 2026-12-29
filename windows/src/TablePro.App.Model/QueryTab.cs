@@ -123,9 +123,7 @@ public sealed partial class QueryTab : IWorkspaceTab
     private readonly IQueryFileView? _files;
     private readonly IResultEditView? _resultView;
     private readonly TabWork _work = new();
-    private readonly Lock _lossWatchLock = new();
     private ITabEditor? _editor;
-    private CancellationTokenSource? _lossWatch;
 
     // The connection a move to another database leaves with what the tab had set up on it, open until a run opens one
     // there, so going back still has it.
@@ -579,6 +577,8 @@ public sealed partial class QueryTab : IWorkspaceTab
             _switching = false;
             StateChanged?.Invoke(this, EventArgs.Empty);
         }
+
+        await LookForLossAsync().ConfigureAwait(true);
     }
 
     // The view reports an edit; a file tab works out whether its text still matches the file.
@@ -740,7 +740,6 @@ public sealed partial class QueryTab : IWorkspaceTab
     private async Task CloseOnceAsync()
     {
         Stop();
-        StopWatchingEditor();
         await _work.CloseAsync().ConfigureAwait(true);
         DisposeRuns();
         _results.Clear();
@@ -887,6 +886,7 @@ public sealed partial class QueryTab : IWorkspaceTab
         finally
         {
             SetRunning(false);
+            await LookForLossAsync().ConfigureAwait(true);
         }
 
         if (ended is not null && !_work.IsClosed)
@@ -967,11 +967,7 @@ public sealed partial class QueryTab : IWorkspaceTab
         }
 
         _editor = opened;
-        if (!_work.IsClosed)
-        {
-            WatchEditor(opened);
-        }
-
+        _ = WatchLossAsync(opened);
         if (opening is null)
         {
             _home ??= opened.Database;
@@ -980,94 +976,29 @@ public sealed partial class QueryTab : IWorkspaceTab
         await LeaveOldEditorAsync().ConfigureAwait(true);
     }
 
-    private void WatchEditor(ITabEditor editor)
+    // Closing the editor ends the wait, so each one is watched for as long as it is open.
+    private async Task WatchLossAsync(ITabEditor editor)
     {
-        StopWatchingEditor();
-        var watch = new CancellationTokenSource();
-        lock (_lossWatchLock)
-        {
-            if (_work.IsClosed)
-            {
-                watch.Dispose();
-                return;
-            }
-
-            _lossWatch = watch;
-        }
-
-        _ = WatchLossAsync(editor, watch);
-    }
-
-    private void StopWatchingEditor()
-    {
-        CancellationTokenSource? watch;
-        lock (_lossWatchLock)
-        {
-            watch = _lossWatch;
-            _lossWatch = null;
-        }
-
-        if (watch is null)
-        {
-            return;
-        }
-
         try
         {
-            watch.Cancel();
+            await editor.WaitForLossAsync().ConfigureAwait(true);
         }
-        catch (ObjectDisposedException)
+        catch (Exception end) when (end is OperationCanceledException or ObjectDisposedException or TableProException)
         {
-            // WatchLossAsync already finished and disposed it.
+            return;
         }
+
+        await LookForLossAsync().ConfigureAwait(true);
     }
 
-    private async Task WatchLossAsync(ITabEditor editor, CancellationTokenSource watch)
+    // A run or a move still uses the editor, so each looks again once it has ended.
+    private Task LookForLossAsync() => _work.RunAsync(async _ =>
     {
-        var token = watch.Token;
-        try
+        if (!IsRunning && !_switching && await ReleaseLostEditorAsync().ConfigureAwait(true))
         {
-            await editor.WaitForLossAsync(token).ConfigureAwait(true);
-            if (token.IsCancellationRequested || _work.IsClosed || _editor != editor || IsRunning)
-            {
-                return;
-            }
-
-            await _work.RunAsync(async _ =>
-            {
-                if (token.IsCancellationRequested || _work.IsClosed || _editor != editor || IsRunning)
-                {
-                    return;
-                }
-
-                await ReleaseLostEditorAsync().ConfigureAwait(true);
-            }).ConfigureAwait(true);
+            StateChanged?.Invoke(this, EventArgs.Empty);
         }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-        catch (TableProException)
-        {
-            return;
-        }
-        catch (ObjectDisposedException) when (token.IsCancellationRequested || _work.IsClosed)
-        {
-            return;
-        }
-        finally
-        {
-            lock (_lossWatchLock)
-            {
-                if (ReferenceEquals(_lossWatch, watch))
-                {
-                    _lossWatch = null;
-                }
-            }
-
-            watch.Dispose();
-        }
-    }
+    });
 
     // The sets the pane shows stay readable once their run is let go.
     private void DisposeRuns()
@@ -1161,6 +1092,7 @@ public sealed partial class QueryTab : IWorkspaceTab
         finally
         {
             SetRunning(false);
+            await LookForLossAsync().ConfigureAwait(true);
         }
 
         if (ended is not null && !_work.IsClosed)
@@ -1268,16 +1200,14 @@ public sealed partial class QueryTab : IWorkspaceTab
             return false;
         }
 
-        StopWatchingEditor();
         _editor = null;
         if (!told && !loss.HeldNothing)
         {
             _untold = loss;
         }
 
-        await lost.DisposeAsync().ConfigureAwait(true);
-
         ShowTransaction(TransactionState.Idle);
+        await lost.DisposeAsync().ConfigureAwait(true);
         return true;
     }
 
@@ -1341,11 +1271,6 @@ public sealed partial class QueryTab : IWorkspaceTab
         {
             var back = database == leaving.Database;
             _editor = back ? leaving.Editor : null;
-            if (back)
-            {
-                WatchEditor(leaving.Editor);
-            }
-
             _leaving = back ? null : leaving with { Told = false };
             SetDatabase(database, switched: true);
             return;
@@ -1365,7 +1290,6 @@ public sealed partial class QueryTab : IWorkspaceTab
         catch (TableProException exception) when (IsUnsupported(exception.Error))
         {
             // The engine binds a connection to its database, so the next run opens one there.
-            StopWatchingEditor();
             _editor = null;
             if (editor.Held.Count > 0)
             {
