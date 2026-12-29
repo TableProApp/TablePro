@@ -215,10 +215,8 @@ impl SqlDialect for PgDialect {
         Some(self)
     }
 
-    /// CockroachDB leaves `pg_stat_activity` empty and has no
-    /// `pg_cancel_backend`.
     fn activity(&self) -> Option<&dyn ActivityDialect> {
-        (!self.is_cockroach()).then_some(self as &dyn ActivityDialect)
+        Some(self as &dyn ActivityDialect)
     }
 
     fn dump(&self) -> Option<&dyn DumpDialect> {

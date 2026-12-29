@@ -75,7 +75,7 @@ pub enum ProcessActivity {
 /// without the privilege to read it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerProcess {
-    pub id: i64,
+    pub id: String,
     /// What tells this session from a later one the server gives the same id, absent where the server hides it.
     pub session_key: Option<String>,
     /// What tells the statement `query` shows from the next one, which can have the same text.
@@ -96,9 +96,9 @@ pub struct ServerProcess {
 }
 
 impl ServerProcess {
-    pub fn new(id: i64) -> Self {
+    pub fn new(id: impl Into<String>) -> Self {
         Self {
-            id,
+            id: id.into(),
             session_key: None,
             statement_key: None,
             user: None,
@@ -259,7 +259,7 @@ fn process_at(dialect: &dyn ActivityDialect, places: &Places, row: &[Value]) -> 
         activity => activity,
     };
     Some(ServerProcess {
-        id: integer_of(row.get(places.id)?)?,
+        id: id_of(row.get(places.id)?)?,
         session_key: text(places.session_key),
         statement_key: text(places.statement_key),
         user: column(ProcessColumn::User),
@@ -283,6 +283,16 @@ pub(super) fn text_of(value: &Value) -> Option<String> {
     };
     let trimmed = text.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+pub(super) fn id_of(value: &Value) -> Option<String> {
+    match value {
+        Value::Int32(integer) => Some(integer.to_string()),
+        Value::Int(integer) => Some(integer.to_string()),
+        Value::UInt(integer) => Some(integer.to_string()),
+        Value::Text(_) | Value::Bytes(_) => text_of(value),
+        _ => None,
+    }
 }
 
 pub(super) fn integer_of(value: &Value) -> Option<i64> {
@@ -351,7 +361,7 @@ mod tests {
             statement_key: Some("first statement".to_owned()),
             query: Some(query.to_owned()),
             activity,
-            ..ServerProcess::new(42)
+            ..ServerProcess::new("42")
         }
     }
 
@@ -443,6 +453,19 @@ mod tests {
                 (Some(2), ProcessActivity::Running)
             ]
         );
+    }
+
+    #[test]
+    fn a_session_id_accepts_integers_text_and_bytes_and_rejects_empty_or_other_values() {
+        assert_eq!(id_of(&Value::Int32(7)).as_deref(), Some("7"));
+        assert_eq!(id_of(&Value::Int(42)).as_deref(), Some("42"));
+        assert_eq!(id_of(&Value::UInt(99)).as_deref(), Some("99"));
+        assert_eq!(id_of(&text(" 18f40a2b ")).as_deref(), Some("18f40a2b"));
+        assert_eq!(id_of(&Value::Bytes(b"deadbeef".to_vec())).as_deref(), Some("deadbeef"));
+        assert_eq!(id_of(&Value::Null), None);
+        assert_eq!(id_of(&text("   ")), None);
+        assert_eq!(id_of(&Value::Float64(1.5)), None);
+        assert_eq!(id_of(&Value::Bool(true)), None);
     }
 
     #[test]

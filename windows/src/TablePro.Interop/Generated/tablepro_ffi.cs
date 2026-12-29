@@ -56916,7 +56916,7 @@ class FfiConverterTypeServerMessage: FfiConverterRustBuffer<ServerMessage> {
 /// tell the session from a later one under the same id, and its statement from the next.
 /// </summary>
 internal record ServerProcessInfo (
-    long Id, 
+    string Id, 
     string? SessionKey, 
     string? StatementKey, 
     string? User, 
@@ -56938,7 +56938,7 @@ class FfiConverterTypeServerProcessInfo: FfiConverterRustBuffer<ServerProcessInf
 
     public override ServerProcessInfo Read(BigEndianStream stream) {
         return new ServerProcessInfo(
-            Id: FfiConverterInt64.INSTANCE.Read(stream),
+            Id: FfiConverterString.INSTANCE.Read(stream),
             SessionKey: FfiConverterOptionalString.INSTANCE.Read(stream),
             StatementKey: FfiConverterOptionalString.INSTANCE.Read(stream),
             User: FfiConverterOptionalString.INSTANCE.Read(stream),
@@ -56957,7 +56957,7 @@ class FfiConverterTypeServerProcessInfo: FfiConverterRustBuffer<ServerProcessInf
 
     public override int AllocationSize(ServerProcessInfo value) {
         return 0
-            + FfiConverterInt64.INSTANCE.AllocationSize(value.Id)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Id)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.SessionKey)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.StatementKey)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.User)
@@ -56974,7 +56974,7 @@ class FfiConverterTypeServerProcessInfo: FfiConverterRustBuffer<ServerProcessInf
     }
 
     public override void Write(ServerProcessInfo value, BigEndianStream stream) {
-            FfiConverterInt64.INSTANCE.Write(value.Id, stream);
+            FfiConverterString.INSTANCE.Write(value.Id, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.SessionKey, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.StatementKey, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.User, stream);

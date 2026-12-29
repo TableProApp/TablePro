@@ -118,7 +118,7 @@ impl From<ProcessGate> for SaveGate {
 /// tell the session from a later one under the same id, and its statement from the next.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ServerProcessInfo {
-    pub id: i64,
+    pub id: String,
     pub session_key: Option<String>,
     pub statement_key: Option<String>,
     pub user: Option<String>,

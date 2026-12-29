@@ -38,7 +38,7 @@ fn process(id: i64, session_key: Option<&str>, seconds: i64) -> ServerProcess {
         state: session_key.map(|_| "active".to_owned()),
         query: Some("SELECT 1".to_owned()),
         activity: ProcessActivity::Running,
-        ..ServerProcess::new(id)
+        ..ServerProcess::new(id.to_string())
     }
 }
 
@@ -82,8 +82,45 @@ fn equal_rows_sort_by_id_and_key() {
         }),
     );
 
-    let places: Vec<_> = sorted.iter().map(|row| (row.id, row.session_key.as_deref())).collect();
-    assert_eq!(places, [(3, Some("a")), (3, Some("c")), (9, Some("b"))]);
+    let places: Vec<_> = sorted
+        .iter()
+        .map(|row| (row.id.as_str(), row.session_key.as_deref()))
+        .collect();
+    assert_eq!(places, [("3", Some("a")), ("3", Some("c")), ("9", Some("b"))]);
+}
+
+#[test]
+fn numeric_ids_sort_as_numbers_and_hex_ids_lexicographically() {
+    let numeric = [
+        process(30, Some("c"), 5),
+        process(7, Some("a"), 5),
+        process(8, Some("b"), 5),
+    ];
+    let sorted = sort_processes(
+        &numeric,
+        Some(ProcessOrder {
+            column: ProcessColumn::Id,
+            ascending: true,
+        }),
+    );
+    let ids: Vec<&str> = sorted.iter().map(|row| row.id.as_str()).collect();
+    assert_eq!(ids, ["7", "8", "30"]);
+
+    let hex_row = |id: &str| ServerProcess {
+        session_key: Some(id.to_owned()),
+        seconds: Some(1),
+        ..ServerProcess::new(id)
+    };
+    let hex = [hex_row("18f40b"), hex_row("09a001"), hex_row("18f40a")];
+    let sorted = sort_processes(
+        &hex,
+        Some(ProcessOrder {
+            column: ProcessColumn::Id,
+            ascending: true,
+        }),
+    );
+    let ids: Vec<&str> = sorted.iter().map(|row| row.id.as_str()).collect();
+    assert_eq!(ids, ["09a001", "18f40a", "18f40b"]);
 }
 
 #[test]

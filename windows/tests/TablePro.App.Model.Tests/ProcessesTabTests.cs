@@ -4,10 +4,10 @@ namespace TablePro.App.Model.Tests;
 
 public sealed class ProcessesTabTests
 {
-    private static readonly ServerProcessInfo Report = Process(7, "a", "SELECT report", seconds: 90);
-    private static readonly ServerProcessInfo Stopped = Process(7, "a", "SELECT report", seconds: 0, activity: ProcessActivity.Idle);
-    private static readonly ServerProcessInfo Idle = Process(8, "b", "COMMIT", seconds: 5, activity: ProcessActivity.Idle);
-    private static readonly ServerProcessInfo Backup = Process(30, "c", "COPY orders", seconds: 4_000, user: "backup");
+    private static readonly ServerProcessInfo Report = Process("7", "a", "SELECT report", seconds: 90);
+    private static readonly ServerProcessInfo Stopped = Process("7", "a", "SELECT report", seconds: 0, activity: ProcessActivity.Idle);
+    private static readonly ServerProcessInfo Idle = Process("8", "b", "COMMIT", seconds: 5, activity: ProcessActivity.Idle);
+    private static readonly ServerProcessInfo Backup = Process("30", "c", "COPY orders", seconds: 4_000, user: "backup");
 
     private readonly FakeSession _session = new();
     private readonly FakeServer _server = new();
@@ -62,14 +62,29 @@ public sealed class ProcessesTabTests
         await _tab.LoadAsync();
 
         _tab.Sort(new ProcessOrder(ProcessColumn.Seconds, Ascending: true));
-        Assert.Equal([8L, 7L, 30L], _tab.Rows.Select(row => row.Id));
+        Assert.Equal<string>(["8", "7", "30"], _tab.Rows.Select(row => row.Id));
 
         _server.Lists.Enqueue([Backup, Idle, Report with { Seconds = 1 }]);
         await _tab.LoadAsync();
-        Assert.Equal([7L, 8L, 30L], _tab.Rows.Select(row => row.Id));
+        Assert.Equal<string>(["7", "8", "30"], _tab.Rows.Select(row => row.Id));
 
         _tab.Sort(null);
-        Assert.Equal([30L, 8L, 7L], _tab.Rows.Select(row => row.Id));
+        Assert.Equal<string>(["30", "8", "7"], _tab.Rows.Select(row => row.Id));
+    }
+
+    [Fact]
+    public async Task IdsSortNumericallyWhenBothAreNumbersAndOrdinallyOtherwise()
+    {
+        await _tab.LoadAsync();
+        _tab.Sort(new ProcessOrder(ProcessColumn.Id, Ascending: true));
+        Assert.Equal<string>(["7", "8", "30"], _tab.Rows.Select(row => row.Id));
+
+        var hexA = Process("18f40a", "h1", "SELECT 1", seconds: 1);
+        var hexB = Process("18f40B", "h2", "SELECT 2", seconds: 2);
+        var hexC = Process("09a001", "h3", "SELECT 3", seconds: 3);
+        _server.Lists.Enqueue([hexB, hexA, hexC]);
+        await _tab.LoadAsync();
+        Assert.Equal<string>(["09a001", "18f40B", "18f40a"], _tab.Rows.Select(row => row.Id));
     }
 
     [Fact]
@@ -240,7 +255,7 @@ public sealed class ProcessesTabTests
 
         Assert.Equal("outcome Terminate 7 Failed", _view.Shown[^1]);
         Assert.Equal(1, _server.Reads);
-        Assert.Equal(7, _tab.Selected?.Id);
+        Assert.Equal("7", _tab.Selected?.Id);
     }
 
     [Fact]
@@ -423,7 +438,7 @@ public sealed class ProcessesTabTests
     private static CoreError Error(string code, string message) => new(code, [code], message, null, null);
 
     private static ServerProcessInfo Process(
-        long id,
+        string id,
         string key,
         string query,
         long seconds,

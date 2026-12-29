@@ -120,7 +120,7 @@ pub(crate) fn query_snippet(query: &str) -> String {
 /// Text shown inside a table cell. Absent values stay blank rather than showing NULL.
 pub(crate) fn cell_text(process: &ServerProcess, column: ProcessColumn) -> String {
     match column {
-        ProcessColumn::Id => process.id.to_string(),
+        ProcessColumn::Id => process.id.clone(),
         ProcessColumn::OpenTransactions => process
             .open_transactions
             .map_or_else(String::new, |count| count.to_string()),
@@ -165,6 +165,15 @@ fn text_of(process: &ServerProcess, column: ProcessColumn) -> Option<&str> {
     }
 }
 
+pub(crate) fn compare_process_id(left: &str, right: &str) -> Ordering {
+    match (left.parse::<i64>(), right.parse::<i64>()) {
+        (Ok(left), Ok(right)) => left.cmp(&right),
+        (Ok(_), Err(_)) => Ordering::Less,
+        (Err(_), Ok(_)) => Ordering::Greater,
+        (Err(_), Err(_)) => left.cmp(right),
+    }
+}
+
 /// Sort deterministically, breaking ties by `(id, session_key)` so equal rows do not jump across refreshes.
 pub(crate) fn sort_processes(listed: &[ServerProcess], order: Option<ProcessOrder>) -> Vec<ServerProcess> {
     let mut rows = listed.to_vec();
@@ -175,7 +184,7 @@ pub(crate) fn sort_processes(listed: &[ServerProcess], order: Option<ProcessOrde
         let primary = compare_column(left, right, order.column);
         let directed = if order.ascending { primary } else { primary.reverse() };
         directed
-            .then_with(|| left.id.cmp(&right.id))
+            .then_with(|| compare_process_id(&left.id, &right.id))
             .then_with(|| left.session_key.cmp(&right.session_key))
     });
     rows
@@ -183,7 +192,7 @@ pub(crate) fn sort_processes(listed: &[ServerProcess], order: Option<ProcessOrde
 
 fn compare_column(left: &ServerProcess, right: &ServerProcess, column: ProcessColumn) -> Ordering {
     match column {
-        ProcessColumn::Id => left.id.cmp(&right.id),
+        ProcessColumn::Id => compare_process_id(&left.id, &right.id),
         ProcessColumn::OpenTransactions => left.open_transactions.cmp(&right.open_transactions),
         ProcessColumn::Seconds => left.seconds.cmp(&right.seconds),
         _ => {

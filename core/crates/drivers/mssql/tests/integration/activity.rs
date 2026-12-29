@@ -30,7 +30,7 @@ async fn listed(connection: &dyn Connection) -> Vec<ServerProcess> {
     read(&dialect, &result)
 }
 
-async fn listed_until(connection: &dyn Connection, id: i64, seen: impl Fn(&ServerProcess) -> bool) -> ServerProcess {
+async fn listed_until(connection: &dyn Connection, id: &str, seen: impl Fn(&ServerProcess) -> bool) -> ServerProcess {
     let shown = async {
         loop {
             if let Some(process) = listed(connection)
@@ -60,9 +60,9 @@ fn result_of(events: &Events) -> QueryResult {
     QueryResult::new(columns, events.rows())
 }
 
-async fn id_of(session: &dyn EditorSession) -> i64 {
+async fn id_of(session: &dyn EditorSession) -> String {
     let answer = run_ok(session, "SELECT CONVERT(int, @@SPID) AS process_id").await;
-    read(&MssqlDialect::new(16), &result_of(&answer))[0].id
+    read(&MssqlDialect::new(16), &result_of(&answer)).remove(0).id
 }
 
 #[tokio::test]
@@ -79,7 +79,7 @@ async fn a_batch_shows_its_running_statement_and_the_longest_request_comes_first
     let dialect = dialect(&*connection);
 
     let watching = async {
-        let process = listed_until(&*connection, first_id, |process| {
+        let process = listed_until(&*connection, &first_id, |process| {
             process.query.as_deref() == Some("WAITFOR DELAY '00:01:00'")
         })
         .await;
@@ -87,25 +87,25 @@ async fn a_batch_shows_its_running_statement_and_the_longest_request_comes_first
         assert_eq!(process.command.as_deref(), Some("WAITFOR"));
         tokio::time::sleep(Duration::from_secs(3)).await;
         let late = async {
-            listed_until(&*connection, second_id, |process| {
+            listed_until(&*connection, &second_id, |process| {
                 process.activity == ProcessActivity::Waiting
             })
             .await;
-            let order: Vec<i64> = listed(&*connection)
+            let order: Vec<String> = listed(&*connection)
                 .await
-                .iter()
+                .into_iter()
                 .map(|process| process.id)
-                .filter(|id| [first_id, second_id].contains(id))
+                .filter(|id| id == &first_id || id == &second_id)
                 .collect();
-            assert_eq!(order, [first_id, second_id]);
+            assert_eq!(order, [first_id.clone(), second_id.clone()]);
             let again = read(&dialect, &result_of(&run_ok(&*admin, &dialect.processes_sql()).await));
             assert!(
                 again.iter().any(|now| now.is_still(&process, ProcessAction::Terminate)),
                 "the editor read the pool's session as another one: {again:?}"
             );
-            for id in [first_id, second_id] {
+            for id in [&first_id, &second_id] {
                 let sql = dialect
-                    .process_action_sql(ProcessAction::Terminate, &ServerProcess::new(id))
+                    .process_action_sql(ProcessAction::Terminate, &ServerProcess::new(id.as_str()))
                     .expect("a statement");
                 run_ok(&*admin, &sql).await;
                 until_missed(&*admin, &dialect, &sql).await;
@@ -120,9 +120,9 @@ async fn a_batch_shows_its_running_statement_and_the_longest_request_comes_first
 
     let left = listed(&*connection).await;
     assert!(
-        !left
-            .iter()
-            .any(|process| [first_id, second_id].contains(&process.id) && process.activity == ProcessActivity::Waiting),
+        !left.iter().any(|process| {
+            (process.id == first_id || process.id == second_id) && process.activity == ProcessActivity::Waiting
+        }),
         "{left:?}"
     );
 }
@@ -161,7 +161,7 @@ async fn a_session_left_in_a_transaction_says_so_and_what_it_ran_last() {
     let id = id_of(&*worker).await;
     let (_, _) = run(&*worker, "BEGIN TRANSACTION").await;
 
-    let process = listed_until(&*connection, id, |process| {
+    let process = listed_until(&*connection, &id, |process| {
         process.activity == ProcessActivity::IdleInTransaction
     })
     .await;

@@ -188,7 +188,7 @@ public sealed class ProcessesTab : IWorkspaceTab
 
     private static string CellText(ServerProcessInfo process, ProcessColumn column) => column switch
     {
-        ProcessColumn.Id => process.Id.ToString(CultureInfo.InvariantCulture),
+        ProcessColumn.Id => process.Id,
         ProcessColumn.OpenTransactions => process.OpenTransactions?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
         ProcessColumn.Seconds => process.Seconds is { } seconds ? DurationText(seconds) : string.Empty,
         _ => TextOf(process, column) ?? string.Empty,
@@ -419,7 +419,7 @@ public sealed class ProcessesTab : IWorkspaceTab
 
         Comparison<ServerProcessInfo> compare = order.Column switch
         {
-            ProcessColumn.Id => (left, right) => left.Id.CompareTo(right.Id),
+            ProcessColumn.Id => CompareProcessId,
             ProcessColumn.OpenTransactions => (left, right) => Nullable.Compare(left.OpenTransactions, right.OpenTransactions),
             ProcessColumn.Seconds => (left, right) => Nullable.Compare(left.Seconds, right.Seconds),
             _ => (left, right) => StringComparer.CurrentCultureIgnoreCase.Compare(
@@ -429,6 +429,19 @@ public sealed class ProcessesTab : IWorkspaceTab
         return order.Ascending
             ? [.. listed.OrderBy(process => process, comparer)]
             : [.. listed.OrderByDescending(process => process, comparer)];
+    }
+
+    private static int CompareProcessId(ServerProcessInfo left, ServerProcessInfo right)
+    {
+        var leftIsNumber = long.TryParse(left.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var leftNumber);
+        var rightIsNumber = long.TryParse(right.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var rightNumber);
+        return (leftIsNumber, rightIsNumber) switch
+        {
+            (true, true) => leftNumber.CompareTo(rightNumber),
+            (true, false) => -1,
+            (false, true) => 1,
+            (false, false) => StringComparer.Ordinal.Compare(left.Id, right.Id),
+        };
     }
 
     private void SetSelected(ServerProcessInfo? process)

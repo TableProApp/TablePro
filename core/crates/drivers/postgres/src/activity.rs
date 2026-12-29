@@ -1,9 +1,9 @@
-//! PostgreSQL's sessions, from `pg_stat_activity`.
+//! PostgreSQL's sessions from `pg_stat_activity`, and CockroachDB's from `SHOW CLUSTER SESSIONS`.
 
-use tablepro_core::Value;
 use tablepro_core::admin::{
     ActivityDialect, ProcessAction, ProcessActivity, ProcessUnsupported, QUERY_TEXT_LIMIT, ServerProcess,
 };
+use tablepro_core::{DriverError, Value};
 
 use crate::dialect::PgDialect;
 
@@ -15,12 +15,38 @@ fn microseconds(column: &str) -> String {
     format!("(EXTRACT(EPOCH FROM {column}) OPERATOR(pg_catalog.*) 1000000)::pg_catalog.int8::pg_catalog.text")
 }
 
+/// CockroachDB session and query ids are hexadecimal strings (32 chars in v26.4).
+fn is_cockroach_hex_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
 impl ActivityDialect for PgDialect {
     // Every name is qualified, since the connection's search_path can put a schema before pg_catalog. A login without
     // pg_read_all_stats reads another account's row with all but its ids and names null, backend_type included, so that
     // row is kept as a session whose details the server hides. Its two keys are null with them. The server's own processes
     // have no user and a physical replica no database, which are all that tell them from a client there.
     fn processes_sql(&self) -> String {
+        if self.is_cockroach() {
+            return format!(
+                "SELECT s.session_id AS process_id, \
+                 s.session_id AS session_key, \
+                 q.query_id AS statement_key, \
+                 s.user_name, \
+                 s.client_address AS client, \
+                 s.application_name AS application, \
+                 s.status AS state, \
+                 EXTRACT(EPOCH FROM (clock_timestamp() - COALESCE(s.active_query_start, s.session_start)))::int8 AS seconds, \
+                 left(COALESCE(NULLIF(s.active_queries, ''), s.last_active_query), {QUERY_TEXT_LIMIT}) AS query_text \
+                 FROM [SHOW CLUSTER SESSIONS] AS s \
+                 LEFT JOIN ( \
+                     SELECT DISTINCT ON (session_id) session_id, query_id \
+                     FROM [SHOW CLUSTER STATEMENTS] \
+                     ORDER BY session_id, start, query_id \
+                 ) AS q ON q.session_id = s.session_id \
+                 WHERE s.session_id <> (SELECT session_id FROM [SHOW session_id]) \
+                 ORDER BY COALESCE(s.active_query_start, s.session_start) NULLS LAST, s.session_id"
+            );
+        }
         format!(
             "SELECT pid AS process_id, \
              {session_key} AS session_key, \
@@ -48,15 +74,34 @@ impl ActivityDialect for PgDialect {
     }
 
     fn process_action_sql(&self, action: ProcessAction, process: &ServerProcess) -> Result<String, ProcessUnsupported> {
+        if self.is_cockroach() {
+            return match action {
+                ProcessAction::Cancel => {
+                    let query_id = process
+                        .statement_key
+                        .as_deref()
+                        .filter(|id| is_cockroach_hex_id(id))
+                        .ok_or(ProcessUnsupported(action))?;
+                    Ok(format!("CANCEL QUERY '{query_id}'"))
+                }
+                ProcessAction::Terminate => {
+                    if !is_cockroach_hex_id(&process.id) {
+                        return Err(ProcessUnsupported(action));
+                    }
+                    Ok(format!("CANCEL SESSION '{}'", process.id))
+                }
+            };
+        }
+        let pid: i64 = process.id.parse().map_err(|_| ProcessUnsupported(action))?;
         let function = match action {
             ProcessAction::Cancel => "pg_cancel_backend",
             ProcessAction::Terminate => "pg_terminate_backend",
         };
-        Ok(format!("SELECT pg_catalog.{function}({})", process.id))
+        Ok(format!("SELECT pg_catalog.{function}({pid})"))
     }
 
     fn process_activity(&self, state: Option<&str>, _command: Option<&str>) -> ProcessActivity {
-        match state {
+        match state.map(str::to_ascii_lowercase).as_deref() {
             Some("active" | "fastpath function call") => ProcessActivity::Running,
             Some("idle") => ProcessActivity::Idle,
             Some("idle in transaction" | "idle in transaction (aborted)") => ProcessActivity::IdleInTransaction,
@@ -64,8 +109,12 @@ impl ActivityDialect for PgDialect {
         }
     }
 
-    // A pid with no backend is a WARNING and a false answer, never an error.
+    // CockroachDB's CANCEL SESSION/QUERY return zero rows (command tag only), so absence of a reply means success.
+    // On PostgreSQL, a pid with no backend is a WARNING and a false answer, never an error.
     fn process_action_reached(&self, reply: Option<&Value>) -> bool {
+        if self.is_cockroach() {
+            return true;
+        }
         match reply {
             Some(Value::Bool(reached)) => *reached,
             Some(Value::Text(text)) => text == "t",
@@ -73,9 +122,25 @@ impl ActivityDialect for PgDialect {
         }
     }
 
+    fn process_action_missed(&self, error: &DriverError) -> bool {
+        if !self.is_cockroach() {
+            return false;
+        }
+        let DriverError::Server(diagnostics) = error else {
+            return false;
+        };
+        let message = diagnostics.message.to_ascii_lowercase();
+        (message.starts_with("could not cancel session ") || message.starts_with("could not cancel query "))
+            && (message.contains(": session id ") || message.contains(": query id "))
+            && message.ends_with(" not found")
+    }
+
     // `pg_blocking_pids` briefly holds up every lock of the server, so it is asked only for the sessions that wait. A
     // shared table has database 0, and a table of another database has no name here.
     fn lock_waits_sql(&self) -> Option<String> {
+        if self.is_cockroach() {
+            return None;
+        }
         let (seconds, order) = if self.server_version_num() >= RELEASE_14 {
             let waited = "EXTRACT(EPOCH FROM (pg_catalog.clock_timestamp() OPERATOR(pg_catalog.-) l.waitstart))";
             (waited, "l.waitstart NULLS LAST, l.pid")
@@ -103,6 +168,9 @@ impl ActivityDialect for PgDialect {
     }
 
     fn uptime_sql(&self) -> Option<&'static str> {
+        if self.is_cockroach() {
+            return None;
+        }
         Some(
             "SELECT EXTRACT(EPOCH FROM (pg_catalog.clock_timestamp() OPERATOR(pg_catalog.-) \
              pg_catalog.pg_postmaster_start_time()))::pg_catalog.int8",
@@ -112,18 +180,12 @@ impl ActivityDialect for PgDialect {
 
 #[cfg(test)]
 mod tests {
-    use tablepro_core::ServerInfo;
+    use tablepro_core::{ServerDiagnostics, ServerInfo};
 
     use super::*;
 
-    #[test]
-    fn cockroachdb_offers_no_session_list() {
-        use tablepro_core::dialect::SqlDialect;
-
-        let cockroach = PgDialect::new(&ServerInfo::new("CockroachDB", "CockroachDB CCL v26.4.3", 26, 4, 3));
-
-        assert!(cockroach.activity().is_none());
-        assert!(SqlDialect::activity(&dialect()).is_some());
+    fn cockroach() -> PgDialect {
+        PgDialect::new(&ServerInfo::new("CockroachDB", "CockroachDB CCL v26.4.3", 26, 4, 3))
     }
 
     fn dialect() -> PgDialect {
@@ -131,10 +193,119 @@ mod tests {
     }
 
     #[test]
+    fn cockroachdb_lists_cluster_sessions_without_lock_waits_or_uptime() {
+        use tablepro_core::dialect::SqlDialect;
+
+        let cockroach = cockroach();
+        assert!(SqlDialect::activity(&cockroach).is_some());
+        assert!(SqlDialect::activity(&dialect()).is_some());
+
+        let sql = cockroach.processes_sql();
+        assert!(sql.contains("FROM [SHOW CLUSTER SESSIONS] AS s"), "{sql}");
+        assert!(sql.contains("FROM [SHOW CLUSTER STATEMENTS]"), "{sql}");
+        assert!(
+            sql.contains("WHERE s.session_id <> (SELECT session_id FROM [SHOW session_id])"),
+            "{sql}"
+        );
+        assert_eq!(
+            cockroach.process_actions(),
+            &[ProcessAction::Cancel, ProcessAction::Terminate]
+        );
+        assert_eq!(cockroach.lock_waits_sql(), None);
+        assert_eq!(cockroach.uptime_sql(), None);
+    }
+
+    #[test]
+    fn cockroachdb_builds_cancel_and_terminate_sql_for_hex_ids_only() {
+        let cockroach = cockroach();
+        let session_id = "18f40a2b3c4d5e6f708192a3b4c5d6e7";
+        let query_id = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
+        let process = ServerProcess {
+            session_key: Some(session_id.to_owned()),
+            statement_key: Some(query_id.to_owned()),
+            ..ServerProcess::new(session_id)
+        };
+
+        assert_eq!(
+            cockroach.process_action_sql(ProcessAction::Cancel, &process).as_deref(),
+            Ok(format!("CANCEL QUERY '{query_id}'").as_str())
+        );
+        assert_eq!(
+            cockroach
+                .process_action_sql(ProcessAction::Terminate, &process)
+                .as_deref(),
+            Ok(format!("CANCEL SESSION '{session_id}'").as_str())
+        );
+
+        let missing_query = ServerProcess::new(session_id);
+        assert_eq!(
+            cockroach.process_action_sql(ProcessAction::Cancel, &missing_query),
+            Err(ProcessUnsupported(ProcessAction::Cancel))
+        );
+
+        let too_long = "a".repeat(65);
+        for bad in ["", "18f4'; DROP TABLE users; --", "xyz123", too_long.as_str()] {
+            let bad_process = ServerProcess {
+                statement_key: Some(bad.to_owned()),
+                ..ServerProcess::new(bad)
+            };
+            assert_eq!(
+                cockroach.process_action_sql(ProcessAction::Cancel, &bad_process),
+                Err(ProcessUnsupported(ProcessAction::Cancel)),
+                "cancel should reject {bad:?}"
+            );
+            assert_eq!(
+                cockroach.process_action_sql(ProcessAction::Terminate, &bad_process),
+                Err(ProcessUnsupported(ProcessAction::Terminate)),
+                "terminate should reject {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn cockroachdb_handles_uppercase_states_and_zero_row_replies() {
+        let cockroach = cockroach();
+        assert_eq!(
+            cockroach.process_activity(Some("ACTIVE"), None),
+            ProcessActivity::Running
+        );
+        assert_eq!(cockroach.process_activity(Some("IDLE"), None), ProcessActivity::Idle);
+        assert_eq!(
+            cockroach.process_activity(Some("IDLE IN TRANSACTION"), None),
+            ProcessActivity::IdleInTransaction
+        );
+        assert_eq!(
+            cockroach.process_activity(Some("idle in transaction (aborted)"), None),
+            ProcessActivity::IdleInTransaction
+        );
+        assert_eq!(cockroach.process_activity(None, None), ProcessActivity::Other);
+        assert!(cockroach.process_action_reached(None));
+        assert!(cockroach.process_action_reached(Some(&Value::Bool(false))));
+    }
+
+    #[test]
+    fn cockroachdb_recognizes_missing_session_and_query_errors() {
+        let cockroach = cockroach();
+        let server_error = |message: &str| DriverError::Server(Box::new(ServerDiagnostics::new(None, message)));
+
+        assert!(cockroach.process_action_missed(&server_error(
+            "could not cancel session 18f40a2b: session ID 18f40a2b not found"
+        )));
+        assert!(cockroach.process_action_missed(&server_error(
+            "could not cancel query 18f40a2b: query ID 18f40a2b not found"
+        )));
+        assert!(!cockroach.process_action_missed(&server_error("permission denied")));
+        assert!(!cockroach.process_action_missed(&DriverError::Protocol("not found".to_owned())));
+        assert!(!dialect().process_action_missed(&server_error(
+            "could not cancel session 18f40a2b: session ID 18f40a2b not found"
+        )));
+    }
+
+    #[test]
     fn an_action_calls_the_engine_s_own_function() {
         let sql = |action| {
             dialect()
-                .process_action_sql(action, &ServerProcess::new(42))
+                .process_action_sql(action, &ServerProcess::new("42"))
                 .expect("a statement")
         };
 
@@ -143,6 +314,15 @@ mod tests {
             sql(ProcessAction::Terminate),
             "SELECT pg_catalog.pg_terminate_backend(42)"
         );
+        for bad in ["", "42; DROP TABLE users", "18f40a2b"] {
+            for action in [ProcessAction::Cancel, ProcessAction::Terminate] {
+                assert_eq!(
+                    dialect().process_action_sql(action, &ServerProcess::new(bad)),
+                    Err(ProcessUnsupported(action)),
+                    "{action:?} {bad:?}"
+                );
+            }
+        }
     }
 
     fn reached(reply: Option<&Value>) -> bool {

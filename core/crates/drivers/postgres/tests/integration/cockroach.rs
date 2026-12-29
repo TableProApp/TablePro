@@ -6,6 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use tablepro_core::admin::{ActivityDialect, ProcessAction, ProcessActivity, ProcessList, ServerProcess};
 use tablepro_core::ddl::{TableDraft, diff_table};
 use tablepro_core::meta::{IndexInfo, IndexKey, ObjectScope, RowCountEstimate, TableInfo};
 use tablepro_core::plan::parse;
@@ -791,4 +792,100 @@ async fn a_transaction_resolves_a_name_to_the_table_it_first_read() {
 
     assert_eq!(inside.rows(), [[Value::Text("t".to_owned())]]);
     assert_eq!(after.rows(), [[Value::Text("f".to_owned())]]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn server_sessions_are_listed_and_can_be_cancelled_and_ended() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let dialect = connection.dialect();
+    let activity = dialect.activity().expect("CockroachDB offers server sessions");
+    assert_eq!(activity.lock_waits_sql(), None);
+    assert_eq!(activity.uptime_sql(), None);
+
+    let worker = session(connection.as_ref()).await;
+    let admin = session(connection.as_ref()).await;
+    let worker_id = text(&run_ok(worker.as_ref(), "SHOW session_id").await.rows()[0][0]);
+
+    async fn list_sessions(connection: &dyn Connection, activity: &dyn ActivityDialect) -> Vec<ServerProcess> {
+        let result = connection
+            .query_bound(
+                &statement(&activity.processes_sql()),
+                tablepro_core::RowLimit::EDITOR_DEFAULT,
+                within(CALL),
+            )
+            .await
+            .expect("the cluster sessions");
+        ProcessList::read(activity, &result).expect("a list with ids").processes
+    }
+
+    let cancelling = async {
+        let running = tokio::time::timeout(CALL, async {
+            loop {
+                if let Some(process) = list_sessions(connection.as_ref(), activity)
+                    .await
+                    .into_iter()
+                    .find(|p| p.id == worker_id && p.activity == ProcessActivity::Running && p.statement_key.is_some())
+                {
+                    return process;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("the running session");
+        assert!(running.takes(ProcessAction::Cancel));
+        let cancel_sql = activity
+            .process_action_sql(ProcessAction::Cancel, &running)
+            .expect("cancel SQL");
+        let events = run_ok(admin.as_ref(), &cancel_sql).await;
+        assert!(activity.process_action_reached(events.rows().first().and_then(|row| row.first())));
+        running
+    };
+    let ((summary, _), cancelled) = tokio::join!(run(worker.as_ref(), "SELECT pg_sleep(60)"), cancelling);
+    assert!(matches!(summary.end, RunEnd::Failed(_)), "{:?}", summary.end);
+
+    let (late_cancel, _) = run(
+        admin.as_ref(),
+        &activity
+            .process_action_sql(ProcessAction::Cancel, &cancelled)
+            .expect("cancel SQL"),
+    )
+    .await;
+    assert!(
+        matches!(&late_cancel.end, RunEnd::Failed(error) if activity.process_action_missed(error)),
+        "{:?}",
+        late_cancel.end
+    );
+
+    let listed = list_sessions(connection.as_ref(), activity)
+        .await
+        .into_iter()
+        .find(|p| p.id == worker_id)
+        .expect("the idle session");
+    let terminate_sql = activity
+        .process_action_sql(ProcessAction::Terminate, &listed)
+        .expect("terminate SQL");
+    let events = run_ok(admin.as_ref(), &terminate_sql).await;
+    assert!(activity.process_action_reached(events.rows().first().and_then(|row| row.first())));
+
+    tokio::time::timeout(CALL, async {
+        while list_sessions(connection.as_ref(), activity)
+            .await
+            .iter()
+            .any(|p| p.id == worker_id)
+        {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the session ended");
+
+    let (late_terminate, _) = run(admin.as_ref(), &terminate_sql).await;
+    assert!(
+        matches!(&late_terminate.end, RunEnd::Failed(error) if activity.process_action_missed(error)),
+        "{:?}",
+        late_terminate.end
+    );
 }

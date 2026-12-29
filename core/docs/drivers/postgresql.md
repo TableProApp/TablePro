@@ -174,7 +174,8 @@ CockroachDB speaks the same protocol and comes in under the PostgreSQL driver id
 | A lost COMMIT answer | `resolve_commit` asks | Stays `CommitOutcomeUnknown` |
 | Row estimate | `reltuples` | The newest full `SHOW STATISTICS`, which `ANALYZE` refreshes |
 | Statement that makes a table, an index or a trigger | Built from the catalog, `pg_get_indexdef`, `pg_get_triggerdef` | `SHOW CREATE` |
-| Table sizes, server sessions, server status | Read | Not offered: the catalog has no such figures |
+| Table sizes, server status | Read | Not offered: the catalog has no such figures |
+| Server sessions | `pg_stat_activity`, `pg_cancel_backend`, `pg_terminate_backend` | `SHOW CLUSTER SESSIONS`, `CANCEL QUERY`, `CANCEL SESSION`; lock waits and uptime not offered |
 | Maintenance | VACUUM, ANALYZE, REINDEX, CLUSTER | ANALYZE of one table |
 | SQL dump | Written and run | Run only: the dump's catalog reads need XML functions |
 

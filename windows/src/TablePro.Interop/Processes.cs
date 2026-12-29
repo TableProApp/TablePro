@@ -41,7 +41,7 @@ public enum ProcessActivity
 
 // Only the id is certain, and a server reuses it: SessionKey tells the session from a later one, StatementKey its statement.
 public sealed record ServerProcessInfo(
-    long Id,
+    string Id,
     string? SessionKey,
     string? StatementKey,
     string? User,
@@ -59,7 +59,8 @@ public sealed record ServerProcessInfo(
     public bool IsSameSession(ServerProcessInfo other)
     {
         ArgumentNullException.ThrowIfNull(other);
-        return Id == other.Id && string.Equals(SessionKey, other.SessionKey, StringComparison.Ordinal);
+        return string.Equals(Id, other.Id, StringComparison.Ordinal)
+            && string.Equals(SessionKey, other.SessionKey, StringComparison.Ordinal);
     }
 }
 
