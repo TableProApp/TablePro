@@ -241,7 +241,14 @@ impl ServiceSync {
     ) -> Result<(), SyncError> {
         let held = self.placed_in(request.from).await?;
         let rows = self.judge(session.body.as_ref(), None).await?;
-        let items = taken(&held, &rows, request, begun);
+        // A team this device can't open may still have what it doesn't show.
+        let missing = match request.from {
+            LibraryPlace::Team(team) if self.team_hidden(scope_of(request.from)).await? => {
+                self.no_key_error(team).await?
+            }
+            _ => TeamLibraryError::ItemGone,
+        };
+        let items = taken(&held, &rows, request, &missing, begun);
         let together = placed::folders_of(&items);
         let asked = self.asked_in(scope_of(request.from)).await?;
         let mut fresh = Vec::new();
@@ -810,15 +817,25 @@ fn refusal(item: TeamItemRef, error: &TeamLibraryError) -> (TeamItemRef, String)
 
 // The named items with what each folder holds. A folder on its way back brings only what its move took: what someone
 // put in it since is theirs.
-fn taken(held: &[Placed], rows: &[Judged], request: &QueryMove, begun: &mut Begun) -> Vec<Placed> {
+fn taken(
+    held: &[Placed],
+    rows: &[Judged],
+    request: &QueryMove,
+    missing: &TeamLibraryError,
+    begun: &mut Begun,
+) -> Vec<Placed> {
     let back = |item: &TeamItemRef| rows.iter().find(|row| row.is(request.to, request.from, item));
     let mut chosen: HashSet<(TeamLibraryKind, String)> = HashSet::new();
     for named in &request.items {
         if begun.knows(named.kind, &named.id) {
             continue;
         }
-        if named.kind == TeamLibraryKind::Connection || placed::find(held, named.kind, &named.id).is_none() {
+        if named.kind == TeamLibraryKind::Connection {
             begun.refused.push(refusal(named.clone(), &TeamLibraryError::ItemGone));
+            continue;
+        }
+        if placed::find(held, named.kind, &named.id).is_none() {
+            begun.refused.push(refusal(named.clone(), missing));
             continue;
         }
         let undone = back(named);
