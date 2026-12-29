@@ -82,6 +82,8 @@ impl ServiceSync {
         view.mine = self.mine_in_conflict(scope).await?;
         view.contested = self.contested_in(scope).await?;
         let rows = self.live_rows().await?;
+        view.held_back = self.held_back(scope).await?;
+        view.elsewhere = self.placed_outside(scope).await?;
         view.moving = moving.into_iter().chain(rows.iter().cloned()).collect();
         let targets = secret_targets(&view, &shown, secrets);
         let Plan {

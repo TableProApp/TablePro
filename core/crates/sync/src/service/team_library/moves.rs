@@ -8,7 +8,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use tablepro_keys::encoding::TeamId;
 use tablepro_records::record_id::{library_ids_match, uuid_id};
-use tablepro_storage::{TeamLibraryItem, TeamLibraryKind, TeamLibraryMove};
+use tablepro_storage::{TeamLibraryItem, TeamLibraryKind, TeamLibraryMove, TeamLibraryStore};
 use uuid::Uuid;
 
 use super::super::library_seal::pinned;
@@ -190,6 +190,20 @@ impl ServiceSync {
             return Ok(items.iter().filter_map(Placed::of_team).collect());
         }
         my_queries(&self.adapters).await
+    }
+
+    // What each place but `scope` has on this device.
+    pub(super) async fn placed_outside(&self, scope: ScopeName) -> Result<Vec<Placed>, SyncError> {
+        let mut placed = match personal_adapter(&self.adapters, TeamLibraryKind::Query) {
+            Ok(_) => my_queries(&self.adapters).await?,
+            Err(_) => Vec::new(),
+        };
+        let here = scope.wire();
+        let teams = self.store_read(TeamLibraryStore::teams_blocking).await?;
+        for team in teams.iter().filter(|team| team.team_id != here) {
+            placed.extend(team.items.iter().filter_map(Placed::of_team));
+        }
+        Ok(placed)
     }
 
     pub(super) fn personal_adapter(&self, kind: TeamLibraryKind) -> Result<Arc<dyn RecordAdapter>, SyncError> {

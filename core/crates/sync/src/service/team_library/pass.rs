@@ -7,10 +7,12 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use tablepro_records::Kind;
-use tablepro_records::record_id::library_ids_match;
-use tablepro_storage::{TeamLibraryCopy, TeamLibraryItem, TeamLibraryKind};
+use tablepro_records::record_id::{library_ids_match, uuid_id};
+use tablepro_storage::{TeamLibraryCopy, TeamLibraryItem, TeamLibraryKind, TeamLibraryQuestion, TeamLibrarySave};
+use uuid::Uuid;
 
 use super::super::{PassReport, ServiceSync, Session, begin};
+use super::placed;
 use super::plan::Contested;
 use super::secrets::{connection_of, drop_kept};
 use super::{against_deletion, library_kind, over_removal, team_of};
@@ -19,6 +21,7 @@ use crate::api::control::{ConflictChoice, conflict_digest};
 use crate::api::error::SyncError;
 use crate::api::ids::{KindName, RecordKey, ScopeName};
 use crate::api::state::{ConflictRow, Row, RowKey, RowRange, Table};
+use crate::api::team_library::TeamItemRef;
 
 impl ServiceSync {
     // A delete left unfinished is finished before anything reads the team scopes; until it is, they stay out. One that
@@ -242,6 +245,22 @@ impl ServiceSync {
             .collect())
     }
 
+    pub(super) async fn held_back(&self, scope: ScopeName) -> Result<Vec<TeamItemRef>, SyncError> {
+        Ok(begin(&self.state)
+            .await?
+            .scan(&RowRange::Scope(Table::Held, scope))
+            .await?
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Held(row) if row.record.deleted.is_none() => Some(TeamItemRef {
+                    kind: row.key.kind.known().and_then(library_kind)?,
+                    id: row.key.record_id,
+                }),
+                _ => None,
+            })
+            .collect())
+    }
+
     // The device's side of a team library conflict, read before the answer removes it. None for any other record.
     pub(in crate::service) async fn team_conflict_side(
         &self,
@@ -299,6 +318,63 @@ impl ServiceSync {
         let sides = (kept.as_ref(), turned_down.as_ref());
         self.settle_envelopes(key.scope, &key.record_id, sides, keep, read)
             .await
+    }
+
+    // Keep Mine over a query that left the team for another place this device reads: under its own id it would be there and
+    // here, so the text stays here under a new one (0157, Editing in place). False when the choice is the usual one. An
+    // item this device publishes from My Queries is in both under one id by design.
+    pub(in crate::service) async fn kept_apart(
+        &self,
+        key: &RecordKey,
+        seen: [u8; 32],
+        read: &Arc<tablepro_account::PolicyRead>,
+    ) -> Result<bool, SyncError> {
+        let query = TeamLibraryKind::Query;
+        if key.kind.known().and_then(library_kind) != Some(query) {
+            return Ok(false);
+        }
+        let row = match begin(&self.state).await?.get(&RowKey::Conflict(key.clone())).await? {
+            Some(Row::Conflict(row)) if against_deletion(&row) => row,
+            _ => return Ok(false),
+        };
+        let Some(fields) = row.mine.clone() else {
+            return Ok(false);
+        };
+        if conflict_digest(row.base.as_ref(), row.mine.as_ref(), row.theirs.as_ref()) != seen {
+            return Err(SyncError::Changed { what: "conflict" });
+        }
+        let id = key.record_id.clone();
+        let local = self.team_local(key.scope).await?;
+        let publishes = local.published.iter().any(|held| held.names(query, &id))
+            || (local.claims.iter()).any(|claim| claim.kind == query && library_ids_match(&claim.id, &id));
+        if publishes || placed::find(&self.placed_outside(key.scope).await?, query, &id).is_none() {
+            return Ok(false);
+        }
+        let save = TeamLibrarySave {
+            items: vec![TeamLibraryItem {
+                kind: query,
+                id: uuid_id(Uuid::new_v4()),
+                fields,
+            }],
+            removed_items: vec![(query, id.clone())],
+            ..TeamLibrarySave::default()
+        };
+        // The answered conflict goes as a save's does, so an app that dies in between keeps one copy of the text.
+        let answered = TeamLibraryQuestion {
+            kind: query,
+            id,
+            base: None,
+            mine: None,
+            theirs: None,
+        };
+        let team = key.scope.wire();
+        self.team_commit_check()?;
+        self.store_write_holding(Some(read), move |store| {
+            store.save_with_ledger_blocking(&team, save, |ledger| ledger.local(&team).questions.push(answered))
+        })
+        .await?;
+        self.ask_saved(key.scope, Some(read)).await?;
+        Ok(true)
     }
 
     // Keep Theirs turns this device's copy down, so a later publish leaves the team's alone until the copy here changes,

@@ -10,12 +10,14 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde_json::{Map, Value};
 use tablepro_records::envelope::{SecretKind, destination};
+use tablepro_records::merge::changes_content;
 use tablepro_records::record_id::{library_id, library_ids_match};
 use tablepro_records::schema::schema;
 use tablepro_records::secret_key::is_secret_key;
 use tablepro_storage::{TeamLibraryItem, TeamLibraryKind, TeamLibraryLocal, TeamLibraryMove};
 use uuid::Uuid;
 
+use super::placed::{self, Placed};
 use super::secrets::{SecretTarget, TEAM_SECRETS, applies};
 use crate::api::state::BaseRow;
 use crate::api::team_library::{
@@ -43,6 +45,10 @@ pub(super) struct TeamView<'a> {
     pub(super) contested: Vec<Contested>,
     // Every move not over yet as the publish began, and those begun since.
     pub(super) moving: Vec<TeamLibraryMove>,
+    // What My Queries and the other teams this device reads have.
+    pub(super) elsewhere: Vec<Placed>,
+    // The items the team has and this device holds back, as one that waits for approval.
+    pub(super) held_back: Vec<TeamItemRef>,
     collided: HashSet<(TeamLibraryKind, String)>,
 }
 
@@ -185,6 +191,8 @@ impl<'a> TeamView<'a> {
             mine: Vec::new(),
             contested: Vec::new(),
             moving: Vec::new(),
+            elsewhere: Vec::new(),
+            held_back: Vec::new(),
             collided,
         }
     }
@@ -263,6 +271,21 @@ impl<'a> TeamView<'a> {
     fn turns_down(&self, connection: &TeamConnection, id: &str, fields: &Value) -> bool {
         !matches!(connection.secrets, TeamSecrets::Edit { .. })
             && self.declines(TeamLibraryKind::Connection, id, fields)
+    }
+
+    // An edit of an item the team no longer has: the person is asked when the team deleted it and nothing else has the id
+    // (0051, Conflict rules). One that moved, or whose deletion is this device's own and not sent yet, stays gone.
+    fn takes_edit(&self, kind: TeamLibraryKind, id: &str, opened: &Value, edited: &Value) -> bool {
+        if self
+            .held_back
+            .iter()
+            .any(|item| item.kind == kind && library_ids_match(&item.id, id))
+        {
+            return true;
+        }
+        self.deleted(kind, id)
+            && placed::find(&self.elsewhere, kind, id).is_none()
+            && changes_content(&schema(kind_of(kind)), opened, edited)
     }
 
     fn upsert(&self, kind: TeamLibraryKind, id: String, fields: Value, own: bool) -> Planned {
@@ -657,7 +680,14 @@ fn edit(
     let held = view.held(kind, &id).map(|held| held.fields.clone());
     let held = match (held, conflict) {
         (Some(held), None | Some(Contested { members: Some(_), .. })) => held,
-        (None, None) => return Ok(Some(view.upsert(kind, id, edited, false))),
+        (None, None)
+            if opened
+                .as_ref()
+                .is_none_or(|opened| view.takes_edit(kind, &id, opened, &edited)) =>
+        {
+            return Ok(Some(view.upsert(kind, id, edited, false)));
+        }
+        (None, None) => return Err(TeamLibraryError::ItemGone),
         _ if mine.is_some_and(same) => return Ok(None),
         _ => return Err(TeamLibraryError::InConflict),
     };
