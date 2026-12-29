@@ -23,6 +23,7 @@ The server keeps the sealed copy that a write replaces. Apps upload no version, 
 - **At most 10 versions and 4 MiB per item,** the oldest going first. One answer then fits the size of a page.
 - **At most one version in 10 minutes from one person's edits.** An edit keeps no copy when its writer also wrote the copy it replaces and the item's newest version was kept less than 10 minutes ago. Otherwise saving often would push everything else out. An edit of someone else's copy always keeps it.
 - **A deletion and a restore always keep the copy they replace,** whoever wrote it and however recently. The server can't tell either from an edit, so the app says so: the change carries `keep_replaced`. The server never skips the copy for such a write.
+- **An app sends `keep_replaced` only to a server that lists `record_versions`** (Reading, below), and checks that when it sends, not when the change is made. A server refuses a member it doesn't know, so on an older one the whole push would fail.
 
 ### Reading
 
