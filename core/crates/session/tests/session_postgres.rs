@@ -11,24 +11,27 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use futures::future::BoxFuture;
 use secrecy::SecretString;
 use tablepro_core::credentials::CredentialInteraction;
 use tablepro_core::statement::{GuardedStatement, Statement, StatementBuilder};
 use tablepro_core::{
     BusyReason, CallOptions, ConnectEnvironment, ConnectOptions, ConnectTarget, Connection, Credentials,
     DatabaseDriver, DriverError, ErrorCategory, ForeignKeyMode, LivenessPolicy, NetworkEndpoint, NetworkTarget,
-    RowLimit, TableRef, TlsConfig, Value, WorkspaceSettings, WriteBatch, WriteKind,
+    RowLimit, SshFailure, TableRef, TlsConfig, TransportError, Value, WorkspaceSettings, WriteBatch, WriteKind,
 };
 use tablepro_driver_postgres::{PgDriver, WORKSPACE_POOL_MAX_SIZE};
 use tablepro_net::DirectTcpTransport;
+use tablepro_session::connect::{SshTunnel, SshTunnels};
 use tablepro_session::runtime::Tasks;
 use tablepro_session::{
     ConnectRequest, ConnectServices, ConnectionLease, ConnectionMetadata, Connector, DefaultDeadlines, DriverConnector,
     LinkGeneration, MonitorSignal, NoStoredCredentials, OperationError, OperationKind, PendingSession, RequestTarget,
     Session, SessionDeps, SessionHealth,
 };
+use tablepro_ssh::SshConfig;
 #[cfg(unix)]
-use tablepro_ssh::{SshAuth, SshConfig, SshDestination, SshRuntimeCell, SshServices};
+use tablepro_ssh::{SshAuth, SshDestination, SshRuntimeCell, SshServices};
 use tablepro_test_fixtures::{FixtureCredentials, HbaMode, PostgresFixture, PostgresVersion};
 #[cfg(unix)]
 use tablepro_test_fixtures::{OpenSshFixture, SshAuthVariant, SshKeyPair, TestNetwork};
@@ -112,59 +115,34 @@ fn isolated_ssh() -> IsolatedSsh {
     IsolatedSsh { dir, services }
 }
 
-#[cfg(unix)]
-fn connector(ssh: SshServices) -> Arc<DriverConnector> {
+fn connector(ssh: Arc<dyn SshTunnels>) -> Arc<DriverConnector> {
     Arc::new(DriverConnector::new(
         ConnectServices {
             environment: ConnectEnvironment::new("test"),
-            ssh: Arc::new(ssh),
+            ssh,
             liveness: LivenessPolicy::DESKTOP,
         },
         Arc::new(DefaultDeadlines::new(LivenessPolicy::DESKTOP)),
     ))
 }
 
-#[cfg(unix)]
-fn direct_connector() -> Arc<DriverConnector> {
-    connector(isolated_ssh().services)
-}
-
-#[cfg(not(unix))]
 #[derive(Debug)]
 struct NoSsh;
 
-#[cfg(not(unix))]
-impl tablepro_session::connect::SshTunnels for NoSsh {
+impl SshTunnels for NoSsh {
     fn open(
         &self,
-        _config: &tablepro_ssh::SshConfig,
+        _config: &SshConfig,
         _liveness: LivenessPolicy,
         _interaction: CredentialInteraction,
         _cancel: CancellationToken,
-    ) -> std::pin::Pin<
-        Box<
-            dyn std::future::Future<
-                    Output = Result<Arc<dyn tablepro_session::connect::SshTunnel>, tablepro_core::TransportError>,
-                > + Send
-                + 'static,
-        >,
-    > {
-        Box::pin(std::future::ready(Err(tablepro_core::TransportError::Ssh(
-            tablepro_core::SshFailure::Internal,
-        ))))
+    ) -> BoxFuture<'static, Result<Arc<dyn SshTunnel>, TransportError>> {
+        Box::pin(std::future::ready(Err(SshFailure::Internal.into())))
     }
 }
 
-#[cfg(not(unix))]
 fn direct_connector() -> Arc<DriverConnector> {
-    Arc::new(DriverConnector::new(
-        ConnectServices {
-            environment: ConnectEnvironment::new("test"),
-            ssh: Arc::new(NoSsh),
-            liveness: LivenessPolicy::DESKTOP,
-        },
-        Arc::new(DefaultDeadlines::new(LivenessPolicy::DESKTOP)),
-    ))
+    connector(Arc::new(NoSsh))
 }
 
 fn request(target: RequestTarget) -> ConnectRequest {
@@ -465,7 +443,7 @@ async fn session_through_openssh_reconnects_after_the_master_dies() {
         .expect("an OpenSSH server");
     let ssh = isolated_ssh();
     ssh.trust(&sshd).await;
-    let connector = connector(ssh.services.clone());
+    let connector = connector(Arc::new(ssh.services.clone()));
 
     let pending = establish(&connector, request(ssh_target(&sshd, &postgres, &private_key))).await;
     let first_master = pending
