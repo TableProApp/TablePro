@@ -53,7 +53,7 @@ impl Account {
         let mut cancelled = std::pin::pin!(cancelled);
         // A slow company server's discovery holds the session, so a cancel ends it too, as at a sign-in.
         let discovering = async {
-            let mut session = self.inner.session.lock().await;
+            let mut session = self.session().await;
             if session.refresh.is_none() {
                 return Err(AccountError::SignedOut);
             }
@@ -68,7 +68,7 @@ impl Account {
         // The sign-in the tokens must come back for, before any page opens. Not cancelled: finding its account can
         // refresh the token, and a rotated refresh token dropped before it is kept would end the sign-in at its next use.
         let stepping = {
-            let mut session = self.inner.session.lock().await;
+            let mut session = self.session().await;
             let account_id = self.account_id(&mut session).await?;
             SteppingUp {
                 attempt,
@@ -111,7 +111,7 @@ impl Account {
             return Err(AccountError::Protocol("the step-up gave no refresh token".to_owned()));
         };
         let oauth = &server.connection()?.oauth;
-        let mut session = self.inner.session.lock().await;
+        let mut session = self.session().await;
         // The values may have stopped the server while the browser was open.
         self.reachable()?;
         let refused = if session.refresh.is_none() {
@@ -120,6 +120,8 @@ impl Account {
             // A sign-in that committed, or a sign-out or server change, since the step-up started owns the session
             // now. A sign-in started before the step-up moves no attempt when it commits, but it gives a new session.
             Err(AccountError::SignInCanceled)
+        } else if let Err(error) = self.follow_keyring(&mut session).await {
+            Err(error)
         } else {
             server_calls::audience_check(server, &tokens.access)
                 .and_then(|()| server_calls::subject_check(&tokens.access, &stepping.account_id))
@@ -130,10 +132,11 @@ impl Account {
             }
             return Err(error);
         }
+        let save = !self.kept_is_anothers(&session).await;
         let previous = session.refresh.take();
         // The new family is bound to no device until the device registers with it.
         session.device_id = None;
-        self.adopt(&mut session, tokens).await;
+        self.adopt(&mut session, tokens, save).await;
         let held = self.held_entitlement();
         self.write_file(&session, held).await;
         if let Some(previous) = previous
