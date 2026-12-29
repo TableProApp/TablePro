@@ -24,7 +24,6 @@ public sealed partial class SavedQueriesPane : IQueryMoveView
 
     // The move Details... is about.
     private QueryMoveStatus? _detailed;
-    private readonly QueryChecks _checks = new();
 
     // Null while no team shows.
     private TeamLibraryModel? ShownLibrary =>
@@ -39,8 +38,6 @@ public sealed partial class SavedQueriesPane : IQueryMoveView
         ? [.. QueryTree.SelectedItems.OfType<SavedQueryItem>().Select(item => item.Row)]
         : QueryTree.SelectedItem is SavedQueryItem { Row: var row } ? [row] : [];
 
-    private QueryMoveSelection? PickedToMove() => QueryMoveSelection.Of(Picked(), Selecting ? _checks : null);
-
     // The names the context menu has for the same commands.
     private void NameCommands()
     {
@@ -51,16 +48,6 @@ public sealed partial class SavedQueriesPane : IQueryMoveView
         CancelMoveCommand.Label = Strings.Get("SavedQueryMenuCancelMove");
         _undoLabel = UndoMoveCommand.Label;
         _redoLabel = RedoMoveCommand.Label;
-    }
-
-    private void OnTreeSelectionChanged(TreeView sender, TreeViewSelectionChangedEventArgs args)
-    {
-        if (Selecting && !_rebuilding)
-        {
-            _checks.Change(
-                [.. args.AddedItems.OfType<SavedQueryItem>().Select(item => item.Row)],
-                [.. args.RemovedItems.OfType<SavedQueryItem>().Select(item => item.Row)]);
-        }
     }
 
     private void ShowMoveCommands(bool shows)
@@ -83,14 +70,13 @@ public sealed partial class SavedQueriesPane : IQueryMoveView
     {
         SelectQueriesButton.IsChecked = selecting;
         QueryTree.SelectionMode = selecting ? TreeViewSelectionMode.Multiple : TreeViewSelectionMode.Single;
-        _checks.Clear();
     }
 
     // Listed always and off when they can't run, so each is found in one place.
     private void OnCommandsOpening(object? sender, object e)
     {
         var picked = Picked();
-        var selection = PickedToMove();
+        var selection = QueryMoveSelection.Of(Picked());
         var status = Rules.Status(selection);
         EditQueryCommand.IsEnabled = picked is [{ Kind: QueryRowKind.Query } row] && CanChange(row);
         CopyToMineCommand.IsEnabled = CanCopyToMine(selection);
@@ -121,7 +107,7 @@ public sealed partial class SavedQueriesPane : IQueryMoveView
 
     private async void OnCopyToMineCommand(object sender, RoutedEventArgs e)
     {
-        if (PickedToMove() is { } selection)
+        if (QueryMoveSelection.Of(Picked()) is { } selection)
         {
             await CopyToMineAsync(selection).ConfigureAwait(true);
         }
@@ -130,7 +116,7 @@ public sealed partial class SavedQueriesPane : IQueryMoveView
     private void OnMoveCommandOpening(object sender, object e)
     {
         MoveCommandMenu.Items.Clear();
-        foreach (var item in MoveTargets(PickedToMove()))
+        foreach (var item in MoveTargets(QueryMoveSelection.Of(Picked())))
         {
             MoveCommandMenu.Items.Add(item);
         }
@@ -138,7 +124,7 @@ public sealed partial class SavedQueriesPane : IQueryMoveView
 
     private async void OnMoveStatusCommand(object sender, RoutedEventArgs e)
     {
-        if (Rules.Status(PickedToMove()) is { } move)
+        if (Rules.Status(QueryMoveSelection.Of(Picked())) is { } move)
         {
             await ShowMoveStatusAsync(move).ConfigureAwait(true);
         }
@@ -146,7 +132,7 @@ public sealed partial class SavedQueriesPane : IQueryMoveView
 
     private async void OnCancelMoveCommand(object sender, RoutedEventArgs e)
     {
-        if (Rules.Status(PickedToMove()) is { } move)
+        if (Rules.Status(QueryMoveSelection.Of(Picked())) is { } move)
         {
             await CancelMoveAsync(move).ConfigureAwait(true);
         }
@@ -403,7 +389,7 @@ public sealed partial class SavedQueriesPane : IQueryMoveView
     {
         var row = args.Items.OfType<SavedQueryItem>().FirstOrDefault()?.Row;
         var selection = row is null ? null
-            : Picked().Any(each => each.RowId == row.RowId) ? PickedToMove()
+            : Picked().Any(each => each.RowId == row.RowId) ? QueryMoveSelection.Of(Picked())
             : QueryMoveSelection.Of([row]);
         if (selection is null || Rules.Requests(selection).Count == 0)
         {

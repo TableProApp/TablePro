@@ -75,6 +75,7 @@ public sealed partial class LocalizationTests
             }.Select(code => QueryMoveWords.SaveKey(code)!))
             .Concat(["QueryMoveFolderQueries_one", "QueryMoveFolderQueries_other"])
             .Concat(["QueryMoveFoldersQueries_one", "QueryMoveFoldersQueries_other"])
+            .Concat(["QueryMoveHiddenAlone", "QueryMoveHidden_one", "QueryMoveHidden_other"])
             .Concat(["QueryMoveUndo", "QueryMoveRedo", "TeamPublishLeftOut_one", "TeamPublishLeftOut_other"]);
 
         Assert.Empty(names.Where(name => !s_strings.Value.ContainsKey(name)).ToList());

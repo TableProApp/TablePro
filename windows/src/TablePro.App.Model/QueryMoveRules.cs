@@ -5,9 +5,8 @@ namespace TablePro.App.Model;
 // The rows picked, as one move: all from one place, without what goes along inside a picked folder.
 public sealed record QueryMoveSelection(QueryPlace Place, IReadOnlyList<QueryMoveItem> Items)
 {
-    // Null for rows of two places, and for none. A section's title is no item of its own. Checks tells the
-    // folders the person checked from those that only follow; null where a row stands for all it holds.
-    public static QueryMoveSelection? Of(IEnumerable<QueryRow> rows, QueryChecks? checks = null)
+    // Null for rows of two places, and for none. A section's title is no item of its own.
+    public static QueryMoveSelection? Of(IEnumerable<QueryRow> rows)
     {
         ArgumentNullException.ThrowIfNull(rows);
         QueryRow[] picked = [.. rows.Where(row => row.Kind != QueryRowKind.Section)];
@@ -19,47 +18,17 @@ public sealed record QueryMoveSelection(QueryPlace Place, IReadOnlyList<QueryMov
         var inside = picked.SelectMany(row => row.Children).SelectMany(row => row.Flat).Select(row => row.Key).ToHashSet();
         return new QueryMoveSelection(
             picked[0].Place,
-            [.. picked.Where(row => !inside.Contains(row.Key)).DistinctBy(row => row.Key).Select(row => Item(row, checks))]);
-    }
-
-    private static QueryMoveItem Item(QueryRow row, QueryChecks? checks) => new(
-        new TeamItemRef(
-            row.Kind == QueryRowKind.Folder ? TeamItemKind.Folder : TeamItemKind.Query,
-            // An own id goes to a team as the publish writes it.
-            row.Place.IsMyQueries ? row.Id.ToUpperInvariant() : row.Id),
-        row.Name,
-        row.FolderId,
-        0,
-        row.ConnectionId is { } connection ? [connection] : [],
-        row.Kind == QueryRowKind.Folder && checks is not null && !checks.IsOwn(row)
-            ? [.. row.Children.Select(child => Item(child, checks))]
-            : null);
-}
-
-// The folders whose box the person checked. A TreeView also checks a folder once everything it shows is checked, though
-// the list leaves out the queries of other connections.
-public sealed class QueryChecks
-{
-    private readonly HashSet<string> _own = new(StringComparer.Ordinal);
-
-    // The box the person touched comes first, then what it holds, then the folders above it.
-    public void Change(IReadOnlyList<QueryRow> added, IReadOnlyList<QueryRow> removed)
-    {
-        ArgumentNullException.ThrowIfNull(added);
-        ArgumentNullException.ThrowIfNull(removed);
-        _own.ExceptWith(removed.Select(row => row.RowId));
-        if (added is [{ Kind: QueryRowKind.Folder } touched, ..])
-        {
-            _own.Add(touched.RowId);
-        }
-    }
-
-    public void Clear() => _own.Clear();
-
-    public bool IsOwn(QueryRow folder)
-    {
-        ArgumentNullException.ThrowIfNull(folder);
-        return _own.Contains(folder.RowId);
+            [
+                .. picked.Where(row => !inside.Contains(row.Key)).DistinctBy(row => row.Key).Select(row => new QueryMoveItem(
+                    new TeamItemRef(
+                        row.Kind == QueryRowKind.Folder ? TeamItemKind.Folder : TeamItemKind.Query,
+                        // An own id goes to a team as the publish writes it.
+                        row.Place.IsMyQueries ? row.Id.ToUpperInvariant() : row.Id),
+                    row.Name,
+                    row.FolderId,
+                    0,
+                    row.ConnectionId is { } connection ? [connection] : [])),
+            ]);
     }
 }
 

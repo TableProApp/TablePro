@@ -200,38 +200,55 @@ public sealed class QueryMoveFlowTests
         Assert.EndsWith(" team_acme to mine/", Moves.Last());
     }
 
-    // The list leaves out other connections' queries, so a full folder can still hold more.
-    [Fact]
-    public async Task AFolderCheckedOnlyThroughItsQueriesMovesThemWhenItHoldsMore()
+    // Checked, right-clicked or dragged, a folder takes along what the pane leaves out, so the question has to say it.
+    [Theory]
+    [InlineData(2, 0, 0, null)]
+    [InlineData(0, 0, 1, "QueryMoveHiddenAlone")]
+    [InlineData(1, 1, 1, "QueryMoveHidden")]
+    [InlineData(1, 0, 3, "QueryMoveHidden")]
+    public async Task TheQuestionSaysWhatAFolderTakesThatThePaneDoesNotShow(int here, int everywhere, int elsewhere, string? key)
     {
         await _teams.Library.RefreshAsync();
         var folder = Guid.NewGuid();
-        var query = Guid.NewGuid();
+        var inner = Guid.NewGuid();
+        StoredSavedQuery Query(Guid? connection, Guid at) => new(Guid.NewGuid(), "Q", "x", null, connection, at, 0);
+        var shown = Enumerable.Range(0, here).Select(_ => Query(QueryMoveFixture.Connection, folder))
+            .Concat(Enumerable.Range(0, everywhere).Select(_ => Query(null, folder)))
+            .ToList();
+        _mine = new SavedQueryContents(
+            [.. shown, .. Enumerable.Range(0, elsewhere).Select(_ => Query(Guid.NewGuid(), inner))],
+            [
+                new StoredSavedQueryFolder(folder, "Reports", null, null, 0),
+                new StoredSavedQueryFolder(inner, "Old", null, folder, 0),
+            ]);
         var row = _teams.Row(folder.ToString(), new SavedQueryList(
-            [new SavedQuery(query, "Mine", "x", null, folder, 0, DateTimeOffset.UnixEpoch)],
-            [new SavedQueryFolder(folder, "Reports", null, 0)]));
-        var stored = new StoredSavedQuery(query, "Mine", "x", null, null, folder, 0);
-        var alone = new SavedQueryContents([stored], [new StoredSavedQueryFolder(folder, "Reports", null, null, 0)]);
-        var more = alone with { Queries = [stored, stored with { Id = Guid.NewGuid(), ConnectionId = Guid.NewGuid() }] };
-        var child = Assert.Single(row.Children);
-        var checks = new QueryChecks();
-        async Task<string> MovedAsync(SavedQueryContents mine)
+            [.. shown.Select(query => new SavedQuery(query.Id, "Q", "x", null, folder, 0, DateTimeOffset.UnixEpoch))],
+            [new SavedQueryFolder(folder, "Reports", null, 0), new SavedQueryFolder(inner, "Old", folder, 0)]));
+
+        foreach (var picked in new QueryRow[][] { [row], [.. row.Flat] })
         {
-            _mine = mine;
             await _flow.MoveAsync(
-                _teams.Library.MoveRules.Request(QueryMoveSelection.Of([row, child], checks), QueryMoveFixture.AcmePlace)!);
-            return Assert.Single(_view.Asked[^1].Request.Items).Item.Id;
+                _teams.Library.MoveRules.Request(QueryMoveSelection.Of(picked), QueryMoveFixture.AcmePlace)!);
+
+            var asked = _view.Asked[^1].Request;
+            var item = Assert.Single(asked.Items);
+            Assert.Equal((here + everywhere + elsewhere, elsewhere), (item.QueryCount, item.HiddenCount));
+            Assert.Equal(key, QueryMoveWords.HiddenKey(asked));
         }
+    }
 
-        // Its one query is checked, and the folder follows.
-        checks.Change([child, row], []);
-        Assert.Equal(query.ToString().ToUpperInvariant(), await MovedAsync(more));
-        Assert.Equal(folder.ToString().ToUpperInvariant(), await MovedAsync(alone));
+    // A team's section lists every query, also those of a connection this window isn't on.
+    [Fact]
+    public async Task AFolderOfATeamHidesNothing()
+    {
+        await _teams.Library.RefreshAsync();
+        var flow = new QueryMoveFlow(_teams.Library, _view, Guid.NewGuid(), () => Task.FromResult(_mine));
 
-        // The folder itself is checked, and its query follows.
-        checks.Change([], [child, row]);
-        checks.Change([row, child], []);
-        Assert.Equal(folder.ToString().ToUpperInvariant(), await MovedAsync(more));
+        await flow.MoveAsync(Out("F-1"));
+
+        var asked = Assert.Single(_view.Asked).Request;
+        Assert.Equal((2, 0), (asked.Items[0].QueryCount, asked.Items[0].HiddenCount));
+        Assert.Null(QueryMoveWords.HiddenKey(asked));
     }
 
     [Fact]

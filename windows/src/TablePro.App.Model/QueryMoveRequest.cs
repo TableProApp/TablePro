@@ -2,22 +2,16 @@ using TablePro.Interop;
 
 namespace TablePro.App.Model;
 
-// FolderId is where undo puts the item back. QueryCount is a folder's queries at any depth, 0 for a query. Shown is what
-// the person sees in a folder whose box only follows theirs, which moves instead of the folder once that holds more.
+// FolderId is where undo puts the item back. QueryCount is a folder's queries at any depth, 0 for a query.
+// HiddenCount are those of them the pane doesn't show, since they belong to another connection.
 public sealed record QueryMoveItem(
     TeamItemRef Item,
     string Name,
     string? FolderId,
     int QueryCount,
     IReadOnlyList<string> ConnectionIds,
-    IReadOnlyList<QueryMoveItem>? Shown = null)
+    int HiddenCount = 0)
 {
-    private IEnumerable<QueryMoveItem> Flat => (Shown ?? []).SelectMany(item => item.Flat).Prepend(this);
-
-    public int ShownQueries => Flat.Count(item => !item.IsFolder);
-
-    public int ShownFolders => Flat.Count(item => item.IsFolder);
-
     public QueryItemKey Key => QueryItemKey.Of(Item);
 
     public bool IsFolder => Item.Kind == TeamItemKind.Folder;
@@ -50,8 +44,14 @@ public sealed record QueryMoveRequest(
         return left.Length == 0 ? null : this with { Items = left };
     }
 
+    public static bool IsOf(string connectionId, Guid connection) =>
+        Guid.TryParse(connectionId, out var id) && id == connection;
+
     // The pane leaves out other connections' queries, so what a folder brings along is counted from everything there is.
-    public QueryMoveRequest Counting(IReadOnlyList<QueryPlaceFolder> folders, IReadOnlyList<QueryPlaceQuery> queries)
+    public QueryMoveRequest Counting(
+        IReadOnlyList<QueryPlaceFolder> folders,
+        IReadOnlyList<QueryPlaceQuery> queries,
+        Guid shownConnection)
     {
         ArgumentNullException.ThrowIfNull(folders);
         ArgumentNullException.ThrowIfNull(queries);
@@ -59,42 +59,33 @@ public sealed record QueryMoveRequest(
         {
             Items =
             [
-                .. Items.SelectMany(item => Counted(item, folders, queries)),
+                .. Items.Select(item =>
+                {
+                    if (!item.IsFolder)
+                    {
+                        return item;
+                    }
+
+                    var inside = QueryPlaceFolder.Inside(item.Item.Id, folders);
+                    QueryPlaceQuery[] held = [.. queries.Where(query => query.FolderId is { } id && inside.Contains(id))];
+                    return item with
+                    {
+                        QueryCount = held.Length,
+                        // A team's queries all show, whatever connection they belong to.
+                        HiddenCount = From.IsMyQueries
+                            ? held.Count(query => query.ConnectionId is { } id && !IsOf(id, shownConnection))
+                            : 0,
+                        ConnectionIds =
+                        [
+                            .. held.Select(query => query.ConnectionId)
+                                .Concat(folders.Where(folder => inside.Contains(folder.Id)).Select(folder => folder.ConnectionId))
+                                .OfType<string>()
+                                .Distinct(StringComparer.OrdinalIgnoreCase),
+                        ],
+                    };
+                }),
             ],
         };
-    }
-
-    private static IEnumerable<QueryMoveItem> Counted(
-        QueryMoveItem item,
-        IReadOnlyList<QueryPlaceFolder> folders,
-        IReadOnlyList<QueryPlaceQuery> queries)
-    {
-        if (!item.IsFolder)
-        {
-            return [item];
-        }
-
-        var inside = QueryPlaceFolder.Inside(item.Item.Id, folders);
-        QueryPlaceQuery[] held = [.. queries.Where(query => query.FolderId is { } id && inside.Contains(id))];
-        if (item.Shown is { } shown && (held.Length > item.ShownQueries || inside.Count > item.ShownFolders))
-        {
-            return shown.SelectMany(each => Counted(each, folders, queries));
-        }
-
-        return
-        [
-            item with
-            {
-                QueryCount = held.Length,
-                ConnectionIds =
-                [
-                    .. held.Select(query => query.ConnectionId)
-                        .Concat(folders.Where(folder => inside.Contains(folder.Id)).Select(folder => folder.ConnectionId))
-                        .OfType<string>()
-                        .Distinct(StringComparer.OrdinalIgnoreCase),
-                ],
-            },
-        ];
     }
 }
 

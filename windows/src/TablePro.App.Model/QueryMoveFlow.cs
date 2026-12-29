@@ -124,7 +124,7 @@ public sealed class QueryMoveFlow
                 .ConfigureAwait(true);
             await _library.CopyToMyQueriesAsync(
                 _library.Destination(team),
-                [.. counted.Items.Select(item => item.Item)]).ConfigureAwait(true);
+                [.. selection.Items.Select(item => item.Item)]).ConfigureAwait(true);
             _view.ShowNotice(ShowsElsewhere(counted) ? new QueryMoveNotice(QueryMoveNoticeKind.CopiedElsewhere) : null);
         }
         catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
@@ -392,7 +392,7 @@ public sealed class QueryMoveFlow
 
     private bool ShowsElsewhere(QueryMoveRequest request) => request.Items
         .SelectMany(item => item.ConnectionIds)
-        .Any(id => !Guid.TryParse(id, out var connection) || connection != _connectionId);
+        .Any(id => !QueryMoveRequest.IsOf(id, _connectionId));
 
     private async Task<QueryMoveRequest> CountedAsync(QueryMoveRequest request)
     {
@@ -406,7 +406,8 @@ public sealed class QueryMoveFlow
             return _library.Team(id) is { } team
                 ? request.Counting(
                     [.. team.Folders.Select(folder => new QueryPlaceFolder(folder.Id, folder.ParentId, null))],
-                    [.. team.Queries.Select(query => new QueryPlaceQuery(query.FolderId, query.ConnectionId))])
+                    [.. team.Queries.Select(query => new QueryPlaceQuery(query.FolderId, query.ConnectionId))],
+                    _connectionId)
                 : request;
         }
 
@@ -414,7 +415,8 @@ public sealed class QueryMoveFlow
         return request.Counting(
             [.. mine.Folders.Select(folder =>
                 new QueryPlaceFolder(folder.Id.ToString(), folder.ParentId?.ToString(), folder.ConnectionId?.ToString()))],
-            [.. mine.Queries.Select(query => new QueryPlaceQuery(query.FolderId?.ToString(), query.ConnectionId?.ToString()))]);
+            [.. mine.Queries.Select(query => new QueryPlaceQuery(query.FolderId?.ToString(), query.ConnectionId?.ToString()))],
+            _connectionId);
     }
 
     // A move made under a sign-in that ended has nothing to go back to.

@@ -429,7 +429,7 @@ public sealed partial class SavedQueriesPane : UserControl
         var picked = Selecting ? Picked() : [];
         var several = picked.Count > 1 && picked.Any(each => each.RowId == row.RowId);
         var changes = !several && CanChange(row);
-        var selection = several ? PickedToMove() : QueryMoveSelection.Of([row]);
+        var selection = QueryMoveSelection.Of(several ? picked : [row]);
         var menu = new MenuFlyout();
         if (!several && row is { Kind: QueryRowKind.Query, Sql: { } sql })
         {

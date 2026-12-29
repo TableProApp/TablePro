@@ -87,7 +87,6 @@
             ItemInvoked="OnItemInvoked"
             ItemsSource="{x:Bind Items}"
             PreviewKeyDown="OnTreeKeyDown"
-            SelectionChanged="OnTreeSelectionChanged"
             SelectionMode="Single">
             <TreeView.ItemTemplate>
                 <DataTemplate x:DataType="local:SavedQueryItem">

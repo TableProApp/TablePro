@@ -37,6 +37,20 @@ public static class QueryMoveWords
         };
     }
 
+    public const string HiddenAlone = "QueryMoveHiddenAlone";
+
+    // What a move takes that the pane doesn't show, null when it shows everything. Alone is the folders' only query.
+    public static string? HiddenKey(QueryMoveRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return (request.Items.Sum(item => item.QueryCount), request.Items.Sum(item => item.HiddenCount)) switch
+        {
+            (_, 0) => null,
+            (1, _) => HiddenAlone,
+            _ => "QueryMoveHidden",
+        };
+    }
+
     public static string NoticeKey(QueryMoveStatus move)
     {
         ArgumentNullException.ThrowIfNull(move);

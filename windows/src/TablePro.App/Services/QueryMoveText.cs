@@ -29,6 +29,7 @@ internal static class QueryMoveText
     {
         ArgumentNullException.ThrowIfNull(request);
         var queries = request.Items.Sum(item => item.QueryCount);
+        var hidden = request.Items.Sum(item => item.HiddenCount);
         var inside = request.Items is [{ IsFolder: true }] ? "QueryMoveFolderQueries" : "QueryMoveFoldersQueries";
         return Strings.Sentences(
             Strings.Plural(
@@ -37,6 +38,12 @@ internal static class QueryMoveText
                 Place(library, request.To),
                 Place(library, request.From)),
             queries == 0 ? null : Strings.Plural(inside, queries, queries),
+            QueryMoveWords.HiddenKey(request) switch
+            {
+                null => null,
+                QueryMoveWords.HiddenAlone => Strings.Get(QueryMoveWords.HiddenAlone),
+                var key => Strings.Plural(key, hidden, hidden),
+            },
             createsKeys ? Strings.Get("QueryMoveCreatesKeys") : null);
     }
 

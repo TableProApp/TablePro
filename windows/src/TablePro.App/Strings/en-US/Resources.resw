@@ -4475,6 +4475,18 @@ New fingerprint: {2}</value>
   <data name="QueryMoveFoldersQueries_other" xml:space="preserve">
     <value>{0:N0} queries in the folders go with them.</value>
   </data>
+  <data name="QueryMoveHiddenAlone" xml:space="preserve">
+    <value>It's from another connection and isn't shown here.</value>
+    <comment>After "1 query goes with the folder."</comment>
+  </data>
+  <data name="QueryMoveHidden_one" xml:space="preserve">
+    <value>{0:N0} of them is from another connection and isn't shown here.</value>
+    <comment>After "12 queries go with the folder."</comment>
+  </data>
+  <data name="QueryMoveHidden_other" xml:space="preserve">
+    <value>{0:N0} of them are from other connections and aren't shown here.</value>
+    <comment>After "12 queries go with the folder."</comment>
+  </data>
   <data name="QueryMoveCreatesKeys" xml:space="preserve">
     <value>This also creates the team's keys. Teammates see the library once you or an admin confirms them.</value>
   </data>
