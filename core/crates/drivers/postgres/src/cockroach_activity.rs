@@ -1,9 +1,9 @@
 //! CockroachDB's sessions. `pg_stat_activity` is empty there, and nothing answers to `pg_cancel_backend`.
 
+use tablepro_core::DriverError;
 use tablepro_core::admin::{
     ActivityDialect, ProcessAction, ProcessActivity, ProcessUnsupported, QUERY_TEXT_LIMIT, ServerProcess,
 };
-use tablepro_core::{DriverError, Value};
 
 #[derive(Debug)]
 pub(crate) struct CockroachActivity;
