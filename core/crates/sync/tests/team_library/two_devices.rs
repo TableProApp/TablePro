@@ -708,3 +708,38 @@ async fn with_personal_queries_turned_off_a_move_out_and_back_ends_with_one_copy
     assert_eq!(sql_in(&server, team(), 3).as_deref(), Some("select 1"));
     assert!(departed(&mac).is_empty() && moves(&mac).await.is_empty());
 }
+
+// The team took the deletion, and a pass took off the copy it counted on. The app dies before it settled the record, and
+// personal sync is off when it runs again.
+#[tokio::test]
+async fn a_query_a_pull_removed_before_personal_sync_was_turned_off_comes_back() {
+    let server = two_teams();
+    plant(&server, team(), Kind::LibraryQuery, 3, revenue("select 1"));
+    let dir = tempfile::tempdir().unwrap();
+    let mac = Mac::new(&server, "dev_mac", dir.path()).await;
+    run(&mac, moving(ours(), MINE, &[(QUERY, 3)])).await;
+    passes(&[&mac]).await;
+    let mini = Mac::new(&server, "dev_mini", dir.path()).await;
+    mini.device.sync().await;
+    mini.saved.saved_queries().delete(uuid(3)).await.unwrap();
+    passes(&[&mini, &mac]).await;
+    let removed = (mine(&mac).await.len(), sql_in(&server, team(), 3), departed(&mac).len());
+    let gone = TeamLibraryDeparted {
+        kind: QUERY,
+        id: uuid(3).to_string(),
+        from: Some(ScopeName::Team(team()).wire()),
+        relies_on: None,
+        fields: revenue("select 1"),
+    };
+    mac.store
+        .update_ledger_blocking(|ledger| ledger.departed.push(gone))
+        .unwrap();
+
+    let mac = mac.reopen_with_sync_off(&server, "dev_mac", dir.path()).await;
+    passes(&[&mac]).await;
+
+    assert_eq!(removed, (0, None, 0));
+    assert_eq!(sql_in(&server, team(), 3).as_deref(), Some("select 1"));
+    assert_eq!(came_back(&moves(&mac).await), [(ours(), MINE)]);
+    assert!(departed(&mac).is_empty());
+}

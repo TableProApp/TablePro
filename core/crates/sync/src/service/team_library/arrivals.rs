@@ -711,8 +711,10 @@ impl ServiceSync {
             let of_kind = |key: &&RecordKey| key.kind.known() == Some(record);
             let unsure = word.unsure.iter().filter(of_kind);
             reading.held.extend(unsure.map(|key| named(kind, &key.record_id)));
-            // Saved again since, it is in the bases too, until the next fetch.
-            let deleted = word.deleted.iter().filter(of_kind);
+            // What TablePro Sync deleted here before the person turned it off counts too. One saved again since is in the
+            // bases as well, until the next fetch.
+            let tombstones = bases.iter().filter(|base| base.deleted.is_some()).map(|base| &base.key);
+            let deleted = word.deleted.iter().filter(of_kind).chain(tombstones);
             let deleted = deleted.map(|key| named(kind, &key.record_id));
             reading
                 .deleted

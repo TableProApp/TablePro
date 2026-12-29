@@ -27,10 +27,11 @@ use tablepro_storage::{
 use tablepro_sync::api::control::{PassReason, SyncCategories};
 use tablepro_sync::api::ids::{ScopeName, typeid};
 use tablepro_sync::api::scopes::Role;
-use tablepro_sync::api::state::{Row, RowRange, ScopeRow, StateIdentity, Table};
+use tablepro_sync::api::state::{BaseRow, Row, RowKey, RowRange, ScopeRow, StateIdentity, StateStore, Table};
 use tablepro_sync::api::team_library::{
     LibraryPlace, QueryMove, QueryMoveState, QueryMoveStatus, TeamItemRef, TeamLibraryControl,
 };
+use tablepro_sync::api::transport::DeletedReason;
 use tablepro_sync::api::{DeviceRowId, HostDeviceStore, StateFiles, SyncError, TransportError};
 use tablepro_sync::engine::EngineEvents;
 use tablepro_sync::http::{HttpTransport, SignIn, SignedInAs};
@@ -267,12 +268,46 @@ impl Rig {
         TeamLibraryStore::new(&self.paths, owner)
     }
 
-    // As a file restored from a backup does.
-    async fn owe_a_refill(&self) {
+    async fn icloud_file(&self) -> Arc<dyn StateStore> {
         let identity = StateIdentity::ICloud {
             user_record_name: ICLOUD.to_owned(),
         };
-        let state = self.files.open(identity).await.unwrap();
+        self.files.open(identity).await.unwrap()
+    }
+
+    async fn icloud_bases(&self) -> Vec<BaseRow> {
+        let mut txn = self.icloud_file().await.begin().await.unwrap();
+        let rows = txn.scan(&RowRange::Scope(Table::Bases, ScopeName::Personal)).await;
+        rows.unwrap()
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Base(base) => Some(base),
+                _ => None,
+            })
+            .collect()
+    }
+
+    // As when the app dies after the pass took the queries of `bases` from their store, and before the commit that
+    // follows.
+    async fn cut_the_pass_short(&self, bases: Vec<BaseRow>) {
+        let state = self.icloud_file().await;
+        let mut txn = state.begin().await.unwrap();
+        for base in bases {
+            let removal = BaseRow {
+                deleted: Some(DeletedReason::User),
+                fields: None,
+                ..base.clone()
+            };
+            txn.delete(&RowKey::ZoneDeletion(base.key.clone())).await.unwrap();
+            txn.put(Row::PendingBase(removal)).await.unwrap();
+            txn.put(Row::Base(base)).await.unwrap();
+        }
+        txn.commit().await.unwrap();
+    }
+
+    // As a file restored from a backup does.
+    async fn owe_a_refill(&self) {
+        let state = self.icloud_file().await;
         let mut txn = state.begin().await.unwrap();
         for row in txn
             .scan(&RowRange::Scope(Table::Scopes, ScopeName::Personal))
@@ -417,11 +452,19 @@ async fn a_deletion_stays_watched_while_sync_is_off_and_comes_back_when_icloud_l
     rig.close(host).await;
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IcloudFile {
+    Whole,
+    OwesARefill,
+    CutShort,
+}
+
 // The team took the deletion. Then an iCloud pass takes the query off this computer, and the person turns iCloud off
-// before the service runs again. A file that owes a refill says nothing until iCloud is on again.
+// before the service runs again. A file that owes a refill, or that the pass left halfway, says nothing until iCloud is
+// on again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_query_icloud_removed_before_it_was_turned_off_comes_back() {
-    for refills in [false, true] {
+    for left in [IcloudFile::Whole, IcloudFile::OwesARefill, IcloudFile::CutShort] {
         let rig = Rig::new().await;
         let host = rig.open(SyncProvider::ICloud, None).await;
         move_to_mine(&host).await;
@@ -439,20 +482,24 @@ async fn a_query_icloud_removed_before_it_was_turned_off_comes_back() {
         rig.store()
             .update_ledger_blocking(|ledger| ledger.departed.push(gone))
             .unwrap();
+        let bases = rig.icloud_bases().await;
+        assert_eq!(bases.len(), 1);
         let name = rig.cloud.record_names(ICLOUD).remove(0);
         rig.cloud.delete_elsewhere(ICLOUD, &name);
         let host = rig.open_with(SyncProvider::ICloud, Some(ICLOUD), false).await;
         host.wake(PassReason::Person);
         until("iCloud removed it", async || rig.mine().await == 0).await;
         rig.close(host).await;
-        if refills {
-            rig.owe_a_refill().await;
+        match left {
+            IcloudFile::Whole => {}
+            IcloudFile::OwesARefill => rig.owe_a_refill().await,
+            IcloudFile::CutShort => rig.cut_the_pass_short(bases).await,
         }
 
         let host = rig.open(SyncProvider::Off, Some(ICLOUD)).await;
-        if refills {
+        if left != IcloudFile::Whole {
             tokio::time::sleep(Duration::from_millis(500)).await;
-            assert_eq!((rig.watched(), rig.in_team()), (1, false));
+            assert_eq!((rig.watched(), rig.in_team()), (1, false), "{left:?}");
             rig.close(host).await;
             let host = rig.open(SyncProvider::ICloud, Some(ICLOUD)).await;
             until("the team has it again", async || rig.in_team()).await;
@@ -462,6 +509,6 @@ async fn a_query_icloud_removed_before_it_was_turned_off_comes_back() {
             rig.close(host).await;
         }
 
-        assert_eq!((rig.watched(), rig.mine().await), (0, 0));
+        assert_eq!((rig.watched(), rig.mine().await), (0, 0), "{left:?}");
     }
 }

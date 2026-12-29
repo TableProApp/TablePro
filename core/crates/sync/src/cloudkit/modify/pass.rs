@@ -35,7 +35,7 @@ use crate::cloudkit::fetch::{Categories, FetchReport, Fetcher, SCOPE, listed_key
 use crate::cloudkit::legacy::{Context, LegacyLink};
 use crate::engine::{
     Adapters, Clock, EngineEvents, Journal, JournalEntry, JournalIds, MY_QUERIES, Pass, QueryCarrier, StopSignal,
-    Waiting, Word,
+    Waiting, Word, of_mine,
 };
 use crate::moves::MoveFence;
 
@@ -210,10 +210,16 @@ async fn refills(state: &dyn StateStore, txn: &mut dyn StateTxn, begun: bool) ->
 }
 
 // What an iCloud file from before sync was turned off still says of My Queries. One that waits for a refill says
-// nothing, so what relies on it waits too.
+// nothing, so what relies on it waits too. Nor does one a pass left between a store write and its commit: its base would
+// read a query the pass removed as one the person deleted.
 pub async fn tell_last_file(state: &dyn StateStore, carrier: &QueryCarrier) -> Result<(), SyncError> {
     let mut txn = state.begin().await?;
-    if !refills(state, txn.as_mut(), false).await? {
+    let cut_short = txn
+        .scan(&RowRange::Scope(Table::PendingBases, SCOPE))
+        .await?
+        .iter()
+        .any(|row| matches!(row, Row::PendingBase(base) if of_mine(&base.key)));
+    if !cut_short && !refills(state, txn.as_mut(), false).await? {
         carrier.last_file(bases_in(txn.as_mut()).await?, deletions_in(txn.as_mut()).await?);
     }
     Ok(())

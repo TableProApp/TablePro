@@ -270,6 +270,14 @@ impl Mac {
         }
     }
 
+    // The same, once the person turned personal sync off.
+    pub async fn reopen_with_sync_off(self, server: &Arc<FakeServer>, row: &str, dir: &std::path::Path) -> Self {
+        let state = Arc::clone(&self.device.state);
+        drop(self);
+        let carrier = QueryCarrier::this_computer(false);
+        Self::open(server, row, dir, Some(state), Some(carrier)).await
+    }
+
     async fn open(
         server: &Arc<FakeServer>,
         row: &str,
