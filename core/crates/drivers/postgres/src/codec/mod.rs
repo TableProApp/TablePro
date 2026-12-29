@@ -15,7 +15,7 @@ mod temporal_wire;
 mod text_array;
 mod wire_error;
 
-pub(crate) use array_text::{array_text, parse_array_text};
+pub(crate) use array_text::{array_elements, array_text};
 pub(crate) use char_byte::high_char;
 pub(crate) use decode::decodes_natively;
 pub(crate) use pg_param::typed;

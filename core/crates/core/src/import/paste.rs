@@ -1,9 +1,6 @@
-use crate::column::{ColumnInfo, ColumnKind};
+use crate::column::ColumnInfo;
 use crate::dialect::SqlDialect;
-use crate::edit::EditParseError;
-use crate::value::Value;
 
-use super::pasted_table::parse_json_array;
 use super::{CsvRowError, ImportError, MAX_CSV_FILE_BYTES, PastedRows, PastedTable};
 
 // Each pasted row becomes a pending row the grid holds, so a paste past this asks first; Import CSV is the tool for more.
@@ -66,33 +63,6 @@ pub fn read_paste(
         return PasteRead::TooLarge;
     }
     if at_cell && let Some(value) = table.single_value() {
-        if let Some(text) = value
-            && text.trim_start().starts_with('[')
-            && let Some(column) = in_order.first().and_then(|&index| columns.get(index))
-            && matches!(column.column_type.kind, ColumnKind::Array { .. })
-            && let Some(array) = dialect.and_then(SqlDialect::array_text)
-        {
-            return match parse_json_array(text.trim(), &column.column_type) {
-                Ok(Value::Array(elements)) => match array.format_array(&elements, &column.column_type) {
-                    Ok(formatted) => PasteRead::Value(Some(formatted)),
-                    Err(reason) => PasteRead::Refused(CsvRowError {
-                        line: 1,
-                        column: column.name.clone(),
-                        text: text.to_owned(),
-                        reason: EditParseError::InvalidArray {
-                            reason: format!("{reason:?}"),
-                        },
-                    }),
-                },
-                Ok(_) => PasteRead::Value(Some(text.to_owned())),
-                Err(reason) => PasteRead::Refused(CsvRowError {
-                    line: 1,
-                    column: column.name.clone(),
-                    text: text.to_owned(),
-                    reason,
-                }),
-            };
-        }
         return PasteRead::Value(value.map(str::to_owned));
     }
     match table.rows(columns, in_order, dialect) {
@@ -218,129 +188,6 @@ mod tests {
                 None
             ),
             PasteRead::Unreadable(ImportError::Malformed { .. })
-        ));
-    }
-
-    #[derive(Debug)]
-    struct TestArrayFormat;
-
-    impl crate::edit::ArrayTextDialect for TestArrayFormat {
-        fn format_array(
-            &self,
-            elements: &[Value],
-            _column: &ColumnType,
-        ) -> Result<String, crate::value::UndecodableReason> {
-            let items: Vec<String> = elements
-                .iter()
-                .map(|value| match value {
-                    Value::Text(text) => text.clone(),
-                    Value::Null => "NULL".to_owned(),
-                    _ => "?".to_owned(),
-                })
-                .collect();
-            Ok(format!("{{{}}}", items.join(",")))
-        }
-
-        fn parse_array(&self, _text: &str, _column: &ColumnType) -> Result<Value, EditParseError> {
-            Err(EditParseError::InvalidArray {
-                reason: "unused".to_owned(),
-            })
-        }
-    }
-
-    #[derive(Debug)]
-    struct TestArrayDialect;
-
-    impl SqlDialect for TestArrayDialect {
-        fn capabilities(&self) -> crate::dialect::DialectCapabilities {
-            crate::dialect::DialectCapabilities {
-                exact_row_counts: true,
-                insert_conflict: crate::dialect::InsertConflict::Refused,
-            }
-        }
-        fn grammar(&self) -> crate::sql_syntax::SqlGrammar {
-            crate::sql_syntax::SqlGrammar::PostgreSql
-        }
-        fn quote_identifier(&self, name: &str) -> String {
-            name.to_owned()
-        }
-        fn placeholder(
-            &self,
-            _ordinal: usize,
-            _value: Value,
-            _target: crate::dialect::BindTarget<'_>,
-        ) -> Result<crate::dialect::Placeholder, crate::dialect::BindError> {
-            unreachable!()
-        }
-        fn literal(&self, _value: &Value, _column: &ColumnType) -> Result<String, crate::dialect::LiteralError> {
-            unreachable!()
-        }
-        fn escape_like_text(&self, text: &str) -> String {
-            text.to_owned()
-        }
-        fn row_window(&self, _order_by: Option<&str>, _limit: u64, _offset: u64) -> String {
-            String::new()
-        }
-        fn row_value_after(
-            &self,
-            _key_sql: &[String],
-            _markers: &[String],
-            _direction: crate::dialect::KeysetDirection,
-        ) -> String {
-            String::new()
-        }
-        fn engine_row_id(&self, _id: crate::meta::EngineRowId) -> Option<String> {
-            None
-        }
-        fn engine_row_id_column(&self, _part: crate::meta::EngineRowIdPart) -> Option<String> {
-            None
-        }
-        fn parse_type(&self, _text: &str) -> Result<ColumnType, crate::sql_syntax::TypeSyntaxError> {
-            unreachable!()
-        }
-        fn parse_expression(
-            &self,
-            _text: &str,
-        ) -> Result<crate::column::SqlExpression, crate::sql_syntax::ExpressionSyntaxError> {
-            unreachable!()
-        }
-        fn history_recording(&self, _sql: &str) -> crate::sql_syntax::HistoryRecording {
-            crate::sql_syntax::HistoryRecording::Record
-        }
-        fn array_text(&self) -> Option<&dyn crate::edit::ArrayTextDialect> {
-            Some(&TestArrayFormat)
-        }
-    }
-
-    #[test]
-    fn single_cell_json_array_paste_normalizes_to_server_form() {
-        let mut tags = column(
-            "tags",
-            ColumnKind::Array {
-                element: Box::new(ColumnKind::Text {
-                    length: TextLength::Unbounded,
-                }),
-            },
-        );
-        tags.column_type.name = "text[]".to_owned();
-        let columns = [tags];
-        let dialect = TestArrayDialect;
-
-        assert_eq!(
-            read_paste(&text(r#"["a","b"]"#), &columns, &[0], true, Some(&dialect)),
-            PasteRead::Value(Some("{a,b}".to_owned()))
-        );
-        assert_eq!(
-            read_paste(&text(r#"["a","b"]"#), &columns, &[0], true, None),
-            PasteRead::Value(Some(r#"["a","b"]"#.to_owned()))
-        );
-        let refused = read_paste(&text("[bad"), &columns, &[0], true, Some(&dialect));
-        assert!(matches!(
-            refused,
-            PasteRead::Refused(CsvRowError {
-                reason: EditParseError::InvalidArray { .. },
-                ..
-            })
         ));
     }
 }

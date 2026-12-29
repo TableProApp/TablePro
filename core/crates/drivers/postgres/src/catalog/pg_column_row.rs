@@ -9,7 +9,12 @@ use crate::codec::TextArray;
 ///
 /// The recursive CTE follows a domain to its base type, keeping the
 /// first modifier along the way, because a domain column's own
-/// `atttypmod` is -1 when the modifier was declared on the domain.
+/// `atttypmod` is -1 when the modifier was declared on the domain. The
+/// `items` do the same for the element of an array.
+///
+/// A domain over an array casts to the array under it: a cast to the
+/// domain applies its length, which cuts `varchar(3)[]` text without an
+/// error, where the assignment to the column refuses it.
 ///
 /// The argument is the compression projection, since
 /// Under the catalog path `format_type` drops a built-in's schema, but a
@@ -31,12 +36,30 @@ base AS (
     SELECT DISTINCT ON (attnum) attnum, type_oid, typmod
     FROM resolved
     ORDER BY attnum, depth DESC
+),
+items AS (
+    SELECT b.attnum, t.typelem AS type_oid, b.typmod, 0 AS depth
+    FROM base b
+    JOIN pg_catalog.pg_type t ON t.oid = b.type_oid
+    WHERE t.typcategory = 'A'
+  UNION ALL
+    SELECT i.attnum, t.typbasetype,
+           CASE WHEN i.typmod = -1 THEN t.typtypmod ELSE i.typmod END,
+           i.depth + 1
+    FROM items i
+    JOIN pg_catalog.pg_type t ON t.oid = i.type_oid
+    WHERE t.typtype = 'd' AND i.depth < 32
+),
+item AS (
+    SELECT DISTINCT ON (attnum) attnum, type_oid, typmod
+    FROM items
+    ORDER BY attnum, depth DESC
 )
 SELECT a.attname::text,
        pg_catalog.format_type(a.atttypid, a.atttypmod)::text,
-       CASE WHEN atn.nspname = 'pg_catalog'
-            THEN 'pg_catalog.' || pg_catalog.quote_ident(at.typname::text)
-            ELSE pg_catalog.format_type(a.atttypid, NULL)::text END,
+       CASE WHEN ctn.nspname = 'pg_catalog'
+            THEN 'pg_catalog.' || pg_catalog.quote_ident(ct.typname::text)
+            ELSE pg_catalog.format_type(ct.oid, NULL)::text END,
        b.type_oid::int8,
        b.typmod::int4,
        bt.typtype::text,
@@ -56,13 +79,16 @@ SELECT a.attname::text,
        CASE WHEN a.attcollation <> 0::oid AND a.attcollation <> at.typcollation THEN cn.nspname::text END,
        CASE WHEN a.attcollation <> 0::oid AND a.attcollation <> at.typcollation THEN co.collname::text END,
        CASE WHEN a.attstorage <> at.typstorage THEN a.attstorage::text END,
-       NULLIF({a.attcompression}::text, '')
+       NULLIF({a.attcompression}::text, ''),
+       item.typmod::int4
 FROM pg_catalog.pg_attribute a
 JOIN base b ON b.attnum = a.attnum
 JOIN pg_catalog.pg_type at ON at.oid = a.atttypid
-JOIN pg_catalog.pg_namespace atn ON atn.oid = at.typnamespace
 JOIN pg_catalog.pg_type bt ON bt.oid = b.type_oid
-LEFT JOIN pg_catalog.pg_type et ON et.oid = bt.typelem AND bt.typcategory = 'A'
+JOIN pg_catalog.pg_type ct ON ct.oid = CASE WHEN bt.typcategory = 'A' THEN bt.oid ELSE at.oid END
+JOIN pg_catalog.pg_namespace ctn ON ctn.oid = ct.typnamespace
+LEFT JOIN item ON item.attnum = a.attnum
+LEFT JOIN pg_catalog.pg_type et ON et.oid = item.type_oid
 LEFT JOIN pg_catalog.pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
 LEFT JOIN pg_catalog.pg_constraint pk ON pk.conrelid = a.attrelid AND pk.contype = 'p'
 LEFT JOIN pg_catalog.pg_collation co ON co.oid = a.attcollation
@@ -110,7 +136,7 @@ impl PgColumnRow {
         let element = match element_oid {
             Some(element_oid) => Some(Box::new(TypeFacts {
                 oid: oid_of(element_oid)?,
-                typmod: -1,
+                typmod: row.try_get::<_, Option<i32>>(21).map_err(field)?.unwrap_or(-1),
                 shape: TypeShape::from_typtype(element_shape.as_deref().unwrap_or("b")),
                 name: element_name.unwrap_or_default(),
                 element: None,

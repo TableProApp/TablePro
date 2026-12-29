@@ -1,6 +1,7 @@
 //! What the grid hands back when the user edits a row, and how the
 //! text they typed becomes a value.
 
+mod array_from_json;
 mod array_text_dialect;
 mod cell_expression;
 mod cell_input;
@@ -15,6 +16,7 @@ mod parse_literal_text;
 mod result_target;
 mod temporal_parts;
 
+pub use array_from_json::array_from_json;
 pub use array_text_dialect::ArrayTextDialect;
 pub use cell_expression::{CellExpression, MomentKind, cell_expressions, typed_cell_expression};
 pub use cell_input::CellInput;

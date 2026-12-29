@@ -860,13 +860,19 @@ impl TableEditor {
             self.check_layout(&rows, &read)?;
             let original = self.stored(&rows, &read, row, index);
             let typed = typed_read(&rows, row, index).or_else(|| original.clone());
+            let original = original
+                .unwrap_or_else(|| unread_original(dialect.as_deref(), &read, &self.columns, &rows, row, index));
+            // Typing an array back as it was is no edit.
+            let typed = match info.column_type.kind {
+                ColumnKind::Array { .. } => Some(original.clone()),
+                _ => typed,
+            };
             let value = self.check_cell(dialect.as_deref(), info, &edit, false, typed.as_ref())?;
             let row_key = self.row_key(&rows, &read, row)?;
             TrackerEdit::Cell {
                 row_key,
                 col: index,
-                original: original
-                    .unwrap_or_else(|| unread_original(dialect.as_deref(), &read, &self.columns, &rows, row, index)),
+                original,
                 value,
             }
         } else {

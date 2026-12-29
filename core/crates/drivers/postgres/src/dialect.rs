@@ -11,7 +11,7 @@ use tablepro_core::dialect::{
     Placeholder, SqlDialect,
 };
 use tablepro_core::dump::DumpDialect;
-use tablepro_core::edit::{ArrayTextDialect, CellExpression, EditParseError, MomentKind};
+use tablepro_core::edit::{ArrayTextDialect, CellExpression, MomentKind};
 use tablepro_core::export::value_to_text;
 use tablepro_core::meta::{EngineRowId, EngineRowIdPart};
 use tablepro_core::plan::ExplainVariant;
@@ -23,7 +23,7 @@ use tablepro_core::sql_syntax::{
 use tablepro_core::statement::{BoundParam, ParamType};
 use tablepro_core::value::{Temporal, UndecodableReason, Value};
 
-use crate::codec::{array_text, high_char, parse_array_text};
+use crate::codec::{array_elements, array_text, high_char};
 use crate::driver::COCKROACH_EXPLAIN_VARIANTS;
 use crate::dump::{CockroachImport, PgDump};
 use crate::server_product::ServerProduct;
@@ -285,8 +285,8 @@ impl ArrayTextDialect for PgDialect {
         array_text(elements, &column.name)
     }
 
-    fn parse_array(&self, text: &str, column: &ColumnType) -> Result<Value, EditParseError> {
-        parse_array_text(text, column)
+    fn array_elements(&self, text: &str, column: &ColumnType) -> Option<Vec<Option<String>>> {
+        array_elements(text, &column.name)
     }
 }
 

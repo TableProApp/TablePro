@@ -1,5 +1,4 @@
-use tablepro_core::dialect::SqlDialect;
-use tablepro_core::edit::{EditText, edit_text_with};
+use tablepro_core::edit::{EditText, edit_text};
 use tablepro_core::{FilterOp, FilterRule, FilterValue, Value};
 
 use super::{CellDisplay, GridColumn};
@@ -7,19 +6,14 @@ use super::{CellDisplay, GridColumn};
 /// The rule for Filter by Value, or Exclude Value with `exclude`. The
 /// value is written as a user would type it, so the rule reads back in
 /// the filter strip. `None` where no rule could name the value.
-pub fn cell_filter_rule(
-    column: &GridColumn,
-    value: &Value,
-    exclude: bool,
-    dialect: Option<&dyn SqlDialect>,
-) -> Option<FilterRule> {
+pub fn cell_filter_rule(column: &GridColumn, value: &Value, exclude: bool) -> Option<FilterRule> {
     if !column.addressable {
         return None;
     }
     let (op, value) = match value {
         Value::Null => (if exclude { FilterOp::IsNotNull } else { FilterOp::IsNull }, None),
         _ if matches!(column.display(), CellDisplay::Binary | CellDisplay::Json) => return None,
-        value => match edit_text_with(value, column.value_type(), dialect) {
+        value => match edit_text(value, column.value_type()) {
             EditText::Editable(text) => (
                 if exclude { FilterOp::NotEq } else { FilterOp::Eq },
                 Some(FilterValue::Single(text)),
@@ -70,15 +64,15 @@ mod tests {
         );
 
         assert_eq!(
-            cell_filter_rule(&age, &Value::Int(42), false, None),
+            cell_filter_rule(&age, &Value::Int(42), false),
             rule("age", FilterOp::Eq, Some("42"))
         );
         assert_eq!(
-            cell_filter_rule(&age, &Value::Int(42), true, None),
+            cell_filter_rule(&age, &Value::Int(42), true),
             rule("age", FilterOp::NotEq, Some("42"))
         );
         assert_eq!(
-            cell_filter_rule(&name, &Value::Text("Ada".into()), false, None),
+            cell_filter_rule(&name, &Value::Text("Ada".into()), false),
             rule("name", FilterOp::Eq, Some("Ada"))
         );
     }
@@ -89,15 +83,15 @@ mod tests {
         let doc = grid_of_kind("doc", ColumnKind::Json { binary: true });
 
         assert_eq!(
-            cell_filter_rule(&age, &Value::Null, false, None),
+            cell_filter_rule(&age, &Value::Null, false),
             rule("age", FilterOp::IsNull, None)
         );
         assert_eq!(
-            cell_filter_rule(&age, &Value::Null, true, None),
+            cell_filter_rule(&age, &Value::Null, true),
             rule("age", FilterOp::IsNotNull, None)
         );
         assert_eq!(
-            cell_filter_rule(&doc, &Value::Null, false, None),
+            cell_filter_rule(&doc, &Value::Null, false),
             rule("doc", FilterOp::IsNull, None),
             "a document column can still test for NULL"
         );
@@ -122,36 +116,28 @@ mod tests {
             ..grid_of_kind("a.b", integer())
         };
 
-        assert_eq!(cell_filter_rule(&blob, &Value::Bytes(vec![1, 2]), false, None), None);
-        assert_eq!(cell_filter_rule(&doc, &json, false, None), None);
+        assert_eq!(cell_filter_rule(&blob, &Value::Bytes(vec![1, 2]), false), None);
+        assert_eq!(cell_filter_rule(&doc, &json, false), None);
         assert_eq!(
-            cell_filter_rule(&grid_of_kind("g", ColumnKind::Other), &unreadable, false, None),
+            cell_filter_rule(&grid_of_kind("g", ColumnKind::Other), &unreadable, false),
             None
         );
         assert_eq!(
-            cell_filter_rule(
-                &grid_of_kind("t", ColumnKind::Other),
-                &Value::Bytes(vec![0]),
-                false,
-                None
-            ),
+            cell_filter_rule(&grid_of_kind("t", ColumnKind::Other), &Value::Bytes(vec![0]), false),
             None,
             "a blob in a column that types per row"
         );
-        assert_eq!(cell_filter_rule(&dotted, &Value::Int(1), false, None), None);
-        assert_eq!(cell_filter_rule(&dotted, &Value::Null, false, None), None);
+        assert_eq!(cell_filter_rule(&dotted, &Value::Int(1), false), None);
+        assert_eq!(cell_filter_rule(&dotted, &Value::Null, false), None);
     }
 
     #[test]
     fn a_value_with_no_text_form_gives_only_a_null_rule() {
         let shape = grid_of_kind("shape", ColumnKind::Spatial);
 
+        assert_eq!(cell_filter_rule(&shape, &Value::Text("POINT(1 2)".into()), false), None);
         assert_eq!(
-            cell_filter_rule(&shape, &Value::Text("POINT(1 2)".into()), false, None),
-            None
-        );
-        assert_eq!(
-            cell_filter_rule(&shape, &Value::Null, false, None),
+            cell_filter_rule(&shape, &Value::Null, false),
             rule("shape", FilterOp::IsNull, None)
         );
     }

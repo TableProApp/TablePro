@@ -58,10 +58,7 @@ pub fn edit_parse_message(error: &EditParseError) -> String {
             &[("n", &expected.to_string())],
         ),
         EditParseError::UnknownEnumLabel => gettext("Enter one of the values this column allows"),
-        EditParseError::InvalidArray { reason } => gettext_f(
-            "Enter a valid array, such as {a,\"b,c\",NULL}: {reason}",
-            &[("reason", reason)],
-        ),
+        EditParseError::InvalidArray => gettext("Enter an array, such as {a,\"b,c\",NULL}"),
         EditParseError::NotEditable(reason) => not_editable_message(*reason),
     }
 }
@@ -93,7 +90,7 @@ fn not_editable_message(reason: ReadOnlyReason) -> String {
         ReadOnlyReason::Bytes => gettext("Binary values can’t be edited here"),
         ReadOnlyReason::Spatial => gettext("Spatial values can’t be edited here"),
         ReadOnlyReason::Undecodable => gettext("This value couldn’t be read, so it can’t be edited"),
-        ReadOnlyReason::Composite => gettext("This composite or array value can’t be edited here"),
+        ReadOnlyReason::Composite => gettext("Arrays and composite values can’t be edited here"),
         ReadOnlyReason::Variant => gettext("Values whose type changes by row can’t be edited here"),
     }
 }
@@ -155,9 +152,7 @@ mod tests {
             EditParseError::InvalidBytes,
             EditParseError::BitLengthMismatch { expected: 8 },
             EditParseError::UnknownEnumLabel,
-            EditParseError::InvalidArray {
-                reason: "expected '}'".to_owned(),
-            },
+            EditParseError::InvalidArray,
             EditParseError::NotEditable(ReadOnlyReason::Bytes),
         ];
 
