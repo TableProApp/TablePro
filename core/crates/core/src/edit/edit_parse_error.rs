@@ -53,6 +53,8 @@ pub enum EditParseError {
     BitLengthMismatch { expected: u32 },
     #[error("this is not one of the values this column allows")]
     UnknownEnumLabel,
+    #[error("enter a valid array: {reason}")]
+    InvalidArray { reason: String },
     #[error("this value cannot be edited here")]
     NotEditable(ReadOnlyReason),
 }
@@ -95,6 +97,7 @@ impl EditParseError {
             Self::InvalidBytes => "edit.invalid_bytes",
             Self::BitLengthMismatch { .. } => "edit.bit_length_mismatch",
             Self::UnknownEnumLabel => "edit.unknown_enum_label",
+            Self::InvalidArray { .. } => "edit.invalid_array",
             Self::NotEditable(_) => "edit.not_editable",
         }
     }
@@ -117,6 +120,10 @@ mod tests {
             }
             .code(),
             EditParseError::UnknownEnumLabel.code(),
+            EditParseError::InvalidArray {
+                reason: "expected '}'".to_owned(),
+            }
+            .code(),
             EditParseError::NotEditable(ReadOnlyReason::Bytes).code(),
         ];
 
@@ -127,6 +134,7 @@ mod tests {
                 "edit.invalid_integer",
                 "edit.integer_out_of_range",
                 "edit.unknown_enum_label",
+                "edit.invalid_array",
                 "edit.not_editable"
             ]
         );

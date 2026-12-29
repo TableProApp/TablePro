@@ -3,7 +3,8 @@ use tablepro_core::column::{BoolStorage, ColumnDefault, ColumnInfo, ColumnKind, 
 use tablepro_core::dialect::{BindTarget, SqlDialect};
 use tablepro_core::document::OBJECT_ID_TYPE;
 use tablepro_core::edit::{
-    CellInput, EditContext, EditParseError, parse_edit_text, read_only_reason, value_for_column,
+    CellInput, EditContext, EditParseError, EditText, edit_text_with, parse_edit_text_with, read_only_reason_for,
+    value_for_column,
 };
 use tablepro_core::export::value_to_text;
 use tablepro_core::sql_syntax::SqlGrammar;
@@ -21,8 +22,9 @@ pub(super) fn cell_input(
     edit: &CellEdit,
     context: EditContext,
     read: Option<&Value>,
+    dialect: Option<&dyn SqlDialect>,
 ) -> Result<CellInput, EditParseError> {
-    let typed = |text: &str| parse_edit_text(text, column, context, read);
+    let typed = |text: &str| parse_edit_text_with(text, column, context, read, dialect);
     match edit {
         CellEdit::Text { text } => typed(text),
         CellEdit::Null if column.nullable => Ok(CellInput::Value(Value::Null)),
@@ -41,7 +43,11 @@ pub(super) fn cell_input(
     }
 }
 
-pub(super) fn pending_cell(input: &CellInput, column: Option<&ColumnInfo>) -> PendingCell {
+pub(super) fn pending_cell(
+    input: &CellInput,
+    column: Option<&ColumnInfo>,
+    dialect: Option<&dyn SqlDialect>,
+) -> PendingCell {
     match input {
         CellInput::Value(Value::Null) => PendingCell {
             kind: PendingKind::Null,
@@ -49,13 +55,24 @@ pub(super) fn pending_cell(input: &CellInput, column: Option<&ColumnInfo>) -> Pe
             float: false,
             toggle: false,
         },
-        CellInput::Value(value) => PendingCell {
-            kind: PendingKind::Value,
-            text: value_to_text(value).unwrap_or_default(),
-            float: matches!(value, Value::Float64(_)) && column.is_some_and(keeps_float_storage),
-            toggle: matches!(value, Value::Bool(_))
-                && column.is_some_and(|column| matches!(column.column_type.kind, ColumnKind::Bool(_))),
-        },
+        CellInput::Value(value) => {
+            // Reopening an unsaved array edit on Windows reads `PendingCell.text`,
+            // so editable arrays must use the dialect's server form rather than JSON.
+            let text = match (value, column) {
+                (Value::Array(_), Some(column)) => match edit_text_with(value, &column.column_type, dialect) {
+                    EditText::Editable(text) => text,
+                    EditText::ReadOnly(_) => value_to_text(value).unwrap_or_default(),
+                },
+                _ => value_to_text(value).unwrap_or_default(),
+            };
+            PendingCell {
+                kind: PendingKind::Value,
+                text,
+                float: matches!(value, Value::Float64(_)) && column.is_some_and(keeps_float_storage),
+                toggle: matches!(value, Value::Bool(_))
+                    && column.is_some_and(|column| matches!(column.column_type.kind, ColumnKind::Bool(_))),
+            }
+        }
         CellInput::Default | CellInput::Expression(_) => PendingCell {
             kind: PendingKind::Default,
             text: String::new(),
@@ -131,7 +148,9 @@ fn shown_value(
         value_for_column(&rows.driver_value(row, index)?, read_type, &column.column_type)
             .filter(|value| writes_back(dialect, value, column))
     };
-    if read_only_reason(&column.column_type.kind).is_some() {
+    if read_only_reason_for(&column.column_type.kind, dialect).is_some()
+        || matches!(column.column_type.kind, ColumnKind::Array { .. })
+    {
         return as_read();
     }
     if let Some(value) = rows.stored_value(row, index) {
@@ -161,7 +180,7 @@ fn shown_value(
     }
     let text = rows.full_text(row, index)??;
     let read_value = rows.copy_value(row, index);
-    match parse_edit_text(&text, column, EditContext::InsertDraft, Some(&read_value)) {
+    match parse_edit_text_with(&text, column, EditContext::InsertDraft, Some(&read_value), dialect) {
         Ok(CellInput::Value(value)) if !value.is_null() => {
             (kind != ValueKind::Float || same_double(&value, &read_value)).then_some(value)
         }
@@ -195,15 +214,27 @@ fn writes_back(dialect: Option<&dyn SqlDialect>, value: &Value, column: &ColumnI
 // A copied cell of a kind with no editor, such as an array or a blob, from the text the overlay gave for it: a relaunch
 // puts a new row back cell by cell. Only text that names the value exactly comes back, and only one the save can bind.
 pub(super) fn copied_back(dialect: Option<&dyn SqlDialect>, column: &ColumnInfo, edit: &CellEdit) -> Option<CellInput> {
-    if filled_by_server(column) || read_only_reason(&column.column_type.kind).is_none() {
+    if filled_by_server(column) {
+        return None;
+    }
+    let editable_array = read_only_reason_for(&column.column_type.kind, dialect).is_none()
+        && matches!(column.column_type.kind, ColumnKind::Array { .. });
+    if read_only_reason_for(&column.column_type.kind, dialect).is_none() && !editable_array {
         return None;
     }
     let text = match edit {
+        CellEdit::Null if editable_array => return None,
+        CellEdit::Default if editable_array => return None,
         CellEdit::Null if column.nullable => return Some(CellInput::Value(Value::Null)),
         CellEdit::Default => return Some(CellInput::Default),
         CellEdit::Text { text } => text,
         CellEdit::Null | CellEdit::Float { .. } | CellEdit::Toggle { .. } => return None,
     };
+    // Editable arrays parse `{...}` through `check_cell`; only lower-bound
+    // server text such as `[2:3]={1,2}` restores verbatim here.
+    if editable_array && !is_bounded_array_text(text) {
+        return None;
+    }
     let server_text = || {
         Value::Other(Box::new(OtherValue {
             type_name: column.column_type.name.clone(),
@@ -214,14 +245,22 @@ pub(super) fn copied_back(dialect: Option<&dyn SqlDialect>, column: &ColumnInfo,
     let value = match (&column.column_type.kind, column.column_type.read_form) {
         (ColumnKind::Bytes { .. }, _) => hex_bytes()?,
         // An array whose first index is not 1 is the server's own text, not a list.
-        (ColumnKind::Array { .. }, ReadForm::Native) => {
+        (ColumnKind::Array { .. }, ReadForm::Native) if !editable_array => {
             array_value(text, &column.column_type).unwrap_or_else(server_text)
         }
+        (ColumnKind::Array { .. }, _) => server_text(),
         (ColumnKind::Spatial, ReadForm::Native) => hex_bytes().unwrap_or_else(server_text),
         _ => server_text(),
     };
     (value_to_text(&value).as_ref() == Some(text) && writes_back(dialect, &value, column))
         .then_some(CellInput::Value(value))
+}
+
+fn is_bounded_array_text(text: &str) -> bool {
+    let Some((bounds, rest)) = text.split_once('=') else {
+        return false;
+    };
+    !bounds.is_empty() && bounds.starts_with('[') && bounds.ends_with(']') && rest.starts_with('{')
 }
 
 // Whether a float parsed from its text is the double it was read as, bit for bit: text names no NaN's sign or
@@ -298,12 +337,12 @@ pub(super) fn unwritable(index: usize, column: &ResultColumn) -> ColumnInfo {
     }
 }
 
-pub(super) fn editable(column: &ColumnInfo) -> bool {
-    !column.primary_key && editable_in_new_row(column)
+pub(super) fn editable(column: &ColumnInfo, dialect: Option<&dyn SqlDialect>) -> bool {
+    !column.primary_key && editable_in_new_row(column, dialect)
 }
 
-pub(super) fn editable_in_new_row(column: &ColumnInfo) -> bool {
-    !filled_by_server(column) && read_only_reason(&column.column_type.kind).is_none()
+pub(super) fn editable_in_new_row(column: &ColumnInfo, dialect: Option<&dyn SqlDialect>) -> bool {
+    !filled_by_server(column) && read_only_reason_for(&column.column_type.kind, dialect).is_none()
 }
 
 // A copy leaves these to the server. A kind with no editor, such as an array or binary, still copies.
@@ -362,11 +401,11 @@ mod tests {
     #[test]
     fn pending_cell_keeps_default_and_null_apart() {
         assert_eq!(
-            pending_cell(&CellInput::Value(Value::Null), None).kind,
+            pending_cell(&CellInput::Value(Value::Null), None, None).kind,
             PendingKind::Null
         );
-        assert_eq!(pending_cell(&CellInput::Default, None).kind, PendingKind::Default);
-        let value = pending_cell(&CellInput::Value(Value::Int(7)), None);
+        assert_eq!(pending_cell(&CellInput::Default, None, None).kind, PendingKind::Default);
+        let value = pending_cell(&CellInput::Value(Value::Int(7)), None, None);
         assert_eq!(value.kind, PendingKind::Value);
         assert_eq!(value.text, "7");
     }
@@ -380,19 +419,19 @@ mod tests {
         loose.column_type.dynamic_storage = true;
         let double = CellInput::Value(Value::Float64(1.5));
 
-        assert!(pending_cell(&double, Some(&loose)).float);
+        assert!(pending_cell(&double, Some(&loose), None).float);
         assert!(
-            !pending_cell(&double, Some(&typed)).float,
+            !pending_cell(&double, Some(&typed), None).float,
             "a REAL column parses the text as the same double"
         );
-        assert!(!pending_cell(&CellInput::Value(Value::Text("1.5".to_owned())), Some(&loose)).float);
+        assert!(!pending_cell(&CellInput::Value(Value::Text("1.5".to_owned())), Some(&loose), None).float);
     }
 
     #[test]
     fn a_toggle_writes_a_boolean_over_text_and_typed_text_stays_text() {
         let sampled = catalog("bool", ColumnKind::Bool(BoolStorage::Native));
         let read = Value::Text("yes".to_owned());
-        let put = |edit: CellEdit| cell_input(&sampled, &edit, EditContext::UpdateRow, Some(&read));
+        let put = |edit: CellEdit| cell_input(&sampled, &edit, EditContext::UpdateRow, Some(&read), None);
         let typed = |text: &str| CellEdit::Text { text: text.to_owned() };
 
         let toggled = put(CellEdit::Toggle { value: false }).unwrap();
@@ -401,17 +440,17 @@ mod tests {
         assert_eq!(toggled, CellInput::Value(Value::Bool(false)));
         assert_eq!(kept, CellInput::Value(Value::Text("false".to_owned())));
         assert!(
-            pending_cell(&toggled, Some(&sampled)).toggle,
+            pending_cell(&toggled, Some(&sampled), None).toggle,
             "a restored toggle would come back as text"
         );
-        assert!(!pending_cell(&kept, Some(&sampled)).toggle);
+        assert!(!pending_cell(&kept, Some(&sampled), None).toggle);
     }
 
     #[test]
     fn a_toggle_writes_what_the_column_stores() {
         let stored = |kind| {
             let edit = CellEdit::Toggle { value: true };
-            cell_input(&catalog("c", kind), &edit, EditContext::UpdateRow, None)
+            cell_input(&catalog("c", kind), &edit, EditContext::UpdateRow, None, None)
         };
 
         assert_eq!(
@@ -489,7 +528,7 @@ mod tests {
         assert!(copies_exactly(None, &read, &columns, &rows, 0, |index| index == 0));
         assert!(copies_exactly(None, &read, &columns, &rows, 1, |_| false));
 
-        let typed_back = parse_edit_text("16777200", &columns[0], EditContext::UpdateRow, None).unwrap();
+        let typed_back = parse_edit_text_with("16777200", &columns[0], EditContext::UpdateRow, None, None).unwrap();
         assert_eq!(typed_back, CellInput::Value(Value::Float32(16_777_200.0)));
         assert_eq!(
             unread_original(None, &read, &columns, &rows, 0, 0),
@@ -600,5 +639,137 @@ mod tests {
 
         assert_eq!(copied_value(None, &read, &columns, &rows, 0, 0), None);
         assert!(!copies_exactly(None, &read, &columns, &rows, 0, |_| false));
+    }
+
+    #[derive(Debug)]
+    struct TestArrayFormat;
+
+    impl tablepro_core::edit::ArrayTextDialect for TestArrayFormat {
+        fn format_array(
+            &self,
+            _elements: &[Value],
+            _column: &tablepro_core::column::ColumnType,
+        ) -> Result<String, UndecodableReason> {
+            Ok("{}".to_owned())
+        }
+
+        fn parse_array(
+            &self,
+            _text: &str,
+            _column: &tablepro_core::column::ColumnType,
+        ) -> Result<Value, EditParseError> {
+            Err(EditParseError::InvalidArray {
+                reason: "unused".to_owned(),
+            })
+        }
+    }
+
+    #[derive(Debug)]
+    struct TestArrayDialect;
+
+    impl SqlDialect for TestArrayDialect {
+        fn capabilities(&self) -> tablepro_core::dialect::DialectCapabilities {
+            tablepro_core::dialect::DialectCapabilities {
+                exact_row_counts: true,
+                insert_conflict: tablepro_core::dialect::InsertConflict::Refused,
+            }
+        }
+        fn grammar(&self) -> SqlGrammar {
+            SqlGrammar::PostgreSql
+        }
+        fn quote_identifier(&self, name: &str) -> String {
+            name.to_owned()
+        }
+        fn placeholder(
+            &self,
+            _ordinal: usize,
+            _value: Value,
+            _target: BindTarget<'_>,
+        ) -> Result<tablepro_core::dialect::Placeholder, tablepro_core::dialect::BindError> {
+            Ok(tablepro_core::dialect::Placeholder::inline("$1".to_owned()))
+        }
+        fn literal(
+            &self,
+            value: &Value,
+            _column: &tablepro_core::column::ColumnType,
+        ) -> Result<String, tablepro_core::dialect::LiteralError> {
+            Ok(value_to_text(value).unwrap_or_default())
+        }
+        fn escape_like_text(&self, text: &str) -> String {
+            text.to_owned()
+        }
+        fn row_window(&self, _order_by: Option<&str>, _limit: u64, _offset: u64) -> String {
+            String::new()
+        }
+        fn row_value_after(
+            &self,
+            _key_sql: &[String],
+            _markers: &[String],
+            _direction: tablepro_core::dialect::KeysetDirection,
+        ) -> String {
+            String::new()
+        }
+        fn engine_row_id(&self, _id: tablepro_core::meta::EngineRowId) -> Option<String> {
+            None
+        }
+        fn engine_row_id_column(&self, _part: tablepro_core::meta::EngineRowIdPart) -> Option<String> {
+            None
+        }
+        fn parse_type(
+            &self,
+            _text: &str,
+        ) -> Result<tablepro_core::column::ColumnType, tablepro_core::sql_syntax::TypeSyntaxError> {
+            unreachable!()
+        }
+        fn parse_expression(
+            &self,
+            _text: &str,
+        ) -> Result<tablepro_core::column::SqlExpression, tablepro_core::sql_syntax::ExpressionSyntaxError> {
+            unreachable!()
+        }
+        fn history_recording(&self, _sql: &str) -> tablepro_core::sql_syntax::HistoryRecording {
+            tablepro_core::sql_syntax::HistoryRecording::Record
+        }
+        fn array_text(&self) -> Option<&dyn tablepro_core::edit::ArrayTextDialect> {
+            Some(&TestArrayFormat)
+        }
+    }
+
+    #[test]
+    fn copied_back_restores_lower_bound_array_text_on_editable_array_dialects() {
+        let mut column = catalog(
+            "nums",
+            ColumnKind::Array {
+                element: Box::new(ColumnKind::Integer(IntegerKind {
+                    width: IntegerWidth::W32,
+                    signed: true,
+                })),
+            },
+        );
+        column.column_type.name = "int4[]".to_owned();
+        let dialect = TestArrayDialect;
+
+        let restored = copied_back(
+            Some(&dialect),
+            &column,
+            &CellEdit::Text {
+                text: "[2:3]={1,2}".to_owned(),
+            },
+        );
+        assert_eq!(
+            restored,
+            Some(CellInput::Value(Value::Other(Box::new(OtherValue {
+                type_name: "int4[]".to_owned(),
+                text: "[2:3]={1,2}".to_owned(),
+            }))))
+        );
+
+        for text in ["{1,2}", "[\"1\",\"2\"]", "bad", "NULL", ""] {
+            assert_eq!(
+                copied_back(Some(&dialect), &column, &CellEdit::Text { text: text.to_owned() }),
+                None,
+                "{text:?} should go through check_cell"
+            );
+        }
     }
 }

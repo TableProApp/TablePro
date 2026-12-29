@@ -2,7 +2,7 @@ use gtk4::prelude::*;
 use gtk4::{self as gtk, glib};
 use tablepro_core::Value;
 use tablepro_core::column::{BoolStorage, ColumnKind};
-use tablepro_core::edit::{CellInput, EditParseError, new_draft_cell, parse_edit_text, read_cell};
+use tablepro_core::edit::{CellInput, EditParseError, new_draft_cell, parse_edit_text_with, read_cell};
 
 use super::{EditController, edit_start};
 use crate::i18n::{gettext, ngettext_f};
@@ -111,11 +111,11 @@ impl EditController {
         let Some(catalog) = grid_column.catalog.as_ref() else {
             return Ok(None);
         };
+        let dialect = grid.dialect();
         let presets = cell_presets(&grid_column, &row.id(), grid.sql_dialect().as_deref());
         let input = match preset {
-            CellPreset::Empty => {
-                parse_edit_text("", catalog, edit_context(&row.id()), None).map_err(|error| edit_parse_message(&error))
-            }
+            CellPreset::Empty => parse_edit_text_with("", catalog, edit_context(&row.id()), None, dialect.as_deref())
+                .map_err(|error| edit_parse_message(&error)),
             CellPreset::Null if presets.null => Ok(CellInput::Value(Value::Null)),
             CellPreset::Null => Err(edit_parse_message(&EditParseError::Required)),
             CellPreset::Default if presets.default => Ok(CellInput::Default),

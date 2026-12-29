@@ -402,13 +402,13 @@ fn value_rule(grid: &DataGrid, row: &GridRow, column: usize, exclude: bool) -> O
     let config = grid.config().filter(|config| config.filter_by_value)?;
     let columns = grid.grid_columns();
     let grid_column = columns.get(column)?;
+    let dialect = config.dialect.as_ref().and_then(|dialect| dialect());
     let rule = grid
         .tracked()
         .with_value(row, column, |value, computed| match computed {
             Some(_) => None,
-            None => cell_filter_rule(grid_column, value, exclude),
+            None => cell_filter_rule(grid_column, value, exclude, dialect.as_deref()),
         })?;
-    let dialect = config.dialect.as_ref().and_then(|dialect| dialect());
     FilterVocabulary::of(dialect)
         .operators(grid_column.catalog.as_ref()?)
         .contains(&rule.op)

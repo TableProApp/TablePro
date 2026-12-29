@@ -4,7 +4,8 @@ use gtk4::prelude::*;
 use gtk4::{self as gtk, gio, glib};
 use tablepro_core::Value;
 use tablepro_core::column::ColumnKind;
-use tablepro_core::edit::{CellInput, EditText, edit_text};
+use tablepro_core::dialect::SqlDialect;
+use tablepro_core::edit::{CellInput, EditText, edit_text_with};
 
 use super::cell_editor::{InlineStart, Plan};
 use super::{EditController, edit_start};
@@ -81,9 +82,14 @@ impl EditController {
         let grid_column = self.unlocked_column(grid, &row, column)?;
         grid.commit_editors();
         let start = edit_start(&self.tracked(), &row, column);
-        let next = pick(chosen(&grid_column, &start.original).as_deref());
+        let dialect = grid.dialect();
+        let next = pick(chosen(&grid_column, &start.original, dialect.as_deref()).as_deref());
         self.commit_input(grid, &grid_column, &start, CellInput::Value(Value::Text(next)));
-        chosen(&grid_column, &self.tracked().edit_input(&row, column))
+        chosen(
+            &grid_column,
+            &self.tracked().edit_input(&row, column),
+            dialect.as_deref(),
+        )
     }
 }
 
@@ -93,7 +99,7 @@ fn build_menu(grid: &DataGrid, start: &InlineStart) -> Option<ChoiceMenu> {
     };
     let pin = start.row.pin();
     let column = start.column.index;
-    let current = chosen(&start.column, &start.start.original);
+    let current = chosen(&start.column, &start.start.original, grid.dialect().as_deref());
     let menu = ChoiceMenu {
         section: gio::Menu::new(),
         actions: gio::SimpleActionGroup::new(),
@@ -194,10 +200,10 @@ fn item_label(label: &str) -> String {
 }
 
 /// The cell's value as text, `None` for NULL or DEFAULT.
-fn chosen(column: &GridColumn, input: &CellInput) -> Option<String> {
+fn chosen(column: &GridColumn, input: &CellInput, dialect: Option<&dyn SqlDialect>) -> Option<String> {
     match input {
         CellInput::Default | CellInput::Expression(_) | CellInput::Value(Value::Null) => None,
-        CellInput::Value(value) => match edit_text(value, column.value_type()) {
+        CellInput::Value(value) => match edit_text_with(value, column.value_type(), dialect) {
             EditText::Editable(text) => Some(text),
             EditText::ReadOnly(_) => None,
         },

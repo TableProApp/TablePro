@@ -2718,6 +2718,9 @@ New fingerprint: {2}</value>
   <data name="Error_edit_unknown_enum_label" xml:space="preserve">
     <value>This isn't one of the values this column allows.</value>
   </data>
+  <data name="Error_edit_invalid_array" xml:space="preserve">
+    <value>Enter a valid array, such as {a,"b,c",NULL}.</value>
+  </data>
   <data name="Error_edit_not_editable" xml:space="preserve">
     <value>This value can't be edited here.</value>
   </data>

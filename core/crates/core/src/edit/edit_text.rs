@@ -1,4 +1,5 @@
 use crate::column::{ColumnKind, ColumnType};
+use crate::dialect::SqlDialect;
 use crate::export::value_text;
 use crate::value::Value;
 
@@ -17,7 +18,13 @@ pub enum EditText {
 /// committing it would write the shortened form back. A value with no
 /// text form the parser could read back is read-only.
 pub fn edit_text(value: &Value, column: &ColumnType) -> EditText {
-    if let Some(reason) = read_only_reason(&column.kind) {
+    edit_text_with(value, column, None)
+}
+
+/// Like `edit_text`, formatting array values using `dialect` when it
+/// provides an array text form.
+pub fn edit_text_with(value: &Value, column: &ColumnType, dialect: Option<&dyn SqlDialect>) -> EditText {
+    if let Some(reason) = read_only_reason_for(&column.kind, dialect) {
         return EditText::ReadOnly(reason);
     }
     match value {
@@ -26,6 +33,24 @@ pub fn edit_text(value: &Value, column: &ColumnType) -> EditText {
         // A dynamically typed column can hold a blob whatever it
         // declares.
         Value::Bytes(_) => EditText::ReadOnly(ReadOnlyReason::Bytes),
+        Value::Array(elements) if matches!(column.kind, ColumnKind::Array { .. }) => {
+            match dialect.and_then(SqlDialect::array_text) {
+                Some(array) => match array.format_array(elements, column) {
+                    Ok(text) => EditText::Editable(text),
+                    Err(_) => EditText::ReadOnly(ReadOnlyReason::Undecodable),
+                },
+                None => EditText::ReadOnly(ReadOnlyReason::Composite),
+            }
+        }
+        Value::Text(text) if matches!(column.kind, ColumnKind::Array { .. }) => {
+            match dialect.and_then(SqlDialect::array_text) {
+                Some(array) if array.parse_array(text, column).is_ok() => EditText::Editable(text.clone()),
+                _ => EditText::ReadOnly(ReadOnlyReason::Composite),
+            }
+        }
+        // Lower-bound arrays ([2:3]={...}) and vector types have no text
+        // form the array parser accepts.
+        _ if matches!(column.kind, ColumnKind::Array { .. }) => EditText::ReadOnly(ReadOnlyReason::Composite),
         other => match value_text(other, column) {
             Some(text) => EditText::Editable(text),
             None => EditText::ReadOnly(ReadOnlyReason::Undecodable),
@@ -36,11 +61,19 @@ pub fn edit_text(value: &Value, column: &ColumnType) -> EditText {
 /// The kinds whose values have no text the parser takes back. Matches
 /// what `parse_literal_text` refuses, so a cell that opens can commit.
 pub fn read_only_reason(kind: &ColumnKind) -> Option<ReadOnlyReason> {
+    read_only_reason_for(kind, None)
+}
+
+/// Like `read_only_reason`, allowing arrays when `dialect` provides an
+/// array text form.
+pub fn read_only_reason_for(kind: &ColumnKind, dialect: Option<&dyn SqlDialect>) -> Option<ReadOnlyReason> {
     match kind {
         ColumnKind::Bytes { .. } => Some(ReadOnlyReason::Bytes),
         ColumnKind::Spatial => Some(ReadOnlyReason::Spatial),
         ColumnKind::Variant => Some(ReadOnlyReason::Variant),
-        ColumnKind::Array { .. } | ColumnKind::Composite => Some(ReadOnlyReason::Composite),
+        ColumnKind::Composite => Some(ReadOnlyReason::Composite),
+        ColumnKind::Array { .. } if dialect.and_then(SqlDialect::array_text).is_some() => None,
+        ColumnKind::Array { .. } => Some(ReadOnlyReason::Composite),
         _ => None,
     }
 }

@@ -3,8 +3,12 @@ use std::fmt;
 use serde::Deserialize;
 use serde::de::{self, Deserializer, IgnoredAny, SeqAccess, Visitor};
 
-use crate::column::{ColumnInfo, ColumnKind, ReadForm};
-use crate::edit::{CellInput, EditContext, EditParseError, new_draft_cell, parse_edit_text, read_only_reason};
+use crate::column::{BoolStorage, ColumnInfo, ColumnKind, ColumnType, ReadForm};
+use crate::dialect::SqlDialect;
+use crate::edit::{
+    CellInput, EditContext, EditParseError, new_draft_cell, parse_edit_text_with, parse_literal_text,
+    read_only_reason_for,
+};
 use crate::export::TSV_NULL;
 use crate::value::Value;
 
@@ -298,7 +302,12 @@ impl PastedTable {
     /// edit, keep that too, and a value meant for one counts as skipped.
     /// A key the server does not give a new row takes the value: the row
     /// cannot be saved without it.
-    pub fn rows(&self, columns: &[ColumnInfo], in_order: &[usize]) -> Result<PastedRows, CsvRowError> {
+    pub fn rows(
+        &self,
+        columns: &[ColumnInfo],
+        in_order: &[usize],
+        dialect: Option<&dyn SqlDialect>,
+    ) -> Result<PastedRows, CsvRowError> {
         let (placement, records) = match &self.header {
             Header::Named(names) => (Placement::Named(named_columns(columns, names)), self.records.as_slice()),
             Header::Unnamed(names) => match every_column_named(columns, names) {
@@ -323,11 +332,11 @@ impl PastedTable {
                     pasted.skipped += usize::from(carries_value(text));
                     continue;
                 };
-                if left_to_the_row(column, columns) {
+                if left_to_the_row(column, columns, dialect) {
                     pasted.skipped += usize::from(carries_value(text));
                     continue;
                 }
-                cells[index] = pasted_cell(value.as_ref(), column).map_err(|reason| CsvRowError {
+                cells[index] = pasted_cell(value.as_ref(), column, dialect).map_err(|reason| CsvRowError {
                     line: record.line,
                     column: column.name.clone(),
                     text: text.unwrap_or(TSV_NULL).to_owned(),
@@ -395,8 +404,10 @@ fn column_named(columns: &[ColumnInfo], field: &str) -> Option<usize> {
 
 /// A column a pasted row leaves as a new row has it: the server fills
 /// it, or the grid has no text form to edit its values in.
-fn left_to_the_row(column: &ColumnInfo, columns: &[ColumnInfo]) -> bool {
-    column.is_generated || column.is_assigned_on_insert(columns) || read_only_reason(&column.column_type.kind).is_some()
+fn left_to_the_row(column: &ColumnInfo, columns: &[ColumnInfo], dialect: Option<&dyn SqlDialect>) -> bool {
+    column.is_generated
+        || column.is_assigned_on_insert(columns)
+        || read_only_reason_for(&column.column_type.kind, dialect).is_some()
 }
 
 /// A column of no type the app knows whose values are read as the
@@ -415,14 +426,24 @@ fn carries_value(text: Option<&str>) -> bool {
     text.is_some_and(|text| !text.is_empty())
 }
 
-fn pasted_cell(field: Option<&PastedField>, column: &ColumnInfo) -> Result<CellInput, EditParseError> {
+fn pasted_cell(
+    field: Option<&PastedField>,
+    column: &ColumnInfo,
+    dialect: Option<&dyn SqlDialect>,
+) -> Result<CellInput, EditParseError> {
     if let Some(field) = field {
         if stores_as_given(column)
             && let Some(value) = field.stored_value()
         {
             return Ok(CellInput::Value(value));
         }
-        return parse_edit_text(&field.text, column, EditContext::InsertDraft, None);
+        if matches!(column.column_type.kind, ColumnKind::Array { .. })
+            && field.text.trim_start().starts_with('[')
+            && dialect.and_then(SqlDialect::array_text).is_some()
+        {
+            return parse_json_array(field.text.trim(), &column.column_type).map(CellInput::Value);
+        }
+        return parse_edit_text_with(&field.text, column, EditContext::InsertDraft, None, dialect);
     }
     if column.nullable {
         return Ok(CellInput::Value(Value::Null));
@@ -433,6 +454,141 @@ fn pasted_cell(field: Option<&PastedField>, column: &ColumnInfo) -> Result<CellI
         true => Err(EditParseError::Required),
         false => Ok(CellInput::Default),
     }
+}
+
+const MAX_ARRAY_DIMENSIONS: usize = 6;
+
+// A grid copy writes arrays as JSON arrays whose scalars are strings
+// (`value_text`), while PostgreSQL's own editor form uses `{...}`.
+pub(super) fn parse_json_array(text: &str, column: &ColumnType) -> Result<Value, EditParseError> {
+    let invalid = |reason: String| EditParseError::InvalidArray { reason };
+    let value: serde_json::Value = serde_json::from_str(text).map_err(|error| invalid(error.to_string()))?;
+    if !value.is_array() {
+        return Err(invalid("expected a JSON array".to_owned()));
+    }
+    let element = leaf_element_column(column);
+    parse_json_dimension(&value, &element, 1).map(|(parsed, _)| parsed)
+}
+
+fn leaf_element_column(column: &ColumnType) -> ColumnType {
+    let mut kind = &column.kind;
+    while let ColumnKind::Array { element } = kind {
+        kind = element;
+    }
+    let mut name = column.name.trim();
+    while let Some(rest) = name.strip_suffix("[]").map(str::trim_end) {
+        name = rest;
+    }
+    ColumnType {
+        name: name.trim_start_matches('_').to_owned(),
+        kind: kind.clone(),
+        catalog: None,
+        dynamic_storage: false,
+        read_form: ReadForm::Native,
+    }
+}
+
+fn parse_json_dimension(
+    value: &serde_json::Value,
+    element: &ColumnType,
+    depth: usize,
+) -> Result<(Value, Vec<usize>), EditParseError> {
+    let invalid = |reason: String| EditParseError::InvalidArray { reason };
+    if depth > MAX_ARRAY_DIMENSIONS {
+        return Err(invalid(format!(
+            "array exceeds maximum of {MAX_ARRAY_DIMENSIONS} dimensions"
+        )));
+    }
+    let serde_json::Value::Array(items) = value else {
+        return Err(invalid("expected a JSON array".to_owned()));
+    };
+    if items.is_empty() {
+        if depth > 1 {
+            return Err(invalid("nested arrays cannot be empty".to_owned()));
+        }
+        return Ok((Value::Array(Vec::new()), vec![0]));
+    }
+    let first_is_array = matches!(items.first(), Some(serde_json::Value::Array(_)));
+    let mut expected_shape: Option<Vec<usize>> = None;
+    let mut parsed = Vec::with_capacity(items.len());
+    for item in items {
+        match (first_is_array, item) {
+            (true, serde_json::Value::Array(_)) => {
+                let (nested, child_shape) = parse_json_dimension(item, element, depth + 1)?;
+                if let Some(ref expected) = expected_shape
+                    && &child_shape != expected
+                {
+                    return Err(invalid(format!(
+                        "sub-arrays must have the same shape ({expected:?} vs {child_shape:?})"
+                    )));
+                }
+                expected_shape = Some(child_shape);
+                parsed.push(nested);
+            }
+            (true, _) | (false, serde_json::Value::Array(_)) => {
+                return Err(invalid("cannot mix nested arrays and scalar elements".to_owned()));
+            }
+            (false, scalar) => parsed.push(parse_json_element(scalar, element)?),
+        }
+    }
+    let mut shape = Vec::with_capacity(1 + expected_shape.as_ref().map_or(0, Vec::len));
+    shape.push(parsed.len());
+    if let Some(inner) = expected_shape {
+        shape.extend(inner);
+    }
+    Ok((Value::Array(parsed), shape))
+}
+
+fn parse_json_element(item: &serde_json::Value, element: &ColumnType) -> Result<Value, EditParseError> {
+    let invalid = |reason: String| EditParseError::InvalidArray { reason };
+    match item {
+        serde_json::Value::Null => Ok(Value::Null),
+        serde_json::Value::String(text) => parse_array_element_text(text, element),
+        serde_json::Value::Bool(flag) => {
+            if matches!(element.kind, ColumnKind::Bool(_) | ColumnKind::Json { .. }) {
+                parse_literal_text(if *flag { "true" } else { "false" }, element)
+                    .map_err(|error| invalid(error.to_string()))
+            } else {
+                Err(invalid(format!("expected {}, found boolean", element.name)))
+            }
+        }
+        serde_json::Value::Number(number) => {
+            if element.kind.is_numeric()
+                || matches!(
+                    element.kind,
+                    ColumnKind::Bool(BoolStorage::Integer) | ColumnKind::Json { .. }
+                )
+            {
+                parse_literal_text(&number.to_string(), element).map_err(|error| invalid(error.to_string()))
+            } else {
+                Err(invalid(format!("expected {}, found number", element.name)))
+            }
+        }
+        serde_json::Value::Object(_) => {
+            if matches!(element.kind, ColumnKind::Json { .. }) {
+                parse_literal_text(&item.to_string(), element).map_err(|error| invalid(error.to_string()))
+            } else {
+                Err(invalid(format!("expected {}, found object", element.name)))
+            }
+        }
+        serde_json::Value::Array(_) => Err(invalid("unexpected nested array".to_owned())),
+    }
+}
+
+fn parse_array_element_text(text: &str, element: &ColumnType) -> Result<Value, EditParseError> {
+    let invalid = |reason: String| EditParseError::InvalidArray { reason };
+    if matches!(element.kind, ColumnKind::Bytes { .. }) {
+        let hex = text
+            .strip_prefix("0x")
+            .or_else(|| text.strip_prefix("0X"))
+            .or_else(|| text.strip_prefix("\\x"))
+            .or_else(|| text.strip_prefix("\\X"))
+            .ok_or_else(|| invalid("expected bytea hex starting with 0x or \\x".to_owned()))?;
+        return crate::hex::decode(hex)
+            .map(Value::Bytes)
+            .ok_or_else(|| invalid("invalid hex bytes".to_owned()));
+    }
+    parse_literal_text(text, element).map_err(|error| invalid(error.to_string()))
 }
 
 #[cfg(test)]
@@ -515,7 +671,7 @@ mod tests {
     fn pasted(text: &str, columns: &[ColumnInfo], start: usize) -> PastedRows {
         PastedTable::read(text)
             .expect("read")
-            .rows(columns, &from(start, columns))
+            .rows(columns, &from(start, columns), None)
             .expect("rows")
     }
 
@@ -568,7 +724,7 @@ mod tests {
 
         let rows = PastedTable::read("London\tAda\n")
             .expect("read")
-            .rows(&columns, &[2, 1])
+            .rows(&columns, &[2, 1], None)
             .expect("rows");
 
         assert_eq!(rows.rows, vec![vec![null(), value("Ada"), value("London")]]);
@@ -658,7 +814,7 @@ mod tests {
 
         let error = PastedTable::read("Ada\t36\n\"Grace\nHopper\"\t\nLinus\tforty\n")
             .expect("read")
-            .rows(&columns, &from(0, &columns))
+            .rows(&columns, &from(0, &columns), None)
             .expect_err("forty is no number");
 
         assert_eq!(
@@ -684,7 +840,7 @@ mod tests {
         let rows = pasted("NULL\t\tNULL\t3\n", &columns, 0);
         let refused = PastedTable::read("Ada\t1\t1\tNULL\n")
             .expect("read")
-            .rows(&columns, &from(0, &columns))
+            .rows(&columns, &from(0, &columns), None)
             .expect_err("rank needs a value");
 
         assert_eq!(rows.rows[0], vec![null(), null(), CellInput::Default, number(3)]);
@@ -767,7 +923,7 @@ mod tests {
 
         let rows = PastedTable::from_cells(&copied)
             .expect("read")
-            .rows(&columns, &from(0, &columns))
+            .rows(&columns, &from(0, &columns), None)
             .expect("rows");
 
         assert_eq!(
@@ -790,7 +946,7 @@ mod tests {
 
         let rows = PastedTable::from_cells(&copied)
             .expect("read")
-            .rows(&[key("id"), text("name"), text("city")], &[2])
+            .rows(&[key("id"), text("name"), text("city")], &[2], None)
             .expect("rows");
 
         assert_eq!(rows.rows, vec![vec![null(), value("Ada"), value("London")]]);
@@ -810,7 +966,7 @@ mod tests {
 
         let rows = PastedTable::from_cells(&copied)
             .expect("read")
-            .rows(&columns, &from(0, &columns))
+            .rows(&columns, &from(0, &columns), None)
             .expect("rows");
 
         assert_eq!(rows.rows.len(), 2, "the first row was read as a header");
@@ -823,7 +979,7 @@ mod tests {
 
         let rows = PastedTable::from_cells(&copied)
             .expect("read")
-            .rows(&columns, &from(0, &columns))
+            .rows(&columns, &from(0, &columns), None)
             .expect("rows");
 
         assert_eq!(rows.rows, vec![vec![null(), value("Ada")]]);
@@ -840,7 +996,7 @@ mod tests {
 
         let rows = PastedTable::from_cells(&copied)
             .expect("read")
-            .rows(&[key("id"), text("city"), text("name")], &[0, 1, 2])
+            .rows(&[key("id"), text("city"), text("name")], &[0, 1, 2], None)
             .expect("rows");
 
         assert_eq!(rows.rows, vec![vec![null(), value("London"), value("Ada")]]);
@@ -857,7 +1013,7 @@ mod tests {
 
         let rows = PastedTable::from_cells(&copied)
             .expect("read")
-            .rows(&[key("id"), text("name"), text("city")], &[1, 2])
+            .rows(&[key("id"), text("name"), text("city")], &[1, 2], None)
             .expect("rows");
 
         assert_eq!(rows.rows, vec![vec![null(), value("Ada"), value("London")]]);
@@ -930,9 +1086,11 @@ mod tests {
 
         let rows = PastedTable::from_cells(&copied)
             .expect("read")
-            .rows(std::slice::from_ref(&untyped), &[0])
+            .rows(std::slice::from_ref(&untyped), &[0], None)
             .expect("rows");
-        let typed = PastedTable::from_cells(&copied).expect("read").rows(&[int("v")], &[0]);
+        let typed = PastedTable::from_cells(&copied)
+            .expect("read")
+            .rows(&[int("v")], &[0], None);
 
         assert_eq!(rows.rows[0], vec![number(42)]);
         assert!(
@@ -965,7 +1123,7 @@ mod tests {
         let read = |column: &ColumnInfo| {
             PastedTable::from_cells(&copied)
                 .expect("read")
-                .rows(std::slice::from_ref(column), &[0])
+                .rows(std::slice::from_ref(column), &[0], None)
                 .expect("rows")
                 .rows
         };
@@ -996,5 +1154,190 @@ mod tests {
             PastedTable::read(&wide),
             Err(ImportError::TooManyFields { line: 1, .. })
         ));
+    }
+
+    #[derive(Debug)]
+    struct ArrayDialect;
+
+    impl crate::edit::ArrayTextDialect for ArrayDialect {
+        fn format_array(
+            &self,
+            _elements: &[Value],
+            _column: &ColumnType,
+        ) -> Result<String, crate::value::UndecodableReason> {
+            Ok("{}".to_owned())
+        }
+
+        fn parse_array(&self, text: &str, _column: &ColumnType) -> Result<Value, EditParseError> {
+            if text == "{1,2}" {
+                Ok(Value::Array(vec![Value::Int(1), Value::Int(2)]))
+            } else {
+                Err(EditParseError::InvalidArray {
+                    reason: "unexpected test array".to_owned(),
+                })
+            }
+        }
+    }
+
+    #[derive(Debug)]
+    struct ArrayTestDialect;
+
+    impl SqlDialect for ArrayTestDialect {
+        fn capabilities(&self) -> crate::dialect::DialectCapabilities {
+            crate::dialect::DialectCapabilities {
+                exact_row_counts: true,
+                insert_conflict: crate::dialect::InsertConflict::Refused,
+            }
+        }
+        fn grammar(&self) -> crate::sql_syntax::SqlGrammar {
+            crate::sql_syntax::SqlGrammar::PostgreSql
+        }
+        fn quote_identifier(&self, name: &str) -> String {
+            name.to_owned()
+        }
+        fn placeholder(
+            &self,
+            _ordinal: usize,
+            _value: Value,
+            _target: crate::dialect::BindTarget<'_>,
+        ) -> Result<crate::dialect::Placeholder, crate::dialect::BindError> {
+            unreachable!()
+        }
+        fn literal(&self, _value: &Value, _column: &ColumnType) -> Result<String, crate::dialect::LiteralError> {
+            unreachable!()
+        }
+        fn escape_like_text(&self, text: &str) -> String {
+            text.to_owned()
+        }
+        fn row_window(&self, _order_by: Option<&str>, _limit: u64, _offset: u64) -> String {
+            String::new()
+        }
+        fn row_value_after(
+            &self,
+            _key_sql: &[String],
+            _markers: &[String],
+            _direction: crate::dialect::KeysetDirection,
+        ) -> String {
+            String::new()
+        }
+        fn engine_row_id(&self, _id: crate::meta::EngineRowId) -> Option<String> {
+            None
+        }
+        fn engine_row_id_column(&self, _part: crate::meta::EngineRowIdPart) -> Option<String> {
+            None
+        }
+        fn parse_type(&self, _text: &str) -> Result<ColumnType, crate::sql_syntax::TypeSyntaxError> {
+            unreachable!()
+        }
+        fn parse_expression(
+            &self,
+            _text: &str,
+        ) -> Result<crate::column::SqlExpression, crate::sql_syntax::ExpressionSyntaxError> {
+            unreachable!()
+        }
+        fn history_recording(&self, _sql: &str) -> crate::sql_syntax::HistoryRecording {
+            crate::sql_syntax::HistoryRecording::Record
+        }
+        fn array_text(&self) -> Option<&dyn crate::edit::ArrayTextDialect> {
+            Some(&ArrayDialect)
+        }
+    }
+
+    #[test]
+    fn array_columns_accept_server_and_json_paste_forms_when_dialect_supports_them() {
+        let mut nums = column(
+            "nums",
+            ColumnKind::Array {
+                element: Box::new(ColumnKind::Integer(IntegerKind {
+                    width: IntegerWidth::W32,
+                    signed: true,
+                })),
+            },
+        );
+        nums.column_type.name = "int4[]".to_owned();
+        let mut tags = column(
+            "tags",
+            ColumnKind::Array {
+                element: Box::new(ColumnKind::Text {
+                    length: TextLength::Unbounded,
+                }),
+            },
+        );
+        tags.column_type.name = "text[]".to_owned();
+        let mut blobs = column(
+            "blobs",
+            ColumnKind::Array {
+                element: Box::new(ColumnKind::Bytes {
+                    length: TextLength::Unbounded,
+                }),
+            },
+        );
+        blobs.column_type.name = "bytea[]".to_owned();
+        let dialect = ArrayTestDialect;
+
+        let server = PastedTable::read("{1,2}\n")
+            .expect("read")
+            .rows(std::slice::from_ref(&nums), &[0], Some(&dialect))
+            .expect("server array");
+        assert_eq!(server.skipped, 0);
+        assert_eq!(
+            server.rows[0][0],
+            CellInput::Value(Value::Array(vec![Value::Int(1), Value::Int(2)]))
+        );
+
+        let copied = copied_cells(
+            &[nums.clone(), tags.clone(), blobs.clone()],
+            &[vec![
+                Value::Array(vec![Value::Int(1), Value::Null]),
+                Value::Array(vec![Value::Text("a,b".into()), Value::Text("NULL".into())]),
+                Value::Array(vec![Value::Bytes(vec![0xab])]),
+            ]],
+            false,
+        );
+        let json_rows = PastedTable::from_cells(&copied)
+            .expect("read")
+            .rows(&[nums.clone(), tags, blobs], &[0, 1, 2], Some(&dialect))
+            .expect("json arrays");
+        assert_eq!(
+            json_rows.rows[0],
+            vec![
+                CellInput::Value(Value::Array(vec![Value::Int(1), Value::Null])),
+                CellInput::Value(Value::Array(vec![
+                    Value::Text("a,b".into()),
+                    Value::Text("NULL".into()),
+                ])),
+                CellInput::Value(Value::Array(vec![Value::Bytes(vec![0xab])])),
+            ]
+        );
+
+        let skipped = PastedTable::read("{1,2}\n")
+            .expect("read")
+            .rows(std::slice::from_ref(&nums), &[0], None)
+            .expect("no dialect skips");
+        assert_eq!(skipped.skipped, 1);
+
+        let bad_int = PastedTable::read("[\"1\",\"bad\"]\n")
+            .expect("read")
+            .rows(std::slice::from_ref(&nums), &[0], Some(&dialect))
+            .expect_err("bad element");
+        assert!(matches!(bad_int.reason, EditParseError::InvalidArray { .. }));
+
+        let ragged = PastedTable::read("[[1,2],[3]]\n")
+            .expect("read")
+            .rows(&[nums.clone()], &[0], Some(&dialect))
+            .expect_err("ragged array");
+        assert!(matches!(ragged.reason, EditParseError::InvalidArray { .. }));
+
+        let ragged_3d = PastedTable::read("[[[1,2]],[[3]]]\n")
+            .expect("read")
+            .rows(&[nums.clone()], &[0], Some(&dialect))
+            .expect_err("3d ragged array");
+        assert!(matches!(ragged_3d.reason, EditParseError::InvalidArray { .. }));
+
+        let mixed_depth = PastedTable::read("[[1],[[2]]]\n")
+            .expect("read")
+            .rows(&[nums], &[0], Some(&dialect))
+            .expect_err("mixed depth array");
+        assert!(matches!(mixed_depth.reason, EditParseError::InvalidArray { .. }));
     }
 }

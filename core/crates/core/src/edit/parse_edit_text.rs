@@ -1,4 +1,5 @@
-use crate::column::ColumnInfo;
+use crate::column::{ColumnInfo, ColumnKind};
+use crate::dialect::SqlDialect;
 use crate::value::Value;
 
 use super::parse_literal_text::parse_as_read;
@@ -10,7 +11,25 @@ pub fn parse_edit_text(
     context: EditContext,
     read: Option<&Value>,
 ) -> Result<CellInput, EditParseError> {
-    if input.trim().eq_ignore_ascii_case("null") && column.column_type.kind.reads_null_word(input) {
+    parse_edit_text_with(input, column, context, read, None)
+}
+
+/// Like `parse_edit_text`, parsing array columns with `dialect` when it
+/// provides an array text form.
+pub fn parse_edit_text_with(
+    input: &str,
+    column: &ColumnInfo,
+    context: EditContext,
+    read: Option<&Value>,
+    dialect: Option<&dyn SqlDialect>,
+) -> Result<CellInput, EditParseError> {
+    let array_dialect = match column.column_type.kind {
+        ColumnKind::Array { .. } => dialect.and_then(SqlDialect::array_text),
+        _ => None,
+    };
+    if input.trim().eq_ignore_ascii_case("null")
+        && (column.column_type.kind.reads_null_word(input) || array_dialect.is_some())
+    {
         return if column.nullable {
             Ok(CellInput::Value(Value::Null))
         } else {
@@ -20,6 +39,9 @@ pub fn parse_edit_text(
     let accepts_empty = column.column_type.kind.accepts_empty_string();
     let empty = input.is_empty() || (!accepts_empty && input.trim().is_empty());
     if !empty {
+        if let Some(array) = array_dialect {
+            return array.parse_array(input, &column.column_type).map(CellInput::Value);
+        }
         if let Some(value) = read.and_then(|read| parse_as_read(input, read, &column.column_type)) {
             return Ok(CellInput::Value(value));
         }

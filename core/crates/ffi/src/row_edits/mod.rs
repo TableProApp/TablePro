@@ -5,8 +5,8 @@ use tablepro_core::browse::exact_key_position;
 use tablepro_core::column::{ColumnInfo, ColumnKind, ResultColumn, TemporalZone};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::edit::{
-    CellInput, EditContext, EditParseError, ResultLock, new_draft_cell, read_only_reason, result_source, result_target,
-    value_for_column,
+    CellInput, EditContext, EditParseError, EditText, ResultLock, edit_text_with, new_draft_cell, read_only_reason_for,
+    result_source, result_target, value_for_column,
 };
 use tablepro_core::edits::{
     RowKey, RowState, SaveOutcome, StatementSource, TabChangeTracker, TrackedChanges, TrackerEdit, TrackerRejection,
@@ -491,12 +491,13 @@ impl TableEditor {
         read: Option<&Value>,
     ) -> Result<CellInput, CoreError> {
         let open = match new_row {
-            true => editable_in_new_row(column),
-            false => editable(column),
+            true => editable_in_new_row(column, dialect),
+            false => editable(column, dialect),
         };
         if !open {
             return Err(parse_error(EditParseError::NotEditable(
-                read_only_reason(&column.column_type.kind).unwrap_or(tablepro_core::edit::ReadOnlyReason::Undecodable),
+                read_only_reason_for(&column.column_type.kind, dialect)
+                    .unwrap_or(tablepro_core::edit::ReadOnlyReason::Undecodable),
             )));
         }
         if !new_row && matches!(edit, CellEdit::Default) && !takes_default(column, dialect) {
@@ -509,7 +510,7 @@ impl TableEditor {
             true => EditContext::InsertDraft,
             false => EditContext::UpdateRow,
         };
-        cell_input(column, edit, context, read).map_err(parse_error)
+        cell_input(column, edit, context, read, dialect).map_err(parse_error)
     }
 
     // The value the row holds in `column` now, read as the catalog's type where the server text is exact.
@@ -714,8 +715,8 @@ impl TableEditor {
                     Layout::Result { read, .. } => read.get(index).map_or_else(String::new, |read| read.name.clone()),
                     Layout::Page => column.name.clone(),
                 },
-                editable: editable(column),
-                editable_in_new_row: editable_in_new_row(column),
+                editable: editable(column, dialect.as_deref()),
+                editable_in_new_row: editable_in_new_row(column, dialect.as_deref()),
                 new_row: match new_draft_cell(column) {
                     CellInput::Value(Value::Null) => CellEdit::Null,
                     _ => CellEdit::Default,
@@ -745,7 +746,8 @@ impl TableEditor {
     // The text a cell's editor starts from: the whole value, which the grid shows cut.
     pub fn edit_start(&self, rows: Arc<ResultSet>, row: u64, column: u32) -> Result<EditStart, CoreError> {
         let info = self.column(column)?;
-        if !editable(info) {
+        let dialect = self.session.current_dialect();
+        if !editable(info, dialect.as_deref()) {
             return Ok(EditStart::ReadOnly);
         }
         let index = column as usize;
@@ -755,6 +757,18 @@ impl TableEditor {
         // A value the driver could not read, or bytes, have no text that writes them back.
         if matches!(kind, Some(ValueKind::Undecodable | ValueKind::Bytes)) {
             return Ok(EditStart::ReadOnly);
+        }
+        if matches!(info.column_type.kind, ColumnKind::Array { .. }) {
+            let Some(value) = rows.driver_value(row, index) else {
+                return Ok(EditStart::ReadOnly);
+            };
+            return Ok(match edit_text_with(&value, &info.column_type, dialect.as_deref()) {
+                EditText::Editable(text) => EditStart::Editable {
+                    is_null: value.is_null(),
+                    text,
+                },
+                EditText::ReadOnly(_) => EditStart::ReadOnly,
+            });
         }
         let text = rows.full_text(row, index).flatten();
         Ok(EditStart::Editable {
@@ -778,6 +792,7 @@ impl TableEditor {
 
     // The pending edits laid over `rows`, by place: the grid draws them without a key of its own.
     pub fn overlay(&self, rows: Arc<ResultSet>) -> GridOverlay {
+        let dialect = self.session.current_dialect();
         let tracker = self.tracker();
         let drafts = draft_ids(&tracker)
             .into_iter()
@@ -786,7 +801,7 @@ impl TableEditor {
                 cells: cells
                     .iter()
                     .enumerate()
-                    .map(|(index, input)| pending_cell(input, self.columns.get(index)))
+                    .map(|(index, input)| pending_cell(input, self.columns.get(index), dialect.as_deref()))
                     .collect(),
             })
             .collect();
@@ -814,7 +829,7 @@ impl TableEditor {
                     cells.push(OverlayCell {
                         row,
                         column: column as u32,
-                        cell: pending_cell(&input, self.columns.get(column)),
+                        cell: pending_cell(&input, self.columns.get(column), dialect.as_deref()),
                     });
                 }
             }
