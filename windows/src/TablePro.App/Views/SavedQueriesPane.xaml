@@ -35,15 +35,15 @@
             <AppBarToggleButton x:Uid="SelectQueriesButton" x:Name="SelectQueriesButton" AutomationProperties.AutomationId="SelectQueriesButton" Icon="Bullets" Click="OnSelectQueries" Visibility="Collapsed" />
             <AppBarButton x:Uid="CloseSavedQueriesButton" x:Name="CloseSavedQueriesButton" AutomationProperties.AutomationId="CloseSavedQueriesButton" Icon="Cancel" Click="OnClose" />
             <CommandBar.SecondaryCommands>
-                <AppBarButton x:Uid="EditQueryCommand" x:Name="EditQueryCommand" AutomationProperties.AutomationId="EditQueryCommand" Icon="Edit" Click="OnEditCommand" />
-                <AppBarButton x:Uid="CopyToMineCommand" x:Name="CopyToMineCommand" AutomationProperties.AutomationId="CopyToMineCommand" Icon="Copy" Click="OnCopyToMineCommand" />
-                <AppBarButton x:Uid="MoveQueriesCommand" x:Name="MoveQueriesCommand" AutomationProperties.AutomationId="MoveQueriesCommand" Icon="MoveToFolder">
+                <AppBarButton x:Name="EditQueryCommand" AutomationProperties.AutomationId="EditQueryCommand" Icon="Edit" Click="OnEditCommand" />
+                <AppBarButton x:Name="CopyToMineCommand" AutomationProperties.AutomationId="CopyToMineCommand" Icon="Copy" Click="OnCopyToMineCommand" />
+                <AppBarButton x:Name="MoveQueriesCommand" AutomationProperties.AutomationId="MoveQueriesCommand" Icon="MoveToFolder">
                     <AppBarButton.Flyout>
                         <MenuFlyout x:Name="MoveCommandMenu" Opening="OnMoveCommandOpening" />
                     </AppBarButton.Flyout>
                 </AppBarButton>
-                <AppBarButton x:Uid="MoveStatusCommand" x:Name="MoveStatusCommand" AutomationProperties.AutomationId="MoveStatusCommand" Click="OnMoveStatusCommand" />
-                <AppBarButton x:Uid="CancelMoveCommand" x:Name="CancelMoveCommand" AutomationProperties.AutomationId="CancelMoveCommand" Click="OnCancelMoveCommand" />
+                <AppBarButton x:Name="MoveStatusCommand" AutomationProperties.AutomationId="MoveStatusCommand" Click="OnMoveStatusCommand" />
+                <AppBarButton x:Name="CancelMoveCommand" AutomationProperties.AutomationId="CancelMoveCommand" Click="OnCancelMoveCommand" />
                 <AppBarSeparator />
                 <AppBarButton x:Uid="UndoMoveCommand" x:Name="UndoMoveCommand" AutomationProperties.AutomationId="UndoMoveCommand" Icon="Undo" Click="OnUndoMoveCommand" />
                 <AppBarButton x:Uid="RedoMoveCommand" x:Name="RedoMoveCommand" AutomationProperties.AutomationId="RedoMoveCommand" Icon="Redo" Click="OnRedoMoveCommand" />
@@ -87,6 +87,7 @@
             ItemInvoked="OnItemInvoked"
             ItemsSource="{x:Bind Items}"
             PreviewKeyDown="OnTreeKeyDown"
+            SelectionChanged="OnTreeSelectionChanged"
             SelectionMode="Single">
             <TreeView.ItemTemplate>
                 <DataTemplate x:DataType="local:SavedQueryItem">

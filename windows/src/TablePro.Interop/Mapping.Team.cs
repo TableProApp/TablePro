@@ -37,7 +37,8 @@ internal static partial class Mapping
         checked((int)publish.Conflicts),
         checked((int)publish.Unsent),
         publish.Problem,
-        publish.SecretsLeftOut);
+        publish.SecretsLeftOut,
+        [.. publish.LeftOut.Select(Ref)]);
 
     // Core ADR 0056's names for a team connection's secrets; a kind this app has no field for stays with the team.
     public static string TeamSecretKind(SecretKind kind) => kind switch

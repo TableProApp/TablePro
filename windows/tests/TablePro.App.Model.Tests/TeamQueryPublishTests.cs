@@ -43,6 +43,27 @@ public sealed class TeamQueryPublishTests
     }
 
     [Fact]
+    public async Task APublishSaysHowManyItemsAMoveHas()
+    {
+        await _teams.Library.RefreshAsync();
+        var destination = _teams.Library.Destination(QueryMoveFixture.Beta);
+        Assert.Equal(0, (await _teams.Library.PublishSavedQueriesAsync(destination, Mine)).LeftOut);
+
+        _teams.Calls.Moves.Add(QueryMoveFixture.Move(
+            new QueryMoveState.Waiting(), _loose.ToString(), QueryPlace.MyQueries, QueryMoveFixture.AcmePlace));
+        // The core names what a move took since, and may name the same one again.
+        _teams.Calls.Publish = new TeamPublish(1, 0, 0, null, LeftOut:
+        [
+            new TeamItemRef(TeamItemKind.Query, _loose.ToString().ToUpperInvariant()),
+            new TeamItemRef(TeamItemKind.Folder, "F-1"),
+        ]);
+
+        var outcome = await _teams.Library.PublishSavedQueriesAsync(destination, Mine);
+
+        Assert.Equal(new TeamPublishOutcome.Published(1) { LeftOut = 2 }, outcome);
+    }
+
+    [Fact]
     public async Task APublishReadsItsListAfterTheKeysAndTheRunningMoves()
     {
         _teams.Calls.Teams =

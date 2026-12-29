@@ -15,7 +15,7 @@ public sealed partial class SavedQueriesPane
     private TeamPublishOutcome? _outcome;
     private string? _teamFailure;
     private (string Message, bool IsFailure)? _deletion;
-    private string? _saveWaits;
+    private (string Team, string Id, string? Code)? _saveWaits;
 
     private void FollowTeamLibrary()
     {
@@ -97,6 +97,11 @@ public sealed partial class SavedQueriesPane
     // What the last publish met first, then what waits on the person: conflicts, edits not uploaded, a failed read.
     private void ShowTeamBar(TeamLibraryModel library)
     {
+        if (_saveWaits is { } saved && library.IsSent(saved.Team, saved.Id))
+        {
+            _saveWaits = null;
+        }
+
         (string Message, InfoBarSeverity Severity, Button? Action)? bar = null;
         if (library.IsPublishing)
         {
@@ -109,10 +114,6 @@ public sealed partial class SavedQueriesPane
         else if (_deletion is { } deletion)
         {
             bar = (deletion.Message, deletion.IsFailure ? InfoBarSeverity.Error : InfoBarSeverity.Warning, null);
-        }
-        else if (_saveWaits is { } waits)
-        {
-            bar = (waits, InfoBarSeverity.Informational, null);
         }
         else if (_outcome is { } outcome and not TeamPublishOutcome.Cancelled)
         {
@@ -127,6 +128,10 @@ public sealed partial class SavedQueriesPane
         else if (library.ConflictFailure is { } conflict)
         {
             bar = (Strings.Error(conflict.Error), InfoBarSeverity.Error, null);
+        }
+        else if (_saveWaits is { } waits)
+        {
+            bar = (QueryMoveText.SaveWaits(waits.Code), InfoBarSeverity.Informational, null);
         }
         else if (library.Unsent.Count > 0)
         {
@@ -272,10 +277,9 @@ public sealed partial class SavedQueriesPane
                 break;
             case TeamSaveOutcome.Saved { Waits: true } waits:
                 _deletion = null;
-                _saveWaits = null;
                 _teamFailure = null;
                 _outcome = null;
-                _saveWaits = QueryMoveText.SaveWaits(waits.Code);
+                _saveWaits = (query.Team, query.Id, waits.Code);
                 ShowTeams();
                 break;
             default:

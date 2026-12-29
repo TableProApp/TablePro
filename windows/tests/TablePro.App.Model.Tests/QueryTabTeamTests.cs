@@ -385,18 +385,134 @@ public sealed class QueryTabTeamTests
         Assert.Equal("SELECT 33", _view.WholeText);
     }
 
+    // The text was kept once, so a second Save has nothing left and asks for no file.
     [Fact]
-    public async Task AFieldLeftAloneTakesWhatARefusedSaveLeftInTheLibrary()
+    public async Task ASecondSaveOfAGoneQueryKeptAsANewOneAsksForNoFile()
     {
         await _teams.Library.RefreshAsync();
-        var opened = TeamQueryOrigin.Of(_teams.Library.Query(QueryMoveFixture.Acme, "Q-3")!).Edit();
+        var tab = Tab();
+        Type(tab, "SELECT 33");
+        _teams.Calls.Gone.Add("Q-3");
+        var asked = new TaskCompletionSource();
+        _teamView.Keeping = () => asked.Task;
+        _teamView.Keeps = true;
+
+        var first = tab.SaveAsync();
+        var second = tab.SaveAsync();
+        asked.SetResult();
+
+        Assert.True(await first);
+        Assert.True(await second);
+        Assert.Equal(0, _teamView.PathsAsked);
+        Assert.Single(_teamView.Failures);
+    }
+
+    // Nobody has read the teammate's text yet, so the save after it has to meet it as a conflict.
+    [Theory]
+    [InlineData(UnsentTeamEditState.Conflict)]
+    [InlineData(UnsentTeamEditState.Refused)]
+    public async Task ATeammatesTextBehindADiscardedEditIsNoStartForTheNextSave(UnsentTeamEditState held)
+    {
+        await _teams.Library.RefreshAsync();
+        var tab = Tab();
+        Type(tab, "SELECT 33");
+        _teams.Calls.SaveDoes = edited => LibraryShows(edited.Query, held, "too_large");
+        Assert.False(await tab.SaveAsync());
+
+        LibraryShows("SELECT theirs");
+        await _teams.Library.RefreshAsync();
+        tab.FollowTeamQuery();
+        Assert.Equal("SELECT 33", _view.WholeText);
+        Assert.True(tab.IsDirty);
+        await tab.SaveAsync();
+
+        Assert.Equal("SELECT 3", _teams.Calls.Saved[^1].Opened.Query);
+    }
+
+    [Fact]
+    public async Task ASignInClosedDuringASaveSaysNothingAndLeavesTheTabUnsaved()
+    {
+        await _teams.Library.RefreshAsync();
+        var tab = Tab();
+        Type(tab, "SELECT 33");
+        _teams.Calls.Fails["save"] = KeyErrors.Cancelled;
+
+        Assert.False(await tab.SaveAsync());
+
+        Assert.Empty(_teamView.Failures);
+        Assert.True(tab.IsDirty);
+    }
+
+    [Fact]
+    public async Task AfterASaveWhoseEndCannotBeReadTheDialogStartsFromItsOwnText()
+    {
+        await _teams.Library.RefreshAsync();
+        var draft = new TeamQueryDraft(_teams.Library, _teams.Library.Query(QueryMoveFixture.Acme, "Q-3")!);
+        _teams.Calls.SaveDoes = edited =>
+        {
+            LibraryShows(edited.Query, name: edited.Name);
+            _teams.Calls.Fails["unsent"] = SyncErrors.Of("sync.storage");
+        };
+
+        Assert.Equal(
+            new TeamSaveOutcome.Failed("sync.storage"),
+            await draft.SaveAsync(() => draft.Opened with { Name = "Mine", Query = "SELECT 33" }));
+        _teams.Calls.Fails.Remove("unsent");
+        _teams.Calls.SaveDoes = edited => LibraryShows(edited.Query, name: edited.Name);
+        Assert.Equal(
+            new TeamSaveOutcome.Saved(),
+            await draft.SaveAsync(() => draft.Opened with { Name = "Mine", Query = "SELECT 333" }));
+
+        Assert.Equal(
+            [("Loose", "SELECT 3"), ("Mine", "SELECT 33")],
+            _teams.Calls.Saved.Select(save => (save.Opened.Name, save.Opened.Query)));
+    }
+
+    [Fact]
+    public async Task AFieldLeftAloneInTheDialogTakesWhatARefusedSaveLeftInTheLibrary()
+    {
+        await _teams.Library.RefreshAsync();
+        var draft = new TeamQueryDraft(_teams.Library, _teams.Library.Query(QueryMoveFixture.Acme, "Q-3")!);
         LibraryShows("SELECT 33", UnsentTeamEditState.Refused, "too_large", name: "Renamed");
         await _teams.Library.RefreshAsync();
 
-        var (over, edited) = _teams.Library.Over(QueryMoveFixture.Acme, opened, opened with { Keyword = "loose" });
+        await draft.SaveAsync(() => draft.Opened with { Keyword = "loose" });
 
-        Assert.Equal(("Renamed", "SELECT 33"), (over.Name, over.Query));
+        var (opened, edited) = Assert.Single(_teams.Calls.Saved);
+        Assert.Equal(("Renamed", "SELECT 33"), (opened.Name, opened.Query));
         Assert.Equal(("Renamed", "SELECT 33", "loose"), (edited.Name, edited.Query, edited.Keyword));
+    }
+
+    // The first save sent another name, so the old one is a change by now.
+    [Fact]
+    public async Task ANameChangedBackAfterARefusalIsSentAsAChange()
+    {
+        await _teams.Library.RefreshAsync();
+        var draft = new TeamQueryDraft(_teams.Library, _teams.Library.Query(QueryMoveFixture.Acme, "Q-3")!);
+        _teams.Calls.SaveDoes = edited => LibraryShows(edited.Query, UnsentTeamEditState.Refused, "too_large", edited.Name);
+        await draft.SaveAsync(() => draft.Opened with { Name = "Mine", Query = "SELECT 33" });
+
+        await draft.SaveAsync(() => draft.Opened with { Query = "SELECT 333" });
+
+        var (opened, edited) = _teams.Calls.Saved[^1];
+        Assert.Equal(("Mine", "Loose"), (opened.Name, edited.Name));
+    }
+
+    [Fact]
+    public async Task ASaveThatWaitsIsSentOnceTheLibraryListsItNoLonger()
+    {
+        LibraryShows("SELECT 33", UnsentTeamEditState.Pending);
+        await _teams.Library.RefreshAsync();
+        Assert.False(_teams.Library.IsSent(QueryMoveFixture.Acme, "q-3"));
+
+        LibraryShows("SELECT 33");
+        _teams.Calls.Fails["unsent"] = SyncErrors.Of("sync.storage");
+        await _teams.Library.RefreshAsync();
+        Assert.False(_teams.Library.IsSent(QueryMoveFixture.Acme, "q-3"));
+
+        _teams.Calls.Fails.Remove("unsent");
+        await _teams.Library.RefreshAsync();
+        Assert.True(_teams.Library.IsSent(QueryMoveFixture.Acme, "q-3"));
     }
 
     [Fact]
@@ -574,7 +690,13 @@ public sealed class QueryTabTeamTests
 
         public void ReplaceText(string text) => view.WholeText = text;
 
-        public Task<string?> PickSavePathAsync(string suggestedName, string? folder) => Task.FromResult<string?>(null);
+        public int PathsAsked { get; private set; }
+
+        public Task<string?> PickSavePathAsync(string suggestedName, string? folder)
+        {
+            PathsAsked++;
+            return Task.FromResult<string?>(null);
+        }
 
         public Task<SaveBeforeClose> AskSaveBeforeCloseAsync(string tab, bool offerSave)
         {

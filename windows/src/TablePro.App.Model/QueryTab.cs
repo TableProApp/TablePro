@@ -1303,10 +1303,17 @@ public sealed partial class QueryTab : IWorkspaceTab
     private async Task<bool> Saving(bool saveAs)
     {
         var waited = false;
+        var team = TeamQuery;
         while (_saving is { IsCompleted: false } pending)
         {
             waited = true;
             await pending.ConfigureAwait(true);
+        }
+
+        // The save before this one kept the text as a new query, so there is nothing left to save here.
+        if (waited && !saveAs && team is not null && TeamQuery is null)
+        {
+            return true;
         }
 
         if (waited && !saveAs && (FilePath is null ? TeamQuery is not null && !TeamUnsaved : !TextDiffers()))

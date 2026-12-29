@@ -37,6 +37,14 @@ public sealed class QueryMoveMappingTests
     }
 
     [Fact]
+    public void APublishNamesWhatItLeftToTheMoves()
+    {
+        var publish = Mapping.Publish(new Native.TeamPublishInfo(1, 0, 0, null, null, [Item]));
+
+        Assert.Equal(new TeamItemRef(TeamItemKind.Query, "Q-1"), Assert.Single(publish.LeftOut!));
+    }
+
+    [Fact]
     public void EachStateKeepsItsCode()
     {
         Assert.IsType<QueryMoveState.Waiting>(Mapping.Move(Status(new Native.QueryMoveStateTag.Waiting())).State);

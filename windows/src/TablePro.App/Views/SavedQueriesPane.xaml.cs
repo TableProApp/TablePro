@@ -31,6 +31,9 @@ public sealed partial class SavedQueriesPane : UserControl
     private int _reading;
     private int _rebuild;
 
+    // What the tree gets back once its rows settled, null when nothing waits.
+    private QueryTreeState? _restoring;
+
     // Clearing the rows reports them collapsed, which is not the user's doing.
     private bool _rebuilding;
 
@@ -43,6 +46,7 @@ public sealed partial class SavedQueriesPane : UserControl
         _workbench = workbench;
         _connectionId = connectionId;
         _connectionName = connectionName;
+        NameCommands();
         FollowTeamLibrary();
         KeyDown += OnPaneKeyDown;
         if (store is null)
@@ -156,9 +160,10 @@ public sealed partial class SavedQueriesPane : UserControl
             return;
         }
 
-        var selected = (QueryTree.SelectedItem as SavedQueryItem)?.Row.RowId;
-        var picked = Selecting ? Picked().Select(row => row.RowId).ToHashSet(StringComparer.Ordinal) : [];
-        var focused = HasTreeFocus();
+        _restoring = new QueryTreeState(
+            (QueryTree.SelectedItem as SavedQueryItem)?.Row.RowId,
+            Selecting ? Picked().Select(row => row.RowId).ToHashSet(StringComparer.Ordinal) : [],
+            HasTreeFocus()).Over(_restoring);
         _rows = rows;
         var rebuild = ++_rebuild;
         _rebuilding = true;
@@ -169,31 +174,37 @@ public sealed partial class SavedQueriesPane : UserControl
         }
 
         ApplyExpansion(Items);
-        Settle(rebuild, passes: 2, () => Restore(selected, picked, focused));
+        Settle(rebuild, passes: 2, Restore);
     }
 
     // What was picked stays picked, and the keyboard stays in the list, wherever the row still is.
-    private void Restore(string? selected, HashSet<string> picked, bool focused)
+    private void Restore()
     {
+        if (_restoring is not { } state)
+        {
+            return;
+        }
+
+        _restoring = null;
         if (Selecting)
         {
             // From the leaves up, since checking a folder checks what is in it.
             foreach (var node in Nodes(QueryTree.RootNodes))
             {
-                if (node.Children.Count == 0 && node.Content is SavedQueryItem item && picked.Contains(item.Row.RowId)
+                if (node.Children.Count == 0 && node.Content is SavedQueryItem item && state.Checked.Contains(item.Row.RowId)
                     && !QueryTree.SelectedNodes.Contains(node))
                 {
                     QueryTree.SelectedNodes.Add(node);
                 }
             }
         }
-        else if (selected is not null && QueryTree.SelectedItem is null
+        else if (state.Selected is { } selected && QueryTree.SelectedItem is null
             && Flatten(Items).FirstOrDefault(item => item.Row.RowId == selected) is { } same)
         {
             QueryTree.SelectedItem = same;
         }
 
-        if (focused)
+        if (state.HasFocus)
         {
             FocusTree();
         }
@@ -418,7 +429,7 @@ public sealed partial class SavedQueriesPane : UserControl
         var picked = Selecting ? Picked() : [];
         var several = picked.Count > 1 && picked.Any(each => each.RowId == row.RowId);
         var changes = !several && CanChange(row);
-        var selection = QueryMoveSelection.Of(several ? picked : [row]);
+        var selection = several ? PickedToMove() : QueryMoveSelection.Of([row]);
         var menu = new MenuFlyout();
         if (!several && row is { Kind: QueryRowKind.Query, Sql: { } sql })
         {

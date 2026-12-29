@@ -28,7 +28,7 @@ public sealed partial class QueryTabView
     {
         _model.FollowTeamQuery();
         if (TeamSaveBar.IsOpen && (_model.TeamQuery is not { } query
-            || (_workbench.TeamLibrary is { LoadFailure: null } library && !library.IsUnsent(query.TeamId, query.Id))))
+            || _workbench.TeamLibrary.IsSent(query.TeamId, query.Id)))
         {
             TeamSaveBar.IsOpen = false;
         }

@@ -35,7 +35,8 @@ public sealed partial class QueryTab
         }
     }
 
-    private void FollowTeamQueryNow()
+    // Seen: the person just answered in the conflict dialog.
+    private void FollowTeamQueryNow(bool seen = false)
     {
         // After a failed read the library still shows what it had before, which could be older than this tab's own save.
         if (TeamQuery is not { } origin || _files is null || _work.IsClosed || _teams is not { LoadFailure: null } teams
@@ -44,7 +45,7 @@ public sealed partial class QueryTab
             return;
         }
 
-        var (next, text) = origin.Following(current, _view.WholeText, teams.Held(origin.TeamId, origin.Id) is not null);
+        var (next, text) = origin.Following(current, _view.WholeText, teams.Held(origin.TeamId, origin.Id) is not null, seen);
         TeamQuery = next;
         AutomaticTitle = next.Name;
         if (text is not null)
@@ -70,6 +71,7 @@ public sealed partial class QueryTab
 
         var text = string.Empty;
         var asked = false;
+        var seen = false;
         var saving = teams.SaveQueryAsync(origin.TeamId, () =>
         {
             FollowTeamQueryNow();
@@ -97,6 +99,7 @@ public sealed partial class QueryTab
             case TeamSaveOutcome.Conflict:
                 TeamQuery = origin with { Unsettled = true };
                 await view.ResolveTeamConflictsAsync().ConfigureAwait(true);
+                seen = true;
                 break;
             case TeamSaveOutcome.Failed failed:
                 if (await view.ShowTeamSaveFailedAsync(origin.Name, failed.Code, () => _view.WholeText).ConfigureAwait(true)
@@ -108,7 +111,7 @@ public sealed partial class QueryTab
                 break;
         }
 
-        FollowTeamQueryNow();
+        FollowTeamQueryNow(seen);
         UpdateDirty();
         return !TeamUnsaved;
     }

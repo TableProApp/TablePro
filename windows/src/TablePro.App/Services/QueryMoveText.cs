@@ -64,7 +64,7 @@ internal static class QueryMoveText
             QueryMoveNoticeKind.KeptBoth => (Strings.Get("QueryMoveKeptBothTitle"), Strings.Get("QueryMoveKeptBothMessage")),
             QueryMoveNoticeKind.Waits => (
                 Strings.Get("QueryMoveWaitsTitle"),
-                Strings.Sentences(notice.Code is { } code ? Code(code) : null, Strings.Get("QueryMoveWaitsMessage"))),
+                Strings.Sentences(notice.Code is { } code ? Code(code) : null, Strings.Get("QueryMoveWaitingMessage"))),
             QueryMoveNoticeKind.MovedElsewhere =>
                 (Strings.Get("QueryMoveElsewhereTitle"), Strings.Get("QueryMoveElsewhereMessage")),
             _ => (Strings.Get("QueryCopyElsewhereTitle"), Strings.Get("QueryMoveElsewhereMessage")),

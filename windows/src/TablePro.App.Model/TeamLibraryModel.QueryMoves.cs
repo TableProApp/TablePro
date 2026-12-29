@@ -97,8 +97,8 @@ public sealed partial class TeamLibraryModel
     public UnsentTeamEdit? Held(string teamId, string id) =>
         UnsentQuery(teamId, id) is { State: UnsentTeamEditState.Conflict or UnsentTeamEditState.Refused } held ? held : null;
 
-    // Whether this computer still has a change of the query to send.
-    public bool IsUnsent(string teamId, string id) => UnsentQuery(teamId, id) is not null;
+    // Whether the team has the last save of the query, as far as the library could be read.
+    public bool IsSent(string teamId, string id) => LoadFailure is null && UnsentQuery(teamId, id) is null;
 
     // Throws the core's error.
     public async Task<QueryMoveAnswer> MoveQueriesAsync(TeamDestination destination, QueryMoveRequest request)
@@ -186,22 +186,27 @@ public sealed partial class TeamLibraryModel
             : opened;
     }
 
-    // A field the person left alone takes what the copy it is saved over has.
-    public (TeamQueryEdit Opened, TeamQueryEdit Edited) Over(string teamId, TeamQueryEdit opened, TeamQueryEdit edited)
+    // What a bar over the list still has to say: a wait ends once the move did, whatever ended it.
+    public QueryMoveNotice? Still(QueryMoveNotice? notice) =>
+        notice is { Kind: QueryMoveNoticeKind.Waits, Moved: { } moved } && !moved.Items.Any(item => IsWaiting(item.Key, moved))
+            ? null
+            : notice;
+
+    // The core doesn't list a move whose copy hasn't landed, so where the item is tells whether one is still to come.
+    private bool IsWaiting(QueryItemKey item, QueryMoveRequest move)
     {
-        ArgumentNullException.ThrowIfNull(opened);
-        ArgumentNullException.ThrowIfNull(edited);
-        var held = Opened(teamId, opened);
-        return (held, edited with
+        if (_moves.FirstOrDefault(each => QueryItemKey.Of(each.Item) == item && each.From == move.From && each.To == move.To)
+            is { } listed)
         {
-            Name = edited.Name == opened.Name ? held.Name : edited.Name,
-            Query = edited.Query == opened.Query ? held.Query : edited.Query,
-            Keyword = edited.Keyword == opened.Keyword ? held.Keyword : edited.Keyword,
-            FolderId = edited.FolderId == opened.FolderId ? held.FolderId : edited.FolderId,
-            ConnectionId = held.ConnectionId,
-            SortOrder = held.SortOrder,
-        });
+            return listed.State is QueryMoveState.Waiting or QueryMoveState.Blocked;
+        }
+
+        return move.From.TeamId is { } from ? Has(from, item) : move.To.TeamId is { } to && !Has(to, item);
     }
+
+    private bool Has(string teamId, QueryItemKey item) => Team(teamId) is { } team && (item.Kind == TeamItemKind.Folder
+        ? team.Folders.Any(folder => new QueryItemKey(item.Kind, folder.Id) == item)
+        : team.Queries.Any(query => new QueryItemKey(item.Kind, query.Id) == item));
 
     // Edit gives the query as the person last read or saved it, so their own last save is no one else's change, and as it
     // is now. It's asked once the library is known to take changes, whose read can have brought either; null when nothing

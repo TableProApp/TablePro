@@ -58,8 +58,9 @@ public sealed record TeamQueryOrigin
 
     public bool IsUnsaved(string text) => Unsettled || !SameText(Query, text);
 
-    // What the tab becomes now that the team's query is current. Text is null where the person's own stays.
-    public (TeamQueryOrigin Origin, string? Text) Following(TeamQuery current, string text, bool held)
+    // What the tab becomes now that the team's query is current. Text is null where the person's own stays. Seen says the
+    // person just chose between their text and the team's.
+    public (TeamQueryOrigin Origin, string? Text) Following(TeamQuery current, string text, bool held, bool seen = false)
     {
         ArgumentNullException.ThrowIfNull(current);
         if (held)
@@ -73,17 +74,20 @@ public sealed record TeamQueryOrigin
             return (next, null);
         }
 
-        // A conflict the person settled for the team's version was read, and their own save was theirs, so the next save
-        // starts from what the team has.
-        if (Unsettled || (Sent is { } sent && SameText(next.Query, sent)))
+        // A conflict settled for the team's version was read, and their own save was theirs, so the next save starts from
+        // what the team has.
+        if ((Unsettled && seen) || (Sent is { } sent && SameText(next.Query, sent)))
         {
             return (next, null);
         }
 
-        return IsUnsaved(text) ? (this, null) : (next, next.Query);
+        // An edit discarded elsewhere leaves the old start, so a teammate's newer text shows as a conflict and isn't
+        // written over.
+        var settled = this with { Unsettled = false };
+        return settled.IsUnsaved(text) ? (settled, null) : (next, next.Query);
     }
 
     // The editor keeps a line break as one character, and the team's text may hold two.
-    private static bool SameText(string one, string other) =>
+    internal static bool SameText(string one, string other) =>
         one == other || one.ReplaceLineEndings("\n") == other.ReplaceLineEndings("\n");
 }

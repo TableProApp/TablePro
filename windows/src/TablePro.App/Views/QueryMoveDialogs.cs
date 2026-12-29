@@ -11,6 +11,8 @@ namespace TablePro.App.Views;
 // What moving a saved query between My Queries and a team asks and says (docs/decisions/0064-moving-saved-queries.md).
 internal static class QueryMoveDialogs
 {
+    private static readonly OneQuestion SaveFailures = new();
+
     public static async Task<bool> ConfirmAsync(
         FrameworkElement owner,
         Workbench workbench,
@@ -29,17 +31,16 @@ internal static class QueryMoveDialogs
 
     public static Task ShowRefusedAsync(
         FrameworkElement owner,
-        QueryMoveRequest request,
-        IReadOnlyList<QueryMoveItem> refused,
+        IReadOnlyList<string> names,
+        int count,
         IReadOnlyList<string> codes)
     {
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(refused);
+        ArgumentNullException.ThrowIfNull(names);
         ArgumentNullException.ThrowIfNull(codes);
         var body = new StackPanel { Spacing = 12, MaxWidth = 480 };
-        if (request.Items.Count > 1)
+        if (count > 1 && names.Count > 0)
         {
-            body.Children.Add(KeyDialogs.Paragraph(Strings.List(refused.Select(item => item.Name))));
+            body.Children.Add(KeyDialogs.Paragraph(Strings.List(names)));
         }
 
         foreach (var code in codes)
@@ -49,9 +50,9 @@ internal static class QueryMoveDialogs
 
         return SayAsync(
             owner,
-            refused is [var only]
-                ? Strings.Format("QueryMoveNotice_NotMoved", only.Name)
-                : Strings.Plural("QueryMoveRefusedTitle", refused.Count, refused.Count),
+            count == 1 && names is [var only]
+                ? Strings.Format("QueryMoveNotice_NotMoved", only)
+                : Strings.Plural("QueryMoveRefusedTitle", count, count),
             body);
     }
 
@@ -120,8 +121,11 @@ internal static class QueryMoveDialogs
         }
     }
 
-    // True for the button that keeps the text in My Queries.
-    public static async Task<bool> SaveFailedAsync(FrameworkElement owner, string name, string code, bool offersMine)
+    // True for the button that keeps the text in My Queries. A tab nobody was asked about stays unsaved.
+    public static Task<bool> SaveFailedAsync(FrameworkElement owner, string name, string code, bool offersMine) =>
+        SaveFailures.AskAsync(() => AskSaveFailedAsync(owner, name, code, offersMine));
+
+    private static async Task<bool> AskSaveFailedAsync(FrameworkElement owner, string name, string code, bool offersMine)
     {
         var dialog = KeyDialogs.Dialog(owner, "TeamSaveFailedDialog");
         dialog.Title = Strings.Format("TeamSaveFailedTitle", name);
@@ -131,9 +135,10 @@ internal static class QueryMoveDialogs
             : string.Empty;
         dialog.CloseButtonText = Strings.Get(offersMine ? "Cancel" : "Close");
         dialog.DefaultButton = offersMine ? ContentDialogButton.Primary : ContentDialogButton.Close;
-        return await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true) == ContentDialogResult.Primary;
+        return await WindowDialogs.ShowWhenFreeAsync(dialog, owner).ConfigureAwait(true) == ContentDialogResult.Primary;
     }
 
+    // Waits for another dialog, or what it says would go unsaid.
     private static async Task SayAsync(FrameworkElement owner, string title, FrameworkElement body)
     {
         var dialog = KeyDialogs.Dialog(owner, "QueryMoveMessageDialog");
@@ -141,7 +146,7 @@ internal static class QueryMoveDialogs
         dialog.Content = body;
         dialog.CloseButtonText = Strings.Get("Close");
         dialog.DefaultButton = ContentDialogButton.Close;
-        await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true);
+        await WindowDialogs.ShowWhenFreeAsync(dialog, owner).ConfigureAwait(true);
     }
 
     private static ScrollViewer Copies(

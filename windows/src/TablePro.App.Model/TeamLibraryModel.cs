@@ -53,6 +53,9 @@ public abstract record TeamPublishOutcome
     {
     }
 
+    // Items a publish of everything didn't send, since a move has them.
+    public int LeftOut { get; init; }
+
     public sealed record Unchanged : TeamPublishOutcome
     {
         public static Unchanged Instance { get; } = new();
@@ -444,9 +447,14 @@ public sealed partial class TeamLibraryModel
         return PublishAsync(destination, (calls, owner) => OneAtATimeAsync(async () =>
         {
             var leftOut = QueryMoveList.LeftOutOfPublish(await calls.GetQueryMovesAsync(owner).ConfigureAwait(true));
-            var (folders, queries) = TeamItems.Edits(await read().ConfigureAwait(true), leftOut);
-            return await calls.PublishTeamSavedQueriesAsync(owner, destination.TeamId, folders, queries)
+            var contents = await read().ConfigureAwait(true);
+            var (folders, queries) = TeamItems.Edits(contents, leftOut);
+            var publish = await calls.PublishTeamSavedQueriesAsync(owner, destination.TeamId, folders, queries)
                 .ConfigureAwait(true);
+            var stayed = contents.Folders.Select(folder => new TeamItemRef(TeamItemKind.Folder, folder.Id.ToString()))
+                .Concat(contents.Queries.Select(query => new TeamItemRef(TeamItemKind.Query, query.Id.ToString())))
+                .Where(item => leftOut.Contains(QueryItemKey.Of(item)));
+            return publish with { LeftOut = [.. stayed.Concat(publish.LeftOut ?? []).DistinctBy(QueryItemKey.Of)] };
         }));
     }
 
@@ -611,6 +619,12 @@ public sealed partial class TeamLibraryModel
     public static TeamPublishOutcome Outcome(TeamPublish publish)
     {
         ArgumentNullException.ThrowIfNull(publish);
+        var outcome = Ended(publish);
+        return publish.LeftOut is { Count: > 0 } left ? outcome with { LeftOut = left.Count } : outcome;
+    }
+
+    private static TeamPublishOutcome Ended(TeamPublish publish)
+    {
         if (publish.Conflicts > 0)
         {
             return new TeamPublishOutcome.Conflicts(publish.Conflicts);

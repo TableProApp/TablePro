@@ -18,7 +18,13 @@ public sealed partial class SavedQueriesPane : IQueryMoveView
 {
     private QueryMoveFlow? _moves;
     private QueryMoveNotice? _moveNotice;
+    private string _undoLabel = string.Empty;
+    private string _redoLabel = string.Empty;
     private QueryMoveSelection? _dragging;
+
+    // The move Details... is about.
+    private QueryMoveStatus? _detailed;
+    private readonly QueryChecks _checks = new();
 
     // Null while no team shows.
     private TeamLibraryModel? ShownLibrary =>
@@ -32,6 +38,30 @@ public sealed partial class SavedQueriesPane : IQueryMoveView
     private IReadOnlyList<QueryRow> Picked() => Selecting
         ? [.. QueryTree.SelectedItems.OfType<SavedQueryItem>().Select(item => item.Row)]
         : QueryTree.SelectedItem is SavedQueryItem { Row: var row } ? [row] : [];
+
+    private QueryMoveSelection? PickedToMove() => QueryMoveSelection.Of(Picked(), Selecting ? _checks : null);
+
+    // The names the context menu has for the same commands.
+    private void NameCommands()
+    {
+        EditQueryCommand.Label = Strings.Get("MenuEdit");
+        CopyToMineCommand.Label = Strings.Get("SavedQueryMenuCopyToMine");
+        MoveQueriesCommand.Label = Strings.Get("SavedQueryMenuMoveTo");
+        MoveStatusCommand.Label = Strings.Get("SavedQueryMenuMoveStatus");
+        CancelMoveCommand.Label = Strings.Get("SavedQueryMenuCancelMove");
+        _undoLabel = UndoMoveCommand.Label;
+        _redoLabel = RedoMoveCommand.Label;
+    }
+
+    private void OnTreeSelectionChanged(TreeView sender, TreeViewSelectionChangedEventArgs args)
+    {
+        if (Selecting && !_rebuilding)
+        {
+            _checks.Change(
+                [.. args.AddedItems.OfType<SavedQueryItem>().Select(item => item.Row)],
+                [.. args.RemovedItems.OfType<SavedQueryItem>().Select(item => item.Row)]);
+        }
+    }
 
     private void ShowMoveCommands(bool shows)
     {
@@ -53,21 +83,22 @@ public sealed partial class SavedQueriesPane : IQueryMoveView
     {
         SelectQueriesButton.IsChecked = selecting;
         QueryTree.SelectionMode = selecting ? TreeViewSelectionMode.Multiple : TreeViewSelectionMode.Single;
+        _checks.Clear();
     }
 
     // Listed always and off when they can't run, so each is found in one place.
     private void OnCommandsOpening(object? sender, object e)
     {
         var picked = Picked();
-        var selection = QueryMoveSelection.Of(picked);
+        var selection = PickedToMove();
         var status = Rules.Status(selection);
         EditQueryCommand.IsEnabled = picked is [{ Kind: QueryRowKind.Query } row] && CanChange(row);
         CopyToMineCommand.IsEnabled = CanCopyToMine(selection);
         MoveQueriesCommand.IsEnabled = Rules.Requests(selection).Count > 0;
         MoveStatusCommand.IsEnabled = status?.NeedsPerson() == true;
         CancelMoveCommand.IsEnabled = status?.CanCancel() == true;
-        ShowStep(UndoMoveCommand, _moves?.Undoable, "QueryMoveUndo", "QueryMoveUndoNone");
-        ShowStep(RedoMoveCommand, _moves?.Redoable, "QueryMoveRedo", "QueryMoveRedoNone");
+        ShowStep(UndoMoveCommand, _moves?.Undoable, "QueryMoveUndo", _undoLabel);
+        ShowStep(RedoMoveCommand, _moves?.Redoable, "QueryMoveRedo", _redoLabel);
     }
 
     private void ShowStep(AppBarButton command, QueryPlace? place, string named, string none)
@@ -75,7 +106,7 @@ public sealed partial class SavedQueriesPane : IQueryMoveView
         command.IsEnabled = place is not null && _moves is { IsUndoing: false };
         command.Label = place is { } to && ShownLibrary is { } library
             ? Strings.Format(named, QueryMoveText.Place(library, to))
-            : Strings.Get(none);
+            : none;
     }
 
     private bool CanCopyToMine(QueryMoveSelection? selection) => _store is not null && selection is { Place.IsMyQueries: false };
@@ -90,7 +121,7 @@ public sealed partial class SavedQueriesPane : IQueryMoveView
 
     private async void OnCopyToMineCommand(object sender, RoutedEventArgs e)
     {
-        if (QueryMoveSelection.Of(Picked()) is { } selection)
+        if (PickedToMove() is { } selection)
         {
             await CopyToMineAsync(selection).ConfigureAwait(true);
         }
@@ -99,7 +130,7 @@ public sealed partial class SavedQueriesPane : IQueryMoveView
     private void OnMoveCommandOpening(object sender, object e)
     {
         MoveCommandMenu.Items.Clear();
-        foreach (var item in MoveTargets(QueryMoveSelection.Of(Picked())))
+        foreach (var item in MoveTargets(PickedToMove()))
         {
             MoveCommandMenu.Items.Add(item);
         }
@@ -107,7 +138,7 @@ public sealed partial class SavedQueriesPane : IQueryMoveView
 
     private async void OnMoveStatusCommand(object sender, RoutedEventArgs e)
     {
-        if (Rules.Status(QueryMoveSelection.Of(Picked())) is { } move)
+        if (Rules.Status(PickedToMove()) is { } move)
         {
             await ShowMoveStatusAsync(move).ConfigureAwait(true);
         }
@@ -115,7 +146,7 @@ public sealed partial class SavedQueriesPane : IQueryMoveView
 
     private async void OnCancelMoveCommand(object sender, RoutedEventArgs e)
     {
-        if (Rules.Status(QueryMoveSelection.Of(Picked())) is { } move)
+        if (Rules.Status(PickedToMove()) is { } move)
         {
             await CancelMoveAsync(move).ConfigureAwait(true);
         }
@@ -311,14 +342,15 @@ public sealed partial class SavedQueriesPane : IQueryMoveView
 
     private void ShowMoveBar()
     {
-        if (_moveNotice is { } notice)
+        _moveNotice = ShownLibrary?.Still(_moveNotice);
+        if (ShownLibrary?.Moves.NeedingPerson is [var move, ..])
+        {
+            ShowMoveBar(QueryMoveText.Notice(move), string.Empty, InfoBarSeverity.Warning, move);
+        }
+        else if (_moveNotice is { } notice)
         {
             var (title, message) = QueryMoveText.Notice(notice);
             ShowMoveBar(title, message, InfoBarSeverity.Informational, null);
-        }
-        else if (ShownLibrary?.Moves.NeedingPerson is [var move, ..])
-        {
-            ShowMoveBar(QueryMoveText.Notice(move), string.Empty, InfoBarSeverity.Warning, move);
         }
         else
         {
@@ -333,9 +365,17 @@ public sealed partial class SavedQueriesPane : IQueryMoveView
         MoveBar.Visibility = Visibility.Visible;
         MoveBar.Severity = severity;
         MoveBar.IsClosable = move is null;
-        MoveBar.ActionButton = move is null
-            ? null
-            : TeamButton("QueryMoveDetails", "QueryMoveDetails", () => ShowMoveStatusAsync(move));
+        _detailed = move;
+        if (move is null)
+        {
+            MoveBar.ActionButton = null;
+        }
+        else
+        {
+            // The same button for as long as it shows, since a new one takes the keyboard focus away.
+            MoveBar.ActionButton ??= TeamButton("QueryMoveDetails", "QueryMoveDetails", ShowDetailsAsync);
+        }
+
         if (MoveBar.IsOpen && MoveBar.Title == title && MoveBar.Message == message)
         {
             return;
@@ -348,6 +388,8 @@ public sealed partial class SavedQueriesPane : IQueryMoveView
         MoveBar.IsOpen = true;
     }
 
+    private Task ShowDetailsAsync() => _detailed is { } move ? ShowMoveStatusAsync(move) : Task.CompletedTask;
+
     private void OnMoveBarClosed(InfoBar sender, InfoBarClosedEventArgs args)
     {
         if (args.Reason == InfoBarCloseReason.CloseButton)
@@ -359,11 +401,10 @@ public sealed partial class SavedQueriesPane : IQueryMoveView
 
     private void OnDragItemsStarting(TreeView sender, TreeViewDragItemsStartingEventArgs args)
     {
-        var picked = Picked();
-        IReadOnlyList<QueryRow> dragged = args.Items.OfType<SavedQueryItem>().FirstOrDefault() is { Row: var row }
-            ? picked.Any(each => each.RowId == row.RowId) ? picked : [row]
-            : [];
-        var selection = QueryMoveSelection.Of(dragged);
+        var row = args.Items.OfType<SavedQueryItem>().FirstOrDefault()?.Row;
+        var selection = row is null ? null
+            : Picked().Any(each => each.RowId == row.RowId) ? PickedToMove()
+            : QueryMoveSelection.Of([row]);
         if (selection is null || Rules.Requests(selection).Count == 0)
         {
             args.Cancel = true;
@@ -412,10 +453,8 @@ public sealed partial class SavedQueriesPane : IQueryMoveView
         ? QueryMoveDialogs.ConfirmAsync(this, workbench, request, createsKeys)
         : Task.FromResult(false);
 
-    Task IQueryMoveView.ShowRefusedAsync(
-        QueryMoveRequest request,
-        IReadOnlyList<QueryMoveItem> refused,
-        IReadOnlyList<string> codes) => QueryMoveDialogs.ShowRefusedAsync(this, request, refused, codes);
+    Task IQueryMoveView.ShowRefusedAsync(IReadOnlyList<string> names, int count, IReadOnlyList<string> codes) =>
+        QueryMoveDialogs.ShowRefusedAsync(this, names, count, codes);
 
     Task IQueryMoveView.ShowFailedAsync(QueryMoveStatus? move, string code)
     {

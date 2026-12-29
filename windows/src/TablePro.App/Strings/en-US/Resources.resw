@@ -4391,40 +4391,25 @@ New fingerprint: {2}</value>
   <data name="SelectQueriesButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
     <value>Select several</value>
   </data>
-  <data name="EditQueryCommand.Label" xml:space="preserve">
-    <value>Edit...</value>
-  </data>
-  <data name="CopyToMineCommand.Label" xml:space="preserve">
-    <value>Copy to My Queries</value>
-  </data>
-  <data name="MoveQueriesCommand.Label" xml:space="preserve">
-    <value>Move to</value>
-  </data>
-  <data name="MoveStatusCommand.Label" xml:space="preserve">
-    <value>Show move status...</value>
-  </data>
-  <data name="CancelMoveCommand.Label" xml:space="preserve">
-    <value>Cancel move</value>
-  </data>
   <data name="UndoMoveCommand.Label" xml:space="preserve">
     <value>Undo move</value>
   </data>
+  <data name="UndoMoveCommand.KeyboardAcceleratorTextOverride" xml:space="preserve">
+    <value>Ctrl+Z</value>
+  </data>
   <data name="RedoMoveCommand.Label" xml:space="preserve">
     <value>Redo move</value>
+  </data>
+  <data name="RedoMoveCommand.KeyboardAcceleratorTextOverride" xml:space="preserve">
+    <value>Ctrl+Y</value>
   </data>
   <data name="QueryMoveUndo" xml:space="preserve">
     <value>Undo move to {0}</value>
     <comment>{0} is where the move went, My Queries or a team.</comment>
   </data>
-  <data name="QueryMoveUndoNone" xml:space="preserve">
-    <value>Undo move</value>
-  </data>
   <data name="QueryMoveRedo" xml:space="preserve">
     <value>Redo move to {0}</value>
     <comment>{0} is where the move goes, My Queries or a team.</comment>
-  </data>
-  <data name="QueryMoveRedoNone" xml:space="preserve">
-    <value>Redo move</value>
   </data>
   <data name="SavedQueryMenuCopyToMine" xml:space="preserve">
     <value>Copy to My Queries</value>
@@ -4548,10 +4533,6 @@ New fingerprint: {2}</value>
   </data>
   <data name="QueryMoveWaitsTitle" xml:space="preserve">
     <value>Not moved yet</value>
-  </data>
-  <data name="QueryMoveWaitsMessage" xml:space="preserve">
-    <value>TablePro finishes the move by itself after that.</value>
-    <comment>Follows the sentence that says what the move waits for.</comment>
   </data>
   <data name="QueryMoveElsewhereTitle" xml:space="preserve">
     <value>Moved to My Queries</value>
@@ -10283,6 +10264,14 @@ New fingerprint: {2}</value>
   <data name="TeamPublished_other" xml:space="preserve">
     <value>Published {0:N0} changes to the team library.</value>
     <comment>{0} is the number of changes.</comment>
+  </data>
+  <data name="TeamPublishLeftOut_one" xml:space="preserve">
+    <value>{0:N0} item was left out because a move has it.</value>
+    <comment>{0} is a count</comment>
+  </data>
+  <data name="TeamPublishLeftOut_other" xml:space="preserve">
+    <value>{0:N0} items were left out because a move has them.</value>
+    <comment>{0} is a count</comment>
   </data>
   <data name="TeamPublishConflicts_one" xml:space="preserve">
     <value>{0:N0} change conflicts with the team's version. Choose which one the team library keeps.</value>

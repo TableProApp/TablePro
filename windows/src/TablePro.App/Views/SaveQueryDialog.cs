@@ -104,13 +104,12 @@ internal static class SaveQueryDialog
     {
         ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(query);
-        var opened = TeamQueryOrigin.Of(query).Edit();
+        var editing = new TeamQueryDraft(library, query);
         var folders = library.Team(query.Team) is { } team ? QueryLibraryTree.Folders(team) : [];
         var held = folders.FirstOrDefault(each =>
             string.Equals(each.Id, query.FolderId, StringComparison.OrdinalIgnoreCase)).Choice?.Id;
         var draft = new Draft(Guid.Empty, query.Name, query.Sql, held, query.Keyword);
         TeamSaveOutcome? outcome = null;
-        var sent = false;
 
         // A teammate may use the keyword too, so one of the person's own queries having it is no reason to refuse.
         async Task<KeywordCheck> CheckAsync(string keyword)
@@ -121,29 +120,20 @@ internal static class SaveQueryDialog
             return check.Kind == KeywordCheckKind.Taken ? new KeywordCheck(KeywordCheckKind.Valid) : check;
         }
 
-        (TeamQueryEdit, TeamQueryEdit)? Edited()
+        TeamQueryEdit Typed() => editing.Opened with
         {
-            var folder = draft.FolderChosen
+            Name = draft.Name,
+            // The box has its own line breaks and trims, which are no change of the text.
+            Query = draft.Sql == TextDocument.Normalize(query.Sql).Trim() ? query.Sql : draft.Sql,
+            Keyword = draft.Keyword.Length == 0 ? null : draft.Keyword,
+            FolderId = draft.FolderChosen
                 ? folders.FirstOrDefault(each => each.Choice.Id == draft.FolderId).Id
-                : query.FolderId;
-            var edited = opened with
-            {
-                Name = draft.Name,
-                // The box has its own line breaks and trims, which are no change of the text.
-                Query = draft.Sql == TextDocument.Normalize(query.Sql).Trim() ? query.Sql : draft.Sql,
-                Keyword = draft.Keyword.Length == 0 ? null : draft.Keyword,
-                FolderId = folder,
-            };
-            // After a refusal the library has what this dialog sent, so every field is the person's own by then.
-            var (over, first) = library.Over(query.Team, opened, edited);
-            var again = sent;
-            sent = true;
-            return (over, again ? edited : first);
-        }
+                : query.FolderId,
+        };
 
         async Task<bool> CommitAsync()
         {
-            outcome = await library.SaveQueryAsync(query.Team, Edited).ConfigureAwait(true);
+            outcome = await editing.SaveAsync(Typed).ConfigureAwait(true);
             return outcome switch
             {
                 TeamSaveOutcome.Failed { Code: TeamLibraryModel.ItemGone } => true,
@@ -452,6 +442,15 @@ internal static class SaveQueryDialog
             catch (TableProException exception)
             {
                 args.Cancel = true;
+                if (exception.Error.Code == KeyErrors.Cancelled.Code)
+                {
+                    // The person closed the sign-in page, so there is nothing to tell them.
+                    draft.Error = null;
+                    error.IsOpen = false;
+                    error.Visibility = Visibility.Collapsed;
+                    return;
+                }
+
                 draft.Error = (word ?? Strings.Error)(exception.Error);
                 error.Message = draft.Error;
                 error.Visibility = Visibility.Visible;

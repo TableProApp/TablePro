@@ -2,14 +2,22 @@ using TablePro.Interop;
 
 namespace TablePro.App.Model;
 
-// FolderId is where undo puts the item back. QueryCount is a folder's queries at any depth, 0 for a query.
+// FolderId is where undo puts the item back. QueryCount is a folder's queries at any depth, 0 for a query. Shown is what
+// the person sees in a folder whose box only follows theirs, which moves instead of the folder once that holds more.
 public sealed record QueryMoveItem(
     TeamItemRef Item,
     string Name,
     string? FolderId,
     int QueryCount,
-    IReadOnlyList<string> ConnectionIds)
+    IReadOnlyList<string> ConnectionIds,
+    IReadOnlyList<QueryMoveItem>? Shown = null)
 {
+    private IEnumerable<QueryMoveItem> Flat => (Shown ?? []).SelectMany(item => item.Flat).Prepend(this);
+
+    public int ShownQueries => Flat.Count(item => !item.IsFolder);
+
+    public int ShownFolders => Flat.Count(item => item.IsFolder);
+
     public QueryItemKey Key => QueryItemKey.Of(Item);
 
     public bool IsFolder => Item.Kind == TeamItemKind.Folder;
@@ -51,29 +59,42 @@ public sealed record QueryMoveRequest(
         {
             Items =
             [
-                .. Items.Select(item =>
-                {
-                    if (!item.IsFolder)
-                    {
-                        return item;
-                    }
-
-                    var inside = QueryPlaceFolder.Inside(item.Item.Id, folders);
-                    QueryPlaceQuery[] held = [.. queries.Where(query => query.FolderId is { } id && inside.Contains(id))];
-                    return item with
-                    {
-                        QueryCount = held.Length,
-                        ConnectionIds =
-                        [
-                            .. held.Select(query => query.ConnectionId)
-                                .Concat(folders.Where(folder => inside.Contains(folder.Id)).Select(folder => folder.ConnectionId))
-                                .OfType<string>()
-                                .Distinct(StringComparer.OrdinalIgnoreCase),
-                        ],
-                    };
-                }),
+                .. Items.SelectMany(item => Counted(item, folders, queries)),
             ],
         };
+    }
+
+    private static IEnumerable<QueryMoveItem> Counted(
+        QueryMoveItem item,
+        IReadOnlyList<QueryPlaceFolder> folders,
+        IReadOnlyList<QueryPlaceQuery> queries)
+    {
+        if (!item.IsFolder)
+        {
+            return [item];
+        }
+
+        var inside = QueryPlaceFolder.Inside(item.Item.Id, folders);
+        QueryPlaceQuery[] held = [.. queries.Where(query => query.FolderId is { } id && inside.Contains(id))];
+        if (item.Shown is { } shown && (held.Length > item.ShownQueries || inside.Count > item.ShownFolders))
+        {
+            return shown.SelectMany(each => Counted(each, folders, queries));
+        }
+
+        return
+        [
+            item with
+            {
+                QueryCount = held.Length,
+                ConnectionIds =
+                [
+                    .. held.Select(query => query.ConnectionId)
+                        .Concat(folders.Where(folder => inside.Contains(folder.Id)).Select(folder => folder.ConnectionId))
+                        .OfType<string>()
+                        .Distinct(StringComparer.OrdinalIgnoreCase),
+                ],
+            },
+        ];
     }
 }
 
