@@ -97,6 +97,7 @@ public sealed class SessionTabsTests
             FilePath = "/tmp/report.sql",
             FileUnsaved = true,
             RecoverFile = true,
+            TeamQuery = new TeamQueryOrigin { TeamId = "team_1", Id = "Q-1" },
             HeldTransaction = true,
         };
 

@@ -13,6 +13,8 @@ public sealed class TeamLibraryTests
 
     private TeamLibraryModel Library() => new(() => Task.FromResult<ITeamCalls>(_calls), () => _session);
 
+    private static Task<SavedQueryContents> NoQueries() => Task.FromResult(new SavedQueryContents([], []));
+
     private static TeamLibraryTeam Data(bool canWrite = true) => new(
         Team,
         "Data",
@@ -58,7 +60,7 @@ public sealed class TeamLibraryTests
         var picked = library.Destination(Team);
 
         _session = "session-2";
-        var outcome = await library.PublishSavedQueriesAsync(picked, [], []);
+        var outcome = await library.PublishSavedQueriesAsync(picked, NoQueries);
 
         Assert.Same(TeamPublishOutcome.SignedOut.Instance, outcome);
         Assert.DoesNotContain(_calls.Calls, call => call.StartsWith("publish", StringComparison.Ordinal));
@@ -74,10 +76,10 @@ public sealed class TeamLibraryTests
         var picked = library.Destination(Team);
 
         _calls.Owner = new TeamLibraryOwner("https://api.tablepro.app", "acct-2");
-        var outcome = await library.PublishSavedQueriesAsync(picked, [], []);
+        var outcome = await library.PublishSavedQueriesAsync(picked, NoQueries);
 
         Assert.Null(unread.Owner);
-        Assert.Same(TeamPublishOutcome.SignedOut.Instance, await library.PublishSavedQueriesAsync(unread, [], []));
+        Assert.Same(TeamPublishOutcome.SignedOut.Instance, await library.PublishSavedQueriesAsync(unread, NoQueries));
         Assert.Same(TeamPublishOutcome.SignedOut.Instance, outcome);
         Assert.Contains($"publish {Team} 0 folders 0 queries refused", _calls.Calls);
     }
@@ -103,7 +105,7 @@ public sealed class TeamLibraryTests
         var library = Library();
         await library.RefreshAsync();
 
-        var outcome = await library.PublishSavedQueriesAsync(library.Destination(Team), [], []);
+        var outcome = await library.PublishSavedQueriesAsync(library.Destination(Team), NoQueries);
 
         Assert.Same(TeamPublishOutcome.NotWritable.Instance, outcome);
     }
@@ -114,10 +116,11 @@ public sealed class TeamLibraryTests
         _calls.Teams = [Data()];
         var library = Library();
         await library.RefreshAsync();
-        var folders = new[] { new TeamFolderEdit("F-1", "Reports", null, 0) };
-        var queries = new[] { new TeamQueryEdit("Q-1", "Top users", "SELECT 2", null, "F-1", null, 1) };
+        var contents = new SavedQueryContents(
+            [new StoredSavedQuery(Guid.NewGuid(), "Top users", "SELECT 2", null, null, null, 1)],
+            [new StoredSavedQueryFolder(Guid.NewGuid(), "Reports", null, null, 0)]);
 
-        var published = await library.PublishSavedQueriesAsync(library.Destination(Team), folders, queries);
+        var published = await library.PublishSavedQueriesAsync(library.Destination(Team), () => Task.FromResult(contents));
 
         Assert.Equal(new TeamPublishOutcome.Published(2), published);
         Assert.Contains($"publish {Team} 1 folders 1 queries", _calls.Calls);
@@ -161,7 +164,7 @@ public sealed class TeamLibraryTests
             [new StoredSavedQuery(Guid.Empty, "Top", "SELECT 1", string.Empty, connection, folder, 3)],
             [new StoredSavedQueryFolder(folder, "Reports", connection, null, 0)]);
 
-        var (folders, queries) = TeamItems.Edits(contents);
+        var (folders, queries) = TeamItems.Edits(contents, new HashSet<QueryItemKey>());
 
         var query = Assert.Single(queries);
         Assert.Equal(folder.ToString().ToUpperInvariant(), query.FolderId);
@@ -410,7 +413,7 @@ public sealed class TeamLibraryTests
             new StepUpRetry(_ => Task.CompletedTask));
         await library.RefreshAsync();
 
-        var outcome = await library.PublishSavedQueriesAsync(library.Destination(Team), [], []);
+        var outcome = await library.PublishSavedQueriesAsync(library.Destination(Team), NoQueries);
 
         Assert.Equal(new TeamPublishOutcome.Published(2), outcome);
         Assert.Equal(
@@ -430,7 +433,7 @@ public sealed class TeamLibraryTests
             new StepUpRetry(_ => Task.FromException(new OperationCanceledException())));
         await library.RefreshAsync();
 
-        var outcome = await library.PublishSavedQueriesAsync(library.Destination(Team), [], []);
+        var outcome = await library.PublishSavedQueriesAsync(library.Destination(Team), NoQueries);
 
         Assert.Equal(TeamPublishOutcome.Cancelled.Instance, outcome);
         Assert.DoesNotContain(_calls.Calls, call => call.StartsWith("publish", StringComparison.Ordinal));
@@ -444,7 +447,7 @@ public sealed class TeamLibraryTests
         var library = Library();
         await library.RefreshAsync();
 
-        var outcome = await library.PublishSavedQueriesAsync(library.Destination(Team), [], []);
+        var outcome = await library.PublishSavedQueriesAsync(library.Destination(Team), NoQueries);
 
         Assert.Equal(new TeamPublishOutcome.Failed("sync.network"), outcome);
         Assert.DoesNotContain(_calls.Calls, call => call.StartsWith("publish", StringComparison.Ordinal));
@@ -458,7 +461,7 @@ public sealed class TeamLibraryTests
         var library = Library();
         await library.RefreshAsync();
 
-        var outcome = await library.PublishSavedQueriesAsync(library.Destination(Team), [], []);
+        var outcome = await library.PublishSavedQueriesAsync(library.Destination(Team), NoQueries);
 
         Assert.Equal(new TeamPublishOutcome.Published(2), outcome);
     }
@@ -475,7 +478,7 @@ public sealed class TeamLibraryTests
         await library.RefreshAsync();
         _calls.Teams = [Encrypted(TeamRole.Owner, TeamAccess.Ready, now)];
 
-        var outcome = await library.PublishSavedQueriesAsync(library.Destination(Team), [], []);
+        var outcome = await library.PublishSavedQueriesAsync(library.Destination(Team), NoQueries);
 
         Assert.Equal(new TeamPublishOutcome.NeedsEncryption(canTurnOn), outcome);
     }
@@ -488,7 +491,7 @@ public sealed class TeamLibraryTests
         var library = Library();
         await library.RefreshAsync();
 
-        var outcome = await library.PublishSavedQueriesAsync(library.Destination(Team), [], []);
+        var outcome = await library.PublishSavedQueriesAsync(library.Destination(Team), NoQueries);
 
         Assert.Equal(new TeamPublishOutcome.Waiting(TeamProblems.NoTeamKey), outcome);
         Assert.DoesNotContain($"create {Team}", _calls.Calls);
@@ -504,7 +507,7 @@ public sealed class TeamLibraryTests
         var library = Library();
         await library.RefreshAsync();
 
-        var outcome = await library.PublishSavedQueriesAsync(library.Destination(Team), [], []);
+        var outcome = await library.PublishSavedQueriesAsync(library.Destination(Team), NoQueries);
 
         Assert.Equal(new TeamPublishOutcome.NeedsEncryption(canTurnOn), outcome);
     }

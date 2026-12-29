@@ -663,6 +663,90 @@ internal sealed class FakeTeamCalls : ITeamCalls
 
     public Task DismissKeyNoticeAsync(string notice) => Answer($"dismiss {notice}", true);
 
+    public List<QueryMoveStatus> Moves { get; } = [];
+
+    public QueryMoveAnswer Moved { get; set; } = new(1, 0, [], [], null);
+
+    // Holds a move until it completes.
+    public TaskCompletionSource? MoveGate { get; set; }
+
+    public bool AnswerKeepsBoth { get; set; }
+
+    public async Task<QueryMoveAnswer> MoveSavedQueriesAsync(
+        TeamLibraryOwner owner,
+        QueryPlace source,
+        QueryPlace target,
+        string? toFolder,
+        IReadOnlyList<TeamItemRef> items)
+    {
+        var moved = await Answer(
+            $"move {string.Join(',', items.Select(item => item.Id))} {Name(source)} to {Name(target)}/{toFolder}",
+            Moved,
+            owner).ConfigureAwait(true);
+        if (MoveGate is { } gate)
+        {
+            await gate.Task.ConfigureAwait(true);
+        }
+
+        return moved;
+    }
+
+    public Task<IReadOnlyList<QueryMoveStatus>> GetQueryMovesAsync(TeamLibraryOwner owner) =>
+        Answer<IReadOnlyList<QueryMoveStatus>>("moves", [.. Moves], owner);
+
+    public Task<bool> AnswerQueryMoveAsync(
+        TeamLibraryOwner owner,
+        QueryMoveStatus move,
+        QueryMoveState.Differs? seen,
+        QueryMoveKeep keep) =>
+        Answer($"answer {move.Item.Id} {seen?.Source.Digest ?? "unseen"} {keep}", AnswerKeepsBoth, owner);
+
+    public Task DismissQueryMoveAsync(TeamLibraryOwner owner, QueryMoveStatus move) =>
+        Answer($"dismiss move {move.Item.Id}", Moves.Remove(move), owner);
+
+    // The edits as they went up, since a call notes only their id.
+    public List<(TeamQueryEdit Opened, TeamQueryEdit Edited)> Saved { get; } = [];
+
+    // What a save leaves the library at.
+    public Action<TeamQueryEdit>? SaveDoes { get; set; }
+
+    public Task<TeamPublish> SaveTeamQueryAsync(
+        TeamLibraryOwner owner,
+        string teamId,
+        TeamQueryEdit opened,
+        TeamQueryEdit edited)
+    {
+        var answer = Answer($"save {teamId} {edited.Id}", Publish, owner);
+        if (answer.IsCompletedSuccessfully)
+        {
+            Saved.Add((opened, edited));
+            SaveDoes?.Invoke(edited);
+        }
+
+        return answer;
+    }
+
+    // The items the core still has where Teams, as a model read them earlier, may not be up to date.
+    public HashSet<string> Gone { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public Task<TeamItem?> GetTeamItemAsync(TeamLibraryOwner owner, string teamId, TeamItemRef item) =>
+        Answer(
+            $"item {teamId} {item.Id}",
+            Gone.Contains(item.Id)
+                ? null
+                : Teams.Where(team => team.TeamId == teamId)
+                    .SelectMany(team => team.Items)
+                    .FirstOrDefault(each => string.Equals(each.Id, item.Id, StringComparison.OrdinalIgnoreCase)),
+            owner);
+
+    public Task<IReadOnlyList<TeamItemRef>> CopyTeamItemsToMyQueriesAsync(
+        TeamLibraryOwner owner,
+        string teamId,
+        IReadOnlyList<TeamItemRef> items) =>
+        Answer($"copy {teamId} {string.Join(',', items.Select(item => item.Id))}", items, owner);
+
+    private static string Name(QueryPlace place) => place.TeamId ?? "mine";
+
     public TeamEncryptionReadiness Readiness { get; set; } = new(TeamEncryptionState.Off, 0, [], [], false);
 
     // What the next check answers once a start was refused, as the server found another reason.

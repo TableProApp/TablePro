@@ -171,7 +171,10 @@ public sealed partial class QueryTab : IWorkspaceTab
         bool restoring = false,
         IResultEditView? resultEdits = null,
         string? customTitle = null,
-        bool? wrapText = null)
+        bool? wrapText = null,
+        TeamQueryOrigin? teamQuery = null,
+        TeamLibraryModel? teams = null,
+        ITeamQueryView? teamView = null)
     {
         ArgumentNullException.ThrowIfNull(title);
         ArgumentNullException.ThrowIfNull(session);
@@ -187,6 +190,8 @@ public sealed partial class QueryTab : IWorkspaceTab
         _history = history;
         _files = files;
         _resultView = resultEdits;
+        _teams = teams;
+        _teamView = teamView;
         _rowEditing = new RowEditing(this, _work);
         // Read once: a later change of the setting is for new tabs, not this one.
         WrapsText = wrapText ?? settings().GridWrapText;
@@ -204,6 +209,12 @@ public sealed partial class QueryTab : IWorkspaceTab
 
             IsDirty = TextDiffers();
             _awaitingFile = restoring && onDisk is null;
+        }
+        else if (teamQuery is not null && files is not null && teams is not null && teamView is not null)
+        {
+            TeamQuery = teamQuery;
+            AutomaticTitle = teamQuery.Name;
+            IsDirty = TeamUnsaved;
         }
         else
         {
@@ -244,8 +255,8 @@ public sealed partial class QueryTab : IWorkspaceTab
     // Null until one is typed; a file's name takes over from it once the tab has a file.
     public string? CustomTitle { get; private set; }
 
-    // A file tab is named for its file, so only a query with none takes a typed name.
-    public bool CanRename => FilePath is null && !_work.IsClosed;
+    // A tab on a file or a team's query is named for it, so only a query with neither takes a typed name.
+    public bool CanRename => FilePath is null && TeamQuery is null && !_work.IsClosed;
 
     public TabKind Kind => TabKind.Query;
 
@@ -268,10 +279,10 @@ public sealed partial class QueryTab : IWorkspaceTab
 
     public string? FilePath { get; private set; }
 
-    // The text differs from the file as last read or saved; set as the view reports edits.
+    // The text differs from the file, or the team's query, as last read or saved; set as the view reports edits.
     public bool IsDirty { get; private set; }
 
-    public bool HasUnsavedChanges => FileUnsaved || HasPendingRows;
+    public bool HasUnsavedChanges => DocumentUnsaved || HasPendingRows;
 
     // The typed SQL whose results the tab shows, which a result share sends; null after Commit or Roll back.
     public string? LastStatement => _statement;
@@ -316,7 +327,8 @@ public sealed partial class QueryTab : IWorkspaceTab
     // Read afresh, since the view reports edits a moment later than they land; a file still being written counts too.
     private bool FileUnsaved => (FilePath is not null && TextDiffers()) || _saving is { IsCompleted: false };
 
-    // A scratch tab's text is kept in the session, so only a file's text is asked about, with the result's rows.
+    // A scratch tab's text is kept in the session, so only a file's or a team query's is asked about, with the result's
+    // rows.
     public async Task<bool> ConfirmCloseAsync(bool offerSave)
     {
         // A row save in flight is waited for, never asked about halfway; what it left pending is asked about after.
@@ -328,8 +340,8 @@ public sealed partial class QueryTab : IWorkspaceTab
         }
 
         var rows = HasPendingRows;
-        var file = _files is not null && FileUnsaved;
-        if (!rows && !file)
+        var document = _files is not null && DocumentUnsaved;
+        if (!rows && !document)
         {
             return true;
         }
@@ -349,7 +361,7 @@ public sealed partial class QueryTab : IWorkspaceTab
                 }
 
                 // Text typed while the file was written is still unsaved, so the tab stays.
-                return !file || (await SaveAsync().ConfigureAwait(true) && !FileUnsaved);
+                return !document || (await SaveAsync().ConfigureAwait(true) && !DocumentUnsaved);
             case SaveBeforeClose.DontSave:
                 return true;
             default:
@@ -383,7 +395,8 @@ public sealed partial class QueryTab : IWorkspaceTab
         Database = Database,
         FilePath = FilePath,
         FileStamp = FilePath is null ? null : _stamp,
-        FileUnsaved = FilePath is not null && TextDiffers(),
+        FileUnsaved = FilePath is null ? TeamUnsaved : TextDiffers(),
+        TeamQuery = TeamQuery,
         FoldedLines = _view.FoldedLines is { Count: > 0 } folded ? [.. folded] : null,
         WrapText = WrapsText,
     };
@@ -1296,7 +1309,7 @@ public sealed partial class QueryTab : IWorkspaceTab
             await pending.ConfigureAwait(true);
         }
 
-        if (waited && !saveAs && FilePath is not null && !TextDiffers())
+        if (waited && !saveAs && (FilePath is null ? TeamQuery is not null && !TeamUnsaved : !TextDiffers()))
         {
             return true;
         }
@@ -1319,6 +1332,11 @@ public sealed partial class QueryTab : IWorkspaceTab
         if (_files is null)
         {
             return false;
+        }
+
+        if (!saveAs && TeamQuery is { } origin && _teams is { } teams && _teamView is { } teamView)
+        {
+            return await SaveTeamQueryAsync(origin, teams, teamView).ConfigureAwait(true);
         }
 
         if (saveAs || FilePath is not { } path || SqlFile.Stamp(path) is not { } seen)
@@ -1380,6 +1398,7 @@ public sealed partial class QueryTab : IWorkspaceTab
             AutomaticTitle = Path.GetFileName(path);
             // The file's name takes over from a typed one, as a file tab is always named for its file.
             CustomTitle = null;
+            TeamQuery = null;
             Adopt(format, stamp, text);
             FileSaved?.Invoke(this, path);
             return true;
@@ -1433,7 +1452,7 @@ public sealed partial class QueryTab : IWorkspaceTab
 
     private void UpdateDirty()
     {
-        var dirty = FilePath is not null && TextDiffers();
+        var dirty = FilePath is null ? TeamUnsaved : TextDiffers();
         if (dirty != IsDirty)
         {
             IsDirty = dirty;
