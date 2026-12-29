@@ -412,6 +412,9 @@ final class FakeAccountBackend: AccountBackend, @unchecked Sendable {
         onTokenRejected?(self)
     }
 
+    func finishRefresh() async {}
+    func waitForRefresh(running: Bool) async -> Bool { false }
+
     func applyPolicy(_ policy: ManagedPolicyArg) async {
         locked { policies.append(policy) }
     }

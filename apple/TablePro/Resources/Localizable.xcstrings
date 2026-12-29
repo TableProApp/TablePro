@@ -402100,6 +402100,46 @@
         }
       }
     },
+    "Signed out in another copy of TablePro." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déconnecté depuis une autre copie de TablePro."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro의 다른 사본에서 로그아웃되었습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro’nun başka bir kopyasında oturum kapatıldı."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã đăng xuất ở một bản TablePro khác đang chạy."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在另一个 TablePro 副本中退出登录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在另一個 TablePro 副本中登出。"
+          }
+        }
+      }
+    },
     "Signing In" : {
       "localizations" : {
         "fr" : {
@@ -548316,6 +548356,46 @@
     },
     "You need a seat on this team to turn on its encryption. Assign yourself one on the web, then try again." : {
 
+    },
+    "You were signed out because the server no longer accepts this sign-in. Sign in again." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous avez été déconnecté, car le serveur n’accepte plus cette connexion. Reconnectez-vous."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서버가 더 이상 이 로그인을 허용하지 않아 로그아웃되었습니다. 다시 로그인하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sunucu bu oturumu artık kabul etmediği için oturumunuz kapatıldı. Yeniden oturum açın."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bạn đã bị đăng xuất vì máy chủ không còn chấp nhận lần đăng nhập này. Hãy đăng nhập lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由于服务器不再接受此登录，你已退出登录。请重新登录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由於伺服器不再接受此登入，你已被登出。請重新登入。"
+          }
+        }
+      }
     },
     "You were signed out before these changes were uploaded: %@." : {
       "localizations" : {
