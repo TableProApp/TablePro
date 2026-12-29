@@ -77,7 +77,12 @@ fn at_risk(person: LibraryPerson) -> TeamPersonAtRisk {
 fn add_unconfirmed(people: &mut Vec<TeamPersonAtRisk>, members: &[MemberKeys]) {
     let reason = TeamRiskReason::NotConfirmed;
     for member in members {
-        if member.status != MemberKeyStatus::AwaitingConfirmation {
+        let waits = match member.status {
+            MemberKeyStatus::AwaitingConfirmation => true,
+            MemberKeyStatus::UpdateNeeded => !member.holder,
+            MemberKeyStatus::NoKeys | MemberKeyStatus::Holder | MemberKeyStatus::Alert => false,
+        };
+        if !waits {
             continue;
         }
         match people.iter_mut().find(|person| person.account == member.account) {
@@ -144,10 +149,7 @@ impl ServiceSync {
                 Vec::new()
             }
         };
-        let holders = members
-            .iter()
-            .filter(|member| member.status == MemberKeyStatus::Holder)
-            .count();
+        let holders = members.iter().filter(|member| member.holder).count();
         let mut people: Vec<TeamPersonAtRisk> = said.people.into_iter().map(at_risk).collect();
         add_unconfirmed(&mut people, &members);
         Ok(TeamEncryptionReadiness {
@@ -434,6 +436,7 @@ mod tests {
             account: account(n),
             role: Role::Editor,
             status,
+            holder: status == MemberKeyStatus::Holder,
         };
         let person = |n, reasons: &[TeamRiskReason]| TeamPersonAtRisk {
             account: account(n),

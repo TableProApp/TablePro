@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -42,6 +43,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -174,18 +176,26 @@ class QueryScreenTest {
         show()
         write("BEGIN;\nUPDATE orders SET total = 0 WHERE id = 1")
         runAll()
-        waitFor("Transaction open")
+        waitFor("1 row changed", substring = true)
+        // The transaction is told of a moment before the run is over, and can't end until then.
+        compose.waitUntil("Commit can be pressed", WAIT) {
+            compose.onAllNodes(hasText("Commit") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
 
         compose.onNodeWithText("Commit").performClick()
 
+        compose.waitUntil("the transaction ended", WAIT) {
+            compose.runOnIdle {
+                shop
+                    .query()
+                    .state.value.transaction == TransactionState.None
+            }
+        }
+        val endedAt = compose.mainClock.currentTime
         waitFor("Transaction committed")
         compose.onNodeWithText("Transaction open").assertDoesNotExist()
-        assertEquals(
-            TransactionState.None,
-            shop
-                .query()
-                .state.value.transaction,
-        )
+        val waited = compose.mainClock.currentTime - endedAt
+        assertTrue("it waited $waited ms for the message before it", waited < 2_000)
     }
 
     @Test

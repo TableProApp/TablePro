@@ -165,10 +165,12 @@ impl StopFlows for KeyService {
             if pending.contains(&team) {
                 continue;
             }
-            // The account's other devices leave the team to the one that rotated it.
+            // The account's other devices leave the team to the one that rotated it. No rotation helps one that waits for
+            // an update: it could not read the next version either (0051, Key suites).
             if kind(&row) == Some(StoppedCause::CatchUp)
                 || (rotated_here
                     && !not_run.contains(&team)
+                    && !self.needs_newer_suite(&mut *txn, team).await.unwrap_or(true)
                     && self.team_key_out_of_reach(&mut *txn, team).await.unwrap_or_else(unread))
             {
                 actions.push(StopAction::Report {

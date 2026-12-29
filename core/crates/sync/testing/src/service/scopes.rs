@@ -148,6 +148,8 @@ impl FakeClient {
                 state: library,
                 required_after: data.sealed_required.then(|| "2026-01-01T00:00:00Z".to_owned()),
             }),
+            team: team_data(state, scope).and_then(|data| data.owned_by),
+            name: team_data(state, scope).and_then(|data| data.name.clone()),
             approved: if matches!(scope, ScopeName::Team(_)) {
                 None
             } else {
@@ -275,6 +277,13 @@ fn end_resets_proposed_under(state: &mut State, account: tablepro_keys::encoding
             record.fields = None;
             record.updated_at_us = now;
         }
+    }
+}
+
+fn team_data(state: &State, scope: ScopeName) -> Option<&super::Team> {
+    match scope {
+        ScopeName::Team(team) => state.teams.get(&team),
+        _ => None,
     }
 }
 

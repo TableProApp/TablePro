@@ -16,7 +16,7 @@ extension TextLayoutManager {
             invalidateGeometry(in: linePosition.range)
         }
 
-        layoutView?.needsLayout = true
+        requestLayout()
     }
 
     /// Invalidates layout for the given range of text.
@@ -34,7 +34,7 @@ extension TextLayoutManager {
             lineStorage.last?.data.setNeedsLayout()
         }
 
-        layoutView?.needsLayout = true
+        requestLayout()
     }
 
     // A wrapped line restyles the fragments the edit touched; anything else is typeset again.
@@ -55,7 +55,7 @@ extension TextLayoutManager {
             lineStorage.last?.data.setNeedsLayout()
         }
 
-        layoutView?.needsLayout = true
+        requestLayout()
     }
 
     private func restyledFragments(
@@ -89,11 +89,16 @@ extension TextLayoutManager {
         setNeedsLayout()
     }
 
+    private func requestLayout() {
+        layoutWasRequested = true
+        layoutView?.needsLayout = true
+    }
+
     public func setNeedsLayout() {
         invalidateGeometry(from: 0)
         needsLayout = true
         visibleLineIds.removeAll(keepingCapacity: true)
-        layoutView?.needsLayout = true
+        requestLayout()
     }
 
     /// Records that the geometry of the text in `range` may no longer be where it was last measured.

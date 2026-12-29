@@ -120,6 +120,9 @@ pub(crate) struct Team {
     pub(crate) sealed_required: bool,
     // A server that leaves the team out of the scopes body and answers its paths `not_found`.
     pub(crate) unlisted: bool,
+    // The `team` and `name` members of its scope, which no server sends yet.
+    pub(crate) owned_by: Option<TeamId>,
+    pub(crate) name: Option<String>,
     // How many live items the team's plan takes.
     pub(crate) item_limit: Option<usize>,
 }
@@ -419,6 +422,14 @@ impl FakeServer {
         }
     }
 
+    // The scope as one of several of `owner`, by the name the server gives it.
+    pub fn set_scope_owner(&self, team: TeamId, owner: Option<TeamId>, name: Option<&str>) {
+        if let Some(data) = self.lock().teams.get_mut(&team) {
+            data.owned_by = owner;
+            data.name = name.map(str::to_owned);
+        }
+    }
+
     pub fn set_listed(&self, team: TeamId, listed: bool) {
         if let Some(data) = self.lock().teams.get_mut(&team) {
             data.unlisted = !listed;
@@ -499,6 +510,8 @@ impl FakeServer {
                 at_risk: Vec::new(),
                 sealed_required: false,
                 unlisted: false,
+                owned_by: None,
+                name: None,
                 item_limit: None,
             },
         );

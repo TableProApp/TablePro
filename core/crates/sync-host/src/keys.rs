@@ -26,7 +26,11 @@ impl ServiceEngine {
 
     // The names of `teams` and their members, read while the account holds this engine's sign-in.
     pub async fn names(&self, account: Option<&Account>, teams: &[TeamId]) -> Names {
-        Names::read(account, self.binding.as_ref(), teams).await
+        let scopes = self.sync.team_scopes().await.unwrap_or_else(|error| {
+            tracing::debug!(code = error.code(), "the teams' scopes gave no names");
+            Vec::new()
+        });
+        Names::read(account, self.binding.as_ref(), teams, &scopes).await
     }
 }
 

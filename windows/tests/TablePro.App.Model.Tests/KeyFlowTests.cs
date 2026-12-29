@@ -282,6 +282,23 @@ public sealed class KeyFlowTests
     }
 
     [Fact]
+    public async Task ACheckAgainThatEndsNoLockSaysItCheckedAndOpeningThePageOrAFailedOneDoesNot()
+    {
+        _keys.State = new KeyState.Locked(SyncLockCause.UpdateNeeded);
+        var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
+
+        await page.RefreshAsync();
+        Assert.False(page.CheckedJustNow);
+
+        await page.CheckAgainAsync();
+        Assert.True(page.CheckedJustNow);
+
+        _keys.Fails["sync keys"] = SyncErrors.Of("sync.network");
+        await page.CheckAgainAsync();
+        Assert.False(page.CheckedJustNow);
+    }
+
+    [Fact]
     public async Task ThePageShowsTheAccountsOwnAlertsAndLeavesATeamsToItsTeam()
     {
         _keys.Notices =
@@ -610,6 +627,7 @@ public sealed class KeyFlowTests
             new KeyState.Locked(SyncLockCause.AccountEnded),
             new KeyState.Locked(SyncLockCause.Unanchored),
             new KeyState.Locked(SyncLockCause.PersonalStopped),
+            new KeyState.Locked(SyncLockCause.UpdateNeeded),
         ];
 
         foreach (var state in states)
@@ -628,8 +646,30 @@ public sealed class KeyFlowTests
                 (null, true),
                 (null, true),
                 (null, true),
+                (null, false),
             ],
             offered);
+    }
+
+    // A pending reset may be an attack, so an update that is due never hides it or its Cancel (core ADR 0051, Key suites).
+    [Fact]
+    public async Task APendingResetShowsAndCanBeCancelledWhileAnUpdateIsNeeded()
+    {
+        _keys.State = new KeyState.Locked(SyncLockCause.UpdateNeeded);
+        _keys.Reset = FakeKeyFlows.Pending("RESET-1", mine: true);
+        var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
+        await page.ReloadAsync();
+        var resets = new ResetKeys(Flows, new StepUpRetry(_ => Task.CompletedTask), () => DateTimeOffset.UnixEpoch.AddDays(8));
+
+        await resets.LoadAsync();
+
+        Assert.True(page.ShowsResets);
+        Assert.NotNull(resets.Pending);
+        Assert.True(resets.CancelsWithoutRecoveryKey);
+        Assert.True(resets.CancelsWithRecoveryKey);
+        Assert.True(resets.ResetsAfterUpdating);
+        Assert.Null(resets.OfferedKind);
+        Assert.False(resets.CanActivate(resets.Pending!));
     }
 
     [Fact]

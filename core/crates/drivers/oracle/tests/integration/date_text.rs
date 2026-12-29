@@ -45,7 +45,13 @@ async fn a_date_is_found_by_a_part_of_the_text_the_grid_shows() {
         let read = format!(r#"SELECT "{name}", {shown} FROM shown_dates WHERE "{name}" IS NOT NULL ORDER BY id"#);
         for row in rows(connection, &read).await {
             let cell = value_text(&row[0], &column.column_type).expect("a cell's text");
-            assert_eq!(text(&row[1]), cell, "{name}");
+            let written = text(&row[1]);
+            // Oracle writes a region in capitals, so the apps ignore case when they match this text.
+            if name == "ZONED" {
+                assert_eq!(written.to_lowercase(), cell.to_lowercase(), "{name}");
+            } else {
+                assert_eq!(written, cell, "{name}");
+            }
         }
     }
 

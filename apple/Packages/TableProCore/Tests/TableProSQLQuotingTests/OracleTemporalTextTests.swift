@@ -25,6 +25,14 @@ struct OracleTemporalTextTests {
         #expect(OracleTemporalText.expression("c", typeName: typeName) == expected)
     }
 
+    @Test("Only a type that can show a region ignores case")
+    func regionsIgnoreCase() {
+        #expect(OracleTemporalText.ignoresCase(typeName: "TIMESTAMP(6) WITH TIME ZONE"))
+        #expect(!OracleTemporalText.ignoresCase(typeName: "TIMESTAMP(6) WITH LOCAL TIME ZONE"))
+        #expect(!OracleTemporalText.ignoresCase(typeName: "DATE"))
+        #expect(!OracleTemporalText.ignoresCase(typeName: "VARCHAR2(20)"))
+    }
+
     @Test("A type that holds no date has no such text", arguments: ["", "VARCHAR2(20)", "INTERVAL DAY(2) TO SECOND(6)", "NUMBER(9)"])
     func otherTypes(typeName: String) {
         #expect(OracleTemporalText.expression("c", typeName: typeName) == nil)

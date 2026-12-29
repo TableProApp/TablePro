@@ -45,9 +45,12 @@ pub(crate) const ORIGIN_SQL: &str = columns_of_a_table_where!(
   )"
 );
 
-// CockroachDB leaves pg_locks empty and needs no such check: a transaction resolves a name to the same
-// table until it ends, also at READ COMMITTED and when the table is renamed or dropped meanwhile.
-pub(crate) const COCKROACH_ORIGIN_SQL: &str = columns_of_a_table_where!("n.nspname <> 'crdb_internal'");
+// CockroachDB leaves pg_locks empty. A SERIALIZABLE transaction resolves a name to the same table until it ends, but
+// at READ COMMITTED 25.4 resolves it again for each statement, so a result read there has no table.
+pub(crate) const COCKROACH_ORIGIN_SQL: &str = columns_of_a_table_where!(
+    "n.nspname <> 'crdb_internal'
+  AND pg_catalog.current_setting('transaction_isolation') <> 'read committed'"
+);
 
 fn origin_sql(product: ServerProduct) -> &'static str {
     match product {

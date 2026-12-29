@@ -46,6 +46,7 @@ use crate::engine::{
     Adapters, ChangeSignal, Clock, EngineEvents, EngineHooks, Journal, JournalEntry, JournalIds, StopSignal, Waiting,
     retry_after_ms, retryable,
 };
+use crate::keys::newer_suite::holds_keys_back;
 use crate::moves::Arrival;
 
 // What the service carries for this device (0054, Providers). Team scopes always use it, and so do the key objects in
@@ -137,6 +138,8 @@ struct Session {
     stale_handled: bool,
     // What each scope's waiting envelopes were last judged against in a snapshot.
     waited: HashMap<ScopeName, keys::KeyMark>,
+    // When a snapshot last looked for the key objects each scope holds for an update.
+    looked: HashMap<ScopeName, pull::Look>,
 }
 
 // What one pass did, for the status and for tests.
@@ -200,6 +203,7 @@ struct PassCtx {
     named: Option<JournalIds>,
     // An approval sheet's poll, which reads the personal scope and sends nothing a pass over everything owes.
     approval_poll: bool,
+    person: bool,
     // The categories as the pass began.
     categories: DeviceCategories,
     // What each history entry sealed this pass was before sealing, so a refusal is remembered by it.
@@ -640,6 +644,7 @@ impl ServiceSync {
             keys_ready: false,
             named,
             approval_poll: why == PassReason::ApprovalPoll,
+            person: why == PassReason::Person,
             categories: self.categories(),
             sealed_prints: HashMap::new(),
             awaiting_copies: HashSet::new(),
@@ -728,13 +733,13 @@ impl ServiceSync {
 
     // An expired cursor reads the scopes body again first, so a new epoch behind it refills (0051, `cursor_expired`).
     async fn pull_or_skip(&self, ctx: &mut PassCtx, session: &mut Session, info: &ScopeInfo) -> Result<(), SyncError> {
-        let mut pulled = self.pull_scope(ctx, &mut session.waited, info).await;
+        let mut pulled = self.pull_scope(ctx, session, info).await;
         if let Err(SyncError::Transport(TransportError::CursorExpired)) = pulled {
             ctx.body = self.poll_scopes(session).await?;
             let Some(fresh) = ctx.body.scopes.iter().find(|held| held.scope == info.scope).cloned() else {
                 return Ok(());
             };
-            pulled = self.pull_scope(ctx, &mut session.waited, &fresh).await;
+            pulled = self.pull_scope(ctx, session, &fresh).await;
         }
         match pulled {
             Err(error) if transfers::cut_off(&error) => {
@@ -776,6 +781,7 @@ impl ServiceSync {
                 }
             }
         }
+        let waits_for_update = holds_keys_back(txn.as_mut(), ScopeName::Personal).await?;
         drop(txn);
         // A key state that could not be read, as with a locked device store, keeps the lock the hooks hold.
         let lock = match &state {
@@ -786,14 +792,20 @@ impl ServiceSync {
         self.hooks.refresh(lock, stopped, ended);
         ctx.locked = self.hooks.locked().is_some();
         ctx.keys_ready = !ctx.locked && matches!(state, Ok(KeyState::Approved { .. }));
-        ctx.asking = ctx.locked
-            && match self.keys.asks_for_approval().await {
-                Ok(asking) => asking,
-                Err(error) => {
-                    tracing::debug!(code = error.code(), "a locked device's session could not be read");
-                    false
-                }
-            };
+        // The personal scope is where a key object that holds a locked device back goes, or comes to be read.
+        let clears = !matches!(
+            self.hooks.locked(),
+            Some(LockCause::DeviceRemoved | LockCause::AccountEnded)
+        );
+        ctx.asking = (waits_for_update && clears)
+            || ctx.locked
+                && match self.keys.asks_for_approval().await {
+                    Ok(asking) => asking,
+                    Err(error) => {
+                        tracing::debug!(code = error.code(), "a locked device's session could not be read");
+                        false
+                    }
+                };
         Ok(())
     }
 

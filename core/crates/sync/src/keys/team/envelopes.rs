@@ -130,6 +130,11 @@ impl KeyService {
                 what: "seal a team secret before this device holds the account's keys",
             });
         }
+        if self.needs_newer_suite(&mut *txn, team).await? {
+            return Err(SyncError::NotAllowed {
+                what: "seal under a team key a version of a newer suite replaced",
+            });
+        }
         let due = self.scope_row(&mut *txn, scope).await?.rotation_due;
         check_may_seal(self.current_roster(&mut *txn, team).await?.as_ref(), due)?;
         let book = self.load_team(&mut *txn, team).await?;

@@ -251,6 +251,7 @@ public sealed class SyncPaneTests
     [InlineData(SyncLockCause.OwnAccountReset, true, false)]
     [InlineData(SyncLockCause.DeviceRemoved, false, false)]
     [InlineData(SyncLockCause.AccountEnded, false, false)]
+    [InlineData(SyncLockCause.UpdateNeeded, false, false)]
     public void ALockedPcOffersTheWaysBackItsLockLeaves(SyncLockCause cause, bool approval, bool recovery)
     {
         var pane = Pane(SyncProvider.TableProSync, FeatureAccess.Available, Idle, new KeyState.Locked(cause));
