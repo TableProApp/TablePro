@@ -1,10 +1,12 @@
 use std::fmt;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::Value;
 use tablepro_keys::encoding::{AccountId, KeyDeviceId, TeamId, Version};
 use tablepro_keys::keys::Ed25519Seed;
 
+use super::events::{EventStream, NoStream};
 use super::ids::{ChangeTag, Cursor, DeviceRowId, EpochId, IdempotencyKey, KindName, ScopeName};
 use super::scopes::{LibraryState, ScopesAnswer};
 use super::team_encryption::TeamRiskDevice;
@@ -49,6 +51,13 @@ pub trait ServiceTransport: Transport {
     // `GET /v2/devices`, every page: the account's rows that hold a key device. A removed row is not listed and a
     // signed-out one holds none, so a key device on no row is never kept by a rotation (0056, Removing a device).
     async fn rows_with_key_devices(&self) -> Result<Vec<RowKeyDevice>, TransportError>;
+
+    // `GET /v2/sync/events` (0159), once its first comment came. The time given runs from the request, with the token
+    // already in hand.
+    async fn events(&self, first_comment_within: Duration) -> Result<Box<dyn EventStream>, NoStream> {
+        let _ = first_comment_within;
+        Err(NoStream::Refused(TransportError::NotFound))
+    }
 
     // `GET /v2/sync/scopes/{team}/library`, for the team's owner (0152, Turning it on).
     async fn library(&self, team: TeamId, proof: DpopKey) -> Result<LibraryReadiness, TransportError> {

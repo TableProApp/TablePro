@@ -162,4 +162,5 @@ The Status line of each page says what later decisions changed.
 | [0156](0156-android-checks-certificates-against-authorities-the-app-hands-over.md) | Android checks certificates against authorities the app hands over, without revocation |
 | [0157](0157-a-vault-is-a-team-scope-and-queries-move-into-it.md) | A vault is a team scope, and a query moves into it as one copy |
 | [0158](0158-a-plain-file-with-reserved-bytes-attaches-without-a-key.md) | A plain file with reserved bytes attaches without a key, through one changed line of SQLCipher |
+| [0159](0159-the-server-tells-the-apps-when-to-pull.md) | The server tells the apps when to pull |
 | [0162](0162-csv-import-keeps-missing-fields-apart-from-empty-ones.md) | CSV import keeps missing fields apart from empty ones |

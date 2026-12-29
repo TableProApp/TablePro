@@ -1360,3 +1360,14 @@ final class ConnectionStorage {
         return kept
     }
 }
+
+extension ConnectionStorage {
+    // A password goes up with its connection's change, and one kept alone changes no connection.
+    func rememberPassword(_ password: String, for connection: DatabaseConnection) -> Bool {
+        guard savePassword(password, for: connection.id) else { return false }
+        if connection.participatesInSync {
+            syncJournal.recorded(.connection, written: [connection.id.uuidString])
+        }
+        return true
+    }
+}

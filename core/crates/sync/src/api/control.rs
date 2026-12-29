@@ -150,15 +150,22 @@ pub enum PassReason {
     Foreground,
     NetworkBack,
     CloudKitPush,
+    // The server's event stream said something moved (0159). It reads every scope and, as a journal pass does, diffs
+    // only the records the journal named.
+    Signal,
     Poll,
     Person,
 }
 
 impl PassReason {
-    // A journal pass diffs only the records the journal named and an approval poll reads only the personal scope, so
-    // neither stands in for a pass over everything.
+    // A journal pass and a signal's diff only the records the journal named and an approval poll reads only the
+    // personal scope, so none stands in for a pass over everything.
     pub const fn covers_all(self) -> bool {
-        !matches!(self, Self::Journal | Self::ApprovalPoll)
+        !self.diffs_named_only() && !matches!(self, Self::ApprovalPoll)
+    }
+
+    pub const fn diffs_named_only(self) -> bool {
+        matches!(self, Self::Journal | Self::Signal)
     }
 }
 
