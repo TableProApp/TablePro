@@ -58,7 +58,7 @@ async function hasSession(page) {
     () =>
       location.pathname.startsWith('/sign-in') ||
       [...document.querySelectorAll('button')].some(
-        (button) => (button.getAttribute('aria-label') ?? button.textContent).trim() === 'Sign out',
+        (button) => (button.getAttribute('aria-label') ?? '').startsWith('Account menu, '),
       ),
   );
   return !new URL(page.url()).pathname.startsWith('/sign-in');
@@ -70,7 +70,7 @@ async function signInToPortal(page) {
   }
   await page.goto(`${accountURL}/sign-in`);
   await enterCode(page);
-  await page.locator('::-p-aria([name="Sign out"][role="button"])').wait();
+  await page.locator('button[aria-label^="Account menu, "]').wait();
 }
 
 async function enterCode(page) {
@@ -256,7 +256,7 @@ async function call(page) {
       method,
       path,
     );
-    lines.push(`${asked} ${status} ${body}`);
+    lines.push(`${asked} ${status} ${body.trim()}`);
   }
   fs.writeFileSync(env('TABLEPRO_CLOUD_OUTPUT'), lines.join('\n'));
 }
