@@ -10,7 +10,6 @@ use tablepro_core::{
     send_query_result,
 };
 use tokio::sync::Mutex;
-use tokio_util::sync::WaitForCancellationFutureOwned;
 
 use crate::protocol::HanaClient;
 
@@ -39,9 +38,6 @@ impl EditorSession for HanaEditorSession {
     }
     fn state(&self) -> EditorSessionState {
         self.status.state()
-    }
-    fn lost(&self) -> Option<WaitForCancellationFutureOwned> {
-        Some(self.status.lost())
     }
     async fn run(
         &self,

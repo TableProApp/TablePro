@@ -107,6 +107,9 @@ async fn a_run_that_waited_for_a_failed_keep_alive_does_not_land() {
         })
     );
     assert_eq!(tab.state(), EditorSessionState::Lost);
+    tokio::time::timeout(Duration::from_secs(5), tab.lost())
+        .await
+        .expect("the loss to reach who waits for it");
     assert_eq!(rows(watching.as_ref(), "SELECT id FROM t").await, [vec![Value::Int(1)]]);
     connection.close().await.expect("a close");
     watching.close().await.expect("a close");

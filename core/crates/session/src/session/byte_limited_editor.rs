@@ -29,7 +29,7 @@ impl EditorSession for ByteLimitedEditor {
         self.inner.state()
     }
 
-    fn lost(&self) -> Option<WaitForCancellationFutureOwned> {
+    fn lost(&self) -> WaitForCancellationFutureOwned {
         self.inner.lost()
     }
 

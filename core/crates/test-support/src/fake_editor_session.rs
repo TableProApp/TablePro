@@ -271,8 +271,8 @@ impl EditorSession for FakeEditorSession {
         *lock(&self.state)
     }
 
-    fn lost(&self) -> Option<WaitForCancellationFutureOwned> {
-        Some(self.lost.lost())
+    fn lost(&self) -> WaitForCancellationFutureOwned {
+        self.lost.lost()
     }
 
     async fn run(

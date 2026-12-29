@@ -8,7 +8,7 @@ use tablepro_core::{
     EditorSessionStatus, LossPhase, ResultSink, RunOptions, RunSummary, TimeoutPhase, TransactionState,
     UnsupportedFeature, UserSql, deadline_elapsed,
 };
-use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
+use tokio_util::sync::CancellationToken;
 
 use crate::editor_run::EditorRun;
 use crate::endpoint::RedisEndpoint;
@@ -146,10 +146,6 @@ impl EditorSession for RedisEditorSession {
 
     fn state(&self) -> EditorSessionState {
         self.status.state()
-    }
-
-    fn lost(&self) -> Option<WaitForCancellationFutureOwned> {
-        Some(self.status.lost())
     }
 
     /// The run goes on a task of its own, so a dropped caller stops the

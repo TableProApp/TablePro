@@ -8,7 +8,7 @@ use tablepro_core::{
     EditorSessionStatus, LossPhase, ResultSink, RunEnd, RunOptions, RunSummary, TimeoutPhase, TransactionState,
     UserSql, deadline_elapsed,
 };
-use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::editor_run::EditorRun;
@@ -107,10 +107,6 @@ impl EditorSession for ClickHouseEditorSession {
 
     fn state(&self) -> EditorSessionState {
         self.status.state()
-    }
-
-    fn lost(&self) -> Option<WaitForCancellationFutureOwned> {
-        Some(self.status.lost())
     }
 
     /// The run goes on a task of its own, so dropping the caller cancels

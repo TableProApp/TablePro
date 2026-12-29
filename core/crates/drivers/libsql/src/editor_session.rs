@@ -220,8 +220,8 @@ impl EditorSession for LibsqlEditorSession {
         self.shared.status.state()
     }
 
-    fn lost(&self) -> Option<WaitForCancellationFutureOwned> {
-        Some(self.shared.status.lost())
+    fn lost(&self) -> WaitForCancellationFutureOwned {
+        self.shared.status.lost()
     }
 
     async fn run(

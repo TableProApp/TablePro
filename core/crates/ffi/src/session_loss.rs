@@ -245,7 +245,7 @@ mod tests {
 
         let loss = tokio::time::timeout(std::time::Duration::from_secs(1), editor.wait_for_loss(None))
             .await
-            .expect("wait_for_loss should return immediately")
+            .expect("wait_for_loss should return at once")
             .expect("a session loss");
 
         assert!(loss.in_transaction);

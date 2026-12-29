@@ -7,7 +7,7 @@ use tablepro_core::{
     CallOptions, DriverError, EditorSession, EditorSessionId, EditorSessionOptions, EditorSessionState,
     EditorSessionStatus, LossPhase, ResultSink, RunOptions, RunSummary, TransactionState, UserSql,
 };
-use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
+use tokio_util::sync::CancellationToken;
 
 use crate::editor_run::EditorRun;
 use crate::endpoint::{ClientEnd, ClientUse, MongoEndpoint};
@@ -80,10 +80,6 @@ impl EditorSession for MongoEditorSession {
 
     fn state(&self) -> EditorSessionState {
         self.status.state()
-    }
-
-    fn lost(&self) -> Option<WaitForCancellationFutureOwned> {
-        Some(self.status.lost())
     }
 
     /// The run goes on a task of its own, so a dropped caller stops the

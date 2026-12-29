@@ -60,7 +60,7 @@ async fn the_first_read_after_the_server_closed_every_idle_connection_answers() 
     )
     .await;
 
-    tokio::time::timeout(Duration::from_secs(5), editor.lost().expect("a loss future"))
+    tokio::time::timeout(Duration::from_secs(5), editor.lost())
         .await
         .expect("the idle editor session to see its connection close");
     connection

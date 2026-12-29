@@ -115,8 +115,8 @@ impl EditorSession for PgEditorSession {
         self.status.state()
     }
 
-    fn lost(&self) -> Option<WaitForCancellationFutureOwned> {
-        Some(self.status.lost())
+    fn lost(&self) -> WaitForCancellationFutureOwned {
+        self.status.lost()
     }
 
     fn database(&self) -> Option<String> {

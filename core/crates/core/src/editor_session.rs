@@ -4,6 +4,7 @@ use tokio_util::sync::WaitForCancellationFutureOwned;
 use crate::call_options::CallOptions;
 use crate::copy_in::{CopyInRows, CopyInSummary};
 use crate::error::DriverError;
+use crate::link_watch::LinkWatch;
 use crate::meta::TableRef;
 use crate::plan::{ExplainStep, ExplainVariant};
 use crate::result_event::RunSummary;
@@ -79,10 +80,12 @@ pub trait EditorSession: Send + Sync {
 
     fn state(&self) -> EditorSessionState;
 
-    /// Resolves once the session is lost, for drivers that watch an idle
-    /// connection. `None` when the driver learns of loss only on the next call.
-    fn lost(&self) -> Option<WaitForCancellationFutureOwned> {
-        None
+    /// Resolves once an idle session is found lost, or is closed. Only
+    /// PostgreSQL, which reads its socket all the time, and libSQL, which
+    /// keeps a stream that holds a transaction alive, find that out. For
+    /// the rest it never resolves: the next call says the loss.
+    fn lost(&self) -> WaitForCancellationFutureOwned {
+        LinkWatch::new().lost()
     }
 
     /// Run the text as the user wrote it, streaming what comes back.

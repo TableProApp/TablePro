@@ -200,39 +200,16 @@ impl QueryEditor {
     /// Waits until the editor's connection is lost while open. Returns
     /// `Cancelled` once `close()` begins or `cancel` fires.
     pub async fn wait_for_loss(&self, cancel: Option<Arc<CancelToken>>) -> Result<SessionLoss, CoreError> {
-        let editor = self.editor.clone();
+        let lost = self.editor.lost();
         let hold = self.hold.clone();
         let closed = self.closed.clone();
         let cancel = token(cancel);
         on_runtime(&self.tasks, async move {
-            if closed.is_cancelled() {
-                return Err(CoreError::Cancelled);
-            }
-            if editor.state() == EditorSessionState::Lost {
-                return Ok(hold.loss());
-            }
-            match editor.lost() {
-                Some(lost) => {
-                    tokio::select! {
-                        biased;
-                        () = closed.cancelled() => Err(CoreError::Cancelled),
-                        () = cancel.cancelled() => Err(CoreError::Cancelled),
-                        () = lost => {
-                            if closed.is_cancelled() {
-                                Err(CoreError::Cancelled)
-                            } else {
-                                Ok(hold.loss())
-                            }
-                        }
-                    }
-                }
-                None => {
-                    tokio::select! {
-                        () = closed.cancelled() => {}
-                        () = cancel.cancelled() => {}
-                    }
-                    Err(CoreError::Cancelled)
-                }
+            tokio::select! {
+                biased;
+                () = closed.cancelled() => Err(CoreError::Cancelled),
+                () = cancel.cancelled() => Err(CoreError::Cancelled),
+                () = lost => Ok(hold.loss()),
             }
         })
         .await
@@ -256,7 +233,7 @@ impl QueryEditor {
 
     /// Closes the editor's connection, ending its transaction.
     pub async fn close(&self) -> Result<(), CoreError> {
-        // Cancel before closing the driver so its close transition never reports a loss.
+        // First, since a driver's close marks its session lost.
         self.closed.cancel();
         let editor = self.editor.clone();
         on_runtime(&self.tasks, async move {
