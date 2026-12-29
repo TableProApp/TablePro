@@ -14,7 +14,7 @@ use tablepro_records::merge::changes_content;
 use tablepro_records::record_id::{library_id, library_ids_match};
 use tablepro_records::schema::schema;
 use tablepro_records::secret_key::is_secret_key;
-use tablepro_storage::{TeamLibraryItem, TeamLibraryKind, TeamLibraryLocal, TeamLibraryMove};
+use tablepro_storage::{TeamLibraryItem, TeamLibraryKind, TeamLibraryLocal, TeamLibraryMove, TeamLibraryRef};
 use uuid::Uuid;
 
 use super::placed::{self, Placed};
@@ -49,6 +49,8 @@ pub(super) struct TeamView<'a> {
     pub(super) elsewhere: Vec<Placed>,
     // The items the team has and this device holds back, as one that waits for approval.
     pub(super) held_back: Vec<TeamItemRef>,
+    // What this device published from My Queries as the publish began, which a deletion the first pass brings lets go of.
+    pub(super) published: Vec<TeamLibraryRef>,
     collided: HashSet<(TeamLibraryKind, String)>,
 }
 
@@ -171,6 +173,12 @@ pub(super) fn tangled(
         })
 }
 
+// Whether this device published the item, or claimed it and waits for the team to take it.
+pub(super) fn published_by(local: &TeamLibraryLocal, kind: TeamLibraryKind, id: &str) -> bool {
+    local.published.iter().any(|held| held.names(kind, id))
+        || (local.claims.iter()).any(|claim| claim.kind == kind && library_ids_match(&claim.id, id))
+}
+
 impl<'a> TeamView<'a> {
     pub(super) fn new(
         items: &'a [TeamLibraryItem],
@@ -193,6 +201,7 @@ impl<'a> TeamView<'a> {
             moving: Vec::new(),
             elsewhere: Vec::new(),
             held_back: Vec::new(),
+            published: Vec::new(),
             collided,
         }
     }
@@ -273,6 +282,11 @@ impl<'a> TeamView<'a> {
             && self.declines(TeamLibraryKind::Connection, id, fields)
     }
 
+    // Such an item is in My Queries and the team under one id by design, so its copy there says nothing of a move.
+    fn publishes(&self, kind: TeamLibraryKind, id: &str) -> bool {
+        self.published.iter().any(|held| held.names(kind, id)) || published_by(self.local, kind, id)
+    }
+
     // An edit of an item the team no longer has: the person is asked when the team deleted it and nothing else has the id
     // (0051, Conflict rules). One that moved, or whose deletion is this device's own and not sent yet, stays gone.
     fn takes_edit(&self, kind: TeamLibraryKind, id: &str, opened: &Value, edited: &Value) -> bool {
@@ -284,7 +298,7 @@ impl<'a> TeamView<'a> {
             return true;
         }
         self.deleted(kind, id)
-            && placed::find(&self.elsewhere, kind, id).is_none()
+            && (self.publishes(kind, id) || placed::find(&self.elsewhere, kind, id).is_none())
             && changes_content(&schema(kind_of(kind)), opened, edited)
     }
 
@@ -680,14 +694,13 @@ fn edit(
     let held = view.held(kind, &id).map(|held| held.fields.clone());
     let held = match (held, conflict) {
         (Some(held), None | Some(Contested { members: Some(_), .. })) => held,
-        (None, None)
-            if opened
-                .as_ref()
-                .is_none_or(|opened| view.takes_edit(kind, &id, opened, &edited)) =>
-        {
-            return Ok(Some(view.upsert(kind, id, edited, false)));
+        (None, None) => {
+            if (opened.as_ref()).is_some_and(|opened| !view.takes_edit(kind, &id, opened, &edited)) {
+                return Err(TeamLibraryError::ItemGone);
+            }
+            let own = opened.is_some() && view.deleted(kind, &id) && view.publishes(kind, &id);
+            return Ok(Some(view.upsert(kind, id, edited, own)));
         }
-        (None, None) => return Err(TeamLibraryError::ItemGone),
         _ if mine.is_some_and(same) => return Ok(None),
         _ => return Err(TeamLibraryError::InConflict),
     };

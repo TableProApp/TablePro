@@ -304,6 +304,7 @@ impl SyncService {
     // An editor's save of a team's own query, or a folder's rename: only the named items go up. A field this edit left
     // alone keeps what a teammate made of it since; one both changed is a conflict, as `conflicts` counts.
     // A field an open conflict asks about fails the save with `sync.team_library.in_conflict`, and nothing is saved.
+    // An item that moved away fails it with `sync.team_library.item_gone`, which names no item, so send one per save.
     pub async fn save_team_queries(
         &self,
         expected_owner: TeamLibraryOwnerArg,

@@ -231,24 +231,51 @@ async fn a_text_saved_as_a_new_query_goes_up_beside_the_one_that_moved() {
 
 // This device publishes the query, so My Queries and the team have it under one id by design.
 #[tokio::test]
-async fn keep_mine_brings_back_a_published_query_under_its_own_id() {
+async fn an_edit_of_a_published_query_a_teammate_deleted_asks_and_keeps_its_id() {
+    for offline in [false, true] {
+        let server = two_teams();
+        let dir = tempfile::tempdir().unwrap();
+        let mac = Mac::new(&server, "dev_mac", dir.path()).await;
+        save_mine(&mac, vec![], vec![personal_query(3, "Revenue", "select 1", None)]).await;
+        mac.device
+            .sync
+            .publish_team_saved_queries(team(), Vec::new(), vec![opened()])
+            .await
+            .unwrap();
+        if offline {
+            carry_pushes(&mac, 0);
+            save(&mac).await.unwrap();
+        }
+        server.delete_as_user(owner(), "library_query", &lower(3));
+        carry_pushes(&mac, usize::MAX);
+        if !offline {
+            assert_eq!(save(&mac).await.unwrap().conflicts, 1);
+        }
+        passes(&[&mac]).await;
+
+        resolve(&mac, key(), ConflictChoice::KeepMine).await;
+        passes(&[&mac]).await;
+
+        assert_eq!(in_team(&server), ["select 'edited'"], "offline: {offline}");
+        assert_eq!(sql_in(&server, team(), 3).as_deref(), Some("select 'edited'"));
+    }
+}
+
+#[tokio::test]
+async fn a_save_of_a_query_that_moved_out_and_back_goes_up() {
     let server = two_teams();
     let dir = tempfile::tempdir().unwrap();
-    let mac = Mac::new(&server, "dev_mac", dir.path()).await;
-    save_mine(&mac, vec![], vec![personal_query(3, "Revenue", "select 1", None)]).await;
-    mac.device
-        .sync
-        .publish_team_saved_queries(team(), Vec::new(), vec![opened()])
-        .await
-        .unwrap();
-    carry_pushes(&mac, 0);
-    save(&mac).await.unwrap();
-    server.delete_as_user(owner(), "library_query", &lower(3));
-    carry_pushes(&mac, usize::MAX);
-    passes(&[&mac]).await;
+    let (mac, mini) = two_macs(&server, dir.path()).await;
+    run(&mini, moving(ours(), MINE, &[(QUERY, 3)])).await;
+    passes(&[&mini, &mac]).await;
+    run(&mini, moving(MINE, ours(), &[(QUERY, 3)])).await;
+    passes(&[&mini]).await;
 
-    resolve(&mac, key(), ConflictChoice::KeepMine).await;
-    passes(&[&mac]).await;
+    let saved = save(&mac).await.unwrap();
+    passes(&[&mini]).await;
 
-    assert_eq!(sql_in(&server, team(), 3).as_deref(), Some("select 'edited'"));
+    assert_eq!((saved.edits, saved.conflicts, saved.unsent), (1, 0, 0));
+    assert_eq!(in_team(&server), ["select 'edited'"]);
+    assert_eq!(texts(&mac).await, ["select 'edited'"]);
+    assert_eq!(texts(&mini).await, ["select 'edited'"]);
 }

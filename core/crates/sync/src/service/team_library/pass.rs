@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::super::{PassReport, ServiceSync, Session, begin};
 use super::placed;
-use super::plan::Contested;
+use super::plan::{Contested, published_by};
 use super::secrets::{connection_of, drop_kept};
 use super::{against_deletion, library_kind, over_removal, team_of};
 use crate::adapters::conflict::{contested, settled};
@@ -345,9 +345,9 @@ impl ServiceSync {
         }
         let id = key.record_id.clone();
         let local = self.team_local(key.scope).await?;
-        let publishes = local.published.iter().any(|held| held.names(query, &id))
-            || (local.claims.iter()).any(|claim| claim.kind == query && library_ids_match(&claim.id, &id));
-        if publishes || placed::find(&self.placed_outside(key.scope).await?, query, &id).is_none() {
+        if published_by(&local, query, &id)
+            || placed::find(&self.placed_outside(key.scope).await?, query, &id).is_none()
+        {
             return Ok(false);
         }
         let save = TeamLibrarySave {
