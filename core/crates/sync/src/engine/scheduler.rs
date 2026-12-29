@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -8,6 +9,7 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
 use super::backoff::{Backoff, offline, retry_after_ms, retryable};
+use super::signal::draw;
 use super::stop::StopSignal;
 use crate::api::control::PassReason;
 use crate::api::error::SyncError;
@@ -17,7 +19,7 @@ use crate::api::error::SyncError;
 pub trait Pass: Send + Sync {
     async fn pass(&self, why: PassReason) -> Result<(), SyncError>;
 
-    // The service's poll interval, or iCloud's fallback timer.
+    // The service's poll interval, slower while its event stream works (0159), or iCloud's fallback timer.
     fn poll_interval(&self) -> Duration;
 
     // The scheduler backs off for this long before the next try, or stopped backing off.
@@ -65,6 +67,10 @@ impl Journal {
             wake,
             observer: Observer::default(),
         }
+    }
+
+    pub(crate) fn wake(&self) -> &Wake {
+        &self.wake
     }
 
     fn ids(&self) -> MutexGuard<'_, JournalIds> {
@@ -122,6 +128,10 @@ pub struct Wake(Arc<WakeInner>);
 struct WakeInner {
     notify: Notify,
     reasons: Mutex<Vec<PassReason>>,
+    // `Pass::poll_interval` answers another one now.
+    pace: Notify,
+    // The network came back, which a stream from before it does not outlive.
+    network: Notify,
 }
 
 impl Wake {
@@ -136,6 +146,17 @@ impl Wake {
     pub fn pass_soon(&self, why: PassReason) {
         self.reasons().push(why);
         self.0.notify.notify_one();
+        if why == PassReason::NetworkBack {
+            self.0.network.notify_one();
+        }
+    }
+
+    pub(super) fn pace_changed(&self) {
+        self.0.pace.notify_one();
+    }
+
+    pub(super) async fn network_back(&self) {
+        self.0.network.notified().await;
     }
 
     async fn next(&self) -> PassReason {
@@ -147,15 +168,15 @@ impl Wake {
         }
     }
 
-    // One pass covers every reason asked for since the last take. A journal pass, which pulls every scope, runs only
-    // when no reason that covers all asked, and an approval poll only when nothing else did.
+    // One pass covers every reason asked for since the last take. A journal pass or a signal's, which pulls every
+    // scope, runs only when no reason that covers all asked, and an approval poll only when nothing else did.
     pub fn take(&self) -> Option<PassReason> {
         let mut reasons = self.reasons();
         let why = reasons
             .iter()
             .copied()
             .find(|why| why.covers_all())
-            .or_else(|| reasons.iter().copied().find(|why| *why == PassReason::Journal))
+            .or_else(|| reasons.iter().copied().find(|why| why.diffs_named_only()))
             .or_else(|| reasons.first().copied());
         reasons.clear();
         why
@@ -166,11 +187,19 @@ impl Wake {
     }
 }
 
-pub struct SchedulerHandle {
+// A task that runs as long as its engine: the scheduler, or the event stream's.
+pub struct EngineTask {
     task: JoinHandle<()>,
 }
 
-impl SchedulerHandle {
+impl EngineTask {
+    // Called on the runtime.
+    pub(super) fn run(task: impl Future<Output = ()> + Send + 'static) -> Self {
+        Self {
+            task: tokio::spawn(task),
+        }
+    }
+
     // An abort alone leaves the task, the pass it runs and the state file that pass holds alive until the runtime next
     // polls it; a close that returns before then would let the service opened next find the file busy.
     pub async fn end(mut self) {
@@ -179,7 +208,7 @@ impl SchedulerHandle {
     }
 }
 
-impl Drop for SchedulerHandle {
+impl Drop for EngineTask {
     fn drop(&mut self) {
         self.task.abort();
     }
@@ -187,16 +216,16 @@ impl Drop for SchedulerHandle {
 
 // Runs `pass` on a wake, on the poll interval, and after a failure once its backoff has passed. A stop ends the pass
 // in flight and holds the next until the provider runs again.
-pub fn spawn(pass: Arc<dyn Pass>, wake: Wake, stop: StopSignal, backoff: Backoff) -> SchedulerHandle {
-    SchedulerHandle {
-        task: tokio::spawn(run(pass, wake, stop, backoff)),
-    }
+pub fn spawn(pass: Arc<dyn Pass>, wake: Wake, stop: StopSignal, backoff: Backoff) -> EngineTask {
+    EngineTask::run(run(pass, wake, stop, backoff))
 }
 
 // The poll falls due a poll interval after the last full pass, so journal passes, which diff only what they were told
-// of, and approval polls, which read only the personal scope, never put it off.
+// of, signals' passes, which diff no more, and approval polls, which read only the personal scope, never put it off.
 async fn run(pass: Arc<dyn Pass>, wake: Wake, stop: StopSignal, mut backoff: Backoff) {
-    let mut poll_at = tokio::time::Instant::now() + pass.poll_interval();
+    let mut full_at = tokio::time::Instant::now();
+    let mut pace = pass.poll_interval();
+    let mut poll_at = full_at + pace;
     // The code of the failure the passes are in, so a device offline for hours warns once, not on every retry.
     let mut failing: Option<&'static str> = None;
     loop {
@@ -207,10 +236,24 @@ async fn run(pass: Arc<dyn Pass>, wake: Wake, stop: StopSignal, mut backoff: Bac
                 wake.take();
                 PassReason::Poll
             }
+            // A slower pace counts from the last full pass, so one that comes and goes puts no poll off past it. A
+            // faster one starts at a random moment within it: a server that ends every stream does so for all devices at
+            // once, and they would poll in step from then on.
+            () = wake.0.pace.notified() => {
+                let was = std::mem::replace(&mut pace, pass.poll_interval());
+                poll_at = match pace.cmp(&was) {
+                    Ordering::Greater => full_at + pace,
+                    Ordering::Equal => poll_at,
+                    Ordering::Less => poll_at.min(tokio::time::Instant::now() + draw(pace)),
+                };
+                continue;
+            }
             why = wake.next() => why,
         };
         if why.covers_all() {
-            poll_at = tokio::time::Instant::now() + pass.poll_interval();
+            full_at = tokio::time::Instant::now();
+            pace = pass.poll_interval();
+            poll_at = full_at + pace;
         }
         if stop.is_stopped() {
             continue;

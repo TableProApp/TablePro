@@ -150,4 +150,56 @@ struct SyncDirtyMarkingTests {
 
         #expect(tracker.dirtyIds(for: .credentialProfile) == [edited.id.uuidString])
     }
+
+    @Test("A password kept at connect marks its connection, and a local-only one marks none")
+    func rememberedPasswordMarksItsConnection() {
+        let synced = TestFixtures.makeConnection()
+        var local = TestFixtures.makeConnection()
+        local.localOnly = true
+        #expect(connections.saveConnections([synced, local]))
+        tracker.clear()
+
+        #expect(connections.rememberPassword("typed", for: synced))
+        #expect(connections.rememberPassword("typed", for: local))
+
+        #expect(connections.loadPassword(for: synced.id) == "typed")
+        #expect(tracker.dirtyIds(for: .connection) == [synced.id.uuidString])
+    }
+
+    @Test("An SSH profile's secret edited alone marks the profile")
+    func sshProfileSecretMarksItsProfile() {
+        let storage = SSHProfileStorage(
+            keychain: keychain, syncJournal: tracker.journal, connectionStorage: connections
+        )
+        let profile = SSHProfile(name: "bastion", host: "bastion.internal", username: "deploy")
+        #expect(storage.addProfile(profile))
+        tracker.clear()
+
+        #expect(storage.updateProfile(profile))
+        #expect(tracker.dirtyIds(for: .sshProfile).isEmpty)
+        #expect(storage.saveSecret("rotated", .password, for: profile.id))
+        #expect(tracker.dirtyIds(for: .sshProfile) == [profile.id.uuidString])
+        tracker.clear()
+        storage.deleteSecret(.password, for: profile.id)
+
+        #expect(tracker.dirtyIds(for: .sshProfile) == [profile.id.uuidString])
+    }
+
+    @Test("A credential profile's password edited alone marks the profile, and a deleted profile stays deleted")
+    func credentialProfilePasswordMarksItsProfile() {
+        let storage = CredentialProfileStorage(
+            keychain: keychain, syncJournal: tracker.journal, connectionStorage: connections
+        )
+        let profile = CredentialProfile(name: "analyst", username: "analyst")
+        #expect(storage.addProfile(profile))
+        tracker.clear()
+
+        #expect(storage.savePassword("rotated", for: profile.id))
+        #expect(tracker.dirtyIds(for: .credentialProfile) == [profile.id.uuidString])
+        tracker.clear()
+        storage.deleteProfile(profile)
+
+        #expect(tracker.dirtyIds(for: .credentialProfile).isEmpty)
+        #expect(tracker.tombstonedIds(for: .credentialProfile) == [profile.id.uuidString])
+    }
 }

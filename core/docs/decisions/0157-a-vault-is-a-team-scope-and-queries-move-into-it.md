@@ -61,6 +61,15 @@ Two devices can each delete the copy the other counts on, and nothing conflicts 
 
 An editor sends the copy it opened with the edited one. A field the edit left alone keeps what a teammate made of it since. A field both changed is the usual conflict ([0051](0051-sync-protocol-and-record-rules.md)).
 
+A save can find the query gone from the vault:
+
+- **Deleted there, and nowhere else on this device:** an edit of the content opens Keep Mine or Keep Theirs, as 0051 says for an edit against a deletion.
+- **In another place this device reads,** as after a move: the save is refused with `item_gone` and writes nothing. The app still has the text and can save it as a new query.
+- **Deleted here, and not sent yet,** or only its order or folder changed: refused the same way.
+- **Saved offline and sent after the query moved:** there is nobody left to refuse, so it asks. Keep Mine saves the text in the vault under a new id, since the moved query has the old one. An item this device publishes from My Queries keeps its id, because a publish has one id in both places.
+
+A device that can't read the new place sees a deletion, so Keep Mine there brings the old id back.
+
 While a conflict is open, an edit of a field it asks about is refused, and so is any edit of an item one side deleted. The conflict holds the only copy of what the person wrote before. Its other fields can still be edited.
 
 A save writes its questions in the library first and in the state file after. The next save, answer or pass finishes an interrupted one before it does anything else.

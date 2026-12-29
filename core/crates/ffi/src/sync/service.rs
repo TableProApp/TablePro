@@ -333,9 +333,16 @@ impl SyncService {
         self.run(self.host.sync_now(why.into())).await
     }
 
-    // At once, for a pass the app asks for on its own; `sync_now` runs one now, past any retry delay.
+    // At once, for a pass the app asks for on its own; `sync_now` runs one now, past any retry delay. A network that came
+    // back is told here, which also opens a new event stream (core ADR 0159).
     pub fn wake(&self, why: PassReasonTag) {
         self.host.wake(why.into());
+    }
+
+    // An iOS or Android app says each time it comes to the front or leaves it: TablePro Sync hears of a change at once
+    // only while it is in front (core ADR 0159). Until the first call it is not. A desktop app never calls this.
+    pub fn set_in_front(&self, in_front: bool) {
+        self.host.set_in_front(in_front);
     }
 
     // Each running engine takes them; the iCloud engine reads a category turned on whole on its next fetch.

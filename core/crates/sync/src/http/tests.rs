@@ -106,14 +106,14 @@ fn server(
     (base, log)
 }
 
-struct Account {
+pub(super) struct Account {
     now: Mutex<SignedIn>,
-    rejected: AtomicUsize,
-    removed: Mutex<Vec<String>>,
+    pub(super) rejected: AtomicUsize,
+    pub(super) removed: Mutex<Vec<String>>,
 }
 
 impl Account {
-    fn at(api: &str) -> Arc<Self> {
+    pub(super) fn at(api: &str) -> Arc<Self> {
         Arc::new(Self {
             now: Mutex::new(SignedIn {
                 token: SecretString::from(TOKEN),

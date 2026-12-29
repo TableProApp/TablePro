@@ -4,6 +4,7 @@
 
 mod account;
 mod errors;
+mod events;
 mod wire;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -18,6 +19,7 @@ use tablepro_cloud_api::{ApiError, StepUpChallenge, dpop_nonce, dpop_nonce_chall
 use tablepro_keys::dpop::{DpopRequest, proof as dpop_proof};
 use tablepro_keys::encoding::{AccountId, KeyDeviceId, Origin, TeamId, Version};
 
+use crate::api::events::{EventStream, NoStream};
 use crate::api::ids::{Cursor, DeviceRowId, ScopeName};
 use crate::api::scopes::{ScopesAnswer, SignInMethod};
 use crate::api::transport::{
@@ -244,7 +246,10 @@ impl HttpTransport {
     }
 
     async fn token(&self) -> Result<SecretString, TransportError> {
-        let now = self.sign_in.signed_in().await?;
+        self.bound(self.sign_in.signed_in().await?)
+    }
+
+    fn bound(&self, now: SignedIn) -> Result<SecretString, TransportError> {
         if !self.binding.holds(&now.of) {
             return Err(TransportError::SignedOut);
         }
@@ -549,6 +554,10 @@ impl ServiceTransport for HttpTransport {
             }
             status => Err(self.refused(&token, status, &headers, &body).await),
         }
+    }
+
+    async fn events(&self, first_comment_within: Duration) -> Result<Box<dyn EventStream>, NoStream> {
+        self.open_events(first_comment_within).await
     }
 
     async fn revoke_key_device(&self, proof: DpopKey) -> Result<(), TransportError> {
