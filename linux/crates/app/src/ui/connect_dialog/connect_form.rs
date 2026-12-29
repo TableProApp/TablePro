@@ -950,6 +950,14 @@ mod tests {
         caps(&tablepro_driver_mssql::MssqlDriver)
     }
 
+    // Exercise integrated credentials even when the local driver was built without GSSAPI.
+    fn mssql_with_kerberos() -> DriverCapabilities {
+        DriverCapabilities {
+            auth_modes: &[AuthMode::Password, AuthMode::Kerberos],
+            ..mssql().clone()
+        }
+    }
+
     fn sqlite() -> &'static DriverCapabilities {
         caps(&tablepro_driver_sqlite::SqliteDriver)
     }
@@ -1115,13 +1123,23 @@ mod tests {
         let errors = form.validate(postgres()).err().expect("an unsupported login");
 
         assert!(errors.has(FormField::AuthMode), "{errors:?}");
-        assert!(mssql().supports(AuthMode::Kerberos));
+
         let kerberos = ConnectForm {
             auth: AuthMode::Kerberos,
             ..filled("mssql", mssql())
         };
-        let valid = kerberos.validate(mssql()).expect("SQL Server takes Kerberos");
-        assert!(matches!(network(&valid.target).1, Credentials::Integrated));
+        let supported = mssql().supports(AuthMode::Kerberos);
+        #[cfg(feature = "kerberos")]
+        assert!(supported, "the app enables Kerberos for SQL Server");
+
+        let result = kerberos.validate(mssql());
+        if supported {
+            let valid = result.expect("SQL Server takes Kerberos");
+            assert!(matches!(network(&valid.target).1, Credentials::Integrated));
+        } else {
+            let errors = result.err().expect("an unsupported login");
+            assert!(errors.has(FormField::AuthMode), "{errors:?}");
+        }
     }
 
     #[test]
@@ -1442,13 +1460,14 @@ mod tests {
 
     #[test]
     fn hidden_fields_are_omitted_from_request() {
-        let mut form = filled("mssql", mssql());
+        let sql_server = &mssql_with_kerberos();
+        let mut form = filled("mssql", sql_server);
         form.auth = AuthMode::Kerberos;
         form.tls.mode = TlsMode::Disable;
         form.tls.ca_file = Some(PathBuf::from("/etc/tls/ca.pem"));
         form.tls.server_name = "db.internal".to_owned();
 
-        let valid = form.validate(mssql()).expect("valid");
+        let valid = form.validate(sql_server).expect("valid");
         let (_, credentials, _, tls) = network(&valid.target);
         assert!(matches!(credentials, Credentials::Integrated), "a password was sent");
         assert_eq!(tls, &TlsConfig::disabled(), "Disable still carried TLS files");
@@ -1473,13 +1492,14 @@ mod tests {
 
     #[test]
     fn a_kerberos_form_saves_no_username_and_keeps_no_password() {
+        let sql_server = &mssql_with_kerberos();
         let form = ConnectForm {
             auth: AuthMode::Kerberos,
-            ..filled("mssql", mssql())
+            ..filled("mssql", sql_server)
         };
-        let valid = form.validate(mssql()).expect("valid");
+        let valid = form.validate(sql_server).expect("valid");
 
-        let entry = form.saved_connection(mssql(), &valid, Uuid::new_v4(), None);
+        let entry = form.saved_connection(sql_server, &valid, Uuid::new_v4(), None);
 
         assert_eq!(entry.username, "");
         assert_eq!(entry.auth_mode, AuthMode::Kerberos);
@@ -1712,13 +1732,14 @@ mod tests {
         form.remember_password = false;
         assert!(is_remove(&changes(&form, &original, postgres()).database_password));
 
-        let kerberos_original = saved_from(&filled("mssql", mssql()), mssql());
+        let sql_server = &mssql_with_kerberos();
+        let kerberos_original = saved_from(&filled("mssql", sql_server), sql_server);
         let kerberos = ConnectForm {
             auth: AuthMode::Kerberos,
-            ..ConnectForm::from_saved(&kerberos_original, mssql())
+            ..ConnectForm::from_saved(&kerberos_original, sql_server)
         };
-        let valid = kerberos.validate(mssql()).expect("valid");
-        let moved = kerberos.secret_changes(&kerberos_original, mssql(), &valid);
+        let valid = kerberos.validate(sql_server).expect("valid");
+        let moved = kerberos.secret_changes(&kerberos_original, sql_server, &valid);
         assert!(
             is_remove(&moved.database_password),
             "Password to Kerberos left the password stored"
