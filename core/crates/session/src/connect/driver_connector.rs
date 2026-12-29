@@ -341,7 +341,9 @@ mod tests {
         ConnectEnvironment, Credentials, DriverCapabilities, FileEndpoint, LivenessPolicy, NetworkEndpoint, TlsConfig,
         TransportKind, WorkspaceSettings,
     };
-    use tablepro_ssh::{SshAuth, SshConfig, SshDestination, SshRuntimeCell, SshServices};
+    use tablepro_ssh::{SshAuth, SshConfig, SshDestination};
+    #[cfg(unix)]
+    use tablepro_ssh::{SshRuntimeCell, SshServices};
     use tablepro_test_support::{ConnectionScript, FakeDriver, FakeReply};
     use uuid::Uuid;
 
@@ -355,6 +357,7 @@ mod tests {
         ..FakeDriver::NETWORK_CAPABILITIES
     };
 
+    #[cfg(unix)]
     fn connector() -> DriverConnector {
         let services = ConnectServices {
             environment: ConnectEnvironment::new("test"),
@@ -365,6 +368,35 @@ mod tests {
                 askpass_program: PathBuf::from("/nonexistent/tablepro-askpass"),
                 config_file: None,
             }),
+            liveness: LivenessPolicy::DESKTOP,
+        };
+        DriverConnector::new(services, Arc::new(DefaultDeadlines::new(LivenessPolicy::DESKTOP)))
+    }
+
+    #[cfg(not(unix))]
+    #[derive(Debug)]
+    struct NoSsh;
+
+    #[cfg(not(unix))]
+    impl crate::connect::SshTunnels for NoSsh {
+        fn open(
+            &self,
+            _config: &SshConfig,
+            _liveness: LivenessPolicy,
+            _interaction: CredentialInteraction,
+            _cancel: CancellationToken,
+        ) -> BoxFuture<'static, Result<Arc<dyn crate::connect::SshTunnel>, TransportError>> {
+            Box::pin(std::future::ready(Err(TransportError::Ssh(
+                tablepro_core::SshFailure::Internal,
+            ))))
+        }
+    }
+
+    #[cfg(not(unix))]
+    fn connector() -> DriverConnector {
+        let services = ConnectServices {
+            environment: ConnectEnvironment::new("test"),
+            ssh: Arc::new(NoSsh),
             liveness: LivenessPolicy::DESKTOP,
         };
         DriverConnector::new(services, Arc::new(DefaultDeadlines::new(LivenessPolicy::DESKTOP)))
