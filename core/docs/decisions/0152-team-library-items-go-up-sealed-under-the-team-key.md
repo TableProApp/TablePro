@@ -1,6 +1,6 @@
 # 0152: Team Library items go up sealed under the team key, and turning it on is one way
 
-- **Status**: Accepted; amends 0044, 0051, 0052, 0054, 0056, 0064, 0079, 0080, 0100, 0105, 0112 and 0114; who creates a team's keys amended by 0157
+- **Status**: Accepted; amends 0044, 0051, 0052, 0054, 0056, 0064, 0079, 0080, 0100, 0105, 0112 and 0114; who creates a team's keys amended by 0157; the library's state per vault amended by 0160; what a restart deletes and what stays readable amended by 0161
 - **Date**: 2026-12-26
 
 ## Context
