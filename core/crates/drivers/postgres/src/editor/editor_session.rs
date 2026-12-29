@@ -9,7 +9,7 @@ use tablepro_core::{
 };
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
-use tokio_util::sync::CancellationToken;
+use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
 use super::actor::{Command, session_actor};
 use super::notice_queue::{NOTICES_PER_RUN, notice_channel};
@@ -113,6 +113,10 @@ impl EditorSession for PgEditorSession {
 
     fn state(&self) -> EditorSessionState {
         self.status.state()
+    }
+
+    fn lost(&self) -> Option<WaitForCancellationFutureOwned> {
+        Some(self.status.lost())
     }
 
     fn database(&self) -> Option<String> {

@@ -18,7 +18,7 @@ use tablepro_core::{
     ServerNotice, SinkFlow, TransactionState, Truncation, UserSql, deadline_elapsed,
 };
 use tokio::time::Instant;
-use tokio_util::sync::CancellationToken;
+use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
 use crate::errors::{execution_error, use_keyspace_error};
 use crate::result_origin::SpecTable;
@@ -95,6 +95,10 @@ impl EditorSession for CqlEditorSession {
 
     fn state(&self) -> EditorSessionState {
         self.status.state()
+    }
+
+    fn lost(&self) -> Option<WaitForCancellationFutureOwned> {
+        Some(self.status.lost())
     }
 
     /// The run goes on a task of its own, so a dropped caller is a

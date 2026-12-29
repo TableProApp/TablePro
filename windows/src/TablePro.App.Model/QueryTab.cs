@@ -123,7 +123,9 @@ public sealed partial class QueryTab : IWorkspaceTab
     private readonly IQueryFileView? _files;
     private readonly IResultEditView? _resultView;
     private readonly TabWork _work = new();
+    private readonly Lock _lossWatchLock = new();
     private ITabEditor? _editor;
+    private CancellationTokenSource? _lossWatch;
 
     // The connection a move to another database leaves with what the tab had set up on it, open until a run opens one
     // there, so going back still has it.
@@ -738,6 +740,7 @@ public sealed partial class QueryTab : IWorkspaceTab
     private async Task CloseOnceAsync()
     {
         Stop();
+        StopWatchingEditor();
         await _work.CloseAsync().ConfigureAwait(true);
         DisposeRuns();
         _results.Clear();
@@ -964,12 +967,106 @@ public sealed partial class QueryTab : IWorkspaceTab
         }
 
         _editor = opened;
+        if (!_work.IsClosed)
+        {
+            WatchEditor(opened);
+        }
+
         if (opening is null)
         {
             _home ??= opened.Database;
         }
 
         await LeaveOldEditorAsync().ConfigureAwait(true);
+    }
+
+    private void WatchEditor(ITabEditor editor)
+    {
+        StopWatchingEditor();
+        var watch = new CancellationTokenSource();
+        lock (_lossWatchLock)
+        {
+            if (_work.IsClosed)
+            {
+                watch.Dispose();
+                return;
+            }
+
+            _lossWatch = watch;
+        }
+
+        _ = WatchLossAsync(editor, watch);
+    }
+
+    private void StopWatchingEditor()
+    {
+        CancellationTokenSource? watch;
+        lock (_lossWatchLock)
+        {
+            watch = _lossWatch;
+            _lossWatch = null;
+        }
+
+        if (watch is null)
+        {
+            return;
+        }
+
+        try
+        {
+            watch.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // WatchLossAsync already finished and disposed it.
+        }
+    }
+
+    private async Task WatchLossAsync(ITabEditor editor, CancellationTokenSource watch)
+    {
+        var token = watch.Token;
+        try
+        {
+            await editor.WaitForLossAsync(token).ConfigureAwait(true);
+            if (token.IsCancellationRequested || _work.IsClosed || _editor != editor || IsRunning)
+            {
+                return;
+            }
+
+            await _work.RunAsync(async _ =>
+            {
+                if (token.IsCancellationRequested || _work.IsClosed || _editor != editor || IsRunning)
+                {
+                    return;
+                }
+
+                await ReleaseLostEditorAsync().ConfigureAwait(true);
+            }).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (TableProException)
+        {
+            return;
+        }
+        catch (ObjectDisposedException) when (token.IsCancellationRequested || _work.IsClosed)
+        {
+            return;
+        }
+        finally
+        {
+            lock (_lossWatchLock)
+            {
+                if (ReferenceEquals(_lossWatch, watch))
+                {
+                    _lossWatch = null;
+                }
+            }
+
+            watch.Dispose();
+        }
     }
 
     // The sets the pane shows stay readable once their run is let go.
@@ -1171,6 +1268,7 @@ public sealed partial class QueryTab : IWorkspaceTab
             return false;
         }
 
+        StopWatchingEditor();
         _editor = null;
         if (!told && !loss.HeldNothing)
         {
@@ -1243,6 +1341,11 @@ public sealed partial class QueryTab : IWorkspaceTab
         {
             var back = database == leaving.Database;
             _editor = back ? leaving.Editor : null;
+            if (back)
+            {
+                WatchEditor(leaving.Editor);
+            }
+
             _leaving = back ? null : leaving with { Told = false };
             SetDatabase(database, switched: true);
             return;
@@ -1262,6 +1365,7 @@ public sealed partial class QueryTab : IWorkspaceTab
         catch (TableProException exception) when (IsUnsupported(exception.Error))
         {
             // The engine binds a connection to its database, so the next run opens one there.
+            StopWatchingEditor();
             _editor = null;
             if (editor.Held.Count > 0)
             {

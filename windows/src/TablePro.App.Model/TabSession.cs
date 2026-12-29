@@ -192,6 +192,9 @@ public interface ITabEditor : IAsyncDisposable
     // What went with the lost connection, null while it is there; it is never opened again by itself.
     SessionLoss? Loss { get; }
 
+    // Waits until the connection is lost while open; cancelled once the editor closes or the token cancels.
+    Task<SessionLoss> WaitForLossAsync(CancellationToken cancellationToken);
+
     ITabRun Run(string sql, QueryOptions options, CancellationToken cancellationToken);
 
     ITabScriptRun RunScript(
@@ -520,6 +523,9 @@ internal sealed class CoreTabEditor(QueryEditor editor) : ITabEditor
     public IReadOnlyList<SessionStateKind> Held => editor.Held;
 
     public SessionLoss? Loss => editor.Loss;
+
+    public Task<SessionLoss> WaitForLossAsync(CancellationToken cancellationToken) =>
+        editor.WaitForLossAsync(cancellationToken);
 
     public string? Database => editor.Database;
 

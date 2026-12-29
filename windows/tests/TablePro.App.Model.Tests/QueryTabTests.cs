@@ -201,6 +201,72 @@ public sealed class QueryTabTests
     }
 
     [Fact]
+    public async Task AnIdleTabDropsTransactionOpenWhenItsEditorIsLost()
+    {
+        _session.Script = _ => FakeRun.Rows(1, TransactionState.InTransaction);
+        await _tab.RunAsync();
+        var lost = Assert.Single(_session.Editors);
+        Assert.Equal(TransactionState.InTransaction, _tab.Transaction);
+
+        var disposed = new Gate();
+        lost.Disposing = disposed;
+        lost.Lose(new SessionLoss(true, []));
+        await disposed.Reached.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+        disposed.Open();
+
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(2);
+        while (_tab.Transaction != TransactionState.Idle && DateTime.UtcNow < deadline)
+        {
+            await Task.Yield();
+        }
+
+        Assert.Equal(1, lost.Disposals);
+        Assert.Equal(TransactionState.Idle, _tab.Transaction);
+
+        await _tab.RunAsync();
+
+        Assert.Single(lost.Runs);
+        Assert.Single(_session.Editors);
+        Assert.Contains("stopped, lost transaction", _view.Shown);
+    }
+
+    [Fact]
+    public async Task ClosingAnIdleTabCancelsLossWatchAndShowsNoLoss()
+    {
+        _session.Script = _ => FakeRun.Rows(1, TransactionState.InTransaction);
+        await _tab.RunAsync();
+        var editor = Assert.Single(_session.Editors);
+
+        await _tab.CloseAsync();
+        editor.Lose(new SessionLoss(true, []));
+
+        Assert.Equal(1, editor.Disposals);
+        Assert.Equal(1, editor.LossWatchCancellations);
+        Assert.DoesNotContain(_view.Shown, shown => shown.Contains("lost", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task LossDuringAnActiveRunFollowedByCloseCompletesWithoutDisposedError()
+    {
+        var reading = new Gate();
+        var run = FakeRun.Rows(1, TransactionState.InTransaction);
+        run.Reading = reading;
+        _session.Script = _ => run;
+        var running = _tab.RunAsync();
+        await reading.Reached;
+        var editor = Assert.Single(_session.Editors);
+
+        editor.Lose(new SessionLoss(true, []));
+        await Task.Yield();
+        reading.Open();
+        await running;
+        await _tab.CloseAsync();
+
+        Assert.Equal(1, editor.Disposals);
+        Assert.Equal(TransactionState.Idle, _tab.Transaction);
+    }
+
+    [Fact]
     public async Task ALostEditorWithNoTransactionIsReplacedAndTheRunGoesOn()
     {
         await _tab.RunAsync();

@@ -236,4 +236,83 @@ mod tests {
 
         assert!(editor.loss().expect("a loss").in_transaction);
     }
+
+    #[tokio::test]
+    async fn wait_for_loss_returns_at_once_when_already_lost() {
+        let (editor, connection) = opened(vec![done().leaving(TransactionState::InTransaction)]);
+        run(&editor, "BEGIN").await;
+        connection.lose();
+
+        let loss = tokio::time::timeout(std::time::Duration::from_secs(1), editor.wait_for_loss(None))
+            .await
+            .expect("wait_for_loss should return immediately")
+            .expect("a session loss");
+
+        assert!(loss.in_transaction);
+    }
+
+    #[tokio::test]
+    async fn wait_for_loss_wakes_when_an_idle_editor_is_lost() {
+        let (editor, connection) = opened(vec![done().leaving(TransactionState::InTransaction)]);
+        run(&editor, "BEGIN").await;
+        let editor = Arc::new(editor);
+        let waiter = {
+            let editor = editor.clone();
+            tokio::spawn(async move { editor.wait_for_loss(None).await })
+        };
+        tokio::task::yield_now().await;
+        assert!(!waiter.is_finished());
+
+        connection.lose();
+
+        let loss = tokio::time::timeout(std::time::Duration::from_secs(1), waiter)
+            .await
+            .expect("wait_for_loss should wake on lose")
+            .expect("waiter task should succeed")
+            .expect("a session loss");
+        assert!(loss.in_transaction);
+    }
+
+    #[tokio::test]
+    async fn wait_for_loss_returns_cancelled_when_token_cancels() {
+        let (editor, _connection) = opened(vec![]);
+        let editor = Arc::new(editor);
+        let cancel = crate::cancel_token::CancelToken::new();
+        let waiter = {
+            let editor = editor.clone();
+            let cancel = cancel.clone();
+            tokio::spawn(async move { editor.wait_for_loss(Some(cancel)).await })
+        };
+        tokio::task::yield_now().await;
+        assert!(!waiter.is_finished());
+
+        cancel.cancel();
+
+        let result = tokio::time::timeout(std::time::Duration::from_secs(1), waiter)
+            .await
+            .expect("wait_for_loss should stop on cancel")
+            .expect("waiter task should succeed");
+        assert!(matches!(result, Err(crate::error::CoreError::Cancelled)));
+    }
+
+    #[tokio::test]
+    async fn wait_for_loss_returns_cancelled_when_editor_closes() {
+        let (editor, _connection) = opened(vec![done().leaving(TransactionState::InTransaction)]);
+        run(&editor, "BEGIN").await;
+        let editor = Arc::new(editor);
+        let waiter = {
+            let editor = editor.clone();
+            tokio::spawn(async move { editor.wait_for_loss(None).await })
+        };
+        tokio::task::yield_now().await;
+        assert!(!waiter.is_finished());
+
+        editor.close().await.expect("close succeeds");
+
+        let result = tokio::time::timeout(std::time::Duration::from_secs(1), waiter)
+            .await
+            .expect("wait_for_loss should stop on close")
+            .expect("waiter task should succeed");
+        assert!(matches!(result, Err(crate::error::CoreError::Cancelled)));
+    }
 }

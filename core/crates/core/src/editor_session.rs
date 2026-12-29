@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use tokio_util::sync::WaitForCancellationFutureOwned;
 
 use crate::call_options::CallOptions;
 use crate::copy_in::{CopyInRows, CopyInSummary};
@@ -77,6 +78,12 @@ pub trait EditorSession: Send + Sync {
     fn id(&self) -> EditorSessionId;
 
     fn state(&self) -> EditorSessionState;
+
+    /// Resolves once the session is lost, for drivers that watch an idle
+    /// connection. `None` when the driver learns of loss only on the next call.
+    fn lost(&self) -> Option<WaitForCancellationFutureOwned> {
+        None
+    }
 
     /// Run the text as the user wrote it, streaming what comes back.
     ///

@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use tablepro_core::{EditorSessionState, LinkState, RowLimit};
+use tablepro_core::{LinkState, RowLimit};
 
 use crate::support::{CALL, connect, run_ok, session, start, statement, within};
 
@@ -60,13 +60,9 @@ async fn the_first_read_after_the_server_closed_every_idle_connection_answers() 
     )
     .await;
 
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while editor.state() != EditorSessionState::Lost {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .expect("the idle editor session to see its connection close");
+    tokio::time::timeout(Duration::from_secs(5), editor.lost().expect("a loss future"))
+        .await
+        .expect("the idle editor session to see its connection close");
     connection
         .query_bound(&select, RowLimit::EDITOR_DEFAULT, within(CALL))
         .await

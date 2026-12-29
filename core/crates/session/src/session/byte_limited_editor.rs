@@ -6,6 +6,7 @@ use tablepro_core::{
     ByteLimitSink, CallOptions, CopyInRows, CopyInSummary, DriverError, EditorSession, EditorSessionId,
     EditorSessionState, ResultSink, RunOptions, RunSummary, SessionHeldState, TransactionState, UserSql,
 };
+use tokio_util::sync::WaitForCancellationFutureOwned;
 
 // Every app opens its editor sessions here, so none can run one without the run's byte limit.
 pub(super) struct ByteLimitedEditor {
@@ -26,6 +27,10 @@ impl EditorSession for ByteLimitedEditor {
 
     fn state(&self) -> EditorSessionState {
         self.inner.state()
+    }
+
+    fn lost(&self) -> Option<WaitForCancellationFutureOwned> {
+        self.inner.lost()
     }
 
     async fn run(

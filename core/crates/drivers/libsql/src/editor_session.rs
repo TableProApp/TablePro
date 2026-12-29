@@ -10,7 +10,7 @@ use tablepro_core::{
 use tokio::sync::OwnedMutexGuard;
 use tokio::task::AbortHandle;
 use tokio::time::Instant;
-use tokio_util::sync::CancellationToken;
+use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
 use crate::editor_run::{EditorRun, Halt, Interrupt, SessionStream, Stop};
 use crate::endpoint::LibsqlEndpoint;
@@ -218,6 +218,10 @@ impl EditorSession for LibsqlEditorSession {
 
     fn state(&self) -> EditorSessionState {
         self.shared.status.state()
+    }
+
+    fn lost(&self) -> Option<WaitForCancellationFutureOwned> {
+        Some(self.shared.status.lost())
     }
 
     async fn run(

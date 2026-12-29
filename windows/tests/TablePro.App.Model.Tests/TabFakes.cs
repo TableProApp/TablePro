@@ -505,7 +505,40 @@ internal sealed class FakeEditor(FakeSession session) : ITabEditor
 
     public IReadOnlyList<SessionStateKind> Held { get; set; } = [];
 
+    private readonly TaskCompletionSource<SessionLoss> _lost =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     public SessionLoss? Loss { get; set; }
+
+    public int LossWatchCancellations { get; private set; }
+
+    public void Lose(SessionLoss loss)
+    {
+        Loss = loss;
+        _lost.TrySetResult(loss);
+    }
+
+    public Task<SessionLoss> WaitForLossAsync(CancellationToken cancellationToken)
+    {
+        if (Loss is { } loss)
+        {
+            return Task.FromResult(loss);
+        }
+
+        return _lost.Task.WaitAsync(cancellationToken).ContinueWith(
+            task =>
+            {
+                if (task.IsCanceled)
+                {
+                    LossWatchCancellations++;
+                }
+
+                return task.GetAwaiter().GetResult();
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+    }
 
     public Gate? Disposing { get; set; }
 

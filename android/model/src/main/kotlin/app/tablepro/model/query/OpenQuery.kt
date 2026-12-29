@@ -222,7 +222,25 @@ public class OpenQuery internal constructor(
             lose(line)
             if (state.value.lost != null) return null
         }
-        return Line(session, session.openEditor(database)).also { line = it }
+        return Line(session, session.openEditor(database)).also { opened ->
+            line = opened
+            opened.lossWatch =
+                process.launch {
+                    try {
+                        opened.editor.waitForLoss()
+                    } catch (_: CancellationException) {
+                        return@launch
+                    } catch (_: TableProException) {
+                        return@launch
+                    }
+                    turn.withLock {
+                        if (line === opened && opened.editor.loss() != null) {
+                            opened.lossWatch = null
+                            lose(opened)
+                        }
+                    }
+                }
+        }
     }
 
     private suspend fun finish(
@@ -275,6 +293,7 @@ public class OpenQuery internal constructor(
     private suspend fun hangUp() {
         val line = line ?: return
         this.line = null
+        line.lossWatch?.cancel()
         mutableState.update { it.copy(transaction = TransactionState.None, database = null) }
         try {
             line.editor.close()
@@ -292,6 +311,7 @@ public class OpenQuery internal constructor(
     private class Line(
         val session: DatabaseSession,
         val editor: QueryEditor,
+        var lossWatch: Job? = null,
     )
 
     private class EndedRun(
