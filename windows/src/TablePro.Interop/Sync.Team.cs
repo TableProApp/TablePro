@@ -342,17 +342,7 @@ public sealed partial class TableProSync
         ArgumentNullException.ThrowIfNull(queries);
         Native.TeamFolderArg[] folderArgs =
             [.. folders.Select(folder => new Native.TeamFolderArg(folder.Id, folder.Name, folder.ParentId, folder.SortOrder))];
-        Native.TeamQueryArg[] queryArgs =
-        [
-            .. queries.Select(query => new Native.TeamQueryArg(
-                query.Id,
-                query.Name,
-                query.Query,
-                query.Keyword,
-                query.FolderId,
-                query.ConnectionId,
-                query.SortOrder)),
-        ];
+        Native.TeamQueryArg[] queryArgs = [.. queries.Select(Mapping.Query)];
         return Mapping.Publish(await CoreCall.RunAsync(
             () => _service.PublishTeamSavedQueries(expected, teamId, folderArgs, queryArgs)).ConfigureAwait(false));
     }

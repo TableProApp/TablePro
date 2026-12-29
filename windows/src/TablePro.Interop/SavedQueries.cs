@@ -12,7 +12,8 @@ public sealed record SavedQuery(
     long Order,
     DateTimeOffset UpdatedAt);
 
-public sealed record SavedQueryFolder(Guid Id, string Name, Guid? ParentId, long Order);
+// ConnectionId is null for a folder shown in every connection.
+public sealed record SavedQueryFolder(Guid Id, string Name, Guid? ParentId, long Order, Guid? ConnectionId = null);
 
 public enum KeywordCheckKind
 {
@@ -77,8 +78,12 @@ public sealed class SavedQueries : IDisposable
                 Id(query.FolderId),
                 query.Order,
                 DateTimeOffset.FromUnixTimeMilliseconds(query.UpdatedAtMs)))],
-            [.. list.Folders.Select(folder =>
-                new SavedQueryFolder(Guid.Parse(folder.Id), folder.Name, Id(folder.ParentId), folder.Order))]);
+            [.. list.Folders.Select(folder => new SavedQueryFolder(
+                Guid.Parse(folder.Id),
+                folder.Name,
+                Id(folder.ParentId),
+                folder.Order,
+                Id(folder.ConnectionId)))]);
     }
 
     // Every connection's, as a publish to a team sends them.
