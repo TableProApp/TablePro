@@ -343,7 +343,7 @@ extension DatabaseManager {
               stored.credentialMode == .inline,
               stored.username == dialed.username,
               stored.dialedDestination.digest == destination,
-              storage.savePassword(password, for: dialed.id)
+              storage.rememberPassword(password, for: stored)
         else { return }
         guard stored.promptForPassword else { return }
         storage.mutateConnections(ids: [dialed.id]) { $0.promptForPassword = false }

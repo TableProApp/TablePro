@@ -546,23 +546,99 @@ fn a_save_is_one_write_with_what_the_state_file_still_needs() {
 fn a_move_that_waits_is_read_back_and_a_file_without_moves_opens() {
     let root = tempfile::tempdir().expect("tempdir");
     let store = TeamLibraryStore::new(&paths(&root), owner("o", "a"));
-    let arrival = TeamLibraryArrival {
+    let row = TeamLibraryMove {
         kind: TeamLibraryKind::Query,
         id: "q1".to_owned(),
         from: None,
         to: Some("team_a".to_owned()),
-        digest: "d".to_owned(),
+        source: "d".to_owned(),
+        wrote: Some("w".to_owned()),
+        accepted: None,
+        brought: Vec::new(),
+        ended: Some("quota_exceeded".to_owned()),
+        undone: true,
     };
     store
-        .put_items_blocking("team_a", vec![item(TeamLibraryKind::Query, "q1", "a")])
-        .expect("put");
-    store
-        .update_local_blocking("team_a", |local| local.arrivals.push(arrival.clone()))
-        .expect("local");
+        .save_with_ledger_blocking(
+            "team_a",
+            TeamLibrarySave {
+                items: vec![item(TeamLibraryKind::Query, "q1", "a")],
+                ..TeamLibrarySave::default()
+            },
+            |ledger| ledger.moves.push(row.clone()),
+        )
+        .expect("save");
     let reopened = TeamLibraryStore::new(&paths(&root), owner("o", "a"));
 
-    assert_eq!(reopened.local_blocking("team_a").expect("read").arrivals, [arrival]);
-    let old: TeamLibraryLocal = serde_json::from_value(json!({"team_id": "team_a"})).expect("an older file");
-    assert!(old.arrivals.is_empty());
-    assert!(serde_json::to_value(&old).expect("written").get("arrivals").is_none());
+    assert_eq!(reopened.moves_blocking().expect("read"), std::slice::from_ref(&row));
+    reopened.remove_team_blocking("team_a").expect("a lost team");
+    assert_eq!(
+        reopened.moves_blocking().expect("read"),
+        [row],
+        "the team's row outlives it"
+    );
+    let old: TeamLibraryDocument = serde_json::from_value(json!({"owner": owner("o", "a")})).expect("an older file");
+    assert!(old.moves.is_empty());
+    assert!(serde_json::to_value(&old).expect("written").get("moves").is_none());
+}
+
+// A move and a waiting team password are saved by different paths over one file.
+#[test]
+fn a_move_and_a_team_s_waiting_passwords_keep_each_other() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let store = TeamLibraryStore::new(&paths(&root), owner("o", "a"));
+    let agreed = TeamLibraryAgreed {
+        id: "e1".to_owned(),
+        fields: Some(json!({"v": 1})),
+    };
+    let left = TeamLibraryLeft {
+        id: "e2".to_owned(),
+        place: None,
+    };
+    let row = TeamLibraryMove {
+        kind: TeamLibraryKind::Query,
+        id: "q1".to_owned(),
+        from: Some("team_a".to_owned()),
+        to: None,
+        source: "d".to_owned(),
+        wrote: None,
+        accepted: None,
+        brought: Vec::new(),
+        ended: None,
+        undone: false,
+    };
+    let moved_in = TeamLibraryRef {
+        kind: TeamLibraryKind::Query,
+        id: "q2".to_owned(),
+    };
+    store
+        .update_ledger_blocking(|ledger| {
+            ledger.moves.push(row.clone());
+            ledger.local("team_a").moved_in.push(moved_in.clone());
+        })
+        .expect("a move");
+    store
+        .save_blocking("team_a", TeamLibrarySave::default(), |local| {
+            local.agreed_envelopes.push(agreed.clone());
+            local.left_envelopes.push(left.clone());
+        })
+        .expect("a password");
+    store
+        .save_with_ledger_blocking("team_a", TeamLibrarySave::default(), |ledger| {
+            ledger.moves[0].wrote = Some("w".to_owned());
+        })
+        .expect("the move goes on");
+
+    let reopened = TeamLibraryStore::new(&paths(&root), owner("o", "a"));
+    let local = reopened.local_blocking("team_a").expect("read");
+    assert_eq!(
+        (local.agreed_envelopes, local.left_envelopes),
+        (vec![agreed], vec![left])
+    );
+    assert_eq!(local.moved_in, [moved_in]);
+    let row = TeamLibraryMove {
+        wrote: Some("w".to_owned()),
+        ..row
+    };
+    assert_eq!(reopened.moves_blocking().expect("read"), [row]);
 }

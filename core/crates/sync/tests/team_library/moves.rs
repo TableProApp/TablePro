@@ -10,13 +10,14 @@ use serde_json::json;
 use tablepro_keys::encoding::TeamId;
 use tablepro_records::Kind;
 use tablepro_storage::saved_queries::SavedQuery;
-use tablepro_storage::{SavedQueryFolder, SavedQueryWrite, TeamLibraryArrival, TeamLibraryItem, TeamLibraryKind};
-use tablepro_sync::api::control::ConflictChoice;
-use tablepro_sync::api::ids::RecordKey;
+use tablepro_storage::{SavedQueryFolder, SavedQueryWrite, TeamLibraryItem, TeamLibraryKind, TeamLibraryMove};
+use tablepro_sync::api::control::{ConflictChoice, SyncControl};
+use tablepro_sync::api::ids::{RecordKey, ScopeName};
 use tablepro_sync::api::scopes::Role;
+use tablepro_sync::api::state::Standing;
 use tablepro_sync::api::team_library::{
-    LibraryPlace, QueryMove, QueryMoveAnswer, QueryMoveKeep, QueryMoveState, QueryMoveStatus, QueryMoved, TeamItemRef,
-    TeamLibraryControl,
+    LibraryPlace, QueryCopy, QueryMove, QueryMoveAnswer, QueryMoveKeep, QueryMoveSeen, QueryMoveState, QueryMoveStatus,
+    QueryMoved, TeamEdit, TeamItemRef, TeamLibraryControl, TeamPublish, TeamQuery,
 };
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::ScopeOwner;
@@ -25,23 +26,23 @@ use uuid::Uuid;
 use crate::harness::account;
 use crate::support::{Mac, folder, item, lower, owner, query, scope, server_fields, team, team_server, uuid};
 
-const FOLDER: TeamLibraryKind = TeamLibraryKind::Folder;
-const QUERY: TeamLibraryKind = TeamLibraryKind::Query;
-const MINE: LibraryPlace = LibraryPlace::Personal;
+pub const FOLDER: TeamLibraryKind = TeamLibraryKind::Folder;
+pub const QUERY: TeamLibraryKind = TeamLibraryKind::Query;
+pub const MINE: LibraryPlace = LibraryPlace::Personal;
 
-fn carry_pushes(mac: &Mac, count: usize) {
+pub fn carry_pushes(mac: &Mac, count: usize) {
     mac.device.wire.pushes_left.store(count, Ordering::SeqCst);
 }
 
-fn ours() -> LibraryPlace {
+pub fn ours() -> LibraryPlace {
     LibraryPlace::Team(team())
 }
 
-fn other_team() -> TeamId {
+pub fn other_team() -> TeamId {
     TeamId(Uuid::from_u128(0x0191_0000_0000_7000_8000_0000_0000_00BB))
 }
 
-fn personal_query(n: u128, name: &str, sql: &str, folder: Option<u128>) -> SavedQuery {
+pub fn personal_query(n: u128, name: &str, sql: &str, folder: Option<u128>) -> SavedQuery {
     SavedQuery {
         id: uuid(n),
         name: name.to_owned(),
@@ -56,7 +57,7 @@ fn personal_query(n: u128, name: &str, sql: &str, folder: Option<u128>) -> Saved
     }
 }
 
-fn personal_folder(n: u128, name: &str, parent: Option<u128>) -> SavedQueryFolder {
+pub fn personal_folder(n: u128, name: &str, parent: Option<u128>) -> SavedQueryFolder {
     SavedQueryFolder {
         id: uuid(n),
         connection_id: None,
@@ -68,7 +69,7 @@ fn personal_folder(n: u128, name: &str, parent: Option<u128>) -> SavedQueryFolde
     }
 }
 
-async fn save(mac: &Mac, folders: Vec<SavedQueryFolder>, queries: Vec<SavedQuery>) {
+pub async fn save(mac: &Mac, folders: Vec<SavedQueryFolder>, queries: Vec<SavedQuery>) {
     let write = SavedQueryWrite {
         queries,
         folders,
@@ -78,7 +79,7 @@ async fn save(mac: &Mac, folders: Vec<SavedQueryFolder>, queries: Vec<SavedQuery
 }
 
 // My Queries as name and text, folders first.
-async fn mine(mac: &Mac) -> Vec<(String, String)> {
+pub async fn mine(mac: &Mac) -> Vec<(String, String)> {
     let held = mac.saved.saved_queries().contents().await.unwrap();
     let mut out: Vec<(String, String)> = held
         .folders
@@ -96,7 +97,7 @@ async fn mine(mac: &Mac) -> Vec<(String, String)> {
     out
 }
 
-fn moving(from: LibraryPlace, to: LibraryPlace, items: &[(TeamLibraryKind, u128)]) -> QueryMove {
+pub fn moving(from: LibraryPlace, to: LibraryPlace, items: &[(TeamLibraryKind, u128)]) -> QueryMove {
     QueryMove {
         from,
         to,
@@ -105,25 +106,22 @@ fn moving(from: LibraryPlace, to: LibraryPlace, items: &[(TeamLibraryKind, u128)
     }
 }
 
-async fn run(mac: &Mac, request: QueryMove) -> QueryMoved {
+pub async fn run(mac: &Mac, request: QueryMove) -> QueryMoved {
     mac.device.sync.move_queries(request).await.unwrap()
 }
 
-async fn moves(mac: &Mac) -> Vec<QueryMoveStatus> {
+pub async fn moves(mac: &Mac) -> Vec<QueryMoveStatus> {
     mac.device.sync.query_moves().await.unwrap()
 }
 
-fn rows(mac: &Mac) -> Vec<TeamLibraryArrival> {
-    mac.store
-        .locals_blocking()
-        .unwrap()
-        .into_iter()
-        .flat_map(|local| local.arrivals)
-        .collect()
+pub fn rows(mac: &Mac) -> Vec<TeamLibraryMove> {
+    let mut rows = mac.store.moves_blocking().unwrap();
+    rows.retain(|row| row.ended.is_none());
+    rows
 }
 
 // None for a deleted query, whose tombstone keeps its fields.
-fn sql_in(server: &FakeServer, team: TeamId, n: u128) -> Option<String> {
+pub fn sql_in(server: &FakeServer, team: TeamId, n: u128) -> Option<String> {
     let stored = server.stored(ScopeOwner::Team(team), "library_query", &lower(n))?;
     if stored.deleted.is_some() {
         return None;
@@ -138,7 +136,7 @@ fn moved(count: u32) -> QueryMoved {
     }
 }
 
-async fn mac_with_query(server: &Arc<FakeServer>, dir: &Path) -> Mac {
+pub async fn mac_with_query(server: &Arc<FakeServer>, dir: &Path) -> Mac {
     let mac = Mac::new(server, "dev_mac", dir).await;
     save(&mac, Vec::new(), vec![personal_query(3, "Revenue", "select 1", None)]).await;
     mac
@@ -259,7 +257,7 @@ async fn killed_between_the_row_and_the_copy_the_team_keeps_the_query() {
     mac.device.sync().await;
     put_row(
         &mac,
-        TeamLibraryArrival {
+        TeamLibraryMove {
             from: row.to.clone(),
             to: None,
             ..row
@@ -277,7 +275,7 @@ async fn killed_between_the_row_and_the_copy_the_team_keeps_the_query() {
 }
 
 // The row a move that is still waiting left.
-async fn begun_row(mac: &Mac, request: QueryMove) -> TeamLibraryArrival {
+pub async fn begun_row(mac: &Mac, request: QueryMove) -> TeamLibraryMove {
     mac.device.sync().await;
     carry_pushes(mac, 0);
     run(mac, request).await;
@@ -285,13 +283,13 @@ async fn begun_row(mac: &Mac, request: QueryMove) -> TeamLibraryArrival {
     rows(mac).remove(0)
 }
 
-fn put_row(mac: &Mac, row: TeamLibraryArrival) {
+pub fn put_row(mac: &Mac, row: TeamLibraryMove) {
     mac.store
-        .update_local_blocking(&scope().wire(), |local| local.arrivals.push(row))
+        .update_ledger_blocking(|ledger| ledger.moves.push(row))
         .unwrap();
 }
 
-async fn edited_while_moving(server: &Arc<FakeServer>, dir: &Path) -> Mac {
+pub async fn edited_while_moving(server: &Arc<FakeServer>, dir: &Path) -> Mac {
     let mac = mac_with_query(server, dir).await;
     begun_row(&mac, moving(MINE, ours(), &[(QUERY, 3)])).await;
     mac.saved.saved_queries().set_query(uuid(3), "select 2").await.unwrap();
@@ -299,12 +297,36 @@ async fn edited_while_moving(server: &Arc<FakeServer>, dir: &Path) -> Mac {
     mac
 }
 
-fn answer(keep: QueryMoveKeep) -> QueryMoveAnswer {
+fn seen(state: &QueryMoveState) -> Option<(QueryCopy, QueryCopy, QueryMoveSeen)> {
+    let QueryMoveState::Differs { source, target, .. } = state else {
+        return None;
+    };
+    let seen = QueryMoveSeen {
+        source: source.digest.clone(),
+        target: target.digest.clone(),
+    };
+    Some((source.as_ref().clone(), target.as_ref().clone(), seen))
+}
+
+pub async fn asked(mac: &Mac) -> QueryMoveSeen {
+    seen(&moves(mac).await[0].state).unwrap().2
+}
+
+pub fn answer(keep: QueryMoveKeep, seen: Option<QueryMoveSeen>) -> QueryMoveAnswer {
     QueryMoveAnswer {
         item: item(QUERY, lower(3)),
         from: MINE,
         to: ours(),
+        seen,
         keep,
+    }
+}
+
+pub fn out(answer: QueryMoveAnswer) -> QueryMoveAnswer {
+    QueryMoveAnswer {
+        from: ours(),
+        to: MINE,
+        ..answer
     }
 }
 
@@ -315,22 +337,17 @@ async fn a_source_edited_during_the_move_keeps_both_until_the_team_s_copy_is_pic
     let mac = edited_while_moving(&server, dir.path()).await;
 
     let both = (mine(&mac).await, sql_in(&server, team(), 3));
-    let asked = moves(&mac).await;
-    let QueryMoveState::SourceChanged { source } = asked[0].state.clone() else {
-        panic!("{asked:?}");
-    };
+    let first = asked(&mac).await;
     mac.saved.saved_queries().set_query(uuid(3), "select 3").await.unwrap();
     let outdated = mac
         .device
         .sync
-        .answer_query_move(answer(QueryMoveKeep::Target { source }))
+        .answer_query_move(answer(QueryMoveKeep::Target, Some(first)))
         .await;
-    let QueryMoveState::SourceChanged { source } = moves(&mac).await[0].state.clone() else {
-        panic!("the question went away");
-    };
+    let now = asked(&mac).await;
     mac.device
         .sync
-        .answer_query_move(answer(QueryMoveKeep::Target { source }))
+        .answer_query_move(answer(QueryMoveKeep::Target, Some(now)))
         .await
         .unwrap();
     mac.device.sync().await;
@@ -349,13 +366,16 @@ async fn picking_the_edited_source_takes_the_team_s_copy_away() {
     let dir = tempfile::tempdir().unwrap();
     let mac = edited_while_moving(&server, dir.path()).await;
 
-    mac.device
+    let seen = asked(&mac).await;
+    let both = mac
+        .device
         .sync
-        .answer_query_move(answer(QueryMoveKeep::Source))
+        .answer_query_move(answer(QueryMoveKeep::Source, Some(seen)))
         .await
         .unwrap();
     mac.device.sync().await;
 
+    assert!(!both);
     assert_eq!(mine(&mac).await, [("Revenue".to_owned(), "select 2".to_owned())]);
     assert_eq!(sql_in(&server, team(), 3), None);
     assert!(rows(&mac).is_empty());
@@ -749,7 +769,14 @@ async fn an_edit_in_place_sends_the_named_query_and_removes_nothing() {
         .unwrap();
 
     let edited = sync
-        .save_team_queries(team(), Vec::new(), vec![query(3, "Renamed", Some(1))])
+        .save_team_queries(
+            team(),
+            Vec::new(),
+            vec![TeamEdit {
+                opened: Some(query(3, "Q", Some(1))),
+                edited: query(3, "Renamed", Some(1)),
+            }],
+        )
         .await
         .unwrap();
 
@@ -813,4 +840,494 @@ async fn of_a_team_this_account_lost_only_its_own_unsent_edits_are_copied() {
 
     let names: Vec<String> = mine(&mac).await.into_iter().map(|(name, _)| name).collect();
     assert_eq!(names, ["Unsent"]);
+}
+
+pub fn plant(server: &FakeServer, team: TeamId, kind: Kind, n: u128, fields: serde_json::Value) {
+    server.plant(ScopeOwner::Team(team), kind, &lower(n), fields);
+}
+
+pub fn revenue(sql: &str) -> serde_json::Value {
+    json!({"name": "Revenue", "query": sql, "sort_order": 0})
+}
+
+pub async fn mac_with(server: &Arc<FakeServer>, dir: &Path) -> Mac {
+    server.add_team(other_team(), &[(account(), Role::Editor)]);
+    let mac = Mac::new(server, "dev_mac", dir).await;
+    mac.device.sync().await;
+    mac
+}
+
+#[tokio::test]
+async fn a_query_that_would_stay_on_this_computer_does_not_leave_the_team() {
+    for standing in [Standing::Unknown, Standing::LocalOnly] {
+        let server = team_server(Role::Editor);
+        let mut fields = revenue("select 1");
+        fields["connection_client_id"] = json!(lower(8));
+        plant(&server, team(), Kind::LibraryQuery, 3, fields);
+        let dir = tempfile::tempdir().unwrap();
+        let mac = mac_with(&server, dir.path()).await;
+        mac.standings.set(uuid(8), standing);
+
+        let begun = run(&mac, moving(ours(), MINE, &[(QUERY, 3)])).await;
+        mac.device.sync().await;
+        let state = moves(&mac).await[0].state.clone();
+        let sent = sql_in(&server, team(), 3);
+        let undone = run(&mac, moving(MINE, ours(), &[(QUERY, 3)])).await;
+
+        let code = "sync.team_library.only_on_this_computer";
+        assert_eq!((begun.moved, begun.waiting), (0, 1), "{standing:?}");
+        assert_eq!(begun.problem.as_deref(), Some(code), "{standing:?}");
+        assert_eq!(state, QueryMoveState::Blocked { code: code.to_owned() }, "{standing:?}");
+        assert!(sent.is_some(), "{standing:?}");
+        assert_eq!((undone.moved, mine(&mac).await.len()), (1, 0), "{standing:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_publish_begun_before_the_move_ended_takes_nothing_of_it() {
+    let server = team_server(Role::Editor);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = mac_with(&server, dir.path()).await;
+    save(
+        &mac,
+        vec![personal_folder(1, "Reports", None)],
+        vec![personal_query(3, "Revenue", "select 1", Some(1))],
+    )
+    .await;
+    begun_row(&mac, moving(MINE, ours(), &[(QUERY, 3)])).await;
+    let publish = |queries| {
+        mac.device
+            .sync
+            .publish_team_saved_queries(team(), vec![folder(1, "Reports", None)], queries)
+    };
+
+    publish(vec![query(3, "Revenue", Some(1))]).await.unwrap();
+    let placed = server_fields(&server, "library_query", &lower(3)).unwrap();
+    publish(Vec::new()).await.unwrap();
+
+    assert_eq!(placed.get("folder_client_id"), None);
+    assert!(mine(&mac).await.iter().all(|(name, _)| name == "Reports"));
+    assert_eq!(sql_in(&server, team(), 3).as_deref(), Some("select 1"));
+}
+
+#[tokio::test]
+async fn undo_leaves_a_copy_the_team_already_had() {
+    let server = team_server(Role::Editor);
+    plant(&server, team(), Kind::LibraryQuery, 3, revenue("select 1"));
+    let dir = tempfile::tempdir().unwrap();
+    let mac = mac_with(&server, dir.path()).await;
+    let held = vec![
+        personal_query(3, "Revenue", "select 1", None),
+        personal_query(4, "Costs", "select 4", None),
+    ];
+    save(&mac, Vec::new(), held).await;
+    let both = [(QUERY, 3), (QUERY, 4)];
+    begun_row(&mac, moving(MINE, ours(), &both)).await;
+    assert_eq!(rows(&mac).len(), 2);
+    carry_pushes(&mac, 0);
+    let undone = run(&mac, moving(ours(), MINE, &both)).await;
+    carry_pushes(&mac, usize::MAX);
+    mac.device.sync().await;
+
+    assert_eq!(sql_in(&server, team(), 3).as_deref(), Some("select 1"));
+    assert_eq!(sql_in(&server, team(), 4), None);
+    assert_eq!(undone.moved, 1);
+    assert_eq!(undone.kept_both, [item(QUERY, lower(3))]);
+}
+
+#[tokio::test]
+async fn undo_leaves_a_copy_my_queries_already_had() {
+    let server = team_server(Role::Editor);
+    plant(&server, team(), Kind::LibraryQuery, 3, revenue("select 1"));
+    let dir = tempfile::tempdir().unwrap();
+    let mac = mac_with(&server, dir.path()).await;
+    save(&mac, Vec::new(), vec![personal_query(3, "Revenue", "select 1", None)]).await;
+    carry_pushes(&mac, 0);
+    run(&mac, moving(ours(), MINE, &[(QUERY, 3)])).await;
+
+    run(&mac, moving(MINE, ours(), &[(QUERY, 3)])).await;
+
+    assert_eq!(mine(&mac).await.len(), 1);
+}
+
+#[tokio::test]
+async fn keep_source_leaves_a_teammate_s_edit_of_the_target() {
+    let server = team_server(Role::Editor);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = edited_while_moving(&server, dir.path()).await;
+    let before = asked(&mac).await;
+    plant(&server, team(), Kind::LibraryQuery, 3, revenue("select 'theirs'"));
+    mac.device.sync().await;
+
+    let keep = |seen| {
+        mac.device
+            .sync
+            .answer_query_move(answer(QueryMoveKeep::Source, Some(seen)))
+    };
+    let outdated = keep(before).await;
+    let state = moves(&mac).await[0].state.clone();
+    let both = keep(seen(&state).unwrap().2).await.unwrap();
+    mac.device.sync().await;
+
+    assert_eq!(outdated.unwrap_err().code(), "sync.changed");
+    let QueryMoveState::Differs {
+        source_changed: true,
+        target_changed: true,
+        keeps_both: true,
+        ..
+    } = state
+    else {
+        panic!("{state:?}");
+    };
+    assert!(both);
+    assert_eq!(sql_in(&server, team(), 3).as_deref(), Some("select 'theirs'"));
+    assert_eq!(mine(&mac).await, [("Revenue".to_owned(), "select 2".to_owned())]);
+    assert!(rows(&mac).is_empty());
+}
+
+// The source is as it was, so before the row knew the target it went.
+#[tokio::test]
+async fn a_teammate_s_edit_of_the_target_is_asked_about_before_the_source_goes() {
+    let server = team_server(Role::Editor);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = mac_with_query(&server, dir.path()).await;
+    let row = begun_row(&mac, moving(MINE, ours(), &[(QUERY, 3)])).await;
+    mac.device.sync().await;
+    save(&mac, Vec::new(), vec![personal_query(3, "Revenue", "select 1", None)]).await;
+    put_row(&mac, row);
+    plant(&server, team(), Kind::LibraryQuery, 3, revenue("select 'theirs'"));
+
+    mac.device.sync().await;
+
+    assert_eq!(mine(&mac).await.len(), 1);
+    asked(&mac).await;
+}
+
+pub fn with_sql(sql: &str, name: &str) -> TeamQuery {
+    TeamQuery {
+        query: sql.to_owned(),
+        ..query(3, name, None)
+    }
+}
+
+pub async fn edit(mac: &Mac, opened: TeamQuery, edited: TeamQuery) -> TeamPublish {
+    let edit = TeamEdit {
+        opened: Some(opened),
+        edited,
+    };
+    mac.device
+        .sync
+        .save_team_queries(team(), Vec::new(), vec![edit])
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn an_edit_in_place_keeps_a_teammate_s_edit_of_another_field() {
+    let server = team_server(Role::Editor);
+    plant(&server, team(), Kind::LibraryQuery, 3, revenue("select 1"));
+    let dir = tempfile::tempdir().unwrap();
+    let mac = mac_with(&server, dir.path()).await;
+    plant(&server, team(), Kind::LibraryQuery, 3, revenue("select 'theirs'"));
+
+    edit(&mac, with_sql("select 1", "Revenue"), with_sql("select 1", "Renamed")).await;
+
+    let fields = server_fields(&server, "library_query", &lower(3)).unwrap();
+    assert_eq!(
+        (&fields["name"], &fields["query"]),
+        (&json!("Renamed"), &json!("select 'theirs'"))
+    );
+}
+
+#[tokio::test]
+async fn an_edit_of_the_text_a_teammate_changed_asks_and_keeps_both_texts() {
+    for (keep, left) in [
+        (ConflictChoice::KeepMine, "select 'mine'"),
+        (ConflictChoice::KeepTheirs, "select 'theirs'"),
+    ] {
+        let server = team_server(Role::Editor);
+        plant(&server, team(), Kind::LibraryQuery, 3, revenue("select 1"));
+        let dir = tempfile::tempdir().unwrap();
+        let mac = mac_with(&server, dir.path()).await;
+        plant(&server, team(), Kind::LibraryQuery, 3, revenue("select 'theirs'"));
+
+        let saved = edit(
+            &mac,
+            with_sql("select 1", "Revenue"),
+            with_sql("select 'mine'", "Renamed"),
+        )
+        .await;
+        let sent = sql_in(&server, team(), 3);
+        let open = mac.device.sync.conflicts().await.unwrap();
+        crate::support::resolve(&mac, RecordKey::new(scope(), Kind::LibraryQuery, lower(3)), keep).await;
+        mac.device.sync().await;
+
+        assert_eq!((saved.conflicts, sent.as_deref()), (1, Some("select 'theirs'")));
+        assert_eq!(open[0].fields, ["query"]);
+        let fields = server_fields(&server, "library_query", &lower(3)).unwrap();
+        assert_eq!((&fields["name"], &fields["query"]), (&json!("Renamed"), &json!(left)));
+    }
+}
+
+#[tokio::test]
+async fn an_edit_of_a_query_still_arriving_lets_the_move_end() {
+    let server = team_server(Role::Editor);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = mac_with_query(&server, dir.path()).await;
+    begun_row(&mac, moving(MINE, ours(), &[(QUERY, 3)])).await;
+    carry_pushes(&mac, 0);
+    edit(
+        &mac,
+        with_sql("select 1", "Revenue"),
+        with_sql("select 'edited'", "Revenue"),
+    )
+    .await;
+    carry_pushes(&mac, usize::MAX);
+
+    mac.device.sync().await;
+
+    assert_eq!(sql_in(&server, team(), 3).as_deref(), Some("select 'edited'"));
+    assert!(mine(&mac).await.is_empty());
+    assert!(rows(&mac).is_empty());
+}
+
+#[tokio::test]
+async fn a_publish_to_a_third_team_leaves_the_copy_it_published_before_the_move() {
+    let server = team_server(Role::Editor);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = mac_with(&server, dir.path()).await;
+    save(&mac, Vec::new(), vec![personal_query(3, "Revenue", "select 1", None)]).await;
+    let publish = |queries| {
+        mac.device
+            .sync
+            .publish_team_saved_queries(other_team(), Vec::new(), queries)
+    };
+    publish(vec![query(3, "Revenue", None)]).await.unwrap();
+    run(&mac, moving(MINE, ours(), &[(QUERY, 3)])).await;
+
+    publish(Vec::new()).await.unwrap();
+
+    assert!(sql_in(&server, other_team(), 3).is_some());
+}
+
+async fn clashing(server: &Arc<FakeServer>, dir: &Path) -> Mac {
+    let mut fields = revenue("select 1");
+    fields["keyword"] = json!("rev");
+    plant(server, team(), Kind::LibraryQuery, 3, fields);
+    let mac = mac_with(server, dir).await;
+    let mut held = personal_query(4, "Revenue", "select 4", None);
+    held.keyword = Some("rev".to_owned());
+    save(&mac, Vec::new(), vec![held]).await;
+    run(&mac, moving(ours(), MINE, &[(QUERY, 3)])).await;
+    mac.device.sync().await;
+    mac
+}
+
+#[tokio::test]
+async fn a_name_or_keyword_taken_in_my_queries_keeps_the_team_s_copy_and_shows_both() {
+    let server = team_server(Role::Editor);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = clashing(&server, dir.path()).await;
+
+    let state = moves(&mac).await[0].state.clone();
+    let (source, target, seen) = seen(&state).unwrap();
+    let kept = sql_in(&server, team(), 3);
+    mac.device
+        .sync
+        .answer_query_move(out(answer(QueryMoveKeep::Target, Some(seen))))
+        .await
+        .unwrap();
+    mac.device.sync().await;
+    mac.device.sync().await;
+
+    assert_eq!(
+        (source.name.as_str(), source.keyword.as_deref()),
+        ("Revenue", Some("rev"))
+    );
+    assert_eq!((target.name.as_str(), target.keyword.as_deref()), ("Revenue (2)", None));
+    assert!(
+        matches!(
+            state,
+            QueryMoveState::Differs {
+                target_changed: false,
+                keeps_both: false,
+                ..
+            }
+        ),
+        "{state:?}"
+    );
+    assert_eq!(kept.as_deref(), Some("select 1"));
+    assert_eq!(sql_in(&server, team(), 3), None);
+    assert_eq!(mine(&mac).await.len(), 2);
+}
+
+#[tokio::test]
+async fn a_renamed_copy_in_my_queries_goes_when_the_team_s_is_picked() {
+    let server = team_server(Role::Editor);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = clashing(&server, dir.path()).await;
+
+    let seen = asked(&mac).await;
+    let both = mac
+        .device
+        .sync
+        .answer_query_move(out(answer(QueryMoveKeep::Source, Some(seen))))
+        .await
+        .unwrap();
+    mac.device.sync().await;
+
+    assert!(!both);
+    assert_eq!(mine(&mac).await, [("Revenue".to_owned(), "select 4".to_owned())]);
+    assert_eq!(sql_in(&server, team(), 3).as_deref(), Some("select 1"));
+}
+
+#[tokio::test]
+async fn a_failed_write_to_my_queries_says_so_and_leaves_no_empty_folder() {
+    let server = team_server(Role::Editor);
+    plant(
+        &server,
+        team(),
+        Kind::LibraryFolder,
+        1,
+        json!({"name": "Reports", "sort_order": 0}),
+    );
+    let mut fields = revenue("select 1");
+    fields["folder_client_id"] = json!(lower(1));
+    plant(&server, team(), Kind::LibraryQuery, 3, fields);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = mac_with(&server, dir.path()).await;
+    *mac.refuse_personal.lock().unwrap() = Some(Kind::SavedQuery);
+
+    let failed = mac.device.sync.move_queries(moving(ours(), MINE, &[(FOLDER, 1)])).await;
+    mac.device.sync().await;
+    let left = mine(&mac).await;
+    *mac.refuse_personal.lock().unwrap() = None;
+    let again = run(&mac, moving(ours(), MINE, &[(FOLDER, 1)])).await;
+    mac.device.sync().await;
+
+    assert!(format!("{failed:?}").contains("disk full"), "{failed:?}");
+    assert_eq!(left, []);
+    assert!(sql_in(&server, team(), 3).is_none());
+    assert_eq!((again.moved, again.refused.len()), (2, 0));
+}
+
+#[tokio::test]
+async fn a_move_waiting_on_a_lapsed_plan_can_be_taken_back() {
+    let server = team_server(Role::Editor);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = mac_with_query(&server, dir.path()).await;
+    begun_row(&mac, moving(MINE, ours(), &[(QUERY, 3)])).await;
+    server.set_lapsed(true);
+    mac.device.sync().await;
+    let state = moves(&mac).await[0].state.clone();
+
+    let undone = mac.device.sync.move_queries(moving(ours(), MINE, &[(QUERY, 3)])).await;
+
+    let code = "sync.team_library.pull_only".to_owned();
+    assert_eq!(state, QueryMoveState::Blocked { code });
+    assert_eq!(undone.unwrap(), moved(1));
+    assert!(rows(&mac).is_empty());
+    assert_eq!((mine(&mac).await.len(), mac.items(QUERY).len()), (1, 0));
+}
+
+#[tokio::test]
+async fn a_refusal_as_the_source_team_is_lost_keeps_the_last_copy() {
+    let server = team_server(Role::Editor);
+    plant(&server, team(), Kind::LibraryQuery, 3, revenue("select 1"));
+    let dir = tempfile::tempdir().unwrap();
+    let mac = mac_with(&server, dir.path()).await;
+    begun_row(&mac, moving(ours(), LibraryPlace::Team(other_team()), &[(QUERY, 3)])).await;
+    server.limit_items(other_team(), Some(0));
+    server.set_role(team(), account(), None);
+
+    mac.device.sync().await;
+    mac.device.sync().await;
+
+    let held = mac.store.teams_blocking().unwrap();
+    let other = held
+        .iter()
+        .find(|held| held.team_id == ScopeName::Team(other_team()).wire())
+        .unwrap();
+    let copy = other.items.iter().find(|item| item.id == lower(3)).unwrap();
+    assert_eq!(copy.fields["query"], json!("select 1"));
+}
+
+#[tokio::test]
+async fn undoing_a_partly_finished_folder_puts_it_back_and_leaves_what_teammates_added() {
+    let server = team_server(Role::Editor);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = mac_with(&server, dir.path()).await;
+    save(
+        &mac,
+        vec![personal_folder(1, "Reports", None)],
+        vec![
+            personal_query(3, "Revenue", "select 1", Some(1)),
+            personal_query(4, "Costs", "select 4", Some(1)),
+        ],
+    )
+    .await;
+    begun_row(&mac, moving(MINE, ours(), &[(FOLDER, 1)])).await;
+    mac.saved.saved_queries().set_query(uuid(4), "select 44").await.unwrap();
+    mac.device.sync().await;
+    let mut late = revenue("select 5");
+    late["folder_client_id"] = json!(lower(1));
+    plant(&server, team(), Kind::LibraryQuery, 5, late);
+    mac.device.sync().await;
+    assert_eq!(mine(&mac).await.len(), 2, "Revenue has moved, Costs asks");
+
+    run(&mac, moving(ours(), MINE, &[(FOLDER, 1)])).await;
+    mac.device.sync().await;
+    mac.device.sync().await;
+
+    let held = mac.saved.saved_queries().contents().await.unwrap();
+    let back = held.queries.iter().find(|query| query.id == uuid(3)).unwrap();
+    assert_eq!(back.folder_id, Some(uuid(1)));
+    let team_folder = server.stored(owner(), "library_folder", &lower(1)).unwrap();
+    assert!(team_folder.deleted.is_none());
+}
+
+#[tokio::test]
+async fn why_a_move_ended_is_told_after_a_restart_until_it_is_dismissed() {
+    let server = team_server(Role::Editor);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = mac_with_query(&server, dir.path()).await;
+    mac.device.sync().await;
+    server.limit_items(team(), Some(0));
+    run(&mac, moving(MINE, ours(), &[(QUERY, 3)])).await;
+
+    let mac = mac.reopen(&server, "dev_mac", dir.path()).await;
+    mac.device.sync().await;
+    let told = moves(&mac).await;
+    mac.device
+        .sync
+        .dismiss_query_move(item(QUERY, lower(3)), MINE, ours())
+        .await
+        .unwrap();
+
+    let state = QueryMoveState::Refused {
+        code: "quota_exceeded".to_owned(),
+        kept_both: false,
+    };
+    assert_eq!((told.len(), &told[0].state), (1, &state));
+    assert!(moves(&mac).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_role_lost_in_the_source_team_keeps_both_and_says_so() {
+    let server = team_server(Role::Editor);
+    plant(&server, team(), Kind::LibraryQuery, 3, revenue("select 1"));
+    let dir = tempfile::tempdir().unwrap();
+    let mac = mac_with(&server, dir.path()).await;
+    begun_row(&mac, moving(ours(), MINE, &[(QUERY, 3)])).await;
+    server.set_role(team(), account(), Some(Role::Member));
+
+    mac.device.sync().await;
+    mac.device.sync().await;
+
+    let state = QueryMoveState::Refused {
+        code: "sync.team_library.not_writable".to_owned(),
+        kept_both: true,
+    };
+    assert_eq!(moves(&mac).await[0].state, state);
+    assert_eq!((mine(&mac).await.len(), mac.items(QUERY).len()), (1, 1));
 }
