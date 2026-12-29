@@ -6,7 +6,7 @@ use tablepro_core::script_run::SessionHold;
 use tablepro_core::sql_syntax::SessionStateKind;
 use tablepro_core::{CallOptions, EditorSession, EditorSessionOptions, EditorSessionState};
 use tablepro_session::{OperationError, Session};
-use tokio_util::sync::CancellationToken;
+use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
 /// The editor tab's own connection, shared with the run on the runtime.
 ///
@@ -336,6 +336,11 @@ impl EditorSessionSlot {
                 stale: stale.map(|open| open.editor),
             },
         }
+    }
+
+    /// Resolves as `EditorSession::lost` does, for the session the tab has.
+    pub fn lost(&self) -> Option<WaitForCancellationFutureOwned> {
+        lock(&self.state).open.as_ref().map(|open| open.editor.lost())
     }
 
     /// What the last run left on `editor`.
