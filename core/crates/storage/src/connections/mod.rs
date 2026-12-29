@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::document_problem::{DocumentProblem, DocumentProblemKind};
 use crate::error::StorageError;
-use crate::journal::{ChangeJournal, JournalSlot};
+use crate::journal::{ChangeJournal, JournalEntry, JournalSlot, RecordKind, RecordRef};
 use crate::store_identity::StoreIdentity;
 use crate::{ConnectionTag, ConnectionTagName};
 
@@ -135,6 +135,15 @@ impl ConnectionStore {
     /// The journal every later write tells, or none.
     pub fn set_journal(&self, journal: Option<Arc<dyn ChangeJournal>>) {
         self.inner.journal.set(journal);
+    }
+
+    // For a host that wrote or removed secrets of these connections, which the file does not hold: a sealed secret goes
+    // up with its connection's change (core ADR 0159).
+    pub fn secrets_changed(&self, ids: impl IntoIterator<Item = Uuid>) {
+        let written = JournalEntry::new(RecordKind::Connection).wrote(ids.into_iter().map(RecordRef::Id));
+        if !written.is_empty() {
+            self.inner.journal.notify(&[written]);
+        }
     }
 
     /// The file's identity, `None` until a build that stamps one writes it.

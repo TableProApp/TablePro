@@ -95,6 +95,12 @@ pub fn driver_names(platform: Platform) -> DriverNames {
     }
 }
 
+// A phone's app keeps no event stream in the background, and only the app knows where it is (core ADR 0159). `Platform`
+// names no Android, so the build says it.
+fn tells_when_in_front(platform: Platform) -> bool {
+    platform == Platform::Ios || cfg!(any(target_os = "ios", target_os = "android"))
+}
+
 impl OpenParts {
     fn fence_cloudkit(&mut self) {
         self.cloudkit = self.cloudkit.take().map(|inner| {
@@ -321,6 +327,7 @@ impl SyncHost {
         };
         let (first, waiting) = first_start(parts.link, &hosts, categories, mode, last).await;
         let slot = ServiceSlot::new(first, restart, waiting, kept);
+        slot.set_in_front(!tells_when_in_front(parts.config.platform));
         let (settle_done, settled) = tokio::sync::watch::channel(false);
         if matches!(mode, ServiceMode::TeamsOnly) {
             slot.forbid_personal();

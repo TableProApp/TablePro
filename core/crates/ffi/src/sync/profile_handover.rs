@@ -206,6 +206,7 @@ impl ProfileHandover {
 
     // Best effort: the connections stay linked either way.
     async fn put_back(&self, replaced: Vec<Replaced>) {
+        let connections: Vec<Uuid> = replaced.iter().map(|entry| entry.connection).collect();
         for entry in replaced.into_iter().rev() {
             let put = match &entry.before {
                 Some(before) => {
@@ -219,6 +220,7 @@ impl ProfileHandover {
                 tracing::warn!(code = error.code(), "a connection's secret was not put back");
             }
         }
+        self.store.secrets_changed(connections);
     }
 }
 

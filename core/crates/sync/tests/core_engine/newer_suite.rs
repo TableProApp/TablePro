@@ -14,7 +14,7 @@ use tablepro_sync::api::key_flows::{
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{HeldRow, KeyVersionState, Row, RowKey, RowRange, StoppedCause, Table};
 use tablepro_sync::api::team_encryption::TeamAccess;
-use tablepro_sync::api::team_library::{LibraryPlace, QueryMove, TeamLibraryControl, TeamLibraryError};
+use tablepro_sync::api::team_library::{LibraryPlace, TeamLibraryControl, TeamLibraryError};
 use tablepro_sync::keys::{Clock as _, SystemClock};
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::{ScopeOwner, StoredRecord};
@@ -22,7 +22,7 @@ use tablepro_sync_testing::service::{ScopeOwner, StoredRecord};
 use super::device::Device;
 use super::harness::{new_account, typed_back};
 use super::team_encryption::key_is;
-use super::team_library_sealed::{FIRST, QUERY, World, id, publish, query, shared_world, sql};
+use super::team_library_sealed::{FIRST, QUERY, SECOND, World, id, moving, publish, query, shared_world, sql};
 
 const NEWER: &str = "tp2";
 
@@ -919,18 +919,14 @@ async fn a_move_from_a_team_this_account_opens_nothing_of_says_to_update() {
     );
     editor.pass().await;
 
-    let refused = editor
-        .sync
-        .move_queries(QueryMove {
-            from: LibraryPlace::Team(team),
-            to: LibraryPlace::Personal,
-            folder: None,
-            items: Vec::new(),
-        })
-        .await;
+    let out = |query| moving(LibraryPlace::Team(team), LibraryPlace::Personal, query);
+    let opened_before = editor.sync.move_queries(out(FIRST)).await;
+    let never_opened = editor.sync.move_queries(out(SECOND)).await;
 
     assert_eq!(access(editor).await, Some(TeamAccess::UpdateNeeded));
-    assert_eq!(refused.unwrap_err().code(), TeamLibraryError::UpdateNeeded.code());
+    let code = TeamLibraryError::UpdateNeeded.code();
+    assert_eq!(opened_before.unwrap_err().code(), code);
+    assert_eq!(never_opened.unwrap().refused[0].1, code);
 }
 
 #[tokio::test]
