@@ -44,6 +44,16 @@ impl StopSignal {
         }
     }
 
+    pub(super) async fn running(&self) {
+        loop {
+            let changed = self.0.changed.notified();
+            if !self.is_stopped() {
+                return;
+            }
+            changed.await;
+        }
+    }
+
     pub async fn stopped(&self) {
         loop {
             let changed = self.0.changed.notified();
