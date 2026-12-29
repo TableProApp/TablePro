@@ -12,7 +12,7 @@ use tablepro_sync::adapters::store_journal::{Listening, StoreJournal};
 use tablepro_sync::api::control::SyncCategories;
 use tablepro_sync::api::{self as sync, DeviceSecrets, StateFiles};
 use tablepro_sync::cloudkit::LegacyMarks;
-use tablepro_sync::cloudkit::modify::copy_rows;
+use tablepro_sync::cloudkit::modify::tell_last_file;
 use tablepro_sync::engine::{EngineEvents, JournalObserver, QueryCarrier, SystemClock};
 use tablepro_sync::service::ServiceMode;
 
@@ -252,9 +252,8 @@ async fn read_last_icloud(
         }
     };
     if let (Some(carrier), Some(state)) = (carrier, &state) {
-        match copy_rows(state.as_ref(), true).await {
-            Ok(copy) => carrier.last_file(copy.bases),
-            Err(error) => tracing::warn!(code = error.code(), "the last iCloud file named no saved queries"),
+        if let Err(error) = tell_last_file(state.as_ref(), &carrier).await {
+            tracing::warn!(code = error.code(), "the last iCloud file named no saved queries");
         }
     }
     if let Some(marks) = marks

@@ -212,6 +212,13 @@ impl Mac {
         mac
     }
 
+    // The person unticks My Queries in iCloud's categories.
+    pub fn untick_my_queries(&self) {
+        if let Some(icloud) = &self.icloud {
+            icloud.sync.set_categories(Categories::new([]));
+        }
+    }
+
     // Nothing to do on a Mac that is not on iCloud.
     pub async fn icloud_pass(&self) -> Result<(), SyncError> {
         match &self.icloud {

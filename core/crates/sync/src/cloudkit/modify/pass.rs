@@ -29,13 +29,13 @@ use crate::api::ids::{KindName, RecordKey};
 use crate::api::legacy::LegacyMirror;
 use crate::api::state::{
     BaseRow, HeldReason, MovePhase, MoveRow, Provider, PushWait, Row, RowKey, RowRange, Standing, StateFiles,
-    StateIdentity, StateStore, SyncTrust, Table,
+    StateIdentity, StateStore, StateTxn, SyncTrust, Table,
 };
 use crate::cloudkit::fetch::{Categories, FetchReport, Fetcher, SCOPE, listed_key, read_everything_again};
 use crate::cloudkit::legacy::{Context, LegacyLink};
 use crate::engine::{
     Adapters, Clock, EngineEvents, Journal, JournalEntry, JournalIds, MY_QUERIES, Pass, QueryCarrier, StopSignal,
-    Waiting,
+    Waiting, Word,
 };
 use crate::moves::MoveFence;
 
@@ -153,15 +153,7 @@ pub struct CloudKitSync {
 // already started the refill a restored or replaced file owes, which the scope row then tracks.
 pub async fn copy_rows(state: &dyn StateStore, refill_begun: bool) -> Result<IcloudCopy, SyncError> {
     let mut txn = state.begin().await?;
-    let bases = txn
-        .scan(&RowRange::Scope(Table::Bases, SCOPE))
-        .await?
-        .into_iter()
-        .filter_map(|row| match row {
-            Row::Base(base) => Some(base),
-            _ => None,
-        })
-        .collect();
+    let bases = bases_in(txn.as_mut()).await?;
     let kept_off = txn
         .scan(&RowRange::ScopeKind(
             Table::Standing,
@@ -175,20 +167,10 @@ pub async fn copy_rows(state: &dyn StateStore, refill_begun: bool) -> Result<Icl
             _ => None,
         })
         .collect();
-    // A restored or replaced file's rows may be older than a record saved again since, until a refill read the zone.
-    let refills = (state.opened().sync_tables == SyncTrust::Refill && !refill_begun)
-        || matches!(txn.get(&RowKey::Scope(SCOPE)).await?, Some(Row::Scope(scope)) if scope.refill);
-    let deleted = if refills {
+    let deleted = if refills(state, txn.as_mut(), refill_begun).await? {
         BTreeSet::new()
     } else {
-        txn.scan(&RowRange::Scope(Table::ZoneDeletions, SCOPE))
-            .await?
-            .into_iter()
-            .filter_map(|row| match row {
-                Row::ZoneDeletion(row) => Some(row.key),
-                _ => None,
-            })
-            .collect()
+        deletions_in(txn.as_mut()).await?
     };
     Ok(IcloudCopy {
         account: None,
@@ -197,6 +179,44 @@ pub async fn copy_rows(state: &dyn StateStore, refill_begun: bool) -> Result<Icl
         kept_off,
         deleted,
     })
+}
+
+async fn bases_in(txn: &mut dyn StateTxn) -> Result<Vec<BaseRow>, SyncError> {
+    let rows = txn.scan(&RowRange::Scope(Table::Bases, SCOPE)).await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| match row {
+            Row::Base(base) => Some(base),
+            _ => None,
+        })
+        .collect())
+}
+
+async fn deletions_in(txn: &mut dyn StateTxn) -> Result<BTreeSet<RecordKey>, SyncError> {
+    let rows = txn.scan(&RowRange::Scope(Table::ZoneDeletions, SCOPE)).await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| match row {
+            Row::ZoneDeletion(row) => Some(row.key),
+            _ => None,
+        })
+        .collect())
+}
+
+// A restored or replaced file's rows may be older than a record saved again since, until a refill read the zone.
+async fn refills(state: &dyn StateStore, txn: &mut dyn StateTxn, begun: bool) -> Result<bool, SyncError> {
+    Ok((state.opened().sync_tables == SyncTrust::Refill && !begun)
+        || matches!(txn.get(&RowKey::Scope(SCOPE)).await?, Some(Row::Scope(scope)) if scope.refill))
+}
+
+// What an iCloud file from before sync was turned off still says of My Queries. One that waits for a refill says
+// nothing, so what relies on it waits too.
+pub async fn tell_last_file(state: &dyn StateStore, carrier: &QueryCarrier) -> Result<(), SyncError> {
+    let mut txn = state.begin().await?;
+    if !refills(state, txn.as_mut(), false).await? {
+        carrier.last_file(bases_in(txn.as_mut()).await?, deletions_in(txn.as_mut()).await?);
+    }
+    Ok(())
 }
 
 fn identity(account: &str) -> StateIdentity {
@@ -605,17 +625,20 @@ impl CloudKitSync {
                 };
             }
         }
-        let mut bases = Vec::new();
-        for row in txn.scan(&RowRange::Scope(Table::Bases, SCOPE)).await? {
-            if let Row::Base(base) = row {
-                bases.push(base);
-            }
-        }
+        let bases = bases_in(txn.as_mut()).await?;
+        let deleted = deletions_in(txn.as_mut()).await?;
         drop(txn);
         unsure.extend(report.fetch.waits.iter().map(|(key, _)| key.clone()));
         let categories = lock(&self.categories).clone();
         let kinds = MY_QUERIES.into_iter().filter(|kind| categories.syncs(*kind)).collect();
-        self.carrier.says(kinds, bases, unsure, &report.push.gone);
+        let word = Word {
+            kinds,
+            bases,
+            deleted,
+            unsure,
+            ..Word::default()
+        };
+        self.carrier.says(word, &report.push.gone);
         Ok(())
     }
 

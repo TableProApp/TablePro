@@ -708,8 +708,15 @@ impl ServiceSync {
             if word.kinds.contains(&record) {
                 reading.syncs(kind, &bases);
             }
-            let unsure = word.unsure.iter().filter(|key| key.kind.known() == Some(record));
+            let of_kind = |key: &&RecordKey| key.kind.known() == Some(record);
+            let unsure = word.unsure.iter().filter(of_kind);
             reading.held.extend(unsure.map(|key| named(kind, &key.record_id)));
+            // Saved again since, it is in the bases too, until the next fetch.
+            let deleted = word.deleted.iter().filter(of_kind);
+            let deleted = deleted.map(|key| named(kind, &key.record_id));
+            reading
+                .deleted
+                .extend(deleted.filter(|key| !reading.based.contains(key)));
         }
         reading.word = Some(word);
         Ok(reading)

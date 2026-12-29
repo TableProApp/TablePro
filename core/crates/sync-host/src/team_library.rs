@@ -523,13 +523,19 @@ pub async fn delete_other_team_library_data(
         .await
         .map_err(|failure| HostError::Task(failure.to_string()))?
         .unwrap_or_default();
-    if let Some(saved) = saved
-        && let Err(error) = keep_departed_queries(&saved, &departed).await
-    {
-        tracing::warn!(
-            code = error.code(),
-            "a query a move deleted could not be kept in My Queries"
-        );
+    match saved {
+        Some(saved) => {
+            if let Err(error) = keep_departed_queries(&saved, &departed).await {
+                tracing::warn!(
+                    code = error.code(),
+                    "a query a move deleted could not be kept in My Queries"
+                );
+            }
+        }
+        None if departed.iter().any(|record| record.from.is_none()) => {
+            tracing::warn!("My Queries are not open, so a query a move deleted is not kept there");
+        }
+        None => {}
     }
     tasks
         .spawn_blocking_task(move || tablepro_storage::delete_other_team_library_owners_blocking(&paths, keep.as_ref()))

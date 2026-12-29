@@ -27,11 +27,13 @@ enum By {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Word {
     // The pass that said it, by how many had begun.
-    pass: u64,
+    pub(crate) pass: u64,
     // The kinds iCloud syncs from here. The others are on this computer alone.
     pub(crate) kinds: Vec<Kind>,
     // What the carrier has, as this device last agreed on it.
     pub(crate) bases: Vec<BaseRow>,
+    // What it deleted, as its zone said.
+    pub(crate) deleted: BTreeSet<RecordKey>,
     // What it may have, and this device could not settle.
     pub(crate) unsure: BTreeSet<RecordKey>,
     // What this device deleted and iCloud then let go of, for as long as the app runs.
@@ -109,10 +111,11 @@ impl QueryCarrier {
     }
 
     // iCloud would still apply its deletions to what its last file agreed on, once it is turned on again.
-    pub fn last_file(&self, bases: Vec<BaseRow>) {
+    pub fn last_file(&self, bases: Vec<BaseRow>, deleted: BTreeSet<RecordKey>) {
         if self.0.by == By::ThisComputer {
             self.put(Word {
                 bases: of_my_queries(bases),
+                deleted,
                 ..Word::default()
             });
         }
@@ -134,9 +137,9 @@ impl QueryCarrier {
     }
 
     // `gone` is each record whose deletion the pass sent.
-    pub(crate) fn says(&self, kinds: Vec<Kind>, bases: Vec<BaseRow>, unsure: BTreeSet<RecordKey>, gone: &[RecordKey]) {
+    pub(crate) fn says(&self, word: Word, gone: &[RecordKey]) {
         if self.0.by == By::Icloud {
-            let bases = of_my_queries(bases);
+            let bases = of_my_queries(word.bases);
             let deleted_here = {
                 let mut held = self.held();
                 held.deleted_here.extend(gone.iter().cloned());
@@ -145,11 +148,9 @@ impl QueryCarrier {
                 held.deleted_here.clone()
             };
             self.put(Word {
-                kinds,
                 bases,
-                unsure,
                 deleted_here,
-                ..Word::default()
+                ..word
             });
         }
     }
@@ -235,7 +236,14 @@ mod tests {
 
     fn pass(carrier: &QueryCarrier) {
         carrier.begins();
-        carrier.says(MY_QUERIES.to_vec(), Vec::new(), BTreeSet::new(), &[]);
+        let kinds = MY_QUERIES.to_vec();
+        carrier.says(
+            Word {
+                kinds,
+                ..Word::default()
+            },
+            &[],
+        );
     }
 
     // Each engine wakes the other, so a wake nobody waits for would run them in turns for as long as the app is open.

@@ -21,14 +21,17 @@ use tablepro_core::credentials::SecretError;
 use tablepro_keys::encoding::{AccountId, Origin, TeamId};
 use tablepro_records::Kind;
 use tablepro_session::runtime::Tasks;
-use tablepro_storage::{SavedQueryDatabase, StoragePaths, TeamLibraryKind, TeamLibraryOwner, TeamLibraryStore};
-use tablepro_sync::api::control::SyncCategories;
-use tablepro_sync::api::ids::typeid;
+use tablepro_storage::{
+    SavedQueryDatabase, StoragePaths, TeamLibraryDeparted, TeamLibraryKind, TeamLibraryOwner, TeamLibraryStore,
+};
+use tablepro_sync::api::control::{PassReason, SyncCategories};
+use tablepro_sync::api::ids::{ScopeName, typeid};
 use tablepro_sync::api::scopes::Role;
+use tablepro_sync::api::state::{Row, RowRange, ScopeRow, StateIdentity, Table};
 use tablepro_sync::api::team_library::{
     LibraryPlace, QueryMove, QueryMoveState, QueryMoveStatus, TeamItemRef, TeamLibraryControl,
 };
-use tablepro_sync::api::{DeviceRowId, HostDeviceStore, StateFiles, TransportError};
+use tablepro_sync::api::{DeviceRowId, HostDeviceStore, StateFiles, SyncError, TransportError};
 use tablepro_sync::engine::EngineEvents;
 use tablepro_sync::http::{HttpTransport, SignIn, SignedInAs};
 use tablepro_sync::state::SqliteStateFiles;
@@ -194,6 +197,11 @@ impl Rig {
     }
 
     async fn open(&self, provider: SyncProvider, icloud_account: Option<&str>) -> Arc<SyncHost> {
+        self.open_with(provider, icloud_account, true).await
+    }
+
+    // `service`: TablePro Sync starts too.
+    async fn open_with(&self, provider: SyncProvider, icloud_account: Option<&str>, service: bool) -> Arc<SyncHost> {
         let account = account(self.dir.path());
         let http = HttpTransport::open(Arc::new(Bound), account.http_client())
             .await
@@ -222,14 +230,18 @@ impl Rig {
             library: None,
             history: None,
             saved_queries: Some(self.saved.clone()),
-            link: Ok(ServiceLink {
-                origin: Origin::parse(ORIGIN).unwrap(),
-                sign_in: "sign-in".to_owned(),
-                account: who(),
-                device_row: row.clone(),
-                transport: Arc::new(self.server.client(who(), row)),
-                binding: Some(http.binding().clone()),
-            }),
+            link: if service {
+                Ok(ServiceLink {
+                    origin: Origin::parse(ORIGIN).unwrap(),
+                    sign_in: "sign-in".to_owned(),
+                    account: who(),
+                    device_row: row.clone(),
+                    transport: Arc::new(self.server.client(who(), row)),
+                    binding: Some(http.binding().clone()),
+                })
+            } else {
+                Err(SyncError::NotAllowed { what: "sync offline" })
+            },
             session: Some("session".to_owned()),
             events: Arc::new(Nothing),
             team_library: Some(TeamLibraryHost {
@@ -253,6 +265,25 @@ impl Rig {
             account_id: who().to_wire(),
         };
         TeamLibraryStore::new(&self.paths, owner)
+    }
+
+    // As a file restored from a backup does.
+    async fn owe_a_refill(&self) {
+        let identity = StateIdentity::ICloud {
+            user_record_name: ICLOUD.to_owned(),
+        };
+        let state = self.files.open(identity).await.unwrap();
+        let mut txn = state.begin().await.unwrap();
+        for row in txn
+            .scan(&RowRange::Scope(Table::Scopes, ScopeName::Personal))
+            .await
+            .unwrap()
+        {
+            if let Row::Scope(scope) = row {
+                txn.put(Row::Scope(ScopeRow { refill: true, ..scope })).await.unwrap();
+            }
+        }
+        txn.commit().await.unwrap();
     }
 
     fn in_team(&self) -> bool {
@@ -384,4 +415,53 @@ async fn a_deletion_stays_watched_while_sync_is_off_and_comes_back_when_icloud_l
     assert_eq!(shown.len(), 1);
     assert_eq!(shown[0].state, QueryMoveState::CameBack);
     rig.close(host).await;
+}
+
+// The team took the deletion. Then an iCloud pass takes the query off this computer, and the person turns iCloud off
+// before the service runs again. A file that owes a refill says nothing until iCloud is on again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_query_icloud_removed_before_it_was_turned_off_comes_back() {
+    for refills in [false, true] {
+        let rig = Rig::new().await;
+        let host = rig.open(SyncProvider::ICloud, None).await;
+        move_to_mine(&host).await;
+        until("the team's copy went", async || !rig.in_team()).await;
+        until("nothing is watched", async || rig.watched() == 0).await;
+        rig.close(host).await;
+        // As when the service went offline right after the team took it.
+        let gone = TeamLibraryDeparted {
+            kind: TeamLibraryKind::Query,
+            id: query().id,
+            from: Some(ScopeName::Team(team()).wire()),
+            relies_on: None,
+            fields: json!({"name": "Revenue", "query": "select 1", "sort_order": 0}),
+        };
+        rig.store()
+            .update_ledger_blocking(|ledger| ledger.departed.push(gone))
+            .unwrap();
+        let name = rig.cloud.record_names(ICLOUD).remove(0);
+        rig.cloud.delete_elsewhere(ICLOUD, &name);
+        let host = rig.open_with(SyncProvider::ICloud, Some(ICLOUD), false).await;
+        host.wake(PassReason::Person);
+        until("iCloud removed it", async || rig.mine().await == 0).await;
+        rig.close(host).await;
+        if refills {
+            rig.owe_a_refill().await;
+        }
+
+        let host = rig.open(SyncProvider::Off, Some(ICLOUD)).await;
+        if refills {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            assert_eq!((rig.watched(), rig.in_team()), (1, false));
+            rig.close(host).await;
+            let host = rig.open(SyncProvider::ICloud, Some(ICLOUD)).await;
+            until("the team has it again", async || rig.in_team()).await;
+            rig.close(host).await;
+        } else {
+            until("the team has it again", async || rig.in_team()).await;
+            rig.close(host).await;
+        }
+
+        assert_eq!((rig.watched(), rig.mine().await), (0, 0));
+    }
 }
