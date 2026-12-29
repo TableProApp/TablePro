@@ -102,6 +102,7 @@ public sealed partial class SavedQueriesPane
             _saveWaits = null;
         }
 
+        var closes = false;
         (string Message, InfoBarSeverity Severity, Button? Action)? bar = null;
         if (library.IsPublishing)
         {
@@ -109,14 +110,17 @@ public sealed partial class SavedQueriesPane
         }
         else if (_teamFailure is { } failure)
         {
+            closes = true;
             bar = (failure, InfoBarSeverity.Error, null);
         }
         else if (_deletion is { } deletion)
         {
+            closes = true;
             bar = (deletion.Message, deletion.IsFailure ? InfoBarSeverity.Error : InfoBarSeverity.Warning, null);
         }
         else if (_outcome is { } outcome and not TeamPublishOutcome.Cancelled)
         {
+            closes = true;
             bar = (TeamText.Outcome(outcome), Severity(outcome), outcome is TeamPublishOutcome.Conflicts ? ResolveButton() : null);
         }
         else if (library.Conflicts.Count > 0)
@@ -131,6 +135,7 @@ public sealed partial class SavedQueriesPane
         }
         else if (_saveWaits is { } waits)
         {
+            closes = true;
             bar = (QueryMoveText.SaveWaits(waits.Code), InfoBarSeverity.Informational, null);
         }
         else if (library.Unsent.Count > 0)
@@ -155,8 +160,7 @@ public sealed partial class SavedQueriesPane
         }
 
         TeamBar.Visibility = Visibility.Visible;
-        TeamBar.IsClosable = !library.IsPublishing && (_teamFailure is not null || _deletion is not null
-            || _saveWaits is not null || _outcome is not null);
+        TeamBar.IsClosable = closes;
         TeamBar.Severity = shown.Severity;
         TeamBar.ActionButton = shown.Action;
         if (TeamBar.IsOpen && TeamBar.Message == shown.Message)
