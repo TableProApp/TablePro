@@ -21,20 +21,29 @@ internal enum TeamQuerySaving {
     private static let itemGone = "sync.team_library.item_gone"
     private static let inConflict = "sync.team_library.in_conflict"
 
+    // `refused` is what this editor sent last, when the team turned it down.
     static func save(
         _ edited: TeamQueryArg,
         origin: TeamQueryOrigin,
+        refused: TeamQueryArg? = nil,
         through library: TeamLibrary,
         note: @MainActor (TeamLibraryPublishing.Message) -> Void = { TeamLibraryPublishNotice.shared.message = $0 }
     ) async -> Outcome {
         if let block = await library.saveBlock(of: origin.teamID) { return .failed(reason(block)) }
+        var edited = edited
+        var opened = origin.argument
+        // The core keeps a refused save as this Mac's copy, so against the text from before it the next one would contest
+        // this person's own.
+        if case .refused = library.hold(teamID: origin.teamID, queryID: origin.id),
+           let current = library.content.query(rowID: origin.rowID) {
+            let base = TeamQueryOrigin(current).argument
+            edited = edited.rebased(onto: base, leavingWhatEquals: [opened, refused].compactMap { $0 })
+            opened = base
+        }
         do throws(SavedQueryFailure) {
-            guard library.content.query(rowID: origin.rowID) != nil || library.isWaiting(origin.teamID) else {
-                throw .code(itemGone)
-            }
             let result = try await library.saveTeamQuery(
                 edited,
-                opened: origin.argument,
+                opened: opened,
                 in: library.destination(origin.teamID)
             )
             switch result {
@@ -43,6 +52,7 @@ internal enum TeamQuerySaving {
                 switch library.hold(teamID: origin.teamID, queryID: origin.id) {
                 case .conflict: return .conflicts
                 case .refused(let code): throw .code(code)
+                case .unknown(let failure): throw .library(failure)
                 case nil: return .saved
                 }
             case .published, .publishedWithoutPasswords:
@@ -75,5 +85,24 @@ internal enum TeamQuerySaving {
         case .viewer: String(localized: "You can view this query, not change it.")
         case .unread(let failure): TeamLibraryPublishing.failureText(failure)
         }
+    }
+}
+
+private extension TeamQueryArg {
+    // A field equal in every one of `copies` is one the person left alone, and takes what `base` has.
+    func rebased(onto base: TeamQueryArg, leavingWhatEquals copies: [TeamQueryArg]) -> TeamQueryArg {
+        var next = self
+        func leave<Value: Equatable>(_ field: WritableKeyPath<TeamQueryArg, Value>) {
+            if copies.allSatisfy({ $0[keyPath: field] == self[keyPath: field] }) {
+                next[keyPath: field] = base[keyPath: field]
+            }
+        }
+        leave(\.name)
+        leave(\.query)
+        leave(\.keyword)
+        leave(\.folderId)
+        leave(\.connectionId)
+        leave(\.sortOrder)
+        return next
     }
 }

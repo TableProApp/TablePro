@@ -155,7 +155,8 @@ extension MainContentCommandActions {
         guard let coordinator else { return Set(victims.map(\.id)) }
         let onScreenId = coordinator.tabManager.selectedTabId
         guard await applyStagedStructureEdits(in: victims, besides: onScreenId) else { return [] }
-        guard await saveWorkOnScreen(onScreenId, among: victims) else { return [] }
+        let savedOnScreen = await saveWorkOnScreen(onScreenId, among: victims)
+        guard savedOnScreen || holdsOnlyTeamQuery(onScreenId) else { return [] }
 
         var closable: Set<UUID> = []
         var files: [(tab: QueryTab, url: URL)] = []
@@ -179,10 +180,16 @@ extension MainContentCommandActions {
             }
         }
         closable.formUnion(await saveFiles(files))
-        if let onScreenId, victims.contains(where: { $0.id == onScreenId }) {
+        if savedOnScreen, let onScreenId, victims.contains(where: { $0.id == onScreenId }) {
             closable.insert(onScreenId)
         }
         return closable
+    }
+
+    // One the team didn't take says nothing about the other tabs, so they are still saved.
+    private func holdsOnlyTeamQuery(_ tabId: UUID?) -> Bool {
+        guard let tab = coordinator?.tabManager.selectedTab, tab.id == tabId else { return false }
+        return tab.content.isTeamQueryDirty && !hasDataWork && !trailingPaneState.inspector.editState.hasEdits
     }
 
     // Always runs: a staged TRUNCATE and inspector edits belong to the connection, and only saveWork(onTab:) applies them.

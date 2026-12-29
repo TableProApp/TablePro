@@ -74,7 +74,8 @@ struct MainEditorContentView: View {
                 connectionId: connectionId,
                 favorite: nil,
                 initialQuery: item.query,
-                folders: []
+                folders: [],
+                onSaved: item.onSaved
             )
         }
         .sheet(isPresented: Binding(

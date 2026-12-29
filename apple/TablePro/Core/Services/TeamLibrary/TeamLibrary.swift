@@ -94,6 +94,9 @@ internal final class TeamLibrary: ObservableObject {
     private(set) var isContentCurrent = false
     private var roles: [String: TeamRoleTag?] = [:]
     private var readFailure: TeamLibraryFailure?
+    // Why `unsent` is an older reading, when it is one: nobody knows then whether the team took a save.
+    private(set) var unsentFailure: TeamLibraryFailure?
+    private var blockedSaveRead: Task<Void, Never>?
     let conflicts: TeamLibraryConflictsModel
 
     private let source: any TeamLibraryEngineSource
@@ -216,7 +219,7 @@ internal final class TeamLibrary: ObservableObject {
             let teams = try await engine.teamLibrary(expectedOwner: owner)
             // The teams show whatever else fails to read; the status and the edits keep their last reading.
             let statuses = (try? await engine.teamScopeStatus(expectedOwner: owner)) ?? lastStatuses
-            let unsent = (try? await engine.unsentTeamEdits(expectedOwner: owner)) ?? self.unsent
+            let unsent = await Self.unsentEdits(of: engine, for: owner)
             let moves = (try? await engine.queryMoves(expectedOwner: owner))?.map(QueryMoveEntry.init) ?? self.moves.entries
             var encryption: [String: TeamEncryptionStatus] = [:]
             for team in teams {
@@ -244,6 +247,18 @@ internal final class TeamLibrary: ObservableObject {
             if publishing == 0 {
                 status = .failed(TeamLibraryFailure(error))
             }
+        }
+    }
+
+    private static func unsentEdits(
+        of engine: any TeamLibraryEngine,
+        for owner: TeamLibraryOwnerArg
+    ) async -> Result<[UnsentTeamEditInfo], TeamLibraryFailure> {
+        do {
+            return .success(try await engine.unsentTeamEdits(expectedOwner: owner))
+        } catch {
+            logger.error("Reading the unsent Team Library edits failed: \(error.publicLogShape, privacy: .public)")
+            return .failure(TeamLibraryFailure(error))
         }
     }
 
@@ -411,19 +426,33 @@ internal final class TeamLibrary: ObservableObject {
     // Nil when this account can save to the team. The roles come from the first read of the teams, so it reads once more
     // before it says no.
     func saveBlock(of teamID: String) async -> TeamSaveBlock? {
-        var reading: Int
-        repeat {
-            if writableTeams.contains(where: { $0.id == teamID }) { return nil }
-            reading = generation + 1
-            await refresh()
-            // A read that started meanwhile drops this one's answer.
-        } while shownSession != nil && reading != generation
+        if writableTeams.contains(where: { $0.id == teamID }) { return nil }
+        await readForBlockedSaves()
         if writableTeams.contains(where: { $0.id == teamID }) { return nil }
         guard account.access.state.isSignedIn else { return .signedOut }
         guard shownSession != nil else { return .noSeat }
         guard isContentCurrent else { return .unread(readFailure ?? .offline) }
         guard let role = roles[teamID] else { return .noSeat }
         return role == nil ? .unread(.offline) : .viewer
+    }
+
+    // One read for every save that waits on it: a read each would drop the other's answer.
+    private func readForBlockedSaves() async {
+        if let blockedSaveRead {
+            await blockedSaveRead.value
+            return
+        }
+        let read = Task { @MainActor in
+            defer { blockedSaveRead = nil }
+            var reading: Int
+            repeat {
+                reading = generation + 1
+                await refresh()
+                // A read the engine's signal started meanwhile drops this one's answer.
+            } while shownSession != nil && reading != generation
+        }
+        blockedSaveRead = read
+        await read.value
     }
 
     // The core leaves an item whose id the team holds twice, in another case, so one still listed was not deleted.
@@ -720,6 +749,7 @@ internal final class TeamLibrary: ObservableObject {
         ownedTeamIDs = []
         roles = [:]
         readFailure = nil
+        unsentFailure = nil
         isContentCurrent = false
         teamNames = [:]
         status = .idle
@@ -730,13 +760,20 @@ internal final class TeamLibrary: ObservableObject {
     private func commit(
         teams: [TeamLibraryTeamInfo],
         statuses: [TeamScopeStatusInfo],
-        unsent: [UnsentTeamEditInfo],
+        unsent reading: Result<[UnsentTeamEditInfo], TeamLibraryFailure>,
         encryption: [String: TeamEncryptionStatus],
         moves: [QueryMoveEntry]
     ) {
         let next = TeamLibraryContent(teams: teams)
+        var unsent = self.unsent
+        var unsentFailure: TeamLibraryFailure?
+        switch reading {
+        case .success(let edits): unsent = edits
+        case .failure(let failure): unsentFailure = failure
+        }
         // An open tab follows the content and what holds its own save back, so the two are set before it hears of either.
-        let isNews = next != content || unsent != self.unsent || !isContentCurrent
+        let isNews = next != content || unsent != self.unsent || unsentFailure != self.unsentFailure || !isContentCurrent
+        self.unsentFailure = unsentFailure
         isContentCurrent = true
         readFailure = nil
         roles = Dictionary(teams.map { ($0.teamId, $0.role) }, uniquingKeysWith: { first, _ in first })

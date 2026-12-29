@@ -35,6 +35,13 @@ internal enum TeamLibraryDeletion {
             )
         }
 
+        // Nil once the query is gone or its team takes no changes, as when its plan ended.
+        @MainActor
+        static func query(rowID: String, in library: TeamLibrary) -> Self? {
+            guard let query = library.content.query(rowID: rowID), library.editableTeamIDs.contains(query.teamID) else { return nil }
+            return .query(query, teamName: { library.teamName(of: $0) })
+        }
+
         static func query(_ query: TeamLibraryQuery, teamName: (String) -> String?) -> Self {
             Self(
                 items: [Item(teamID: query.teamID, reference: TeamLibraryItemRef(kind: .query, id: query.id))],

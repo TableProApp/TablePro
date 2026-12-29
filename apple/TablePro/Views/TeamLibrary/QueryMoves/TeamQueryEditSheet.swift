@@ -65,15 +65,18 @@ internal struct TeamQueryEditSheet: View {
     @State private var isSaving = false
     @State private var failure: String?
     @State private var isGone = false
+    @State private var refused: TeamQueryArg?
+    @State private var newQuery: FavoriteDialogQuery?
+    @State private var isSavedAsNew = false
     @State private var showsConflicts = false
     @FocusState private var isNameFocused: Bool
 
     private let origin: TeamQueryOrigin
     private let folders: [TeamQueryFolderChoice]
-    private let saveAsNew: (String) -> Void
+    private let connectionId: UUID
 
-    init(query: TeamLibraryQuery, folders: [TeamLibraryFolder], saveAsNew: @escaping (String) -> Void) {
-        self.saveAsNew = saveAsNew
+    init(query: TeamLibraryQuery, folders: [TeamLibraryFolder], connectionId: UUID) {
+        self.connectionId = connectionId
         origin = TeamQueryOrigin(query)
         self.folders = TeamQueryFolderChoice.all(folders)
         _draft = State(initialValue: TeamQueryDraft(query))
@@ -124,8 +127,7 @@ internal struct TeamQueryEditSheet: View {
                     }
                     if isGone {
                         Button(String(localized: "Save as New Query…")) {
-                            saveAsNew(draft.query)
-                            dismiss()
+                            newQuery = FavoriteDialogQuery(query: draft.query) { isSavedAsNew = true }
                         }
                         .accessibilityIdentifier("team-query-save-as-new")
                     }
@@ -138,6 +140,10 @@ internal struct TeamQueryEditSheet: View {
         .sheet(isPresented: $showsConflicts, onDismiss: { dismiss() }) {
             TeamLibraryFieldConflictSheet(model: TeamLibrary.shared.conflicts)
         }
+        // Over this sheet, so a cancelled one leaves the text here.
+        .sheet(item: $newQuery, onDismiss: { if isSavedAsNew { dismiss() } }) { item in
+            FavoriteEditDialog(connectionId: connectionId, initialQuery: item.query, onSaved: item.onSaved)
+        }
     }
 
     private func save() {
@@ -145,7 +151,8 @@ internal struct TeamQueryEditSheet: View {
         failure = nil
         isGone = false
         Task {
-            let outcome = await TeamQuerySaving.save(draft.applied(to: origin), origin: origin, through: .shared)
+            let edited = draft.applied(to: origin)
+            let outcome = await TeamQuerySaving.save(edited, origin: origin, refused: refused, through: .shared)
             isSaving = false
             switch outcome {
             case .saved: dismiss()
@@ -154,7 +161,9 @@ internal struct TeamQueryEditSheet: View {
             case .gone(let reason):
                 failure = reason
                 isGone = true
-            case .failed(let reason): failure = reason
+            case .failed(let reason):
+                failure = reason
+                refused = edited
             }
         }
     }

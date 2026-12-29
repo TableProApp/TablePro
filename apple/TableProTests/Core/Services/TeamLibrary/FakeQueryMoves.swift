@@ -23,6 +23,12 @@ final class FakeQueryMoves: @unchecked Sendable {
         let copy: QueryMoveKeepTag
     }
 
+    // Where a query the team no longer has went.
+    enum Departure {
+        case moved
+        case deleted
+    }
+
     private let state = NSLock()
     private var held: Result<[QueryMoveStatusInfo], CoreError> = .success([])
     private var moveAnswer: Result<QueryMoveInfo, CoreError>?
@@ -30,17 +36,21 @@ final class FakeQueryMoves: @unchecked Sendable {
     private var saveAnswer: Result<TeamPublishInfo, CoreError> = .success(
         TeamPublishInfo(edits: 1, conflicts: 0, unsent: 0, problem: nil)
     )
+    private var departed: [String: Departure] = [:]
     private var gate: AsyncGate?
     private var saveGate: AsyncGate?
     private var asked: [Move] = []
     private var given: [Answer] = []
     private var dropped: [TeamLibraryItemRef] = []
     private var edits: [TeamQueryEditArg] = []
+    private var calls: [Int] = []
     private var copies: [TeamLibraryItemRef] = []
 
     var moves: [Move] { state.withLock { asked } }
     var answers: [Answer] { state.withLock { given } }
     var dismissed: [TeamLibraryItemRef] { state.withLock { dropped } }
+    // How many queries each save sent. One that is gone refuses the whole call.
+    var saveCalls: [Int] { state.withLock { calls } }
     var savedEdits: [TeamQueryEditArg] { state.withLock { edits } }
     var copied: [TeamLibraryItemRef] { state.withLock { copies } }
 
@@ -58,6 +68,10 @@ final class FakeQueryMoves: @unchecked Sendable {
 
     func answerSaves(with answer: Result<TeamPublishInfo, CoreError>) {
         state.withLock { saveAnswer = answer }
+    }
+
+    func depart(_ id: String, _ departure: Departure) {
+        state.withLock { departed[id] = departure }
     }
 
     // The next move waits at the gate before it answers.
@@ -103,10 +117,22 @@ final class FakeQueryMoves: @unchecked Sendable {
         let gate = state.withLock { () -> AsyncGate? in
             defer { saveGate = nil }
             edits += queries
+            calls.append(queries.count)
             return saveGate
         }
         await gate?.wait()
-        return try state.withLock { try saveAnswer.get() }
+        return try state.withLock {
+            for query in queries {
+                guard let departure = departed[query.edited.id] else { continue }
+                // The core's rule for a query gone from the team (ADR 0157, Editing in place): one in another place is
+                // refused, and a change of a deleted one asks. Its own tests are `save_gone.rs`.
+                guard departure == .deleted, query.opened?.query != query.edited.query else {
+                    throw TeamConflictFixture.failure("sync.team_library.item_gone")
+                }
+                return TeamPublishInfo(edits: 0, conflicts: 1, unsent: 0, problem: nil)
+            }
+            return try saveAnswer.get()
+        }
     }
 
     fileprivate func copy(_ items: [TeamLibraryItemRef]) -> [TeamLibraryItemRef] {

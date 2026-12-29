@@ -17,6 +17,7 @@ struct FavoritesOutlineDropTests {
     private final class Outline {
         let view = FavoritesNSOutlineView()
         let coordinator: FavoritesOutlineCoordinator<Text>
+        private let record = Record()
 
         init(_ input: FavoritesOutlineInput) {
             let log = record

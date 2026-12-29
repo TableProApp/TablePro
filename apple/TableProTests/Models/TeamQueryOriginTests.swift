@@ -68,7 +68,7 @@ struct TeamQueryOriginTests {
     }
 
     @Test("While the team doesn't have the last save, the library's text changes nothing in the tab", arguments: [
-        TeamQueryHold.conflict, TeamQueryHold.refused(code: "too_large")
+        TeamQueryHold.conflict, TeamQueryHold.refused(code: "too_large"), TeamQueryHold.unknown(.stateUnreadable)
     ])
     func heldSave(hold: TeamQueryHold) {
         let origin = TeamQueryOrigin(QueryMoveFixture.teamQuery("q1"))

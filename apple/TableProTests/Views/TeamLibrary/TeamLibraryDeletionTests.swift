@@ -34,6 +34,21 @@ struct TeamLibraryDeletionTests {
         return fixture
     }
 
+    @Test("A query of a team whose plan ended can't be deleted, though this account's role could")
+    func endedPlanDeletesNothing() async throws {
+        let fixture = try await Self.fixture()
+        let row = TeamLibraryID.row(teamID: TeamLibraryFixture.team, id: "q1")
+        #expect(TeamLibraryDeletion.Request.query(rowID: row, in: fixture.library)?.items == [Self.item(.query, "q1")])
+
+        fixture.engine.hold(statuses: [TeamScopeStatusInfo(
+            teamId: TeamLibraryFixture.team, lastSyncedMs: nil, pullOnly: true, writeForbidden: false, problem: nil
+        )])
+        await fixture.library.refresh()
+
+        #expect(fixture.library.writableTeams.contains { $0.id == TeamLibraryFixture.team })
+        #expect(TeamLibraryDeletion.Request.query(rowID: row, in: fixture.library) == nil)
+    }
+
     @Test("Cancel deletes nothing")
     func cancelDeletesNothing() async throws {
         let fixture = try await Self.fixture()

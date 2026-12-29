@@ -27,8 +27,6 @@ internal struct QueriesNavigatorView: View {
     @State private var showsTeamLibraryConflicts = false
     @State private var moveToAnswer: QueryMoveEntry?
     @State private var teamQueryToEdit: TeamLibraryQuery?
-    // The text of a team query that is gone, for the sheet that follows once Edit… closed.
-    @State private var textToKeep: String?
     let connectionId: UUID
     @ObservedObject private var sharedSidebarState: SharedSidebarState
     private var coordinator: MainContentCoordinator?
@@ -113,10 +111,12 @@ internal struct QueriesNavigatorView: View {
         .sheet(item: $moveToAnswer) { entry in
             QueryMoveAnswerSheet(entry: entry, databaseType: databaseType)
         }
-        .sheet(item: $teamQueryToEdit, onDismiss: saveKeptText) { query in
-            TeamQueryEditSheet(query: query, folders: teamLibrary.content.folders.filter { $0.teamID == query.teamID }) {
-                textToKeep = $0
-            }
+        .sheet(item: $teamQueryToEdit) { query in
+            TeamQueryEditSheet(
+                query: query,
+                folders: teamLibrary.content.folders.filter { $0.teamID == query.teamID },
+                connectionId: connectionId
+            )
         }
         .sheet(item: $linkedMetadataTarget) { file in
             LinkedFavoriteMetadataDialog(
@@ -176,16 +176,10 @@ internal struct QueriesNavigatorView: View {
     }
 
     private func deleteTeamQuery(id: String) {
-        guard let query = teamLibrary.content.query(rowID: id), teamLibrary.editableTeamIDs.contains(query.teamID) else { return }
-        TeamLibraryDeletion.run(.query(query, teamName: { teamLibrary.teamName(of: $0) }), showConflicts: {
+        guard let request = TeamLibraryDeletion.Request.query(rowID: id, in: teamLibrary) else { return }
+        TeamLibraryDeletion.run(request, showConflicts: {
             showsTeamLibraryConflicts = true
         })
-    }
-
-    private func saveKeptText() {
-        guard let text = textToKeep else { return }
-        textToKeep = nil
-        viewModel.createFavorite(query: text)
     }
 
     private func move(_ request: QueryMoveRequest, undoManager: UndoManager?, window: NSWindow?) {

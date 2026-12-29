@@ -39,6 +39,10 @@ struct TeamQueryTabTests {
     private static func open(_ query: String = "select 1") async throws -> Window {
         let fixture = try await TeamLibraryFixture(engine: FakeTeamLibraryEngine(teams: [team(query)]))
         try await fixture.start()
+        return open(over: fixture)
+    }
+
+    private static func open(over fixture: TeamLibraryFixture) -> Window {
         let connection = TestFixtures.makeConnection(database: "db_a")
         let coordinator = SessionStateFactory.create(connection: connection, payload: nil).coordinator
         coordinator.teamLibrary = fixture.library
@@ -150,26 +154,83 @@ struct TeamQueryTabTests {
 
         #expect(sut.tabs[0].content.isTeamQueryDirty)
         #expect(offers == ["Save to My Queries…"])
+
+        engine.moveBook.answerSaves(with: .success(TeamPublishInfo(edits: 1, conflicts: 0, unsent: 0, problem: nil)))
+        sut.type("select 3")
+        _ = await sut.actions.saveTeamQuery(onTab: sut.tabs[0].id)
+        #expect(engine.moveBook.savedEdits.map(\.opened?.query) == ["select 1", "select 2"])
     }
 
-    @Test("A query that left the team keeps its text and offers to save it as a new one")
+    @Test("While the unsent changes can't be read, a tab stays unsaved though the library shows its text")
+    func unknownSave() async throws {
+        let sut = try await Self.open()
+        defer { sut.coordinator.teardown() }
+        let engine = sut.fixture.engine
+        sut.actions.offerQueryCopy = { _, _, _, _ in false }
+        engine.failUnsentReads(with: TeamConflictFixture.failure("sync.state.integrity"))
+        engine.moveBook.answerSaves(with: .success(TeamPublishInfo(edits: 0, conflicts: 0, unsent: 0, problem: nil)))
+        engine.hold(teams: [Self.team("select 2")])
+        sut.type("select 2")
+
+        #expect(await sut.actions.saveTeamQuery(onTab: sut.tabs[0].id) == false)
+        sut.coordinator.followTeamQueries()
+        #expect(sut.tabs[0].content.isTeamQueryDirty)
+    }
+
+    @Test("A query that moved away offers its text as it is now, and stays unsaved until that is a new query")
     func goneQuery() async throws {
         let sut = try await Self.open()
         defer { sut.coordinator.teardown() }
-        sut.fixture.engine.moveBook.answerSaves(with: .failure(TeamConflictFixture.failure("sync.team_library.item_gone")))
+        let gate = AsyncGate()
+        sut.fixture.engine.moveBook.depart("q1", .moved)
+        sut.fixture.engine.moveBook.holdNextSave(at: gate)
         var offers: [String] = []
         sut.actions.offerQueryCopy = { _, _, button, _ in
             offers.append(button)
             return true
         }
         sut.type("select 2")
+        let save = Task { await sut.actions.saveTeamQuery(onTab: sut.tabs[0].id) }
+        await gate.arrived(1)
+        sut.type("select 3")
+        await gate.open()
 
-        #expect(await sut.actions.saveTeamQuery(onTab: sut.tabs[0].id) == false)
-
+        #expect(await save.value == false)
         #expect(offers == ["Save as New Query…"])
-        #expect(sut.tabs[0].content.query == "select 2")
+        let dialog = try #require(sut.coordinator.favoriteDialogQuery)
+        #expect(dialog.query == "select 3")
+        #expect(sut.tabs[0].content.isTeamQueryDirty)
+
+        dialog.onSaved()
+        #expect(sut.tabs[0].content.query == "select 3")
         #expect(sut.tabs[0].content.teamOrigin == nil)
+        #expect(!sut.tabs[0].content.isDocumentDirty)
+    }
+
+    @Test("In a close of several tabs, a second query that is gone leaves the first one's dialog alone and stays open")
+    func twoGoneQueries() async throws {
+        let sut = try await Self.open()
+        defer { sut.coordinator.teardown() }
+        let second = QueryMoveFixture.teamQuery("q2", team: TeamLibraryFixture.team)
+        sut.coordinator.tabManager.addTab(
+            initialQuery: "select 1", title: "Users", databaseName: "db_a", teamOrigin: TeamQueryOrigin(second)
+        )
+        sut.coordinator.tabManager.addTab(initialQuery: "", databaseName: "db_a")
+        sut.fixture.engine.moveBook.depart("q1", .moved)
+        sut.fixture.engine.moveBook.depart("q2", .moved)
+        sut.actions.confirmSaveChanges = { _, _ in .save }
+        sut.actions.offerQueryCopy = { _, _, _, _ in true }
+        sut.type("select 2")
+        sut.type("select 3", inTab: 1)
+
+        guard case .close(let closing) = await sut.actions.resolveUnsavedWork(in: sut.tabs) else {
+            Issue.record("Nothing closes")
+            return
+        }
+
+        #expect(closing == [sut.tabs[2].id])
         #expect(sut.coordinator.favoriteDialogQuery?.query == "select 2")
+        #expect(sut.tabs[1].content.isTeamQueryDirty)
     }
 
     // MARK: - Close
@@ -212,7 +273,86 @@ struct TeamQueryTabTests {
         #expect(await sut.actions.resolveUnsavedWork(in: sut.tabs) == .close(Set(sut.tabs.map(\.id))))
     }
 
+    @Test("Of three tabs saved together, one query that is gone keeps its tab, and the other two are saved one by one", arguments: [
+        0, 2
+    ])
+    func oneGoneOfThree(gone: Int) async throws {
+        let sut = try await Self.open()
+        defer { sut.coordinator.teardown() }
+        for id in ["q2", "q3"] {
+            let query = QueryMoveFixture.teamQuery(id, team: TeamLibraryFixture.team)
+            sut.coordinator.tabManager.addTab(
+                initialQuery: "select 1", title: id, databaseName: "db_a", teamOrigin: TeamQueryOrigin(query)
+            )
+        }
+        for index in 0..<3 {
+            sut.type("select \(index + 2)", inTab: index)
+        }
+        let book = sut.fixture.engine.moveBook
+        book.depart("q\(gone + 1)", .moved)
+        sut.actions.confirmSaveChanges = { _, _ in .save }
+        sut.actions.offerQueryCopy = { _, _, _, _ in true }
+
+        guard case .close(let closing) = await sut.actions.resolveUnsavedWork(in: sut.tabs) else {
+            Issue.record("Nothing closes")
+            return
+        }
+
+        #expect(closing == Set(sut.tabs.indices.filter { $0 != gone }.map { sut.tabs[$0].id }))
+        #expect(Set(book.savedEdits.map(\.edited.id)) == ["q1", "q2", "q3"])
+        #expect(book.saveCalls == [1, 1, 1])
+        #expect(sut.tabs[gone].content.query == "select \(gone + 2)")
+        #expect(sut.tabs[gone].content.isTeamQueryDirty)
+        #expect(sut.coordinator.favoriteDialogQuery?.query == "select \(gone + 2)")
+    }
+
+    @Test("Quitting with Save while a conflict is undecided keeps the app open and the text in the tab")
+    func quitWithAnUndecidedConflict() async throws {
+        let sut = try await Self.open()
+        defer {
+            sut.window.orderOut(nil)
+            sut.coordinator.teardown()
+        }
+        let engine = sut.fixture.engine
+        sut.actions.confirmSaveChanges = { _, _ in .save }
+        sut.actions.runningWork = { _ in [] }
+        engine.moveBook.answerSaves(with: .success(TeamPublishInfo(edits: 0, conflicts: 0, unsent: 0, problem: nil)))
+        engine.hold(unsent: [TeamLibraryFixture.unsent("q1", state: .conflict)])
+        sut.type("select 2")
+        let windows = [QuitApproval.UnsavedWindow(actions: sut.actions, window: sut.window)]
+
+        for _ in 0..<2 {
+            #expect(await QuitApproval.reviewUnsavedWindows(windows, holdsTransactions: { false }) == false)
+        }
+
+        #expect(sut.coordinator.showsTeamLibraryConflicts)
+        #expect(sut.tabs[0].content.query == "select 2")
+        #expect(sut.tabs[0].content.isTeamQueryDirty)
+    }
+
     // MARK: - Following
+
+    @Test("A save in one window shows in another's clean tab, and leaves unsaved text in a third one alone")
+    func severalWindows() async throws {
+        let saving = try await Self.open()
+        let clean = Self.open(over: saving.fixture)
+        let edited = Self.open(over: saving.fixture)
+        defer { [saving, clean, edited].forEach { $0.coordinator.teardown() } }
+        let engine = saving.fixture.engine
+        edited.type("select 9")
+        saving.type("select 2")
+        engine.hold(teams: [Self.team("select 2")])
+
+        #expect(await saving.actions.saveTeamQuery(onTab: saving.tabs[0].id))
+
+        try await waitUntil { clean.tabs[0].content.query == "select 2" }
+        #expect(!clean.tabs[0].content.isTeamQueryDirty)
+        #expect(edited.tabs[0].content.query == "select 9")
+        #expect(edited.tabs[0].content.isTeamQueryDirty)
+
+        _ = await edited.actions.saveTeamQuery(onTab: edited.tabs[0].id)
+        #expect(engine.moveBook.savedEdits.last?.opened?.query == "select 1")
+    }
 
     // Checked with no suspension in between, so the library's own event can't have brought the text.
     @Test("Opening a query whose tab is open shows what the team has now")

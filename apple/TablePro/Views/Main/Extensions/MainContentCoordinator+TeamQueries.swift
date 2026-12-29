@@ -104,24 +104,42 @@ extension MainContentCommandActions {
             coordinator.refreshUnsavedIndicator()
             return true
         case .conflicts:
-            coordinator.showsTeamLibraryConflicts = true
+            if !isAskingAboutQuery { coordinator.showsTeamLibraryConflicts = true }
             return false
         case .canceled:
             return false
         case .gone(let reason):
-            guard await offerQueryCopy(origin.name, reason, String(localized: "Save as New Query…"), closeAnchorWindow) else {
-                return false
+            // The tab lets go of the team's query only once the text is saved somewhere else.
+            await offerCopy(ofTab: tabId, reason: reason, button: String(localized: "Save as New Query…")) { [weak coordinator] in
+                coordinator?.tabManager.mutate(tabId: tabId) { $0.content.teamOrigin = nil }
+                coordinator?.refreshUnsavedIndicator()
             }
-            coordinator.tabManager.mutate(tabId: tabId) { $0.content.teamOrigin = nil }
-            coordinator.refreshUnsavedIndicator()
-            coordinator.favoriteDialogQuery = FavoriteDialogQuery(query: text)
             return false
         case .failed(let reason):
-            if await offerQueryCopy(origin.name, reason, String(localized: "Save to My Queries…"), closeAnchorWindow) {
-                coordinator.favoriteDialogQuery = FavoriteDialogQuery(query: text)
-            }
+            await offerCopy(ofTab: tabId, reason: reason, button: String(localized: "Save to My Queries…"))
             return false
         }
+    }
+
+    // The window shows one of these at a time, and a close of several tabs can come to a second query meanwhile. That one
+    // stays open with its text.
+    private var isAskingAboutQuery: Bool {
+        coordinator?.favoriteDialogQuery != nil || coordinator?.showsTeamLibraryConflicts == true
+    }
+
+    private func offerCopy(
+        ofTab tabId: UUID,
+        reason: String,
+        button: String,
+        onSaved: @escaping @MainActor () -> Void = {}
+    ) async {
+        guard let coordinator, !isAskingAboutQuery,
+              let name = coordinator.tabManager.tabs.first(where: { $0.id == tabId })?.content.teamOrigin?.name,
+              await offerQueryCopy(name, reason, button, closeAnchorWindow), !isAskingAboutQuery else { return }
+        // Typing goes on during a save.
+        coordinator.flushEditorText(forTab: tabId)
+        guard let text = coordinator.tabManager.tabs.first(where: { $0.id == tabId })?.content.query else { return }
+        coordinator.favoriteDialogQuery = FavoriteDialogQuery(query: text, onSaved: onSaved)
     }
 
     static func askToKeepCopy(of name: String, reason: String, button: String, in window: NSWindow?) async -> Bool {

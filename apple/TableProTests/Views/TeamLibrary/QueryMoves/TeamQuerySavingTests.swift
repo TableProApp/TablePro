@@ -55,18 +55,82 @@ struct TeamQuerySavingTests {
         #expect(await Self.save(through: fixture.library) == .conflicts)
     }
 
-    @Test("A query that left the team is told apart, whether this Mac knows it or the core says so")
-    func gone() async throws {
-        let reason = "This item isn't there anymore. Someone may have moved or deleted it."
-        let known = try await Self.fixture(TeamLibraryFixture.acme())
-        try await known.start()
-        #expect(await Self.save(through: known.library) == .gone(reason))
-        #expect(known.engine.moveBook.savedEdits.isEmpty)
+    @Test("A query that moved away is gone, and a change of one a teammate deleted asks which to keep", arguments: [
+        (FakeQueryMoves.Departure.moved, TeamQuerySaving.Outcome.gone(
+            "This item isn't there anymore. Someone may have moved or deleted it."
+        )),
+        (FakeQueryMoves.Departure.deleted, TeamQuerySaving.Outcome.conflicts)
+    ])
+    func departed(departure: FakeQueryMoves.Departure, outcome: TeamQuerySaving.Outcome) async throws {
+        let fixture = try await Self.fixture(TeamLibraryFixture.acme())
+        fixture.engine.moveBook.depart("q1", departure)
+        try await fixture.start()
 
-        let refused = try await Self.fixture()
-        refused.engine.moveBook.answerSaves(with: .failure(TeamConflictFixture.failure("sync.team_library.item_gone")))
-        try await refused.start()
-        #expect(await Self.save(through: refused.library) == .gone(reason))
+        #expect(await Self.save(through: fixture.library) == outcome)
+    }
+
+    @Test("When the unsent changes can't be read, a save the core has nothing to do for isn't called saved")
+    func unknownHold() async throws {
+        let fixture = try await Self.fixture()
+        fixture.engine.failUnsentReads(with: TeamConflictFixture.failure("sync.state.integrity"))
+        fixture.engine.moveBook.answerSaves(with: .success(Self.answer()))
+        try await fixture.start()
+
+        #expect(await Self.save(through: fixture.library) == .failed(TeamLibraryPublishing.failureText(.stateUnreadable)))
+    }
+
+    @Test("After a refusal the next save starts from the refused text this Mac holds, and keeps a teammate's new name")
+    func saveAfterARefusal() async throws {
+        let refused = TeamLibraryFixture.item(.query, "q1", ["name": "All orders", "query": "select 2", "sort_order": 0])
+        let fixture = try await Self.fixture(TeamLibraryFixture.acme(items: [refused]))
+        fixture.engine.hold(unsent: [TeamLibraryFixture.unsent("q1", state: .refused(code: "too_large"))])
+        try await fixture.start()
+
+        #expect(await Self.save("select 3", through: fixture.library) == .saved)
+
+        let sent = try #require(fixture.engine.moveBook.savedEdits.first)
+        #expect(sent.opened?.query == "select 2")
+        #expect(sent.opened?.name == "All orders")
+        #expect(sent.edited.query == "select 3")
+        #expect(sent.edited.name == "All orders")
+    }
+
+    @Test("Edit… can take back a field the team refused")
+    func sheetTakesBackARefusedField() async throws {
+        let held = TeamLibraryFixture.item(.query, "q1", ["name": "Too long", "query": "select 1", "sort_order": 0])
+        let fixture = try await Self.fixture(TeamLibraryFixture.acme(items: [held]))
+        fixture.engine.hold(unsent: [TeamLibraryFixture.unsent("q1", state: .refused(code: "too_large"))])
+        try await fixture.start()
+        var refused = Self.origin.argument
+        refused.name = "Too long"
+
+        _ = await TeamQuerySaving.save(
+            Self.origin.argument, origin: Self.origin, refused: refused, through: fixture.library, note: { _ in }
+        )
+
+        let sent = try #require(fixture.engine.moveBook.savedEdits.first)
+        #expect(sent.opened?.name == "Too long")
+        #expect(sent.edited.name == "Orders")
+    }
+
+    @Test("Two blocked saves share one read of the library")
+    func blockedSavesShareARead() async throws {
+        let fixture = try await Self.fixture(TeamLibraryFixture.acme(role: .member, canWrite: false, items: [Self.held()]))
+        let library = try #require(fixture.library)
+        library.start()
+        try await waitUntil { library.isContentCurrent }
+        let before = fixture.engine.teamReads
+        let gate = AsyncGate()
+        fixture.engine.holdNextTeamRead(at: gate)
+
+        let first = Task { await library.saveBlock(of: TeamLibraryFixture.team) }
+        let second = Task { await library.saveBlock(of: TeamLibraryFixture.team) }
+        await gate.arrived(1)
+        await gate.open()
+
+        #expect(await first.value == .viewer)
+        #expect(await second.value == .viewer)
+        #expect(fixture.engine.teamReads == before + 1)
     }
 
     @Test("A save before the library was read reads it first")

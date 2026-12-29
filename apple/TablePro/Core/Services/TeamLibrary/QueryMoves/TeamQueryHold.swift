@@ -10,6 +10,8 @@ import TableProFFI
 internal enum TeamQueryHold: Equatable {
     case conflict
     case refused(code: String)
+    // The list of unsent edits couldn't be read, so either of the two can be true.
+    case unknown(TeamLibraryFailure)
 }
 
 // Why this account can't save to a team.
@@ -30,11 +32,6 @@ extension TeamLibrary {
             case .pending, .waiting: continue
             }
         }
-        return nil
-    }
-
-    // Its items don't show, so one missing from the list can still be there.
-    func isWaiting(_ teamID: String) -> Bool {
-        waits.contains { $0.teamID == teamID && $0.reason.holdsMoves }
+        return unsentFailure.map { .unknown($0) }
     }
 }
