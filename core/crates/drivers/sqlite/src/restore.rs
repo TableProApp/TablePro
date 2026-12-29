@@ -95,14 +95,14 @@ impl CallResource for RestoreCall {
 
 impl Restore {
     async fn run(&self, flag: &InterruptFlag, request: &StopRequest, ledger: &WriteLedger) -> Result<(), DriverError> {
-        let restored = self.from_backup(flag, request, ledger).await;
+        let restored = self.check_and_copy(flag, request, ledger).await;
         match restored {
             Err(error) if flag.stopped(&error) => Err(stopped_before_running(request.reason())),
             restored => restored,
         }
     }
 
-    async fn from_backup(
+    async fn check_and_copy(
         &self,
         flag: &InterruptFlag,
         request: &StopRequest,
@@ -117,9 +117,7 @@ impl Restore {
                 .await
                 .map_err(|error| self.unreadable(error))?;
             let mut database = self.open(&self.write, &self.database, flag).await?;
-            let restored = self
-                .into_database(&mut backup, &mut database, flag, request, ledger)
-                .await;
+            let restored = self.copy_into(&mut backup, &mut database, flag, request, ledger).await;
             let _ = database.close().await;
             restored
         }
@@ -128,7 +126,7 @@ impl Restore {
         restored
     }
 
-    async fn into_database(
+    async fn copy_into(
         &self,
         backup: &mut SqlxConnection,
         database: &mut SqlxConnection,
@@ -285,9 +283,9 @@ async fn copy_pages(
     }
     // A step of no pages takes the lock and counts them, so the wait for the lock comes before the step that commits.
     let mut pages = 0;
-    let stopped = loop {
+    let ended = loop {
         if request.is_requested() {
-            break true;
+            break None;
         }
         // SAFETY: `copy` is live until `sqlite3_backup_finish`, and only this thread uses it.
         if pages > 0 && unsafe { libsqlite3_sys::sqlite3_backup_remaining(copy) } <= pages {
@@ -296,14 +294,16 @@ async fn copy_pages(
         // SAFETY: as above.
         match unsafe { libsqlite3_sys::sqlite3_backup_step(copy, pages) } {
             libsqlite3_sys::SQLITE_OK => pages = PAGES_PER_STEP,
-            _ => break false,
+            code => break Some(code),
         }
     };
-    // SAFETY: as above, and `copy` is not used after this. It rolls back a copy that is not whole, and returns why.
-    let code = unsafe { libsqlite3_sys::sqlite3_backup_finish(copy) };
-    match code {
-        _ if stopped => Err(stopped_before_running(request.reason())),
-        libsqlite3_sys::SQLITE_OK => Ok(()),
-        code => Err(code_error(code)),
+    // SAFETY: as above, and `copy` is not used after this. It rolls back a copy that is not whole.
+    let finished = unsafe { libsqlite3_sys::sqlite3_backup_finish(copy) };
+    match (ended, finished) {
+        (None, _) => Err(stopped_before_running(request.reason())),
+        (Some(libsqlite3_sys::SQLITE_DONE), libsqlite3_sys::SQLITE_OK) => Ok(()),
+        // SQLite doesn't promise that a lock which ended a step is what the finish returns.
+        (Some(step), libsqlite3_sys::SQLITE_OK) => Err(code_error(step)),
+        (Some(_), code) => Err(code_error(code)),
     }
 }
