@@ -992,7 +992,7 @@ public sealed partial class QueryTab : IWorkspaceTab
     }
 
     // A run or a move still uses the editor, so each looks again once it has ended.
-    private Task LookForLossAsync() => _work.RunAsync(async _ =>
+    private Task<bool> LookForLossAsync() => _work.RunAsync(async _ =>
     {
         if (!IsRunning && !_switching && await ReleaseLostEditorAsync().ConfigureAwait(true))
         {
