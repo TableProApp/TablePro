@@ -15,16 +15,18 @@ struct FavoritesMenuSpecTests {
         allFolders: [SQLFavoriteFolder] = [],
         teamLibraryTeams: [TeamLibraryTeam] = [],
         hasTeamLibraryConflicts: Bool = false,
-        editableTeamQueryIds: Set<String> = [],
+        selected: [FavoritesOutlineNode.Kind] = [],
+        moveRules: QueryMoveRules = QueryMoveRules(),
         activeDatabase: String? = "shop"
     ) -> FavoritesMenuContext {
         FavoritesMenuContext(
             clicked: clicked,
+            selected: selected,
             allFolders: allFolders,
             teamLibraryTeams: teamLibraryTeams,
             hasTeamLibraryConflicts: hasTeamLibraryConflicts,
             activeDatabase: activeDatabase,
-            editableTeamQueryIds: editableTeamQueryIds
+            moveRules: moveRules
         )
     }
 
@@ -114,7 +116,8 @@ struct FavoritesMenuSpecTests {
             .databaseEnvironment(FavoriteDatabaseGroup(environment: .development, entries: [database()])),
             .database(database()),
             .table(table()),
-            .teamQuery(id: "1", name: "Shared", detail: "Sam"),
+            .team(QueryMoveFixture.query("1", team: Self.acme.id)),
+            .team(QueryMoveFixture.folder("2", team: Self.acme.id)),
             .query(.favorite(favorite())),
             .query(.folder(folder, children: [])),
             .query(.linkedFolder(linked, children: [])),
@@ -234,16 +237,108 @@ struct FavoritesMenuSpecTests {
         #expect(!none.contains { if case .publishSavedQueriesToTeam = $0 { true } else { false } })
     }
 
-    @Test("A Team Library query offers Delete where this account writes the library, and nowhere else")
-    func teamQueryDelete() {
-        let clicked = FavoritesOutlineNode.Kind.teamQuery(id: "q1", name: "Orders", detail: nil)
-        let writable = context(clicked: clicked, editableTeamQueryIds: ["q1"])
-        let readOnly = context(clicked: clicked, editableTeamQueryIds: ["q2"])
+    @Test("A Team Library query opens for everyone, and is edited and deleted only where this account can")
+    func teamQueryCommands() {
+        let node = QueryMoveFixture.query("q1", team: Self.acme.id)
+        let viewed = QueryMoveFixture.query("q1", team: Self.acme.id, canEdit: false, canWrite: false)
+        let mine = commands(FavoritesMenuSpec.sections(for: context(clicked: .team(node))))
+        let theirs = commands(FavoritesMenuSpec.sections(for: context(clicked: .team(viewed))))
 
-        #expect(commands(FavoritesMenuSpec.sections(for: writable)).last == .deleteTeamQuery(id: "q1"))
-        #expect(commands(FavoritesMenuSpec.actionSections(for: writable)).last == .deleteTeamQuery(id: "q1"))
-        #expect(!commands(FavoritesMenuSpec.sections(for: readOnly)).contains(.deleteTeamQuery(id: "q1")))
-        #expect(!commands(FavoritesMenuSpec.actionSections(for: readOnly)).contains(.deleteTeamQuery(id: "q1")))
+        #expect(mine == [
+            .openTeamQuery(id: node.rowID),
+            .copyText("select 1"),
+            .editTeamQuery(id: node.rowID),
+            .copyTeamItems(teamID: Self.acme.id, items: [node.key]),
+            .deleteTeamQuery(id: node.rowID)
+        ])
+        #expect(theirs == [
+            .openTeamQuery(id: node.rowID),
+            .copyText("select 1"),
+            .copyTeamItems(teamID: Self.acme.id, items: [node.key])
+        ])
+    }
+
+    @Test("Move to lists this person's folders, then the teams that take a move")
+    func moveToListsTeams() throws {
+        let folder = SQLFavoriteFolder(name: "Reports")
+        let saved = favorite()
+        let rules = QueryMoveRules(teams: [Self.acme, Self.globex])
+        let issued = commands(FavoritesMenuSpec.sections(for: context(
+            clicked: .query(.favorite(saved)), allFolders: [folder], moveRules: rules
+        )))
+        let moves = issued.compactMap { command -> QueryMoveRequest? in
+            guard case .moveQueries(let request) = command else { return nil }
+            return request
+        }
+
+        #expect(moveTargets(issued) == [folder.id])
+        #expect(moves.map(\.to) == [.team(Self.acme.id), .team(Self.globex.id)])
+        #expect(moves.allSatisfy { $0.from == .myQueries })
+        let into = try #require(issued.firstIndex(of: .moveFavorite(id: saved.id, toFolder: folder.id)))
+        #expect(try into < #require(issued.firstIndex { if case .moveQueries = $0 { true } else { false } }))
+    }
+
+    @Test("Several saved queries move and are deleted together")
+    func severalQueries() {
+        let first = favorite()
+        let second = favorite()
+        let selected: [FavoritesOutlineNode.Kind] = [.query(.favorite(first)), .query(.favorite(second))]
+        let issued = commands(FavoritesMenuSpec.sections(for: context(
+            clicked: nil, selected: selected, moveRules: QueryMoveRules(teams: [Self.acme])
+        )))
+
+        #expect(issued.count == 2)
+        #expect(issued.last == .deleteFavorites([first, second]))
+        guard case .moveQueries(let request) = issued.first else {
+            Issue.record("No move")
+            return
+        }
+        #expect(request.items.count == 2)
+    }
+
+    @Test("Rows of two places offer no move, and their menu is not empty")
+    func mixedSelection() {
+        let selected: [FavoritesOutlineNode.Kind] = [
+            .query(.favorite(favorite())), .team(QueryMoveFixture.query("q1", team: Self.acme.id))
+        ]
+        let mixed = context(clicked: nil, selected: selected, moveRules: QueryMoveRules(teams: [Self.acme]))
+
+        #expect(FavoritesMenuSpec.sections(for: mixed) == FavoritesMenuSpec.creationSections())
+        #expect(FavoritesMenuSpec.command(for: .move(.team(Self.acme.id)), in: mixed) == nil)
+    }
+
+    @Test("A blocked move shows its status and can be cancelled, in the row's menu and the menu bar")
+    func blockedMove() {
+        let node = QueryMoveFixture.query("q1", team: Self.acme.id)
+        let entry = QueryMoveEntry(
+            item: node.key,
+            name: "Orders",
+            from: .team(Self.acme.id),
+            to: .myQueries,
+            hasSource: true,
+            state: .blocked(code: "sync.team_library.not_in_icloud")
+        )
+        let rules = QueryMoveRules(moves: QueryMoveList(entries: [entry]), teams: [Self.acme])
+        let blocked = context(clicked: .team(node), moveRules: rules)
+        let issued = commands(FavoritesMenuSpec.sections(for: blocked))
+
+        #expect(issued.contains(.showMoveStatus(entry)))
+        #expect(issued.contains(.cancelMove(entry)))
+        #expect(FavoritesMenuSpec.command(for: .showMoveStatus, in: blocked) == .showMoveStatus(entry))
+        #expect(FavoritesMenuSpec.command(for: .cancelMove, in: blocked) == .cancelMove(entry))
+        #expect(FavoritesMenuSpec.command(for: .move(.myQueries), in: blocked) == nil)
+    }
+
+    @Test("Edit… in the menu bar needs one saved query or one team query this account can change")
+    func menuBarEdit() {
+        let saved = favorite()
+        let node = QueryMoveFixture.query("q1", team: Self.acme.id)
+        let viewed = QueryMoveFixture.query("q1", team: Self.acme.id, canEdit: false, canWrite: false)
+
+        #expect(FavoritesMenuSpec.command(for: .edit, in: context(clicked: .query(.favorite(saved)))) == .editFavorite(saved))
+        #expect(FavoritesMenuSpec.command(for: .edit, in: context(clicked: .team(node))) == .editTeamQuery(id: node.rowID))
+        #expect(FavoritesMenuSpec.command(for: .edit, in: context(clicked: .team(viewed))) == nil)
+        #expect(FavoritesMenuSpec.command(for: .edit, in: context(clicked: nil)) == nil)
     }
 
     @Test("Open conflicts add Resolve Team Library Conflicts to the empty area's menu")

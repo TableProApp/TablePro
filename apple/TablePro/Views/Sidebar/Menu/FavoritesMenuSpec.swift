@@ -108,8 +108,11 @@ internal enum FavoritesMenuSpec {
 
     private static func multipleSections(_ context: FavoritesMenuContext) -> [FavoritesMenuSection] {
         let favorites = Self.favorites(in: context.rows)
+        let moves = [moveSubmenu(context)].compactMap { $0 } + copyItems(context)
+        // Rows of two places have no command in common, and an empty menu opens as a blank frame.
+        guard !moves.isEmpty || !favorites.isEmpty else { return creationSections() }
         return [
-            FavoritesMenuSection([moveSubmenu(context)].compactMap { $0 } + copyItems(context)),
+            FavoritesMenuSection(moves),
             FavoritesMenuSection(
                 favorites.isEmpty ? [] : [.command(String(localized: "Delete"), .deleteFavorites(favorites))]
             )
