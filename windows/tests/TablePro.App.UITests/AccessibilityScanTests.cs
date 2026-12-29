@@ -61,7 +61,7 @@ public sealed partial class ShellTests
         var artist = app.FindByName("Artist", app.Find("ObjectTree"));
         app.TypeInto("Query 1", "SELECT Name FROM Genre");
         app.Chord(
-            () => app.Find("QueryStatus").Name.StartsWith("Rows: 25", StringComparison.Ordinal),
+            () => AppSession.TextOf(app.Find("QueryStatus")).StartsWith("Rows: 25", StringComparison.Ordinal),
             VirtualKeyShort.CONTROL,
             VirtualKeyShort.ENTER);
         errors.AddRange(app.ScanAccessibility());

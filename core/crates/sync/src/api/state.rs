@@ -225,6 +225,8 @@ pub enum Table {
     SealedIds,
     // 0114: per scope, the epoch its sealed records started over in.
     SealedMarks,
+    // 0152: per team scope whose server says so, the team it belongs to and its name.
+    TeamScopes,
     // Per record key: a deletion the iCloud zone sent this device, kept until the zone holds the record again.
     ZoneDeletions,
     KeyObjects,
@@ -238,7 +240,7 @@ pub enum Table {
 }
 
 impl Table {
-    pub const SYNC: [Self; 20] = [
+    pub const SYNC: [Self; 21] = [
         Self::Binding,
         Self::Scopes,
         Self::Stores,
@@ -258,6 +260,7 @@ impl Table {
         Self::SealedFloors,
         Self::SealedIds,
         Self::SealedMarks,
+        Self::TeamScopes,
         Self::ZoneDeletions,
     ];
 
@@ -294,6 +297,7 @@ impl Table {
             Self::SealedFloors => "sealed_floors",
             Self::SealedIds => "sealed_ids",
             Self::SealedMarks => "sealed_marks",
+            Self::TeamScopes => "team_scopes",
             Self::KeyObjects => "key_objects",
             Self::KeyPins => "key_pins",
             Self::KeyDevicePins => "key_device_pins",
@@ -619,6 +623,13 @@ pub struct SealedMarkRow {
     pub epoch: EpochId,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TeamScopeRow {
+    pub scope: ScopeName,
+    pub team: Option<TeamId>,
+    pub name: Option<String>,
+}
+
 // The one row of `moves`. `from` is None for a first upload from no provider.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MoveRow {
@@ -891,6 +902,7 @@ pub enum Row {
     SealedFloor(SealedFloorRow),
     SealedId(SealedIdRow),
     SealedMark(SealedMarkRow),
+    TeamScope(TeamScopeRow),
     KeyObject(KeyObjectRow),
     KeyPin(KeyPinRow),
     KeyDevicePin(KeyDevicePinRow),
@@ -923,6 +935,7 @@ pub enum RowKey {
     SealedFloor(RecordKey),
     SealedId(String),
     SealedMark(ScopeName),
+    TeamScope(ScopeName),
     KeyObject(ScopeName, KindName, String),
     KeyPin(AccountId),
     KeyDevicePin(KeyDeviceId),
@@ -956,6 +969,7 @@ impl Row {
             Self::SealedFloor(row) => RowKey::SealedFloor(row.key.clone()),
             Self::SealedId(row) => RowKey::SealedId(row.wire_id.clone()),
             Self::SealedMark(row) => RowKey::SealedMark(row.scope),
+            Self::TeamScope(row) => RowKey::TeamScope(row.scope),
             Self::KeyObject(row) => RowKey::KeyObject(row.scope, row.kind.clone(), row.record_id.clone()),
             Self::KeyPin(row) => RowKey::KeyPin(row.account),
             Self::KeyDevicePin(row) => RowKey::KeyDevicePin(row.key_device),
@@ -1005,6 +1019,7 @@ impl RowKey {
             Self::SealedFloor(_) => Table::SealedFloors,
             Self::SealedId(_) => Table::SealedIds,
             Self::SealedMark(_) => Table::SealedMarks,
+            Self::TeamScope(_) => Table::TeamScopes,
             Self::KeyObject(..) => Table::KeyObjects,
             Self::KeyPin(_) => Table::KeyPins,
             Self::KeyDevicePin(_) => Table::KeyDevicePins,
@@ -1022,7 +1037,7 @@ impl RowKey {
         let mut out = Vec::new();
         match self {
             Self::Binding | Self::Move => {}
-            Self::Scope(scope) | Self::Outbox(scope) | Self::SealedMark(scope) => {
+            Self::Scope(scope) | Self::Outbox(scope) | Self::SealedMark(scope) | Self::TeamScope(scope) => {
                 column(&mut out, scope.wire().as_bytes());
             }
             Self::Store(text) | Self::LegacyMirror(text) | Self::DeletedHistory(text) | Self::SealedId(text) => {

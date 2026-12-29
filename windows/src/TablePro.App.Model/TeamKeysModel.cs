@@ -21,6 +21,9 @@ public sealed record KeysTeam(string Id, string? Name, TeamRole? Role)
 public enum TeamKeyStatus
 {
     Ended,
+
+    // A newer key is one only a newer TablePro reads, so no key action is offered.
+    UpdateNeeded,
     StoppedCatchUp,
     RestoreWait,
     RestartHeld,
@@ -99,6 +102,7 @@ public sealed class TeamKeysModel
     private readonly Func<Task<ITeamCalls>> _calls;
     private readonly StepUpRetry _stepUp;
     private readonly SharedKeysPass _pass;
+    private readonly RecentCheck _check;
     // A load still out when a newer one starts lands nowhere.
     private int _generation;
 
@@ -111,6 +115,7 @@ public sealed class TeamKeysModel
         _calls = calls;
         _stepUp = stepUp;
         _pass = pass ?? new SharedKeysPass(calls);
+        _check = new RecentCheck(() => Changed?.Invoke(this, EventArgs.Empty));
     }
 
     public event EventHandler? Changed;
@@ -125,6 +130,8 @@ public sealed class TeamKeysModel
     public IReadOnlyList<CredentialToRotate> ToRotate { get; private set; } = [];
 
     public CoreError? LoadFailure { get; private set; }
+
+    public bool CheckedJustNow => _check.IsShown;
 
     public TeamKeysWork? Work { get; private set; }
 
@@ -152,6 +159,11 @@ public sealed class TeamKeysModel
                 };
         }
 
+        if (snapshot.NeedsUpdate)
+        {
+            return TeamKeyStatus.UpdateNeeded;
+        }
+
         // Before the roster is read, no version can mean a team with no key or one this computer has not pulled yet.
         if (!snapshot.RosterKnown)
         {
@@ -170,7 +182,7 @@ public sealed class TeamKeysModel
         }
 
         // Only an owner restarts, and only while no one on the roster holds the key.
-        if (!snapshot.Holder && !snapshot.Members.Any(member => member.Status == MemberKeyStatus.Holder))
+        if (!snapshot.Holder && !snapshot.Members.Any(member => member.Holder))
         {
             return TeamKeyStatus.NoHolderLeft;
         }
@@ -188,7 +200,8 @@ public sealed class TeamKeysModel
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(team);
-        return team.ManagesKeys && snapshot.State == TeamKeyState.Ok && snapshot.Holder && snapshot.Version is not null;
+        return team.ManagesKeys && snapshot.State == TeamKeyState.Ok && snapshot.Holder && snapshot.Version is not null
+            && !snapshot.NeedsUpdate;
     }
 
     public TeamMemberAction? ActionFor(MemberKeys member)
@@ -215,6 +228,12 @@ public sealed class TeamKeysModel
 
     public IReadOnlyList<MemberKeys> RestartWaitsForKeyChange => Snapshot is { } snapshot
         ? [.. snapshot.Members.Where(member => !member.IsSelf && member.Status == MemberKeyStatus.Alert)]
+        : [];
+
+    // A rotation that is due waits for these members: they hold the key, and this version can't read their newest keys.
+    public IReadOnlyList<MemberKeys> RotationWaitsFor => Snapshot is { } snapshot && Status == TeamKeyStatus.RotationDue
+        ? [.. snapshot.Members.Where(member =>
+            !member.IsSelf && member.Holder && member.Status == MemberKeyStatus.UpdateNeeded)]
         : [];
 
     public MemberKeys? Member(string account) => Snapshot?.Members.FirstOrDefault(member => member.Account == account);
@@ -279,11 +298,15 @@ public sealed class TeamKeysModel
     public async Task RefreshAsync()
     {
         await LoadAsync().ConfigureAwait(true);
-        if (Snapshot is not { RosterKnown: false })
+        if (Snapshot is { RosterKnown: false })
         {
-            return;
+            await CheckAgainAsync().ConfigureAwait(true);
         }
+    }
 
+    public async Task CheckAgainAsync()
+    {
+        _check.Clear();
         try
         {
             await _pass.RunAsync().ConfigureAwait(true);
@@ -296,6 +319,10 @@ public sealed class TeamKeysModel
         }
 
         await LoadAsync().ConfigureAwait(true);
+        if (LoadFailure is null && Status == TeamKeyStatus.UpdateNeeded)
+        {
+            _ = _check.ShowAsync();
+        }
     }
 
     // The notices about this team and its members; a stopped or ended team key shows in the status instead.
@@ -348,8 +375,8 @@ public sealed class TeamKeysModel
         });
     }
 
-    public Task<bool> RotateAsync() =>
-        PerformAsync(TeamKeysWork.Rotating, calls => calls.RotateTeamKeyAsync(Team.Id, []));
+    public Task<bool> RotateAsync(IReadOnlyList<string> without) =>
+        PerformAsync(TeamKeysWork.Rotating, calls => calls.RotateTeamKeyAsync(Team.Id, without));
 
     public Task<bool> RestartAsync(IReadOnlyList<string> confirming) =>
         PerformAsync(TeamKeysWork.Restarting, calls => calls.RestartTeamKeyAsync(Team.Id, confirming));

@@ -19,6 +19,8 @@ struct TableProMobileApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        // A write to a connection the server dropped then fails instead of ending the app.
+        signal(SIGPIPE, SIG_IGN)
         ConnectionListTips.configure()
         // Nothing transfers at launch, so whatever tmp/Exports and tmp/Imports hold was left by a kill.
         TransferFiles.sweep()

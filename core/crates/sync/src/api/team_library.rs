@@ -612,6 +612,8 @@ pub enum TeamLibraryError {
     // The server says the library is not encrypted, or nothing at all, and this device holds the team's marker.
     #[error("the server took the team's encryption back")]
     SealingUndone,
+    #[error("the team's key is of a kind only a newer app reads")]
+    UpdateNeeded,
     #[error("the team's key has to change first")]
     RotationDue,
     // Something stands in the way of turning encryption on, or someone new would lose the library: read it again.
@@ -652,6 +654,7 @@ impl TeamLibraryError {
             Self::NoTeamKey => "sync.team_library.no_team_key",
             Self::NotConfirmed => "sync.team_library.not_confirmed",
             Self::SealingUndone => "sync.team_library.sealing_undone",
+            Self::UpdateNeeded => "sync.team_library.update_needed",
             Self::RotationDue => "sync.team_library.rotation_due",
             Self::NotReady => "sync.team_library.not_ready",
             Self::NotOwner => "sync.team_library.not_owner",

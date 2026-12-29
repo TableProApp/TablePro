@@ -73,6 +73,11 @@ pub enum TeamAccessTag {
     // The items show and edits stay here: this computer takes no new key of the team. The owner creates a new team and
     // shares the items there.
     KeyEnded,
+    // The items it opens show and edits wait: the team's key, or this account's, is of a kind only a newer app reads.
+    UpdateNeeded,
+    // The items show and edits wait: the rotation that is due waits for the members the team's keys name as past what
+    // this app reads.
+    RotationBlocked,
 }
 
 impl From<TeamAccess> for TeamAccessTag {
@@ -88,6 +93,8 @@ impl From<TeamAccess> for TeamAccessTag {
             TeamAccess::RestartHeld => Self::RestartHeld,
             TeamAccess::KeyStopped => Self::KeyStopped,
             TeamAccess::KeyEnded => Self::KeyEnded,
+            TeamAccess::UpdateNeeded => Self::UpdateNeeded,
+            TeamAccess::RotationBlocked => Self::RotationBlocked,
         }
     }
 }

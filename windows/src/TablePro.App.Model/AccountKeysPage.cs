@@ -8,6 +8,7 @@ public sealed class AccountKeysPage
 {
     private readonly Func<Task<IKeyFlows>> _flows;
     private readonly StepUpRetry _stepUp;
+    private readonly RecentCheck _check;
     private Task? _reloading;
     private bool _reloadsAgain;
     // Bumped when the account signs in or out, so a read still out for the old one lands nowhere.
@@ -19,9 +20,12 @@ public sealed class AccountKeysPage
         ArgumentNullException.ThrowIfNull(stepUp);
         _flows = flows;
         _stepUp = stepUp;
+        _check = new RecentCheck(() => Changed?.Invoke(this, EventArgs.Empty));
     }
 
     public event EventHandler? Changed;
+
+    public bool CheckedJustNow => _check.IsShown;
 
     public KeyState? State { get; private set; }
 
@@ -51,7 +55,8 @@ public sealed class AccountKeysPage
 
     public bool IsApproved => State is KeyState.Approved;
 
-    // A reset needs keys on the account: from an approved PC, one waiting for approval or a locked one.
+    // A reset needs keys on the account: from an approved PC, one waiting for approval or a locked one. Every PC shows a
+    // pending one, whatever locks it.
     public bool ShowsResets => State is KeyState.Approved or KeyState.NeedsApproval or KeyState.Locked;
 
     // This PC first, then by when each joined, oldest first.
@@ -124,6 +129,7 @@ public sealed class AccountKeysPage
         PendingReview = null;
         Removing = null;
         RemovingRow = null;
+        _check.Clear();
         Pass = KeysPass.NotRun.Instance;
         Changed?.Invoke(this, EventArgs.Empty);
     }
@@ -161,6 +167,16 @@ public sealed class AccountKeysPage
         {
             Pass = KeysPass.Done.Instance;
             Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public async Task CheckAgainAsync()
+    {
+        _check.Clear();
+        await RefreshAsync().ConfigureAwait(true);
+        if (Pass is KeysPass.Done && State is KeyState.Locked { Cause: SyncLockCause.UpdateNeeded })
+        {
+            _ = _check.ShowAsync();
         }
     }
 

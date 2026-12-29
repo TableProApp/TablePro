@@ -811,7 +811,8 @@ struct SyncPaneLayoutTests {
             .personalStopped: [.useRecoveryKey, .approveThisMac(request: nil)],
             .ownAccountReset: [.approveThisMac(request: nil)],
             .deviceRemoved: [],
-            .accountEnded: []
+            .accountEnded: [],
+            .updateNeeded: []
         ]
         for (cause, actions) in expected {
             let layout = Self.layout(provider: .tableproSync, engine: Self.engine(.tableproSync), keys: .locked(cause: cause))

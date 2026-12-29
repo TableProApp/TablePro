@@ -1,5 +1,5 @@
 pub use tablepro_account::SignInMethod;
-use tablepro_keys::encoding::{AccountId, Version};
+use tablepro_keys::encoding::{AccountId, TeamId, Version};
 
 use super::ids::{DeviceRowId, EpochId, ScopeName};
 
@@ -45,6 +45,10 @@ pub struct ScopeInfo {
     pub approved: Option<bool>,
     // A team's Team Library, from a server that seals one (0152). None from an older server.
     pub library: Option<LibraryInfo>,
+    // The other team a team scope belongs to, and what the scope is called (0152, Several scopes of one team). None from
+    // today's server, where every team scope is its own team.
+    pub team: Option<TeamId>,
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

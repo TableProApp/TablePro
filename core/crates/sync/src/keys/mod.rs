@@ -10,6 +10,7 @@ mod account_genesis;
 mod account_replace;
 mod account_sign_out;
 mod approval;
+pub(crate) mod newer_suite;
 pub mod personal;
 mod personal_envelopes;
 mod personal_records;
@@ -807,6 +808,8 @@ pub(crate) fn test_roster(
         stopped: Vec::new(),
         approved: None,
         library: None,
+        team: None,
+        name: None,
     };
     let page = crate::api::transport::PulledPage {
         records: Vec::new(),

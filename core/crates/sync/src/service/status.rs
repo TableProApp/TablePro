@@ -13,6 +13,7 @@ use crate::api::ids::{RecordKey, ScopeName};
 use crate::api::state::{HeldReason, Row, RowRange, Table};
 use crate::api::transport::TransportError;
 use crate::engine::{Waiting, retryable};
+use crate::keys::newer_suite;
 
 impl ServiceSync {
     pub(super) fn status_lock(&self) -> MutexGuard<'_, SyncStatus> {
@@ -153,9 +154,15 @@ impl ServiceSync {
         let personal = |key: &RecordKey| matches!(key.scope, ScopeName::Personal | ScopeName::History);
         let mut unsynced = Unsynced::NONE;
         let mut copies = Vec::new();
+        // One line for the keys an update reads, however many objects a change of them is.
+        let mut keys = false;
         for row in held {
             let Row::Held(row) = row else { continue };
             if !personal(&row.key) {
+                continue;
+            }
+            if row.key.kind.is_key() {
+                keys |= newer_suite::worth_telling(row, self.clock.now_ms().saturating_mul(1000));
                 continue;
             }
             match row.reason {
@@ -175,6 +182,7 @@ impl ServiceSync {
                 | HeldReason::AwaitingStore => {}
             }
         }
+        unsynced.unreadable += u32::from(keys);
         for row in refused {
             if let Row::Refused(row) = row
                 && personal(&row.key)

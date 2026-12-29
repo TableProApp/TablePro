@@ -53965,7 +53965,8 @@ internal record MemberKeysInfo (
     string? Email, 
     bool IsSelf, 
     TeamRoleTag Role, 
-    MemberKeyStatusTag Status
+    MemberKeyStatusTag Status, 
+    bool Holder
 ) {
 }
 
@@ -53979,7 +53980,8 @@ class FfiConverterTypeMemberKeysInfo: FfiConverterRustBuffer<MemberKeysInfo> {
             Email: FfiConverterOptionalString.INSTANCE.Read(stream),
             IsSelf: FfiConverterBoolean.INSTANCE.Read(stream),
             Role: FfiConverterTypeTeamRoleTag.INSTANCE.Read(stream),
-            Status: FfiConverterTypeMemberKeyStatusTag.INSTANCE.Read(stream)
+            Status: FfiConverterTypeMemberKeyStatusTag.INSTANCE.Read(stream),
+            Holder: FfiConverterBoolean.INSTANCE.Read(stream)
         );
     }
 
@@ -53990,7 +53992,8 @@ class FfiConverterTypeMemberKeysInfo: FfiConverterRustBuffer<MemberKeysInfo> {
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Email)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.IsSelf)
             + FfiConverterTypeTeamRoleTag.INSTANCE.AllocationSize(value.Role)
-            + FfiConverterTypeMemberKeyStatusTag.INSTANCE.AllocationSize(value.Status);
+            + FfiConverterTypeMemberKeyStatusTag.INSTANCE.AllocationSize(value.Status)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Holder);
     }
 
     public override void Write(MemberKeysInfo value, BigEndianStream stream) {
@@ -54000,6 +54003,7 @@ class FfiConverterTypeMemberKeysInfo: FfiConverterRustBuffer<MemberKeysInfo> {
             FfiConverterBoolean.INSTANCE.Write(value.IsSelf, stream);
             FfiConverterTypeTeamRoleTag.INSTANCE.Write(value.Role, stream);
             FfiConverterTypeMemberKeyStatusTag.INSTANCE.Write(value.Status, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.Holder, stream);
     }
 }
 
@@ -59938,7 +59942,8 @@ internal record TeamKeysInfo (
     bool RosterKnown, 
     bool SoleConfirmer, 
     MemberKeysInfo[] Members, 
-    StoppedDeviceInfo[] Stopped
+    StoppedDeviceInfo[] Stopped, 
+    bool NeedsUpdate
 ) {
 }
 
@@ -59958,7 +59963,8 @@ class FfiConverterTypeTeamKeysInfo: FfiConverterRustBuffer<TeamKeysInfo> {
             RosterKnown: FfiConverterBoolean.INSTANCE.Read(stream),
             SoleConfirmer: FfiConverterBoolean.INSTANCE.Read(stream),
             Members: FfiConverterSequenceTypeMemberKeysInfo.INSTANCE.Read(stream),
-            Stopped: FfiConverterSequenceTypeStoppedDeviceInfo.INSTANCE.Read(stream)
+            Stopped: FfiConverterSequenceTypeStoppedDeviceInfo.INSTANCE.Read(stream),
+            NeedsUpdate: FfiConverterBoolean.INSTANCE.Read(stream)
         );
     }
 
@@ -59975,7 +59981,8 @@ class FfiConverterTypeTeamKeysInfo: FfiConverterRustBuffer<TeamKeysInfo> {
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.RosterKnown)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.SoleConfirmer)
             + FfiConverterSequenceTypeMemberKeysInfo.INSTANCE.AllocationSize(value.Members)
-            + FfiConverterSequenceTypeStoppedDeviceInfo.INSTANCE.AllocationSize(value.Stopped);
+            + FfiConverterSequenceTypeStoppedDeviceInfo.INSTANCE.AllocationSize(value.Stopped)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.NeedsUpdate);
     }
 
     public override void Write(TeamKeysInfo value, BigEndianStream stream) {
@@ -59991,6 +59998,7 @@ class FfiConverterTypeTeamKeysInfo: FfiConverterRustBuffer<TeamKeysInfo> {
             FfiConverterBoolean.INSTANCE.Write(value.SoleConfirmer, stream);
             FfiConverterSequenceTypeMemberKeysInfo.INSTANCE.Write(value.Members, stream);
             FfiConverterSequenceTypeStoppedDeviceInfo.INSTANCE.Write(value.Stopped, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.NeedsUpdate, stream);
     }
 }
 
@@ -72291,7 +72299,8 @@ internal enum LockCauseTag: int {
     OwnAccountReset,
     AccountEnded,
     Unanchored,
-    PersonalStopped
+    PersonalStopped,
+    UpdateNeeded
 }
 
 class FfiConverterTypeLockCauseTag: FfiConverterRustBuffer<LockCauseTag> {
@@ -72306,6 +72315,7 @@ class FfiConverterTypeLockCauseTag: FfiConverterRustBuffer<LockCauseTag> {
             case 4: return LockCauseTag.AccountEnded;
             case 5: return LockCauseTag.Unanchored;
             case 6: return LockCauseTag.PersonalStopped;
+            case 7: return LockCauseTag.UpdateNeeded;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeLockCauseTag.Read()", value));
         }
     }
@@ -72322,6 +72332,7 @@ class FfiConverterTypeLockCauseTag: FfiConverterRustBuffer<LockCauseTag> {
             case LockCauseTag.AccountEnded: stream.WriteInt(4); break;
             case LockCauseTag.Unanchored: stream.WriteInt(5); break;
             case LockCauseTag.PersonalStopped: stream.WriteInt(6); break;
+            case LockCauseTag.UpdateNeeded: stream.WriteInt(7); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeLockCauseTag.Write()", value));
         }
     }
@@ -72842,7 +72853,8 @@ internal enum MemberKeyStatusTag: int {
     NoKeys,
     AwaitingConfirmation,
     Holder,
-    Alert
+    Alert,
+    UpdateNeeded
 }
 
 class FfiConverterTypeMemberKeyStatusTag: FfiConverterRustBuffer<MemberKeyStatusTag> {
@@ -72855,6 +72867,7 @@ class FfiConverterTypeMemberKeyStatusTag: FfiConverterRustBuffer<MemberKeyStatus
             case 2: return MemberKeyStatusTag.AwaitingConfirmation;
             case 3: return MemberKeyStatusTag.Holder;
             case 4: return MemberKeyStatusTag.Alert;
+            case 5: return MemberKeyStatusTag.UpdateNeeded;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeMemberKeyStatusTag.Read()", value));
         }
     }
@@ -72869,6 +72882,7 @@ class FfiConverterTypeMemberKeyStatusTag: FfiConverterRustBuffer<MemberKeyStatus
             case MemberKeyStatusTag.AwaitingConfirmation: stream.WriteInt(2); break;
             case MemberKeyStatusTag.Holder: stream.WriteInt(3); break;
             case MemberKeyStatusTag.Alert: stream.WriteInt(4); break;
+            case MemberKeyStatusTag.UpdateNeeded: stream.WriteInt(5); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeMemberKeyStatusTag.Write()", value));
         }
     }
@@ -79810,7 +79824,9 @@ internal enum TeamAccessTag: int {
     RotationDue,
     RestartHeld,
     KeyStopped,
-    KeyEnded
+    KeyEnded,
+    UpdateNeeded,
+    RotationBlocked
 }
 
 class FfiConverterTypeTeamAccessTag: FfiConverterRustBuffer<TeamAccessTag> {
@@ -79829,6 +79845,8 @@ class FfiConverterTypeTeamAccessTag: FfiConverterRustBuffer<TeamAccessTag> {
             case 8: return TeamAccessTag.RestartHeld;
             case 9: return TeamAccessTag.KeyStopped;
             case 10: return TeamAccessTag.KeyEnded;
+            case 11: return TeamAccessTag.UpdateNeeded;
+            case 12: return TeamAccessTag.RotationBlocked;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTeamAccessTag.Read()", value));
         }
     }
@@ -79849,6 +79867,8 @@ class FfiConverterTypeTeamAccessTag: FfiConverterRustBuffer<TeamAccessTag> {
             case TeamAccessTag.RestartHeld: stream.WriteInt(8); break;
             case TeamAccessTag.KeyStopped: stream.WriteInt(9); break;
             case TeamAccessTag.KeyEnded: stream.WriteInt(10); break;
+            case TeamAccessTag.UpdateNeeded: stream.WriteInt(11); break;
+            case TeamAccessTag.RotationBlocked: stream.WriteInt(12); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTeamAccessTag.Write()", value));
         }
     }
