@@ -615,6 +615,38 @@ fn a_deletion_a_move_made_is_kept_for_its_own_account_and_outlives_the_team() {
     assert!(serde_json::to_value(&old).expect("written").get("departed").is_none());
 }
 
+// Asked before a sweep, which marks each owner first: one already marked was asked then.
+#[test]
+fn a_sweep_reads_what_the_moves_of_every_other_owner_deleted() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let gone = |id: &str| TeamLibraryDeparted {
+        kind: TeamLibraryKind::Query,
+        id: id.to_owned(),
+        from: None,
+        relies_on: Some("team_a".to_owned()),
+        fields: json!({"name": id}),
+    };
+    let with_record = |account: &str| {
+        let store = TeamLibraryStore::new(&paths(&root), owner("o", account));
+        store
+            .save_with_ledger_blocking("team_a", TeamLibrarySave::default(), |ledger| {
+                ledger.departed.push(gone(account));
+            })
+            .expect("save");
+        TeamLibraryStore::path_for(&paths(&root), &owner("o", account))
+    };
+    for account in ["kept", "other"] {
+        with_record(account);
+    }
+    crate::fs::write_private_blocking(&marker_for(&with_record("marked")), b"").expect("a mark");
+    std::fs::write(with_record("damaged"), b"{").expect("damaged");
+
+    let read = |keep: Option<&TeamLibraryOwner>| departed_of_other_owners_blocking(&paths(&root), keep).expect("read");
+
+    assert_eq!(read(Some(&owner("o", "kept"))), [gone("other")]);
+    assert_eq!(read(None).len(), 2);
+}
+
 // A move and a waiting team password are saved by different paths over one file.
 #[test]
 fn a_move_and_a_team_s_waiting_passwords_keep_each_other() {

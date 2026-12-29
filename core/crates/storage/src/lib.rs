@@ -93,5 +93,5 @@ pub use team_library::{
     TeamLibraryAgreed, TeamLibraryCopy, TeamLibraryDeparted, TeamLibraryEnvelope, TeamLibraryImported, TeamLibraryItem,
     TeamLibraryKind, TeamLibraryLedger, TeamLibraryLeft, TeamLibraryLocal, TeamLibraryMove, TeamLibraryOwner,
     TeamLibraryQuestion, TeamLibraryRef, TeamLibrarySave, TeamLibraryStore, TeamLibraryTeam, TeamLibraryWriter,
-    delete_other_owners_blocking as delete_other_team_library_owners_blocking,
+    delete_other_owners_blocking as delete_other_team_library_owners_blocking, departed_of_other_owners_blocking,
 };

@@ -847,11 +847,7 @@ fn delete_file_blocking(path: &Path) -> Result<(), StorageError> {
     remove_verified(path)
 }
 
-// Every owner's file but `keep`'s, each marked before it goes: its marker stays until that owner's sync state lets
-// go of the same data, so nothing of it is read meanwhile. An owner is found by its file, a temporary copy a crash
-// left without one, or its marker. A file that cannot be read is deleted too, since its owner cannot be shown to be
-// `keep`.
-pub fn delete_other_owners_blocking(paths: &StoragePaths, keep: Option<&TeamLibraryOwner>) -> Result<(), StorageError> {
+fn other_owners(paths: &StoragePaths, keep: Option<&TeamLibraryOwner>) -> Result<Vec<PathBuf>, StorageError> {
     let folder = paths.state.join("team-library");
     let kept = keep.map(|owner| TeamLibraryStore::path_for(paths, owner));
     let entries = match std::fs::read_dir(&folder) {
@@ -861,7 +857,7 @@ pub fn delete_other_owners_blocking(paths: &StoragePaths, keep: Option<&TeamLibr
                 path: folder.clone(),
                 source,
             })?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(source) => return Err(StorageError::Io { path: folder, source }),
     };
     let mut targets: Vec<PathBuf> = entries
@@ -873,6 +869,43 @@ pub fn delete_other_owners_blocking(paths: &StoragePaths, keep: Option<&TeamLibr
         .collect();
     targets.sort();
     targets.dedup();
+    Ok(targets)
+}
+
+// What the moves of every owner but `keep` deleted, before `delete_other_owners_blocking` takes it along. An owner a
+// delete already marked was read before that, and a file that cannot be read names nothing.
+pub fn departed_of_other_owners_blocking(
+    paths: &StoragePaths,
+    keep: Option<&TeamLibraryOwner>,
+) -> Result<Vec<TeamLibraryDeparted>, StorageError> {
+    let mut out = Vec::new();
+    for path in other_owners(paths, keep)? {
+        if standing(&marker_for(&path)) || !standing(&path) {
+            continue;
+        }
+        let held = std::fs::read(&path)
+            .map_err(|source| StorageError::Io {
+                path: path.clone(),
+                source,
+            })
+            .and_then(|bytes| {
+                crate::document::decode_document::<TeamLibraryDocument>(&path, &bytes)
+                    .map_err(StorageError::DocumentUnavailable)
+            });
+        match held {
+            Ok(document) => out.extend(document.departed),
+            Err(error) => tracing::warn!(%error, "an account's Team Library did not say what its moves deleted"),
+        }
+    }
+    Ok(out)
+}
+
+// Every owner's file but `keep`'s, each marked before it goes: its marker stays until that owner's sync state lets
+// go of the same data, so nothing of it is read meanwhile. An owner is found by its file, a temporary copy a crash
+// left without one, or its marker. A file that cannot be read is deleted too, since its owner cannot be shown to be
+// `keep`.
+pub fn delete_other_owners_blocking(paths: &StoragePaths, keep: Option<&TeamLibraryOwner>) -> Result<(), StorageError> {
+    let targets = other_owners(paths, keep)?;
     // Every owner is marked before any file goes, so one delete that fails leaves every owner it was meant for unread.
     for path in &targets {
         crate::fs::write_private_blocking(&marker_for(path), b"")?;
