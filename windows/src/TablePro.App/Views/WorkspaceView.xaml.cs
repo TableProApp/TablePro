@@ -465,7 +465,8 @@ public sealed partial class WorkspaceView : UserControl
         string? filePath = null,
         bool rolledBack = false,
         SessionTab? restored = null,
-        SqlFileRead? onDisk = null)
+        SqlFileRead? onDisk = null,
+        TeamQueryOrigin? teamQuery = null)
     {
         if (_share is null)
         {
@@ -487,9 +488,26 @@ public sealed partial class WorkspaceView : UserControl
                 onDisk,
                 restored?.FoldedLines,
                 restored?.CustomTitle,
-                restored?.WrapText),
+                restored?.WrapText,
+                teamQuery ?? restored?.TeamQuery),
             Symbol.Document,
             index);
+    }
+
+    // The tab that edits the query already comes forward, with what the team changed meanwhile.
+    private void OpenTeamQuery(TeamQuery query)
+    {
+        foreach (var item in _tabManager.TabItems)
+        {
+            if (_tabManager.ContentOf(item) is QueryTabView view && view.Edits(query))
+            {
+                _tabManager.SelectedItem = item;
+                view.FollowTeamQuery();
+                return;
+            }
+        }
+
+        AddQuery(query.Sql, query.Name, null, _database.Default, teamQuery: TeamQueryOrigin.Of(query));
     }
 
     // The tab that has the file already comes forward; false when the workspace has no connection to open it on.
@@ -775,12 +793,13 @@ public sealed partial class WorkspaceView : UserControl
         }
     }
 
-    private async Task SaveQueryAsync(string sql)
+    // False when nothing was kept. Name is what the dialog starts with, else the text's first line.
+    private async Task<bool> SaveQueryAsync(string sql, string? name = null)
     {
         sql = sql.Trim();
         if (_connection.ConnectionId is not { } connectionId || sql.Length == 0)
         {
-            return;
+            return false;
         }
 
         if (await _workbench.GetSavedQueriesAsync().ConfigureAwait(true) is not { } store)
@@ -794,14 +813,17 @@ public sealed partial class WorkspaceView : UserControl
                 DefaultButton = ContentDialogButton.Close,
             };
             await WindowDialogs.ShowAsync(dialog, this).ConfigureAwait(true);
-            return;
+            return false;
         }
 
-        if (await SaveQueryDialog.SaveAsync(this, store, connectionId, _connection.Name, sql).ConfigureAwait(true)
-            is { } place)
+        if (await SaveQueryDialog.SaveAsync(this, store, connectionId, _connection.Name, sql, name).ConfigureAwait(true)
+            is not { } place)
         {
-            await SidePane.RevealAsync(place).ConfigureAwait(true);
+            return false;
         }
+
+        await SidePane.RevealAsync(place).ConfigureAwait(true);
+        return true;
     }
 
     private async void OnSaveQueryRequested(object? sender, EventArgs e)
@@ -1192,6 +1214,8 @@ public sealed partial class WorkspaceView : UserControl
             query.DialogOwner = this;
             query.HistoryRecorded += OnHistoryRecorded;
             query.CanSaveQuery = CanShowSavedQueries;
+            query.KeepsQuery = SaveQueryAsync;
+            query.FollowTeamQuery();
             query.SaveQueryRequested += OnSaveQueryRequested;
             query.OpenFilesRequested += OnOpenFilesRequested;
             query.FileSaved += OnFileSaved;
@@ -1264,6 +1288,7 @@ public sealed partial class WorkspaceView : UserControl
             query.RunEnded -= OnRunEnded;
             query.TabCount = static () => 0;
             query.TabCommandRequested -= OnTabCommandRequested;
+            query.KeepsQuery = null;
             DetachAssistant(query);
         }
         else if (view is DefinitionTabView definition)

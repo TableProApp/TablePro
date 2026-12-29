@@ -24,6 +24,18 @@ public sealed class QueryMoveRulesTests
     }
 
     [Fact]
+    public async Task AFolderPickerListsATeamsFoldersByTheirPath()
+    {
+        await _teams.Library.RefreshAsync();
+
+        var folders = QueryLibraryTree.Folders(_teams.Library.Team(QueryMoveFixture.Acme)!);
+
+        Assert.Equal(
+            [("F-1", "Reports", 0), ("F-2", "Reports / Old", 1)],
+            folders.Select(folder => (folder.Id, folder.Choice.Path, folder.Choice.Depth)));
+    }
+
+    [Fact]
     public void WithNoTeamTheRowsAreThisPersonsOwnWithoutASection()
     {
         var row = Assert.Single(_teams.Rows(new SavedQueryList([Mine(Guid.NewGuid(), "Top")], [])));
@@ -157,6 +169,36 @@ public sealed class QueryMoveRulesTests
         Assert.False(_teams.Library.CanEdit(QueryMoveFixture.Acme));
         Assert.True(_teams.Library.CanEdit(QueryMoveFixture.Beta));
         Assert.Empty(_teams.Library.MoveRules.Requests(_teams.Selection("Q-1")));
+    }
+
+    [Theory]
+    [InlineData("waiting", false)]
+    [InlineData("blocked", false)]
+    [InlineData("differs", false)]
+    [InlineData("refused", true)]
+    [InlineData(null, true)]
+    public async Task AnItemOnItsWayIsNotEditedOrDeleted(string? state, bool changes)
+    {
+        QueryMoveState? move = state switch
+        {
+            "waiting" => new QueryMoveState.Waiting(),
+            "blocked" => new QueryMoveState.Blocked("sync.locked"),
+            "differs" => QueryMoveFixture.TwoVersions,
+            "refused" => new QueryMoveState.Refused("role", false),
+            _ => null,
+        };
+        if (move is not null)
+        {
+            _teams.Calls.Moves.Add(QueryMoveFixture.Move(move, from: QueryPlace.MyQueries, to: QueryMoveFixture.AcmePlace));
+        }
+
+        await _teams.Library.RefreshAsync();
+        Assert.Equal(changes, _teams.Library.CanChange(_teams.Row("Q-3")));
+        Assert.False(_teams.Library.CanChange(_teams.Rows()[1]));
+
+        _teams.Calls.Statuses = [new TeamScopeStatus(QueryMoveFixture.Acme, null, true, false, null)];
+        await _teams.Library.RefreshAsync();
+        Assert.False(_teams.Library.CanChange(_teams.Row("Q-3")));
     }
 
     [Fact]

@@ -48,7 +48,7 @@ public sealed class QueryMoveFlow
     private readonly Stack<(QueryMoveRequest Request, TeamDestination Destination)> _done = new();
     private readonly Stack<(QueryMoveRequest Request, TeamDestination Destination)> _undone = new();
 
-    // Moves canceled here that the core still can't take back.
+    // Moves whose cancel here is still under way in the core. A new move of the item, or a cancel that ended, drops one.
     private readonly List<QueryMoveStatus> _canceled = [];
 
     public QueryMoveFlow(
@@ -143,6 +143,7 @@ public sealed class QueryMoveFlow
             return;
         }
 
+        _canceled.RemoveAll(canceled => _library.Moves.Find(canceled) is null);
         // Canceled once already and still blocked: all that is left is to leave both copies where they are.
         var stops = _canceled.Any(move.IsSameMove);
         if (!await _view.AskCancelAsync(move, stops).ConfigureAwait(true))
@@ -164,12 +165,20 @@ public sealed class QueryMoveFlow
     public async Task CancelAsync(QueryMoveStatus move)
     {
         ArgumentNullException.ThrowIfNull(move);
-        _canceled.Add(move);
-        await AnswerAsync(move, null, QueryMoveKeep.Source).ConfigureAwait(true);
+        _canceled.RemoveAll(move.IsSameMove);
+        if (await AnsweredAsync(move, null, QueryMoveKeep.Source).ConfigureAwait(true) == true
+            && _library.Moves.Find(move) is not null)
+        {
+            _canceled.Add(move);
+        }
     }
 
     // False when either copy is another one by now, so the person has to look again.
-    public async Task<bool> AnswerAsync(QueryMoveStatus move, QueryMoveState.Differs? seen, QueryMoveKeep keep)
+    public async Task<bool> AnswerAsync(QueryMoveStatus move, QueryMoveState.Differs? seen, QueryMoveKeep keep) =>
+        await AnsweredAsync(move, seen, keep).ConfigureAwait(true) is not null;
+
+    // False for an answer that failed, null for one the copies overtook.
+    private async Task<bool?> AnsweredAsync(QueryMoveStatus move, QueryMoveState.Differs? seen, QueryMoveKeep keep)
     {
         ArgumentNullException.ThrowIfNull(move);
         try
@@ -186,11 +195,11 @@ public sealed class QueryMoveFlow
         {
             if (error.Code == KeyErrors.Changed.Code)
             {
-                return false;
+                return null;
             }
 
             await FailAsync(move, error).ConfigureAwait(true);
-            return true;
+            return false;
         }
     }
 
@@ -247,6 +256,8 @@ public sealed class QueryMoveFlow
     // What moved or is on its way, null when nothing did.
     private async Task<QueryMoveRequest?> RunAsync(QueryMoveRequest request, TeamDestination destination)
     {
+        var items = request.Items.Select(item => item.Key).ToHashSet();
+        _canceled.RemoveAll(canceled => items.Contains(QueryItemKey.Of(canceled.Item)));
         QueryMoveAnswer answer;
         try
         {

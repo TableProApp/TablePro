@@ -204,17 +204,64 @@ public sealed class QueryTabTeamTests
     }
 
     [Fact]
-    public async Task ALibraryThatCouldNotBeReadAgainChangesNoTab()
+    public async Task ASaveWhoseEndCannotBeReadLeavesTheTabUnsavedUntilTheLibraryShowsIt()
     {
         await _teams.Library.RefreshAsync();
         var tab = Tab();
         Type(tab, "SELECT 33");
-        _teams.Calls.SaveDoes = _ => _teams.Calls.Fails["teams"] = SyncErrors.Of("sync.network");
+        _teams.Calls.SaveDoes = edited =>
+        {
+            LibraryShows(edited.Query);
+            _teams.Calls.Fails["unsent"] = SyncErrors.Of("sync.storage");
+        };
 
+        Assert.False(await tab.SaveAsync());
+        Assert.Equal<(string, string)>([("sync.storage", "SELECT 33")], _teamView.Failures);
+        Assert.True(tab.IsDirty);
+
+        // The library has that text by now, so the next save starts from it.
+        _teams.Calls.Fails.Remove("unsent");
+        _teams.Calls.SaveDoes = edited => LibraryShows(edited.Query);
+        Type(tab, "SELECT 333");
+        Assert.True(await tab.SaveAsync());
+        Assert.Equal(["SELECT 3", "SELECT 33"], _teams.Calls.Saved.Select(save => save.Opened.Query));
+        Assert.False(tab.IsDirty);
+    }
+
+    [Fact]
+    public async Task AfterARefusalTheNextSaveStartsFromWhatTheLibraryShows()
+    {
+        await _teams.Library.RefreshAsync();
+        var tab = Tab();
+        Type(tab, "SELECT 33");
+        _teams.Calls.SaveDoes = edited => LibraryShows(edited.Query, UnsentTeamEditState.Refused, "quota_exceeded");
+        Assert.False(await tab.SaveAsync());
+
+        Type(tab, "SELECT 333");
+        _teams.Calls.SaveDoes = edited => LibraryShows(edited.Query);
         Assert.True(await tab.SaveAsync());
 
-        Assert.Equal("SELECT 33", _view.WholeText);
+        Assert.Equal(["SELECT 3", "SELECT 33"], _teams.Calls.Saved.Select(save => save.Opened.Query));
         Assert.False(tab.IsDirty);
+    }
+
+    [Fact]
+    public async Task SavesThatCannotGoUpShareOneReadOfTheLibrary()
+    {
+        _teams.Calls.Teams = [QueryMoveFixture.Team(QueryMoveFixture.Acme, role: TeamRole.Member)];
+        await _teams.Library.RefreshAsync();
+        var edit = TeamQueryOrigin.Of(_teams.Library.Query(QueryMoveFixture.Acme, "Q-3")!).Edit();
+        (TeamQueryEdit, TeamQueryEdit)? Edited() => (edit, edit with { Query = "x" });
+        var reads = _teams.Calls.Calls.Count(call => call == "teams");
+        _teams.Calls.ReadGate = new TaskCompletionSource();
+
+        var one = _teams.Library.SaveQueryAsync(QueryMoveFixture.Acme, Edited);
+        var other = _teams.Library.SaveQueryAsync(QueryMoveFixture.Acme, Edited);
+        _teams.Calls.ReadGate.SetResult();
+
+        Assert.Equal(new TeamSaveOutcome.Failed(TeamLibraryModel.NotWritable), await one);
+        Assert.Equal(new TeamSaveOutcome.Failed(TeamLibraryModel.NotWritable), await other);
+        Assert.Equal(reads + 1, _teams.Calls.Calls.Count(call => call == "teams"));
     }
 
     [Fact]
@@ -229,6 +276,90 @@ public sealed class QueryTabTeamTests
 
         Assert.Empty(_teams.Calls.Saved);
         Assert.Equal<(string, string)>([(TeamLibraryModel.ItemGone, "SELECT 33")], _teamView.Failures);
+        Assert.True(tab.IsDirty);
+        Assert.NotNull(tab.TeamQuery);
+    }
+
+    [Fact]
+    public async Task SavingAGoneQueryAsANewOneTakesTheTextOfThatMomentAndOnlyThenLetsGo()
+    {
+        await _teams.Library.RefreshAsync();
+        var tab = Tab();
+        Type(tab, "SELECT 33");
+        _teams.Calls.Gone.Add("Q-3");
+        var asked = new TaskCompletionSource();
+        _teamView.Keeping = () => asked.Task;
+        _teamView.Keeps = true;
+
+        var closing = tab.ConfirmCloseAsync(offerSave: true);
+        Assert.NotNull(tab.TeamQuery);
+        Assert.True(tab.IsDirty);
+        Type(tab, "SELECT 333");
+        asked.SetResult();
+
+        Assert.True(await closing);
+        Assert.Equal<(string, string)>([(TeamLibraryModel.ItemGone, "SELECT 333")], _teamView.Failures);
+        Assert.Null(tab.TeamQuery);
+        Assert.False(tab.IsDirty);
+    }
+
+    // The core refuses a whole call for one query that is gone, and writes nothing.
+    [Fact]
+    public async Task OfThreeTabsSavedTogetherAGoneQueryHoldsBackOnlyItsOwn()
+    {
+        await _teams.Library.RefreshAsync();
+        _teams.Calls.Gone.Add("Q-2");
+        var tabs = new[] { "Q-1", "Q-2", "Q-3" }.Select(id =>
+        {
+            var view = new FakeQueryView();
+            var teamView = new FakeTeamView(view);
+            var origin = TeamQueryOrigin.Of(_teams.Library.Query(QueryMoveFixture.Acme, id)!);
+            view.WholeText = "SELECT " + id;
+            return (View: view, TeamView: teamView, Tab: new QueryTab(
+                "Query 1",
+                new FakeSession(),
+                view,
+                new FakeResults(),
+                DataModel.Relational,
+                () => new AppSettings(),
+                files: teamView,
+                teamQuery: origin,
+                teams: _teams.Library,
+                teamView: teamView));
+        }).ToList();
+        _teams.Calls.SaveDoes = edited => _teams.Calls.Teams =
+        [
+            _teams.Calls.Teams[0] with
+            {
+                Items =
+                [
+                    .. _teams.Calls.Teams[0].Items.Where(item => item.Id != edited.Id),
+                    QueryMoveFixture.Query(edited.Id, edited.Name, edited.Query),
+                ],
+            },
+        ];
+
+        var saved = await Task.WhenAll(tabs.Select(each => each.Tab.SaveAsync()));
+
+        Assert.Equal([true, false, true], saved);
+        Assert.Equal(["Q-1", "Q-3"], _teams.Calls.Saved.Select(save => save.Edited.Id));
+        Assert.Equal([false, true, false], tabs.Select(each => each.Tab.IsDirty));
+        Assert.Equal<(string, string)>([(TeamLibraryModel.ItemGone, "SELECT Q-2")], tabs[1].TeamView.Failures);
+        Assert.Equal("SELECT Q-2", tabs[1].View.WholeText);
+    }
+
+    [Fact]
+    public async Task ACopyInMyQueriesOfATextTheTeamRefusedLeavesTheTabWithTheTeam()
+    {
+        await _teams.Library.RefreshAsync();
+        var tab = Tab();
+        Type(tab, "SELECT 33");
+        _teams.Calls.SaveDoes = edited => LibraryShows(edited.Query, UnsentTeamEditState.Refused, "too_large");
+        _teamView.Keeps = true;
+
+        Assert.False(await tab.SaveAsync());
+
+        Assert.NotNull(tab.TeamQuery);
         Assert.True(tab.IsDirty);
     }
 
@@ -401,10 +532,20 @@ public sealed class QueryTabTeamTests
             return Resolves?.Invoke() ?? Task.CompletedTask;
         }
 
-        public Task ShowTeamSaveFailedAsync(string name, string code, string text)
+        // Whether the person keeps the text in My Queries, which they answer once Keeping lets them.
+        public bool Keeps { get; set; }
+
+        public Func<Task>? Keeping { get; set; }
+
+        public async Task<bool> ShowTeamSaveFailedAsync(string name, string code, Func<string> text)
         {
-            Failures.Add((code, text));
-            return Task.CompletedTask;
+            if (Keeping is { } keeping)
+            {
+                await keeping();
+            }
+
+            Failures.Add((code, text()));
+            return Keeps;
         }
 
         public void ShowTeamSaveWaits(string? code) => Waits.Add(code);

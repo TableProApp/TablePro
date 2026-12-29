@@ -34,6 +34,9 @@ public sealed partial class TeamLibraryModel
     private readonly HashSet<(QueryItemKey Item, QueryPlace Place)> _running = [];
     private IReadOnlyList<QueryMoveStatus> _moves = [];
 
+    private Task _reading = Task.CompletedTask;
+    private Task? _checkingAgain;
+
     // The last of the calls that read or change this person's saved queries.
     private Task _queryWork = Task.CompletedTask;
 
@@ -55,6 +58,13 @@ public sealed partial class TeamLibraryModel
 
     // False while the team's plan takes no changes, whatever the person's role.
     public bool CanEdit(string teamId) => WriteProblem(teamId) is null;
+
+    // Edited, filed elsewhere or deleted: not while a move has the item, nor in a team this person only reads.
+    public bool CanChange(QueryRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return row.Key is { } key && Moves.CanMove(key, row.Place) && (row.Place.TeamId is not { } team || CanEdit(team));
+    }
 
     // The code of why this person can't change the team's library, null when they can.
     public string? WriteProblem(string teamId)
@@ -86,6 +96,9 @@ public sealed partial class TeamLibraryModel
     // Whether the last save of the query is still held back, by a conflict or a refusal.
     public UnsentTeamEdit? Held(string teamId, string id) =>
         UnsentQuery(teamId, id) is { State: UnsentTeamEditState.Conflict or UnsentTeamEditState.Refused } held ? held : null;
+
+    // Whether this computer still has a change of the query to send.
+    public bool IsUnsent(string teamId, string id) => UnsentQuery(teamId, id) is not null;
 
     // Throws the core's error.
     public async Task<QueryMoveAnswer> MoveQueriesAsync(TeamDestination destination, QueryMoveRequest request)
@@ -163,24 +176,43 @@ public sealed partial class TeamLibraryModel
         return copies.Count;
     }
 
-    // Opened is the query as the person last read or saved it, so their own last save is no one else's change.
-    public async Task<TeamSaveOutcome> SaveQueryAsync(string teamId, TeamQueryEdit opened, TeamQueryEdit edited)
+    // What the next save was opened from. The library shows a refused text like a saved one, so after a refusal that text
+    // is the base, or the person would meet their own as someone else's.
+    public TeamQueryEdit Opened(string teamId, TeamQueryEdit opened)
     {
         ArgumentNullException.ThrowIfNull(opened);
-        ArgumentNullException.ThrowIfNull(edited);
-        if (WriteProblem(teamId) is not null)
+        return UnsentQuery(teamId, opened.Id) is { State: UnsentTeamEditState.Refused } && Query(teamId, opened.Id) is { } shown
+            ? TeamQueryOrigin.Of(shown).Edit()
+            : opened;
+    }
+
+    // Edit gives the query as the person last read or saved it, so their own last save is no one else's change, and as it
+    // is now. It's asked once the library is known to take changes, whose read can have brought either; null when nothing
+    // is left to save.
+    public async Task<TeamSaveOutcome> SaveQueryAsync(
+        string teamId,
+        Func<(TeamQueryEdit Opened, TeamQueryEdit Edited)?> edit)
+    {
+        ArgumentNullException.ThrowIfNull(edit);
+        if (SaveProblem(teamId) is not null)
         {
-            await RefreshAsync().ConfigureAwait(true);
-            if (WriteProblem(teamId) is { } problem)
+            await CheckAgainAsync().ConfigureAwait(true);
+            if (SaveProblem(teamId) is { } problem)
             {
                 return new TeamSaveOutcome.Failed(problem);
             }
         }
 
+        if (edit() is not var (opened, edited))
+        {
+            return new TeamSaveOutcome.Saved();
+        }
+
+        var destination = Destination(teamId);
         TeamPublish publish;
         try
         {
-            var saved = await OnQueriesAsync(Destination(teamId), async (calls, owner) =>
+            var saved = await OnQueriesAsync(destination, async (calls, owner) =>
             {
                 // The core writes an item the team no longer has again, which would be a moved query's second copy.
                 var item = new TeamItemRef(TeamItemKind.Query, edited.Id);
@@ -188,7 +220,7 @@ public sealed partial class TeamLibraryModel
                     ? null
                     : await calls.SaveTeamQueryAsync(owner, teamId, opened, edited).ConfigureAwait(true);
             }).ConfigureAwait(true);
-            await RefreshAsync().ConfigureAwait(true);
+            await ReadLatestAsync().ConfigureAwait(true);
             if (saved is null)
             {
                 // A team this computer can't open answers no item either.
@@ -200,13 +232,24 @@ public sealed partial class TeamLibraryModel
         }
         catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
         {
-            await RefreshAsync().ConfigureAwait(true);
+            await ReadLatestAsync().ConfigureAwait(true);
             return error.Code switch
             {
                 InConflict => new TeamSaveOutcome.Conflict(),
                 _ when error.Code == KeyErrors.Cancelled.Code => new TeamSaveOutcome.Cancelled(),
                 _ => new TeamSaveOutcome.Failed(error.Code),
             };
+        }
+
+        // Without the list of what is still to send, a conflict or a refusal would read as saved.
+        if (LoadFailure is { } unknown)
+        {
+            return new TeamSaveOutcome.Failed(unknown.Code);
+        }
+
+        if (destination != Destination(teamId))
+        {
+            return new TeamSaveOutcome.Failed(NoOwner.Code);
         }
 
         // What an earlier save left in conflict or refused, the core plans nothing for and reports no edit.
@@ -216,11 +259,37 @@ public sealed partial class TeamLibraryModel
             { State: UnsentTeamEditState.Refused } refused =>
                 new TeamSaveOutcome.Failed(refused.Code ?? "sync.rejected"),
             { } => new TeamSaveOutcome.Saved(Waits: true, publish.Problem),
-            // The read after the save failed, so only the save's own counts tell.
-            null when LoadFailure is not null && publish.Conflicts > 0 => new TeamSaveOutcome.Conflict(),
-            null when LoadFailure is not null && publish.Unsent > 0 => new TeamSaveOutcome.Saved(Waits: true, publish.Problem),
             null => new TeamSaveOutcome.Saved(),
         };
+    }
+
+    private string? SaveProblem(string teamId) => LoadFailure?.Code ?? WriteProblem(teamId);
+
+    // Saves of several tabs that can't go up wait for one read together.
+    private async Task CheckAgainAsync()
+    {
+        var checking = _checkingAgain ??= ReadLatestAsync();
+        try
+        {
+            await checking.ConfigureAwait(true);
+        }
+        finally
+        {
+            if (ReferenceEquals(_checkingAgain, checking))
+            {
+                _checkingAgain = null;
+            }
+        }
+    }
+
+    // A read that a newer one overtook leaves its answer to that one.
+    private async Task ReadLatestAsync()
+    {
+        await RefreshAsync().ConfigureAwait(true);
+        while (_reading is { IsCompleted: false } newer)
+        {
+            await newer.ConfigureAwait(true);
+        }
     }
 
     private UnsentTeamEdit? UnsentQuery(string teamId, string id)

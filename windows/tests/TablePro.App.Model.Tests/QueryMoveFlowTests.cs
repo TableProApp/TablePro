@@ -195,6 +195,27 @@ public sealed class QueryMoveFlowTests
     }
 
     [Fact]
+    public async Task ACancelThatFailedOrANewMoveOfTheItemStartsOverWithCancel()
+    {
+        var move = QueryMoveFixture.Move(new QueryMoveState.Blocked("sync.locked"));
+        _teams.Calls.Moves.Add(move);
+        await _teams.Library.RefreshAsync();
+
+        _teams.Calls.Fails["answer"] = SyncErrors.Of("sync.network");
+        await _flow.ShowStatusAsync(move);
+        _teams.Calls.Fails.Remove("answer");
+        await _flow.ShowStatusAsync(move);
+        _teams.Calls.Moves.Clear();
+        await _teams.Library.RefreshAsync();
+        await _flow.MoveAsync(Out("Q-3"));
+        _teams.Calls.Moves.Add(move);
+        await _teams.Library.RefreshAsync();
+        await _flow.ShowStatusAsync(move);
+
+        Assert.Equal([false, false, false], _view.Stops);
+    }
+
+    [Fact]
     public async Task ARefusedMoveIsClearedOnceItWasRead()
     {
         var move = QueryMoveFixture.Move(new QueryMoveState.Refused("role", false));

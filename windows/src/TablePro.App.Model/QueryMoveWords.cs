@@ -16,6 +16,15 @@ public static class QueryMoveWords
         _ => null,
     };
 
+    // Null for a code that reads the same beside a move.
+    public static string? SaveKey(string code) => code switch
+    {
+        TeamLibraryModel.NotWritable => "TeamSaveReadOnly",
+        TeamProblems.SeatRequired or TeamLibraryModel.UnknownTeam => "TeamSaveNeedsSeat",
+        "sync.signed_out" => "TeamSaveSignIn",
+        _ => null,
+    };
+
     // "Can see it" for one item, "can see them" for more.
     public static string ConsequenceKey(QueryMoveRequest request)
     {

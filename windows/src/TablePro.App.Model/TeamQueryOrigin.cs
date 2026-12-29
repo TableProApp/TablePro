@@ -28,6 +28,10 @@ public sealed record TeamQueryOrigin
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Unsettled { get; init; }
 
+    // The text of a save whose end isn't known. Once the library shows it, it is this person's own and no one else's change.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Sent { get; init; }
+
     public static TeamQueryOrigin Of(TeamQuery query)
     {
         ArgumentNullException.ThrowIfNull(query);
@@ -69,8 +73,9 @@ public sealed record TeamQueryOrigin
             return (next, null);
         }
 
-        // A conflict the person settled for the team's version was read, so the next save starts from that one.
-        if (Unsettled)
+        // A conflict the person settled for the team's version was read, and their own save was theirs, so the next save
+        // starts from what the team has.
+        if (Unsettled || (Sent is { } sent && SameText(next.Query, sent)))
         {
             return (next, null);
         }

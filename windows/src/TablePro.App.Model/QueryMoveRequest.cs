@@ -85,9 +85,16 @@ public sealed record QueryPlaceFolder(string Id, string? ParentId, string? Conne
     {
         ArgumentNullException.ThrowIfNull(folders);
         var inside = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { id };
-        while (folders.Count(folder => folder.ParentId is { } parent && inside.Contains(parent) && inside.Add(folder.Id)) > 0)
+        int before;
+        do
         {
+            before = inside.Count;
+            inside.UnionWith(folders
+                .Where(folder => folder.ParentId is { } parent && inside.Contains(parent))
+                .Select(folder => folder.Id)
+                .ToList());
         }
+        while (inside.Count > before);
 
         return inside;
     }

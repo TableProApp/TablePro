@@ -36,6 +36,7 @@ Our own names, and the products and formats a short label names:
 - `TablePro Sync`
 - `TablePro`
 - `Team Library`
+- `My Queries`
 - `Safe Mode`
 - `Settings`
 - `Favorites`

@@ -91,6 +91,25 @@ public static class QueryLibraryTree
         ];
     }
 
+    // A team's folders as a folder picker lists them, each beside the id the team knows it by, which needn't be a Guid.
+    public static IReadOnlyList<(string Id, SavedQueryFolderChoice Choice)> Folders(TeamView team)
+    {
+        ArgumentNullException.ThrowIfNull(team);
+        List<(string, SavedQueryFolderChoice)> choices = [];
+        void Walk(IEnumerable<QueryRow> rows, string? above, int depth)
+        {
+            foreach (var folder in rows.Where(row => row.Kind == QueryRowKind.Folder))
+            {
+                var path = above is null ? folder.Name : above + SavedQueryTree.PathSeparator + folder.Name;
+                choices.Add((folder.Id, new SavedQueryFolderChoice(Guid.NewGuid(), folder.Name, path, depth)));
+                Walk(folder.Children, path, depth + 1);
+            }
+        }
+
+        Walk(Shared(team), null, 0);
+        return choices;
+    }
+
     private static QueryRow Own(SavedQueryNode node) => node.Folder is { } folder
         ? new QueryRow(QueryPlace.MyQueries, QueryRowKind.Folder, folder.Id.ToString(), folder.Name)
         {

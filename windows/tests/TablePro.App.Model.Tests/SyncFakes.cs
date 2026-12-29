@@ -527,8 +527,19 @@ internal sealed class FakeTeamCalls : ITeamCalls
         }
     }
 
-    public Task<IReadOnlyList<TeamLibraryTeam>> GetTeamLibraryAsync(TeamLibraryOwner owner) =>
-        Answer("teams", Teams, owner);
+    // Holds a read of the library until it is set.
+    public TaskCompletionSource? ReadGate { get; set; }
+
+    public async Task<IReadOnlyList<TeamLibraryTeam>> GetTeamLibraryAsync(TeamLibraryOwner owner)
+    {
+        var teams = Answer("teams", Teams, owner);
+        if (ReadGate is { } gate)
+        {
+            await gate.Task.ConfigureAwait(true);
+        }
+
+        return await teams.ConfigureAwait(true);
+    }
 
     public Task<IReadOnlyList<TeamScopeStatus>> GetTeamScopeStatusAsync(TeamLibraryOwner owner) =>
         Answer("statuses", Statuses, owner);

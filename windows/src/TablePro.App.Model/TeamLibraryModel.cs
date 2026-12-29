@@ -342,7 +342,9 @@ public sealed partial class TeamLibraryModel
     }
 
     // A failed read keeps what shows. Another sign-in clears it all first.
-    public async Task RefreshAsync()
+    public Task RefreshAsync() => _reading = ReadAsync();
+
+    private async Task ReadAsync()
     {
         FollowSignIn();
         if (_shown is null)

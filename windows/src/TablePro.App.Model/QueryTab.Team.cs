@@ -6,8 +6,9 @@ public interface ITeamQueryView
     // The conflicts the library has, for the person to choose in.
     Task ResolveTeamConflictsAsync();
 
-    // Offers to keep the text in My Queries.
-    Task ShowTeamSaveFailedAsync(string name, string code, string text);
+    // Offers to keep the text in My Queries, as a new query when the team no longer has this one. True once it is there.
+    // Text is what the tab has when the person takes the offer.
+    Task<bool> ShowTeamSaveFailedAsync(string name, string code, Func<string> text);
 
     // Saved on this computer, and sent once the code no longer holds.
     void ShowTeamSaveWaits(string? code);
@@ -67,12 +68,26 @@ public sealed partial class QueryTab
             return true;
         }
 
-        var text = _view.WholeText;
-        var opened = origin.Edit();
-        switch (await teams.SaveQueryAsync(origin.TeamId, opened, opened with { Query = text }).ConfigureAwait(true))
+        var text = string.Empty;
+        var asked = false;
+        var saving = teams.SaveQueryAsync(origin.TeamId, () =>
         {
-            case TeamSaveOutcome.Saved saved:
-                TeamQuery = origin with { Query = text, Unsettled = false };
+            FollowTeamQueryNow();
+            if (!TeamUnsaved || TeamQuery is not { } now)
+            {
+                return null;
+            }
+
+            asked = true;
+            text = _view.WholeText;
+            TeamQuery = origin = now with { Sent = text };
+            var opened = teams.Opened(now.TeamId, now.Edit());
+            return (opened, opened with { Query = text });
+        });
+        switch (await saving.ConfigureAwait(true))
+        {
+            case TeamSaveOutcome.Saved saved when asked:
+                TeamQuery = origin with { Query = text, Unsettled = false, Sent = null };
                 if (saved.Waits)
                 {
                     view.ShowTeamSaveWaits(saved.Code);
@@ -84,7 +99,12 @@ public sealed partial class QueryTab
                 await view.ResolveTeamConflictsAsync().ConfigureAwait(true);
                 break;
             case TeamSaveOutcome.Failed failed:
-                await view.ShowTeamSaveFailedAsync(origin.Name, failed.Code, text).ConfigureAwait(true);
+                if (await view.ShowTeamSaveFailedAsync(origin.Name, failed.Code, () => _view.WholeText).ConfigureAwait(true)
+                    && failed.Code == TeamLibraryModel.ItemGone)
+                {
+                    TeamQuery = null;
+                }
+
                 break;
         }
 
