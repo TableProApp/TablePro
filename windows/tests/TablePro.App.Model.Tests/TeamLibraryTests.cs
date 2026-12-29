@@ -81,7 +81,9 @@ public sealed class TeamLibraryTests
         Assert.Null(unread.Owner);
         Assert.Same(TeamPublishOutcome.SignedOut.Instance, await library.PublishSavedQueriesAsync(unread, NoQueries));
         Assert.Same(TeamPublishOutcome.SignedOut.Instance, outcome);
-        Assert.Contains($"publish {Team} 0 folders 0 queries refused", _calls.Calls);
+        // The moves are read first, so nothing gets as far as the publish.
+        Assert.Contains("moves refused", _calls.Calls);
+        Assert.DoesNotContain(_calls.Calls, call => call.StartsWith("publish", StringComparison.Ordinal));
     }
 
     [Fact]
