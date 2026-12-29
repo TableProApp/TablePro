@@ -57,12 +57,15 @@ internal final class TeamKeysModel: ObservableObject {
     @Published private(set) var notices: [TeamKeyNotice] = []
     @Published private(set) var credentials: [TeamCredentialToRotate] = []
     @Published private(set) var isLoading = false
+    @Published private(set) var isChecking = false
+    @Published private(set) var checkedJustNow = false
     @Published private(set) var loadFailure: String?
     @Published private(set) var work: Work?
     @Published var sheet: Sheet?
     @Published var failure: AccountActionFailure?
     @Published var pendingReconfirm: TeamStoppedDevice?
     @Published var asksRotation = false
+    @Published var asksRotationWithoutThem = false
 
     let team: TeamKeysTeam
     let service: any TeamKeysService
@@ -71,7 +74,6 @@ internal final class TeamKeysModel: ObservableObject {
     private var changeObserver: AnyCancellable?
     // A load still out when a newer one starts lands nowhere, so a slow answer never overwrites a newer one.
     private var generation = 0
-    private var passing = false
 
     init(
         team: TeamKeysTeam,
@@ -98,6 +100,11 @@ internal final class TeamKeysModel: ObservableObject {
 
     var status: TeamKeyStatus? {
         snapshot.map { TeamKeysPresentation.status($0, team: team) }
+    }
+
+    var rotationWaitsFor: [TeamMemberKeys] {
+        guard case .rotationWaits(let members) = status else { return [] }
+        return members
     }
 
     var canWrapCurrentVersion: Bool {
@@ -146,9 +153,15 @@ internal final class TeamKeysModel: ObservableObject {
     // after the web portal made it, so the page offers no key action it would refuse (E2E O5). One pass at a time.
     func refresh() async {
         await load()
-        guard snapshot?.rosterKnown == false, !passing else { return }
-        passing = true
-        defer { passing = false }
+        guard snapshot?.rosterKnown == false else { return }
+        await checkAgain()
+    }
+
+    func checkAgain() async {
+        guard !isChecking else { return }
+        isChecking = true
+        checkedJustNow = false
+        defer { isChecking = false }
         do {
             try await service.syncKeysNow()
         } catch {
@@ -157,6 +170,11 @@ internal final class TeamKeysModel: ObservableObject {
             return
         }
         await load()
+        checkedJustNow = loadFailure == nil && status == .updateNeeded
+    }
+
+    func forgetCheck() {
+        checkedJustNow = false
     }
 
     func createKeys() async {
@@ -191,9 +209,9 @@ internal final class TeamKeysModel: ObservableObject {
         }
     }
 
-    func rotate() async {
+    func rotate(without accounts: [String] = []) async {
         await perform(.rotating, failureTitle: String(localized: "Couldn't Rotate the Team Key")) { [service, team] in
-            try await service.rotateTeamKey(team: team.id, remove: [])
+            try await service.rotateTeamKey(team: team.id, remove: accounts)
         }
     }
 

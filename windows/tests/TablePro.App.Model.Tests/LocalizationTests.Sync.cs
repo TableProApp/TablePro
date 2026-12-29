@@ -37,7 +37,7 @@ public sealed partial class LocalizationTests
             .Concat(Enum.GetValues<ResetKind>().SelectMany(kind =>
                 new[] { "KeysResetExplain_" + kind, "KeysResetCard_" + kind }))
             .Concat(Enum.GetValues<AccountKeyNoticeKind>().Select(kind => "KeysNotice_" + kind))
-            .Concat(["KeysDismissFailedTitle"])
+            .Concat(["KeysDismissFailedTitle", "KeysCheckAgain"])
             .Concat(["SyncStatusApproveAgain", "SyncStatusRemoved", "SyncStatusKeysLost"])
             .Concat(UnsyncedReasons.SelectMany(reason =>
                 new[] { "SyncUnsynced" + reason + "_one", "SyncUnsynced" + reason + "_other" }))
@@ -121,6 +121,7 @@ public sealed partial class LocalizationTests
     [InlineData(TeamProblems.ServerTooOld)]
     [InlineData(TeamProblems.KeyStopped)]
     [InlineData(TeamProblems.KeyEnded)]
+    [InlineData(TeamProblems.UpdateNeeded)]
     [InlineData(TeamProblems.LeftInTheClear)]
     public void EveryTeamProblemIsWordedAsAProblem(string code)
     {

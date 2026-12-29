@@ -15,7 +15,7 @@ public sealed partial class ShellTests
         // Every column three times over is wider than any window.
         app.TypeInto("Query 1", "SELECT *, *, * FROM Track");
         app.Chord(
-            () => app.Find("QueryStatus").Name.StartsWith("Rows: ", StringComparison.Ordinal),
+            () => AppSession.TextOf(app.Find("QueryStatus")).StartsWith("Rows: ", StringComparison.Ordinal),
             VirtualKeyShort.CONTROL,
             VirtualKeyShort.ENTER);
         var grid = app.Find("ResultsGrid");

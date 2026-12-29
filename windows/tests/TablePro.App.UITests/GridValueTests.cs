@@ -23,7 +23,7 @@ public sealed partial class ShellTests
         app.FindByName("Track", app.Find("ObjectTree"));
         app.TypeInto("Query 1", $"SELECT '{{\"album\":\"Let There Be Rock\",\"tracks\":[15,16]}}' AS doc, X'{Picture}' AS cover");
         app.Chord(
-            () => app.Find("QueryStatus").Name.StartsWith("Rows: ", StringComparison.Ordinal),
+            () => AppSession.TextOf(app.Find("QueryStatus")).StartsWith("Rows: ", StringComparison.Ordinal),
             VirtualKeyShort.CONTROL,
             VirtualKeyShort.ENTER);
         var grid = app.Find("ResultsGrid");

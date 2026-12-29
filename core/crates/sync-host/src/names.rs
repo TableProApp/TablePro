@@ -8,6 +8,7 @@ use tablepro_account::{Account, Device};
 use tablepro_keys::encoding::{AccountId, KeyDeviceId, TeamId};
 use tablepro_sync::api::ids::parse_typeid;
 use tablepro_sync::api::key_flows::{AccountDevice, ApprovalRequest, ReviewedDevice};
+use tablepro_sync::api::state::TeamScopeRow;
 use tablepro_sync::api::{DeviceRowId, ScopeName};
 use tablepro_sync::http::{Binding, SignIn};
 
@@ -15,6 +16,15 @@ use tablepro_sync::http::{Binding, SignIn};
 pub struct Person {
     pub name: Option<String>,
     pub email: Option<String>,
+}
+
+// The server lists a scope's people by the team that owns it.
+fn owning_team(scopes: &[TeamScopeRow], scope: TeamId) -> TeamId {
+    scopes
+        .iter()
+        .find(|row| row.scope == ScopeName::Team(scope))
+        .and_then(|row| row.team)
+        .unwrap_or(scope)
 }
 
 async fn still_bound(account: &Account, binding: &Binding) -> bool {
@@ -33,14 +43,19 @@ impl Names {
     // A read that fails leaves its names out, as a member list the server keeps from anyone but the team's owners
     // and admins, or a profile read offline. Names are read only while the account holds the sign-in the engine is
     // bound to, and are dropped when it changed during the reads, so another server never names this one's members.
-    pub async fn read(account: Option<&Account>, binding: Option<&Binding>, teams: &[TeamId]) -> Self {
+    pub async fn read(
+        account: Option<&Account>,
+        binding: Option<&Binding>,
+        teams: &[TeamId],
+        scopes: &[TeamScopeRow],
+    ) -> Self {
         let (Some(account), Some(binding)) = (account, binding) else {
             return Self::default();
         };
         if !still_bound(account, binding).await {
             return Self::default();
         }
-        let names = Self::read_unchecked(account, teams).await;
+        let names = Self::read_unchecked(account, teams, scopes).await;
         if still_bound(account, binding).await {
             names
         } else {
@@ -48,7 +63,16 @@ impl Names {
         }
     }
 
-    async fn read_unchecked(account: &Account, teams: &[TeamId]) -> Self {
+    // A scope the profile does not name: a second one of a team.
+    fn name_scopes(&mut self, scopes: &[TeamScopeRow]) {
+        for row in scopes {
+            if let (ScopeName::Team(scope), Some(name)) = (row.scope, &row.name) {
+                self.teams.entry(scope).or_insert_with(|| name.clone());
+            }
+        }
+    }
+
+    async fn read_unchecked(account: &Account, teams: &[TeamId], scopes: &[TeamScopeRow]) -> Self {
         let mut names = Self::default();
         match account.profile().await {
             Ok(profile) => {
@@ -60,13 +84,17 @@ impl Names {
             }
             Err(error) => tracing::debug!(%error, "the profile gave no team names"),
         }
+        names.name_scopes(scopes);
         let mut asked = Vec::new();
         for team in teams {
             if asked.contains(team) {
                 continue;
             }
             asked.push(*team);
-            match account.team_members(&ScopeName::Team(*team).wire()).await {
+            match account
+                .team_members(&ScopeName::Team(owning_team(scopes, *team)).wire())
+                .await
+            {
                 Ok(members) => {
                     for member in members {
                         let Some(id) = parse_typeid("acct_", &member.account_id) else {

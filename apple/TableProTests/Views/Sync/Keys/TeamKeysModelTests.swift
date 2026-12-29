@@ -92,6 +92,40 @@ struct TeamKeysModelTests {
         #expect(model.loadFailure == TeamKeysFailureText.message(code: "sync.network"))
     }
 
+    @Test("Check Again runs a pass for a team this Mac has read, and shows what it brought")
+    func checkAgainRunsAPass() async {
+        let read = F.snapshot()
+        service.update { state in
+            state.snapshot = F.snapshot(needsUpdate: true)
+            state.afterPass = read
+        }
+        let model = model()
+        await model.refresh()
+        #expect(model.status == .updateNeeded)
+        #expect(service.calls.isEmpty)
+
+        await model.checkAgain()
+
+        #expect(service.calls == [.syncKeys])
+        #expect(model.status == .holder(version: 3))
+        #expect(!model.isChecking)
+    }
+
+    @Test("Check Again that changes nothing says it checked, and one that fails does not")
+    func checkAgainSaysItChecked() async {
+        service.update { $0.snapshot = F.snapshot(needsUpdate: true) }
+        let model = model()
+        await model.refresh()
+        #expect(!model.checkedJustNow)
+
+        await model.checkAgain()
+        #expect(model.checkedJustNow)
+
+        service.update { $0.failures["syncKeysNow"] = F.failure("sync.network") }
+        await model.checkAgain()
+        #expect(!model.checkedJustNow)
+    }
+
     @Test("Confirming wraps to that member and reloads")
     func confirmsAndReloads() async {
         let model = model()
@@ -180,6 +214,19 @@ struct TeamKeysModelTests {
             .restart(team: F.teamID, confirm: [F.ana]),
             .rotate(team: F.teamID, remove: []),
         ])
+    }
+
+    @Test("A due rotation goes on without the holders it waits for")
+    func rotateWithoutTheOnesItWaitsFor() async {
+        let newer = F.member(F.bo, name: "Bo", status: .updateNeeded, isHolder: true)
+        service.update { $0.snapshot = F.snapshot(rotationDue: true, members: [newer]) }
+        let model = model(role: .owner)
+        await model.load()
+
+        #expect(model.rotationWaitsFor == [newer])
+        await model.rotate(without: model.rotationWaitsFor.map(\.account))
+
+        #expect(service.calls == [.rotate(team: F.teamID, remove: [F.bo])])
     }
 
     @Test("A notice's action opens the sheet it asks for")

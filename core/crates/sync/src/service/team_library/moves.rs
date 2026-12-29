@@ -177,12 +177,7 @@ impl ServiceSync {
             }
         }
         if self.team_hidden(scope).await? {
-            let missing = if self.team_has_no_key(team).await? {
-                TeamLibraryError::NoTeamKey
-            } else {
-                TeamLibraryError::NotConfirmed
-            };
-            return Err(missing.into());
+            return Err(self.no_key_error(team).await?.into());
         }
         Ok(())
     }
