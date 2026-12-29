@@ -9058,6 +9058,9 @@ New fingerprint: {2}</value>
   <data name="Error_sync_step_up_required" xml:space="preserve">
     <value>Confirm it's you, then try again.</value>
   </data>
+  <data name="Error_sync_update_needed" xml:space="preserve">
+    <value>Your keys may have been changed by a newer version of TablePro on another device. Nothing on this computer is lost. Update TablePro on this computer to sync again. If it is already up to date, select Check again under Settings &gt; Sync &gt; End-to-end encryption.</value>
+  </data>
   <data name="Error_sync_account_choice" xml:space="preserve">
     <value>Another account's data on this computer waits for your choice, so your queries stay on this computer. Choose Move my data or Start empty in Settings &gt; Sync.</value>
   </data>
@@ -9225,6 +9228,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="Error_sync_team_library_key_ended" xml:space="preserve">
     <value>This computer can no longer use this team's key, so your edits stay on this computer. The team's owner needs to create a new team and share the items there.</value>
+  </data>
+  <data name="Error_sync_team_library_rotation_blocked" xml:space="preserve">
+    <value>The team key has to change first, and this version of TablePro can't read the newest keys of someone who holds it, so your edits wait here. Update TablePro. If it is already up to date, Settings &gt; Sync &gt; Team keys says who it is.</value>
   </data>
   <data name="Error_sync_team_library_update_needed" xml:space="preserve">
     <value>Keys this team uses may have been changed by a newer version of TablePro, so your edits stay on this computer for now. Update TablePro. If it is already up to date, select Check again under Settings &gt; Sync &gt; Team keys.</value>

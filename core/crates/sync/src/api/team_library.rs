@@ -627,6 +627,9 @@ pub enum TeamLibraryError {
     UpdateNeeded,
     #[error("the team's key has to change first")]
     RotationDue,
+    // No sync ends the wait: this build cannot read the newest keys of someone who holds the team's.
+    #[error("the team's key has to change first, and a newer app has to change it")]
+    RotationBlocked,
     // Something stands in the way of turning encryption on, or someone new would lose the library: read it again.
     #[error("the team is not ready to be encrypted")]
     NotReady,
@@ -670,6 +673,7 @@ impl TeamLibraryError {
             Self::SealingUndone => "sync.team_library.sealing_undone",
             Self::UpdateNeeded => "sync.team_library.update_needed",
             Self::RotationDue => "sync.team_library.rotation_due",
+            Self::RotationBlocked => "sync.team_library.rotation_blocked",
             Self::NotReady => "sync.team_library.not_ready",
             Self::NotOwner => "sync.team_library.not_owner",
             Self::EncryptionUnavailable => "sync.team_library.encryption_unavailable",

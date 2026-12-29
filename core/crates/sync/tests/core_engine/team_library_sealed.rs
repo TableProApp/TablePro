@@ -1747,7 +1747,7 @@ async fn an_edit_of_an_editor_made_a_viewer_waits_for_the_role() {
 }
 
 // An editor of the team with `SECOND` in its own My Queries.
-async fn mover(world: &World) -> (Device, Arc<MemoryAdapter>) {
+pub(super) async fn mover(world: &World) -> (Device, Arc<MemoryAdapter>) {
     let account = new_account();
     world.server.set_role(world.team, account, Some(Role::Editor));
     let library = PersonalLibrary::with_saved_queries();
@@ -1766,7 +1766,7 @@ async fn mover(world: &World) -> (Device, Arc<MemoryAdapter>) {
     (editor, queries)
 }
 
-fn moving(from: LibraryPlace, to: LibraryPlace, query: u128) -> QueryMove {
+pub(super) fn moving(from: LibraryPlace, to: LibraryPlace, query: u128) -> QueryMove {
     QueryMove {
         from,
         to,

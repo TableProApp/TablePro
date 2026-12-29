@@ -14,7 +14,7 @@ use tablepro_sync::api::key_flows::{
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{HeldRow, KeyVersionState, Row, RowKey, RowRange, StoppedCause, Table};
 use tablepro_sync::api::team_encryption::TeamAccess;
-use tablepro_sync::api::team_library::{LibraryPlace, QueryMove, TeamLibraryControl, TeamLibraryError};
+use tablepro_sync::api::team_library::{LibraryPlace, QueryMove, QueryMoveState, TeamLibraryControl, TeamLibraryError};
 use tablepro_sync::keys::{Clock as _, SystemClock};
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::{ScopeOwner, StoredRecord};
@@ -22,7 +22,7 @@ use tablepro_sync_testing::service::{ScopeOwner, StoredRecord};
 use super::device::Device;
 use super::harness::{new_account, typed_back};
 use super::team_encryption::key_is;
-use super::team_library_sealed::{FIRST, QUERY, World, id, publish, query, shared_world, sql};
+use super::team_library_sealed::{FIRST, QUERY, SECOND, World, id, mover, moving, publish, query, shared_world, sql};
 
 const NEWER: &str = "tp2";
 
@@ -931,6 +931,111 @@ async fn a_move_from_a_team_this_account_opens_nothing_of_says_to_update() {
 
     assert_eq!(access(editor).await, Some(TeamAccess::UpdateNeeded));
     assert_eq!(refused.unwrap_err().code(), TeamLibraryError::UpdateNeeded.code());
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Waits {
+    Team,
+    Rotation,
+    Account,
+}
+
+async fn wait_for_an_update(world: &World, device: &Device, waits: Waits) {
+    let me = device.account;
+    let team_id = uuid_to_wire(world.team.0);
+    let in_team = ScopeName::Team(world.team);
+    match waits {
+        Waits::Team => {
+            plant(&world.server, me, in_team, "key.version", &format!("{team_id}/team/2"));
+            let wrap = format!("{team_id}/team/2/account/{}/1", me.to_wire());
+            plant(&world.server, me, in_team, "key.wrap", &wrap);
+        }
+        Waits::Rotation => {
+            let certificate = format!("{}/2147483647", world.viewer.account.to_wire());
+            make_up(&world.server, world.viewer.account, in_team, "key.member", &certificate);
+            world.server.set_rotation_due(world.team, true);
+        }
+        Waits::Account => {
+            let certificate = format!("{}/2", me.to_wire());
+            plant(&world.server, me, ScopeName::Personal, "key.account", &certificate);
+        }
+    }
+    let _ = device.try_pass().await;
+}
+
+// Only an update ends each wait, so the move names it, and both places keep their copy (0157).
+#[tokio::test]
+async fn a_move_that_waits_for_an_update_says_so_and_deletes_nothing() {
+    let team_code = TeamLibraryError::UpdateNeeded.code();
+    for (waits, into_team, code) in [
+        (Waits::Team, true, team_code),
+        (Waits::Rotation, true, TeamLibraryError::RotationBlocked.code()),
+        (Waits::Account, true, team_code),
+        (Waits::Account, false, "sync.update_needed"),
+    ] {
+        let world = shared_world().await;
+        let (editor, queries) = mover(&world).await;
+        wait_for_an_update(&world, &editor, waits).await;
+        let (mine, team) = (LibraryPlace::Personal, LibraryPlace::Team(world.team));
+        let (record, request) = if into_team {
+            (SECOND, moving(mine, team, SECOND))
+        } else {
+            (FIRST, moving(team, mine, FIRST))
+        };
+
+        let done = editor.sync.move_queries(request).await.unwrap();
+        let _ = editor.try_pass().await;
+        let shown = editor.sync.query_moves().await.unwrap();
+
+        let case = format!("{waits:?}, into the team: {into_team}");
+        assert_eq!((done.waiting, done.problem.as_deref()), (1, Some(code)), "{case}");
+        assert_eq!(
+            shown[0].state,
+            QueryMoveState::Blocked { code: code.to_owned() },
+            "{case}"
+        );
+        assert!(queries.get(&id(record).to_uppercase()).is_some(), "{case}");
+        assert!(sql(&editor, world.team, record).is_some(), "{case}");
+        let sent = world.server.stored(world.scope(), QUERY, &id(record));
+        assert_eq!(sent.is_some_and(|row| row.deleted.is_none()), !into_team, "{case}");
+
+        // The server's word that the key has to change isn't kept over a restart.
+        if waits != Waits::Rotation {
+            let editor = editor.restarted().await;
+            let shown = editor.sync.query_moves().await.unwrap();
+            assert_eq!(
+                shown[0].state,
+                QueryMoveState::Blocked { code: code.to_owned() },
+                "{case}"
+            );
+        }
+    }
+}
+
+// My Queries does not wait for the team, and the deletion of the team's copy goes up after the update.
+#[tokio::test]
+async fn a_move_out_of_a_team_that_waits_for_an_update_ends_with_the_query_in_my_queries() {
+    for waits in [Waits::Team, Waits::Rotation] {
+        let world = shared_world().await;
+        let (editor, queries) = mover(&world).await;
+        wait_for_an_update(&world, &editor, waits).await;
+        let out = moving(LibraryPlace::Team(world.team), LibraryPlace::Personal, FIRST);
+
+        let done = editor.sync.move_queries(out).await.unwrap();
+        let _ = editor.try_pass().await;
+
+        assert_eq!((done.moved, done.problem), (1, None), "{waits:?}");
+        assert_eq!(
+            queries.get(&id(FIRST).to_uppercase()).unwrap()["query"],
+            json!("select 1")
+        );
+        let mine = world.server.records(ScopeOwner::Personal(editor.account));
+        let up = mine
+            .iter()
+            .filter(|row| row.kind.as_str() == "saved_query" && row.deleted.is_none());
+        assert_eq!(up.count(), 2, "{waits:?}: the query and the one the device had");
+        assert!(world.row(QUERY, &id(FIRST)).deleted.is_none(), "{waits:?}");
+    }
 }
 
 #[tokio::test]

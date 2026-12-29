@@ -59,7 +59,7 @@ pub enum QueryMoveStateTag {
     // on this person's list. `sync.team_library.not_in_icloud` waits for a pass of iCloud that leaves the copy there, and
     // `sync.team_library.my_queries_not_synced` for the chosen provider to run again, as after a policy forbade it.
     // `sync.account_choice` waits for the person's Move my data or Start empty. The rest are the team's own problem code,
-    // `sync.locked`, or a `sync.` code of the account.
+    // `sync.locked`, `sync.update_needed`, or another `sync.` code of the account.
     // One taken back can be blocked with no copy in `to`: this device cannot read whether `to` has one.
     Blocked {
         code: String,

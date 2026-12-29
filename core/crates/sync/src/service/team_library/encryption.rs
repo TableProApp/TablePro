@@ -238,6 +238,8 @@ impl ServiceSync {
             TeamAccess::RestartHeld | TeamAccess::WaitingForConfirmation => TeamLibraryError::NotConfirmed.code(),
             TeamAccess::NoTeamKey => TeamLibraryError::NoTeamKey.code(),
             TeamAccess::RotationDue => ROTATION_DUE,
+            TeamAccess::RotationBlocked => TeamLibraryError::RotationBlocked.code(),
+            TeamAccess::UpdateNeeded => TeamLibraryError::UpdateNeeded.code(),
             _ => {
                 return Ok(self
                     .problem(scope)
