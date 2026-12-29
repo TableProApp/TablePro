@@ -27,7 +27,7 @@ use crate::sqlite_standalone::SqliteStandalone;
 
 /// How long past the grace a stop waits for the copy to go. On Windows
 /// that takes until SQLite has closed it, and a flush can slow it down.
-pub(super) const HELD_UP_LIMIT: Duration = Duration::from_secs(30);
+const HELD_UP_LIMIT: Duration = Duration::from_secs(30);
 
 /// The database a backup copies, and how to open it.
 #[derive(Debug)]
@@ -77,17 +77,17 @@ async fn put_in_place(calls: &OwnedCalls, target: BackupTarget, options: &CallOp
     Err(stopped_before_running(Some(stopped)))
 }
 
-pub(super) async fn remove(partial: Arc<Partial>) {
+async fn remove(partial: Arc<Partial>) {
     let _ = tokio::task::spawn_blocking(move || partial.remove()).await;
 }
 
-pub(super) async fn blocking<T: Send + 'static>(
+async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, DriverError> + Send + 'static,
 ) -> Result<T, DriverError> {
     joined(tokio::task::spawn_blocking(work).await)
 }
 
-pub(super) fn joined<T>(ended: Result<Result<T, DriverError>, tokio::task::JoinError>) -> Result<T, DriverError> {
+fn joined<T>(ended: Result<Result<T, DriverError>, tokio::task::JoinError>) -> Result<T, DriverError> {
     ended.map_err(|error| DriverError::Protocol(format!("writing the backup stopped: {error}")))?
 }
 
@@ -111,7 +111,7 @@ async fn copy(
         options: open.clone().filename(&target.partial.0),
         access: access.clone(),
     };
-    let (standalone, close) = SqliteStandalone::opening(open_standalone(open, access, path, StandaloneUse::Backup));
+    let (standalone, close) = SqliteStandalone::opening(open_standalone(open, access, path, StandaloneUse::Copy));
     let partial = target.partial.clone();
     let whole = Arc::new(AtomicBool::new(false));
     let copied_whole = whole.clone();
@@ -191,7 +191,7 @@ impl CopiedFile {
     }
 }
 
-async fn vacuum(
+pub(super) async fn vacuum(
     connection: &mut SqlxConnection,
     sql: String,
     version: Option<cipher::CipherVersion>,
@@ -251,7 +251,7 @@ fn system_error(handle: &mut LockedSqliteHandle<'_>) -> ErrorKind {
 
 /// The path is a literal rather than a bound value because the check in
 /// `attach_guard` sees only a name the statement spells.
-fn vacuum_into(partial: &Path, chosen: &Path) -> Result<String, DriverError> {
+pub(super) fn vacuum_into(partial: &Path, chosen: &Path) -> Result<String, DriverError> {
     let text = partial
         .to_str()
         .ok_or_else(|| file_error(ErrorKind::InvalidInput, chosen))?;
@@ -261,24 +261,18 @@ fn vacuum_into(partial: &Path, chosen: &Path) -> Result<String, DriverError> {
 /// Who had the last word on a copy: the caller, who gave up on it, or the
 /// rename. Whoever takes it first.
 #[derive(Debug, Clone, Default)]
-pub(super) struct Settled(Arc<AtomicBool>);
+struct Settled(Arc<AtomicBool>);
 
 impl Settled {
-    pub(super) fn take(&self) -> bool {
+    fn take(&self) -> bool {
         !self.0.swap(true, Ordering::SeqCst)
     }
 }
 
 /// Gives the copy up when its caller goes away.
-pub(super) struct GiveUp {
+struct GiveUp {
     settled: Settled,
     partial: Arc<Partial>,
-}
-
-impl GiveUp {
-    pub(super) fn new(settled: Settled, partial: Arc<Partial>) -> Self {
-        Self { settled, partial }
-    }
 }
 
 impl Drop for GiveUp {
@@ -296,7 +290,7 @@ pub(super) struct Partial(PathBuf);
 
 impl Partial {
     /// Made before SQLite writes to it, which would let others read it.
-    fn create(path: PathBuf) -> std::io::Result<Self> {
+    pub(super) fn create(path: PathBuf) -> std::io::Result<Self> {
         private_file().open(&path)?;
         let partial = Self(path);
         // Apple's SQLite refuses a file that is there, even an empty one.
@@ -306,17 +300,11 @@ impl Partial {
         Ok(partial)
     }
 
-    /// Made with private permissions and kept open for copying bytes in.
-    pub(super) fn create_file(path: PathBuf) -> std::io::Result<(Self, std::fs::File)> {
-        let file = private_file().open(&path)?;
-        Ok((Self(path), file))
-    }
-
     pub(super) fn path(&self) -> &Path {
         &self.0
     }
 
-    pub(super) fn sync(&self) -> std::io::Result<()> {
+    fn sync(&self) -> std::io::Result<()> {
         // Windows flushes only a handle opened for writing.
         let file = std::fs::OpenOptions::new().write(true).open(&self.0)?;
         #[cfg(unix)]
@@ -328,7 +316,7 @@ impl Partial {
 
     /// Also run while the file is still being flushed or, on Unix, written:
     /// its name goes at once, and its space when the last handle closes.
-    pub(super) fn remove(&self) {
+    fn remove(&self) {
         for path in sidecars(&self.0).chain([self.0.clone()]) {
             match std::fs::remove_file(&path) {
                 Err(error) if error.kind() != ErrorKind::NotFound => {

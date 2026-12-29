@@ -468,19 +468,6 @@ impl Connection for FakeConnection {
         .await
     }
 
-    async fn restore_from_file(&self, _source: &Path, options: CallOptions) -> Result<(), DriverError> {
-        let counter = &self.counters.restore_from_file;
-        self.answer(
-            "restore_from_file",
-            counter,
-            |s| &mut s.restore_from_file,
-            None,
-            &options,
-            TimeoutPhase::Statement,
-        )
-        .await
-    }
-
     async fn count_rows(&self, statement: &Statement, options: CallOptions) -> Result<u64, DriverError> {
         let counter = &self.counters.count_rows;
         self.answer(

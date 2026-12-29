@@ -1,10 +1,10 @@
 use std::io::ErrorKind;
 use std::path::Path;
 
+use tablepro_core::DriverError;
 use tablepro_core::dump::DumpError;
 use tablepro_core::import::{SqlFileError, SqlImportFault};
 use tablepro_core::sql_syntax::script::{RefusedUnit, ScriptReadError};
-use tablepro_core::{BusyReason, DriverError};
 use tablepro_session::OperationError;
 
 use super::driver::driver_message;
@@ -32,26 +32,22 @@ pub fn backup_error_message(error: &OperationError, destination: &Path) -> Strin
     }
 }
 
-/// Why a database could not be restored from `source`.
+/// Why a database could not be restored from `source`. An error that
+/// names another file is about the database.
 pub fn restore_error_message(error: &OperationError, source: &Path) -> String {
     let path = [("path", &*source.display().to_string())];
     match error {
-        OperationError::Driver(DriverError::FileNotFound { path: missing }) if missing == source => {
-            gettext_f("No file at {path}.", &path)
-        }
-        OperationError::Driver(DriverError::FileAccessDenied { path: denied }) if denied == source => {
-            gettext_f("TablePro is not allowed to read {path}.", &path)
-        }
         OperationError::Driver(DriverError::FileIo {
             kind: ErrorKind::ResourceBusy,
             ..
-        }) => gettext_f(
-            "{path} is the open database or one of its files. Choose another file.",
+        }) => gettext_f("{path} is open in TablePro. Choose another file.", &path),
+        OperationError::Driver(DriverError::NotADatabase { path: refused }) if refused == source => {
+            gettext_f("{path} is damaged, encrypted or not a database file.", &path)
+        }
+        OperationError::Driver(DriverError::FileKeyRefused { path: refused }) if refused == source => gettext_f(
+            "This database’s encryption key does not open {path}. Only a backup with the same key can be restored.",
             &path,
         ),
-        OperationError::Driver(DriverError::Busy(BusyReason::FileLocked)) => {
-            gettext("The database is open elsewhere. Close other connections and try again.")
-        }
         _ => operation_error_message(error),
     }
 }
@@ -153,32 +149,31 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_restore_names_the_file_that_failed_it() {
+    fn a_failed_restore_says_what_is_wrong_with_the_backup() {
         let source = Path::new("/srv/backup.db");
         let message = |error| restore_error_message(&OperationError::Driver(error), source);
 
         assert_eq!(
-            message(DriverError::FileNotFound { path: source.into() }),
-            "No file at /srv/backup.db."
+            message(DriverError::NotADatabase { path: source.into() }),
+            "/srv/backup.db is damaged, encrypted or not a database file."
         );
         assert_eq!(
-            message(DriverError::FileAccessDenied { path: source.into() }),
-            "TablePro is not allowed to read /srv/backup.db."
+            message(DriverError::FileKeyRefused { path: source.into() }),
+            "This database’s encryption key does not open /srv/backup.db. Only a backup with the same key can be restored."
         );
         assert_eq!(
             message(DriverError::FileIo {
                 path: source.into(),
                 kind: ErrorKind::ResourceBusy,
             }),
-            "/srv/backup.db is the open database or one of its files. Choose another file."
+            "/srv/backup.db is open in TablePro. Choose another file."
         );
+        // The database itself, moved since it was opened.
         assert_eq!(
-            message(DriverError::Busy(BusyReason::FileLocked)),
-            "The database is open elsewhere. Close other connections and try again."
-        );
-        assert_eq!(
-            message(DriverError::NotADatabase { path: source.into() }),
-            "/srv/backup.db is not a database file."
+            message(DriverError::FileNotFound {
+                path: "/srv/shop.db".into()
+            }),
+            "No database file at /srv/shop.db."
         );
     }
 }

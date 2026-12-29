@@ -40,9 +40,9 @@ pub(crate) fn backs_up_to_file(session: &Session) -> bool {
         .is_some_and(|format| format.backs_up_to_file)
 }
 
-/// Whether the session's database may be replaced from a local backup
-/// file: its engine supports file backups, and neither the connection
-/// nor its Safe Mode is read-only.
+/// Whether a backup may be restored over the session's database: its
+/// engine takes one, and neither the connection nor its Safe Mode is
+/// read-only.
 pub(crate) fn restores_from_file(session: &Session) -> bool {
     backs_up_to_file(session) && !session.read_only() && !session.safe_mode().blocks_writes()
 }
@@ -107,8 +107,8 @@ impl WorkspaceModel {
         ));
     }
 
-    /// Restore Database: the backup file to read, a confirmation, then
-    /// replacing the open database.
+    /// Restore Database: the backup to read, a confirmation, then the
+    /// restore.
     fn on_restore_database(&self) {
         let Some(session) = self.context.active.get() else {
             self.show_toast(&crate::i18n::gettext("Connect to a database first."));
@@ -485,13 +485,6 @@ async fn choose_restore_file(
     let Ok(source) = dialog.open_future(Some(&parent)).await else {
         return;
     };
-    let info = source
-        .query_info_future("standard::type", gio::FileQueryInfoFlags::NONE, glib::Priority::DEFAULT)
-        .await
-        .ok();
-    let special = info.as_ref().is_some_and(|info| {
-        info.has_attribute(gio::FILE_ATTRIBUTE_STANDARD_TYPE) && info.file_type() == gio::FileType::Special
-    });
     let Some(path) = source.path() else {
         input.deliver(WorkspaceInput::ShowAlert {
             title: crate::i18n::gettext("Could Not Restore"),
@@ -499,13 +492,6 @@ async fn choose_restore_file(
         });
         return;
     };
-    if special {
-        input.deliver(WorkspaceInput::ShowAlert {
-            title: crate::i18n::gettext("Could Not Restore"),
-            body: crate::i18n::gettext("Choose a file, not a pipe or a device."),
-        });
-        return;
-    }
     let file_name = source.basename().map_or_else(
         || source.parse_name().to_string(),
         |name| name.to_string_lossy().into_owned(),
@@ -513,7 +499,7 @@ async fn choose_restore_file(
     let alert = adw::AlertDialog::new(
         Some(&crate::i18n::gettext("Restore Database?")),
         Some(&crate::i18n::gettext_f(
-            "Restoring {file} replaces {database}. This cannot be undone.",
+            "Everything in {database} is replaced with what {file} holds. This cannot be undone.",
             &[("file", &file_name), ("database", &session.metadata().name)],
         )),
     );
@@ -532,10 +518,8 @@ async fn choose_restore_file(
         });
         return;
     };
-    let cancel = ticket.cancel.clone();
-    let restoring_session = session.clone();
-    let restore_path = path.clone();
-    let work = async move { restoring_session.restore_from_file(&restore_path, &cancel).await };
+    let (cancel, source) = (ticket.cancel.clone(), path.clone());
+    let work = async move { session.restore_from_file(&source, &cancel).await };
     let _delivery = crate::runtime::spawn_and_deliver(&tasks, work, move |finished| {
         imports.settle(ticket.id);
         match finished {
@@ -545,7 +529,7 @@ async fn choose_restore_file(
                     table: None,
                 });
                 input.deliver(WorkspaceInput::ShowToast(crate::i18n::gettext_f(
-                    "Restored database from {file}",
+                    "Restored {file}.",
                     &[("file", &file_name)],
                 )));
             }

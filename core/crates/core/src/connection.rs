@@ -204,10 +204,12 @@ pub trait Connection: Send + Sync {
         })
     }
 
-    /// Replace the whole database with the file at `source`. The source
-    /// is staged beside the database, validated, flushed, and renamed over
-    /// it so a failure or stop leaves the database untouched. Offered
-    /// where `FileFormat::backs_up_to_file` is set.
+    /// Replace everything in the database with what the backup at
+    /// `source` holds, in one transaction: a failure or a stop leaves the
+    /// database as it was. An encrypted database takes only a backup with
+    /// its own key. The database itself as `source` is `FileIo` with
+    /// `ErrorKind::ResourceBusy`. Offered where
+    /// `FileFormat::backs_up_to_file` is set.
     async fn restore_from_file(&self, _source: &Path, _options: CallOptions) -> Result<(), DriverError> {
         Err(DriverError::Unsupported {
             feature: UnsupportedFeature::FileRestore,

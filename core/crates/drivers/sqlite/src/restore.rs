@@ -1,495 +1,309 @@
-//! Restoring a database file from a local backup file.
+//! Replacing what a database holds with a backup, through SQLite's
+//! online backup API.
 //!
-//! The source is copied beside the target database, checked with SQLite,
-//! flushed, and renamed over the target only after the workspace pool
-//! closes its handle, so a failure, stop or corrupt file leaves the
-//! database as it was.
+//! The pages are written into the open file in one transaction, under
+//! SQLite's own locks and journal. The file is never swapped: a tab or
+//! another program that has it open would go on writing to the old one,
+//! and SQLite would replay the old journal into the new one. A stop, a
+//! failure or a crash leaves the database as it was.
 
-use std::io::{ErrorKind, Read, Write};
+use std::ffi::c_int;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use sqlx::Executor as _;
-use sqlx::sqlite::{SqliteConnectOptions, SqlitePool};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection as SqlxConnection};
+use sqlx::{AssertSqlSafe, Connection as _, Executor as _};
 use tablepro_core::{
-    CallOptions, DriverError, FileIdentity, LossPhase, OwnedCalls, StopReason, StopRequest, deadline_elapsed,
+    CallOptions, CallResource, DriverError, FileIdentity, OwnedCalls, StopRequest, WriteAtomicity, WriteLedger,
+    WriteReport,
 };
+use tokio::runtime::Handle;
 
-use crate::backup::{GiveUp, HELD_UP_LIMIT, Partial, Settled, blocking, is_beside, joined, remove};
-use crate::cipher::{self, Access};
+use crate::backup::{Partial, is_beside, vacuum, vacuum_into};
+use crate::cipher::Access;
 use crate::connection::{StandaloneUse, open_standalone, stopped_before_running};
-use crate::create_file::{beside, file_error, remove_sidecars, rename_error, target};
-use crate::errors::{map_error, map_open_error};
+use crate::create_file::{beside, file_error, target};
+use crate::driver::ENGINE;
+use crate::errors::{code_error, map_open_error, primary_of};
 use crate::interrupt::{InterruptFlag, SqliteStop};
-use crate::opened_file::SMALLEST_PAGE;
-use crate::sqlite_standalone::SqliteStandalone;
 
-const COPY_CHUNK_BYTES: usize = 64 * 1024;
+/// 4 MiB at SQLite's default page size: how much is copied between two
+/// looks at the stop.
+const PAGES_PER_STEP: c_int = 1024;
 
-/// The database a restore replaces, and how to validate a staged backup
-/// against its current access settings.
+/// What `quick_check` puts before a fault in the file itself. The rows
+/// it reports about a constraint start otherwise: a database can hold
+/// those and work.
+const DAMAGE: &str = "*** in database";
+
+/// The backup to read and the database to write it into, both opened
+/// with the database's own key.
 #[derive(Debug)]
-pub(crate) struct RestoreTarget {
-    pub path: PathBuf,
-    pub options: SqliteConnectOptions,
+pub(crate) struct Restore {
+    pub source: PathBuf,
+    pub read: SqliteConnectOptions,
+    pub database: PathBuf,
+    pub write: SqliteConnectOptions,
     pub access: Access,
     pub lock_timeout: Duration,
 }
 
-/// Replace `target` with `chosen` after staging and validating it.
-pub(crate) async fn restore_file(
-    calls: &OwnedCalls,
-    pool: &SqlitePool,
-    restoring: &tokio::sync::RwLock<()>,
-    closed: &AtomicBool,
-    target_info: RestoreTarget,
-    chosen: &Path,
-    options: CallOptions,
-) -> Result<(), DriverError> {
-    let chosen = chosen.to_path_buf();
-    let staged = stage_backup(&target_info.path, &chosen, &options).await?;
-    validate_staged(calls, &target_info, &staged, &chosen, &options).await?;
-    sync_staged(calls, staged.partial.clone(), &staged.destination, &options).await?;
-    swap_in_place(pool, restoring, closed, staged, &chosen, &options).await
-}
-
-#[derive(Debug)]
-struct StagedRestore {
-    /// The file to replace: the target path, or the file it links to.
-    destination: PathBuf,
-    partial: Arc<Partial>,
-    len: u64,
-}
-
-async fn stage_backup(target_db: &Path, chosen: &Path, options: &CallOptions) -> Result<StagedRestore, DriverError> {
-    let target_db = target_db.to_path_buf();
-    let chosen = chosen.to_path_buf();
-    let cancel = options.cancel().clone();
-    let deadline = options.deadline();
-    blocking(move || stage_blocking(&target_db, &chosen, &cancel, deadline)).await
-}
-
-fn stage_blocking(
-    target_db: &Path,
-    chosen: &Path,
-    cancel: &tokio_util::sync::CancellationToken,
-    deadline: Option<tokio::time::Instant>,
-) -> Result<StagedRestore, DriverError> {
-    let metadata = std::fs::metadata(chosen).map_err(|error| file_error(error.kind(), chosen))?;
-    if metadata.is_dir() {
-        return Err(DriverError::FileIo {
-            path: chosen.to_path_buf(),
-            kind: ErrorKind::IsADirectory,
-        });
-    }
-    if !metadata.is_file() {
-        return Err(DriverError::NotADatabase {
-            path: chosen.to_path_buf(),
-        });
-    }
-    refuse_same_or_sidecar(target_db, chosen)?;
-    if metadata.len() == 0 {
-        return Err(DriverError::NotADatabase {
-            path: chosen.to_path_buf(),
-        });
-    }
-
-    let destination = match target_db.is_symlink() {
-        true => std::fs::canonicalize(target_db).map_err(|error| file_error(error.kind(), target_db))?,
-        false => target_db.to_path_buf(),
-    };
-    let (parent, name) = target(&destination)?;
-
-    let mut source = std::fs::File::open(chosen).map_err(|error| file_error(error.kind(), chosen))?;
-    let opened_meta = source.metadata().map_err(|error| file_error(error.kind(), chosen))?;
-    if !opened_meta.is_file() || opened_meta.len() == 0 {
-        return Err(DriverError::NotADatabase {
-            path: chosen.to_path_buf(),
-        });
-    }
-
-    let (partial, mut output) =
-        Partial::create_file(beside(parent, name)).map_err(|error| file_error(error.kind(), &destination))?;
-    let partial = Arc::new(partial);
-    let mut buffer = vec![0_u8; COPY_CHUNK_BYTES];
-    let mut copied = 0_u64;
-    loop {
-        if cancel.is_cancelled() {
-            return Err(stopped_before_running(Some(StopReason::Cancelled)));
-        }
-        if deadline.is_some_and(|bound| bound <= tokio::time::Instant::now()) {
-            return Err(stopped_before_running(Some(StopReason::DeadlineElapsed)));
-        }
-        let read = source
-            .read(&mut buffer)
-            .map_err(|error| file_error(error.kind(), chosen))?;
-        if read == 0 {
-            break;
-        }
-        output
-            .write_all(&buffer[..read])
-            .map_err(|error| file_error(error.kind(), &destination))?;
-        copied = copied.saturating_add(read as u64);
-    }
-    // Close the write handle before SQLite opens the staged file so Windows has no sharing conflict.
-    drop(output);
-    if copied == 0 {
-        return Err(DriverError::NotADatabase {
-            path: chosen.to_path_buf(),
-        });
-    }
-    Ok(StagedRestore {
-        destination,
-        partial,
-        len: copied,
-    })
-}
-
-/// Refuse the target database itself, any link to it, and its journal,
-/// WAL or SHM sidecars.
-fn refuse_same_or_sidecar(target_db: &Path, chosen: &Path) -> Result<(), DriverError> {
-    let resolved_source = match chosen.is_symlink() {
-        true => std::fs::canonicalize(chosen).map_err(|error| file_error(error.kind(), chosen))?,
-        false => chosen.to_path_buf(),
-    };
-    let same_file =
-        FileIdentity::of(target_db).is_some_and(|target| FileIdentity::of(&resolved_source) == Some(target));
-    if same_file || is_beside(target_db, &resolved_source) {
-        return Err(DriverError::FileIo {
-            path: chosen.to_path_buf(),
-            kind: ErrorKind::ResourceBusy,
-        });
-    }
-    Ok(())
-}
-
-async fn validate_staged(
-    calls: &OwnedCalls,
-    target_info: &RestoreTarget,
-    staged: &StagedRestore,
-    chosen: &Path,
-    options: &CallOptions,
-) -> Result<(), DriverError> {
-    let staged_path = staged.partial.path().to_path_buf();
-    let check_path = staged_path.clone();
-    let open_options = target_info.options.clone().filename(&staged_path).read_only(true);
-    let access = target_info.access.clone();
-    let encrypted_session = access.version().is_some();
-    let lock_timeout = target_info.lock_timeout;
-    let staged_len = staged.len;
-    let chosen_path = chosen.to_path_buf();
-
-    let (standalone, close) =
-        SqliteStandalone::opening(open_standalone(open_options, access, staged_path, StandaloneUse::Read));
+pub(crate) async fn restore(calls: &OwnedCalls, job: Restore, options: CallOptions) -> Result<(), DriverError> {
+    let ledger = Arc::new(WriteLedger::new(WriteAtomicity::Transactional));
     let flag = InterruptFlag::new();
     let stop = Arc::new(SqliteStop::new(flag.clone()));
-    let work = move |held: SqliteStandalone, request: StopRequest| async move {
-        let opened = tokio::select! {
-            biased;
-            opened = held.connection() => opened,
-            () = request.requested() => Err(stopped_before_running(request.reason())),
-        };
-        let result = match opened {
-            Ok(mut connection) => match flag.install(&mut connection, lock_timeout).await {
-                Ok(()) => connection
-                    .execute("SELECT count(*) FROM sqlite_schema")
+    let recorded = ledger.clone();
+    let restored = calls
+        .run_write(
+            options,
+            RestoreCall::default(),
+            stop,
+            ledger,
+            move |call, request| async move {
+                let runtime = Handle::current();
+                // The steps block. Given up past the grace, the thread still sees the stop and closes both files.
+                let ended = tokio::task::spawn_blocking(move || runtime.block_on(job.run(&flag, &request, &recorded)));
+                let result = ended
                     .await
-                    .map(|_| ())
-                    .map_err(|error| map_open_error(error, &check_path)),
-                Err(error) => Err(error),
+                    .unwrap_or_else(|error| Err(DriverError::Protocol(format!("the restore stopped: {error}"))));
+                (call, result.map(|()| WriteReport::default()))
             },
-            Err(error) => Err(error),
-        };
-        (held, result)
-    };
-    let checked = calls
-        .run_read_then_close(options.clone(), standalone, stop, work, close)
+        )
         .await;
-    match checked {
-        Ok(()) => Ok(()),
-        Err(DriverError::ConnectionLost {
-            during: LossPhase::Statement,
-        }) if options.cancel().is_cancelled() => Err(DriverError::Cancelled),
-        Err(error) => Err(map_validation_error(error, &chosen_path, staged_len, encrypted_session)),
+    match restored {
+        Ok(_) => Ok(()),
+        Err(DriverError::RolledBack { source, .. }) => Err(*source),
+        Err(error) => Err(error),
     }
 }
 
-/// Rewrite validation errors so they name the chosen backup file and
-/// report encrypted/key mismatches clearly.
-fn map_validation_error(error: DriverError, chosen: &Path, len: u64, encrypted_session: bool) -> DriverError {
-    match error {
-        DriverError::NotADatabase { .. } => {
-            if encrypted_session {
-                DriverError::FileKeyRefused {
-                    path: chosen.to_path_buf(),
-                }
-            } else if cipher::SUPPORTED && len > 0 && len.is_multiple_of(SMALLEST_PAGE) {
-                DriverError::FileKeyRequired {
-                    path: chosen.to_path_buf(),
-                }
-            } else {
-                DriverError::NotADatabase {
-                    path: chosen.to_path_buf(),
-                }
+/// The restore opens and closes its own connections, so the call holds
+/// none.
+#[derive(Debug, Default)]
+struct RestoreCall(Arc<AtomicBool>);
+
+impl CallResource for RestoreCall {
+    fn abandon_flag(&self) -> Arc<AtomicBool> {
+        self.0.clone()
+    }
+
+    fn discard(self) {}
+}
+
+impl Restore {
+    async fn run(&self, flag: &InterruptFlag, request: &StopRequest, ledger: &WriteLedger) -> Result<(), DriverError> {
+        let restored = self.from_backup(flag, request, ledger).await;
+        match restored {
+            Err(error) if flag.stopped(&error) => Err(stopped_before_running(request.reason())),
+            restored => restored,
+        }
+    }
+
+    async fn from_backup(
+        &self,
+        flag: &InterruptFlag,
+        request: &StopRequest,
+        ledger: &WriteLedger,
+    ) -> Result<(), DriverError> {
+        let opening = tablepro_core::opening_file().await;
+        self.refuse_source()?;
+        let mut backup = self.open(&self.read, &self.source, flag).await?;
+        drop(opening);
+        let restored = async {
+            check(&mut backup, &self.source)
+                .await
+                .map_err(|error| self.unreadable(error))?;
+            let mut database = self.open(&self.write, &self.database, flag).await?;
+            let restored = self
+                .into_database(&mut backup, &mut database, flag, request, ledger)
+                .await;
+            let _ = database.close().await;
+            restored
+        }
+        .await;
+        let _ = backup.close().await;
+        restored
+    }
+
+    async fn into_database(
+        &self,
+        backup: &mut SqlxConnection,
+        database: &mut SqlxConnection,
+        flag: &InterruptFlag,
+        request: &StopRequest,
+        ledger: &WriteLedger,
+    ) -> Result<(), DriverError> {
+        let Some(fitting) = self.with_fitting_pages(backup, database, request).await? else {
+            return copy_pages(backup, database, request, ledger).await;
+        };
+        let options = self.read.clone().filename(fitting.path());
+        let mut backup = self.open(&options, fitting.path(), flag).await?;
+        let restored = copy_pages(&mut backup, database, request, ledger).await;
+        let _ = backup.close().await;
+        restored
+    }
+
+    /// A database in WAL mode takes only pages of the size it has, so a
+    /// backup with others is written again with that size.
+    async fn with_fitting_pages(
+        &self,
+        backup: &mut SqlxConnection,
+        database: &mut SqlxConnection,
+        request: &StopRequest,
+    ) -> Result<Option<Partial>, DriverError> {
+        let failed = |error| map_open_error(error, &self.database);
+        let mode: String = sqlx::query_scalar("PRAGMA journal_mode")
+            .fetch_one(&mut *database)
+            .await
+            .map_err(failed)?;
+        let wanted = page_size(database).await.map_err(failed)?;
+        let given = page_size(backup)
+            .await
+            .map_err(|error| map_open_error(error, &self.source))?;
+        if mode != "wal" || given == wanted {
+            return Ok(None);
+        }
+        let (parent, name) = target(&self.database)?;
+        let fitting =
+            Partial::create(beside(parent, name)).map_err(|error| file_error(error.kind(), &self.database))?;
+        backup
+            .execute(AssertSqlSafe(format!("PRAGMA page_size = {wanted}")))
+            .await
+            .map_err(|error| map_open_error(error, &self.source))?;
+        let sql = vacuum_into(fitting.path(), &self.database)?;
+        vacuum(backup, sql, self.access.version(), &self.database, request).await?;
+        Ok(Some(fitting))
+    }
+
+    async fn open(
+        &self,
+        options: &SqliteConnectOptions,
+        path: &Path,
+        flag: &InterruptFlag,
+    ) -> Result<SqlxConnection, DriverError> {
+        let opening = open_standalone(
+            options.clone(),
+            self.access.clone(),
+            path.to_path_buf(),
+            StandaloneUse::Copy,
+        );
+        let mut connection = opening.await?;
+        match flag.install(&mut connection, self.lock_timeout).await {
+            Ok(()) => Ok(connection),
+            Err(error) => {
+                let _ = connection.close().await;
+                Err(error)
             }
         }
-        DriverError::FileNotFound { .. } => DriverError::FileNotFound {
-            path: chosen.to_path_buf(),
-        },
-        DriverError::FileAccessDenied { .. } => DriverError::FileAccessDenied {
-            path: chosen.to_path_buf(),
-        },
-        DriverError::FileIo { kind, .. } => DriverError::FileIo {
-            path: chosen.to_path_buf(),
-            kind,
-        },
-        other => other,
-    }
-}
-
-/// Flush the staged copy before taking the pool write guard so a stop
-/// during fsync leaves the open connection untouched.
-async fn sync_staged(
-    calls: &OwnedCalls,
-    partial: Arc<Partial>,
-    destination: &Path,
-    options: &CallOptions,
-) -> Result<(), DriverError> {
-    let destination = destination.to_path_buf();
-    let flushing = partial.clone();
-    let mut syncing = calls.spawn_owned(blocking(move || {
-        flushing.sync().map_err(|error| file_error(error.kind(), &destination))
-    }));
-    let stopped = tokio::select! {
-        biased;
-        synced = &mut syncing => return joined(synced),
-        () = options.cancel().cancelled() => StopReason::Cancelled,
-        () = deadline_elapsed(options.deadline()) => StopReason::DeadlineElapsed,
-    };
-    let _ = tokio::time::timeout(HELD_UP_LIMIT, remove(partial)).await;
-    Err(stopped_before_running(Some(stopped)))
-}
-
-async fn swap_in_place(
-    pool: &SqlitePool,
-    restoring: &tokio::sync::RwLock<()>,
-    closed: &AtomicBool,
-    staged: StagedRestore,
-    chosen: &Path,
-    options: &CallOptions,
-) -> Result<(), DriverError> {
-    let _guard = tokio::select! {
-        biased;
-        () = options.cancel().cancelled() => return Err(DriverError::Cancelled),
-        () = deadline_elapsed(options.deadline()) => {
-            return Err(stopped_before_running(Some(StopReason::DeadlineElapsed)));
-        }
-        guard = restoring.write() => guard,
-    };
-    if closed.load(Ordering::SeqCst) {
-        return Err(DriverError::ConnectionLost {
-            during: LossPhase::Idle,
-        });
-    }
-    let pooled = tokio::select! {
-        biased;
-        () = options.cancel().cancelled() => return Err(DriverError::Cancelled),
-        () = deadline_elapsed(options.deadline()) => {
-            return Err(stopped_before_running(Some(StopReason::DeadlineElapsed)));
-        }
-        acquired = pool.acquire() => acquired.map_err(map_error)?,
-    };
-    if options.cancel().is_cancelled() {
-        return Err(DriverError::Cancelled);
-    }
-    if options
-        .deadline()
-        .is_some_and(|bound| bound <= tokio::time::Instant::now())
-    {
-        return Err(stopped_before_running(Some(StopReason::DeadlineElapsed)));
-    }
-    // Close synchronously so SQLite releases its OS file handle before rename on Windows.
-    if let Err(error) = pooled.close().await {
-        tracing::warn!(%error, "the workspace connection did not close cleanly before restore");
-    }
-    // Drain any extra idle handles if the pool size ever grows past WORKSPACE_POOL_MAX_SIZE (1).
-    while let Some(extra) = pool.try_acquire() {
-        if let Err(error) = extra.close().await {
-            tracing::warn!(%error, "an extra workspace connection did not close cleanly before restore");
-        }
     }
 
-    let settled = Settled::default();
-    let _give_up = GiveUp::new(settled.clone(), staged.partial.clone());
-    let chosen = chosen.to_path_buf();
-    blocking(move || {
-        refuse_same_or_sidecar(&staged.destination, &chosen)?;
-        if !settled.take() {
-            return Err(DriverError::Cancelled);
+    /// Refuse the database itself, what SQLite keeps beside it, and a
+    /// file another engine has open, whose locks closing it would drop.
+    fn refuse_source(&self) -> Result<(), DriverError> {
+        let source = &self.source;
+        let resolved = std::fs::canonicalize(source).map_err(|error| file_error(error.kind(), source))?;
+        // A FIFO would hold the open until something wrote to it.
+        if !resolved.is_file() {
+            return Err(DriverError::NotADatabase { path: source.clone() });
         }
-        tablepro_core::rename_over(staged.partial.path(), &staged.destination)
-            .map_err(|error| rename_error(&error, &staged.destination))?;
-        // Stale sidecars from the old database would be replayed into the restored one.
-        remove_sidecars(&staged.destination)?;
-        if let Ok((parent, _)) = target(&staged.destination)
-            && let Err(error) = tablepro_core::sync_directory(parent)
+        let database = FileIdentity::of(&self.database);
+        if (database.is_some() && FileIdentity::of(&resolved) == database)
+            || is_beside(&self.database, &resolved)
+            || tablepro_core::claimed_by_another(&resolved, ENGINE)
         {
-            tracing::warn!(%error, "the folder of a restored database was not flushed");
+            return Err(DriverError::FileIo {
+                path: source.clone(),
+                kind: ErrorKind::ResourceBusy,
+            });
         }
         Ok(())
-    })
-    .await
+    }
+
+    /// The key is the database's own, so a backup it does not open was
+    /// made from another database, or is not encrypted.
+    fn unreadable(&self, error: DriverError) -> DriverError {
+        let path = self.source.clone();
+        match error {
+            DriverError::NotADatabase { .. } if self.access.version().is_some() => DriverError::FileKeyRefused { path },
+            error if primary_of(&error) == Some(libsqlite3_sys::SQLITE_CORRUPT) => DriverError::NotADatabase { path },
+            error => error,
+        }
+    }
 }
 
-#[cfg(test)]
-mod tests {
-    use tempfile::TempDir;
-    use tokio_util::sync::CancellationToken;
-
-    use super::*;
-
-    fn names_in(directory: &TempDir) -> Vec<String> {
-        let mut names: Vec<_> = std::fs::read_dir(directory.path())
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .collect();
-        names.sort();
-        names
+/// Read the whole backup before any of it reaches the database. The
+/// copy takes the pages as they are, so a damaged one would replace a
+/// good one.
+async fn check(backup: &mut SqlxConnection, path: &Path) -> Result<(), DriverError> {
+    let failed = |error| map_open_error(error, path);
+    let found: String = sqlx::query_scalar("PRAGMA quick_check(1)")
+        .fetch_one(&mut *backup)
+        .await
+        .map_err(failed)?;
+    let pages: i64 = sqlx::query_scalar("PRAGMA page_count")
+        .fetch_one(backup)
+        .await
+        .map_err(failed)?;
+    // SQLite takes a file of no bytes for an empty database, which would empty this one.
+    match pages > 0 && !found.starts_with(DAMAGE) {
+        true => Ok(()),
+        false => Err(DriverError::NotADatabase {
+            path: path.to_path_buf(),
+        }),
     }
+}
 
-    #[test]
-    fn stage_refuses_missing_directory_and_empty_file() {
-        let directory = tempfile::tempdir().unwrap();
-        let target_db = directory.path().join("live.db");
-        std::fs::write(&target_db, b"live").unwrap();
-        let cancel = CancellationToken::new();
+async fn page_size(connection: &mut SqlxConnection) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("PRAGMA page_size").fetch_one(connection).await
+}
 
-        let missing = directory.path().join("missing.db");
-        assert_eq!(
-            stage_blocking(&target_db, &missing, &cancel, None).unwrap_err(),
-            DriverError::FileNotFound { path: missing }
-        );
-
-        let folder = directory.path().join("dir");
-        std::fs::create_dir(&folder).unwrap();
-        assert_eq!(
-            stage_blocking(&target_db, &folder, &cancel, None).unwrap_err(),
-            DriverError::FileIo {
-                path: folder,
-                kind: ErrorKind::IsADirectory,
-            }
-        );
-
-        let empty = directory.path().join("empty.db");
-        std::fs::write(&empty, b"").unwrap();
-        assert_eq!(
-            stage_blocking(&target_db, &empty, &cancel, None).unwrap_err(),
-            DriverError::NotADatabase { path: empty }
-        );
-        assert_eq!(names_in(&directory), ["dir", "empty.db", "live.db"]);
+/// Write every page of `backup` into `database` as one transaction. It
+/// blocks its thread, on the disk and on another connection's lock.
+async fn copy_pages(
+    backup: &mut SqlxConnection,
+    database: &mut SqlxConnection,
+    request: &StopRequest,
+    ledger: &WriteLedger,
+) -> Result<(), DriverError> {
+    // One read of the backup throughout: without it, a program writing to it would start the copy over each time.
+    backup
+        .execute("BEGIN; SELECT count(*) FROM sqlite_schema")
+        .await
+        .map_err(crate::errors::map_error)?;
+    let mut from = backup.lock_handle().await.map_err(crate::errors::map_error)?;
+    let mut into = database.lock_handle().await.map_err(crate::errors::map_error)?;
+    let (from, into) = (from.as_raw_handle().as_ptr(), into.as_raw_handle().as_ptr());
+    // SAFETY: both handles stay locked to the end of this function, so both connections are open and nothing else
+    // calls SQLite on them before `sqlite3_backup_finish`. The names are C strings.
+    let copy = unsafe { libsqlite3_sys::sqlite3_backup_init(into, c"main".as_ptr(), from, c"main".as_ptr()) };
+    if copy.is_null() {
+        // SAFETY: `into` is open, as above.
+        return Err(code_error(unsafe { libsqlite3_sys::sqlite3_extended_errcode(into) }));
     }
-
-    #[cfg(unix)]
-    #[test]
-    #[expect(clippy::disallowed_methods, reason = "a test makes its FIFO with mkfifo")]
-    fn stage_refuses_a_fifo_and_a_symlink_to_a_fifo() {
-        let directory = tempfile::tempdir().unwrap();
-        let target_db = directory.path().join("live.db");
-        std::fs::write(&target_db, b"live").unwrap();
-        let fifo = directory.path().join("backup.fifo");
-        let made = std::process::Command::new("mkfifo").arg(&fifo).status().unwrap();
-        assert!(made.success());
-        let link = directory.path().join("link.db");
-        std::os::unix::fs::symlink(&fifo, &link).unwrap();
-        let cancel = CancellationToken::new();
-
-        for path in [&fifo, &link] {
-            assert_eq!(
-                stage_blocking(&target_db, path, &cancel, None).unwrap_err(),
-                DriverError::NotADatabase { path: path.clone() }
-            );
+    // A step of no pages takes the lock and counts them, so the wait for the lock comes before the step that commits.
+    let mut pages = 0;
+    let stopped = loop {
+        if request.is_requested() {
+            break true;
         }
-        assert_eq!(names_in(&directory), ["backup.fifo", "link.db", "live.db"]);
-    }
-
-    #[test]
-    fn stage_refuses_the_target_itself_its_links_and_its_sidecars() {
-        let directory = tempfile::tempdir().unwrap();
-        let target_db = directory.path().join("live.db");
-        std::fs::write(&target_db, b"live").unwrap();
-        let hard_link = directory.path().join("same.db");
-        std::fs::hard_link(&target_db, &hard_link).unwrap();
-        let wal = directory.path().join("live.db-wal");
-        let shm = directory.path().join("live.db-shm");
-        let journal = directory.path().join("live.db-journal");
-        for sidecar in [&wal, &shm, &journal] {
-            std::fs::write(sidecar, b"sidecar").unwrap();
+        // SAFETY: `copy` is live until `sqlite3_backup_finish`, and only this thread uses it.
+        if pages > 0 && unsafe { libsqlite3_sys::sqlite3_backup_remaining(copy) } <= pages {
+            ledger.commit_sending(None);
         }
-        let cancel = CancellationToken::new();
-
-        #[cfg(unix)]
-        let refused = {
-            let link = directory.path().join("link.db");
-            std::os::unix::fs::symlink(&target_db, &link).unwrap();
-            vec![target_db.clone(), hard_link, wal, shm, journal, link]
-        };
-        #[cfg(not(unix))]
-        let refused = vec![target_db.clone(), hard_link, wal, shm, journal];
-
-        for path in &refused {
-            assert_eq!(
-                stage_blocking(&target_db, path, &cancel, None).unwrap_err(),
-                DriverError::FileIo {
-                    path: path.clone(),
-                    kind: ErrorKind::ResourceBusy,
-                }
-            );
+        // SAFETY: as above.
+        match unsafe { libsqlite3_sys::sqlite3_backup_step(copy, pages) } {
+            libsqlite3_sys::SQLITE_OK => pages = PAGES_PER_STEP,
+            _ => break false,
         }
-    }
-
-    #[test]
-    fn stage_honors_cancellation_and_leaves_no_partial_file() {
-        let directory = tempfile::tempdir().unwrap();
-        let target_db = directory.path().join("live.db");
-        let source = directory.path().join("backup.db");
-        std::fs::write(&target_db, b"live").unwrap();
-        std::fs::write(&source, b"backup bytes").unwrap();
-        let cancel = CancellationToken::new();
-        cancel.cancel();
-
-        assert_eq!(
-            stage_blocking(&target_db, &source, &cancel, None).unwrap_err(),
-            DriverError::Cancelled
-        );
-        assert_eq!(names_in(&directory), ["backup.db", "live.db"]);
-    }
-
-    #[test]
-    fn validation_error_rewrites_path_and_reports_encryption_mismatch() {
-        let chosen = Path::new("/tmp/chosen.db");
-        let internal = PathBuf::from("/tmp/.live.db.1234.tmp");
-
-        assert_eq!(
-            map_validation_error(DriverError::NotADatabase { path: internal.clone() }, chosen, 100, false),
-            DriverError::NotADatabase {
-                path: chosen.to_path_buf()
-            }
-        );
-        assert_eq!(
-            map_validation_error(DriverError::NotADatabase { path: internal.clone() }, chosen, 4096, true),
-            DriverError::FileKeyRefused {
-                path: chosen.to_path_buf()
-            }
-        );
-        if cipher::SUPPORTED {
-            assert_eq!(
-                map_validation_error(DriverError::NotADatabase { path: internal }, chosen, 4096, false),
-                DriverError::FileKeyRequired {
-                    path: chosen.to_path_buf()
-                }
-            );
-        }
+    };
+    // SAFETY: as above, and `copy` is not used after this. It rolls back a copy that is not whole, and returns why.
+    let code = unsafe { libsqlite3_sys::sqlite3_backup_finish(copy) };
+    match code {
+        _ if stopped => Err(stopped_before_running(request.reason())),
+        libsqlite3_sys::SQLITE_OK => Ok(()),
+        code => Err(code_error(code)),
     }
 }
