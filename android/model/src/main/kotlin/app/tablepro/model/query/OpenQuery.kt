@@ -224,26 +224,25 @@ public class OpenQuery internal constructor(
         line?.let { line ->
             if (line.session === session && line.editor.loss() == null) return line
             lose(line)
-            if (state.value.lost != null) return null
         }
-        return Line(session, session.openEditor(database)).also { opened ->
-            line = opened
-            opened.lossWatch =
-                process.launch {
-                    try {
-                        opened.editor.waitForLoss()
-                    } catch (_: CancellationException) {
-                        return@launch
-                    } catch (_: TableProException) {
-                        return@launch
-                    }
-                    turn.withLock {
-                        if (line === opened && opened.editor.loss() != null) {
-                            opened.lossWatch = null
-                            lose(opened)
-                        }
-                    }
-                }
+        // Also when it was told while this run waited for its turn: the run was meant for what the line held.
+        if (state.value.lost != null) return null
+        return Line(session, session.openEditor(database)).also {
+            line = it
+            watch(it)
+        }
+    }
+
+    /** Hears of a line that goes while nothing runs. A run finds out by itself. */
+    private fun watch(line: Line) {
+        process.launch {
+            try {
+                line.editor.waitForLoss()
+            } catch (_: TableProException) {
+                // It was closed.
+                return@launch
+            }
+            turn.withLock { if (this@OpenQuery.line === line) lose(line) }
         }
     }
 
@@ -297,7 +296,6 @@ public class OpenQuery internal constructor(
     private suspend fun hangUp() {
         val line = line ?: return
         this.line = null
-        line.lossWatch?.cancel()
         mutableState.update { it.copy(transaction = TransactionState.None, database = null) }
         try {
             line.editor.close()
@@ -315,7 +313,6 @@ public class OpenQuery internal constructor(
     private class Line(
         val session: DatabaseSession,
         val editor: QueryEditor,
-        var lossWatch: Job? = null,
     )
 
     private class EndedRun(

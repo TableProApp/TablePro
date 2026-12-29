@@ -14,22 +14,16 @@ public class QueryEditor internal constructor(
     private val handle = Handle(editor, TableProException::cancelled)
 
     /** The database the next statement runs in, which follows a typed USE. */
-    public val database: String?
-        get() =
-            try {
-                handle.borrow { it.database() }
-            } catch (_: TableProException) {
-                null
-            }
+    public val database: String? get() = handle.borrow { it.database() }
 
     /** Sends [sql] and returns at once. */
     public fun run(
         sql: String,
         settings: RunSettings = RunSettings(rowLimit = null, timeoutMs = null, byteLimit = null),
     ): QueryRun =
-        handle.borrow { borrowed ->
+        handle.borrow { editor ->
             val pending = PendingEvents()
-            QueryRun(borrowed.run(sql, settings, pending), pending)
+            QueryRun(editor.run(sql, settings, pending), pending)
         }
 
     /** Sends the statements of [plan] one after another, without those Safe Mode refused, and returns at once. */
@@ -37,34 +31,29 @@ public class QueryEditor internal constructor(
         plan: ScriptPlanInfo,
         settings: RunSettings = RunSettings(rowLimit = null, timeoutMs = null, byteLimit = null),
     ): ScriptRun =
-        handle.borrow { borrowed ->
+        handle.borrow { editor ->
             val pending = PendingEvents()
             val batches = plan.batches.map { it.batch }
-            ScriptRun(borrowed.runScript(batches, plan.policy, settings, pending), pending)
+            ScriptRun(editor.runScript(batches, plan.policy, settings, pending), pending)
         }
 
     /** What went with its connection. Null while it is there. A lost one never comes back, so open another editor. */
-    public fun loss(): SessionLoss? =
-        try {
-            handle.borrow { it.loss() }
-        } catch (_: TableProException) {
-            null
-        }
+    public fun loss(): SessionLoss? = handle.borrow { it.loss() }
 
-    /** Waits until its connection is lost while open. Cancelled once the editor closes or the call is cancelled. */
-    public suspend fun waitForLoss(): SessionLoss = handle.borrow { borrowed -> coreCall { borrowed.waitForLoss(it) } }
+    /**
+     * Waits until its driver finds the idle connection lost, which few of them watch for. It throws `TableProException`
+     * with the code `cancelled` once the editor is closed.
+     */
+    public suspend fun waitForLoss(): SessionLoss =
+        handle.borrow { editor -> coreCall { cancel -> editor.waitForLoss(cancel) } }
 
     /** Ends its connection, which rolls an open transaction back. */
     public suspend fun close(): Unit =
         withContext(NonCancellable) {
             if (handle.isClosed) return@withContext
-            try {
-                handle.borrow { borrowed ->
-                    handle.close()
-                    coreCall { _ -> borrowed.shutDown() }
-                }
-            } catch (_: TableProException) {
-                // Another caller closed the editor first.
+            handle.borrow { editor ->
+                handle.close()
+                coreCall { _ -> editor.shutDown() }
             }
         }
 }

@@ -255,6 +255,25 @@ class SqliteTest {
             assertEquals(setOf("ffi.session_closed"), codes.toSet())
         }
 
+    @Test
+    fun `waiting for a loss ends as cancelled when the editor closes`() =
+        runBlocking<Unit> {
+            val other = session.openEditor()
+            val waiting =
+                async(start = CoroutineStart.UNDISPATCHED) {
+                    try {
+                        other.waitForLoss()
+                        null
+                    } catch (error: TableProException) {
+                        error.code
+                    }
+                }
+
+            other.close()
+
+            assertEquals("cancelled", withTimeout(10.seconds) { waiting.await() })
+        }
+
     private suspend fun finish(
         sql: String,
         read: suspend (QueryRun) -> Unit = {},
