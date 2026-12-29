@@ -7892,6 +7892,29 @@ msgid "Could Not Verify Your Plan"
 msgstr "Không xác minh được gói của bạn"
 
 #: crates/app/src/ui/preferences_dialog/account_view.rs
+msgid "Signed Out"
+msgstr "Đã đăng xuất"
+
+#: crates/app/src/ui/preferences_dialog/account_view.rs
+msgid "The server no longer accepts this sign-in. Sign in again."
+msgstr "Máy chủ không còn chấp nhận lần đăng nhập này. Hãy đăng nhập lại."
+
+#: crates/app/src/ui/preferences_dialog/account_view.rs
+msgid "Signed out in another copy of TablePro."
+msgstr "Đã đăng xuất ở một bản TablePro khác đang chạy."
+
+#: crates/app/src/ui/preferences_dialog/account_view.rs
+msgid "Removed from Your Account"
+msgstr "Đã bị gỡ khỏi tài khoản của bạn"
+
+#: crates/app/src/ui/preferences_dialog/account_view.rs
+msgid ""
+"This computer was removed from your account. Sign in again to use it here."
+msgstr ""
+"Máy tính này đã bị gỡ khỏi tài khoản của bạn. Hãy đăng nhập lại để dùng tài "
+"khoản ở đây."
+
+#: crates/app/src/ui/preferences_dialog/account_view.rs
 msgid "Sign-In Not Saved"
 msgstr "Chưa lưu đăng nhập"
 
