@@ -261,16 +261,19 @@ It prints the tablepro-cloud commit, for the commit message. Then build and run 
 
 ### tablepro-cloud stack
 
-`core/crates/account/tests/cloud_stack.rs` runs the account against a running tablepro-cloud, such as the stack its `web/e2e` suite starts, through the real OAuth flow. Its browser steps, `core/crates/account/tests/browser/portal.cjs`, are Puppeteer driving a headless Chrome: it signs in to the portal with the code the stack's fake Resend keeps, then does one step:
+Two test binaries run against a running tablepro-cloud, such as the stack its `make e2e-stack PRODUCT=tablepro` starts: `core/crates/account/tests/cloud_stack.rs`, the account, and `core/crates/sync/tests/cloud_stack/`, a team whose library is encrypted ([below](#encrypted-team-rehearsal)). Both sign in through the real OAuth flow and share `core/crates/account/tests/way_in/`, which holds a machine, a person and their browser. The browser steps, `core/crates/account/tests/browser/portal.cjs`, are Puppeteer driving a headless Chrome: it signs in to the portal with the code from the stack's fake mail server, then does one step:
 
 - `approve`: gives the account a Pro license (tier `starter`) the way the e2e seed does when asked, and licensed devices of its own with `TABLEPRO_CLOUD_SEED_DEVICES`, the first with an offline file valid 30 days; then approves the app's sign-in on the confirmation screen. The redirect reaches the account's loopback listener as from a desktop browser, or, with `TABLEPRO_CLOUD_CALLBACK_FILE`, is written to that file for the test to send itself.
 - `remove-device`: removes the machine from the portal's Devices page.
 - `offline-file`: makes an offline file for `TABLEPRO_CLOUD_MACHINE_ID` through the portal's API, as its Devices page does, into `TABLEPRO_CLOUD_OUTPUT`.
+- `remove-member`: removes `TABLEPRO_CLOUD_MEMBER_EMAIL` from the team `TABLEPRO_CLOUD_TEAM` through the portal's API.
+- `call`: sends each `METHOD path` line of `TABLEPRO_CLOUD_CALLS` from the signed-in portal and writes what each answered to `TABLEPRO_CLOUD_OUTPUT`.
 
-The share cases also change the stack's database through `core/crates/account/tests/browser/seed.cjs`, which needs no browser and writes what tablepro-cloud's `web/e2e` seed writes. Each step takes `TABLEPRO_CLOUD_EMAIL`, which the test sets:
+The tests also change the stack's database through `core/crates/account/tests/browser/seed.cjs`, which needs no browser and writes what tablepro-cloud's `web/e2e` seed writes. Each step takes `TABLEPRO_CLOUD_EMAIL`, which the test sets:
 
 - `unverify`: clears the account's email verification.
-- `team`: makes a team the account owns, with the account and `TABLEPRO_CLOUD_MEMBER_EMAIL` seated on a Team license of 5 seats.
+- `team`: makes a team the account owns, with the account and each `address [role]` line of `TABLEPRO_CLOUD_MEMBER_EMAIL` seated on a Team license of 5 seats.
+- `end-plan`: ends that team's license.
 - `team-links-off`: turns public links off for the team the account owns, as `PUT /api/teams/{team_id}/sharing` does.
 
 The cases cover a licensed sign-in with a restart, a refresh and a sign-out whose token the server then refuses; a free account without a keyring; a fourth machine told `device_limit_reached` with the three that hold the license; a machine over the limit that removes a holder in place and gets the license, while the holder with an offline file, which `device_limit_reached` names with its `offline_until`, is refused with `offline_file_active`; a second sign-in, which revokes the first one's token; a device removed in the portal, which signs the account out at its next refresh; and the profile and devices of an account, with an offline file the portal made unlocking a machine that never signed in, without opening its keyring.
@@ -284,14 +287,16 @@ They read the stack from the environment:
 | `TABLEPRO_CLOUD_ACCOUNT_URL`, `TABLEPRO_CLOUD_API_URL` | The issuer and the `/v2` base, such as `http://account.localhost:5284` and `http://api.localhost:5284/v2` |
 | `TABLEPRO_CLOUD_ENTITLEMENT_KEY` | The `x` of the stack's entitlement signing key, base64url |
 | `TABLEPRO_CLOUD_EMAIL_DOMAIN` | The domain of the accounts the tests make, so runs never share one |
-| `TABLEPRO_CLOUD_MAIL_URL` | The fake Resend that keeps the sign-in emails |
+| `TABLEPRO_CLOUD_MAIL_URL` | The fake mail server that keeps the sign-in emails |
 | `TABLEPRO_CLOUD_DATABASE_URL` | The stack's database, for the license grant, the seeded devices and `seed.cjs` |
 | `TABLEPRO_CLOUD_REPORT_TOKEN` | A Turnstile token the stack's siteverify passes for the `share_report` action, for the report case |
 | `TABLEPRO_CLOUD_CHROME` | A Chrome or chrome-headless-shell binary |
 | `NODE_PATH` | Where `puppeteer` and `pg` are installed |
+| `TABLEPRO_CLOUD_REPO` | The tablepro-cloud clone whose stack runs, for the rehearsal, which kills and starts its server |
 
 ```bash
 cargo test -p tablepro-account --test cloud_stack -- --ignored --test-threads=1
+cargo test -p tablepro-sync --test cloud_stack -- --ignored --test-threads=1
 ```
 
 The app has one case of its own, in `linux/crates/app/src/ui/preferences_dialog/account_page.rs`: Sign In on Preferences > Account, through the page's own code, against the same stack, until the page shows the plan and this computer, then Sign Out. It needs the cargo suite's variables and a display, and the browser step hands back the redirect, so Chrome and the app need not share a loopback:
@@ -302,6 +307,16 @@ GSK_RENDERER=cairo GTK_A11Y=test GDK_BACKEND=x11 xvfb-run -a dbus-run-session --
 ```
 
 No CI job runs them. They never point at a production host.
+
+#### Encrypted team rehearsal
+
+`core/crates/sync/tests/cloud_stack/` runs three accounts of one team, each with its own folder, account, keys, state file, Team Library store and `ServiceSync`, over the real server and Postgres. It refuses an address that is not this machine's. `story.rs` takes the team from a library an old app wrote to the end of its plan. `faults.rs` cuts the start, the conversion and two key changes, and kills the server under them.
+
+After each step `team.rs` checks three things: everyone who should read the library reads its exact text; someone who should not sees nothing, and cannot open the server's sealed rows with the keys they still have; and no table of the database holds a word of it, in the clear, in hex or in base64 (`core/crates/account/tests/browser/database.cjs`).
+
+- The operating system's keychain is `FakeDeviceStore`, and no scheduler runs: the test asks for each pass.
+- The search reads live rows. It does not read the WAL, dead rows, backups or the server's logs.
+- `core/crates/account/tests/browser/server.mjs` starts the server again on its own, so stopping the stack leaves that one running. Stop it with `lsof -ti tcp:5184 -sTCP:LISTEN | xargs kill`.
 
 ### Server releases
 
