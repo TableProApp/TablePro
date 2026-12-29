@@ -24,6 +24,8 @@ internal struct QueriesNavigatorView: View {
     @State private var showRemoveLinkedFolderAlert = false
     @State private var commitTarget: LinkedFolderCommitTarget?
     @State private var showsTeamLibraryConflicts = false
+    @State private var moveToAnswer: QueryMoveEntry?
+    @State private var teamQueryToEdit: TeamLibraryQuery?
     let connectionId: UUID
     @ObservedObject private var sharedSidebarState: SharedSidebarState
     private var coordinator: MainContentCoordinator?
@@ -51,6 +53,9 @@ internal struct QueriesNavigatorView: View {
             TeamLibraryFailureNoticeBar()
             TeamLibraryWaitNoticeBar()
             TeamLibraryPublishNoticeBar()
+            if featureAccess.isAvailable(.teamLibrary) {
+                QueryMoveNoticeBar { showMoveStatus($0) }
+            }
             queriesContent
         }
     }
@@ -58,11 +63,12 @@ internal struct QueriesNavigatorView: View {
     @ViewBuilder
     private var queriesContent: some View {
         Group {
-            let items = viewModel.filteredNodes(searchText: searchText)
+            let items = teamLibrary.moves.visible(viewModel.filteredNodes(searchText: searchText))
+            let teamSections = teamLibrarySections
             switch FavoritesEmptyState.resolve(FavoritesEmptyState.Input(
                 isInitialLoadComplete: viewModel.isInitialLoadComplete,
-                hasAnyFavorite: !viewModel.nodes.isEmpty || !allTeamLibraryQueries.isEmpty,
-                hasVisibleContent: !items.isEmpty || !teamLibraryQueries.isEmpty,
+                hasAnyFavorite: !viewModel.nodes.isEmpty || !allTeamLibraryContent.isEmpty,
+                hasVisibleContent: !items.isEmpty || teamSections.contains { !$0.nodes.isEmpty },
                 searchText: searchText,
                 isEnvironmentFiltered: false
             )) {
@@ -75,7 +81,7 @@ internal struct QueriesNavigatorView: View {
             case .noSearchMatch(let term):
                 noSearchMatchState(term)
             case .content:
-                favoritesList(items)
+                favoritesList(items, teamSections: teamSections)
             }
         }
         .onAppear {
@@ -100,6 +106,12 @@ internal struct QueriesNavigatorView: View {
         }
         .sheet(isPresented: $showsTeamLibraryConflicts) {
             TeamLibraryFieldConflictSheet(model: teamConflicts)
+        }
+        .sheet(item: $moveToAnswer) { entry in
+            QueryMoveAnswerSheet(entry: entry, databaseType: databaseType)
+        }
+        .sheet(item: $teamQueryToEdit) { query in
+            TeamQueryEditSheet(query: query, folders: teamLibrary.content.folders.filter { $0.teamID == query.teamID })
         }
         .sheet(item: $linkedMetadataTarget) { file in
             LinkedFavoriteMetadataDialog(
@@ -126,30 +138,30 @@ internal struct QueriesNavigatorView: View {
     }
 
     // Before the filter: the empty state asks whether the user owns anything, which the filtered list cannot answer.
-    private var allTeamLibraryQueries: [TeamLibraryQuery] {
+    private var allTeamLibraryContent: [String] {
         guard featureAccess.isAvailable(.teamLibrary) else { return [] }
-        return teamLibrary.content.queries
+        return teamLibrary.content.queries.map(\.rowID) + teamLibrary.content.folders.map(\.rowID)
     }
 
-    private var teamLibraryQueries: [TeamLibraryQuery] {
-        let all = allTeamLibraryQueries
-        let query = SidebarNameQuery(searchText)
-        guard !query.isEmpty else { return all }
-        return all.filter { query.tier(of: $0.name) != nil || query.tier(of: $0.query) != nil }
+    private var teamLibrarySections: [TeamLibrarySection] {
+        guard featureAccess.isAvailable(.teamLibrary) else { return [] }
+        return TeamLibraryTree.sections(TeamLibraryTree.Input(
+            content: teamLibrary.content,
+            moves: teamLibrary.moves,
+            moveTeams: teamLibrary.moveTeams,
+            editableTeamIDs: teamLibrary.editableTeamIDs,
+            searchText: searchText,
+            teamName: { teamLibrary.teamName(of: $0) }
+        ))
     }
 
-    private func teamFavorite(from query: TeamLibraryQuery) -> SQLFavorite {
-        SQLFavorite(
-            id: UUID(),
-            name: query.name,
-            query: query.query,
-            keyword: nil,
-            folderId: nil,
-            connectionId: nil,
-            sortOrder: 0,
-            createdAt: Date(),
-            updatedAt: Date()
-        )
+    private var moveRules: QueryMoveRules {
+        guard featureAccess.isAvailable(.teamLibrary) else { return QueryMoveRules() }
+        return QueryMoveRules(moves: teamLibrary.moves, teams: teamLibrary.moveTeams)
+    }
+
+    private var databaseType: DatabaseType {
+        DatabaseManager.shared.session(for: connectionId)?.connection.type ?? .postgresql
     }
 
     private func publishSavedQueriesToTeam(teamID: String) {
@@ -159,13 +171,65 @@ internal struct QueriesNavigatorView: View {
     }
 
     private func deleteTeamQuery(id: String) {
-        guard let query = allTeamLibraryQueries.first(where: { $0.id == id }), query.canWrite else { return }
+        guard let query = teamLibrary.content.query(rowID: id), query.canWrite else { return }
         TeamLibraryDeletion.run(.query(query, teamName: { teamLibrary.teamName(of: $0) }), showConflicts: {
             showsTeamLibraryConflicts = true
         })
     }
 
-    private func favoritesList(_ items: [FavoriteNode]) -> some View {
+    private func move(_ request: QueryMoveRequest, undoManager: UndoManager?, window: NSWindow?) {
+        Task { @MainActor in
+            await QueryMoveFlow.shared.move(
+                await counting(request),
+                shownConnectionID: connectionId,
+                undoManager: undoManager,
+                window: window
+            )
+        }
+    }
+
+    private func counting(_ request: QueryMoveRequest) async -> QueryMoveRequest {
+        guard request.items.contains(where: \.isFolder) else { return request }
+        guard let teamID = request.from.teamID else {
+            return request.counting(
+                folders: await SQLFavoriteManager.shared.fetchFolders().map {
+                    QueryMoveRequest.Folder(
+                        id: TeamLibraryID.of($0.id),
+                        parentID: $0.parentId.map(TeamLibraryID.of),
+                        connectionID: $0.connectionId.map(TeamLibraryID.of)
+                    )
+                },
+                queries: await SQLFavoriteManager.shared.fetchFavorites().map {
+                    QueryMoveRequest.Query(
+                        folderID: $0.folderId.map(TeamLibraryID.of),
+                        connectionID: $0.connectionId.map(TeamLibraryID.of)
+                    )
+                }
+            )
+        }
+        return request.counting(
+            folders: teamLibrary.content.folders.filter { $0.teamID == teamID }.map {
+                QueryMoveRequest.Folder(id: $0.id, parentID: $0.parentID, connectionID: nil)
+            },
+            queries: teamLibrary.content.queries.filter { $0.teamID == teamID }.map {
+                QueryMoveRequest.Query(folderID: $0.folderID, connectionID: $0.connectionID)
+            }
+        )
+    }
+
+    private func showMoveStatus(_ entry: QueryMoveEntry) {
+        if case .differs = entry.state, entry.hasSource {
+            moveToAnswer = entry
+            return
+        }
+        Task { await QueryMoveFlow.shared.showStatus(of: entry, window: coordinator?.contentWindow) }
+    }
+
+    private func copyTeamItems(teamID: String, items: [QueryItemKey]) {
+        Task { await QueryMoveFlow.shared.copyToMyQueries(items, teamID: teamID, window: coordinator?.contentWindow) }
+    }
+
+    private func favoritesList(_ items: [FavoriteNode], teamSections: [TeamLibrarySection]) -> some View {
         FavoritesOutlineView(
             input: FavoritesOutlineInput(
                 connectionId: connectionId,
@@ -176,13 +240,15 @@ internal struct QueriesNavigatorView: View {
                 isNarrowingDatabases: false,
                 tables: [],
                 queryNodes: items,
-                teamQueries: teamLibraryQueries.map(FavoritesOutlineTeamQuery.init),
+                teamSections: teamSections,
                 renamingFolderId: viewModel.renamingFolderId,
                 allFolders: viewModel.nodes.collectFolders(),
                 teamLibraryTeams: featureAccess.isAvailable(.teamLibrary) ? teamLibrary.writableTeams : [],
                 hasTeamLibraryConflicts: !teamConflicts.conflicts.isEmpty,
                 linkedFileGitStates: gitStatusStore.states(for: Self.linkedFavorites(in: items)),
-                linkedFolderGitStates: linkedFolderGitStates
+                linkedFolderGitStates: linkedFolderGitStates,
+                moveRules: moveRules,
+                showsEmptyQueries: searchText.isEmpty && !moveRules.teams.isEmpty
             ),
             selection: $sharedSidebarState.selectedFavorite,
             rowSizePreference: sidebarDisplay.options.rowSize,
@@ -191,7 +257,8 @@ internal struct QueriesNavigatorView: View {
                 deleteSelection: { deleteNode($0) },
                 commitRename: { folder, name in viewModel.commitRenameFolder(folder, to: name) },
                 cancelRename: { viewModel.cancelRenameFolder(id: $0) },
-                performMenuCommand: { perform($0) }
+                performMenuCommand: { perform($0) },
+                moveQueries: { move($0, undoManager: $1, window: $2) }
             ),
             row: { outlineRow($0) }
         )
@@ -218,7 +285,8 @@ internal struct QueriesNavigatorView: View {
     @ViewBuilder
     private func rowContent(_ node: FavoritesOutlineNode) -> some View {
         switch node.kind {
-        case .header(let title) where node.id == FavoritesOutlineNode.teamHeaderId:
+        // The status is the whole library's, so the first team's header carries it.
+        case .header(let title) where teamLibrarySections.first.map({ FavoritesOutlineNode.teamHeaderId($0.teamID) }) == node.id:
             TeamLibraryHeader(title: title, font: .caption.weight(.semibold)) {
                 showsTeamLibraryConflicts = true
             }
@@ -229,9 +297,9 @@ internal struct QueriesNavigatorView: View {
         case .databaseEnvironment, .database, .table:
             EmptyView()
         case .query(let favoriteNode):
-            favoriteQueryRow(favoriteNode)
-        case .teamQuery(_, let name, let detail):
-            teamQueryRow(name: name, detail: detail)
+            QueryMoveMarked(mark: mark(of: favoriteNode)) { favoriteQueryRow(favoriteNode) }
+        case .team(let teamNode):
+            teamRow(teamNode)
         }
     }
 
@@ -267,12 +335,12 @@ internal struct QueriesNavigatorView: View {
     }
 
     // One line: the outline draws a uniform row, and a stacked caption would be clipped.
-    private func teamQueryRow(name: String, detail: String?) -> some View {
+    private func teamRow(_ node: TeamLibraryNode) -> some View {
         Label {
             HStack(spacing: 6) {
-                Text(name)
+                Text(node.name)
                     .lineLimit(1)
-                if let detail {
+                if let detail = node.mark.map(QueryMoveText.label) ?? node.query?.lastWriter {
                     Text(detail)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -280,8 +348,20 @@ internal struct QueriesNavigatorView: View {
                 }
             }
         } icon: {
-            Image(systemName: "books.vertical")
+            Image(systemName: node.isFolder ? "folder" : "books.vertical")
                 .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func mark(of node: FavoriteNode) -> QueryMoveMark? {
+        switch node.content {
+        case .favorite(let favorite):
+            return teamLibrary.moves.mark(for: QueryItemKey(kind: .query, id: favorite.id.uuidString), in: .myQueries)
+        case .folder(let folder):
+            return teamLibrary.moves.mark(for: QueryItemKey(kind: .folder, id: folder.id.uuidString), in: .myQueries)
+        case .linkedFavorite, .linkedFolder, .linkedSubfolder:
+            return nil
         }
     }
 
@@ -299,19 +379,22 @@ internal struct QueriesNavigatorView: View {
             case .folder, .linkedFolder, .linkedSubfolder:
                 break
             }
-        case .teamQuery(let id, _, _):
-            guard let query = teamLibrary.content.queries.first(where: { $0.id == id })
-            else { return }
-            coordinator?.openFavoriteInNewTab(teamFavorite(from: query))
+        case .team(let node):
+            if let query = node.query { openTeamQuery(id: query.rowID) }
         }
+    }
+
+    private func openTeamQuery(id: String) {
+        guard let query = teamLibrary.content.query(rowID: id) else { return }
+        coordinator?.openTeamQuery(query)
     }
 
     private func deleteNode(_ kind: FavoritesOutlineNode.Kind) {
         switch kind {
         case .header, .databaseEnvironment, .database, .table:
             break
-        case .teamQuery(let id, _, _):
-            deleteTeamQuery(id: id)
+        case .team(let node):
+            if let query = node.query { deleteTeamQuery(id: query.rowID) }
         case .query(let node):
             switch node.content {
             case .favorite(let favorite):
@@ -404,8 +487,23 @@ internal struct QueriesNavigatorView: View {
         case .deleteFolder(let folder):
             folderToDelete = folder
             showDeleteFolderAlert = true
+        case .openTeamQuery(let id):
+            openTeamQuery(id: id)
+        case .editTeamQuery(let id):
+            teamQueryToEdit = teamLibrary.content.query(rowID: id)
         case .deleteTeamQuery(let id):
             deleteTeamQuery(id: id)
+        case .copyTeamItems(let teamID, let items):
+            copyTeamItems(teamID: teamID, items: items)
+        case .deleteFavorites(let favorites):
+            viewModel.deleteFavorites(favorites)
+        // The outline sends a move with the undo manager and the window it belongs to.
+        case .moveQueries:
+            break
+        case .showMoveStatus(let entry):
+            showMoveStatus(entry)
+        case .cancelMove(let entry):
+            Task { await QueryMoveFlow.shared.cancel(entry, window: coordinator?.contentWindow) }
         case .newQuery:
             coordinator?.commandActions?.newTab()
         case .publishSavedQueriesToTeam(let teamID):

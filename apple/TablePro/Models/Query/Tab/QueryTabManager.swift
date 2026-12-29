@@ -360,6 +360,7 @@ final class QueryTabManager: ObservableObject {
         sourceFileURL: URL? = nil,
         sourceFileStamp: FileStamp? = nil,
         sourceFileEncoding: FileTextEncoding? = nil,
+        teamOrigin: TeamQueryOrigin? = nil,
         claimFocus: Bool = false
     ) {
         if let sourceFileURL,
@@ -387,7 +388,7 @@ final class QueryTabManager: ObservableObject {
         var newTab = QueryTab(title: tabTitle, tabType: .query)
         newTab.wrapsText = AppSettingsManager.shared.dataGrid.wrapText
         // Held as a name, so a move or a restore never renumbers it; clearing it comes back to the same title.
-        if keepsTitle, title != nil, sourceFileURL == nil {
+        if keepsTitle, title != nil, sourceFileURL == nil, teamOrigin == nil {
             newTab.automaticTitle = tabTitle
         }
 
@@ -398,6 +399,7 @@ final class QueryTabManager: ObservableObject {
 
         newTab.tableContext.databaseName = databaseName
         bindToVisibleContainer(&newTab)
+        newTab.content.teamOrigin = teamOrigin
         newTab.content.sourceFileURL = sourceFileURL
         if sourceFileURL != nil {
             FileTabBaseline.adopt(
@@ -887,11 +889,11 @@ final class QueryTabManager: ObservableObject {
 // Run, Explain, Format, the AI actions, the unsaved dot, the pending-change badge and Tear Off read these from the text.
 private struct EditorTextFacts: Equatable {
     let hasQueryText: Bool
-    let isFileDirty: Bool
+    let isDocumentDirty: Bool
 
     init(_ tab: QueryTab) {
         hasQueryText = tab.hasQueryText
-        isFileDirty = tab.content.isFileDirty
+        isDocumentDirty = tab.content.isDocumentDirty
     }
 }
 

@@ -175,7 +175,7 @@ struct QueryTab: Identifiable, Equatable {
         self.id = persisted.id
         self.title = persisted.tabType.fixedTitle ?? persisted.title
         // A file names its tab, and a blank fallback would leave an emptied name with no title.
-        let namable = persisted.tabType == .query && persisted.sourceFileURL == nil
+        let namable = persisted.tabType == .query && persisted.sourceFileURL == nil && persisted.teamOrigin == nil
         self.automaticTitle = persisted.automaticTitle.flatMap { automatic in
             namable && !automatic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? automatic : nil
         }
@@ -188,7 +188,8 @@ struct QueryTab: Identifiable, Equatable {
             isParameterPanelVisible: persisted.isParameterPanelVisible,
             unrepeatableCall: persisted.unrepeatableCall,
             sourceFileURL: persisted.sourceFileURL,
-            sourceFileEncoding: persisted.sourceFileEncoding
+            sourceFileEncoding: persisted.sourceFileEncoding,
+            teamOrigin: persisted.teamOrigin
         )
         self.execution = TabExecutionState()
         self.tableContext = TabTableContext(
@@ -366,6 +367,7 @@ struct QueryTab: Identifiable, Equatable {
             schemaName: tableContext.schemaName,
             sourceFileURL: content.sourceFileURL,
             sourceFileEncoding: content.sourceFileEncoding,
+            teamOrigin: content.teamOrigin,
             erDiagramSchemaKey: display.erDiagramSchemaKey,
             objectRef: display.objectRef,
             versionHistorySubject: display.versionHistorySubject,

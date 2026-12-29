@@ -83,7 +83,10 @@ extension TeamLibrary {
         opened: TeamQueryArg,
         in destination: TeamLibraryDestination
     ) async throws(SavedQueryFailure) -> TeamLibraryPublishResult {
-        guard editableTeamIDs.contains(destination.teamID) else { throw .code("sync.team_library.not_writable") }
+        guard writableTeams.contains(where: { $0.id == destination.teamID }) else {
+            throw .code("sync.team_library.not_writable")
+        }
+        guard editableTeamIDs.contains(destination.teamID) else { throw .code("sync.team_library.pull_only") }
         do {
             let publish = try await onSavedQueries(for: destination) { engine, owner in
                 try await engine.saveTeamQueries(

@@ -166,6 +166,10 @@ extension MainContentCommandActions {
                 closable.insert(victim.id)
             case .mountedOnly:
                 continue
+            case .saveable where victim.content.isTeamQueryDirty:
+                if await saveTeamQuery(onTab: victim.id) {
+                    closable.insert(victim.id)
+                }
             case .saveable:
                 guard victim.content.isFileDirty, let url = victim.content.sourceFileURL else {
                     closable.insert(victim.id)

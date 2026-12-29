@@ -31,6 +31,16 @@ internal enum FavoritesExpansion {
         }
     }
 
+    // The store of string ids holds team folders too: a node id says which kind it is.
+    internal static func isExpanded(_ node: TeamLibraryNode, connectionId: UUID) -> Bool {
+        node.isFolder && FavoritesExpansionState.shared.isLinkedNodeExpanded(node.id, for: connectionId)
+    }
+
+    internal static func setExpanded(_ node: TeamLibraryNode, expanded: Bool, connectionId: UUID) {
+        guard node.isFolder else { return }
+        FavoritesExpansionState.shared.setLinkedNodeExpanded(node.id, expanded: expanded, for: connectionId)
+    }
+
     internal static func isDatabaseEnvironmentExpanded(
         _ environment: FavoriteDatabaseEnvironment,
         connectionId: UUID

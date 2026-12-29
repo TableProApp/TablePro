@@ -225,6 +225,7 @@ final class MainContentCoordinator: ObservableObject {
     @Published var windowId: UUID?
 
     @Published var favoriteDialogQuery: FavoriteDialogQuery?
+    @Published var showsTeamLibraryConflicts = false
 
     weak var sidebarViewModel: SidebarViewModel?
 
@@ -417,6 +418,7 @@ final class MainContentCoordinator: ObservableObject {
     // Counts every appearance, a switch back to this connection included.
     internal private(set) var activationCount = 0
     private var externalFileModCancellable: AnyCancellable?
+    private var teamLibraryCancellable: AnyCancellable?
     internal lazy var sourceFileDiskChangeMonitor = SourceFileDiskChangeMonitor(tabManager: tabManager)
     private var schemaSwitchCancellable: AnyCancellable?
     private var selectedTabEditsCancellable: AnyCancellable?
@@ -750,6 +752,12 @@ final class MainContentCoordinator: ObservableObject {
                 self.refreshSourceFileDiskChanges()
             }
 
+        teamLibraryCancellable = services.appEvents.teamLibraryDidUpdate
+            .receive(on: RunLoop.main)
+            .sink { [weak self] in
+                self?.followTeamQueries(in: TeamLibrary.shared.content)
+            }
+
         schemaSwitchCancellable = services.appEvents.currentSchemaChanged
             .sink { [weak self] changedConnectionId in
                 guard let self, changedConnectionId == self.connectionId else { return }
@@ -942,6 +950,7 @@ final class MainContentCoordinator: ObservableObject {
         schemaLoadTask?.cancel()
         schemaLoadTask = nil
         externalFileModCancellable = nil
+        teamLibraryCancellable = nil
         sourceFileDiskChangeMonitor.cancel()
         schemaSwitchCancellable = nil
         browseContainerCancellable = nil

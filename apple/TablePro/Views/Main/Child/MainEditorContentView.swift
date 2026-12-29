@@ -77,6 +77,12 @@ struct MainEditorContentView: View {
                 folders: []
             )
         }
+        .sheet(isPresented: Binding(
+            get: { coordinator.showsTeamLibraryConflicts },
+            set: { coordinator.showsTeamLibraryConflicts = $0 }
+        )) {
+            TeamLibraryFieldConflictSheet(model: TeamLibrary.shared.conflicts)
+        }
         .sheet(item: Binding(
             get: { coordinator.fileConflictRequest },
             set: { coordinator.fileConflictRequest = $0 }

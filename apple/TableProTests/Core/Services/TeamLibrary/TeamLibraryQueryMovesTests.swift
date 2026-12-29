@@ -177,7 +177,7 @@ struct TeamLibraryQueryMovesTests {
             edited, opened: opened, in: fixture.library.destination(TeamLibraryFixture.team)
         )
 
-        #expect(result.edits == 1)
+        #expect(result == .published(1))
         #expect(fixture.engine.moveBook.savedEdits == [TeamQueryEditArg(opened: opened, edited: edited)])
     }
 

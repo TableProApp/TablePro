@@ -12,12 +12,23 @@ import TableProUIModels
 internal final class QueryMoveFlow {
     struct Presenter {
         var confirm: @MainActor (_ title: String, _ message: String, _ button: String, NSWindow?) async -> Bool
+        // True when the person chose the button, false for Close.
+        var choose: @MainActor (_ title: String, _ message: String, _ button: String, NSWindow?) async -> Bool
         var fail: @MainActor (_ title: String, _ message: String, NSWindow?) async -> Void
         var note: @MainActor (TeamLibraryPublishing.Message) -> Void
 
         static let live = Presenter(
             confirm: { title, message, button, window in
                 await AlertHelper.confirm(title: title, message: message, confirmButton: button, window: window)
+            },
+            choose: { title, message, button, window in
+                await AlertHelper.ask(
+                    AlertContent(title: title, message: message, kind: .choice(
+                        [AlertChoice(button)],
+                        cancel: String(localized: "Close")
+                    )),
+                    in: window
+                ).answer == 0
             },
             fail: { title, message, window in
                 await TeamLibraryPublishing.present(
@@ -34,6 +45,8 @@ internal final class QueryMoveFlow {
     private let library: TeamLibrary
     private let presenter: Presenter
     private let names: QueryMoveText.Names
+    // Moves the person cancelled that the core still can't take back.
+    private var takenBack: Set<QueryMoveEntry.ID> = []
 
     init(library: TeamLibrary, presenter: Presenter = .live, names: QueryMoveText.Names? = nil) {
         self.library = library
@@ -153,7 +166,43 @@ internal final class QueryMoveFlow {
     // MARK: - A move that needs a person
 
     func cancel(_ entry: QueryMoveEntry, window: NSWindow?) async {
+        takenBack.insert(entry.id)
         await answer(entry, seen: nil, keeping: .source, window: window)
+    }
+
+    // A move that asks which copy to keep has its own sheet.
+    func showStatus(of entry: QueryMoveEntry, window: NSWindow?) async {
+        let title = QueryMoveText.statusTitle(for: entry)
+        let reason = QueryMoveText.statusReason(for: entry, isOwner: isOwner(of: entry))
+        guard entry.canCancel else {
+            await presenter.fail(title, reason, window)
+            await dismiss(entry, window: window)
+            return
+        }
+        // Cancelled once already, and still blocked: all that is left is to leave both copies where they are.
+        let stops = takenBack.contains(entry.id)
+        let chosen = await presenter.choose(
+            title,
+            stops ? reason + " " + String(localized: "Stopping leaves both copies.") : reason,
+            stops ? String(localized: "Stop Trying") : String(localized: "Cancel Move"),
+            window
+        )
+        guard chosen else { return }
+        if stops {
+            takenBack.remove(entry.id)
+            await dismiss(entry, window: window)
+        } else {
+            await cancel(entry, window: window)
+        }
+    }
+
+    func copyToMyQueries(_ items: [QueryItemKey], teamID: String, window: NSWindow?) async {
+        do throws(SavedQueryFailure) {
+            _ = try await library.copyToMyQueries(items, from: library.destination(teamID))
+        } catch {
+            guard let reason = QueryMoveText.reason(error, isOwner: library.ownedTeamIDs.contains(teamID)) else { return }
+            await presenter.fail(String(localized: "Couldn't Copy to My Queries"), reason, window)
+        }
     }
 
     func dismiss(_ entry: QueryMoveEntry, window: NSWindow?) async {

@@ -6,10 +6,7 @@
 import Foundation
 import TableProPluginKit
 
-/// What a Favorites menu item does.
-///
-/// Several of these end in a confirmation the view owns, so the command names the intent and the
-/// view decides how to ask. Keeping that split is what lets the whole menu be a pure function.
+// Several of these end in a confirmation, so a command names the intent and the view decides how to ask.
 internal enum FavoritesMenuCommand: Equatable {
     case useDatabase(FavoriteDatabaseEntry)
     case setDatabaseEnvironment(FavoriteDatabaseEntry, FavoriteDatabaseEnvironment)
@@ -57,9 +54,27 @@ internal enum FavoritesMenuCommand: Equatable {
     case newFolder(parentId: UUID?)
     case deleteFolder(SQLFavoriteFolder)
 
+    // Team queries are named by their row id: one id can be in two teams while it moves.
+    case openTeamQuery(id: String)
+    case editTeamQuery(id: String)
     case deleteTeamQuery(id: String)
+    case copyTeamItems(teamID: String, items: [QueryItemKey])
+
+    case deleteFavorites([SQLFavorite])
+    case moveQueries(QueryMoveRequest)
+    case showMoveStatus(QueryMoveEntry)
+    case cancelMove(QueryMoveEntry)
 
     case newQuery
     case publishSavedQueriesToTeam(teamID: String)
     case resolveTeamLibraryConflicts
+}
+
+// Query > Saved Query in the menu bar, on the rows selected in the sidebar.
+internal enum SavedQueryAction: Equatable {
+    case edit
+    case copyToMyQueries
+    case move(QueryPlace)
+    case showMoveStatus
+    case cancelMove
 }

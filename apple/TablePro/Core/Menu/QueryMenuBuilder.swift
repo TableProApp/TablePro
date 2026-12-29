@@ -13,6 +13,7 @@ enum QueryMenuBuilder {
     private static let explainVariantDelegate = ExplainVariantMenuDelegate()
     // Retained for the app's lifetime: `NSMenu.delegate` is unowned.
     private static let conversationHistoryDelegate = ConversationHistoryMenuDelegate()
+    private static let savedQueryDelegate = SavedQueryMenuDelegate()
 
     static func build(keyboard: KeyboardSettings, modules: Set<AppModule>) -> NSMenuItem {
         let item = MenuItemFactory.menu(String(localized: "Query"), items: [
@@ -73,6 +74,7 @@ enum QueryMenuBuilder {
                 action: #selector(MainSplitViewController.saveAsFavorite(_:)),
                 keyboard: keyboard
             ),
+            savedQuerySubmenu(),
             MenuItemFactory.separator,
             resultsSubmenu(keyboard: keyboard),
             MenuItemFactory.separator,
@@ -118,6 +120,13 @@ enum QueryMenuBuilder {
         let container = MenuItemFactory.submenu(String(localized: "Explain With"), items: [])
         container.identifier = explainVariantsIdentifier
         container.submenu?.delegate = explainVariantDelegate
+        return container
+    }
+
+    // Filled when it opens, since the teams to move to change.
+    private static func savedQuerySubmenu() -> NSMenuItem {
+        let container = MenuItemFactory.submenu(String(localized: "Saved Query"), items: [])
+        container.submenu?.delegate = savedQueryDelegate
         return container
     }
 
