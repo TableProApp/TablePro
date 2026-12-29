@@ -746,13 +746,13 @@ fn under_a_new_id(stored: &LocalRecord) -> LocalChange {
     }
 }
 
-// A saved query put back over its deletion here, and put back or edited on another device meanwhile: with no copy both
+// A saved query put back over its deletion by someone, and put back or edited on another device meanwhile: with no copy both
 // sides had, nothing says which text is newer, so this device's stays beside the server's under a new id (0157).
 fn written_apart(kind: Kind, base: Option<&BaseRow>, mine: Option<&LocalRecord>, theirs: &PulledRecord) -> bool {
     let (Kind::SavedQuery, None, Some(mine), Some(theirs)) = (kind, theirs.deleted, mine, &theirs.fields) else {
         return false;
     };
-    base.is_some_and(|base| base.deleted.is_some())
+    base.is_some_and(|base| base.deleted == Some(DeletedReason::User))
         && ["name", "query", "keyword", "connection_id"]
             .iter()
             .any(|member| mine.fields.get(member) != theirs.get(member))
@@ -834,4 +834,51 @@ pub(super) async fn local_indexes(
         );
     }
     Ok(indexes)
+}
+
+#[cfg(test)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "record fields in a test are written with json!; their key order means nothing here"
+)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::api::ids::KindName;
+
+    #[test]
+    fn only_a_query_someone_deleted_is_written_apart() {
+        let id = "6f9619ff-8b86-4d01-b42d-00cf4fc964ff".to_owned();
+        let named = |sql: &str| json!({"name": "Revenue", "query": sql});
+        let theirs = PulledRecord {
+            kind: KindName::of(Kind::SavedQuery),
+            record_id: id.clone(),
+            tag: ChangeTag::Service("3".to_owned()),
+            fields: Some(named("select 'theirs'")),
+            fields_json: None,
+            deleted: None,
+            service: None,
+        };
+        let mine = LocalRecord {
+            record_id: id.clone(),
+            fields: named("select 'mine'"),
+            standing: crate::api::state::Standing::Syncs,
+        };
+        let base = |deleted| BaseRow {
+            key: RecordKey::new(ScopeName::Personal, Kind::SavedQuery, id.clone()),
+            tag: ChangeTag::Service("2".to_owned()),
+            version: None,
+            revision: None,
+            epoch: None,
+            deleted,
+            fields: None,
+            created_ms: None,
+        };
+        let apart = |deleted| written_apart(Kind::SavedQuery, Some(&base(deleted)), Some(&mine), &theirs);
+
+        assert!(apart(Some(DeletedReason::User)));
+        assert!(!apart(Some(DeletedReason::Policy)));
+        assert!(!apart(None));
+    }
 }
