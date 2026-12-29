@@ -48353,6 +48353,9 @@
         }
       }
     },
+    "A different version of this item is already there, so nothing changed." : {
+
+    },
     "A document added to a collection group needs __name__ set to its full path." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -72970,6 +72973,9 @@
           }
         }
       }
+    },
+    "Another account's data on this Mac waits for your choice, so your own data stays on this Mac. Choose Move My Data or Start Empty in Settings > Sync." : {
+
     },
     "Another app" : {
       "localizations" : {
@@ -482150,6 +482156,12 @@
         }
       }
     },
+    "The team keeps its copy until iCloud has this query too." : {
+
+    },
+    "The team keeps its copy until your own queries sync again." : {
+
+    },
     "The team key ended on this Mac, so your changes stay on this Mac. The owner needs to create a new team and share the items there." : {
 
     },
@@ -501119,6 +501131,12 @@
         }
       }
     },
+    "This item is still being moved. Try again once it has arrived." : {
+
+    },
+    "This item isn't there anymore. Someone may have moved or deleted it." : {
+
+    },
     "This item no longer exists." : {
       "localizations" : {
         "fr" : {
@@ -501158,6 +501176,9 @@
           }
         }
       }
+    },
+    "This item was changed in two places. Choose which version to keep, then try again." : {
+
     },
     "This JSON document is too large for tree view. Use text mode instead." : {
       "localizations" : {
@@ -506105,6 +506126,12 @@
           }
         }
       }
+    },
+    "This query was deleted in the other place, so TablePro put it back." : {
+
+    },
+    "This query wouldn't sync outside the team, because its connection isn't in your list or stays on this Mac. The team keeps its copy." : {
+
     },
     "This record cannot be found again from what was read. Refresh and try again." : {
       "extractionState" : "manual",

@@ -308,6 +308,15 @@ internal enum TeamKeysFailureText {
         )
     }
 
+    nonisolated static var accountChoice: String {
+        String(
+            localized: """
+                Another account's data on this Mac waits for your choice, so your own data stays on this Mac. Choose Move My Data or \
+                Start Empty in Settings > Sync.
+                """
+        )
+    }
+
     private static var generic: String {
         String(localized: "Something went wrong. Try again.")
     }
@@ -332,6 +341,10 @@ internal enum TeamKeysFailureText {
             return String(localized: "Approve this Mac from another of your devices first.")
         case "sync.locked":
             return String(localized: "This Mac is locked. Approve it again from another of your devices.")
+        case "sync.update_needed":
+            return AccountKeysText.lockMessage(.updateNeeded)
+        case "sync.account_choice":
+            return accountChoice
         case "sync.not_allowed":
             return String(localized: "This Mac can't do that right now.")
         case "sync.team_not_read":
@@ -350,13 +363,52 @@ internal enum TeamKeysFailureText {
             return String(localized: "That isn't a valid recovery key. Check it and try again.")
         case "sync.wrong_recovery_key":
             return String(localized: "That isn't your account's current recovery key. If you replaced it, enter the new one.")
-        case "keys.suite":
+        case "keys.suite", "sync.team_library.update_needed":
             return updateNeeded
         default:
+            if let reason = queryMove(code) {
+                return reason
+            }
             if code.hasPrefix("keys.") {
                 return String(localized: "The keys the server sent didn't check out, so nothing changed.")
             }
             return generic
+        }
+    }
+
+    // Why a query stays where it is, or came back (core ADR 0157).
+    private static func queryMove(_ code: String) -> String? {
+        switch code {
+        case "sync.team_library.rotation_blocked":
+            String(
+                localized: """
+                    The team key has to change first, and this version of TablePro can't read the newest keys of someone who holds \
+                    it. Team Settings says who.
+                    """
+            )
+        case "sync.team_library.only_on_this_computer":
+            String(
+                localized: """
+                    This query wouldn't sync outside the team, because its connection isn't in your list or stays on this Mac. The \
+                    team keeps its copy.
+                    """
+            )
+        case "sync.team_library.not_in_icloud":
+            String(localized: "The team keeps its copy until iCloud has this query too.")
+        case "sync.team_library.my_queries_not_synced":
+            String(localized: "The team keeps its copy until your own queries sync again.")
+        case "sync.team_library.came_back":
+            String(localized: "This query was deleted in the other place, so TablePro put it back.")
+        case "sync.team_library.item_gone":
+            String(localized: "This item isn't there anymore. Someone may have moved or deleted it.")
+        case "sync.team_library.item_differs":
+            String(localized: "A different version of this item is already there, so nothing changed.")
+        case "sync.team_library.still_moving":
+            String(localized: "This item is still being moved. Try again once it has arrived.")
+        case "sync.team_library.in_conflict":
+            String(localized: "This item was changed in two places. Choose which version to keep, then try again.")
+        default:
+            nil
         }
     }
 
