@@ -11,7 +11,7 @@
 
 ## Decision
 
-The server keeps the sealed copy that a write replaces. Apps send nothing extra, and there is no new key or format.
+The server keeps the sealed copy that a write replaces. Apps upload no version, and there is no new key or format.
 
 ### What is kept
 
@@ -21,7 +21,8 @@ The server keeps the sealed copy that a write replaces. Apps send nothing extra,
   - `key.*` objects and the marker;
   - `secret_envelope`, so a password someone removed doesn't stay.
 - **At most 10 versions and 4 MiB per item,** the oldest going first. One answer then fits the size of a page.
-- **At most one version in 10 minutes from one person.** A write keeps no copy when its writer also wrote the copy it replaces and the item's newest version was kept less than 10 minutes ago. Otherwise saving often would push everything else out. A write over someone else's copy always keeps it.
+- **At most one version in 10 minutes from one person's edits.** An edit keeps no copy when its writer also wrote the copy it replaces and the item's newest version was kept less than 10 minutes ago. Otherwise saving often would push everything else out. An edit of someone else's copy always keeps it.
+- **A deletion and a restore always keep the copy they replace,** whoever wrote it and however recently. The server can't tell either from an edit, so the app says so: the change carries `keep_replaced`. The server never skips the copy for such a write.
 
 ### Reading
 
@@ -33,8 +34,8 @@ The server keeps the sealed copy that a write replaces. Apps send nothing extra,
 
 ### Restoring
 
-- **A restore is an ordinary sealed write** of the old fields at the next revision, on the current tag. It needs a role that writes. Conflicts work as always, and the text it replaces becomes a version.
-- **A deleted item comes back the same way.** The server can't tell a sealed deletion from an edit, so the text before it is a version like any other.
+- **A restore is an ordinary sealed write** of the old fields at the next revision, on the current tag. It needs a role that writes. It carries `keep_replaced`, so the text it replaces is always a version. Conflicts work as always.
+- **A deleted item comes back the same way,** as its last text was kept when it was deleted.
 - **An old host or tunnel waits for approval on every other computer,** as any changed destination does. The password has to be typed again when the old address differs from the current one.
 - **An item whose folder is gone** lands at the top level.
 
@@ -50,9 +51,9 @@ The server keeps the sealed copy that a write replaces. Apps send nothing extra,
 
 | Where | Change |
 |---|---|
-| 0051, Protocol | One path to read an item's versions, one to clear them, and the `record_versions` capability |
+| 0051, Protocol | One path to read an item's versions, one to clear them, `keep_replaced` on a change, and the `record_versions` capability |
 | 0152, Keys over time, A restart | With no ring, the server deletes the vault's versions too |
-| 0152, What stays readable | Also how many versions an item has, and the size, writer, device and time of each |
+| 0152, What stays readable | Also how many versions an item has, and the size, writer, device and time of each. `keep_replaced` shows that a write is a deletion or a restore |
 
 ## Consequences
 
@@ -60,10 +61,12 @@ The server keeps the sealed copy that a write replaces. Apps send nothing extra,
 - Editing a secret out of a query, or moving the query out, doesn't remove the old text. Clear History does, except from backups until those expire.
 - Someone who kept an old key and gets at the server's data can read the versions sealed under it, as they can the items.
 - A query of about 1 KB takes about 2.8 KB as a sealed, padded row. 200 queries with 10 versions each are about 5.6 MB. The server logs the table's size per team from the first day, and a cap per vault can follow.
+- An app from before this sends no `keep_replaced`. When its person edits and then deletes within 10 minutes, the last edit is lost and the version before it stays.
 - A vault that isn't encrypted has no history.
 
 ## Alternatives considered
 
+- **The 10 minutes for every write, deletions too.** Someone who edits, edits again two minutes later and deletes would lose the second edit.
 - **The app uploads each version.** That doubles the traffic, and an older app that edits would leave a gap.
 - **Versions as records of their own kind.** Every device would pull all of them, and the server would have to be told which ones to drop.
 - **History only on each computer.** It misses teammates' edits made while the computer was off, and a new computer has none.

@@ -35,6 +35,7 @@ Each vault has its own list of people, each with one role.
 
 - **Anyone with a seat can make one,** a team Viewer too. They become an Admin of it.
 - **The creator's device signs key version 1** and wraps it to its own account and the team owner's in one change set. The server refuses the set without the owner's wrap. If the device never confirmed the owner's words, it asks for that first.
+- **An owner with no account key yet doesn't hold it up.** The server then takes the set without their wrap. They are the vault's Owner and wait for its key like anyone else, until an Admin confirms them. If nobody holds the key by then, they restart it (0056, No holder left). This is a choice: a vault that waited for the owner would block people over a setup they can't do.
 - **It starts `sealed`,** and the creator's device writes the marker.
 - **Team owners and admins see the name and people of every vault.** Only people in it read its items.
 - **A team has at most 20 vaults,** since a person who leaves can owe a rotation in each.
@@ -44,7 +45,14 @@ Each vault has its own list of people, each with one role.
 - **Adding someone this account already confirmed wraps the key at once.** Pins are per account, so one comparison of words covers every vault. Anyone else goes through the words first.
 - **Taking someone out of a vault marks that vault `rotation_due`.** Taking them out of the team marks each vault they were in, and so does a lost computer.
 - **A new team owner becomes the Owner of every vault,** and the one before an Admin. The new Owner waits for the key in each vault where they don't hold it, and the app names who can confirm them.
-- **At most 500 people hold a vault's key,** where 0056 said 5,000. One rotation has to wrap the key for each of them in one change set. The server's limit changes only after the largest team is checked against it.
+- **At most 500 people hold a vault's key,** where 0056 said 5,000. One rotation wraps the key for each of them in one change set, which has to fit a 4 MiB push. About 7,500 people fit under `tp1`, and about 590 under the post-quantum `tp2` that comes next, whose wraps are that much larger. The server's limit changes only after the largest team is checked against it.
+
+### Leaving and deleting
+
+- **Anyone but the Owner can leave a vault, the first one too,** or be taken out of it, and stay in the team. They keep their seat, their other vaults and their role in the team. A later change of that role doesn't put them back in the first vault. Someone has to add them.
+- **Only the Owner deletes a vault,** and the app asks for its name first.
+- **A deleted vault can't be restored.** Its records, keys, versions and people go in the same transaction. The row in `vaults` stays with `deleted_at`, so its id is not used again and the audit log can still name it. This is a choice: a team's deletion can be undone for 30 days, but for a vault that needs a second set of rules for keys and rotations.
+- **The first vault goes only with its team.** This is a choice too: it has the team's id, and an older app would write to it again.
 
 ### Today's teams
 
