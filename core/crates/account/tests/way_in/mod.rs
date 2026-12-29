@@ -2,6 +2,7 @@
 // portal. tablepro-sync's own stack test takes this file by path.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -114,7 +115,8 @@ pub struct Browser {
     machine_name: String,
     app_name: &'static str,
     grant: bool,
-    seed_devices: usize,
+    // Taken by the first sign-in: one the stack rate-limits starts again, and must not seed them twice.
+    seed_devices: AtomicUsize,
     running: Mutex<Option<Child>>,
 }
 
@@ -140,7 +142,7 @@ impl Browser {
             machine_name: machine.name.clone(),
             app_name: machine.app.name,
             grant,
-            seed_devices: 0,
+            seed_devices: AtomicUsize::new(0),
             running: Mutex::new(None),
         })
     }
@@ -152,7 +154,7 @@ impl Browser {
             machine_name: machine.name.clone(),
             app_name: machine.app.name,
             grant: true,
-            seed_devices: count,
+            seed_devices: AtomicUsize::new(count),
             running: Mutex::new(None),
         })
     }
@@ -170,8 +172,7 @@ impl Browser {
             .env("TABLEPRO_CLOUD_PROFILE", self.user.profile.path())
             .env("TABLEPRO_CLOUD_MACHINE_NAME", &self.machine_name)
             .env("TABLEPRO_CLOUD_APP_NAME", self.app_name)
-            .env("TABLEPRO_CLOUD_GRANT", if self.grant { "starter" } else { "" })
-            .env("TABLEPRO_CLOUD_SEED_DEVICES", self.seed_devices.to_string());
+            .env("TABLEPRO_CLOUD_GRANT", if self.grant { "starter" } else { "" });
         command
     }
 
@@ -212,6 +213,10 @@ impl BrowserLauncher for Browser {
         let child = self
             .portal("approve")
             .arg(url.as_str())
+            .env(
+                "TABLEPRO_CLOUD_SEED_DEVICES",
+                self.seed_devices.swap(0, Ordering::SeqCst).to_string(),
+            )
             .spawn()
             .map_err(|error| error.to_string())?;
         *self.running.lock().map_err(|error| error.to_string())? = Some(child);

@@ -280,6 +280,8 @@ The cases cover a licensed sign-in with a restart, a refresh and a sign-out whos
 
 The share link cases cover a Free account that holds five links and is refused a sixth and every Pro option; an account whose email is not verified, which is told so and shares nothing; a Pro link behind a password, which opens with it, keeps every digit of its numbers and takes a report, while a report without a Turnstile token is refused; and a seated team member's team link, which counts outside the member's own limit until the team turns public links off.
 
+The Free account's share case lists each link's URL, which the server builds only with a `share-token` key. `make e2e-stack` makes none: run `openssl rand -base64 32 > web/e2e/.stack/tablepro/keys/share-token.1` in the clone, then restart the server with `server.mjs stop` and `server.mjs start`.
+
 They read the stack from the environment:
 
 | Variable | Value |

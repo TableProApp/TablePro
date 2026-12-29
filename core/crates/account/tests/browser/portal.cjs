@@ -117,8 +117,8 @@ async function seedLicensedDevices() {
     for (let index = 0; index < seedDevices; index += 1) {
       const machineID = [...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
       await client.query(
-        `insert into devices (account_id, machine_id, platform, name, app_version, os_version, licensed_at, last_seen_at, offline_until)
-         values ($1, $2, 'linux', $3, '0.1.0', 'Ubuntu 26.04', now() - interval '1 day', now() - interval '2 hours', $4)`,
+        `insert into devices (product, account_id, machine_id, platform, name, app_version, os_version, licensed_at, last_seen_at, offline_until)
+         values ('tablepro', $1, $2, 'linux', $3, '0.1.0', 'Ubuntu 26.04', now() - interval '1 day', now() - interval '2 hours', $4)`,
         [account.rows[0].id, machineID, `Seeded ${index + 1}`, index === 0 ? new Date(Date.now() + 30 * 86_400_000) : null],
       );
     }
@@ -205,8 +205,7 @@ async function offlineFile(page) {
 
 async function removeDevice(page) {
   await page.goto(`${accountURL}/devices`);
-  await page.locator(`::-p-aria([name="More actions for ${machineName}"][role="button"])`).click();
-  await page.locator('::-p-aria([name="Remove device…"][role="menuitem"])').click();
+  await page.locator(`::-p-aria([name="Remove ${machineName}"][role="button"])`).click();
   await page.locator('::-p-aria([name="Remove device"][role="button"])').click();
   await page.waitForFunction((name) => document.body.innerText.includes(`Removed ${name}.`), {}, machineName);
 }
