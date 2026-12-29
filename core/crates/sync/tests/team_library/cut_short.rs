@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use tablepro_records::Kind;
 use tablepro_storage::TeamLibraryDeparted;
-use tablepro_sync::api::control::PassReason;
+use tablepro_sync::api::control::{PassReason, SyncCategories, SyncControl};
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{ChangeTag, KindName, RecordKey, ScopeName};
 use tablepro_sync::api::state::{BaseRow, Row, RowRange, Table};
@@ -125,6 +125,30 @@ async fn a_query_a_pull_removed_as_the_app_ended_comes_back_with_personal_sync_o
 
     assert!(matches!(ended, Err(SyncError::State(_))), "{ended:?}");
     assert_eq!(left, (0, 1));
+    assert_back_in_the_team(&server, &mac).await;
+}
+
+#[tokio::test]
+async fn a_query_a_pull_removed_as_the_app_ended_comes_back_with_my_queries_turned_off() {
+    let server = two_teams();
+    let dir = tempfile::tempdir().unwrap();
+    let (mac, dies) = deleted_elsewhere(&server, dir.path()).await;
+    *mac.on_removal.lock().unwrap() = Some(Box::new(move || {
+        dies.store(true, Ordering::SeqCst);
+        true
+    }));
+
+    let ended = pass(&mac).await;
+    owe(&mac);
+    let mac = mac.reopen(&server, ROW, dir.path()).await;
+    let off = SyncCategories {
+        off: [Kind::SavedQuery, Kind::SavedQueryFolder].map(KindName::of).into(),
+        passwords: true,
+    };
+    mac.device.sync.set_categories(off).await.unwrap();
+    passes(&[&mac]).await;
+
+    assert!(matches!(ended, Err(SyncError::State(_))), "{ended:?}");
     assert_back_in_the_team(&server, &mac).await;
 }
 
