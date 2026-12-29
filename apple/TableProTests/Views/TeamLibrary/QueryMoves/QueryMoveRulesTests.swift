@@ -9,9 +9,9 @@ import TableProFFI
 import Testing
 
 struct QueryMoveRulesTests {
-    private typealias F = QueryMoveFixture
+    private typealias Fixture = QueryMoveFixture
 
-    private static let rules = QueryMoveRules(teams: F.teams)
+    private static let rules = QueryMoveRules(teams: Fixture.teams)
 
     private static func own(_ favorite: SQLFavorite) -> FavoritesOutlineNode.Kind {
         .query(.favorite(favorite))
@@ -21,12 +21,12 @@ struct QueryMoveRulesTests {
 
     @Test("What sits in a selected folder goes with it, not on its own")
     func folderTakesItsContents() throws {
-        let inside = F.query("q1", folder: "f1")
+        let inside = Fixture.query("q1", folder: "f1")
         let selection = try #require(QueryMoveSelection([
-            .team(F.folder("f1", children: [F.folder("f2", children: [inside])])), .team(inside), .team(F.query("q2"))
+            .team(Fixture.folder("f1", children: [Fixture.folder("f2", children: [inside])])), .team(inside), .team(Fixture.query("q2"))
         ]))
 
-        #expect(selection.place == .team(F.acme))
+        #expect(selection.place == .team(Fixture.acme))
         #expect(selection.items.map(\.key) == [QueryItemKey(kind: .folder, id: "f1"), QueryItemKey(kind: .query, id: "q2")])
     }
 
@@ -35,8 +35,8 @@ struct QueryMoveRulesTests {
         let favorite = SQLFavorite(name: "Orders", query: "select 1")
         let linked = LinkedSQLFolder(path: "~/queries")
 
-        #expect(QueryMoveSelection([Self.own(favorite), .team(F.query("q1"))]) == nil)
-        #expect(QueryMoveSelection([.team(F.query("q1")), .team(F.query("q1", team: F.beta))]) == nil)
+        #expect(QueryMoveSelection([Self.own(favorite), .team(Fixture.query("q1"))]) == nil)
+        #expect(QueryMoveSelection([.team(Fixture.query("q1")), .team(Fixture.query("q1", team: Fixture.beta))]) == nil)
         #expect(QueryMoveSelection([.query(.linkedFolder(linked, children: []))]) == nil)
         #expect(QueryMoveSelection([.header("My Queries")]) == nil)
         #expect(QueryMoveSelection([]) == nil)
@@ -47,16 +47,16 @@ struct QueryMoveRulesTests {
     @Test("A query of this person's goes to each team that takes moves, and a team's to My Queries and the other team")
     func destinations() throws {
         let own = try #require(QueryMoveSelection([Self.own(SQLFavorite(name: "Orders", query: "select 1"))]))
-        let team = try #require(QueryMoveSelection([.team(F.query("q1"))]))
+        let team = try #require(QueryMoveSelection([.team(Fixture.query("q1"))]))
 
-        #expect(Self.rules.requests(for: own).map(\.request.to) == [.team(F.acme), .team(F.beta)])
-        #expect(Self.rules.requests(for: team).map(\.request.to) == [.myQueries, .team(F.beta)])
+        #expect(Self.rules.requests(for: own).map(\.request.to) == [.team(Fixture.acme), .team(Fixture.beta)])
+        #expect(Self.rules.requests(for: team).map(\.request.to) == [.myQueries, .team(Fixture.beta)])
     }
 
     @Test("Nothing leaves a team this account can't write")
     func readOnlyTeam() throws {
-        let team = try #require(QueryMoveSelection([.team(F.query("q1"))]))
-        let rules = QueryMoveRules(teams: [F.teams[1]])
+        let team = try #require(QueryMoveSelection([.team(Fixture.query("q1"))]))
+        let rules = QueryMoveRules(teams: [Fixture.teams[1]])
 
         #expect(rules.requests(for: team).isEmpty)
     }
@@ -69,10 +69,10 @@ struct QueryMoveRulesTests {
         (.cameBack, true)
     ])
     func itemsOnTheirWay(state: QueryMoveStateTag, moves: Bool) throws {
-        let list = QueryMoveList(entries: [F.entry("q1", state, from: .team(F.acme), to: .myQueries)])
-        let selection = try #require(QueryMoveSelection([.team(F.query("q1"))]))
+        let list = QueryMoveList(entries: [Fixture.entry("q1", state, from: .team(Fixture.acme), to: .myQueries)])
+        let selection = try #require(QueryMoveSelection([.team(Fixture.query("q1"))]))
 
-        #expect(QueryMoveRules(moves: list, teams: F.teams).canLeave(selection) == moves)
+        #expect(QueryMoveRules(moves: list, teams: Fixture.teams).canLeave(selection) == moves)
     }
 
     // MARK: - Drops
@@ -80,7 +80,7 @@ struct QueryMoveRulesTests {
     @Test("A drop in a folder lands in it, one in the same place does nothing")
     func drops() throws {
         let selection = try #require(QueryMoveSelection([Self.own(SQLFavorite(name: "Orders", query: "select 1"))]))
-        let folder = QueryMoveDropResolver.Target(place: .team(F.acme), folderID: "f1")
+        let folder = QueryMoveDropResolver.Target(place: .team(Fixture.acme), folderID: "f1")
         let same = QueryMoveDropResolver.Target(place: .myQueries, folderID: nil)
 
         #expect(QueryMoveDropResolver.resolve(selection, on: folder, rules: Self.rules)?.toFolder == "f1")
@@ -90,9 +90,9 @@ struct QueryMoveRulesTests {
     @Test("A folder of one connection takes only that connection's queries; the rest land at the top level")
     func dropInAConnectionsFolder() throws {
         let target = QueryMoveDropResolver.Target(place: .myQueries, folderID: "f1", folderConnectionID: "c1")
-        let node = TeamLibraryNode(content: .query(F.teamQuery("q1", connection: "C1")), canEdit: true)
+        let node = TeamLibraryNode(content: .query(Fixture.teamQuery("q1", connection: "C1")), canEdit: true)
         let fits = try #require(QueryMoveSelection([.team(node)]))
-        let global = try #require(QueryMoveSelection([.team(F.query("q2"))]))
+        let global = try #require(QueryMoveSelection([.team(Fixture.query("q2"))]))
 
         #expect(QueryMoveDropResolver.resolve(fits, on: target, rules: Self.rules)?.toFolder == "f1")
         let request = try #require(QueryMoveDropResolver.resolve(global, on: target, rules: Self.rules))
@@ -104,21 +104,21 @@ struct QueryMoveRulesTests {
     @Test("Undo puts each item back in the folder it came from")
     func undoing() {
         let request = QueryMoveRequest(
-            items: [F.item("q1", folder: "f1"), F.item("q2"), F.item("q3", folder: "f1")],
+            items: [Fixture.item("q1", folder: "f1"), Fixture.item("q2"), Fixture.item("q3", folder: "f1")],
             from: .myQueries,
-            to: .team(F.acme),
+            to: .team(Fixture.acme),
             toFolder: "t1"
         )
         let back = request.undoing
 
         #expect(back.map(\.toFolder) == [nil, "f1"])
         #expect(back.map { $0.items.map(\.key.id) } == [["q2"], ["q1", "q3"]])
-        #expect(back.allSatisfy { $0.from == .team(F.acme) && $0.to == .myQueries })
+        #expect(back.allSatisfy { $0.from == .team(Fixture.acme) && $0.to == .myQueries })
     }
 
     @Test("What was refused is no part of the undo, and nothing moved is no undo")
     func refusedItems() {
-        let request = QueryMoveRequest(items: [F.item("q1"), F.item("q2")], from: .myQueries, to: .team(F.acme))
+        let request = QueryMoveRequest(items: [Fixture.item("q1"), Fixture.item("q2")], from: .myQueries, to: .team(Fixture.acme))
 
         #expect(request.without([QueryItemKey(kind: .query, id: "Q1")])?.items.map(\.key.id) == ["q2"])
         #expect(request.without(Set(request.items.map(\.key))) == nil)
@@ -127,7 +127,7 @@ struct QueryMoveRulesTests {
     @Test("A folder counts the queries at every depth, whichever connection they belong to")
     func counting() throws {
         let request = QueryMoveRequest(
-            items: [F.item("f1", .folder), F.item("q9")], from: .myQueries, to: .team(F.acme)
+            items: [Fixture.item("f1", .folder), Fixture.item("q9")], from: .myQueries, to: .team(Fixture.acme)
         ).counting(
             folders: [
                 QueryMoveRequest.Folder(id: "f1", parentID: nil, connectionID: nil),
@@ -147,7 +147,7 @@ struct QueryMoveRulesTests {
 }
 
 struct TeamLibraryTreeTests {
-    private typealias F = QueryMoveFixture
+    private typealias Fixture = QueryMoveFixture
 
     private static func sections(
         _ content: TeamLibraryContent,
@@ -159,9 +159,9 @@ struct TeamLibraryTreeTests {
             content: content,
             moves: moves,
             moveTeams: moveTeams,
-            editableTeamIDs: [F.acme],
+            editableTeamIDs: [Fixture.acme],
             searchText: search,
-            teamName: { id in F.teams.first { $0.id == id }?.name }
+            teamName: { id in Fixture.teams.first { $0.id == id }?.name }
         ))
     }
 
@@ -169,8 +169,8 @@ struct TeamLibraryTreeTests {
     func folders() throws {
         let content = TeamLibraryContent(
             connections: [],
-            queries: [F.teamQuery("q1", folder: "f1"), F.teamQuery("q2", folder: "gone")],
-            folders: [F.teamFolder("f1")]
+            queries: [Fixture.teamQuery("q1", folder: "f1"), Fixture.teamQuery("q2", folder: "gone")],
+            folders: [Fixture.teamFolder("f1")]
         )
         let section = try #require(Self.sections(content).first)
 
@@ -184,7 +184,7 @@ struct TeamLibraryTreeTests {
         let content = TeamLibraryContent(
             connections: [],
             queries: [],
-            folders: [F.teamFolder("f1", parent: "f2"), F.teamFolder("f2", parent: "f1")]
+            folders: [Fixture.teamFolder("f1", parent: "f2"), Fixture.teamFolder("f2", parent: "f1")]
         )
 
         #expect(Self.sections(content).flatMap(\.nodes).map(\.key.id) == ["f1", "f2"])
@@ -192,28 +192,28 @@ struct TeamLibraryTreeTests {
 
     @Test("Two teams are two sections with their names, and an empty one shows only while nothing is searched")
     func twoTeams() {
-        let content = TeamLibraryContent(connections: [], queries: [F.teamQuery("q1")])
+        let content = TeamLibraryContent(connections: [], queries: [Fixture.teamQuery("q1")])
 
-        #expect(Self.sections(content, moveTeams: F.teams).map(\.title) == ["Acme", "Beta"])
-        #expect(Self.sections(content, moveTeams: F.teams, search: "orders").count == 1)
-        #expect(Self.sections(content, moveTeams: F.teams, search: "nothing").isEmpty)
+        #expect(Self.sections(content, moveTeams: Fixture.teams).map(\.title) == ["Acme", "Beta"])
+        #expect(Self.sections(content, moveTeams: Fixture.teams, search: "orders").count == 1)
+        #expect(Self.sections(content, moveTeams: Fixture.teams, search: "nothing").isEmpty)
     }
 
     @Test("A waiting move hides the copy it leaves, and marks the one that arrives")
     func waitingMove() {
-        let content = TeamLibraryContent(connections: [], queries: [F.teamQuery("q1"), F.teamQuery("q1", team: F.beta)])
-        let moves = QueryMoveList(entries: [F.entry("q1", .waiting, from: .team(F.acme), to: .team(F.beta))])
+        let content = TeamLibraryContent(connections: [], queries: [Fixture.teamQuery("q1"), Fixture.teamQuery("q1", team: Fixture.beta)])
+        let moves = QueryMoveList(entries: [Fixture.entry("q1", .waiting, from: .team(Fixture.acme), to: .team(Fixture.beta))])
         let nodes = Self.sections(content, moves: moves).flatMap(\.nodes)
 
-        #expect(nodes.map(\.teamID) == [F.beta])
+        #expect(nodes.map(\.teamID) == [Fixture.beta])
         #expect(nodes.map(\.mark) == [.moving])
     }
 
     @Test("A blocked move shows both copies")
     func blockedMove() {
-        let content = TeamLibraryContent(connections: [], queries: [F.teamQuery("q1"), F.teamQuery("q1", team: F.beta)])
+        let content = TeamLibraryContent(connections: [], queries: [Fixture.teamQuery("q1"), Fixture.teamQuery("q1", team: Fixture.beta)])
         let moves = QueryMoveList(entries: [
-            F.entry("q1", .blocked(code: "sync.locked"), from: .team(F.acme), to: .team(F.beta))
+            Fixture.entry("q1", .blocked(code: "sync.locked"), from: .team(Fixture.acme), to: .team(Fixture.beta))
         ])
         let nodes = Self.sections(content, moves: moves).flatMap(\.nodes)
 
@@ -225,7 +225,7 @@ struct TeamLibraryTreeTests {
     func ownFolderOnItsWay() {
         let folder = SQLFavoriteFolder(name: "Reports")
         let stays = FavoriteNode.favorite(SQLFavorite(name: "Orders", query: "select 1"))
-        let moves = QueryMoveList(entries: [F.entry(folder.id.uuidString, .waiting, kind: .folder)])
+        let moves = QueryMoveList(entries: [Fixture.entry(folder.id.uuidString, .waiting, kind: .folder)])
 
         #expect(moves.visible([.folder(folder, children: [stays])]).map(\.id) == [stays.id])
         #expect(QueryMoveList().visible([.folder(folder, children: [stays])]).count == 1)

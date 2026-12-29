@@ -83,14 +83,12 @@ struct QueryMoveFlowTests {
         undoManager.groupsByEvent = false
         let book = fixture.engine.moveBook
 
-        undoManager.beginUndoGrouping()
         await flow.move(
             Self.request([QueryMoveFixture.item("q1", folder: "f1")]),
             shownConnectionID: nil,
             undoManager: undoManager,
             window: nil
         )
-        undoManager.endUndoGrouping()
         #expect(undoManager.undoActionName == "Move to Acme")
 
         undoManager.undo()

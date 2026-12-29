@@ -134,11 +134,9 @@ internal final class QueryMoveFlow {
         on undoManager: UndoManager?,
         window: NSWindow?
     ) {
-        guard let undoManager else { return }
-        let destination = request.teamIDs.first.map(library.destination)
-        undoManager.registerUndo(withTarget: self) { [weak undoManager, weak window] flow in
+        guard let destination = request.teamIDs.first.map(library.destination) else { return }
+        register(named: name, on: undoManager) { [weak undoManager, weak window] flow in
             MainActor.assumeIsolated {
-                guard let destination else { return }
                 flow.registerRedo(of: request, named: name, on: undoManager, window: window)
                 Task {
                     for back in request.undoing {
@@ -147,20 +145,26 @@ internal final class QueryMoveFlow {
                 }
             }
         }
-        undoManager.setActionName(name)
     }
 
     private func registerRedo(of request: QueryMoveRequest, named name: String, on undoManager: UndoManager?, window: NSWindow?) {
-        guard let undoManager else { return }
-        let destination = request.teamIDs.first.map(library.destination)
-        undoManager.registerUndo(withTarget: self) { [weak undoManager, weak window] flow in
+        guard let destination = request.teamIDs.first.map(library.destination) else { return }
+        register(named: name, on: undoManager) { [weak undoManager, weak window] flow in
             MainActor.assumeIsolated {
-                guard let destination else { return }
                 flow.registerUndo(of: request, named: name, on: undoManager, window: window)
                 Task { _ = await flow.run(request, as: destination, window: window) }
             }
         }
+    }
+
+    // An undo manager that doesn't group by event raises on a registration outside a group.
+    private func register(named name: String, on undoManager: UndoManager?, _ handler: @escaping (QueryMoveFlow) -> Void) {
+        guard let undoManager else { return }
+        let opensOwnGroup = !undoManager.groupsByEvent && undoManager.groupingLevel == 0
+        if opensOwnGroup { undoManager.beginUndoGrouping() }
+        undoManager.registerUndo(withTarget: self, handler: handler)
         undoManager.setActionName(name)
+        if opensOwnGroup { undoManager.endUndoGrouping() }
     }
 
     // MARK: - A move that needs a person
