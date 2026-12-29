@@ -232,6 +232,20 @@ impl ServiceSync {
             .collect())
     }
 
+    // A team this device can't open may still have what it doesn't show. One the account left has nothing for it, though
+    // the state file still says it was sealed.
+    async fn why_missing(&self, session: &Session, from: LibraryPlace) -> Result<TeamLibraryError, SyncError> {
+        let scope = scope_of(from);
+        let is_listed = match &session.body {
+            Some(body) => body.scopes.iter().any(|info| info.scope == scope),
+            None => self.scope_row(scope).await?.is_some(),
+        };
+        match from {
+            LibraryPlace::Team(team) if is_listed && self.team_hidden(scope).await? => self.no_key_error(team).await,
+            _ => Ok(TeamLibraryError::ItemGone),
+        }
+    }
+
     async fn begin_move(
         &self,
         session: &Session,
@@ -241,13 +255,7 @@ impl ServiceSync {
     ) -> Result<(), SyncError> {
         let held = self.placed_in(request.from).await?;
         let rows = self.judge(session.body.as_ref(), None).await?;
-        // A team this device can't open may still have what it doesn't show.
-        let missing = match request.from {
-            LibraryPlace::Team(team) if self.team_hidden(scope_of(request.from)).await? => {
-                self.no_key_error(team).await?
-            }
-            _ => TeamLibraryError::ItemGone,
-        };
+        let missing = self.why_missing(session, request.from).await?;
         let items = taken(&held, &rows, request, &missing, begun);
         let together = placed::folders_of(&items);
         let asked = self.asked_in(scope_of(request.from)).await?;

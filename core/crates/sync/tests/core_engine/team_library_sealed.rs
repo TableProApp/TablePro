@@ -1831,6 +1831,23 @@ async fn a_move_into_a_team_whose_key_this_device_lost_is_blocked_and_can_be_tak
     assert_eq!(sql(&editor, world.team, SECOND), None);
 }
 
+#[tokio::test]
+async fn a_move_out_of_a_team_the_account_left_without_its_key_finds_the_item_gone() {
+    let world = shared_world().await;
+    let editor = &world.editor;
+    let left_out = vec![editor.account];
+    world.owner.keys.rotate_team(world.team, left_out).await.unwrap();
+    editor.pass().await;
+    world.server.set_role(world.team, editor.account, None);
+    editor.pass().await;
+
+    let out = moving(LibraryPlace::Team(world.team), LibraryPlace::Personal, FIRST);
+    let done = editor.sync.move_queries(out).await.unwrap();
+
+    assert_eq!(done.refused.len(), 1);
+    assert_eq!(done.refused[0].1, "sync.team_library.item_gone");
+}
+
 // The team's copy is hidden now, so the one in My Queries is the only one the person can read.
 #[tokio::test]
 async fn a_move_out_of_a_team_whose_key_this_device_lost_keeps_both_when_taken_back() {
