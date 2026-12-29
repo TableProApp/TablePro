@@ -11728,7 +11728,7 @@ New fingerprint: {2}</value>
     <comment>{0} is the count.</comment>
   </data>
   <data name="TeamLibraryNotice_RotationBlocked" xml:space="preserve">
-    <value>The team key has to change first, and this version of TablePro can't read the newest keys of someone who holds it, so your edits wait here. Settings &gt; Sync &gt; Team keys says who.</value>
+    <value>The team key has to change first, and this version of TablePro can't read the newest keys of someone who holds it, so your edits wait here. Update TablePro. If it is already up to date, Settings &gt; Sync &gt; Team keys says who it is.</value>
   </data>
   <data name="TeamLibraryNotice_RotationDue" xml:space="preserve">
     <value>Changes upload once the key change is finished. A computer that holds the key finishes it the next time it syncs.</value>
