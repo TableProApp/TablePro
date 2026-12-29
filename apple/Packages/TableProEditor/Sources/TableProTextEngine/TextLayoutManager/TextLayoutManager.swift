@@ -97,6 +97,9 @@ public class TextLayoutManager: NSObject {
     /// Used to force a complete re-layout using `setNeedsLayout`
     package var needsLayout: Bool = false
 
+    // Set by every request for layout, and cleared by the pass that answers it.
+    package var layoutWasRequested = false
+
     /// The document span whose geometry has changed since a layout pass last reported one.
     ///
     /// Accumulated rather than reported as it happens, because geometry cannot be read until the lines it belongs to

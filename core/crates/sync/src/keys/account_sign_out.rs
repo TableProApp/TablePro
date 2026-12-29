@@ -10,6 +10,7 @@ use tablepro_keys::keys::Ed25519Seed;
 
 use super::KeyService;
 use super::account::SigningOut;
+use super::newer_suite::forget_held_keys;
 use crate::api::device_store::{DeviceItem, DeviceStoreError};
 use crate::api::error::SyncError;
 use crate::api::key_flows::SignOutOutcome;
@@ -195,6 +196,7 @@ impl KeyService {
         let mut txn = self.begin().await?;
         let owed = self.owed_team_steps(txn.as_mut()).await?;
         txn.clear_key_tables().await?;
+        forget_held_keys(txn.as_mut(), |_| true).await?;
         for row in owed {
             txn.put(Row::KeyPending(row)).await?;
         }

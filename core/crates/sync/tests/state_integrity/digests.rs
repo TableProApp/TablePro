@@ -13,7 +13,7 @@ use tablepro_sync::api::ids::{ChangeTag, EpochId, KindName, RecordKey, ScopeName
 use tablepro_sync::api::state::{
     BaseRow, DeletedHistoryRow, FloorCopy, Holder, KeyComparisonRow, KeyDevicePinRow, KeyEnvelopeRow, KeyObjectRow,
     KeyPendingRow, KeyPinRow, KeyVersionRow, KeyVersionState, PendingFlow, Provider, Row, RowKey, SealedFloorRow,
-    SealedIdRow, SealedMarkRow, SentRecord, Served, StoppedCause, Table,
+    SealedIdRow, SealedMarkRow, SentRecord, Served, StoppedCause, Table, TeamScopeRow,
 };
 use tablepro_sync::state::integrity::{key_digest, sync_digest};
 use tablepro_sync::state::state_name;
@@ -151,11 +151,19 @@ fn the_key_digest_frames_each_table_its_rows_and_their_values_as_0054_writes_the
     assert_eq!(key_digest(Provider::ICloud, &rows), sha256(&[]));
 }
 
-// 0114: a sealed record's floor, a wire id and the mark frame as every sync table does, after the tables of format 2.
+// 0114 and 0152: a sealed record's floor, a wire id, the mark and a scope's owning team and name frame as every sync
+// table does, after the tables of format 2.
 #[test]
-fn the_sync_digest_frames_a_floor_a_wire_id_and_a_mark_after_the_tables_of_format_2() {
+fn the_sync_digest_frames_the_tables_added_after_format_2_last_by_name() {
     let key = RecordKey::new(ScopeName::Personal, Kind::Connection, "A");
+    let team = ScopeName::Team(TeamId(Uuid::from_u128(9)));
+    let owner = ScopeName::Team(TeamId(Uuid::from_u128(8)));
     let rows = vec![
+        Row::TeamScope(TeamScopeRow {
+            scope: team,
+            team: Some(TeamId(Uuid::from_u128(8))),
+            name: Some("Finance".to_owned()),
+        }),
         Row::SealedMark(SealedMarkRow {
             scope: ScopeName::Personal,
             epoch: EpochId(Uuid::from_u128(5)),
@@ -217,6 +225,12 @@ fn the_sync_digest_frames_a_floor_a_wire_id_and_a_mark_after_the_tables_of_forma
                 input.extend(value(b"personal"));
                 input.extend(value(Uuid::from_u128(5).as_bytes()));
             }
+            "team_scopes" => {
+                input.extend(framed(name, 1));
+                input.extend(value(team.wire().as_bytes()));
+                input.extend(value(owner.wire().as_bytes()));
+                input.extend(value(b"Finance"));
+            }
             _ => input.extend(framed(name, 0)),
         }
     }
@@ -224,8 +238,14 @@ fn the_sync_digest_frames_a_floor_a_wire_id_and_a_mark_after_the_tables_of_forma
 
     assert_eq!(sync_digest(&rows), sha256(&input));
     assert_eq!(
-        names[names.len() - 4..],
-        ["sealed_floors", "sealed_ids", "sealed_marks", "zone_deletions"]
+        names[names.len() - 5..],
+        [
+            "sealed_floors",
+            "sealed_ids",
+            "sealed_marks",
+            "team_scopes",
+            "zone_deletions"
+        ]
     );
 }
 

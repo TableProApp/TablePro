@@ -210,7 +210,7 @@ public sealed partial class ShellTests
         app.Click(app.FindMenuItem("3"), () => app.TryFindMenuItem("3") is null);
         app.TypeInto("Query 1", "CLIENT INFO");
         app.Chord(
-            () => app.Find("QueryStatus").Name.StartsWith("Rows: ", StringComparison.Ordinal),
+            () => AppSession.TextOf(app.Find("QueryStatus")).StartsWith("Rows: ", StringComparison.Ordinal),
             VirtualKeyShort.CONTROL,
             VirtualKeyShort.ENTER);
         app.WaitForCell(app.Find("ResultsGrid"), 0, 0, value => value.Contains(" db=3 ", StringComparison.Ordinal));

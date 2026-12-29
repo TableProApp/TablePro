@@ -202,6 +202,7 @@ impl ResetFlows for KeyService {
         let mut record = {
             let _serial = self.serialized().await;
             self.finish_cut_off_sign_out().await?;
+            self.check_account_suite(self.begin().await?.as_mut()).await?;
             self.activate(reset).await?
         };
         Ok(ResetActivated {

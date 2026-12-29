@@ -4,14 +4,22 @@ import app.tablepro.ffi.HistoryOutcomeTag
 import app.tablepro.ffi.HistoryStatusTag
 import app.tablepro.ffi.SafeModeTag
 import app.tablepro.model.grid.CellContent
+import app.tablepro.model.session.SessionState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class OpenQueryTest {
     @get:Rule
     val shop = Shop()
@@ -97,7 +105,7 @@ class OpenQueryTest {
                 assertEquals(1, results.rows.size)
                 // Two when Stop came before the endless one was sent.
                 assertTrue(results.notRun in 1..2)
-                assertNull(query.state.value.running)
+                query.state.reach { it.running == null }
                 assertEquals(
                     1,
                     query
@@ -106,6 +114,25 @@ class OpenQueryTest {
                         ?.rows
                         ?.size,
                 )
+            }
+        }
+
+    @Test
+    fun `a disconnect before a run reaches the server keeps it from running`() =
+        runBlocking<Unit> {
+            with(shop) {
+                val held = TestCoroutineScheduler()
+                val process = CoroutineScope(StandardTestDispatcher(held))
+                val query = OpenQuery(key("a"), process, loaded, sessions)
+                val plan = sessions.connect(id).plan("DELETE FROM orders")
+
+                val run = query.run(plan, "DELETE FROM orders", offset = 0)!!
+                sessions.disconnect(id)
+                held.runCurrent()
+
+                assertTrue(run.isCompleted)
+                assertSame(SessionState.Closed, sessions.state(id).value)
+                process.cancel()
             }
         }
 
@@ -121,7 +148,7 @@ class OpenQueryTest {
                 query.stop()
                 run.join()
 
-                assertNull(query.state.value.running)
+                query.state.reach { it.running == null }
                 assertEquals(
                     3L,
                     query("b")

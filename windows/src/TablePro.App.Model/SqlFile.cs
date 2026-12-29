@@ -96,9 +96,13 @@ public static class SqlFile
         ArgumentException.ThrowIfNullOrEmpty(path);
         var (stamp, bytes) = HeldFile.Retry(() =>
         {
-            // Taken before the bytes, so a write in between reads as a change later rather than going unseen.
+            // Windows lets no program write or replace the file while this is open, so the stamp is that of these bytes.
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            // Taken before the bytes, so elsewhere a write in between reads as a change later rather than going unseen.
             var stamp = Stamp(path) ?? throw new FileNotFoundException(null, path);
-            return (stamp, File.ReadAllBytes(path));
+            using var bytes = new MemoryStream();
+            stream.CopyTo(bytes);
+            return (stamp, bytes.ToArray());
         });
         var (text, format) = Decode(bytes);
         return new SqlFileRead(text, format, stamp);

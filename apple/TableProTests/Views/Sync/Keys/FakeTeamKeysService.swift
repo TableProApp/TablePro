@@ -27,9 +27,18 @@ enum TeamKeysFixtures {
         name: String? = nil,
         isYou: Bool = false,
         role: TeamRoleTag = .member,
-        status: MemberKeyStatusTag
+        status: MemberKeyStatusTag,
+        isHolder: Bool? = nil
     ) -> TeamMemberKeys {
-        TeamMemberKeys(account: account, name: name, email: nil, isYou: isYou, role: role, status: status)
+        TeamMemberKeys(
+            account: account,
+            name: name,
+            email: nil,
+            isYou: isYou,
+            role: role,
+            status: status,
+            isHolder: isHolder ?? (status == .holder)
+        )
     }
 
     static func snapshot(
@@ -42,7 +51,8 @@ enum TeamKeysFixtures {
         stoppedDevices: [TeamStoppedDevice] = [],
         soleConfirmer: Bool = false,
         holdersKnown: Bool = true,
-        rosterKnown: Bool = true
+        rosterKnown: Bool = true,
+        needsUpdate: Bool = false
     ) -> TeamKeysSnapshot {
         TeamKeysSnapshot(
             version: version,
@@ -58,7 +68,8 @@ enum TeamKeysFixtures {
             stoppedDevices: stoppedDevices,
             soleConfirmer: soleConfirmer,
             holdersKnown: holdersKnown,
-            rosterKnown: rosterKnown
+            rosterKnown: rosterKnown,
+            needsUpdate: needsUpdate
         )
     }
 
