@@ -70,7 +70,7 @@ internal enum TeamLibraryPublishing {
         case .queued(let failure) where failure.waitsOnTeam:
             return Message(
                 title: String(localized: "Not Published Yet"),
-                text: String(format: String(localized: "%@ Your changes stay on this Mac until then."), failureText(failure)),
+                text: String(format: String(localized: "%@ Your changes stay on this Mac until they're sent."), failureText(failure)),
                 isError: false,
                 wait: .edits
             )
@@ -139,7 +139,10 @@ internal enum TeamLibraryPublishing {
         case .writeForbidden:
             return String(localized: "Only the team's owner, admins and editors publish to its library.")
         case .licenseExpired:
-            return String(localized: "The server's TablePro license has expired, so it takes no changes. They stay on this Mac until your administrator renews the license.")
+            // Only a server someone runs themselves has a license; elsewhere it is the plan that ended.
+            return FeatureAccess.shared.state.serverLicense == nil
+                ? String(localized: "Your plan no longer includes TablePro Sync. This Mac still downloads changes and keeps its own until you renew.")
+                : String(localized: "The server's TablePro license has expired, so it takes no changes. They stay on this Mac until your administrator renews the license.")
         case .refused:
             return String(localized: "The team library refused the change. It may be too large or hold a field the library never stores.")
         case .deletePending:

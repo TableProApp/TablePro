@@ -303,6 +303,7 @@ internal struct QueriesNavigatorView: View {
             Text(title)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
         case .databaseEnvironment, .database, .table:
             EmptyView()
         case .query(let favoriteNode):

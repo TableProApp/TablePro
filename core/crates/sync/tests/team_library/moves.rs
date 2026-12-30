@@ -382,7 +382,7 @@ async fn picking_the_edited_source_takes_the_team_s_copy_away() {
     assert!(rows(&mac).is_empty());
 }
 
-async fn mac_with_folder(server: &Arc<FakeServer>, dir: &Path, queries: u128) -> Mac {
+pub async fn mac_with_folder(server: &Arc<FakeServer>, dir: &Path, queries: u128) -> Mac {
     let mac = Mac::new(server, "dev_mac", dir).await;
     let mut held: Vec<SavedQuery> = (0..queries)
         .map(|n| personal_query(100 + n, &format!("Query {n:02}"), &"x".repeat(200), Some(2)))

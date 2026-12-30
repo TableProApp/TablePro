@@ -177,10 +177,12 @@ internal enum QueryMoveText {
         guard let problem else { return nil }
         return TeamLibraryPublishing.Message(
             title: String(localized: "Not Moved Yet"),
-            text: String(
-                format: String(localized: "%@ TablePro finishes the move by itself after that."),
-                reason(code: problem, isOwner: isOwner)
-            ),
+            text: problem == "sync.network"
+                ? String(localized: "TablePro couldn't reach the server. It finishes the move by itself once it can.")
+                : String(
+                    format: String(localized: "%@ TablePro finishes the move by itself after that."),
+                    reason(code: problem, isOwner: isOwner)
+                ),
             isError: false,
             wait: .move(Set(items))
         )

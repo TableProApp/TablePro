@@ -498,6 +498,27 @@ struct QueryMoveFlowTests {
         #expect(QueryMoveText.reason(code: "sync.seat_required", isOwner: true) == "You need a seat on this team to change its library.")
     }
 
+    @Test("The question says where the item changed, or only that the copies differ", arguments: [
+        (true, false, "It was changed in one place while it moved."),
+        (false, true, "It was changed in one place while it moved."),
+        (true, true, "It was changed in both places while it moved."),
+        (false, false, "The two copies aren't the same.")
+    ])
+    func questionLead(sourceChanged: Bool, targetChanged: Bool, lead: String) throws {
+        let state = QueryMoveFixture.differs(sourceChanged: sourceChanged, targetChanged: targetChanged)
+        let question = QueryMoveQuestion(QueryMoveFixture.entry("q1", state), names: QueryMoveText.Names { _ in "Acme" })
+
+        #expect(try #require(question).lead == lead)
+    }
+
+    @Test("Without the server a move says it goes on by itself, and nothing to try again")
+    func offlineNotice() throws {
+        let key = QueryMoveFixture.entry("q1", .waiting).item
+        let notice = try #require(QueryMoveText.waitingNotice(for: [key], problem: "sync.network", isOwner: true))
+
+        #expect(notice.text == "TablePro couldn't reach the server. It finishes the move by itself once it can.")
+    }
+
     @Test("Keeping one says when the other place keeps its copy too")
     func questionNotes() throws {
         let names = QueryMoveText.Names { _ in "Acme" }
