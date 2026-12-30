@@ -5,15 +5,20 @@ pub const DRIVER_TYPES: &[(&str, &str)] = &[
     ("cassandra", "Cassandra"),
     ("clickhouse", "ClickHouse"),
     ("duckdb", "DuckDB"),
+    ("elasticsearch", "Elasticsearch"),
+    ("influxdb", "InfluxDB"),
     ("libsql", "libSQL"),
     ("mongodb", "MongoDB"),
     ("mssql", "SQL Server"),
     ("mysql", "MySQL"),
+    ("neo4j", "Neo4j"),
     ("oracle", "Oracle"),
     ("postgres", "PostgreSQL"),
     ("redis", "Redis"),
     ("sqlite", "SQLite"),
+    ("surrealdb", "SurrealDB"),
     ("turso", "Turso"),
+    ("typesense", "Typesense"),
 ];
 
 // The Mac's engines that open with another engine's driver here. A connection keeps the name beside its driver id

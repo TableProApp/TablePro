@@ -29,15 +29,20 @@ members = [
     "core/crates/drivers/cassandra",
     "core/crates/drivers/clickhouse",
     "core/crates/drivers/duckdb",
+    "core/crates/drivers/elasticsearch",
     "core/crates/drivers/hana",
+    "core/crates/drivers/influxdb",
     "core/crates/drivers/libsql",
     "core/crates/drivers/mongodb",
     "core/crates/drivers/mssql",
     "core/crates/drivers/mysql",
+    "core/crates/drivers/neo4j",
     "core/crates/drivers/oracle",
     "core/crates/drivers/postgres",
     "core/crates/drivers/redis",
     "core/crates/drivers/sqlite",
+    "core/crates/drivers/surrealdb",
+    "core/crates/drivers/typesense",
     "linux/crates/app",
     "linux/crates/platform",
 ]
@@ -57,15 +62,20 @@ tablepro-core = { path = "core/crates/core" }
 tablepro-driver-cassandra = { path = "core/crates/drivers/cassandra" }
 tablepro-driver-clickhouse = { path = "core/crates/drivers/clickhouse" }
 tablepro-driver-duckdb = { path = "core/crates/drivers/duckdb" }
+tablepro-driver-elasticsearch = { path = "core/crates/drivers/elasticsearch" }
 tablepro-driver-hana = { path = "core/crates/drivers/hana" }
+tablepro-driver-influxdb = { path = "core/crates/drivers/influxdb" }
 tablepro-driver-libsql = { path = "core/crates/drivers/libsql" }
 tablepro-driver-mongodb = { path = "core/crates/drivers/mongodb" }
 tablepro-driver-mssql = { path = "core/crates/drivers/mssql" }
 tablepro-driver-mysql = { path = "core/crates/drivers/mysql" }
+tablepro-driver-neo4j = { path = "core/crates/drivers/neo4j" }
 tablepro-driver-oracle = { path = "core/crates/drivers/oracle" }
 tablepro-driver-postgres = { path = "core/crates/drivers/postgres" }
 tablepro-driver-redis = { path = "core/crates/drivers/redis" }
 tablepro-driver-sqlite = { path = "core/crates/drivers/sqlite" }
+tablepro-driver-surrealdb = { path = "core/crates/drivers/surrealdb" }
+tablepro-driver-typesense = { path = "core/crates/drivers/typesense" }
 tablepro-foreign-import = { path = "core/crates/foreign-import" }
 tablepro-keys = { path = "core/crates/keys" }
 tablepro-mcp = { path = "core/crates/mcp" }
@@ -118,6 +128,9 @@ tiberius = { version = "0.13", default-features = false, features = ["tds80", "r
 # The driver hands redis-rs a stream it opened and wrapped in TLS itself, so
 # none of the crate's TLS features is on: rustls stays on aws-lc-rs.
 redis = { version = "1.7", default-features = false, features = ["aio", "tokio-comp"] }
+# The community Bolt driver. The crate first builds against its `Graph` type; the login, pool and
+# loopback relay that make it dial through the transport land with the connection (docs/drivers/neo4j.md).
+neo4rs = "0.8"
 # rustls on aws-lc-rs, bson 3 and the resolver a DNS seed list needs. The
 # crate's TLS fills its roots from webpki-roots unless a CA file is given,
 # so the driver always gives it one: the system store, plus the user's CA.

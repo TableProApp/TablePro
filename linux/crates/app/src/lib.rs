@@ -79,14 +79,19 @@ fn build_registry() -> DriverRegistry {
     r.register(Arc::new(tablepro_driver_cassandra::CassandraDriver));
     r.register(Arc::new(tablepro_driver_clickhouse::ClickhouseDriver));
     r.register(Arc::new(tablepro_driver_duckdb::DuckDbDriver));
+    r.register(Arc::new(tablepro_driver_elasticsearch::ElasticsearchDriver));
+    r.register(Arc::new(tablepro_driver_influxdb::InfluxDriver));
     r.register(Arc::new(tablepro_driver_libsql::LibsqlDriver));
     r.register(Arc::new(tablepro_driver_mongodb::MongoDriver));
     r.register(Arc::new(tablepro_driver_mssql::MssqlDriver));
     r.register(Arc::new(tablepro_driver_mysql::MysqlDriver));
+    r.register(Arc::new(tablepro_driver_neo4j::Neo4jDriver));
     r.register(Arc::new(tablepro_driver_oracle::OracleDriver));
     r.register(Arc::new(tablepro_driver_postgres::PgDriver));
     r.register(Arc::new(tablepro_driver_redis::RedisDriver));
     r.register(Arc::new(tablepro_driver_sqlite::SqliteDriver));
+    r.register(Arc::new(tablepro_driver_surrealdb::SurrealDriver));
+    r.register(Arc::new(tablepro_driver_typesense::TypesenseDriver));
     r
 }
 

@@ -17,8 +17,12 @@ pub(crate) fn registry() -> DriverRegistry {
         Arc::new(tablepro_driver_clickhouse::ClickhouseDriver),
         #[cfg(feature = "duckdb")]
         Arc::new(tablepro_driver_duckdb::DuckDbDriver),
+        #[cfg(feature = "elasticsearch")]
+        Arc::new(tablepro_driver_elasticsearch::ElasticsearchDriver),
         #[cfg(feature = "hana")]
         Arc::new(tablepro_driver_hana::HanaDriver),
+        #[cfg(feature = "influxdb")]
+        Arc::new(tablepro_driver_influxdb::InfluxDriver),
         #[cfg(feature = "libsql")]
         Arc::new(tablepro_driver_libsql::LibsqlDriver),
         #[cfg(feature = "mongodb")]
@@ -27,6 +31,8 @@ pub(crate) fn registry() -> DriverRegistry {
         Arc::new(tablepro_driver_mssql::MssqlDriver),
         #[cfg(feature = "mysql")]
         Arc::new(tablepro_driver_mysql::MysqlDriver),
+        #[cfg(feature = "neo4j")]
+        Arc::new(tablepro_driver_neo4j::Neo4jDriver),
         #[cfg(feature = "oracle")]
         Arc::new(tablepro_driver_oracle::OracleDriver),
         #[cfg(feature = "postgres")]
@@ -35,6 +41,10 @@ pub(crate) fn registry() -> DriverRegistry {
         Arc::new(tablepro_driver_redis::RedisDriver),
         #[cfg(feature = "sqlite")]
         Arc::new(tablepro_driver_sqlite::SqliteDriver),
+        #[cfg(feature = "surrealdb")]
+        Arc::new(tablepro_driver_surrealdb::SurrealDriver),
+        #[cfg(feature = "typesense")]
+        Arc::new(tablepro_driver_typesense::TypesenseDriver),
     ];
     let mut registry = DriverRegistry::new();
     for driver in drivers {
@@ -201,15 +211,20 @@ mod linked_engines {
             ("cassandra", cfg!(feature = "cassandra")),
             ("clickhouse", cfg!(feature = "clickhouse")),
             ("duckdb", cfg!(feature = "duckdb")),
+            ("elasticsearch", cfg!(feature = "elasticsearch")),
             ("hana", cfg!(feature = "hana")),
+            ("influxdb", cfg!(feature = "influxdb")),
             ("libsql", cfg!(feature = "libsql")),
             ("mongodb", cfg!(feature = "mongodb")),
             ("mssql", cfg!(feature = "mssql")),
             ("mysql", cfg!(feature = "mysql")),
+            ("neo4j", cfg!(feature = "neo4j")),
             ("oracle", cfg!(feature = "oracle")),
             ("postgres", cfg!(feature = "postgres")),
             ("redis", cfg!(feature = "redis")),
             ("sqlite", cfg!(feature = "sqlite")),
+            ("surrealdb", cfg!(feature = "surrealdb")),
+            ("typesense", cfg!(feature = "typesense")),
         ];
         let named: Vec<&str> = named.into_iter().filter(|(_, on)| *on).map(|(id, _)| id).collect();
         let registry = registry();
@@ -236,15 +251,20 @@ mod tests {
                 "cassandra",
                 "clickhouse",
                 "duckdb",
+                "elasticsearch",
                 "hana",
+                "influxdb",
                 "libsql",
                 "mongodb",
                 "mssql",
                 "mysql",
+                "neo4j",
                 "oracle",
                 "postgres",
                 "redis",
-                "sqlite"
+                "sqlite",
+                "surrealdb",
+                "typesense"
             ]
         );
     }
@@ -262,10 +282,15 @@ mod tests {
         for id in ["hana", "libsql", "mssql", "mysql", "oracle", "postgres", "sqlite"] {
             assert_eq!(category(id), Some(EngineCategoryTag::Relational), "{id}");
         }
-        assert_eq!(category("mongodb"), Some(EngineCategoryTag::Document));
+        // Neo4j has no graph model yet, so it lists where its data model
+        // places it, as a document store (docs/drivers/neo4j.md).
+        for id in ["mongodb", "surrealdb", "elasticsearch", "typesense", "neo4j"] {
+            assert_eq!(category(id), Some(EngineCategoryTag::Document), "{id}");
+        }
         assert_eq!(category("redis"), Some(EngineCategoryTag::KeyValue));
         assert_eq!(category("clickhouse"), Some(EngineCategoryTag::Analytical));
         assert_eq!(category("duckdb"), Some(EngineCategoryTag::Analytical));
+        assert_eq!(category("influxdb"), Some(EngineCategoryTag::Analytical));
         assert_eq!(category("cassandra"), Some(EngineCategoryTag::WideColumn));
     }
 
@@ -349,15 +374,20 @@ mod tests {
             ("cassandra", TlsModeTag::Disable),
             ("clickhouse", TlsModeTag::Disable),
             ("duckdb", TlsModeTag::Disable),
+            ("elasticsearch", TlsModeTag::Disable),
             ("hana", TlsModeTag::VerifyFull),
+            ("influxdb", TlsModeTag::Disable),
             ("libsql", TlsModeTag::VerifyFull),
             ("mongodb", TlsModeTag::Disable),
             ("mssql", TlsModeTag::VerifyFull),
             ("mysql", TlsModeTag::Prefer),
+            ("neo4j", TlsModeTag::Disable),
             ("oracle", TlsModeTag::Disable),
             ("postgres", TlsModeTag::Prefer),
             ("redis", TlsModeTag::Disable),
             ("sqlite", TlsModeTag::Disable),
+            ("surrealdb", TlsModeTag::Disable),
+            ("typesense", TlsModeTag::Disable),
         ];
         for driver in registry().iter() {
             let info = DriverInfo::of(driver.as_ref());

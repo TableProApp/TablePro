@@ -17,28 +17,38 @@ engines = [
     "cassandra",
     "clickhouse",
     "duckdb",
+    "elasticsearch",
     "hana",
+    "influxdb",
     "libsql",
     "mongodb",
     "mssql",
     "mysql",
+    "neo4j",
     "oracle",
     "postgres",
     "redis",
     "sqlite",
+    "surrealdb",
+    "typesense",
 ]
 # One feature per engine, for an app that links only some, as Android does.
 cassandra = ["dep:tablepro-driver-cassandra"]
 clickhouse = ["dep:tablepro-driver-clickhouse"]
 duckdb = ["dep:tablepro-driver-duckdb"]
+elasticsearch = ["dep:tablepro-driver-elasticsearch"]
 hana = ["dep:tablepro-driver-hana"]
+influxdb = ["dep:tablepro-driver-influxdb"]
 libsql = ["dep:tablepro-driver-libsql"]
 mongodb = ["dep:tablepro-driver-mongodb"]
 mssql = ["dep:tablepro-driver-mssql"]
 mysql = ["dep:tablepro-driver-mysql"]
+neo4j = ["dep:tablepro-driver-neo4j"]
 postgres = ["dep:tablepro-driver-postgres"]
 redis = ["dep:tablepro-driver-redis"]
 sqlite = ["dep:tablepro-driver-sqlite"]
+surrealdb = ["dep:tablepro-driver-surrealdb"]
+typesense = ["dep:tablepro-driver-typesense"]
 # The one engine the Apple apps run on the core (docs/decisions/0010-macos-on-the-core.md).
 oracle = ["dep:tablepro-driver-oracle"]
 # Debugging a routine, for macOS alone: it opens a listener. Without it the same API says no routine can be debugged.
@@ -64,15 +74,20 @@ tablepro-core.workspace = true
 tablepro-driver-cassandra = { workspace = true, optional = true }
 tablepro-driver-clickhouse = { workspace = true, optional = true }
 tablepro-driver-duckdb = { workspace = true, optional = true }
+tablepro-driver-elasticsearch = { workspace = true, optional = true }
 tablepro-driver-hana = { workspace = true, optional = true }
+tablepro-driver-influxdb = { workspace = true, optional = true }
 tablepro-driver-libsql = { workspace = true, optional = true }
 tablepro-driver-mongodb = { workspace = true, optional = true }
 tablepro-driver-mssql = { workspace = true, optional = true }
 tablepro-driver-mysql = { workspace = true, optional = true }
+tablepro-driver-neo4j = { workspace = true, optional = true }
 tablepro-driver-oracle = { workspace = true, optional = true }
 tablepro-driver-postgres = { workspace = true, optional = true }
 tablepro-driver-redis = { workspace = true, optional = true }
 tablepro-driver-sqlite = { workspace = true, optional = true }
+tablepro-driver-surrealdb = { workspace = true, optional = true }
+tablepro-driver-typesense = { workspace = true, optional = true }
 tablepro-foreign-import.workspace = true
 tablepro-keys.workspace = true
 tablepro-mcp.workspace = true
