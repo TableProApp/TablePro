@@ -2,8 +2,8 @@
 # Translators: TablePro is the product name and is not translated.
 Name=TablePro
 GenericName=Database Client
-Comment=Browse and edit PostgreSQL, MySQL, MariaDB, SQLite, libSQL, DuckDB, SQL Server, Oracle, ClickHouse, Cassandra, ScyllaDB, Redis, MongoDB, KingbaseES, StarRocks and Cloudflare D1 databases
-Keywords=SQL;Database;PostgreSQL;Postgres;MySQL;MariaDB;SQLite;libSQL;Turso;DuckDB;SQL Server;MSSQL;Oracle;ClickHouse;Cassandra;ScyllaDB;CQL;Redis;MongoDB;KingbaseES;StarRocks;Cloudflare D1;
+Comment=Browse and edit PostgreSQL, MySQL, MariaDB, SQLite, libSQL, DuckDB, SQL Server, Oracle, ClickHouse, Cassandra, ScyllaDB, Redis, MongoDB, KingbaseES, StarRocks, Cloudflare D1, Cloudflare R2 SQL, Trino, Snowflake, BigQuery, Bigtable, Spanner, Firestore, etcd, Memcached, Apache Kafka, Qdrant, Weaviate, SurrealDB, Neo4j, Elasticsearch, Typesense and InfluxDB databases
+Keywords=SQL;Database;PostgreSQL;Postgres;MySQL;MariaDB;SQLite;libSQL;Turso;DuckDB;SQL Server;MSSQL;Oracle;ClickHouse;Cassandra;ScyllaDB;CQL;Redis;MongoDB;KingbaseES;StarRocks;Cloudflare D1;Cloudflare R2 SQL;Trino;Snowflake;BigQuery;Bigtable;Spanner;Firestore;etcd;Memcached;Apache Kafka;Qdrant;Weaviate;SurrealDB;Neo4j;Elasticsearch;Typesense;InfluxDB;
 Exec=tablepro %U
 Icon=@app-id@
 Terminal=false

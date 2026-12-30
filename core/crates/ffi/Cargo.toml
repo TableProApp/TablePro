@@ -14,10 +14,14 @@ crate-type = ["cdylib", "lib"]
 default = ["engines"]
 # Every engine the core has. The Apple build leaves them out until a slice moves one (docs/decisions/0010-macos-on-the-core.md).
 engines = [
+    "bigquery",
+    "bigtable",
     "cassandra",
     "clickhouse",
     "cloudflared1",
+    "cloudflarer2sql",
     "duckdb",
+    "firestore",
     "hana",
     "kingbasees",
     "libsql",
@@ -27,14 +31,21 @@ engines = [
     "oracle",
     "postgres",
     "redis",
+    "snowflake",
+    "spanner",
     "sqlite",
     "starrocks",
+    "trino",
 ]
 # One feature per engine, for an app that links only some, as Android does.
+bigquery = ["dep:tablepro-driver-bigquery"]
+bigtable = ["dep:tablepro-driver-bigtable"]
 cassandra = ["dep:tablepro-driver-cassandra"]
 clickhouse = ["dep:tablepro-driver-clickhouse"]
 cloudflared1 = ["dep:tablepro-driver-cloudflared1"]
+cloudflarer2sql = ["dep:tablepro-driver-cloudflarer2sql"]
 duckdb = ["dep:tablepro-driver-duckdb"]
+firestore = ["dep:tablepro-driver-firestore"]
 hana = ["dep:tablepro-driver-hana"]
 # KingbaseES ships inside the PostgreSQL crate, so its engine comes with postgres.
 kingbasees = ["postgres"]
@@ -44,9 +55,12 @@ mssql = ["dep:tablepro-driver-mssql"]
 mysql = ["dep:tablepro-driver-mysql"]
 postgres = ["dep:tablepro-driver-postgres"]
 redis = ["dep:tablepro-driver-redis"]
+snowflake = ["dep:tablepro-driver-snowflake"]
+spanner = ["dep:tablepro-driver-spanner"]
 sqlite = ["dep:tablepro-driver-sqlite"]
 # StarRocks ships inside the MySQL crate, so its engine comes with mysql.
 starrocks = ["mysql"]
+trino = ["dep:tablepro-driver-trino"]
 # The one engine the Apple apps run on the core (docs/decisions/0010-macos-on-the-core.md).
 oracle = ["dep:tablepro-driver-oracle"]
 # Debugging a routine, for macOS alone: it opens a listener. Without it the same API says no routine can be debugged.
@@ -69,10 +83,14 @@ tablepro-account.workspace = true
 tablepro-ai.workspace = true
 tablepro-cli.workspace = true
 tablepro-core.workspace = true
+tablepro-driver-bigquery = { workspace = true, optional = true }
+tablepro-driver-bigtable = { workspace = true, optional = true }
 tablepro-driver-cassandra = { workspace = true, optional = true }
 tablepro-driver-clickhouse = { workspace = true, optional = true }
 tablepro-driver-cloudflared1 = { workspace = true, optional = true }
+tablepro-driver-cloudflarer2sql = { workspace = true, optional = true }
 tablepro-driver-duckdb = { workspace = true, optional = true }
+tablepro-driver-firestore = { workspace = true, optional = true }
 tablepro-driver-hana = { workspace = true, optional = true }
 tablepro-driver-libsql = { workspace = true, optional = true }
 tablepro-driver-mongodb = { workspace = true, optional = true }
@@ -80,6 +98,9 @@ tablepro-driver-mssql = { workspace = true, optional = true }
 tablepro-driver-mysql = { workspace = true, optional = true }
 tablepro-driver-oracle = { workspace = true, optional = true }
 tablepro-driver-postgres = { workspace = true, optional = true }
+tablepro-driver-snowflake = { workspace = true, optional = true }
+tablepro-driver-spanner = { workspace = true, optional = true }
+tablepro-driver-trino = { workspace = true, optional = true }
 tablepro-driver-redis = { workspace = true, optional = true }
 tablepro-driver-sqlite = { workspace = true, optional = true }
 tablepro-foreign-import.workspace = true

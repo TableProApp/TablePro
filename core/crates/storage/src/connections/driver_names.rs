@@ -2,21 +2,38 @@
 // core's driver id, as the Linux app's usage data names them. Turso keeps an id of its own, so its records keep their
 // type.
 pub const DRIVER_TYPES: &[(&str, &str)] = &[
+    ("bigquery", "BigQuery"),
+    ("bigtable", "Bigtable"),
     ("cassandra", "Cassandra"),
     ("clickhouse", "ClickHouse"),
     ("cloudflared1", "Cloudflare D1"),
+    ("cloudflarer2sql", "Cloudflare R2 SQL"),
     ("duckdb", "DuckDB"),
+    ("elasticsearch", "Elasticsearch"),
+    ("etcd", "etcd"),
+    ("firestore", "Firestore"),
+    ("influxdb", "InfluxDB"),
+    ("kafka", "Apache Kafka"),
     ("kingbasees", "KingbaseES"),
     ("libsql", "libSQL"),
+    ("memcached", "Memcached"),
     ("mongodb", "MongoDB"),
     ("mssql", "SQL Server"),
     ("mysql", "MySQL"),
+    ("neo4j", "Neo4j"),
     ("oracle", "Oracle"),
     ("postgres", "PostgreSQL"),
+    ("qdrant", "Qdrant"),
     ("redis", "Redis"),
+    ("snowflake", "Snowflake"),
+    ("spanner", "Spanner"),
     ("sqlite", "SQLite"),
     ("starrocks", "StarRocks"),
+    ("surrealdb", "SurrealDB"),
+    ("trino", "Trino"),
     ("turso", "Turso"),
+    ("typesense", "Typesense"),
+    ("weaviate", "Weaviate"),
 ];
 
 // The Mac's engines that open with another engine's driver here. A connection keeps the name beside its driver id

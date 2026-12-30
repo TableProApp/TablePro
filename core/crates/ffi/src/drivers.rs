@@ -11,36 +11,70 @@ use crate::library::TlsModeTag;
 // Compiled in until the driver ABI lands (core/docs/decisions/0004-driver-plugin-abi.md).
 pub(crate) fn registry() -> DriverRegistry {
     let drivers: [Arc<dyn DatabaseDriver>; _] = [
+        #[cfg(feature = "bigquery")]
+        Arc::new(tablepro_driver_bigquery::BigQueryDriver),
+        #[cfg(feature = "bigtable")]
+        Arc::new(tablepro_driver_bigtable::BigtableDriver),
         #[cfg(feature = "cassandra")]
         Arc::new(tablepro_driver_cassandra::CassandraDriver),
         #[cfg(feature = "clickhouse")]
         Arc::new(tablepro_driver_clickhouse::ClickhouseDriver),
         #[cfg(feature = "cloudflared1")]
         Arc::new(tablepro_driver_cloudflared1::CloudflareD1Driver),
+        #[cfg(feature = "cloudflarer2sql")]
+        Arc::new(tablepro_driver_cloudflarer2sql::CloudflareR2SqlDriver),
         #[cfg(feature = "duckdb")]
         Arc::new(tablepro_driver_duckdb::DuckDbDriver),
+        #[cfg(feature = "elasticsearch")]
+        Arc::new(tablepro_driver_elasticsearch::ElasticsearchDriver),
+        #[cfg(feature = "etcd")]
+        Arc::new(tablepro_driver_etcd::EtcdDriver),
+        #[cfg(feature = "firestore")]
+        Arc::new(tablepro_driver_firestore::FirestoreDriver),
         #[cfg(feature = "hana")]
         Arc::new(tablepro_driver_hana::HanaDriver),
+        #[cfg(feature = "influxdb")]
+        Arc::new(tablepro_driver_influxdb::InfluxDriver),
+        #[cfg(feature = "kafka")]
+        Arc::new(tablepro_driver_kafka::KafkaDriver),
         #[cfg(feature = "kingbasees")]
         Arc::new(tablepro_driver_postgres::KingbaseDriver),
         #[cfg(feature = "libsql")]
         Arc::new(tablepro_driver_libsql::LibsqlDriver),
+        #[cfg(feature = "memcached")]
+        Arc::new(tablepro_driver_memcached::MemcachedDriver),
         #[cfg(feature = "mongodb")]
         Arc::new(tablepro_driver_mongodb::MongoDriver),
         #[cfg(feature = "mssql")]
         Arc::new(tablepro_driver_mssql::MssqlDriver),
         #[cfg(feature = "mysql")]
         Arc::new(tablepro_driver_mysql::MysqlDriver),
+        #[cfg(feature = "neo4j")]
+        Arc::new(tablepro_driver_neo4j::Neo4jDriver),
         #[cfg(feature = "oracle")]
         Arc::new(tablepro_driver_oracle::OracleDriver),
         #[cfg(feature = "postgres")]
         Arc::new(tablepro_driver_postgres::PgDriver),
+        #[cfg(feature = "qdrant")]
+        Arc::new(tablepro_driver_qdrant::QdrantDriver),
         #[cfg(feature = "redis")]
         Arc::new(tablepro_driver_redis::RedisDriver),
+        #[cfg(feature = "snowflake")]
+        Arc::new(tablepro_driver_snowflake::SnowflakeDriver),
+        #[cfg(feature = "spanner")]
+        Arc::new(tablepro_driver_spanner::SpannerDriver),
         #[cfg(feature = "sqlite")]
         Arc::new(tablepro_driver_sqlite::SqliteDriver),
         #[cfg(feature = "starrocks")]
         Arc::new(tablepro_driver_mysql::StarRocksDriver),
+        #[cfg(feature = "surrealdb")]
+        Arc::new(tablepro_driver_surrealdb::SurrealDriver),
+        #[cfg(feature = "trino")]
+        Arc::new(tablepro_driver_trino::TrinoDriver),
+        #[cfg(feature = "typesense")]
+        Arc::new(tablepro_driver_typesense::TypesenseDriver),
+        #[cfg(feature = "weaviate")]
+        Arc::new(tablepro_driver_weaviate::WeaviateDriver),
     ];
     let mut registry = DriverRegistry::new();
     for driver in drivers {
@@ -204,21 +238,38 @@ mod linked_engines {
     #[test]
     fn a_build_links_the_engines_its_features_name_and_no_other() {
         let named = [
+            ("bigquery", cfg!(feature = "bigquery")),
+            ("bigtable", cfg!(feature = "bigtable")),
             ("cassandra", cfg!(feature = "cassandra")),
             ("clickhouse", cfg!(feature = "clickhouse")),
             ("cloudflared1", cfg!(feature = "cloudflared1")),
+            ("cloudflarer2sql", cfg!(feature = "cloudflarer2sql")),
             ("duckdb", cfg!(feature = "duckdb")),
+            ("elasticsearch", cfg!(feature = "elasticsearch")),
+            ("etcd", cfg!(feature = "etcd")),
+            ("firestore", cfg!(feature = "firestore")),
             ("hana", cfg!(feature = "hana")),
+            ("influxdb", cfg!(feature = "influxdb")),
+            ("kafka", cfg!(feature = "kafka")),
             ("kingbasees", cfg!(feature = "kingbasees")),
             ("libsql", cfg!(feature = "libsql")),
+            ("memcached", cfg!(feature = "memcached")),
             ("mongodb", cfg!(feature = "mongodb")),
             ("mssql", cfg!(feature = "mssql")),
             ("mysql", cfg!(feature = "mysql")),
+            ("neo4j", cfg!(feature = "neo4j")),
             ("oracle", cfg!(feature = "oracle")),
             ("postgres", cfg!(feature = "postgres")),
+            ("qdrant", cfg!(feature = "qdrant")),
             ("redis", cfg!(feature = "redis")),
+            ("snowflake", cfg!(feature = "snowflake")),
+            ("spanner", cfg!(feature = "spanner")),
             ("sqlite", cfg!(feature = "sqlite")),
             ("starrocks", cfg!(feature = "starrocks")),
+            ("surrealdb", cfg!(feature = "surrealdb")),
+            ("trino", cfg!(feature = "trino")),
+            ("typesense", cfg!(feature = "typesense")),
+            ("weaviate", cfg!(feature = "weaviate")),
         ];
         let named: Vec<&str> = named.into_iter().filter(|(_, on)| *on).map(|(id, _)| id).collect();
         let registry = registry();
@@ -242,21 +293,38 @@ mod tests {
         assert_eq!(
             ids,
             [
+                "bigquery",
+                "bigtable",
                 "cassandra",
                 "clickhouse",
                 "cloudflared1",
+                "cloudflarer2sql",
                 "duckdb",
+                "elasticsearch",
+                "etcd",
+                "firestore",
                 "hana",
+                "influxdb",
+                "kafka",
                 "kingbasees",
                 "libsql",
+                "memcached",
                 "mongodb",
                 "mssql",
                 "mysql",
+                "neo4j",
                 "oracle",
                 "postgres",
+                "qdrant",
                 "redis",
+                "snowflake",
+                "spanner",
                 "sqlite",
-                "starrocks"
+                "starrocks",
+                "surrealdb",
+                "trino",
+                "typesense",
+                "weaviate"
             ]
         );
     }
@@ -273,6 +341,7 @@ mod tests {
 
         for id in [
             "cloudflared1",
+            "cloudflarer2sql",
             "hana",
             "kingbasees",
             "libsql",
@@ -280,16 +349,34 @@ mod tests {
             "mysql",
             "oracle",
             "postgres",
+            "spanner",
             "sqlite",
         ] {
             assert_eq!(category(id), Some(EngineCategoryTag::Relational), "{id}");
         }
-        assert_eq!(category("mongodb"), Some(EngineCategoryTag::Document));
-        assert_eq!(category("redis"), Some(EngineCategoryTag::KeyValue));
-        assert_eq!(category("clickhouse"), Some(EngineCategoryTag::Analytical));
-        assert_eq!(category("duckdb"), Some(EngineCategoryTag::Analytical));
-        assert_eq!(category("starrocks"), Some(EngineCategoryTag::Analytical));
-        assert_eq!(category("cassandra"), Some(EngineCategoryTag::WideColumn));
+        // Neo4j has no graph model yet, so it lists where its data model
+        // places it, as a document store (docs/drivers/neo4j.md).
+        for id in [
+            "elasticsearch",
+            "firestore",
+            "mongodb",
+            "neo4j",
+            "qdrant",
+            "surrealdb",
+            "typesense",
+            "weaviate",
+        ] {
+            assert_eq!(category(id), Some(EngineCategoryTag::Document), "{id}");
+        }
+        for id in ["etcd", "kafka", "memcached", "redis"] {
+            assert_eq!(category(id), Some(EngineCategoryTag::KeyValue), "{id}");
+        }
+        for id in ["bigquery", "clickhouse", "duckdb", "influxdb", "snowflake", "starrocks", "trino"] {
+            assert_eq!(category(id), Some(EngineCategoryTag::Analytical), "{id}");
+        }
+        for id in ["bigtable", "cassandra"] {
+            assert_eq!(category(id), Some(EngineCategoryTag::WideColumn), "{id}");
+        }
     }
 
     #[test]
@@ -313,8 +400,9 @@ mod tests {
             .map(|info| info.id)
             .collect();
 
+        // Cloudflare R2 SQL carries the bucket and Spanner the database in the URL.
         needing.sort();
-        assert_eq!(needing, ["cloudflared1", "mysql", "oracle"]);
+        assert_eq!(needing, ["cloudflared1", "cloudflarer2sql", "mysql", "oracle", "spanner"]);
     }
 
     #[test]
@@ -369,21 +457,39 @@ mod tests {
     #[test]
     fn a_new_connection_starts_on_the_mode_the_engines_own_client_starts_on() {
         let expected = [
+            ("bigquery", TlsModeTag::VerifyFull),
+            ("bigtable", TlsModeTag::VerifyFull),
             ("cassandra", TlsModeTag::Disable),
             ("clickhouse", TlsModeTag::Disable),
             ("cloudflared1", TlsModeTag::VerifyFull),
+            ("cloudflarer2sql", TlsModeTag::VerifyFull),
             ("duckdb", TlsModeTag::Disable),
+            ("elasticsearch", TlsModeTag::Disable),
+            ("etcd", TlsModeTag::Disable),
+            ("firestore", TlsModeTag::VerifyFull),
             ("hana", TlsModeTag::VerifyFull),
+            ("influxdb", TlsModeTag::Disable),
+            ("kafka", TlsModeTag::Disable),
             ("kingbasees", TlsModeTag::Prefer),
             ("libsql", TlsModeTag::VerifyFull),
+            ("memcached", TlsModeTag::Disable),
             ("mongodb", TlsModeTag::Disable),
             ("mssql", TlsModeTag::VerifyFull),
             ("mysql", TlsModeTag::Prefer),
+            ("neo4j", TlsModeTag::Disable),
             ("oracle", TlsModeTag::Disable),
             ("postgres", TlsModeTag::Prefer),
+            ("qdrant", TlsModeTag::Disable),
             ("redis", TlsModeTag::Disable),
+            ("snowflake", TlsModeTag::VerifyFull),
+            ("spanner", TlsModeTag::VerifyFull),
             ("sqlite", TlsModeTag::Disable),
             ("starrocks", TlsModeTag::Prefer),
+            ("surrealdb", TlsModeTag::Disable),
+            ("trino", TlsModeTag::Disable),
+            ("typesense", TlsModeTag::Disable),
+            // 443 is a TLS port, so a new Weaviate connection starts on VerifyFull.
+            ("weaviate", TlsModeTag::VerifyFull),
         ];
         for driver in registry().iter() {
             let info = DriverInfo::of(driver.as_ref());
