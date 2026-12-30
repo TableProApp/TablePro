@@ -95,7 +95,6 @@ fn is_local_host(host: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
     use std::sync::Arc;
 
     use secrecy::SecretString;
@@ -200,7 +199,7 @@ mod tests {
 
     #[test]
     fn for_request_table() {
-        let file = RequestTarget::File(FileEndpoint::open_existing(PathBuf::from("/srv/app.db")).unwrap());
+        let file = RequestTarget::File(FileEndpoint::open_existing(tablepro_test_support::fake_db_path()).unwrap());
         let cases = [
             (network("127.0.0.1", None), ReachabilityTarget::Local),
             (network("::1", None), ReachabilityTarget::Local),

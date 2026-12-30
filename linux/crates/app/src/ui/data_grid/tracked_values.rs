@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use tablepro_core::Value;
+use tablepro_core::dialect::SqlDialect;
 use tablepro_core::edit::{CellExpression, CellInput};
 use tablepro_core::meta::RowIdentity;
 
@@ -93,6 +94,7 @@ pub struct TrackedValues {
     identity: RowIdentity,
     read_only: bool,
     result_lock: Option<ResultRefusal>,
+    dialect: Option<Arc<dyn SqlDialect>>,
 }
 
 impl Default for TrackedValues {
@@ -108,6 +110,7 @@ impl TrackedValues {
             identity: RowIdentity::Unordered,
             read_only: true,
             result_lock: None,
+            dialect: None,
         }
     }
 
@@ -117,7 +120,13 @@ impl TrackedValues {
             identity,
             read_only: false,
             result_lock: None,
+            dialect: None,
         }
+    }
+
+    pub fn with_dialect(mut self, dialect: Option<Arc<dyn SqlDialect>>) -> Self {
+        self.dialect = dialect;
+        self
     }
 
     pub fn locked_by(mut self, result_lock: Option<ResultRefusal>) -> Self {
@@ -166,7 +175,15 @@ impl TrackedValues {
             if let (Some(refusal), GridRowId::Result) = (self.result_lock, id) {
                 return Some(CellLock::Result(refusal));
             }
-            cell_editability(column, id, &self.identity, self.read_only, row_deleted).err()
+            cell_editability(
+                column,
+                id,
+                &self.identity,
+                self.read_only,
+                row_deleted,
+                self.dialect.as_deref(),
+            )
+            .err()
         });
         if locked.is_some() {
             return locked;

@@ -230,7 +230,8 @@ async fn paste(
 ) -> Result<Option<String>, ConformanceFailure> {
     let columns = connection.fetch_columns(table, within(CALL_DEADLINE)).await?;
     let in_order: Vec<usize> = (0..columns.len()).collect();
-    let rows = match pasted.rows(&columns, &in_order) {
+    let dialect = connection.dialect();
+    let rows = match pasted.rows(&columns, &in_order, Some(&*dialect)) {
         Ok(rows) => rows,
         Err(error) => return Ok(Some(format!("the paste refused a value: {error:?}"))),
     };

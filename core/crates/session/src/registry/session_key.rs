@@ -101,6 +101,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn file_key_matches_saved_file_connection_by_canonical_path() {
         let root = tempfile::tempdir().expect("tempdir");

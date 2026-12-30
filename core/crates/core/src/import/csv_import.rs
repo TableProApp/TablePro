@@ -20,9 +20,8 @@ pub const MAX_CSV_FILE_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_PREVIEW_ROWS: usize = 50;
 
 /// The most fields one record may have. No engine takes a table this
-/// wide (MySQL stops at 4,096 columns), and every row of the preview is
-/// padded to the widest, so a line of nothing but commas must not decide
-/// how much is allocated.
+/// wide (MySQL stops at 4,096 columns), and a line of nothing but commas
+/// must not decide how much is allocated.
 pub const MAX_FIELDS: usize = 4_096;
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -78,58 +77,32 @@ impl Default for CsvImportOptions {
 /// A CSV file as the import reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CsvSheet {
-    /// One name per field, from the header record. Empty when the file
-    /// has no header, for the app to name the field by its position.
+    /// The header record, or one empty name per field of the widest row
+    /// when the file has no header, for the app to name by position.
     pub headers: Vec<String>,
+    /// Each row as long as the file wrote it. A field a short row lacks
+    /// is not an empty one: `row_to_cells` leaves it to the default.
     pub rows: Vec<Vec<String>>,
-    /// Rows past `MAX_PREVIEW_ROWS` when the read was a preview, so the
-    /// dialog can say how much more there is.
+    /// Rows past `limit` when the read was a preview, so the dialog can
+    /// say how much more there is.
     pub truncated: bool,
+}
+
+impl CsvSheet {
+    /// The fields of the widest record, which a mapping can name.
+    pub fn width(&self) -> usize {
+        let widest_row = self.rows.iter().map(Vec::len).max().unwrap_or(0);
+        self.headers.len().max(widest_row)
+    }
 }
 
 /// Read `bytes` as CSV. `limit` caps the rows returned, for the preview
 /// the mapping dialog draws before the user commits to anything.
 ///
-/// Ragged records are kept rather than refused: a short row is padded
-/// with empty fields and a long one keeps its extra fields, because the
-/// mapping decides which fields matter and a file the user already has
-/// is not improved by refusing to look at it.
+/// Ragged records are kept rather than refused, because the mapping
+/// decides which fields matter and a file the user already has is not
+/// improved by refusing to look at it.
 pub fn read_csv(bytes: &[u8], options: &CsvImportOptions, limit: Option<usize>) -> Result<CsvSheet, ImportError> {
-    let CsvRecords {
-        headers,
-        mut rows,
-        width,
-        truncated,
-    } = read_csv_records(bytes, options, limit)?;
-    // A short row is padded so every row can be indexed by field
-    // number without a bounds check at every cell.
-    for row in &mut rows {
-        row.resize(width.max(row.len()), String::new());
-    }
-
-    Ok(CsvSheet {
-        headers,
-        rows,
-        truncated,
-    })
-}
-
-// A file's records as `read_csv` reads them, each as long as it was written, with the widest record's width. A
-// whole-file import pads one row at a time with `padded_row`: one wide record padding every row of a file of
-// narrow ones would take far more memory than the file.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct CsvRecords {
-    pub headers: Vec<String>,
-    pub rows: Vec<Vec<String>>,
-    pub width: usize,
-    pub truncated: bool,
-}
-
-pub fn read_csv_records(
-    bytes: &[u8],
-    options: &CsvImportOptions,
-    limit: Option<usize>,
-) -> Result<CsvRecords, ImportError> {
     if let Err(error) = std::str::from_utf8(bytes) {
         return Err(ImportError::NotUtf8 {
             offset: error.valid_up_to(),
@@ -164,26 +137,19 @@ pub fn read_csv_records(
         rows.push(record.iter().map(str::to_owned).collect());
     }
 
-    let width = headers.len().max(rows.iter().map(Vec::len).max().unwrap_or(0));
+    let mut sheet = CsvSheet {
+        headers,
+        rows,
+        truncated,
+    };
+    let width = sheet.width();
     if width == 0 {
         return Err(ImportError::NoColumns);
     }
-    let headers = match headers.is_empty() {
-        true => vec![String::new(); width],
-        false => headers,
-    };
-    Ok(CsvRecords {
-        headers,
-        rows,
-        width,
-        truncated,
-    })
-}
-
-// A row of `read_csv_records` as `read_csv` gives it: short rows padded to `width` with empty fields.
-pub fn padded_row(mut row: Vec<String>, width: usize) -> Vec<String> {
-    row.resize(width.max(row.len()), String::new());
-    row
+    if sheet.headers.is_empty() {
+        sheet.headers = vec![String::new(); width];
+    }
+    Ok(sheet)
 }
 
 pub(super) fn malformed(error: csv::Error) -> ImportError {
@@ -253,7 +219,9 @@ pub fn row_to_cells(
         .collect()
 }
 
-fn cell_for(text: &str, column: &ColumnInfo, options: &CsvImportOptions) -> Result<CellInput, EditParseError> {
+/// What one field writes into its column. The preview asks this too, so
+/// it shows what the import stores.
+pub fn cell_for(text: &str, column: &ColumnInfo, options: &CsvImportOptions) -> Result<CellInput, EditParseError> {
     if text == options.null_marker {
         // An empty string is a value in its own right for a text
         // column, and the marker being empty is the common case. The
@@ -372,34 +340,25 @@ mod tests {
     }
 
     #[test]
-    fn a_short_row_is_padded_rather_than_refused() {
-        let sheet = read_csv(b"a,b,c\n1\n", &options(), None).expect("read");
+    fn a_missing_field_is_kept_apart_from_an_empty_one() {
+        let sheet = read_csv(b"id,city\n1\n2,\n3,\"\"\n", &options(), None).expect("read");
 
-        assert_eq!(sheet.rows[0], vec!["1".to_owned(), String::new(), String::new()]);
+        assert_eq!(sheet.rows[0], ["1"]);
+        assert_eq!(sheet.rows[1], ["2", ""]);
+        assert_eq!(sheet.rows[2], ["3", ""]);
     }
 
     #[test]
-    fn records_keep_each_row_as_written_and_padding_gives_what_read_csv_gives() {
-        let file = b"a,b\n1\n2,3,4\n";
+    fn a_file_without_a_header_names_every_field_but_keeps_each_rows_length() {
+        let options = CsvImportOptions {
+            has_header: false,
+            ..options()
+        };
+        let sheet = read_csv(b"1\n2,3,4\n", &options, None).expect("read");
 
-        let records = read_csv_records(file, &options(), None).expect("records");
-        let sheet = read_csv(file, &options(), None).expect("sheet");
-
-        assert_eq!(records.width, 3);
-        assert_eq!(
-            records.rows,
-            vec![
-                vec!["1".to_owned()],
-                vec!["2".to_owned(), "3".to_owned(), "4".to_owned()]
-            ]
-        );
-        let padded: Vec<Vec<String>> = records
-            .rows
-            .into_iter()
-            .map(|row| padded_row(row, records.width))
-            .collect();
-        assert_eq!(padded, sheet.rows);
-        assert_eq!(records.headers, sheet.headers);
+        assert_eq!(sheet.headers, ["", "", ""]);
+        assert_eq!(sheet.rows[0], ["1"]);
+        assert_eq!(sheet.rows[1], ["2", "3", "4"]);
     }
 
     #[test]
@@ -407,6 +366,7 @@ mod tests {
         let sheet = read_csv(b"a,b\n1,2,3\n", &options(), None).expect("read");
 
         assert_eq!(sheet.rows[0], vec!["1".to_owned(), "2".to_owned(), "3".to_owned()]);
+        assert_eq!(sheet.width(), 3);
     }
 
     #[test]
@@ -446,7 +406,7 @@ mod tests {
     }
 
     #[test]
-    fn a_record_wider_than_any_table_is_refused_before_it_is_padded() {
+    fn a_record_wider_than_any_table_is_refused_before_its_fields_are_copied() {
         let mut file = String::from("a,b\n1,2\n");
         file.push_str(&",".repeat(MAX_FIELDS));
         file.push('\n');
