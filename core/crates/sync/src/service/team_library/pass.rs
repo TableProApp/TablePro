@@ -102,7 +102,10 @@ impl ServiceSync {
     // scope row goes first, so a rejoin starts from a snapshot and never resumes a cursor past items no longer here.
     async fn drop_unreached(&self, session: &Session, reached: &[ScopeName]) -> Result<(), SyncError> {
         for scope in self.known_teams(session).await? {
-            if reached.contains(&scope) || !self.team_diff(scope).await?.is_empty() {
+            if reached.contains(&scope)
+                || !self.team_diff(scope).await?.is_empty()
+                || !self.unsent_passwords(scope).await?.is_empty()
+            {
                 continue;
             }
             if !self.team_local(scope).await?.imports.is_empty() {
@@ -132,18 +135,26 @@ impl ServiceSync {
     // against the team's.
     pub(super) async fn drop_uncontested(&self, scope: ScopeName) -> Result<(), SyncError> {
         let local = self.team_local(scope).await?;
-        if local.kept_envelopes.is_empty() && local.agreed_envelopes.is_empty() && local.left_envelopes.is_empty() {
+        if local.kept_envelopes.is_empty()
+            && local.agreed_envelopes.is_empty()
+            && local.left_envelopes.is_empty()
+            && local.set_envelopes.is_empty()
+        {
             return Ok(());
         }
         let mut contested = self.asked_over_removal(scope).await?;
         contested.extend(self.about_to_ask(scope).await?);
         let connections = self.team_connections(scope).await?;
-        let waiting: HashSet<String> = self
+        let unsent: HashSet<String> = self
             .unsent_envelopes(scope)
             .await?
             .into_iter()
             .map(|envelope| envelope.id)
+            .collect();
+        let waiting: HashSet<String> = unsent
+            .iter()
             .filter(|id| connection_of(id).is_some_and(|(connection, _)| connections.team_has(connection)))
+            .cloned()
             .collect();
         let here: HashSet<String> = self
             .team_envelopes(scope)
@@ -154,6 +165,7 @@ impl ServiceSync {
         self.update_local(scope, move |local| {
             local.agreed_envelopes.retain(|agreed| waiting.contains(&agreed.id));
             local.left_envelopes.retain(|left| here.contains(&left.id));
+            local.set_envelopes.retain(|id| unsent.contains(id));
             local.kept_envelopes.retain(|copy| {
                 waiting.contains(&copy.id)
                     || connection_of(&copy.id).is_some_and(|(connection, _)| {

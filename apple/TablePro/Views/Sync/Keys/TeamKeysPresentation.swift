@@ -24,7 +24,8 @@ internal enum TeamKeyStatus: Equatable {
     // This account waits while it is the team's only owner or admin, so a holder must be made an admin first.
     case awaitingAnotherAdmin
     case rotationDue
-    // The rotation waits for these members: they hold the key, and this version can't read their newest keys.
+    // The rotation waits for these members, who hold the key: this version can't read their newest keys, or this Mac
+    // can't prove they still should get the next one, as after a recovery (core ADR 0108).
     case rotationWaits(for: [TeamMemberKeys])
     case holder(version: UInt32)
 }
@@ -82,7 +83,9 @@ internal enum TeamKeysPresentation {
             return snapshot.soleConfirmer ? .awaitingAnotherAdmin : .awaitingConfirmation
         }
         guard snapshot.rotationDue else { return .holder(version: version) }
-        let waits = snapshot.members.filter { !$0.isYou && $0.isHolder && $0.status == .updateNeeded }
+        let waits = snapshot.members.filter {
+            !$0.isYou && $0.isHolder && ($0.status == .updateNeeded || $0.status == .awaitingConfirmation)
+        }
         return waits.isEmpty ? .rotationDue : .rotationWaits(for: waits)
     }
 
@@ -220,13 +223,32 @@ internal enum TeamKeysPresentation {
     }
 
     static func rotationMessage(encrypted: Bool) -> String {
-        encrypted
+        let change = encrypted
             ? String(localized: "Every confirmed member gets the new key. Changes to this team's library go up again once it is done.")
             : String(localized: "Every confirmed member gets the new key. New passwords for this team can be saved again once it is done.")
+        let check = String(localized: "A lost computer may have confirmed someone, so check who is marked Confirmed first.")
+        return change + "\n\n" + check
     }
 
-    static func rotationWaitsText(for members: [TeamMemberKeys]) -> String {
-        String(
+    static func rotationWaitsText(for members: [TeamMemberKeys], managesKeys: Bool) -> String {
+        let unconfirmed = members.filter { $0.status == .awaitingConfirmation }
+        if !unconfirmed.isEmpty {
+            guard managesKeys else {
+                return String(localized: "A team key change is due. The TablePro of an owner or admin finishes it the next time it syncs.")
+            }
+            return String(
+                format: String(
+                    localized: """
+                        Confirm %@ again, so the team key can change. That's needed after you or another owner or admin used a \
+                        recovery key. Confirm everyone on the same computer, compare the words with each person first, and remove \
+                        anyone you don't know from the team. Until then your changes to this team wait here, and a lost computer can \
+                        still open what the team shares.
+                        """
+                ),
+                names(unconfirmed)
+            )
+        }
+        return String(
             format: String(
                 localized: """
                     A team key change is due, but this version of TablePro can't read the newest keys of %@. Update TablePro on \
@@ -311,8 +333,8 @@ internal enum TeamKeysFailureText {
     nonisolated static var rotationBlocked: String {
         String(
             localized: """
-                The team key has to change first, and this version of TablePro can't read the newest keys of someone who holds it, so \
-                your edits wait here. Update TablePro. If it's already up to date, Team Settings says who it is.
+                The team key has to change first, and that waits for someone who holds it, so your edits wait here. Update \
+                TablePro. If it's already up to date, Team Settings says who it waits for, and what to do.
                 """
         )
     }
@@ -358,6 +380,14 @@ internal enum TeamKeysFailureText {
             return String(localized: "This Mac can't do that right now.")
         case "sync.team_not_read":
             return String(localized: "This Mac is still reading the team from the server. Try again in a moment.")
+        case "sync.team_key_change_first":
+            return String(
+                localized: """
+                    Nothing changed, because the team key has to change first. If you used your recovery key on another \
+                    computer, confirm everyone there. Otherwise confirm whoever is still waiting here, or try again once the \
+                    key has changed.
+                    """
+            )
         case "sync.typed_back_wrong":
             return String(localized: "The groups you typed don't match the recovery key. Check them and try again.")
         case "sync.unknown":
@@ -371,7 +401,10 @@ internal enum TeamKeysFailureText {
         case "keys.recovery_key":
             return String(localized: "That isn't a valid recovery key. Check it and try again.")
         case "sync.wrong_recovery_key":
-            return String(localized: "That isn't your account's current recovery key. If you replaced it, enter the new one.")
+            return String(localized: """
+                That isn't the recovery key the server has for your account. If you replaced it, enter the new one. \
+                After a server restore, it may be the one you had when the backup was made.
+                """)
         case "keys.suite", "sync.team_library.update_needed":
             return updateNeeded
         default:

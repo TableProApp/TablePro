@@ -180,7 +180,7 @@ impl ServiceSync {
                 None if behind_key_change == Some(Start::Over) => TeamAccess::RestartHeld,
                 None if behind_key_change == Some(Start::Next) => TeamAccess::KeyStopped,
                 None if self.keys.team_needs_update(team).await? => TeamAccess::UpdateNeeded,
-                None if rotation_due && self.keys.team_rotation_blocked(team).await? => TeamAccess::RotationBlocked,
+                None if self.keys.team_rotation_blocked(team).await? => TeamAccess::RotationBlocked,
                 None if rotation_due => TeamAccess::RotationDue,
                 None => TeamAccess::Ready,
             });

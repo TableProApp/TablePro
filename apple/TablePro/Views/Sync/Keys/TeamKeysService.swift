@@ -45,7 +45,7 @@ nonisolated internal struct TeamMemberKeys: Equatable, Sendable, Identifiable {
     let isYou: Bool
     let role: TeamRoleTag
     let status: MemberKeyStatusTag
-    // Whether they hold the current key, which `updateNeeded` does not say.
+    // Whether they hold the current key, which neither `updateNeeded` nor `awaitingConfirmation` says.
     let isHolder: Bool
 
     var id: String { account }

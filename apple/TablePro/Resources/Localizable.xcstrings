@@ -50864,6 +50864,9 @@
         }
       }
     },
+    "A lost computer may have confirmed someone, so check who is marked Confirmed first." : {
+
+    },
     "A map has no \"values\"." : {
       "localizations" : {
         "fr" : {
@@ -55876,6 +55879,9 @@
 
     },
     "A team key change is due. Changes to this team's library go up once a computer that holds the key finishes it." : {
+
+    },
+    "A team key change is due. The TablePro of an owner or admin finishes it the next time it syncs." : {
 
     },
     "A team key rotation is due. New passwords for this team wait until the key is rotated." : {
@@ -100959,7 +100965,7 @@
         }
       }
     },
-    "Changes go up once the key change is finished. A computer that holds the key finishes it the next time it syncs." : {
+    "Changes go up once the key change is finished. If they keep waiting, Settings > Account > Teams says who it waits for." : {
 
     },
     "Changes go up once this Mac can use the team key again. Settings > Account > Teams says what it needs." : {
@@ -124836,6 +124842,9 @@
           }
         }
       }
+    },
+    "Confirm %@ again, so the team key can change. That's needed after you or another owner or admin used a recovery key. Confirm everyone on the same computer, compare the words with each person first, and remove anyone you don't know from the team. Until then your changes to this team wait here, and a lost computer can still open what the team shares." : {
+
     },
     "Confirm Again…" : {
       "localizations" : {
@@ -226816,6 +226825,12 @@
         }
       }
     },
+    "If you got back in with your recovery key, the new admin also has to update TablePro, or click Rotate Team Key… for this team." : {
+
+    },
+    "If you used your recovery key on another computer, confirm everyone there, and the key changes by itself. To change it from here instead, check who is on this team first. Everyone marked Confirmed gets the new key, and a lost computer may have confirmed someone." : {
+
+    },
     "Ignore" : {
       "localizations" : {
         "fr" : {
@@ -300765,6 +300780,9 @@
           }
         }
       }
+    },
+    "Nothing changed, because the team key has to change first. If you used your recovery key on another computer, confirm everyone there. Otherwise confirm whoever is still waiting here, or try again once the key has changed." : {
+
     },
     "Nothing changes in the database until you save." : {
       "localizations" : {
@@ -438768,42 +438786,42 @@
         }
       }
     },
-    "That isn't your account's current recovery key. If you replaced it, enter the new one." : {
+    "That isn't the recovery key the server has for your account. If you replaced it, enter the new one. After a server restore, it may be the one you had when the backup was made." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce n’est pas la clé de secours actuelle de votre compte. Si vous l’avez remplacée, saisissez la nouvelle."
+            "value" : "Ce n’est pas la clé de secours que le serveur connaît pour votre compte. Si vous l’avez remplacée, saisissez la nouvelle. Après une restauration du serveur, il peut s’agir de celle que vous aviez au moment de la sauvegarde."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "계정의 현재 복구 키가 아닙니다. 복구 키를 교체했다면 새 키를 입력하십시오."
+            "value" : "서버에 있는 계정의 복구 키가 아닙니다. 복구 키를 교체했다면 새 키를 입력하십시오. 서버를 복원한 뒤라면 백업 당시의 복구 키일 수 있습니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu, hesabınızın geçerli kurtarma anahtarı değil. Anahtarı değiştirdiyseniz yenisini girin."
+            "value" : "Bu, sunucunun hesabınız için tuttuğu kurtarma anahtarı değil. Anahtarı değiştirdiyseniz yenisini girin. Sunucu geri yüklendiyse bu, yedek alındığı sırada sahip olduğunuz anahtar olabilir."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Đó không phải khóa khôi phục hiện tại của tài khoản. Nếu bạn đã thay khóa, hãy nhập khóa mới."
+            "value" : "Đó không phải khóa khôi phục mà máy chủ đang giữ cho tài khoản của bạn. Nếu bạn đã thay khóa, hãy nhập khóa mới. Nếu máy chủ vừa được khôi phục, đó có thể là khóa bạn có vào lúc tạo bản sao lưu."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这不是你账户当前的恢复密钥。如果你替换过它，请输入新的恢复密钥。"
+            "value" : "这不是服务器上你账户的恢复密钥。如果你替换过它，请输入新的恢复密钥。如果服务器刚恢复过，则可能是备份时使用的恢复密钥。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這不是你帳號目前的復原密鑰。如果你更換過，請輸入新的密鑰。"
+            "value" : "這不是伺服器上你帳號的復原密鑰。如果你更換過，請輸入新的密鑰。如果伺服器剛還原過，則可能是備份時使用的密鑰。"
           }
         }
       }
@@ -473552,6 +473570,9 @@
         }
       }
     },
+    "The server lost your newest keys in a restore. Open TablePro on an approved device to send them back, then try again. If you have none, sign out, sign in again and use the recovery key you had when the backup was made." : {
+
+    },
     "The server may keep part of what it had already done." : {
       "localizations" : {
         "fr" : {
@@ -482174,7 +482195,7 @@
     "The team key ended on this Mac. Create a new team and share the items there." : {
 
     },
-    "The team key has to change first, and this version of TablePro can't read the newest keys of someone who holds it, so your edits wait here. Update TablePro. If it's already up to date, Team Settings says who it is." : {
+    "The team key has to change first, and that waits for someone who holds it, so your edits wait here. Update TablePro. If it's already up to date, Team Settings says who it waits for, and what to do." : {
 
     },
     "The team key needs to be rotated first." : {
@@ -489336,9 +489357,6 @@
       }
     },
     "They get an email when encryption starts, if your server sends mail." : {
-
-    },
-    "They go up once the key change is finished. A computer that holds the key finishes it the next time it syncs." : {
 
     },
     "They stay on this Mac and stop syncing to your other devices." : {
@@ -503587,6 +503605,9 @@
         }
       }
     },
+    "This Mac stopped using the team key at version %lld: it couldn't verify a newer one. It goes on once the key is rotated by someone it trusted at that version, usually the person who made it, or by you on another computer. TablePro has let the owners and admins know." : {
+
+    },
     "This Mac stopped using the team key: it couldn't verify a newer version. An owner or admin needs to confirm this Mac again." : {
       "localizations" : {
         "fr" : {
@@ -503623,46 +503644,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這台 Mac 已停止使用團隊金鑰：無法驗證較新的版本。需要由擁有者或管理員再次確認這台 Mac。"
-          }
-        }
-      }
-    },
-    "This Mac stopped using the team key: it couldn't verify a newer version. An owner or admin who held version %lld needs to confirm this Mac again. TablePro has let them know." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce Mac a cessé d’utiliser la clé d’équipe : il n’a pas pu vérifier une version plus récente. Un propriétaire ou un administrateur qui détenait la version %lld doit confirmer ce Mac à nouveau. TablePro l’en a informé."
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 Mac이 최신 버전을 확인할 수 없어 팀 키 사용을 중지했습니다. 버전 %lld을(를) 가졌던 소유자나 관리자가 이 Mac을 다시 확인해야 합니다. TablePro가 해당 사용자에게 알렸습니다."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu Mac takım anahtarını kullanmayı bıraktı: daha yeni bir sürümü doğrulayamadı. %lld. sürüme sahip olan bir sahibin veya yöneticinin bu Mac'i yeniden onaylaması gerekiyor. TablePro onlara haber verdi."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Máy Mac này đã ngừng dùng khóa nhóm: máy không xác minh được một phiên bản mới hơn. Cần một chủ sở hữu hoặc quản trị viên từng giữ phiên bản %lld xác nhận lại máy Mac này. TablePro đã báo cho họ."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此 Mac 已停止使用团队密钥：它无法验证较新的版本。需要由持有过版本 %lld 的拥有者或管理员再次确认此 Mac。TablePro 已通知他们。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "這台 Mac 已停止使用團隊金鑰：無法驗證較新的版本。需要由持有過版本 %lld 的擁有者或管理員再次確認這台 Mac。TablePro 已通知他們。"
           }
         }
       }

@@ -7,7 +7,7 @@ use tablepro_records::Kind;
 
 use super::super::keys::Opens;
 use super::super::sealed::{Place, is_sealed};
-use super::super::{PassCtx, ServiceSync, begin};
+use super::super::{Adoption, PassCtx, ServiceSync, begin};
 use super::Pull;
 use super::commit::PageWrites;
 use super::waiting::held;
@@ -69,7 +69,8 @@ impl ServiceSync {
             .collect();
         self.take_sealed(pull, adapters, sealed, &mut writes, &mut opened)
             .await?;
-        // Before approval a personal pull serves key objects only: it settles no base, store or epoch.
+        // Before approval a personal pull serves key objects only: it settles no base or store, and leaves the refill
+        // open.
         let whole = (pull.scope != ScopeName::Personal || info.approved == Some(true)) && !pull.keys_only;
         if whole {
             self.refill_from_floors(pull, adapters, &mut writes).await?;
@@ -121,15 +122,8 @@ impl ServiceSync {
             }
             writes.undeferred.extend(self.deferred_unseen(pull).await?);
             writes.cut_short = self.removals_read_again(pull).await?;
-            if row.refill {
-                if !unchecked {
-                    ctx.adopt.push((pull.scope, ctx.body.epoch, info.epochs.clone()));
-                }
-            } else {
-                row.epoch = Some(ctx.body.epoch);
-                row.lineage.clone_from(&info.epochs);
-            }
         }
+        meet_epoch(ctx, pull, row, info, whole, unchecked);
         if !writes.is_empty() || *row != before {
             self.commit_page(writes, Some(row)).await?;
         }
@@ -195,5 +189,27 @@ impl ServiceSync {
                     .contains(&(key.kind.as_str().to_owned(), key.record_id.clone()))
             })
             .collect())
+    }
+}
+
+// The epoch a snapshot read. A first one takes it at once, a refill once the key objects went back, and a keys-only one
+// with the refill left open.
+fn meet_epoch(ctx: &mut PassCtx, pull: &Pull, row: &mut ScopeRow, info: &ScopeInfo, whole: bool, unchecked: bool) {
+    let epoch = ctx.body.epoch;
+    if whole && !row.refill {
+        row.epoch = Some(epoch);
+        row.lineage.clone_from(&info.epochs);
+    } else if whole && !unchecked {
+        ctx.adopt.push(Adoption {
+            scope: pull.scope,
+            epoch,
+            whole: Some(info.epochs.clone()),
+        });
+    } else if !whole && pull.keys_only && row.refill && row.epoch != Some(epoch) {
+        ctx.adopt.push(Adoption {
+            scope: pull.scope,
+            epoch,
+            whole: None,
+        });
     }
 }
