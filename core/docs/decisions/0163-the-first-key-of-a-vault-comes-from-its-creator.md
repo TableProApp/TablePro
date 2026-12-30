@@ -107,6 +107,7 @@ The rest of a refused set is `change_set`.
 |---|---|
 | 0056, Pins, First use | The newest certificate held, not the first to arrive |
 | 0056, Pins, Replace | A compared pin stays compared |
+| 0056, Pins | A trust wrap carries at most 16 replaced identity keys of each pin |
 | 0056, Teams | Version 1 comes from the vault's creator, and the server writes certificates into a vault |
 | 0160, Making a vault | The rules for version 1, and what happens when it is refused |
 | 0160, People and roles | The first vault's roles are always the team's, and what goes on after the plan ends |
