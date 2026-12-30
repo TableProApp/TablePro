@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use secrecy::{ExposeSecret, SecretString};
 use tablepro_ffi::{
-    CloudConnectionFields, CloudGroupFields, CloudLibraryPull, CloudLibraryRecords, ConnectionLibrary,
+    AuthModeTag, CloudConnectionFields, CloudGroupFields, CloudLibraryPull, CloudLibraryRecords, ConnectionLibrary,
     ConnectionRecord, ConnectionSecrets, Core, HostConfig, HostSecretError, HostSecrets, ProfileKindTag, SafeModeTag,
     SecretDeletionTag, SecretItemTag, SecretKindTag, TlsModeTag, TlsSettings,
 };
@@ -87,7 +87,7 @@ async fn saved(library: &ConnectionLibrary, name: &str) -> String {
         port: 5432,
         database: "app".to_owned(),
         username: String::new(),
-        integrated_auth: false,
+        auth_mode: AuthModeTag::Password,
         tls: TlsSettings {
             mode: TlsModeTag::Disable,
             ca_file: None,

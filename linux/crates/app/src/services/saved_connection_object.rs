@@ -44,8 +44,8 @@ pub(crate) fn subtitle_for(saved: &SavedConnection, file_based: bool, host_path:
         let shown = file_location::display_path(Path::new(&saved.database), host_path);
         return format!("{} · {shown}", saved.driver_id);
     }
-    match (saved.auth_mode, saved.username.as_str()) {
-        (AuthMode::Kerberos, _) | (AuthMode::Password, "") => {
+    match (saved.login_mode(), saved.username.as_str()) {
+        (AuthMode::Kerberos | AuthMode::EntraToken, _) | (AuthMode::Password, "") => {
             format!("{} · {}:{}", saved.driver_id, saved.host, saved.port)
         }
         (AuthMode::Password, username) => format!("{} · {username}@{}:{}", saved.driver_id, saved.host, saved.port),

@@ -118,6 +118,7 @@ impl Device {
                 passwords: true,
             },
             mode: tablepro_sync::service::ServiceMode::Personal,
+            carrier: tablepro_sync::engine::QueryCarrier::nobody(),
             follows: None,
         });
         Self {

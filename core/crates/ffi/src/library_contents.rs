@@ -11,6 +11,7 @@ use tablepro_storage::{
 };
 use uuid::Uuid;
 
+use crate::drivers::AuthModeTag;
 use crate::error::CoreError;
 use crate::library::{
     ConnectionLibrary, ConnectionRecord, GroupRecord, LibraryIconRecord, OracleLoginRecord, ProjectRecord, TagRecord,
@@ -212,27 +213,57 @@ pub fn library_icon_symbol(icon: LibraryIconRecord) -> Result<Option<String>, Co
     Ok(symbol_for_icon(&library_icon(&icon)?))
 }
 
-// The connection as a form shows it: for Oracle, the name and the login its details hold.
+// The connection as a form shows it: the sign-in its details name and, for Oracle, the name and the login they hold.
 #[uniffi::export]
 pub fn library_connection_form(record: LibraryConnectionRecord) -> ConnectionRecord {
     let shown = record.connection.clone();
     let stored = parse_id(&shown.id).and_then(|id| stored_connection(id, record, None));
     match stored.as_ref().map(ConnectionRecord::from) {
-        Ok(ConnectionRecord { database, oracle, .. }) if oracle.is_some() => ConnectionRecord {
+        Ok(ConnectionRecord {
             database,
             oracle,
+            auth_mode,
+            ..
+        }) if oracle.is_some() => ConnectionRecord {
+            database,
+            oracle,
+            auth_mode,
             ..shown
         },
-        _ => shown,
+        Ok(ConnectionRecord { auth_mode, .. }) => ConnectionRecord { auth_mode, ..shown },
+        Err(_) => shown,
     }
+}
+
+// The way back for a write that takes the details whole, as a team copy's edit does: the sign-in a form chose, over the
+// record it was filled from.
+#[uniffi::export]
+pub fn library_connection_with_auth_mode(
+    record: LibraryConnectionRecord,
+    mode: AuthModeTag,
+) -> Result<LibraryConnectionRecord, CoreError> {
+    let mut saved = stored_connection(parse_id(&record.connection.id)?, record.clone(), None)?;
+    saved.set_login_mode(mode.into());
+    Ok(LibraryConnectionRecord {
+        connection: ConnectionRecord {
+            auth_mode: saved.auth_mode.into(),
+            ..record.connection
+        },
+        details: ConnectionDetailsRecord {
+            additional_fields: saved.details.additional_fields.into_iter().collect(),
+            ..record.details
+        },
+        device: record.device,
+    })
 }
 
 impl From<&SavedConnection> for LibraryConnectionRecord {
     fn from(saved: &SavedConnection) -> Self {
         Self {
-            // As stored: the details hold the name and the login an Oracle connection opens with.
+            // As stored: the details hold the name and the login an Oracle connection opens with, and SQL Server's sign-in.
             connection: ConnectionRecord {
                 database: saved.database.clone(),
+                auth_mode: saved.auth_mode.into(),
                 oracle: None,
                 ..ConnectionRecord::from(saved)
             },
@@ -258,6 +289,7 @@ pub(crate) fn stored_connection(
         take_oracle_login(&mut saved, oracle);
         return Ok(saved);
     };
+    saved.follow_login_fields(before);
     let details = std::mem::replace(&mut saved.details, before.details.clone());
     if saved.driver_id == before.driver_id {
         // Against the stored entry and the file the host was given, so a mode change alone opens the Mac's file again.
@@ -354,10 +386,7 @@ fn connection_from(
             .or(before.map(|before| before.ai_policy))
             .unwrap_or_default(),
         query_timeout_secs: connection.query_timeout_secs,
-        auth_mode: match connection.integrated_auth {
-            true => AuthMode::Kerberos,
-            false => AuthMode::Password,
-        },
+        auth_mode: connection.auth_mode.into(),
         ssh: connection
             .ssh
             .map(|settings| stored_ssh(&settings, ssh_unknown))
@@ -380,6 +409,10 @@ fn connection_from(
         device,
         unknown: before.map(|before| before.unknown.clone()).unwrap_or_default(),
     };
+    // Only the details can hold it.
+    if saved.auth_mode == AuthMode::EntraToken {
+        saved.set_login_mode(AuthMode::EntraToken);
+    }
     if let Some(server) = recorded_server {
         let recorded = NamedServer {
             driver_id: server.driver_id,

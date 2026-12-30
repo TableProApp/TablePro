@@ -126,6 +126,45 @@ struct ConnectionEditorEngineFieldVisibilityTests {
         ])
     }
 
+    private func authenticationRows(_ values: [String: String], mode: CredentialMode = .inline) -> [EditorRow] {
+        let sqlServer = ConnectionTypeTraits.live(for: .mssql, pluginManager: .shared)
+        var probe = draft(sqlServer, values: values)
+        probe.credentials.mode = mode
+        return ConnectionEditorEngine.layout(probe, sqlServer, EditorContext())
+            .facet(.general)?.sections.first { $0.id == "authentication" }?.rows ?? []
+    }
+
+    @Test("Under Microsoft Entra ID the browser asks for the app registration, and a token takes the password's place")
+    func entraSignInRows() {
+        let browser = authenticationRows(["mssqlAuthMethod": "entra"])
+        #expect(browser.contains(.plugin(fieldID: "entraSignIn")))
+        #expect(browser.contains(.plugin(fieldID: "entraClientId")))
+        #expect(!browser.contains(.builtIn(.username)))
+        #expect(!browser.contains(.builtIn(.password)))
+
+        #expect(authenticationRows(["mssqlAuthMethod": "entra", "entraSignIn": "token"]) == [
+            .plugin(fieldID: "mssqlAuthMethod"),
+            .plugin(fieldID: "entraSignIn"),
+            .builtIn(.credentialProfile),
+            .builtIn(.passwordMode),
+            .builtIn(.password),
+        ])
+    }
+
+    @Test("A credential profile fills in the username and password, and the sign-in method stays the connection's own")
+    func profileKeepsTheMethod() {
+        let profile = CredentialMode.profile(id: UUID())
+        #expect(authenticationRows([:], mode: profile) == [
+            .plugin(fieldID: "mssqlAuthMethod"),
+            .builtIn(.credentialProfile),
+        ])
+        #expect(authenticationRows(["mssqlAuthMethod": "entra", "entraSignIn": "token"], mode: profile) == [
+            .plugin(fieldID: "mssqlAuthMethod"),
+            .plugin(fieldID: "entraSignIn"),
+            .builtIn(.credentialProfile),
+        ])
+    }
+
     @Test("PostgreSQL's Authentication puts ~/.pgpass after Password")
     func postgresPgpassFollowsPassword() throws {
         let postgres = ConnectionTypeTraits.live(for: .postgresql, pluginManager: .shared)

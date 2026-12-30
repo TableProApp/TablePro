@@ -20,7 +20,7 @@ mod transfers;
 
 pub use identity::unsent_changes;
 use push::AfterPush;
-pub use team_library::keep_team_pins;
+pub use team_library::{keep_departed_queries, keep_team_pins};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -43,8 +43,8 @@ use crate::api::state::{
 };
 use crate::api::transport::{ServiceTransport, TransportError};
 use crate::engine::{
-    Adapters, ChangeSignal, Clock, EngineEvents, EngineHooks, Journal, JournalEntry, JournalIds, StopSignal, Waiting,
-    retry_after_ms, retryable,
+    Adapters, ChangeSignal, Clock, EngineEvents, EngineHooks, Journal, JournalEntry, JournalIds, QueryCarrier,
+    StopSignal, Waiting, retry_after_ms, retryable,
 };
 use crate::keys::newer_suite::holds_keys_back;
 use crate::moves::Arrival;
@@ -74,6 +74,8 @@ pub struct ServiceParts {
     pub categories: SyncCategories,
     // Known before the first pass, so no pass of a device on iCloud or Off ever carries personal data.
     pub mode: ServiceMode,
+    // Who carries My Queries while `mode` leaves them out.
+    pub carrier: QueryCarrier,
     // This account follows another account or server on this device: the changes the last one's file held unsent,
     // which the opener counts with `unsent_changes`. Nothing personal goes up until the person chooses (0054,
     // Another account or server).
@@ -100,6 +102,7 @@ pub struct ServiceSync {
     events: Option<Arc<dyn EngineEvents>>,
     // Changed only under the session lock, so one pass and one decision each see one mode.
     mode: Mutex<ServiceMode>,
+    carrier: QueryCarrier,
     // What the last full pass found to send, per scope, so the count shown leaves out the scopes that rest.
     queued: Mutex<HashMap<ScopeName, usize>>,
     // The managed values forbid personal data on TablePro Sync for this engine's life.
@@ -142,6 +145,12 @@ struct Session {
     looked: HashMap<ScopeName, pull::Look>,
 }
 
+impl Session {
+    fn info(&self, scope: ScopeName) -> Option<&ScopeInfo> {
+        self.body.as_ref()?.scopes.iter().find(|info| info.scope == scope)
+    }
+}
+
 // What one pass did, for the status and for tests.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PassReport {
@@ -176,6 +185,16 @@ struct StoreSeen {
     scopes: HashSet<ScopeName>,
 }
 
+// The epoch a scope's snapshot refilled against.
+struct Adoption {
+    scope: ScopeName,
+    epoch: EpochId,
+    // None after a snapshot of key objects alone. The refill then stays open, and so does the lineage its lost writes
+    // are judged by; the epoch serves this device's own key calls, as the request or the recovery that opens its keys
+    // (0051, Refill).
+    whole: Option<Vec<LineageEpoch>>,
+}
+
 struct PassCtx {
     body: ScopesBody,
     mode: ServiceMode,
@@ -188,12 +207,12 @@ struct PassCtx {
     // A refill against a new epoch was pulled, and the key objects still have to go back before anything else.
     new_epoch: bool,
     pushed_back: Option<EpochId>,
-    // The scopes whose refill snapshot is done, with the epoch they refilled against: each adopts it and its lineage
-    // once the push-back for that epoch answered.
-    adopt: Vec<(ScopeName, EpochId, Vec<LineageEpoch>)>,
+    // The scopes whose refill snapshot is done: each adopts its epoch once the push-back for that epoch answered.
+    adopt: Vec<Adoption>,
     // Nothing personal syncs while the device is locked, and no secret goes up under a stopped or ended key.
     locked: bool,
-    // A locked device that asks to be approved again pulls the personal scope for its session's steps.
+    // A locked device that asks to be approved again pulls the personal scope for its session's steps, and one that
+    // missed a new epoch pulls it for that.
     asking: bool,
     approved: bool,
     // This device's own key state says it holds its keys, whatever the server says: only then is an envelope checked
@@ -224,6 +243,8 @@ struct PassCtx {
     refused_plain: HashSet<ScopeName>,
     // Scopes the network cut off this pass: the others still pull and push, and the pass fails with the first.
     cut_off: Vec<(ScopeName, SyncError)>,
+    // Scopes this pass pulled to the end with their records readable.
+    read_to_end: HashSet<ScopeName>,
     report: PassReport,
 }
 
@@ -276,6 +297,7 @@ async fn drop_personal_rows(txn: &mut dyn StateTxn) -> Result<(), SyncError> {
     let scope = ScopeName::Personal;
     for table in [
         Table::Bases,
+        Table::PendingBases,
         Table::Held,
         Table::Deferred,
         Table::Approvals,
@@ -284,7 +306,7 @@ async fn drop_personal_rows(txn: &mut dyn StateTxn) -> Result<(), SyncError> {
     ] {
         for row in txn.scan(&RowRange::Scope(table, scope)).await? {
             let key = match &row {
-                Row::Base(row) => &row.key,
+                Row::Base(row) | Row::PendingBase(row) => &row.key,
                 Row::Held(row) => &row.key,
                 Row::Deferred(row) => &row.key,
                 Row::Approval(row) => &row.key,
@@ -312,6 +334,7 @@ pub(crate) async fn begin(state: &Arc<dyn StateStore>) -> Result<Box<dyn StateTx
 
 impl ServiceSync {
     pub fn new(parts: ServiceParts) -> Self {
+        parts.carrier.service_wakes(&parts.journal);
         Self {
             transport: parts.transport,
             state: parts.state,
@@ -327,6 +350,7 @@ impl ServiceSync {
             journal: parts.journal,
             events: parts.events,
             mode: Mutex::new(parts.mode),
+            carrier: parts.carrier,
             queued: Mutex::default(),
             policy_forbids: std::sync::atomic::AtomicBool::new(false),
             stale_move_dropped: std::sync::atomic::AtomicBool::new(false),
@@ -655,11 +679,13 @@ impl ServiceSync {
             asked_again: HashSet::new(),
             refused_plain: HashSet::new(),
             cut_off: Vec::new(),
+            read_to_end: HashSet::new(),
             report: PassReport::default(),
         };
         self.read_key_state(&mut ctx).await?;
         self.read_sealing(&mut ctx).await?;
         ctx.report.unsealed_server = ctx.unsealed_server;
+        let departed = self.departures_before_pull().await;
         let mut scopes = self.reachable(&ctx);
         // The session's steps and the approval arrive in the personal scope alone (0056), so the sheet's poll costs the
         // scopes body and one pull whatever the teams (0051, Rate limits).
@@ -676,6 +702,7 @@ impl ServiceSync {
             }
         }
         self.push_back(&mut ctx).await?;
+        self.departures_after_pull(&ctx, &departed).await;
         // A key flow's failure ends the pass only after the rest of it ran, so the records still go up. The sheet's own
         // session moves on at each of its polls (`approval_session`), so its poll resumes no flow.
         let flows = if ctx.approval_poll {
@@ -688,6 +715,7 @@ impl ServiceSync {
             (Err(pushed), Err(flow)) => Err(longer_wait(pushed, flow)),
             (pushed, flows) => pushed.and(flows),
         }?;
+        self.departures_after_push(&departed).await;
         Ok(ctx.report)
     }
 
@@ -782,6 +810,10 @@ impl ServiceSync {
             }
         }
         let waits_for_update = holds_keys_back(txn.as_mut(), ScopeName::Personal).await?;
+        let missed_epoch = matches!(
+            txn.get(&RowKey::Scope(ScopeName::Personal)).await?,
+            Some(Row::Scope(row)) if row.epoch.is_some_and(|held| held != ctx.body.epoch)
+        );
         drop(txn);
         // A key state that could not be read, as with a locked device store, keeps the lock the hooks hold.
         let lock = match &state {
@@ -792,12 +824,13 @@ impl ServiceSync {
         self.hooks.refresh(lock, stopped, ended);
         ctx.locked = self.hooks.locked().is_some();
         ctx.keys_ready = !ctx.locked && matches!(state, Ok(KeyState::Approved { .. }));
-        // The personal scope is where a key object that holds a locked device back goes, or comes to be read.
+        // The personal scope is where a key object that holds a locked device back goes, or comes to be read, and its
+        // row's epoch is the one a recovery names.
         let clears = !matches!(
             self.hooks.locked(),
             Some(LockCause::DeviceRemoved | LockCause::AccountEnded)
         );
-        ctx.asking = (waits_for_update && clears)
+        ctx.asking = ((waits_for_update || missed_epoch) && clears)
             || ctx.locked
                 && match self.keys.asks_for_approval().await {
                     Ok(asking) => asking,
@@ -862,8 +895,9 @@ impl ServiceSync {
 
     // Personal and history calls need this device's key, and nothing personal syncs on a locked device. One that asks to
     // be approved again still pulls the personal scope, since its session's steps and the approval arrive there and
-    // nowhere else (0056, Rotation, A device left out). It opens no record there: each waits, or is read again once it
-    // can. The history scope takes no call before approval (0051, Whole-request refusals).
+    // nowhere else (0056, Rotation, A device left out), and so does one that missed a new epoch (0051, Refill). It
+    // opens no record there: each waits, or is read again once it can. The history scope takes no call before approval
+    // (0051, Whole-request refusals).
     fn reachable(&self, ctx: &PassCtx) -> Vec<ScopeInfo> {
         let locked = ctx.locked;
         ctx.body

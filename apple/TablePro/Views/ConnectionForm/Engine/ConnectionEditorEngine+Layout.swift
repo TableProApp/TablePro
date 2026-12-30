@@ -158,13 +158,15 @@ extension ConnectionEditorEngine {
             return SectionLayout(id: "authentication", title: String(localized: "Authentication"), footer: nil, rows: rows)
         }
         let split = authFields.splitCredentialControllers()
+        let methods = (split.usernameControllers + split.passwordControllers).filter(isMethodPicker)
         guard !draft.credentials.usesProfile else {
-            let rows: [EditorRow] = [.builtIn(.credentialProfile)] + pluginRows(split.rest, draft, traits)
+            // The profile fills in the username and password; how the server takes them stays the connection's own.
+            let rows = pluginRows(methods, draft, traits) + [.builtIn(.credentialProfile)]
+                + pluginRows(split.rest, draft, traits)
             return SectionLayout(id: "authentication", title: String(localized: "Authentication"), footer: nil, rows: rows)
         }
         // Method, Credentials, Username, Password, then a switch that only stands in for the password (~/.pgpass):
         // the method decides what the rows under it are, so it leads, and the switch sits after what it replaces.
-        let methods = (split.usernameControllers + split.passwordControllers).filter(isMethodPicker)
         var rows: [EditorRow] = pluginRows(methods, draft, traits) + [.builtIn(.credentialProfile)]
         rows += pluginRows(split.usernameControllers.filter { !isMethodPicker($0) }, draft, traits)
         if traits.connectionMode == .network, !hidesUsername(draft, traits) {

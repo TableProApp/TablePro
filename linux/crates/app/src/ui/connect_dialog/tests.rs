@@ -531,6 +531,79 @@ fn a_password_never_becomes_a_files_key_nor_the_key_a_password() {
     assert_eq!(imp.password_row.text(), "s3cret");
 }
 
+fn select_auth(dialog: &ConnectDialog, mode: AuthMode) {
+    let index = dialog
+        .imp()
+        .auth_modes
+        .borrow()
+        .iter()
+        .position(|offered| *offered == mode)
+        .unwrap_or_else(|| panic!("{mode:?} is not offered"));
+    dialog.imp().auth_mode_row.set_selected(index as u32);
+}
+
+#[gtk4::test]
+fn sql_server_takes_an_access_token_in_place_of_a_user_and_password() {
+    let harness = dialog();
+    let imp = harness.dialog.imp();
+    select(&harness.dialog, "mssql");
+    fill_network(&harness.dialog);
+
+    select_auth(&harness.dialog, AuthMode::EntraToken);
+
+    assert!(!imp.username_row.is_visible());
+    assert!(imp.password_row.is_visible());
+    assert!(imp.remember_row.is_visible());
+    assert_eq!(imp.password_row.title(), "Access token");
+    assert_eq!(imp.remember_row.title(), "Remember Access Token");
+    assert_eq!(imp.password_row.text(), "", "the password was offered as the token");
+    assert!(!imp.connect_button.is_sensitive(), "a connect without a token");
+
+    imp.password_row.set_text("eyJ0.eyJh.c2ln");
+    assert!(imp.connect_button.is_sensitive());
+    imp.password_row.set_text("eyJ0 eyJh");
+    assert!(!imp.connect_button.is_sensitive());
+    imp.password_row.set_text("eyJ0.eyJh.c2ln");
+
+    select(&harness.dialog, "sqlite");
+    assert_eq!(imp.password_row.text(), "", "a login became the file's key");
+    select(&harness.dialog, "mssql");
+    assert_eq!(imp.password_row.title(), "Password");
+    assert_eq!(imp.password_row.text(), "s3cret", "the password was lost");
+    select_auth(&harness.dialog, AuthMode::EntraToken);
+    assert_eq!(imp.password_row.text(), "eyJ0.eyJh.c2ln", "the token was lost");
+}
+
+#[gtk4::test]
+fn an_edit_keeps_the_saved_token_and_drops_it_with_the_method() {
+    let mut saved = shop();
+    saved.driver_id = "mssql".to_owned();
+    saved.port = 1433;
+    saved.username = String::new();
+    saved.tls = tablepro_core::TlsConfig::verify_full();
+    saved.set_login_mode(AuthMode::EntraToken);
+    let stored = |harness: &Harness| harness.vault.stored_secret(saved.id, SecretKind::DatabasePassword);
+
+    let harness = editing(&saved, FakeConnector::new([]));
+    let _window = present(&harness.dialog);
+    let log = SignalLog::connect(&harness.dialog, "saved", |_| ());
+    assert_eq!(harness.dialog.form().auth, AuthMode::EntraToken);
+    harness.dialog.imp().connect_button.emit_clicked();
+    wait_until(WAIT, || log.count() == 1).expect("the save");
+    assert_eq!(stored(&harness).as_deref(), Some("s3cret"));
+
+    let harness = editing(&saved, FakeConnector::new([]));
+    let _window = present(&harness.dialog);
+    let log = SignalLog::connect(&harness.dialog, "saved", |_| ());
+    select_auth(&harness.dialog, AuthMode::Password);
+    harness.dialog.imp().username_row.set_text("app");
+    harness.dialog.imp().connect_button.emit_clicked();
+    wait_until(WAIT, || log.count() == 1).expect("the save");
+    assert_eq!(stored(&harness), None, "the token was kept as a password");
+    let entries = harness.store.load_blocking().expect("the list");
+    assert_eq!(entries[0].login_mode(), AuthMode::Password);
+}
+
 #[gtk4::test]
 fn the_key_goes_with_a_new_file_and_is_kept_as_the_password() {
     let harness = dialog();

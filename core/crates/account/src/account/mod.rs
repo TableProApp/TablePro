@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
 
 use chrono::{TimeDelta, Utc};
@@ -33,6 +33,9 @@ mod mac_tests;
 mod plan_calls;
 mod refresh;
 mod restore;
+mod rotation;
+#[cfg(test)]
+mod rotation_tests;
 mod server_calls;
 mod server_state;
 mod session;
@@ -43,6 +46,7 @@ mod step_up;
 mod step_up_tests;
 mod team_calls;
 
+pub use rotation::CLOSE_LIMIT;
 pub(crate) use server_state::{Licensed, Server, Trust};
 use session::{Call, Session};
 use sign_in::{SIGN_OUT_BACKLOG, new_session_id};
@@ -79,6 +83,8 @@ pub enum SignOutCause {
     DeviceRevoked,
     // The person picked another server, or the organization named one.
     ServerChanged,
+    // Another copy of the app over the same keyring signed out, or signed in to another account.
+    OtherCopy,
 }
 
 // A bearer for a /v2 call made outside the account, with the server and sign-in it is of. One hold of the session
@@ -118,6 +124,11 @@ struct Inner {
     server: watch::Sender<Arc<Server>>,
     session: Mutex<Session>,
     status: watch::Sender<AccountStatus>,
+    // How many token refreshes run, and whether the app is quitting, after which none starts.
+    refreshing: watch::Sender<usize>,
+    closing: AtomicBool,
+    // How many entitlement refreshes in a row got no answer.
+    missed: AtomicU32,
     // When run() refreshes next. Every refresh moves it, whatever asked for it.
     due: watch::Sender<Instant>,
     // Bumped by each sign-in, sign-out and server change, so an earlier sign-in still out cannot commit over them.
@@ -193,6 +204,9 @@ impl Account {
                 server: watch::Sender::new(Arc::new(server)),
                 session: Mutex::new(Session::default()),
                 status,
+                refreshing: watch::Sender::new(0),
+                closing: AtomicBool::new(false),
+                missed: AtomicU32::new(0),
                 due: watch::Sender::new(Instant::now()),
                 attempts: AtomicU64::new(0),
                 sign_outs: broadcast::Sender::new(SIGN_OUT_BACKLOG),
@@ -271,7 +285,7 @@ impl Account {
     }
 
     pub async fn report_stop(&self) {
-        let session = self.inner.session.lock().await;
+        let session = self.session().await;
         if self.is_held() && session.refresh.is_some() {
             let kept = self.inner.status.borrow().entitlement().cloned();
             let problem = EntitlementProblem::RefreshFailed(ServerError::Managed.into());
@@ -344,47 +358,42 @@ impl Account {
         if !renew && let Some(access) = session.fresh_access() {
             return Ok(access.clone());
         }
-        let refresh = session.refresh.clone().ok_or(AccountError::SignedOut)?;
+        if session.refresh.is_none() {
+            return Err(AccountError::SignedOut);
+        }
         session.waited(Call::Token)?;
         let server = self.connection(session, false).await?;
         server_calls::same_issuer(session, &server)?;
-        let tokens = server.connection()?.oauth.refresh(&refresh).await;
-        let tokens = session.answered(Call::Token, tokens)?;
-        server_calls::audience_check(&server, &tokens.access)?;
-        let access = tokens.access.clone();
-        // A rotated refresh token is kept whatever happened meanwhile, or the sign-in would be lost.
-        self.adopt(session, tokens).await;
+        let access = self.refresh_tokens(session).await?;
         self.reachable()?;
         Ok(access)
     }
 
-    async fn adopt(&self, session: &mut Session, tokens: Tokens) {
-        let lifetime = TimeDelta::from_std(tokens.lifetime.min(ACCESS_TOKEN_CAP)).unwrap_or_default();
-        session.method = SignInMethod::of_access_token(&tokens.access);
-        self.show_method(session);
-        session.access = Some((tokens.access, Utc::now() + lifetime));
-        let Some(refresh) = tokens.refresh else {
-            return;
-        };
-        let vault = self.current().vault.clone();
-        session.remembered = match vault.store_refresh_token(&refresh).await {
-            Ok(()) => true,
-            Err(error) => {
-                tracing::warn!(
-                    code = error.code(),
-                    %error,
-                    "no keyring took the account's sign-in; it lasts until the app quits"
-                );
-                // A rotated token presented again revokes the whole family.
-                let _ = vault.delete_refresh_token().await;
-                false
-            }
-        };
-        session.refresh = Some(refresh);
-        // The kept issuer's and license's tag is keyed with the refresh token, so it follows each rotation.
+    // The tokens of a new sign-in or a step-up.
+    async fn adopt(&self, session: &mut Session, tokens: Tokens, save: bool) {
+        if let Some(refresh) = &tokens.refresh
+            && save
+        {
+            session.saved = rotation::keep(self.current().vault.as_ref(), refresh, session.saved.take()).await;
+        }
+        self.hold_tokens(session, tokens);
+        // The kept issuer's and license's tag is keyed with the refresh token.
         if self.current().is_company() {
             let held = self.held_entitlement();
             self.write_file(session, held).await;
+        }
+    }
+
+    fn hold_tokens(&self, session: &mut Session, tokens: Tokens) {
+        let lifetime = TimeDelta::from_std(tokens.lifetime.min(ACCESS_TOKEN_CAP)).unwrap_or_default();
+        session.method = SignInMethod::of_access_token(&tokens.access);
+        self.show_method(session);
+        if session.account_id.is_none() {
+            session.account_id = server_calls::subject(&tokens.access);
+        }
+        session.access = Some((tokens.access, Utc::now() + lifetime));
+        if let Some(refresh) = tokens.refresh {
+            session.refresh = Some(refresh);
         }
     }
 
@@ -409,6 +418,8 @@ impl Account {
         };
         let kept = self.inner.status.borrow().entitlement().cloned();
         match &error {
+            // Already forgotten when another copy of the app ended it, whose keyring item is not this run's to remove.
+            AccountError::SignedOut | AccountError::DeviceRevoked if session.refresh.is_none() => {}
             AccountError::SignedOut | AccountError::DeviceRevoked => self.forget(session, cause_of(&error)).await,
             AccountError::DeviceLimitReached { devices } => {
                 let problem = EntitlementProblem::DeviceLimitReached(devices.clone());
@@ -430,11 +441,14 @@ impl Account {
 
     async fn forget(&self, session: &mut Session, cause: SignOutCause) {
         let signed_in = session.refresh.is_some();
-        if let Err(error) = self.current().vault.delete_refresh_token().await {
-            tracing::warn!(code = error.code(), %error, "the account's sign-in was not removed from the keyring");
-        }
-        if let Err(error) = account_file::remove(&self.inner.settings.account_file).await {
-            tracing::warn!(code = error.code(), %error, "the account file was not removed");
+        if !self.file_is_anothers(session).await && !self.kept_is_anothers(session).await {
+            // The file first: another copy of the app reads an empty keyring without it as a sign-out.
+            if let Err(error) = account_file::remove(&self.inner.settings.account_file).await {
+                tracing::warn!(code = error.code(), %error, "the account file was not removed");
+            }
+            if let Err(error) = self.current().vault.delete_refresh_token().await {
+                tracing::warn!(code = error.code(), %error, "the account's sign-in was not removed from the keyring");
+            }
         }
         self.signed_out(session);
         if signed_in {
@@ -467,13 +481,16 @@ impl Account {
             .send_replace(AccountStatus::SignedIn(Box::new(SignedIn {
                 entitlement,
                 problem,
-                remembered: session.remembered,
+                remembered: session.remembered(),
                 session_id: session.id.clone(),
                 method: session.method,
             })));
     }
 
     async fn write_file(&self, session: &Session, entitlement: Option<String>) {
+        if self.kept_is_anothers(session).await {
+            return;
+        }
         let file = self.file_for(session, entitlement);
         if let Err(error) = account_file::write(&self.inner.settings.account_file, &file).await {
             tracing::warn!(code = error.code(), %error, "the account file was not written");
@@ -555,6 +572,8 @@ mod tests {
     pub(super) struct Keyring {
         pub(super) token: Mutex<Option<SecretString>>,
         opened: AtomicUsize,
+        pub(super) refuses_store: AtomicBool,
+        pub(super) refuses_load: AtomicBool,
     }
 
     impl Keyring {
@@ -562,6 +581,8 @@ mod tests {
             Arc::new(Self {
                 token: Mutex::new(token.map(SecretString::from)),
                 opened: AtomicUsize::new(0),
+                refuses_store: AtomicBool::new(false),
+                refuses_load: AtomicBool::new(false),
             })
         }
 
@@ -574,11 +595,17 @@ mod tests {
     impl RefreshTokenVault for Keyring {
         async fn load_refresh_token(&self) -> Result<Option<SecretString>, SecretError> {
             self.opened.fetch_add(1, Ordering::SeqCst);
+            if self.refuses_load.load(Ordering::SeqCst) {
+                return Err(SecretError::Locked);
+            }
             Ok(self.token.lock().await.clone())
         }
 
         async fn store_refresh_token(&self, token: &SecretString) -> Result<(), SecretError> {
             self.opened.fetch_add(1, Ordering::SeqCst);
+            if self.refuses_store.load(Ordering::SeqCst) {
+                return Err(SecretError::Locked);
+            }
             *self.token.lock().await = Some(token.clone());
             Ok(())
         }
@@ -1353,7 +1380,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_failed_refresh_is_tried_again_an_hour_later() {
+    async fn a_refresh_with_no_answer_is_tried_again_sooner_than_an_hour_with_growing_waits() {
         let dir = tempfile::tempdir().expect("a temporary directory");
         keep(dir.path(), None).await;
         let account = account(dir.path(), Keyring::holding(Some("refresh")));
@@ -1379,9 +1406,9 @@ mod tests {
         // A request may run into its own timeouts first under the paused clock.
         let slack = REQUEST_TIMEOUT + CONNECT_TIMEOUT;
         assert!(failures[0] <= slack, "{failures:?}");
-        for pair in failures.windows(2) {
+        for (pair, wait) in failures.windows(2).zip([5, 15].map(Duration::from_secs)) {
             let gap = pair[1] - pair[0];
-            assert!(gap >= RETRY_INTERVAL && gap <= RETRY_INTERVAL + slack, "{failures:?}");
+            assert!(gap >= wait && gap <= wait * 3 / 2 + slack, "{failures:?}");
         }
     }
 

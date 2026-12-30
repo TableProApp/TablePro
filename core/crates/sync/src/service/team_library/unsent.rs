@@ -5,12 +5,15 @@
 use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
+use tablepro_records::Kind;
+use tablepro_records::record_id::library_ids_match;
 use tablepro_storage::TeamLibraryKind;
 
 use super::super::library_seal::holds_back;
-use super::super::push::{fingerprint, waits_since};
+use super::super::push::{fingerprint, going_up, waits_since};
 use super::super::{ServiceSync, Session, begin};
-use super::{library_kind, team_of};
+use super::settling::UnsentPassword;
+use super::{library_kind, listed, team_of};
 use crate::adapters::approval;
 use crate::adapters::fields::with_members_of;
 use crate::api::adapter::LocalChange;
@@ -20,7 +23,7 @@ use crate::api::ids::{KindName, RecordKey, ScopeName};
 use crate::api::state::{BaseRow, HeldReason, HeldRow, Row, RowKey, RowRange, Table};
 use crate::api::team_library::{TeamItemRef, UnsentState, UnsentTeamEdit};
 use crate::api::transport::PulledRecord;
-use crate::engine::PendingOp;
+use crate::engine::{PendingOp, diff};
 
 // One record of a team that differs from what the team holds.
 pub(in crate::service) struct Unsent {
@@ -124,6 +127,79 @@ impl ServiceSync {
         Ok(out)
     }
 
+    // The unsent passwords whose connection has nothing else unsent.
+    pub(in crate::service) async fn passwords_alone(
+        &self,
+        scope: ScopeName,
+        unsent: &[Unsent],
+    ) -> Result<Vec<UnsentPassword>, SyncError> {
+        let mut passwords = self.unsent_passwords(scope).await?;
+        passwords.retain(|password| {
+            !unsent.iter().any(|unsent| {
+                unsent.kind == TeamLibraryKind::Connection
+                    && library_ids_match(&unsent.key.record_id, &password.connection)
+            })
+        });
+        Ok(passwords)
+    }
+
+    // The envelopes the push would send as the server refused them.
+    async fn refused_passwords(&self, scope: ScopeName) -> Result<HashMap<String, String>, SyncError> {
+        let kind = Kind::SecretEnvelope;
+        let mut refused = self.refused_in(scope).await?;
+        refused.retain(|key, refusal| key.kind.known() == Some(kind) && !waits_since(refusal));
+        let adapters = self.adapters.in_scope(scope);
+        let Some(adapter) = adapters.iter().find(|adapter| adapter.kind() == kind) else {
+            return Ok(HashMap::new());
+        };
+        if refused.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let (records, bases) = (adapter.records(scope).await?, self.bases_in(scope, kind).await?);
+        let held = approval::held_members(begin(&self.state).await?.as_mut(), scope).await?;
+        let local = going_up(kind, scope, records, &bases, &held);
+        let diffed = diff(scope, kind, &local, &bases, &HashSet::new());
+        Ok(diffed
+            .pending
+            .into_iter()
+            .filter_map(|pending| {
+                let refusal = refused.remove(&pending.key)?;
+                (refusal.digest == fingerprint(&pending.change())).then_some((pending.key.record_id, refusal.code))
+            })
+            .collect())
+    }
+
+    // Each as an edit of its connection.
+    async fn password_edits(
+        &self,
+        scope: ScopeName,
+        unsent: &[Unsent],
+        hidden: bool,
+    ) -> Result<Vec<(TeamItemRef, Option<String>, UnsentState)>, SyncError> {
+        let passwords = self.passwords_alone(scope, unsent).await?;
+        if passwords.is_empty() {
+            return Ok(Vec::new());
+        }
+        let connections = self.team_items(scope).await?;
+        let refused = self.refused_passwords(scope).await?;
+        Ok(passwords
+            .into_iter()
+            .map(|password| {
+                let code = password.envelopes.iter().find_map(|id| refused.get(id));
+                let connection = connections.iter().find(|item| {
+                    item.kind == TeamLibraryKind::Connection && library_ids_match(&item.id, &password.connection)
+                });
+                let item = TeamItemRef {
+                    kind: TeamLibraryKind::Connection,
+                    id: connection.map_or(password.connection, |item| item.id.clone()),
+                };
+                let name = name_of(connection.map(|item| &item.fields).filter(|_| !hidden));
+                let state = code.map_or(UnsentState::Pending, |code| UnsentState::Refused { code: code.clone() });
+                (item, name, state)
+            })
+            .collect())
+    }
+
     pub(super) async fn team_conflicts(&self, scope: ScopeName) -> Result<Vec<Unsent>, SyncError> {
         let rows = begin(&self.state)
             .await?
@@ -152,13 +228,23 @@ impl ServiceSync {
         let mut out = Vec::new();
         for scope in self.known_teams(session).await? {
             let Some(team) = team_of(scope) else { continue };
-            let reached = session
-                .body
-                .as_ref()
-                .is_none_or(|body| body.scopes.iter().any(|info| info.scope == scope));
+            let reached = match &session.body {
+                Some(_) => session.info(scope).is_some(),
+                None => self.scope_row(scope).await?.is_none_or(|row| listed(&row)),
+            };
             // The team's own copy names nothing to someone who may not open it, and a deletion has no other.
             let hidden = self.team_hidden(scope).await?;
-            for unsent in self.team_diff(scope).await? {
+            let diff = self.team_diff(scope).await?;
+            for (item, name, state) in self.password_edits(scope, &diff, hidden).await? {
+                out.push(UnsentTeamEdit {
+                    team,
+                    item,
+                    name,
+                    deletion: false,
+                    state: if reached { state } else { unreached() },
+                });
+            }
+            for unsent in diff {
                 let mine = unsent.fields.as_ref().filter(|_| !(hidden && unsent.deletion));
                 let team_s = unsent.base.as_ref().and_then(|base| base.fields.as_ref());
                 let name = name_of(mine).or_else(|| name_of(team_s.filter(|_| !hidden)));
@@ -221,10 +307,11 @@ impl ServiceSync {
                 local.imports.clear();
                 local.kept_envelopes.clear();
                 local.agreed_envelopes.clear();
+                local.set_envelopes.clear();
                 local.claims.retain(|claim| {
-                    !reverted.iter().any(|key| {
-                        claim.kind == key.0 && tablepro_records::record_id::library_ids_match(&claim.id, &key.1)
-                    })
+                    !reverted
+                        .iter()
+                        .any(|key| claim.kind == key.0 && library_ids_match(&claim.id, &key.1))
                 });
             })
             .await?;

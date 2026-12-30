@@ -173,10 +173,34 @@ impl TeamLibraryMove {
     }
 }
 
-// What a save changes beside a team's items: what this device knows of each team, and the moves between them.
+// A copy that the end of a move or an undo deleted here, with its text, until this device has seen that another copy of
+// the item outlived the deletion (core ADR 0157).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeamLibraryDeparted {
+    pub kind: TeamLibraryKind,
+    pub id: String,
+    // The place it was deleted from: a team, or None for My Queries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    // The place whose copy the deletion counted on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relies_on: Option<String>,
+    // As the place it was deleted from writes it.
+    pub fields: Value,
+}
+
+impl TeamLibraryDeparted {
+    pub fn names(&self, kind: TeamLibraryKind, id: &str) -> bool {
+        self.kind == kind && self.id.to_lowercase() == id.to_lowercase()
+    }
+}
+
+// What a save changes beside a team's items: what this device knows of each team, the moves between them, and the
+// copies those deleted.
 pub struct TeamLibraryLedger<'a> {
     pub locals: &'a mut Vec<TeamLibraryLocal>,
     pub moves: &'a mut Vec<TeamLibraryMove>,
+    pub departed: &'a mut Vec<TeamLibraryDeparted>,
 }
 
 impl TeamLibraryLedger<'_> {
@@ -209,9 +233,10 @@ pub struct TeamLibraryWriter {
 // yet, the copies Keep Theirs turned down, 0.88's edits still to apply, who last wrote each item, and the team's
 // envelopes of a connection kept against a teammate's deletion, sealed as the team held them, for Keep Mine (core ADR
 // 0085), the value both sides last had of each password that waits here while the team has a newer one (core ADR 0152),
-// the passwords a save that moved their connection left for the old place, the questions a save raised that the state
-// file does not have yet, whether sync already asked about the tunnel commands a build before core ADR 0126 kept out of
-// the store, and the items a move put there, which a publish of everything leaves alone.
+// the passwords a save that moved their connection left for the old place, those the person set here that the team does
+// not have yet, the questions a save raised that the state file does not have yet, whether sync already asked about the
+// tunnel commands a build before core ADR 0126 kept out of the store, and the items a move put there, which a publish of
+// everything leaves alone.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TeamLibraryLocal {
     pub team_id: String,
@@ -235,6 +260,8 @@ pub struct TeamLibraryLocal {
     pub agreed_envelopes: Vec<TeamLibraryAgreed>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left_envelopes: Vec<TeamLibraryLeft>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub set_envelopes: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub questions: Vec<TeamLibraryQuestion>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -264,6 +291,8 @@ struct TeamLibraryDocument {
     local: Vec<TeamLibraryLocal>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     moves: Vec<TeamLibraryMove>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    departed: Vec<TeamLibraryDeparted>,
 }
 
 impl VersionedDocument for TeamLibraryDocument {
@@ -450,11 +479,17 @@ impl TeamLibraryStore {
         Ok(self.read()?.moves)
     }
 
+    pub fn departed_blocking(&self) -> Result<Vec<TeamLibraryDeparted>, StorageError> {
+        let _held = self.lock();
+        Ok(self.read()?.departed)
+    }
+
     pub fn update_ledger_blocking(&self, change: impl FnOnce(&mut TeamLibraryLedger<'_>)) -> Result<(), StorageError> {
         self.write(|document| {
             change(&mut TeamLibraryLedger {
                 locals: &mut document.local,
                 moves: &mut document.moves,
+                departed: &mut document.departed,
             });
             Vec::new()
         })
@@ -599,6 +634,7 @@ impl TeamLibraryStore {
             change(&mut TeamLibraryLedger {
                 locals: &mut document.local,
                 moves: &mut document.moves,
+                departed: &mut document.departed,
             });
             let team = team_mut(document, team_id);
             let mut deleted = Vec::new();
@@ -697,6 +733,7 @@ impl TeamLibraryStore {
                     teams: Vec::new(),
                     local: Vec::new(),
                     moves: Vec::new(),
+                    departed: Vec::new(),
                 });
             }
             Err(source) => {
@@ -813,11 +850,7 @@ fn delete_file_blocking(path: &Path) -> Result<(), StorageError> {
     remove_verified(path)
 }
 
-// Every owner's file but `keep`'s, each marked before it goes: its marker stays until that owner's sync state lets
-// go of the same data, so nothing of it is read meanwhile. An owner is found by its file, a temporary copy a crash
-// left without one, or its marker. A file that cannot be read is deleted too, since its owner cannot be shown to be
-// `keep`.
-pub fn delete_other_owners_blocking(paths: &StoragePaths, keep: Option<&TeamLibraryOwner>) -> Result<(), StorageError> {
+fn other_owners(paths: &StoragePaths, keep: Option<&TeamLibraryOwner>) -> Result<Vec<PathBuf>, StorageError> {
     let folder = paths.state.join("team-library");
     let kept = keep.map(|owner| TeamLibraryStore::path_for(paths, owner));
     let entries = match std::fs::read_dir(&folder) {
@@ -827,7 +860,7 @@ pub fn delete_other_owners_blocking(paths: &StoragePaths, keep: Option<&TeamLibr
                 path: folder.clone(),
                 source,
             })?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(source) => return Err(StorageError::Io { path: folder, source }),
     };
     let mut targets: Vec<PathBuf> = entries
@@ -839,6 +872,43 @@ pub fn delete_other_owners_blocking(paths: &StoragePaths, keep: Option<&TeamLibr
         .collect();
     targets.sort();
     targets.dedup();
+    Ok(targets)
+}
+
+// What the moves of every owner but `keep` deleted, before `delete_other_owners_blocking` takes it along. An owner a
+// delete already marked was read before that, and a file that cannot be read names nothing.
+pub fn departed_of_other_owners_blocking(
+    paths: &StoragePaths,
+    keep: Option<&TeamLibraryOwner>,
+) -> Result<Vec<TeamLibraryDeparted>, StorageError> {
+    let mut out = Vec::new();
+    for path in other_owners(paths, keep)? {
+        if standing(&marker_for(&path)) || !standing(&path) {
+            continue;
+        }
+        let held = std::fs::read(&path)
+            .map_err(|source| StorageError::Io {
+                path: path.clone(),
+                source,
+            })
+            .and_then(|bytes| {
+                crate::document::decode_document::<TeamLibraryDocument>(&path, &bytes)
+                    .map_err(StorageError::DocumentUnavailable)
+            });
+        match held {
+            Ok(document) => out.extend(document.departed),
+            Err(error) => tracing::warn!(%error, "an account's Team Library did not say what its moves deleted"),
+        }
+    }
+    Ok(out)
+}
+
+// Every owner's file but `keep`'s, each marked before it goes: its marker stays until that owner's sync state lets
+// go of the same data, so nothing of it is read meanwhile. An owner is found by its file, a temporary copy a crash
+// left without one, or its marker. A file that cannot be read is deleted too, since its owner cannot be shown to be
+// `keep`.
+pub fn delete_other_owners_blocking(paths: &StoragePaths, keep: Option<&TeamLibraryOwner>) -> Result<(), StorageError> {
+    let targets = other_owners(paths, keep)?;
     // Every owner is marked before any file goes, so one delete that fails leaves every owner it was meant for unread.
     for path in &targets {
         crate::fs::write_private_blocking(&marker_for(path), b"")?;

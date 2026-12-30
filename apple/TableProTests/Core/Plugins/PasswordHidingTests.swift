@@ -152,14 +152,41 @@ struct UsernameHidingTests {
         #expect(fields.hidesPassword(forValues: ["mssqlAuthMethod": "windows"]) == false)
     }
 
-    @Test("Entra ID hides both built-in credentials, since the token replaces them")
-    func entraHidesUsernameAndPassword() {
+    @Test("Entra ID in the browser hides both built-in credentials, and a token keeps the password that holds it")
+    func entraHidesWhatItReplaces() {
         let fields = mssqlAuthFields()
-            + EntraAuthFields.standard(gatedBy: "mssqlAuthMethod", value: "entra")
-        #expect(fields.hidesUsername(forValues: ["mssqlAuthMethod": "entra"]) == true)
-        #expect(fields.hidesPassword(forValues: ["mssqlAuthMethod": "entra"]) == true)
-        #expect(fields.hidesUsername(forValues: ["mssqlAuthMethod": "sql"]) == false)
-        #expect(fields.hidesPassword(forValues: ["mssqlAuthMethod": "sql"]) == false)
+            + EntraAuthFields.browserOrToken(gatedBy: "mssqlAuthMethod", value: "entra")
+        let browser = ["mssqlAuthMethod": "entra"]
+        let token = ["mssqlAuthMethod": "entra", "entraSignIn": "token"]
+        #expect(fields.hidesUsername(forValues: browser))
+        #expect(fields.hidesPassword(forValues: browser))
+        #expect(fields.hidesUsername(forValues: token))
+        #expect(!fields.hidesPassword(forValues: token))
+        #expect(!fields.hidesUsername(forValues: ["mssqlAuthMethod": "sql"]))
+        #expect(!fields.hidesPassword(forValues: ["mssqlAuthMethod": "sql"]))
+    }
+
+    @Test("A token chosen under Entra ID changes nothing once another method is chosen")
+    func staleEntraChoiceIsIgnored() {
+        let fields = mssqlAuthFields()
+            + EntraAuthFields.browserOrToken(gatedBy: "mssqlAuthMethod", value: "entra")
+        let stale = ["mssqlAuthMethod": "sql", "entraSignIn": "token"]
+        #expect(!fields.hidesUsername(forValues: stale))
+        #expect(!fields.takesEntraAccessToken(forValues: stale))
+        #expect(!fields.signsInWithEntraBrowser(forValues: ["mssqlAuthMethod": "sql"]))
+    }
+
+    @Test("The password is named after what it holds")
+    func namesThePassword() {
+        let fields = mssqlAuthFields()
+            + EntraAuthFields.browserOrToken(gatedBy: "mssqlAuthMethod", value: "entra")
+        func kind(_ mode: ConnectionMode, _ values: [String: String]) -> ConnectionPasswordKind {
+            ConnectionPasswordKind(connectionMode: mode, fields: fields, values: values)
+        }
+        #expect(kind(.network, ["mssqlAuthMethod": "entra", "entraSignIn": "token"]) == .accessToken)
+        #expect(kind(.network, ["mssqlAuthMethod": "entra"]) == .password)
+        #expect(kind(.network, ["mssqlAuthMethod": "sql", "entraSignIn": "token"]) == .password)
+        #expect(kind(.apiOnly, [:]) == .apiToken)
     }
 
     @Test("Fields without the hidesUsername flag never hide the username")

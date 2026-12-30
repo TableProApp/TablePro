@@ -93,8 +93,9 @@ extension ConnectionDraft {
         if newTraits.connectionMode == .network {
             next.credentials.username = credentials.username
         }
-        // A file's key is no server's password, and a server would be sent it.
-        if !newTraits.hidesBuiltInPassword, !oldTraits.takesFileEncryptionKey {
+        // A file's key or an access token is no other server's password, and that server would be sent it.
+        if !newTraits.hidesBuiltInPassword, !oldTraits.takesFileEncryptionKey,
+           !oldTraits.fields.takesEntraAccessToken(forValues: fieldValues) {
             next.credentials.password = credentials.password
             next.credentials.promptsForPassword = credentials.promptsForPassword
         }

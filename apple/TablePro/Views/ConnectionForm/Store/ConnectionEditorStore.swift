@@ -126,6 +126,7 @@ final class ConnectionEditorStore: ObservableObject {
     // The secrets a connect checks against where it dials, as a read put them in the draft, with where the library
     // pointed the connection then.
     var secretReadings: [SecretWritePlan.Item: SecretReading] = [:]
+    var setAsidePassword: SetAsidePassword?
 
     var testRun: TestRun?
     var lastTestedFingerprint: ConnectionEditorEngine.TestFingerprint?

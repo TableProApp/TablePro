@@ -62,6 +62,7 @@ fn sync_over(rig: &Rig, adapters: Vec<Arc<dyn RecordAdapter>>, mirror: &Arc<Fake
         journal: Journal::default(),
         events: None,
         last_account: None,
+        carrier: tablepro_sync::engine::QueryCarrier::icloud(),
     })
     .with_legacy_mirror(Arc::clone(mirror) as Arc<dyn LegacyMirror>)
 }

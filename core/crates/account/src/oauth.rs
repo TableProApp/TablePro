@@ -180,12 +180,38 @@ impl OAuth {
         }
     }
 
+    // A request whose answer was lost may have spent the token, which the server takes once more for 30 seconds only. So
+    // it is sent again at once, and waits half as long. Any answer the server gave stands. The first request is dropped
+    // before the second goes, so an answer to it that still comes is never read: once the server has counted the repeat,
+    // using the first one's access token would end the sign-in.
     pub(crate) async fn refresh(&self, refresh: &SecretString) -> Result<Tokens, AccountError> {
+        match self.refresh_once(refresh, self.answer_within).await {
+            Err(Unrefreshed::AnswerLost(error)) => {
+                tracing::info!(code = error.code(), %error, "a refresh's answer was lost, so it is sent once more");
+                self.refresh_once(refresh, self.answer_within / 2).await
+            }
+            answered => answered,
+        }
+        .map_err(|(Unrefreshed::AnswerLost(error) | Unrefreshed::Failed(error))| error)
+    }
+
+    async fn refresh_once(&self, refresh: &SecretString, within: Duration) -> Result<Tokens, Unrefreshed> {
         let noted = Arc::new(OnceLock::new());
-        let http = |request| execute(self.http.clone(), request, self.answer_within, noted.clone());
+        let http = |request| execute(self.http.clone(), request, within, noted.clone());
         let token = RefreshToken::new(refresh.expose_secret().to_owned());
         let answer = self.client.exchange_refresh_token(&token).request_async(&http).await;
-        answer.map(tokens).map_err(|error| grant_error(error, noted.get()))
+        answer.map(tokens).map_err(|error| {
+            let lost = match (&error, noted.get()) {
+                (_, Some(noted)) => matches!(noted, AccountError::Unreachable(_)),
+                (RequestTokenError::Request(HttpClientError::Reqwest(error)), None) => !error.is_connect(),
+                _ => false,
+            };
+            let error = grant_error(error, noted.get());
+            match lost {
+                true => Unrefreshed::AnswerLost(error),
+                false => Unrefreshed::Failed(error),
+            }
+        })
     }
 
     // RFC 7009 by hand: oauth2 refuses a revocation URL that is not https. A refusal keeps only a standard error code:
@@ -224,6 +250,12 @@ impl OAuth {
     }
 }
 
+enum Unrefreshed {
+    // The request may have reached the server.
+    AnswerLost(AccountError),
+    Failed(AccountError),
+}
+
 // oauth2 keeps neither the status nor the headers of an error answer, so a 429 is noted here, and a 5xx, whose body
 // may be a proxy's page, keeps its status for the caller's backoff. A server that sends no answer within `within` is
 // noted as out of reach.
@@ -239,11 +271,13 @@ async fn execute(
         .headers(parts.headers)
         .body(body)
         .send();
-    let Ok(sent) = tokio::time::timeout(within, sent).await else {
+    let deadline = tokio::time::Instant::now() + within;
+    let silent = |_| {
         let detail = format!("no answer within {within:?}");
         drop(noted.set(AccountError::Unreachable(detail.clone())));
-        return Err(HttpClientError::Other(detail));
+        HttpClientError::Other(detail)
     };
+    let sent = tokio::time::timeout_at(deadline, sent).await.map_err(silent)?;
     let mut response = sent.map_err(Box::new)?;
     let status = response.status();
     if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
@@ -261,7 +295,11 @@ async fn execute(
     }
     // A server the person typed in answers here before anything vouches for it, so its answer is cut off at the cap.
     let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(Box::new)? {
+    while let Some(chunk) = tokio::time::timeout_at(deadline, response.chunk())
+        .await
+        .map_err(silent)?
+        .map_err(Box::new)?
+    {
         if body.len() + chunk.len() > TOKEN_ANSWER_LIMIT {
             return Err(HttpClientError::Other(format!(
                 "the answer is larger than {TOKEN_ANSWER_LIMIT} bytes"
@@ -462,5 +500,86 @@ mod tests {
             matches!(&refused, AccountError::Refused { status: 502, code, .. } if code == "http_502"),
             "{refused:?}"
         );
+    }
+
+    // The first request spends the token and its answer comes only once the second was sent, which gets the same
+    // replacement with another access token.
+    #[tokio::test]
+    async fn a_late_answer_to_a_refresh_sent_again_is_never_taken() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
+        let base = format!("http://{}", listener.local_addr().expect("its address"));
+        let (heard, requests) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let answer = |stream: &mut std::net::TcpStream, access: &str| {
+                let body = format!(r#"{{"access_token":"{access}","token_type":"Bearer","refresh_token":"r1"}}"#);
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            };
+            let asked = || {
+                let (mut stream, _) = listener.accept().expect("a request");
+                let mut request = [0; 4096];
+                let mut read = 0;
+                while !String::from_utf8_lossy(&request[..read]).contains("refresh_token=r0") {
+                    read += stream.read(&mut request[read..]).expect("its body");
+                }
+                heard.send(()).expect("the test");
+                stream
+            };
+            let mut first = asked();
+            let mut second = asked();
+            answer(&mut first, "late");
+            std::thread::sleep(Duration::from_millis(50));
+            answer(&mut second, "a1");
+        });
+        let endpoints = Endpoints::new(&base, &format!("{base}/v2")).expect("the endpoints");
+        let oauth = OAuth::new(AppClient::LINUX, &endpoints, reqwest::Client::new())
+            .expect("a client")
+            .answering_within(Duration::from_millis(600));
+
+        let answered = oauth.refresh(&SecretString::from("r0")).await.expect("the tokens");
+
+        assert_eq!(answered.access.expose_secret(), "a1");
+        assert_eq!(answered.refresh.as_ref().map(ExposeSecret::expose_secret), Some("r1"));
+        assert_eq!(requests.try_iter().count(), 2);
+    }
+
+    // The first request spends the token and is never answered; the server gives the second the same replacement.
+    #[tokio::test]
+    async fn a_refresh_the_server_never_answers_is_sent_again_within_the_grace() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
+        let base = format!("http://{}", listener.local_addr().expect("its address"));
+        std::thread::spawn(move || {
+            let mut silent = Vec::new();
+            for (index, stream) in listener.incoming().flatten().enumerate() {
+                if index == 0 {
+                    silent.push(stream);
+                    continue;
+                }
+                let mut stream = stream;
+                let _ = stream.read(&mut [0; 4096]);
+                let body = r#"{"access_token":"a1","token_type":"Bearer","refresh_token":"r1"}"#;
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        let endpoints = Endpoints::new(&base, &format!("{base}/v2")).expect("the endpoints");
+        let oauth = OAuth::new(AppClient::LINUX, &endpoints, reqwest::Client::new())
+            .expect("a client")
+            .answering_within(Duration::from_millis(400));
+
+        let answered = oauth.refresh(&SecretString::from("r0")).await;
+
+        let next = answered.ok().and_then(|tokens| tokens.refresh);
+        assert_eq!(
+            next.map(|token| token.expose_secret().to_owned()).as_deref(),
+            Some("r1")
+        );
+        assert!(ANSWER_TIMEOUT * 3 / 2 < Duration::from_secs(30));
     }
 }

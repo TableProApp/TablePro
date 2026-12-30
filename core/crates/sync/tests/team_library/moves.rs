@@ -19,6 +19,7 @@ use tablepro_sync::api::team_library::{
     LibraryPlace, QueryCopy, QueryMove, QueryMoveAnswer, QueryMoveKeep, QueryMoveSeen, QueryMoveState, QueryMoveStatus,
     QueryMoved, TeamEdit, TeamItemRef, TeamLibraryControl, TeamPublish, TeamQuery,
 };
+use tablepro_sync::api::transport::TransportError;
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::ScopeOwner;
 use uuid::Uuid;
@@ -470,6 +471,23 @@ async fn a_member_s_move_is_refused_before_anything_is_written() {
 }
 
 #[tokio::test]
+async fn a_move_the_server_refuses_at_the_start_changes_nothing() {
+    let server = team_server(Role::Editor);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = mac_with_query(&server, dir.path()).await;
+    plant(&server, team(), Kind::LibraryQuery, 4, revenue("select 4"));
+    mac.device.sync().await;
+    let mac = mac.reopen(&server, "dev_mac", dir.path()).await;
+    server.fail_next(TransportError::SeatRequired);
+
+    let refused = mac.device.sync.move_queries(moving(MINE, ours(), &[(QUERY, 3)])).await;
+
+    assert_eq!(refused.unwrap_err().code(), "sync.seat_required");
+    assert_eq!(mine(&mac).await.len(), 1);
+    assert!(rows(&mac).is_empty());
+}
+
+#[tokio::test]
 async fn a_role_lost_while_the_move_waits_gives_the_query_back() {
     let server = team_server(Role::Editor);
     let dir = tempfile::tempdir().unwrap();
@@ -673,24 +691,6 @@ async fn a_query_leaves_the_team_only_once_personal_sync_has_it() {
     assert_eq!((begun.moved, begun.waiting, in_store), (0, 1, 1));
     assert_eq!(sql_in(&server, team(), 3), None);
     assert_eq!(mine(&mac).await.len(), 1);
-}
-
-#[tokio::test]
-async fn with_personal_sync_elsewhere_the_copy_on_this_mac_is_enough() {
-    let server = team_server(Role::Editor);
-    let dir = tempfile::tempdir().unwrap();
-    let mac = Mac::teams_only(&server, "dev_mac", dir.path()).await;
-    save(&mac, Vec::new(), vec![personal_query(3, "Revenue", "select 1", None)]).await;
-
-    let into = run(&mac, moving(MINE, ours(), &[(QUERY, 3)])).await;
-    let gone = mine(&mac).await;
-    let out = run(&mac, moving(ours(), MINE, &[(QUERY, 3)])).await;
-    mac.device.sync().await;
-
-    assert_eq!((into, out), (moved(1), moved(1)));
-    assert!(gone.is_empty());
-    assert_eq!(mine(&mac).await.len(), 1);
-    assert_eq!(sql_in(&server, team(), 3), None);
 }
 
 #[tokio::test]

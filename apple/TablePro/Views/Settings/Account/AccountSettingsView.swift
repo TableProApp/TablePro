@@ -14,7 +14,7 @@ internal struct AccountSettingsView: View {
                 identity: content.identity,
                 signedInWithLicenseKey: content.signedInWithLicenseKey,
                 canRefresh: content.canRefresh,
-                removedFromAccount: content.removedFromAccount
+                signedOutNotice: content.signedOutNotice
             )
 
             AccountServerSection(model: model, content: content)
@@ -65,7 +65,7 @@ private struct AccountIdentitySection: View {
     let identity: AccountSettingsContent.Identity
     let signedInWithLicenseKey: Bool
     let canRefresh: Bool
-    let removedFromAccount: Bool
+    let signedOutNotice: AccountSettingsContent.SignedOutNotice?
 
     var body: some View {
         Section {
@@ -190,11 +190,24 @@ private struct AccountIdentitySection: View {
 
         signInFailure
 
-        if removedFromAccount {
+        switch signedOutNotice {
+        case .removedFromAccount:
             AccountFailureLine(
                 message: String(localized: "This Mac was removed from your account. Sign in again to use it here."),
                 identifier: "account-removed"
             )
+        case .refused:
+            AccountFailureLine(
+                message: String(localized: "You were signed out because the server no longer accepts this sign-in. Sign in again."),
+                identifier: "account-refused"
+            )
+        case .otherCopy:
+            AccountFailureLine(
+                message: String(localized: "Signed out in another copy of TablePro."),
+                identifier: "account-signed-out-elsewhere"
+            )
+        case nil:
+            EmptyView()
         }
 
         if server.isProduction, server.othersAllowed {

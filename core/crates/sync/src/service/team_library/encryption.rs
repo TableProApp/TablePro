@@ -17,10 +17,13 @@ use crate::api::error::SyncError;
 use crate::api::ids::{RecordKey, ScopeName};
 use crate::api::key_flows::{KeyState, LockCause};
 use crate::api::scopes::{LibraryInfo, LibraryState, ScopesBody};
-use crate::api::state::{BaseRow, HeldReason, HeldRow, Row, RowRange, Table};
+use crate::api::state::{BaseRow, HeldReason, HeldRow, PushWait, Row, RowRange, Table};
 use crate::api::team_encryption::{TeamAccess, TeamEncryption};
 use crate::api::team_library::{LibraryPlace, TeamLibraryError};
 use crate::api::transport::TransportError;
+
+// The person has not said yet whether this account takes the data of the last one (0073), so nothing personal goes up.
+const ACCOUNT_CHOICE: &str = "sync.account_choice";
 
 fn required_after_ms(library: &LibraryInfo) -> Option<i64> {
     let at = library.required_after.as_deref()?;
@@ -177,7 +180,7 @@ impl ServiceSync {
                 None if behind_key_change == Some(Start::Over) => TeamAccess::RestartHeld,
                 None if behind_key_change == Some(Start::Next) => TeamAccess::KeyStopped,
                 None if self.keys.team_needs_update(team).await? => TeamAccess::UpdateNeeded,
-                None if rotation_due && self.keys.team_rotation_blocked(team).await? => TeamAccess::RotationBlocked,
+                None if self.keys.team_rotation_blocked(team).await? => TeamAccess::RotationBlocked,
                 None if rotation_due => TeamAccess::RotationDue,
                 None => TeamAccess::Ready,
             });
@@ -232,8 +235,11 @@ impl ServiceSync {
         let code = match access {
             TeamAccess::KeyEnded => TeamLibraryError::KeyEnded.code(),
             TeamAccess::KeyStopped => TeamLibraryError::KeyStopped.code(),
-            TeamAccess::RestartHeld => TeamLibraryError::NotConfirmed.code(),
+            TeamAccess::RestartHeld | TeamAccess::WaitingForConfirmation => TeamLibraryError::NotConfirmed.code(),
+            TeamAccess::NoTeamKey => TeamLibraryError::NoTeamKey.code(),
             TeamAccess::RotationDue => ROTATION_DUE,
+            TeamAccess::RotationBlocked => TeamLibraryError::RotationBlocked.code(),
+            TeamAccess::UpdateNeeded => TeamLibraryError::UpdateNeeded.code(),
             _ => {
                 return Ok(self
                     .problem(scope)
@@ -259,6 +265,7 @@ impl ServiceSync {
             KeyState::InteractiveSignInRequired => TransportError::InteractiveSignInRequired.code(),
             // The plan syncs no personal data, so the copy would be on this computer alone.
             KeyState::NotIncluded => TeamLibraryError::OnlyOnThisComputer.code(),
+            _ if matches!(self.own_push_wait().await?, Some(PushWait::AccountChoice { .. })) => ACCOUNT_CHOICE,
             _ => {
                 let info = body.and_then(|body| body.scopes.iter().find(|info| info.scope == ScopeName::Personal));
                 return Ok(match info {

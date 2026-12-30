@@ -29,7 +29,7 @@ private func save(_ name: String, in library: ConnectionLibrary) async throws ->
         port: 5_432,
         database: "app",
         username: "",
-        integratedAuth: false,
+        authMode: .password,
         tls: TlsSettings(mode: .disable, caFile: nil, clientCertificate: nil, clientKey: nil, serverName: nil),
         ssh: nil,
         safeMode: .silent,

@@ -17,13 +17,13 @@ const DEVICE_PAGES: usize = 10;
 
 impl Account {
     pub async fn profile(&self) -> Result<Profile, AccountError> {
-        let mut session = self.inner.session.lock().await;
+        let mut session = self.session().await;
         let fetched = self.fetch_profile(&mut session).await;
         self.ended_by(&mut session, fetched).await
     }
 
     pub async fn devices(&self) -> Result<Vec<Device>, AccountError> {
-        let mut session = self.inner.session.lock().await;
+        let mut session = self.session().await;
         let fetched = self.fetch_devices(&mut session).await;
         self.ended_by(&mut session, fetched).await
     }
@@ -31,7 +31,7 @@ impl Account {
     // Over the device limit, the refresh gives the freed slot to this device, and its error is the caller's.
     pub async fn remove_device(&self, device_id: &str) -> Result<(), AccountError> {
         {
-            let mut session = self.inner.session.lock().await;
+            let mut session = self.session().await;
             let removed = self.delete_device(&mut session, device_id).await;
             self.ended_by(&mut session, removed).await?;
         }

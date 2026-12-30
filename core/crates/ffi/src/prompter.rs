@@ -27,6 +27,10 @@ pub enum PromptPurposeTag {
     DatabasePassword {
         reason: PromptReasonTag,
     },
+    // A Microsoft Entra ID access token, which is kept as the connection's password.
+    AccessToken {
+        reason: PromptReasonTag,
+    },
     // An encrypted database file's key, which is kept as the connection's password.
     FileKey {
         path: String,
@@ -146,6 +150,7 @@ impl From<PromptPurpose> for PromptPurposeTag {
     fn from(purpose: PromptPurpose) -> Self {
         match purpose {
             PromptPurpose::DatabasePassword { reason } => Self::DatabasePassword { reason: reason.into() },
+            PromptPurpose::AccessToken { reason } => Self::AccessToken { reason: reason.into() },
             PromptPurpose::FileKey { path, reason } => Self::FileKey {
                 path: path.display().to_string(),
                 reason: reason.into(),

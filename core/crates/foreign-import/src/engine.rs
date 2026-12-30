@@ -26,6 +26,8 @@ enum Shown {
         field: &'static str,
         values: &'static [&'static str],
         field_default: &'static str,
+        // A second picker that must stand on its default too.
+        and_default: Option<(&'static str, &'static str)>,
     },
 }
 
@@ -55,6 +57,7 @@ const TRINO_TOKEN: PasswordField = PasswordField {
         field: "trinoAuthMethod",
         values: &["jwt"],
         field_default: "password",
+        and_default: None,
     },
 };
 
@@ -115,6 +118,7 @@ const ENGINES: &[Engine] = &[
                     field: "mssqlAuthMethod",
                     values: &["windows"],
                     field_default: "sql",
+                    and_default: None,
                 },
             },
             PasswordField {
@@ -123,6 +127,7 @@ const ENGINES: &[Engine] = &[
                     field: "mssqlAuthMethod",
                     values: &["entra"],
                     field_default: "sql",
+                    and_default: Some(("entraSignIn", "browser")),
                 },
             },
         ],
@@ -170,6 +175,7 @@ const ENGINES: &[Engine] = &[
                 field: "sdbAuthLevel",
                 values: &["token"],
                 field_default: "root",
+                and_default: None,
             },
         }],
     ),
@@ -235,9 +241,11 @@ pub(crate) fn hides_built_in_password(engine: &str, fields: &BTreeMap<String, St
                 field: gate,
                 values,
                 field_default,
+                and_default,
             } => {
-                let current = fields.get(gate).map_or(field_default, String::as_str);
-                values.contains(&current)
+                let current = |field: &str, default| fields.get(field).map_or(default, String::as_str);
+                values.contains(&current(gate, field_default))
+                    && and_default.is_none_or(|(field, default)| current(field, default) == default)
             }
         })
 }
@@ -387,6 +395,14 @@ mod tests {
         assert!(hides_built_in_password(
             "SQL Server",
             &fields(&[("mssqlAuthMethod", "entra")])
+        ));
+        assert!(hides_built_in_password(
+            "SQL Server",
+            &fields(&[("mssqlAuthMethod", "entra"), ("entraSignIn", "browser")])
+        ));
+        assert!(!hides_built_in_password(
+            "SQL Server",
+            &fields(&[("mssqlAuthMethod", "entra"), ("entraSignIn", "token")])
         ));
         assert!(!hides_built_in_password(
             "SQL Server",

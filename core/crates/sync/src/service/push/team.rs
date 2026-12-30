@@ -260,12 +260,10 @@ impl ServiceSync {
         code: &str,
         always: bool,
     ) -> Result<AfterPush, SyncError> {
-        let waiting = self
-            .team_diff(scope)
-            .await?
-            .iter()
-            .filter(|unsent| unsent.state != UnsentState::Conflict)
-            .count();
+        let unsent = self.team_diff(scope).await?;
+        let passwords = self.passwords_alone(scope, &unsent).await?.len();
+        let items = unsent.iter().filter(|unsent| unsent.state != UnsentState::Conflict);
+        let waiting = items.count() + passwords;
         if waiting > 0 || always {
             tracing::debug!(code, waiting, "a team's items wait");
             ctx.report.team_problems.insert(scope, code.to_owned());

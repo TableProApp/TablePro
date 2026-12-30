@@ -43,6 +43,8 @@ nonisolated internal enum AccountSignOutCause: Equatable, Sendable {
     case refreshRefused
     case deviceRevoked
     case serverChanged
+    // Another copy of the app signed out, or signed in to another account.
+    case otherCopy
 }
 
 // What the core holds about the account, read on its listener's thread and published on the main actor.
@@ -163,6 +165,12 @@ nonisolated internal protocol AccountBackend: AnyObject, Sendable {
     // The bearer the Swift Team Library and share clients send, and where to.
     func accessToken() async throws(AccountError) -> AccountAccessToken
     func accessTokenRejected(_ token: String) async
+
+    // For the quit: no refresh of the sign-in starts from now on, and the one in flight gets up to two seconds to
+    // reach the Keychain, or the next launch would start signed out.
+    func finishRefresh() async
+    // Returns once a refresh of the sign-in runs, or once none does; false when that cannot be told.
+    func waitForRefresh(running: Bool) async -> Bool
 
     // The managed values read again. When they no longer allow the server signed in to, the core calls it no more
     // until the next launch (core/docs/decisions/0055-managed-policies-for-the-sync-provider-and-tablepro-app-traffic.md).

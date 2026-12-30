@@ -808,10 +808,10 @@ struct AccountKeysModelTests {
         #expect(model.actionFailure?.title == String(localized: "Approval Taken Back"))
     }
 
-    @Test("A wrong recovery key, a device still on its row and an earlier change each read by their own words")
+    @Test("A wrong recovery key, keys a restore lost, a device still on its row and an earlier change each read by their own words")
     func keyFlowRefusalsReadByCode() {
         let generic = AccountKeysText.message(for: FakeAccountKeyFlows.failure("sync.surprise"))
-        for code in ["sync.wrong_recovery_key", "sync.key_device_held", "sync.earlier_change_applied"] {
+        for code in ["sync.wrong_recovery_key", "sync.keys_not_restored", "sync.key_device_held", "sync.earlier_change_applied"] {
             let words = AccountKeysText.message(for: FakeAccountKeyFlows.failure(code))
             #expect(!words.contains(code))
             #expect(words != generic)

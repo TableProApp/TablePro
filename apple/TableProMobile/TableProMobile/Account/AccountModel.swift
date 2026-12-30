@@ -33,13 +33,19 @@ final class AccountModel: AccountBackendListener {
 
     @ObservationIgnored private var backend: (any AccountBackend)?
     @ObservationIgnored private let opener: Opener
+    @ObservationIgnored private let refreshAssertion: AccountRefreshAssertion
     @ObservationIgnored private var configuration: ManagedAppConfiguration
     // Every reading reaches the core in order, so one that stops the server is never overtaken by an older one.
     @ObservationIgnored private let readings: AsyncStream<ManagedPolicyArg>
     @ObservationIgnored private let reader: AsyncStream<ManagedPolicyArg>.Continuation
 
-    init(configuration: ManagedAppConfiguration = .unmanaged, opener: @escaping Opener) {
+    init(
+        configuration: ManagedAppConfiguration = .unmanaged,
+        asserter: BackgroundTaskAsserting = UIApplication.shared,
+        opener: @escaping Opener
+    ) {
         self.configuration = configuration
+        refreshAssertion = AccountRefreshAssertion(asserter: asserter)
         self.opener = opener
         (readings, reader) = AsyncStream.makeStream(of: ManagedPolicyArg.self)
     }
@@ -65,6 +71,10 @@ final class AccountModel: AccountBackendListener {
                 for await policy in readings {
                     await opened.applyPolicy(policy)
                 }
+            }
+            let refreshAssertion = refreshAssertion
+            Task {
+                await refreshAssertion.follow(opened)
             }
             Task {
                 await opened.waitUntilRestored()

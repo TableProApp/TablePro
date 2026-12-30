@@ -342,7 +342,7 @@ impl ServiceTransport for FakeClient {
         // ends a pending reset only under the DSK its `key.reset` names (0051, Sign Out).
         let key = super::push::proof_key(&Proof::Dpop(proof.clone()));
         if self.approval(&state, &Proof::Dpop(proof)) == Approval::Approved {
-            state.approved.remove(&self.device_row);
+            state.release(&self.device_row);
         }
         if let Some(key) = key {
             end_resets_proposed_under(&mut state, self.account, &key);
@@ -403,7 +403,7 @@ impl ServiceTransport for FakeClient {
         if held != expected {
             return Err(TransportError::KeyDeviceChanged);
         }
-        state.approved.remove(&device);
+        state.release(&device);
         state.removed_rows.insert(device.clone());
         state.stopped.retain(|(_, row), _| *row != device);
         Ok(ClearedKeyDevice::Said(held))
@@ -481,11 +481,11 @@ impl ServiceTransport for FakeClient {
 
 // A row holds the key device whose certificate names the DSK `approve` gave it.
 fn row_key_device(state: &State, account: AccountId, row: &DeviceRowId) -> Option<KeyDeviceId> {
-    let dsk = state.approved.get(row)?;
+    let dsk = state.held_dsk(row)?;
     let records = state.scopes.get(&ScopeOwner::Personal(account))?;
     records.records.values().find_map(|record| {
         let fields = record.fields.as_ref()?;
-        if record.kind.as_str() != "key.device" || super::push::key_field(fields, "dsk") != Some(*dsk) {
+        if record.kind.as_str() != "key.device" || super::push::key_field(fields, "dsk") != Some(dsk) {
             return None;
         }
         match KeyRecordId::parse(KeyKind::Device, &record.record_id).ok()? {

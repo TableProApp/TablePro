@@ -84,14 +84,30 @@ internal struct AccountSettingsContent: Equatable {
         case notVerified
     }
 
+    // A sign-in that ended without the person asking.
+    enum SignedOutNotice: Equatable {
+        // The server removed this Mac's row (core ADR 0056, A locked device).
+        case removedFromAccount
+        case refused
+        case otherCopy
+
+        init?(_ cause: AccountSignOutCause?) {
+            switch cause {
+            case .deviceRevoked: self = .removedFromAccount
+            case .refreshRefused: self = .refused
+            case .otherCopy: self = .otherCopy
+            case .user, .serverChanged, nil: return nil
+            }
+        }
+    }
+
     static let expiryWarning: TimeInterval = 3 * 24 * 60 * 60
 
     let identity: Identity
     // The sign-in came from this Mac's license key: TablePro Sync, end-to-end keys and team management need the
     // account's own sign-in, which replaces it (core ADR 0112).
     let signedInWithLicenseKey: Bool
-    // The server removed this Mac's row, which ended its sign-in (core ADR 0056, A locked device).
-    let removedFromAccount: Bool
+    let signedOutNotice: SignedOutNotice?
     let notices: [Notice]
     let showsPlan: Bool
     let plans: [PlanRow]
@@ -133,7 +149,7 @@ internal struct AccountSettingsContent: Equatable {
         return AccountSettingsContent(
             identity: identity(state: state, profile: profile),
             signedInWithLicenseKey: state.isSignedIn && state.signInMethod == .licenseKey,
-            removedFromAccount: !state.isSignedIn && entitlement == nil && state.signedOutBy == .deviceRevoked,
+            signedOutNotice: state.isSignedIn || entitlement != nil ? nil : SignedOutNotice(state.signedOutBy),
             notices: notices(state: state, plans: plans, isDeviceLimit: isDeviceLimit, now: now),
             showsPlan: showsPlan,
             plans: plans,

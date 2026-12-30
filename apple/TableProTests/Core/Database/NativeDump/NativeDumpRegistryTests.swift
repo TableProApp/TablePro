@@ -495,6 +495,14 @@ struct NativeDumpRegistryTests {
         }
     }
 
+    @Test("A SQL Server connection that signs in with Microsoft Entra ID is not offered a dump")
+    func entraConnectionIsUnsupported() {
+        var sqlServer = connection(type: .mssql, host: "db", port: 1_433, database: "app", username: "sa")
+        #expect(NativeDumpRegistry.supports(sqlServer, localFilePath: nil))
+        sqlServer.additionalFields["mssqlAuthMethod"] = "entra"
+        #expect(!NativeDumpRegistry.supports(sqlServer, localFilePath: nil))
+    }
+
     // A libSQL connection to a Turso URL has no local file, so `sqlite3` cannot reach it at all.
     // Answering by type alone is what offered Backup Dump on one and wrote nothing.
     @Test("A connection with no local file is not offered a dump")

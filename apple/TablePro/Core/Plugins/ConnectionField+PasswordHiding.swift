@@ -20,7 +20,8 @@ extension Sequence where Element == ConnectionField {
         when flag: (ConnectionField) -> Bool
     ) -> Bool {
         contains { field in
-            guard field.section == .authentication, flag(field) else { return false }
+            // A row that isn't shown keeps the value it had, which decides nothing until it shows again.
+            guard field.section == .authentication, flag(field), isVisible(field, forValues: values) else { return false }
             switch field.fieldType {
             case .toggle:
                 return values[field.id] == "true"
@@ -28,7 +29,7 @@ extension Sequence where Element == ConnectionField {
                 let value = values[field.id] ?? field.defaultValue
                 return value != field.defaultValue
             default:
-                return isVisible(field, forValues: values)
+                return true
             }
         }
     }
@@ -55,6 +56,19 @@ extension Sequence where Element == ConnectionField {
         let path = visited.union([field.id])
         guard let controller, !path.contains(controller.id) else { return true }
         return isVisible(controller, forValues: values, visited: path)
+    }
+}
+
+extension Collection where Element == ConnectionField {
+    func signsInWithEntraBrowser(forValues values: [String: String]) -> Bool {
+        contains { $0.id == EntraField.clientId && isVisible($0, forValues: values) }
+    }
+
+    func takesEntraAccessToken(forValues values: [String: String]) -> Bool {
+        guard let signIn = first(where: { $0.id == EntraField.signIn }), isVisible(signIn, forValues: values) else {
+            return false
+        }
+        return EntraSignInMethod(fields: values) == .token
     }
 }
 

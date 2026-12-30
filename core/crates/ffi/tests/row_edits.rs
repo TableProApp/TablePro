@@ -9,10 +9,10 @@ use std::sync::Arc;
 
 use secrecy::SecretString;
 use tablepro_ffi::{
-    CellEdit, ChangeSummaryInfo, ConnectionRecord, ConnectionSecrets, Core, DatabaseSession, EditLock, EditStart,
-    FileOpenRequest, HostConfig, HostSecretError, HostSecrets, ProfileKindTag, ResultSet, RowSaveOutcome, RunListener,
-    RunOutcome, RunSettings, SafeModeTag, SaveGate, SecretDeletionTag, SecretItemTag, SecretKindTag, TableEditor,
-    TableName, TlsModeTag, TlsSettings, ValueKind,
+    AuthModeTag, CellEdit, ChangeSummaryInfo, ConnectionRecord, ConnectionSecrets, Core, DatabaseSession, EditLock,
+    EditStart, FileOpenRequest, HostConfig, HostSecretError, HostSecrets, ProfileKindTag, ResultSet, RowSaveOutcome,
+    RunListener, RunOutcome, RunSettings, SafeModeTag, SaveGate, SecretDeletionTag, SecretItemTag, SecretKindTag,
+    TableEditor, TableName, TlsModeTag, TlsSettings, ValueKind,
 };
 
 struct NoSecrets;
@@ -161,7 +161,7 @@ async fn saved(core: &Core, path: &Path, safe_mode: SafeModeTag) -> Arc<Database
         port: 0,
         database: path.display().to_string(),
         username: String::new(),
-        integrated_auth: false,
+        auth_mode: AuthModeTag::Password,
         tls: TlsSettings {
             mode: TlsModeTag::Disable,
             ca_file: None,

@@ -220,6 +220,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             await VaultDatabaseCredentials.shared.revokeAllLeases()
             // Once the quit is decided, so a Cancel never waits on it.
             await SyncProviderCoordinator.shared.flushBeforeQuit()
+            await AccountServices.shared.finishRefreshBeforeQuit()
             NSApp.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater

@@ -7,16 +7,17 @@ use tablepro_records::Kind;
 
 use super::super::keys::Opens;
 use super::super::sealed::{Place, is_sealed};
-use super::super::{PassCtx, ServiceSync, begin};
+use super::super::{Adoption, PassCtx, ServiceSync, begin};
 use super::Pull;
 use super::commit::PageWrites;
 use super::waiting::held;
 use crate::api::adapter::RecordAdapter;
 use crate::api::error::SyncError;
-use crate::api::ids::{RecordKey, ScopeName};
+use crate::api::ids::{KindName, RecordKey, ScopeName};
 use crate::api::scopes::ScopeInfo;
 use crate::api::state::{HeldReason, Row, RowRange, ScopeRow, Table};
 use crate::api::transport::PulledRecord;
+use crate::engine::MY_QUERIES;
 
 impl ServiceSync {
     // Caught up: the key objects as one set, then the envelopes, then the bases the server no longer holds go, so what
@@ -68,7 +69,8 @@ impl ServiceSync {
             .collect();
         self.take_sealed(pull, adapters, sealed, &mut writes, &mut opened)
             .await?;
-        // Before approval a personal pull serves key objects only: it settles no base, store or epoch.
+        // Before approval a personal pull serves key objects only: it settles no base or store, and leaves the refill
+        // open.
         let whole = (pull.scope != ScopeName::Personal || info.approved == Some(true)) && !pull.keys_only;
         if whole {
             self.refill_from_floors(pull, adapters, &mut writes).await?;
@@ -119,15 +121,9 @@ impl ServiceSync {
                 }));
             }
             writes.undeferred.extend(self.deferred_unseen(pull).await?);
-            if row.refill {
-                if !unchecked {
-                    ctx.adopt.push((pull.scope, ctx.body.epoch, info.epochs.clone()));
-                }
-            } else {
-                row.epoch = Some(ctx.body.epoch);
-                row.lineage.clone_from(&info.epochs);
-            }
+            writes.cut_short = self.removals_read_again(pull).await?;
         }
+        meet_epoch(ctx, pull, row, info, whole, unchecked);
         if !writes.is_empty() || *row != before {
             self.commit_page(writes, Some(row)).await?;
         }
@@ -135,6 +131,21 @@ impl ServiceSync {
             ctx.snapshots_done.insert(pull.scope);
         }
         Ok(())
+    }
+
+    // A pull that read a kind to its end has settled each removal an earlier one left. A row kept past it would make the
+    // person's own deletion of a query saved again later read as the pull's.
+    pub(super) async fn removals_read_again(&self, pull: &Pull) -> Result<Vec<RecordKey>, SyncError> {
+        let mut keys = Vec::new();
+        if pull.scope == ScopeName::Personal {
+            for kind in MY_QUERIES {
+                if pull.reading.contains(&KindName::of(kind)) {
+                    let left = self.removals_cut_short(kind).await?;
+                    keys.extend(left.into_iter().map(|base| base.key));
+                }
+            }
+        }
+        Ok(keys)
     }
 
     // Copies a refill kept for a kind that was off, which a snapshot reading that kind no longer serves: what they
@@ -178,5 +189,27 @@ impl ServiceSync {
                     .contains(&(key.kind.as_str().to_owned(), key.record_id.clone()))
             })
             .collect())
+    }
+}
+
+// The epoch a snapshot read. A first one takes it at once, a refill once the key objects went back, and a keys-only one
+// with the refill left open.
+fn meet_epoch(ctx: &mut PassCtx, pull: &Pull, row: &mut ScopeRow, info: &ScopeInfo, whole: bool, unchecked: bool) {
+    let epoch = ctx.body.epoch;
+    if whole && !row.refill {
+        row.epoch = Some(epoch);
+        row.lineage.clone_from(&info.epochs);
+    } else if whole && !unchecked {
+        ctx.adopt.push(Adoption {
+            scope: pull.scope,
+            epoch,
+            whole: Some(info.epochs.clone()),
+        });
+    } else if !whole && pull.keys_only && row.refill && row.epoch != Some(epoch) {
+        ctx.adopt.push(Adoption {
+            scope: pull.scope,
+            epoch,
+            whole: None,
+        });
     }
 }
