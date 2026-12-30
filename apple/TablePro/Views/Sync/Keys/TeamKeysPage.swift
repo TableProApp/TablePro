@@ -402,7 +402,7 @@ private struct TeamMembersSection: View {
                 Button(String(localized: "Compare Again…")) { model.sheet = .confirm(member) }
                     .fixedSize()
                     .disabled(model.work != nil)
-                    .accessibilityLabel(Text(String(format: String(localized: "Compare %@'s words again"), member.displayName)))
+                    .accessibilityLabel(Text(String(format: String(localized: "Compare %@'s Words Again"), member.displayName)))
             case .compareKeyChange:
                 Button(String(localized: "Compare…")) { model.sheet = .keyChange(member) }
                     .fixedSize()

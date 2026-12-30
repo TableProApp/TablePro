@@ -20614,6 +20614,9 @@
         }
       }
     },
+    "%@'s words don't match" : {
+
+    },
     "%@'s words match" : {
       "localizations" : {
         "fr" : {
@@ -79857,6 +79860,16 @@
         }
       }
     },
+    "Ask %@ to check their own words under Settings > Account > Teams > %@ > Show My Words, then compare them with these." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Ask %1$@ to check their own words under Settings > Account > Teams > %2$@ > Show My Words, then compare them with these."
+          }
+        }
+      }
+    },
     "Ask %@ to read the six words under Settings > Account > Teams > %@ > Show My Words. Confirm only if they match these." : {
       "localizations" : {
         "en" : {
@@ -122260,6 +122273,9 @@
         }
       }
     },
+    "Compare %@'s Words Again" : {
+
+    },
     "Compare again, or exclude the tables not compared yet: %@." : {
       "localizations" : {
         "fr" : {
@@ -122299,6 +122315,9 @@
           }
         }
       }
+    },
+    "Compare Again…" : {
+
     },
     "Compare each member's words with them. Only those whose words match get the new key." : {
       "localizations" : {
@@ -149667,6 +149686,9 @@
           }
         }
       }
+    },
+    "Couldn't Save That the Words Don't Match" : {
+
     },
     "Couldn't Save the Change" : {
       "localizations" : {
@@ -252021,6 +252043,9 @@
           }
         }
       }
+    },
+    "Left out because their words didn't match: %@. Compare again on the team page." : {
+
     },
     "Left out of the INSERT, so the server fills it or leaves it NULL." : {
       "localizations" : {
@@ -487292,6 +487317,12 @@
         }
       }
     },
+    "Their words didn't match when you compared them" : {
+
+    },
+    "Their words didn't match when you compared them, so this Mac shares nothing with them until they do." : {
+
+    },
     "Theme" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -503639,6 +503670,9 @@
 
     },
     "This Mac shares its 1 item again under the new key." : {
+
+    },
+    "This Mac shares nothing with them until their words match. Ask them to check their own words, then compare again. If they still don't match, someone may be standing in for them: tell the person who runs your TablePro server." : {
 
     },
     "This Mac signed in with a license key" : {
