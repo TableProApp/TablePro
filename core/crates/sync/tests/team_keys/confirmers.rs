@@ -1,7 +1,7 @@
 // Who confirms whom: the teams a reset would leave with no one to confirm this account again (0106), and the person
 // whose words didn't match (0056, Pins).
 
-use tablepro_sync::api::ids::AccountId;
+use tablepro_keys::encoding::AccountId;
 use tablepro_sync::api::key_flows::{AccountFlows, MemberKeyStatus, ResetFlows, TeamFlows};
 use tablepro_sync::api::scopes::Role;
 
