@@ -67,6 +67,7 @@ impl ServiceSync {
         let shown = self.team_items(scope).await?;
         // The app listed My Queries before this call, so a move the first pass ends is still one its list knows nothing of.
         let moving = self.live_rows().await?;
+        let before = self.team_local(scope).await?;
         let first = self.run_pass(PassReason::Person).await;
         self.signed_in()?;
         let session = self.session.lock().await;
@@ -82,6 +83,9 @@ impl ServiceSync {
         view.mine = self.mine_in_conflict(scope).await?;
         view.contested = self.contested_in(scope).await?;
         let rows = self.live_rows().await?;
+        view.published = before.published;
+        view.held_back = self.held_back(scope).await?;
+        view.elsewhere = self.placed_outside(scope).await?;
         view.moving = moving.into_iter().chain(rows.iter().cloned()).collect();
         let targets = secret_targets(&view, &shown, secrets);
         let Plan {

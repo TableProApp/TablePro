@@ -10,6 +10,7 @@ use tablepro_records::Kind;
 use tablepro_records::envelope::SecretKind;
 use tablepro_storage::TeamLibraryKind;
 use tablepro_sync::api::control::{ConflictChoice, SyncControl};
+use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{RecordKey, ScopeName};
 use tablepro_sync::api::key_flows::{RecordBody, RecordToOpen, RecordToSeal, TeamFlows};
 use tablepro_sync::api::scopes::{LibraryState, Role};
@@ -17,8 +18,8 @@ use tablepro_sync::api::state::{
     FloorCopy, HeldReason, HeldRow, KeyVersionState, Row, RowKey, RowRange, StoppedCause, Table,
 };
 use tablepro_sync::api::team_library::{
-    LibraryPlace, QueryMove, QueryMoveAnswer, QueryMoveKeep, QueryMoveState, TeamConnection, TeamFolder, TeamItemRef,
-    TeamLibraryControl, TeamPublish, TeamQuery, TeamSecret, TeamSecrets,
+    LibraryPlace, QueryMove, QueryMoveAnswer, QueryMoveKeep, QueryMoveState, TeamConnection, TeamEdit, TeamFolder,
+    TeamItemRef, TeamLibraryControl, TeamPublish, TeamQuery, TeamSecret, TeamSecrets,
 };
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::{ScopeOwner, StoredRecord};
@@ -1803,6 +1804,89 @@ async fn a_query_moves_in_and_out_of_an_encrypted_team_sealed() {
     assert_eq!((out.moved, out.waiting, out.refused), (1, 0, Vec::new()));
     assert_eq!(sql(&world.viewer, world.team, SECOND), None);
     assert_eq!(queries.get(&mine).unwrap()["query"], json!("select 2"));
+}
+
+async fn save_first(device: &Device, team: TeamId, sql: &str) -> Result<TeamPublish, SyncError> {
+    let edit = TeamEdit {
+        opened: Some(query(FIRST, "Users", "select 1")),
+        edited: query(FIRST, "Users", sql),
+    };
+    device.sync.save_team_queries(team, Vec::new(), vec![edit]).await
+}
+
+// The device that moved it has the query in My Queries. The owner sees only a sealed deletion.
+#[tokio::test]
+async fn a_save_of_a_query_that_left_an_encrypted_team_is_refused_or_asks() {
+    let world = shared_world().await;
+    let (editor, queries) = mover(&world).await;
+    let out = moving(LibraryPlace::Team(world.team), LibraryPlace::Personal, FIRST);
+    editor.sync.move_queries(out).await.unwrap();
+    editor.pass().await;
+
+    let refused = save_first(&editor, world.team, "select 'mover'").await;
+    let gone = world.open(FIRST).await.2;
+    let asked = save_first(&world.owner, world.team, "select 'owner'").await.unwrap();
+    let conflict = world.owner.sync.conflicts().await.unwrap().remove(0);
+    world
+        .owner
+        .sync
+        .resolve_conflict(conflict.key, conflict.digest, ConflictChoice::KeepMine)
+        .await
+        .unwrap();
+    world.owner.pass().await;
+
+    assert_eq!(refused.unwrap_err().code(), "sync.team_library.item_gone");
+    assert_eq!(gone, RecordBody::Deleted);
+    assert_eq!(asked.conflicts, 1);
+    assert_eq!(sql(&world.owner, world.team, FIRST).as_deref(), Some("select 'owner'"));
+    assert_eq!(
+        queries.get(&id(FIRST).to_uppercase()).unwrap()["query"],
+        json!("select 1")
+    );
+    world.assert_sealed();
+}
+
+#[tokio::test]
+async fn keep_mine_over_a_query_that_left_an_encrypted_team_goes_up_sealed_under_a_new_id() {
+    let world = shared_world().await;
+    let (editor, queries) = mover(&world).await;
+    editor.wire.cut_next_push();
+    save_first(&editor, world.team, "select 'edited'").await.unwrap();
+    // As another device of this account moved it.
+    queries.put(
+        &id(FIRST).to_uppercase(),
+        json!({"name": "Users", "query": "select 1", "sort_order": 0}),
+    );
+    publish(&world.owner, world.team, Vec::new()).await;
+    editor.pass().await;
+
+    let conflict = editor.sync.conflicts().await.unwrap().remove(0);
+    editor
+        .sync
+        .resolve_conflict(conflict.key, conflict.digest, ConflictChoice::KeepMine)
+        .await
+        .unwrap();
+    editor.pass().await;
+    world.viewer.pass().await;
+
+    assert_eq!(world.open(FIRST).await.2, RecordBody::Deleted);
+    let team = ScopeName::Team(world.team).wire();
+    let held = world
+        .viewer
+        .store
+        .as_ref()
+        .unwrap()
+        .team_blocking(&team)
+        .unwrap()
+        .unwrap();
+    let texts: Vec<&str> = held
+        .items
+        .iter()
+        .filter_map(|item| item.fields["query"].as_str())
+        .collect();
+    assert_eq!(texts, ["select 'edited'"]);
+    assert_ne!(held.items[0].id, id(FIRST));
+    world.assert_sealed();
 }
 
 // The team's copy is hidden without the key, so a move that only waited would show the query nowhere.

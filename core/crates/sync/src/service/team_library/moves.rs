@@ -8,14 +8,14 @@ use std::sync::Arc;
 use serde_json::Value;
 use tablepro_keys::encoding::TeamId;
 use tablepro_records::record_id::{library_ids_match, uuid_id};
-use tablepro_storage::{TeamLibraryItem, TeamLibraryKind, TeamLibraryMove};
+use tablepro_storage::{TeamLibraryItem, TeamLibraryKind, TeamLibraryMove, TeamLibraryStore};
 use uuid::Uuid;
 
 use super::super::library_seal::pinned;
 use super::super::{PassReport, ServiceSync, Session, begin};
 use super::arrivals::{Judged, Verdict, status};
 use super::ledger::Ledger;
-use super::placed::{self, Landing, Placed, personal_kind};
+use super::placed::{self, Elsewhere, Landing, Placed, personal_kind};
 use super::plan::TeamView;
 use super::secrets::EnvelopeWrites;
 use super::{library_kind, with_writers, writes};
@@ -190,6 +190,21 @@ impl ServiceSync {
             return Ok(items.iter().filter_map(Placed::of_team).collect());
         }
         my_queries(&self.adapters).await
+    }
+
+    pub(super) async fn placed_outside(&self, scope: ScopeName) -> Result<Elsewhere, SyncError> {
+        let mine = match personal_adapter(&self.adapters, TeamLibraryKind::Query) {
+            Ok(_) => my_queries(&self.adapters).await?,
+            Err(_) => Vec::new(),
+        };
+        let here = scope.wire();
+        let teams = self.store_read(TeamLibraryStore::teams_blocking).await?;
+        let teams = teams
+            .iter()
+            .filter(|team| team.team_id != here)
+            .flat_map(|team| team.items.iter().filter_map(Placed::of_team))
+            .collect();
+        Ok(Elsewhere { mine, teams })
     }
 
     pub(super) fn personal_adapter(&self, kind: TeamLibraryKind) -> Result<Arc<dyn RecordAdapter>, SyncError> {

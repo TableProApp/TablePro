@@ -297,6 +297,26 @@ pub(super) fn find<'a>(items: &'a [Placed], kind: TeamLibraryKind, id: &str) -> 
     items.iter().find(|item| item.is(kind, id))
 }
 
+// What My Queries has beside one team, and what the other teams this device reads have.
+#[derive(Default)]
+pub(super) struct Elsewhere {
+    pub(super) mine: Vec<Placed>,
+    pub(super) teams: Vec<Placed>,
+}
+
+impl Elsewhere {
+    // One id in My Queries and the team is how a publish keeps an item, and says nothing of a move. That ends once My
+    // Queries lets go of it, or another team has it.
+    pub(super) fn shares(&self, published: bool, kind: TeamLibraryKind, id: &str) -> bool {
+        published && find(&self.mine, kind, id).is_some() && find(&self.teams, kind, id).is_none()
+    }
+
+    pub(super) fn took(&self, published: bool, kind: TeamLibraryKind, id: &str) -> bool {
+        let has = find(&self.mine, kind, id).or_else(|| find(&self.teams, kind, id));
+        has.is_some() && !self.shares(published, kind, id)
+    }
+}
+
 pub(super) fn inside<'a>(items: &'a [Placed], folder: &'a str) -> impl Iterator<Item = &'a Placed> {
     items.iter().filter(move |item| {
         item.parent
