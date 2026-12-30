@@ -195,6 +195,43 @@ struct ConnectionEditorStoreAuthTests {
         #expect(store.testRecord(testId: UUID()).usePgpass)
     }
 
+    @Test("Changing between a password and an access token empties the field, and going back brings the saved one back")
+    func passwordIsNeverReusedAsAToken() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let row = connection(source: nil, type: .mssql)
+        fixture.seed([row])
+        fixture.storage.savePassword("hunter2", for: row.id)
+        let store = fixture.makeStore(.edit(connectionId: row.id))
+        #expect(store.draft.credentials.password == "hunter2")
+
+        store.setFieldValue("entra", for: "mssqlAuthMethod")
+        store.setFieldValue("token", for: "entraSignIn")
+        #expect(store.passwordKind == .accessToken)
+        #expect(store.draft.credentials.password.isEmpty)
+        #expect(ConnectionEditorEngine.clearsStoredPassword(store.draft, store.traits))
+
+        store.setFieldValue("sql", for: "mssqlAuthMethod")
+        #expect(store.passwordKind == .password)
+        #expect(store.draft.credentials.password == "hunter2")
+    }
+
+    @Test("Changing the sign-in never brings back the key of the file the connection used to open")
+    func fileKeyStaysGone() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let row = connection(source: nil, type: .sqlite)
+        fixture.seed([row])
+        #expect(fixture.storage.savePassword("file-key", for: row.id))
+        let store = fixture.makeStore(.edit(connectionId: row.id))
+        #expect(store.draft.credentials.password == "file-key")
+
+        store.retype(to: .mssql)
+        store.setFieldValue("entra", for: "mssqlAuthMethod")
+        store.setFieldValue("token", for: "entraSignIn")
+        store.setFieldValue("sql", for: "mssqlAuthMethod")
+
+        #expect(store.draft.credentials.password.isEmpty)
+    }
+
     @Test("A connection with only a source can still be saved as a profile")
     func sourceAloneIsPromotable() throws {
         let fixture = try ConnectionEditorStoreFixture()

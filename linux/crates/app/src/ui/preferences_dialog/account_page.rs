@@ -146,6 +146,7 @@ impl AccountPage {
         });
         let mut status = handle.status.clone();
         let mut start = handle.start.clone();
+        let mut signed_out_by = handle.signed_out_by.clone();
         if imp
             .deps
             .set(Deps {
@@ -175,7 +176,17 @@ impl AccountPage {
                 page.status_changed();
             }
         });
-        imp.following.replace(vec![follow_status, follow_start]);
+        let page = self.downgrade();
+        let follow_sign_outs = glib::spawn_future_local(async move {
+            while signed_out_by.changed().await.is_ok() {
+                let Some(page) = page.upgrade() else {
+                    return;
+                };
+                page.status_changed();
+            }
+        });
+        imp.following
+            .replace(vec![follow_status, follow_start, follow_sign_outs]);
         self.status_changed();
     }
 
@@ -646,6 +657,14 @@ impl AccountPage {
             row.add_suffix(&self.sign_in_button(ready, true));
         }
         self.add(group, &row);
+        let ended_by = self
+            .imp()
+            .deps
+            .get()
+            .and_then(|deps| *deps.handle.signed_out_by.borrow());
+        if !signing_in && let Some(notice) = ended_by.and_then(account_view::signed_out_notice) {
+            self.add(group, &self.notice_row(&notice));
+        }
     }
 
     fn render_server(&self, group: &adw::PreferencesGroup, account: &tablepro_account::Account, mode: Mode) {
@@ -1215,7 +1234,8 @@ mod tests {
     use tablepro_account::{
         Account, AccountHosts, AccountSettings, AppClient, BrowserLauncher, CallbackPage, DeviceDescription, Endpoints,
         EntitlementClaims, EntitlementProblem, FixedServer, InstallId, LicenseClaim, LicenseKeys, MachineId,
-        Membership, PolicyValues, ServerPolicy, ServerSettings, SignedIn, SingleVault, TeamClaim, Url, fakes,
+        Membership, PolicyValues, ServerPolicy, ServerSettings, SignOutCause, SignedIn, SingleVault, TeamClaim, Url,
+        fakes,
     };
 
     // A stand-in for tablepro.app that signs with the test key, as `fakes::claims` names it.
@@ -1256,6 +1276,7 @@ mod tests {
         page: AccountPage,
         status: watch::Sender<AccountStatus>,
         start: watch::Sender<AccountStart>,
+        signed_out_by: watch::Sender<Option<SignOutCause>>,
         browser: Arc<Browser>,
         dir: tempfile::TempDir,
         // Without a key until a test begins it.
@@ -1270,6 +1291,7 @@ mod tests {
             let dir = tempfile::tempdir().expect("a temporary directory");
             let (status, status_receiver) = watch::channel(AccountStatus::SignedOut);
             let (start, start_receiver) = watch::channel(AccountStart::Starting);
+            let (signed_out_by, ended_by) = watch::channel(None);
             let browser = Arc::new(Browser {
                 opened: Mutex::new(Vec::new()),
                 refusal: refusal.map(str::to_owned),
@@ -1281,6 +1303,7 @@ mod tests {
                     status: status_receiver,
                     start: start_receiver,
                     restored: watch::channel(false).1,
+                    signed_out_by: ended_by,
                     portal: PORTAL.to_owned(),
                 },
                 runtime.tasks(),
@@ -1290,6 +1313,7 @@ mod tests {
                 page,
                 status,
                 start,
+                signed_out_by,
                 browser,
                 dir,
                 telemetry,
@@ -1811,6 +1835,21 @@ mod tests {
         assert_eq!(
             harness.row("Ada Lovelace").subtitle().as_deref(),
             Some("augusta.ada.king.countess.of.lovelace@m17.example")
+        );
+        harness.audit();
+    }
+
+    #[gtk4::test]
+    fn a_sign_in_the_server_refused_says_so_under_sign_in() {
+        let harness = Harness::new(None);
+        harness.ready();
+
+        harness.signed_out_by.send_replace(Some(SignOutCause::Refused));
+        harness.settle();
+
+        assert_eq!(
+            harness.row("Signed Out").subtitle().as_deref(),
+            Some("The server no longer accepts this sign-in. Sign in again.")
         );
         harness.audit();
     }

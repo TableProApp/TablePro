@@ -92201,6 +92201,10 @@
         }
       }
     },
+    "Browser" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Browser Sign-In" : {
       "localizations" : {
         "fr" : {
@@ -187363,6 +187367,10 @@
         }
       }
     },
+    "Enter a Microsoft Entra ID access token." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Enter a name for the new table." : {
       "localizations" : {
         "fr" : {
@@ -188886,6 +188894,9 @@
           }
         }
       }
+    },
+    "Enter the Access Token for “%@”" : {
+
     },
     "Enter the address of jump host %lld." : {
       "localizations" : {
@@ -208797,6 +208808,9 @@
         }
       }
     },
+    "Finish the sign-in in your browser. This sheet closes when you're done." : {
+
+    },
     "Finish the reset and start empty?" : {
       "localizations" : {
         "fr" : {
@@ -216445,6 +216459,9 @@
           }
         }
       }
+    },
+    "Getting a code from Microsoft…" : {
+
     },
     "Getting Started" : {
       "localizations" : {
@@ -332144,6 +332161,9 @@
         }
       }
     },
+    "Prompt for Access Token" : {
+
+    },
     "Prompt for API token" : {
       "localizations" : {
         "fr" : {
@@ -372760,6 +372780,9 @@
         }
       }
     },
+    "Save Access Token" : {
+
+    },
     "Save Anyway" : {
       "localizations" : {
         "fr" : {
@@ -400715,6 +400738,8 @@
       }
     },
     "Sign In With" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -401964,6 +401989,9 @@
         }
       }
     },
+    "Signed in to Microsoft Entra ID. You can close this window and return to TablePro." : {
+
+    },
     "Signed in to Vault. You can close this window and return to TablePro." : {
       "localizations" : {
         "fr" : {
@@ -402120,6 +402148,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在登入"
+          }
+        }
+      }
+    },
+    "Signed out in another copy of TablePro." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déconnecté depuis une autre copie de TablePro."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro의 다른 사본에서 로그아웃되었습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro’nun başka bir kopyasında oturum kapatıldı."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã đăng xuất ở một bản TablePro khác đang chạy."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在另一个 TablePro 副本中退出登录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在另一個 TablePro 副本中登出。"
           }
         }
       }
@@ -428279,6 +428347,9 @@
         }
       }
     },
+    "TablePro could not listen for the browser's answer. Try again." : {
+
+    },
     "TablePro could not look up “%@” in DNS to find the AWS endpoint it points to. Check the network and try again." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -428402,6 +428473,9 @@
           }
         }
       }
+    },
+    "TablePro could not open your browser." : {
+
     },
     "TablePro could not reach %@ to see whether it offers TLS. Check that the server is running and reachable, then try again." : {
       "localizations" : {
@@ -440779,6 +440853,9 @@
           }
         }
       }
+    },
+    "The access token wasn’t accepted. Try again." : {
+
     },
     "The account that made this team key didn't hold the key before it, so this Mac won't use it." : {
       "localizations" : {
@@ -476414,6 +476491,9 @@
         }
       }
     },
+    "The sign-in did not finish. Close this window and try again in TablePro." : {
+
+    },
     "The sign-in wasn't finished in your browser in time. Try again." : {
       "localizations" : {
         "fr" : {
@@ -501069,6 +501149,10 @@
           }
         }
       }
+    },
+    "This isn't an access token. Enter only the token, without quotes or the JSON around it." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "This item changed again. Review the new version, then choose." : {
       "localizations" : {
@@ -529547,6 +529631,9 @@
         }
       }
     },
+    "Use a Code Instead" : {
+
+    },
     "Use a Company Server" : {
       "localizations" : {
         "fr" : {
@@ -548327,6 +548414,46 @@
     },
     "You need a seat on this team to turn on its encryption. Assign yourself one on the web, then try again." : {
 
+    },
+    "You were signed out because the server no longer accepts this sign-in. Sign in again." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous avez été déconnecté, car le serveur n’accepte plus cette connexion. Reconnectez-vous."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서버가 더 이상 이 로그인을 허용하지 않아 로그아웃되었습니다. 다시 로그인하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sunucu bu oturumu artık kabul etmediği için oturumunuz kapatıldı. Yeniden oturum açın."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bạn đã bị đăng xuất vì máy chủ không còn chấp nhận lần đăng nhập này. Hãy đăng nhập lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由于服务器不再接受此登录，你已退出登录。请重新登录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由於伺服器不再接受此登入，你已被登出。請重新登入。"
+          }
+        }
+      }
     },
     "You were signed out before these changes were uploaded: %@." : {
       "localizations" : {

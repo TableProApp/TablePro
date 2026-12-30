@@ -279,9 +279,11 @@ extension DatabaseManager {
         }
         // A session's answer is reused only while the connection still dials where it was typed for.
         let session = activeSessions[connection.id]
-        let sessionPassword = session?.connection.destination.digest == connection.dialedDestination.digest
-            ? session?.cachedPassword
-            : nil
+        let answersThis = session.map {
+            $0.connection.destination.digest == connection.dialedDestination.digest
+                && pluginManager.passwordKind(for: $0.connection) == promptCacheKey.kind
+        }
+        let sessionPassword = answersThis == true ? session?.cachedPassword : nil
         if let sessionPassword, session?.cachesLinkPassword == true {
             return (sessionPassword, false, promptCacheKey)
         }
@@ -293,7 +295,7 @@ extension DatabaseManager {
             connectionName: connection.name,
             user: connection.username,
             host: connection.host,
-            isAPIToken: pluginManager.connectionMode(for: connection.type) == .apiOnly,
+            kind: pluginManager.passwordKind(for: connection),
             refused: PasswordPromptRecord.current?.refused ?? false,
             offersRemember: Self.offersRememberingPassword(for: connection)
         )
@@ -353,7 +355,8 @@ extension DatabaseManager {
         let sharedByProfile = connection.credentialMode.profileId != nil
         return PromptedPasswordKey(
             owner: ConnectionCredentialResolver.credentialOwner(for: connection),
-            destination: sharedByProfile ? "" : connection.dialedDestination.digest
+            destination: sharedByProfile ? "" : connection.dialedDestination.digest,
+            kind: PluginManager.shared.passwordKind(for: connection)
         )
     }
 

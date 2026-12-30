@@ -33,6 +33,12 @@ pub enum DriverError {
         diagnostics: Option<Box<ServerDiagnostics>>,
     },
 
+    // Apart from Auth, since no user name or password was sent and the usual cause is an expired token.
+    #[error("the server refused the access token{}", diagnostics.as_ref().map(|d| format!(": {d}")).unwrap_or_default())]
+    AccessTokenRefused {
+        diagnostics: Option<Box<ServerDiagnostics>>,
+    },
+
     /// The server turned the login away for a reason other than the
     /// password: its host rules, a role that may not log in. Typing the
     /// password again cannot change the answer.
@@ -175,6 +181,7 @@ impl DriverError {
         match self {
             Self::Transport(..) => "driver.transport",
             Self::Auth { .. } => "driver.auth",
+            Self::AccessTokenRefused { .. } => "driver.access_token_refused",
             Self::LoginRefused(..) => "driver.login_refused",
             Self::IntegratedAuth(..) => "driver.integrated_auth",
             Self::Tls { .. } => "driver.tls",
@@ -227,7 +234,9 @@ impl DriverError {
     pub fn category(&self) -> ErrorCategory {
         match self {
             Self::Transport(error) => error.category(),
-            Self::Auth { .. } | Self::LoginRefused(_) | Self::IntegratedAuth(_) => ErrorCategory::Authentication,
+            Self::Auth { .. } | Self::AccessTokenRefused { .. } | Self::LoginRefused(_) | Self::IntegratedAuth(_) => {
+                ErrorCategory::Authentication
+            }
             Self::Tls { .. } => ErrorCategory::Tls,
             Self::Server(_) => ErrorCategory::Server,
             Self::ReadOnly(_) => ErrorCategory::ReadOnly,
@@ -424,6 +433,10 @@ mod tests {
         let cases = [
             (DriverError::Cancelled.code(), "driver.cancelled"),
             (DriverError::auth(None).code(), "driver.auth"),
+            (
+                DriverError::AccessTokenRefused { diagnostics: None }.code(),
+                "driver.access_token_refused",
+            ),
             (DriverError::server("no such table").code(), "driver.server"),
             (
                 DriverError::CatalogTooLarge { limit_bytes: 1 }.code(),

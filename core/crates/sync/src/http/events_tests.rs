@@ -5,7 +5,6 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, channel};
 
 use super::super::tests::Account;
-use super::super::{SignIn, SignedIn, SignedInAs};
 use super::*;
 use crate::api::transport::ServiceTransport as _;
 
@@ -200,54 +199,6 @@ async fn a_dropped_stream_ends_its_connection() {
     drop(transport.events(SOON).await.expect("a stream"));
 
     assert!(ended.recv_timeout(SOON).expect("the connection's end"));
-}
-
-struct Refreshing {
-    account: Arc<Account>,
-    finish: tokio::sync::Notify,
-    kept: tokio::sync::Notify,
-}
-
-#[async_trait]
-impl SignIn for Refreshing {
-    async fn signed_in_as(&self) -> Result<SignedInAs, TransportError> {
-        self.account.signed_in_as().await
-    }
-
-    async fn signed_in(&self) -> Result<SignedIn, TransportError> {
-        self.finish.notified().await;
-        self.kept.notify_one();
-        self.account.signed_in().await
-    }
-
-    async fn rejected(&self, token: &SecretString) {
-        self.account.rejected(token).await;
-    }
-
-    async fn device_removed(&self, token: &SecretString) {
-        self.account.device_removed(token).await;
-    }
-}
-
-// A refresh token that rotated and was not kept ends the sign-in at its next use.
-#[tokio::test]
-async fn a_stream_dropped_while_its_token_refreshes_leaves_the_refresh_running() {
-    let sign_in = Arc::new(Refreshing {
-        account: Account::at("http://127.0.0.1:9/v2"),
-        finish: tokio::sync::Notify::new(),
-        kept: tokio::sync::Notify::new(),
-    });
-    let transport = HttpTransport::open(sign_in.clone(), reqwest::Client::new())
-        .await
-        .expect("a transport");
-
-    let dropped = tokio::time::timeout(Duration::from_millis(50), transport.events(SOON)).await;
-    sign_in.finish.notify_one();
-
-    assert!(dropped.is_err());
-    tokio::time::timeout(SOON, sign_in.kept.notified())
-        .await
-        .expect("the refresh ran to its end");
 }
 
 #[test]

@@ -80,13 +80,13 @@ struct SSHPromptSheetTests {
 
     @Test("The connect-time password prompt offers Remember only where it can store it, and says a refusal in place")
     func passwordPromptShape() {
-        let first = PasswordPromptHelper.request(connectionName: "Shop", user: "shop_owner", host: "127.0.0.1", isAPIToken: false, offersRemember: true)
+        let first = PasswordPromptHelper.request(connectionName: "Shop", user: "shop_owner", host: "127.0.0.1", kind: .password, offersRemember: true)
         #expect(first.title == "Enter the Password for “Shop”")
         #expect(first.message == "Signing in as “shop_owner” on “127.0.0.1”.")
         #expect(first.rememberTitle == "Remember in Keychain")
         #expect(first.fields.map(\.isSecure) == [true])
 
-        let refused = PasswordPromptHelper.request(connectionName: "Shop", isAPIToken: false, refused: true)
+        let refused = PasswordPromptHelper.request(connectionName: "Shop", kind: .password, refused: true)
         #expect(refused.message == "The password wasn’t accepted. Try again.")
         #expect(refused.rememberTitle == nil)
     }

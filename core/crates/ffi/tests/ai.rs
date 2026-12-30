@@ -20,7 +20,7 @@ use secrecy::{ExposeSecret, SecretString};
 use serde_json::json;
 use tablepro_ffi::{
     AiApprover, AiChatArg, AiConnectionRequest, AiConversationArg, AiMessageArg, AiPolicyTag, AiProviderTag, AiReply,
-    AiReplyEvent, AiReplyListener, AiRoleTag, AiSettingsArg, AiStopTag, AiWriteRequest, ConnectionRecord,
+    AiReplyEvent, AiReplyListener, AiRoleTag, AiSettingsArg, AiStopTag, AiWriteRequest, AuthModeTag, ConnectionRecord,
     ConnectionSecrets, Core, CoreError, DatabaseSession, ExternalAccessTag, FileOpenRequest, HostConfig,
     HostSecretError, HostSecrets, McpAppHost, McpWriteRequest, ObjectScopeArg, ProfileKindTag, RunListener, RunOutcome,
     RunSettings, SafeModeTag, SecretDeletionTag, SecretItemTag, SecretKindTag, TlsModeTag, TlsSettings,
@@ -135,7 +135,7 @@ fn record(path: &Path, ai_policy: Option<AiPolicyTag>) -> ConnectionRecord {
         port: 0,
         database: path.display().to_string(),
         username: String::new(),
-        integrated_auth: false,
+        auth_mode: AuthModeTag::Password,
         tls: TlsSettings {
             mode: TlsModeTag::Disable,
             ca_file: None,

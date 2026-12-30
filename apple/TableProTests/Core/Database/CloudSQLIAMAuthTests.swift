@@ -187,6 +187,21 @@ struct CloudSQLIAMAuthTests {
         #expect(signIn == ResolvedSignIn(username: nil, password: ""))
     }
 
+    @Test("Microsoft Entra ID runs the password source for a token, and never for the browser")
+    func entraRunsThePasswordSourceForATokenOnly() async throws {
+        var entra = DatabaseConnection(name: "Entra", type: .mssql)
+        entra.additionalFields = ["mssqlAuthMethod": "entra"]
+        entra.passwordSource = .env(variable: "TABLEPRO_TEST_UNSET_\(UUID().uuidString.replacingOccurrences(of: "-", with: ""))")
+
+        let browser = try await ConnectionCredentialResolver.resolveSignIn(for: entra, fields: entra.additionalFields)
+        #expect(browser == ResolvedSignIn(username: nil, password: ""))
+
+        entra.additionalFields["entraSignIn"] = "token"
+        await #expect(throws: (any Error).self) {
+            _ = try await ConnectionCredentialResolver.resolveSignIn(for: entra, fields: entra.additionalFields)
+        }
+    }
+
     @Test("Cloud SQL IAM and Kerberos hide the password field and the prompt")
     func hidesPassword() {
         #expect(PluginManager.shared.hidesPassword(for: connection(type: .postgresql, auth: "gcpApplicationDefault")))

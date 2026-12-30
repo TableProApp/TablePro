@@ -3,9 +3,9 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use libadwaita as adw;
-use tablepro_core::credentials::SecretKind;
 
 use super::connect_failure_view::ConnectFailureView;
+use super::secret_retry::RefusedSecret;
 
 mod imp {
     use super::*;
@@ -68,7 +68,7 @@ impl ConnectFailedPage {
     pub(crate) fn new(
         view: &ConnectFailureView,
         edit_label: &str,
-        reenter: Option<SecretKind>,
+        reenter: Option<RefusedSecret>,
         app: Option<&gtk::Application>,
     ) -> Self {
         let page: Self = glib::Object::new();
@@ -84,12 +84,12 @@ impl ConnectFailedPage {
             .set_description(Some(&glib::markup_escape_text(&view.message)));
         imp.edit_button.set_label(edit_label);
         imp.edit_button.set_visible(view.can_edit);
-        if let Some(kind) = reenter {
-            imp.reenter_button.set_label(&super::secret_retry::reenter_label(kind));
+        if let Some(refused) = reenter {
+            imp.reenter_button.set_label(&refused.label());
             // The target goes first: an action that takes one, named on a
             // button without it, warns that it cannot be activated.
             imp.reenter_button
-                .set_action_target_value(Some(&kind.attribute().to_variant()));
+                .set_action_target_value(Some(&refused.kind.attribute().to_variant()));
             imp.reenter_button.set_action_name(Some("win.retry-with-new-secret"));
             imp.reenter_button.set_visible(true);
             imp.retry_button.remove_css_class("suggested-action");
@@ -166,7 +166,7 @@ impl ConnectFailedPage {
 mod tests {
     use super::*;
 
-    fn page(heading: Option<&str>, reenter: Option<SecretKind>) -> ConnectFailedPage {
+    fn page(heading: Option<&str>, reenter: Option<RefusedSecret>) -> ConnectFailedPage {
         adw::init().expect("libadwaita initialises under the test backend");
         crate::register_test_resources();
         let view = ConnectFailureView {
@@ -196,8 +196,9 @@ mod tests {
             "an action that takes a target was named on a button without one"
         );
 
-        let kind = SecretKind::DatabasePassword;
-        let shown = page(None, Some(kind)).imp().reenter_button.get();
+        let kind = tablepro_core::credentials::SecretKind::DatabasePassword;
+        let refused = RefusedSecret { kind, is_token: false };
+        let shown = page(None, Some(refused)).imp().reenter_button.get();
         assert_eq!(shown.action_name().as_deref(), Some("win.retry-with-new-secret"));
         assert_eq!(shown.action_target_value(), Some(kind.attribute().to_variant()));
     }

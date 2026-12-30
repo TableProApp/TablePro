@@ -136,7 +136,7 @@ pub use diagram::{
     diagram_zoom_clamp, diagram_zoom_fit, diagram_zoom_in, diagram_zoom_opening, diagram_zoom_out,
     diagram_zoom_percent, diagram_zoom_range,
 };
-pub use drivers::{DataModelTag, DriverInfo, EndpointInfo, EngineCategoryTag, ServerNameOverrideTag};
+pub use drivers::{AuthModeTag, DataModelTag, DriverInfo, EndpointInfo, EngineCategoryTag, ServerNameOverrideTag};
 pub use dump::{
     DumpObjectKindTag, DumpOmittedRecord, DumpProgress, DumpReportRecord, DumpScopeArg, DumpSkipReasonTag,
     DumpSkipRecord,
@@ -225,8 +225,8 @@ pub use library::{
     jump_hosts_text, parse_jump_hosts,
 };
 pub use library_contents::{
-    LibraryConnectionRecord, LibraryContents, LibraryWriteRecord, library_connection_form, library_icon_for_symbol,
-    library_icon_symbol,
+    LibraryConnectionRecord, LibraryContents, LibraryWriteRecord, library_connection_form,
+    library_connection_with_auth_mode, library_icon_for_symbol, library_icon_symbol,
 };
 pub use library_details::{
     AwsTargetKindTag, CloudSqlAuthTag, CloudSqlProxyRecord, CloudflareAuthTag, CloudflareTunnelRecord,

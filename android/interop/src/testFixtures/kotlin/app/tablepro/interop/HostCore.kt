@@ -1,5 +1,6 @@
 package app.tablepro.interop
 
+import app.tablepro.ffi.AuthModeTag
 import app.tablepro.ffi.ConnectionRecord
 import app.tablepro.ffi.HostSecrets
 import app.tablepro.ffi.ProfileKindTag
@@ -29,7 +30,7 @@ public fun sqliteConnection(
         port = 0u,
         database = file.path,
         username = "",
-        integratedAuth = false,
+        authMode = AuthModeTag.PASSWORD,
         tls = TlsSettings(TlsModeTag.DISABLE, null, null, null, null),
         ssh = null,
         safeMode = SafeModeTag.SILENT,

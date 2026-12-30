@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::Duration;
 
 use secrecy::{ExposeSecret, SecretString};
+use tablepro_core::credentials::access_token;
 use tablepro_core::{
     APPLICATION_NAME, ConfigError, Credentials, DriverError, LivenessPolicy, LossPhase, NetworkEndpoint, NetworkTarget,
     TimeoutPhase, TlsMode, Transport, TransportError, TransportKind,
@@ -30,6 +31,7 @@ enum LoginCredentials {
     /// account they signed in with.
     #[cfg(any(all(unix, feature = "kerberos"), windows))]
     Integrated,
+    AccessToken(SecretString),
 }
 
 /// Everything one target's logins share.
@@ -79,6 +81,8 @@ impl LoginPlan {
             Credentials::Integrated => {
                 return Err(DriverError::Config(ConfigError::AuthModeUnsupported));
             }
+            // tiberius sends it in the clear when neither side asks for encryption.
+            Credentials::AccessToken(token) => LoginCredentials::AccessToken(access_token(token, target.tls.mode)?),
         };
         Ok(Self {
             browser: Browser::default(),
@@ -125,6 +129,7 @@ impl LoginPlan {
             }
             #[cfg(any(all(unix, feature = "kerberos"), windows))]
             LoginCredentials::Integrated => AuthMethod::Integrated,
+            LoginCredentials::AccessToken(token) => AuthMethod::aad_token(token.expose_secret()),
         }
     }
 
@@ -135,7 +140,12 @@ impl LoginPlan {
         {
             return DriverError::IntegratedAuth(detail);
         }
-        self.tls.login_error(error)
+        match (self.tls.login_error(error), &self.credentials) {
+            (DriverError::Auth { diagnostics }, LoginCredentials::AccessToken(_)) => {
+                DriverError::AccessTokenRefused { diagnostics }
+            }
+            (error, _) => error,
+        }
     }
 
     /// Whether a server that hung up on the login without a byte refuses
@@ -158,7 +168,7 @@ impl LoginPlan {
 
     fn integrated(&self) -> bool {
         match &self.credentials {
-            LoginCredentials::Password { .. } => false,
+            LoginCredentials::Password { .. } | LoginCredentials::AccessToken(_) => false,
             #[cfg(any(all(unix, feature = "kerberos"), windows))]
             LoginCredentials::Integrated => true,
         }
