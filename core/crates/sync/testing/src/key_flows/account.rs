@@ -127,6 +127,27 @@ impl FakeKeyFlows {
     }
 }
 
+// Under a key change the alert stays, whatever the pinned words answered.
+fn compared(model: &mut Model, account: AccountId, matched: bool) {
+    let next = if matched {
+        MemberKeyStatus::AwaitingConfirmation
+    } else {
+        MemberKeyStatus::WordsDiffer
+    };
+    for team in model.teams.values_mut() {
+        if let Some((_, status)) = team.members.get_mut(&account) {
+            let answers = match *status {
+                MemberKeyStatus::WordsDiffer => matched,
+                MemberKeyStatus::AwaitingConfirmation | MemberKeyStatus::Holder => !matched,
+                MemberKeyStatus::NoKeys | MemberKeyStatus::Alert | MemberKeyStatus::UpdateNeeded => false,
+            };
+            if answers {
+                *status = next;
+            }
+        }
+    }
+}
+
 #[async_trait]
 impl AccountFlows for FakeKeyFlows {
     async fn key_state(&self) -> Result<KeyState, SyncError> {
@@ -252,8 +273,13 @@ impl AccountFlows for FakeKeyFlows {
 
     async fn compare_qr(&self, account: AccountId, text: String) -> Result<bool, SyncError> {
         let scanned = parse_qr(&text)?;
-        let ik = self.identity(&mut self.lock(), account)?;
-        Ok(scanned == fingerprint(&self.origin, account, &ik)?)
+        let mut model = self.lock();
+        let ik = self.identity(&mut model, account)?;
+        let matches = scanned == fingerprint(&self.origin, account, &ik)?;
+        if account != self.account {
+            compared(&mut model, account, matches);
+        }
+        Ok(matches)
     }
 
     async fn words_compared(&self, account: AccountId, shown: Ed25519Public) -> Result<(), SyncError> {
@@ -266,6 +292,21 @@ impl AccountFlows for FakeKeyFlows {
         if model.offered.contains_key(&account) || self.identity(&mut model, account)? != shown {
             return Err(SyncError::Unknown { what: "words shown" });
         }
+        compared(&mut model, account, true);
+        Ok(())
+    }
+
+    async fn account_words_differ(&self, account: AccountId, shown: Ed25519Public) -> Result<(), SyncError> {
+        let mut model = self.lock();
+        if account == self.account {
+            return Err(SyncError::NotAllowed {
+                what: "compare this device's own account with itself",
+            });
+        }
+        if self.identity(&mut model, account)? != shown {
+            return Err(SyncError::Unknown { what: "words shown" });
+        }
+        compared(&mut model, account, false);
         Ok(())
     }
 

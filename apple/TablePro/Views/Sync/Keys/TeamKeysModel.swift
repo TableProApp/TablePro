@@ -47,6 +47,7 @@ internal final class TeamKeysModel: ObservableObject {
         case restarting
         case acceptingRestart
         case confirming(String)
+        case comparing(String)
         case accepting(String)
         case dismissing(String)
     }
@@ -183,13 +184,29 @@ internal final class TeamKeysModel: ObservableObject {
         }
     }
 
+    // The keys the words on screen stand for are the only ones confirmed: the core refuses if this Mac has others by now.
+    // Whoever can't share the team key only settles their own comparison.
     @discardableResult
-    func confirm(_ member: TeamMemberKeys) async -> Bool {
-        await perform(
+    func confirm(_ member: TeamMemberKeys, shown: FingerprintInfo) async -> Bool {
+        let shares = canWrapCurrentVersion
+        return await perform(
             .confirming(member.account),
             failureTitle: String(format: String(localized: "Couldn't Confirm %@"), member.displayName)
         ) { [service, team] in
-            try await service.confirmMember(team: team.id, account: member.account)
+            try await service.wordsCompared(account: member.account, ik: shown.ik)
+            if shares {
+                try await service.confirmMember(team: team.id, account: member.account)
+            }
+        }
+    }
+
+    @discardableResult
+    func wordsDiffer(_ member: TeamMemberKeys, shown: FingerprintInfo) async -> Bool {
+        await perform(
+            .comparing(member.account),
+            failureTitle: String(localized: "Couldn't Save That the Words Don't Match")
+        ) { [service] in
+            try await service.accountWordsDiffer(account: member.account, ik: shown.ik)
         }
     }
 
@@ -237,7 +254,9 @@ internal final class TeamKeysModel: ObservableObject {
 
     func compareCode(_ text: String, with member: TeamMemberKeys) async -> TeamCodeComparison {
         do {
-            return try await service.compareFingerprintQr(account: member.account, text: text) ? .matches : .differs
+            let matches = try await service.compareFingerprintQr(account: member.account, text: text)
+            await load()
+            return matches ? .matches : .differs
         } catch {
             if case .Failed(let info)? = error as? CoreError, info.code == "keys.encoding" {
                 return .unreadable

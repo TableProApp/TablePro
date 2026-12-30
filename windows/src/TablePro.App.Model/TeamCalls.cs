@@ -69,6 +69,10 @@ public interface ITeamCalls : ITeamEncryptionCalls, IQueryMoveCalls
 
     Task<KeyFingerprint> GetAccountFingerprintAsync(string account);
 
+    Task WordsComparedAsync(string account, string identityKey);
+
+    Task AccountWordsDifferAsync(string account, string identityKey);
+
     Task<KeyChange?> GetKeyChangeAsync(string account);
 
     Task AcceptKeyChangeAsync(string account, string offeredIdentityKey, bool compared);

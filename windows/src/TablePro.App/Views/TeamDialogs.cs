@@ -312,16 +312,22 @@ internal static class TeamDialogs
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(member);
         var name = TeamText.MemberName(member);
+        var again = member.Status == MemberKeyStatus.WordsDiffer;
         var dialog = KeyDialogs.Dialog(owner, "TeamConfirmMemberDialog");
-        dialog.Title = Strings.Format("TeamConfirmTitle", name);
-        dialog.PrimaryButtonText = Strings.Get("TeamConfirmButton");
+        dialog.Title = Strings.Format(again ? "TeamCompareAgainTitle" : "TeamConfirmTitle", name);
+        dialog.PrimaryButtonText = Strings.Get(model.CanWrapCurrentVersion ? "TeamConfirmButton" : "TeamWordsMatch");
         dialog.SecondaryButtonText = Strings.Get("TeamWordsDontMatch");
         dialog.CloseButtonText = Strings.Get("Cancel");
         dialog.IsPrimaryButtonEnabled = false;
         dialog.IsSecondaryButtonEnabled = false;
         var body = new StackPanel { Spacing = 12, MaxWidth = 480 };
-        body.Children.Add(KeyDialogs.Paragraph(Strings.Format("TeamConfirmMessage", name)));
-        if (TeamEncryptions.IsEncrypted(workbench.TeamLibrary.Team(model.Team.Id)?.Encryption))
+        if (again)
+        {
+            body.Children.Add(KeyDialogs.Paragraph(Strings.Get("TeamWordsDiffered")));
+        }
+
+        body.Children.Add(KeyDialogs.Paragraph(Strings.Format(again ? "TeamCompareAgainMessage" : "TeamConfirmMessage", name)));
+        if (model.CanWrapCurrentVersion && TeamEncryptions.IsEncrypted(workbench.TeamLibrary.Team(model.Team.Id)?.Encryption))
         {
             body.Children.Add(KeyDialogs.Paragraph(Strings.Format("TeamConfirmOpensLibrary", name)));
         }
@@ -331,11 +337,13 @@ internal static class TeamDialogs
         body.Children.Add(words);
         dialog.Content = body;
         ContentDialogResult answer;
+        KeyFingerprint? compared;
         using (var guard = new KeyDialogs.SessionGuard(workbench, dialog))
         {
             var shown = WindowDialogs.ShowAsync(dialog, owner);
-            if (await ShowWordsAsync(words, async () => await (await guard.TeamAsync().ConfigureAwait(true))
-                    .GetAccountFingerprintAsync(member.Account).ConfigureAwait(true)).ConfigureAwait(true))
+            compared = await ShowWordsAsync(words, async () => await (await guard.TeamAsync().ConfigureAwait(true))
+                .GetAccountFingerprintAsync(member.Account).ConfigureAwait(true)).ConfigureAwait(true);
+            if (compared is not null)
             {
                 dialog.IsPrimaryButtonEnabled = true;
                 dialog.IsSecondaryButtonEnabled = true;
@@ -346,11 +354,15 @@ internal static class TeamDialogs
 
         switch (answer)
         {
-            case ContentDialogResult.Primary:
-                await model.ConfirmAsync(member).ConfigureAwait(true);
+            case ContentDialogResult.Primary when compared is not null:
+                await model.ConfirmAsync(member, compared).ConfigureAwait(true);
                 break;
-            case ContentDialogResult.Secondary:
-                await MismatchAsync(owner, name).ConfigureAwait(true);
+            case ContentDialogResult.Secondary when compared is not null:
+                if (await model.WordsDifferAsync(member, compared).ConfigureAwait(true))
+                {
+                    await MismatchAsync(owner, name).ConfigureAwait(true);
+                }
+
                 break;
             default:
                 break;
@@ -539,7 +551,7 @@ internal static class TeamDialogs
 
         var candidates = model.RestartCandidates;
         var included = new HashSet<string>(StringComparer.Ordinal);
-        var loads = new List<(MemberKeys Member, StackPanel Words, CheckBox Match)>();
+        var loads = new List<(MemberKeys Member, StackPanel Words, CheckBox Match, Button Differ)>();
         if (candidates.Count == 0)
         {
             body.Children.Add(KeyDialogs.Paragraph(Strings.Get("TeamRestartNoCandidates")));
@@ -562,9 +574,15 @@ internal static class TeamDialogs
                 var account = member.Account;
                 match.Checked += (_, _) => included.Add(account);
                 match.Unchecked += (_, _) => included.Remove(account);
-                row.Children.Add(match);
+                var differ = new Button { Content = Strings.Get("TeamWordsDontMatch"), IsEnabled = false };
+                AutomationProperties.SetName(differ, Strings.Format("TeamWordsDontMatchName", name));
+                AutomationProperties.SetAutomationId(differ, "TeamRestartDiffer");
+                var answers = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                answers.Children.Add(match);
+                answers.Children.Add(differ);
+                row.Children.Add(answers);
                 body.Children.Add(row);
-                loads.Add((member, words, match));
+                loads.Add((member, words, match, differ));
             }
         }
 
@@ -573,6 +591,13 @@ internal static class TeamDialogs
             body.Children.Add(Caption(Strings.Format(
                 "TeamRestartWaiting",
                 Strings.ListAnd([.. waiting.Select(TeamText.MemberName)]))));
+        }
+
+        if (model.RestartWaitsForWords is { Count: > 0 } differed)
+        {
+            body.Children.Add(Caption(Strings.Format(
+                "TeamRestartWordsDiffered",
+                Strings.ListAnd([.. differed.Select(TeamText.MemberName)]))));
         }
 
         dialog.Content = new ScrollViewer { Content = body, MaxHeight = 480, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -585,11 +610,31 @@ internal static class TeamDialogs
                 dialog.IsPrimaryButtonEnabled = await ShowRestartPreviewAsync(library, encryption).ConfigureAwait(true);
             }
 
-            foreach (var (member, words, match) in loads)
+            foreach (var (member, words, match, differ) in loads)
             {
                 var account = member.Account;
-                match.IsEnabled = await ShowWordsAsync(words, async () => await (await guard.TeamAsync().ConfigureAwait(true))
-                    .GetAccountFingerprintAsync(account).ConfigureAwait(true)).ConfigureAwait(true);
+                if (await ShowWordsAsync(words, async () => await (await guard.TeamAsync().ConfigureAwait(true))
+                        .GetAccountFingerprintAsync(account).ConfigureAwait(true)).ConfigureAwait(true) is not { } compared)
+                {
+                    continue;
+                }
+
+                match.IsEnabled = true;
+                differ.IsEnabled = true;
+                differ.Click += async (_, _) =>
+                {
+                    differ.IsEnabled = false;
+                    match.IsChecked = false;
+                    match.IsEnabled = false;
+                    if (await model.WordsDifferAsync(member, compared).ConfigureAwait(true))
+                    {
+                        words.Children.Add(Caption(TeamText.MemberStatus(MemberKeyStatus.WordsDiffer)));
+                    }
+                    else
+                    {
+                        differ.IsEnabled = true;
+                    }
+                };
             }
 
             answer = await shown.ConfigureAwait(true);
@@ -619,8 +664,8 @@ internal static class TeamDialogs
         }
     }
 
-    // True once the words show; the failure in their place otherwise.
-    private static async Task<bool> ShowWordsAsync(
+    // The words once they show; the failure in their place otherwise.
+    private static async Task<KeyFingerprint?> ShowWordsAsync(
         StackPanel host,
         Func<Task<KeyFingerprint>> read,
         bool withCode = false)
@@ -630,13 +675,13 @@ internal static class TeamDialogs
             var fingerprint = await read().ConfigureAwait(true);
             host.Children.Clear();
             host.Children.Add(withCode ? WordsAndCode(fingerprint) : KeyDialogs.Words(fingerprint.Words));
-            return true;
+            return fingerprint;
         }
         catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
         {
             host.Children.Clear();
             KeyDialogs.AddFailure(host, error);
-            return false;
+            return null;
         }
     }
 

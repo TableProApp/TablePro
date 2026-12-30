@@ -548,6 +548,10 @@ public sealed partial class TeamKeysView : UserControl
                 "TeamMemberConfirm",
                 "TeamConfirmEllipsis",
                 () => TeamDialogs.ConfirmMemberAsync(this, _workbench, model, member)),
+            TeamMemberAction.CompareAgain => ActionButton(
+                "TeamMemberCompareAgain",
+                "TeamCompareAgain",
+                () => TeamDialogs.ConfirmMemberAsync(this, _workbench, model, member)),
             TeamMemberAction.CompareKeyChange => ActionButton(
                 "TeamMemberCompare",
                 "TeamCompare",

@@ -99,6 +99,8 @@ pub enum SignOutOutcomeTag {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FingerprintInfo {
+    // The identity these words stand for, as base64url: `account_words_differ` and `words_compared` take it.
+    pub ik: String,
     pub words: Vec<String>,
     pub qr: String,
 }
@@ -317,6 +319,8 @@ pub enum MemberKeyStatusTag {
     AwaitingConfirmation,
     Holder,
     Alert,
+    // The person said on this device that the member's words don't match.
+    WordsDiffer,
     // The member's keys are of a kind only a newer app reads.
     UpdateNeeded,
 }
@@ -637,6 +641,20 @@ impl SyncService {
     pub async fn compare_fingerprint_qr(&self, account: String, text: String) -> Result<bool, CoreError> {
         let account = account_arg(&account)?;
         self.on_keys(move |keys| async move { keys.compare_qr(account, text).await })
+            .await
+    }
+
+    // `ik` is the one of the words the person saw. Nothing is shared with it until a later comparison matches or the
+    // account's keys change.
+    pub async fn account_words_differ(&self, account: String, ik: String) -> Result<(), CoreError> {
+        let (account, shown) = (account_arg(&account)?, ik_arg(&ik)?);
+        self.on_keys(move |keys| async move { keys.account_words_differ(account, shown).await })
+            .await
+    }
+
+    pub async fn words_compared(&self, account: String, ik: String) -> Result<(), CoreError> {
+        let (account, shown) = (account_arg(&account)?, ik_arg(&ik)?);
+        self.on_keys(move |keys| async move { keys.words_compared(account, shown).await })
             .await
     }
 

@@ -87,8 +87,12 @@ impl AccountFlows for KeyService {
         self.compare_scanned(account, &text).await
     }
 
+    async fn account_words_differ(&self, account: AccountId, shown: Ed25519Public) -> Result<(), SyncError> {
+        self.compare_shown(account, shown, false).await
+    }
+
     async fn words_compared(&self, account: AccountId, shown: Ed25519Public) -> Result<(), SyncError> {
-        self.compare_shown(account, shown).await
+        self.compare_shown(account, shown, true).await
     }
 
     async fn key_change(&self, account: AccountId) -> Result<Option<KeyChange>, SyncError> {

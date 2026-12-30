@@ -125,7 +125,7 @@ impl TeamFlows for FakeKeyFlows {
                 what: "confirm a member with no keys",
             }),
             // Nothing is wrapped to an account with an open alert until the person re-confirms it.
-            MemberKeyStatus::Alert => Err(SyncError::NotAllowed {
+            MemberKeyStatus::Alert | MemberKeyStatus::WordsDiffer => Err(SyncError::NotAllowed {
                 what: "confirm a member under an alert",
             }),
             MemberKeyStatus::UpdateNeeded => Err(SyncError::Keys(KeysError::Suite { found: String::new() })),

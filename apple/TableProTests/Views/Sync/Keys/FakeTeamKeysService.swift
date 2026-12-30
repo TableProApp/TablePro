@@ -108,6 +108,8 @@ final class FakeTeamKeysService: TeamKeysService, @unchecked Sendable {
         case restart(team: String, confirm: [String])
         case acceptRestart(team: String, signerIk: String)
         case compareQR(account: String, text: String)
+        case wordsMatch(account: String, ik: String)
+        case wordsDiffer(account: String, ik: String)
         case dismiss(notice: String)
         case syncKeys
     }
@@ -119,7 +121,7 @@ final class FakeTeamKeysService: TeamKeysService, @unchecked Sendable {
         var notices: [KeyNoticeInfo] = []
         var credentials: [TeamCredentialToRotate] = []
         var fingerprints: [String: FingerprintInfo] = [:]
-        var own = FingerprintInfo(words: TeamKeysFixtures.words, qr: TeamKeysFixtures.qr)
+        var own = FingerprintInfo(ik: "own-ik", words: TeamKeysFixtures.words, qr: TeamKeysFixtures.qr)
         var keyChanges: [String: KeyChangeInfo] = [:]
         var held: HeldRestartInfo?
         var matchingCodes: [String: String] = [:]
@@ -162,7 +164,8 @@ final class FakeTeamKeysService: TeamKeysService, @unchecked Sendable {
 
     func accountFingerprint(account: String) async throws -> FingerprintInfo {
         try answer("accountFingerprint") { state in
-            state.fingerprints[account] ?? FingerprintInfo(words: TeamKeysFixtures.otherWords, qr: TeamKeysFixtures.qr)
+            state.fingerprints[account]
+                ?? FingerprintInfo(ik: "their-ik", words: TeamKeysFixtures.otherWords, qr: TeamKeysFixtures.qr)
         }
     }
 
@@ -170,6 +173,14 @@ final class FakeTeamKeysService: TeamKeysService, @unchecked Sendable {
         try answer("compareFingerprintQr", call: .compareQR(account: account, text: text)) { state in
             state.matchingCodes[account] == text
         }
+    }
+
+    func wordsCompared(account: String, ik: String) async throws {
+        try answer("wordsCompared", call: .wordsMatch(account: account, ik: ik)) { _ in }
+    }
+
+    func accountWordsDiffer(account: String, ik: String) async throws {
+        try answer("accountWordsDiffer", call: .wordsDiffer(account: account, ik: ik)) { _ in }
     }
 
     func accountKeyChange(account: String) async throws -> KeyChangeInfo? {

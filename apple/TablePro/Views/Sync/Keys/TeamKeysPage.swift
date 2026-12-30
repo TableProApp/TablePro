@@ -386,7 +386,8 @@ private struct TeamMembersSection: View {
 
     @ViewBuilder
     private func trailing(_ member: TeamMemberKeys) -> some View {
-        if model.work == .confirming(member.account) || model.work == .accepting(member.account) {
+        if model.work == .confirming(member.account) || model.work == .accepting(member.account)
+            || model.work == .comparing(member.account) {
             ProgressView()
                 .controlSize(.small)
                 .accessibilityLabel(Text("Working"))
@@ -397,6 +398,11 @@ private struct TeamMembersSection: View {
                     .fixedSize()
                     .disabled(model.work != nil)
                     .accessibilityLabel(Text(String(format: String(localized: "Confirm %@"), member.displayName)))
+            case .compareAgain:
+                Button(String(localized: "Compare Again…")) { model.sheet = .confirm(member) }
+                    .fixedSize()
+                    .disabled(model.work != nil)
+                    .accessibilityLabel(Text(String(format: String(localized: "Compare %@'s words again"), member.displayName)))
             case .compareKeyChange:
                 Button(String(localized: "Compare…")) { model.sheet = .keyChange(member) }
                     .fixedSize()

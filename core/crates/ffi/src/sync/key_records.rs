@@ -134,6 +134,7 @@ impl From<SignOutOutcome> for SignOutOutcomeTag {
 impl From<Fingerprint> for FingerprintInfo {
     fn from(fingerprint: Fingerprint) -> Self {
         Self {
+            ik: b64::encode(&fingerprint.ik.0),
             words: fingerprint.words,
             qr: fingerprint.qr,
         }
@@ -362,6 +363,7 @@ impl From<MemberKeyStatus> for MemberKeyStatusTag {
             MemberKeyStatus::AwaitingConfirmation => Self::AwaitingConfirmation,
             MemberKeyStatus::Holder => Self::Holder,
             MemberKeyStatus::Alert => Self::Alert,
+            MemberKeyStatus::WordsDiffer => Self::WordsDiffer,
             MemberKeyStatus::UpdateNeeded => Self::UpdateNeeded,
         }
     }
