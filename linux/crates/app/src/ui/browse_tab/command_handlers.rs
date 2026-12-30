@@ -57,6 +57,22 @@ impl BrowseModel {
                     }
                 }
             }
+            BrowseCommand::QuietPage(Stamped { stamp, value }) => {
+                if !self.sequencer.accept(BrowseRequestKind::QuietPage, stamp) {
+                    return;
+                }
+                if self.auto_refresh_held_mid_read() || self.shown_view.as_ref() != Some(&self.page_view()) {
+                    return;
+                }
+                match value {
+                    Ok(reply) => self.on_quiet_page_read(reply),
+                    Err(OperationError::Cancelled) => {}
+                    Err(error) => {
+                        self.stop_auto_refresh();
+                        self.on_load_failed(LoadFailure::Page(Arc::new(error)), fx);
+                    }
+                }
+            }
             BrowseCommand::Estimate(Stamped { stamp, value }) => {
                 if !self.sequencer.accept(BrowseRequestKind::Estimate, stamp) {
                     return;
@@ -127,6 +143,14 @@ impl BrowseModel {
             }
             RecheckAction::Fail => self.on_load_failed(LoadFailure::ColumnsChanged, fx),
         }
+    }
+
+    fn on_quiet_page_read(&mut self, reply: PageReply) {
+        if !super::column_recheck::ColumnRecheck::matches(&self.current_columns, &reply.result.columns, &reply.layout) {
+            return;
+        }
+        let offset = reply.offset().unwrap_or(self.pager.start_ordinal());
+        self.on_quiet_rows_loaded(offset, reply);
     }
 
     /// A read that failed after its connection was already replaced

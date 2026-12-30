@@ -215,6 +215,7 @@ crates/app/src/ui/assistant/markdown.rs
 crates/app/src/ui/assistant/message_view.rs
 crates/app/src/ui/assistant/mod.rs
 crates/app/src/ui/assistant/schema_reader.rs
+crates/app/src/ui/browse_tab/auto_refresh.rs
 crates/app/src/ui/browse_tab/browse_actions.rs
 crates/app/src/ui/browse_tab/browse_command.rs
 crates/app/src/ui/browse_tab/browse_pager.rs

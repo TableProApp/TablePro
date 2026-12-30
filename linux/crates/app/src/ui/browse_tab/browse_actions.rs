@@ -22,6 +22,8 @@ pub(super) struct BrowseActions {
     pub(super) count_rows: gio::SimpleAction,
     /// The menus' page sizes, its state the size the tab reads.
     pub(super) page_size: gio::SimpleAction,
+    /// The menus' Auto Refresh preset, its state the interval in seconds.
+    pub(super) auto_refresh: gio::SimpleAction,
 }
 
 impl BrowseActions {
@@ -62,6 +64,18 @@ pub(super) fn install_browse_actions(tab: &BrowseTab, page_size: u64) -> BrowseA
         }
     });
     group.add_action(&page_size);
+    let auto_refresh =
+        gio::SimpleAction::new_stateful("auto-refresh", Some(glib::VariantTy::UINT64), &0u64.to_variant());
+    let weak = tab.downgrade();
+    auto_refresh.connect_change_state(move |_, seconds| {
+        if let (Some(tab), Some(seconds)) = (weak.upgrade(), seconds.and_then(u64::from_variant)) {
+            tab.send(PagingInput::SetAutoRefresh(seconds));
+        }
+    });
+    group.add_action(&auto_refresh);
+    let auto_refresh_note = gio::SimpleAction::new("auto-refresh-note", None);
+    auto_refresh_note.set_enabled(false);
+    group.add_action(&auto_refresh_note);
     let first = add("first-page", || PagingInput::FirstPage.into());
     let previous = add("previous-page", || PagingInput::PrevPage.into());
     let next = add("next-page", || PagingInput::NextPage.into());
@@ -75,6 +89,7 @@ pub(super) fn install_browse_actions(tab: &BrowseTab, page_size: u64) -> BrowseA
         redo: add("redo", || GridInput::Redo.into()),
         count_rows: add("count-rows", || PagingInput::CountRows.into()),
         page_size,
+        auto_refresh,
     };
     for action in [&actions.save, &actions.undo, &actions.redo, &actions.count_rows] {
         action.set_enabled(false);

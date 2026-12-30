@@ -1,5 +1,8 @@
 use gtk4::prelude::*;
+use gtk4::subclass::prelude::*;
 use tablepro_core::FilterSet;
+use tablepro_core::ui_model::{TableAutoRefreshDecision, TableAutoRefreshGate, TableAutoRefreshInterval};
+use tablepro_session::SessionHealth;
 
 use super::browse_pager::PageTarget;
 use super::columns_fetch::ColumnFreshness;
@@ -27,12 +30,28 @@ impl BrowseModel {
                 if self.pager.page_size() == size {
                     return;
                 }
+                self.cancel_quiet_page();
+                self.reset_auto_refresh_timer();
                 self.pager.resize(size);
                 self.actions.page_size.set_state(&size.to_variant());
                 self.fetch(BrowseRequestKind::Page, fx);
                 fx.output(BrowseTabOutput::StateChanged);
             }
             PagingInput::CountRows => self.count_rows(fx),
+            PagingInput::SetAutoRefresh(seconds) => self.set_auto_refresh(seconds),
+            PagingInput::AutoRefreshTick => self.on_auto_refresh_tick(),
+            PagingInput::SetSelected(selected) => {
+                if let Some(tab) = self.this.upgrade() {
+                    tab.imp().selected_in_window.set(selected);
+                }
+                self.sync_auto_refresh_pause();
+            }
+            PagingInput::SetWindowVisible(visible) => {
+                if let Some(tab) = self.this.upgrade() {
+                    tab.imp().window_visible.set(visible);
+                }
+                self.sync_auto_refresh_pause();
+            }
         }
     }
 
@@ -40,9 +59,153 @@ impl BrowseModel {
     /// tab, then the page and the count built from them. The rows on
     /// screen stay until the new page lands.
     pub(super) fn reload(&mut self, fx: &mut Effects) {
+        self.cancel_quiet_page();
+        self.reset_auto_refresh_timer();
         self.begin_read(fx);
         self.stop_count(true);
         self.reload_from_columns(ColumnFreshness::Refetch);
+    }
+
+    pub(super) fn cancel_quiet_page(&mut self) {
+        self.sequencer.cancel(BrowseRequestKind::QuietPage);
+    }
+
+    pub(super) fn stop_auto_refresh(&mut self) {
+        self.cancel_quiet_page();
+        if self.auto_refresh.stop() {
+            self.sync_auto_refresh_ui();
+        }
+    }
+
+    pub(super) fn auto_refresh_held_mid_read(&self) -> bool {
+        let is_connected = matches!(*self.session.health().borrow(), SessionHealth::Online);
+        let hidden_or_other_view = self.this.upgrade().is_some_and(|tab| {
+            !tab.shows_data() || !tab.imp().window_visible.get() || !tab.imp().selected_in_window.get()
+        });
+        !is_connected
+            || hidden_or_other_view
+            || self.grid.is_editing()
+            || self.tracker.pending_count() > 0
+            || self.saving.get()
+            || self.grid.holds_transient_ui()
+            || (self.grid.selected_count() > 0 && !self.has_primary_key())
+            || (self.auto_refresh_host.holds_transaction)()
+            || (self.auto_refresh_host.has_sidebar_data_work)()
+    }
+
+    fn set_auto_refresh(&mut self, seconds: u64) {
+        let Some(interval) = TableAutoRefreshInterval::from_seconds(seconds) else {
+            return;
+        };
+        if !interval.is_on() {
+            self.cancel_quiet_page();
+        }
+        if self.auto_refresh.set_interval(interval) {
+            self.sync_auto_refresh_ui();
+        }
+    }
+
+    fn reset_auto_refresh_timer(&self) {
+        if self.auto_refresh.is_on()
+            && let Some(tab) = self.this.upgrade()
+        {
+            tab.sync_auto_refresh_timer(self.auto_refresh.interval);
+        }
+    }
+
+    fn sync_auto_refresh_ui(&self) {
+        self.actions
+            .auto_refresh
+            .set_state(&self.auto_refresh.interval.seconds().to_variant());
+        if let Some(tab) = self.this.upgrade() {
+            if let Some(menu) = tab.imp().auto_refresh_menu.get() {
+                super::auto_refresh::populate_menu(menu, self.auto_refresh.interval, self.auto_refresh.pause);
+            }
+            tab.sync_auto_refresh_timer(self.auto_refresh.interval);
+        }
+    }
+
+    fn sync_auto_refresh_pause(&mut self) {
+        if !self.auto_refresh.is_on() {
+            return;
+        }
+        let changed = match self.auto_refresh_gate().decision() {
+            TableAutoRefreshDecision::Wait(pause) => self.auto_refresh.record_pause(pause),
+            TableAutoRefreshDecision::Refresh => self.auto_refresh.clear_pause(),
+            TableAutoRefreshDecision::Stop => {
+                self.stop_auto_refresh();
+                return;
+            }
+        };
+        if changed
+            && let Some(tab) = self.this.upgrade()
+            && let Some(menu) = tab.imp().auto_refresh_menu.get()
+        {
+            super::auto_refresh::populate_menu(menu, self.auto_refresh.interval, self.auto_refresh.pause);
+        }
+    }
+
+    fn auto_refresh_gate(&self) -> TableAutoRefreshGate {
+        let Some(tab) = self.this.upgrade() else {
+            return TableAutoRefreshGate {
+                is_table_tab: false,
+                ..TableAutoRefreshGate::default()
+            };
+        };
+        let imp = tab.imp();
+        TableAutoRefreshGate {
+            is_table_tab: true,
+            previous_tick_failed: false,
+            has_loaded: self.load.has_content(),
+            window_is_visible: imp.window_visible.get(),
+            is_selected_in_window: imp.selected_in_window.get(),
+            is_connected: matches!(*self.session.health().borrow(), SessionHealth::Online),
+            is_data_view: tab.shows_data(),
+            holds_transaction: (self.auto_refresh_host.holds_transaction)(),
+            holds_unsaved_work: self.tracker.pending_count() > 0 || self.saving.get(),
+            has_sidebar_data_work: (self.auto_refresh_host.has_sidebar_data_work)(),
+            is_editing_cell: self.grid.is_editing(),
+            grid_holds_transient_ui: self.grid.holds_transient_ui(),
+            grid_is_tracking_interaction: false,
+            inspector_holds_value_window: false,
+            is_loading: self.load.is_running()
+                || self.sequencer.is_pending(BrowseRequestKind::QuietPage)
+                || self.sequencer.is_pending(BrowseRequestKind::Page)
+                || self.sequencer.is_pending(BrowseRequestKind::Columns),
+            is_count_pending: self.sequencer.is_pending(BrowseRequestKind::Count),
+            is_loading_more: false,
+            shows_safe_mode_prompt: false,
+            has_selection: self.grid.selected_count() > 0,
+            has_primary_key: self.has_primary_key(),
+        }
+    }
+
+    fn on_auto_refresh_tick(&mut self) {
+        if !self.auto_refresh.is_on() {
+            return;
+        }
+        match self.auto_refresh_gate().decision() {
+            TableAutoRefreshDecision::Stop => {
+                self.stop_auto_refresh();
+            }
+            TableAutoRefreshDecision::Wait(pause) => {
+                if self.auto_refresh.record_pause(pause)
+                    && let Some(tab) = self.this.upgrade()
+                    && let Some(menu) = tab.imp().auto_refresh_menu.get()
+                {
+                    super::auto_refresh::populate_menu(menu, self.auto_refresh.interval, self.auto_refresh.pause);
+                }
+            }
+            TableAutoRefreshDecision::Refresh => {
+                if self.auto_refresh.clear_pause()
+                    && let Some(tab) = self.this.upgrade()
+                    && let Some(menu) = tab.imp().auto_refresh_menu.get()
+                {
+                    super::auto_refresh::populate_menu(menu, self.auto_refresh.interval, self.auto_refresh.pause);
+                }
+                self.fetch_quiet_page();
+            }
+        }
     }
 
     fn apply_filter(&mut self, set: FilterSet, fx: &mut Effects) {
@@ -50,6 +213,8 @@ impl BrowseModel {
         if set == self.current_filter {
             return;
         }
+        self.cancel_quiet_page();
+        self.reset_auto_refresh_timer();
         self.current_filter = set.clone();
         if let Some(state_key) = self.state_key.as_ref() {
             self.filter_settings
@@ -73,6 +238,8 @@ impl BrowseModel {
         if self.current_sort == next {
             return;
         }
+        self.cancel_quiet_page();
+        self.reset_auto_refresh_timer();
         self.current_sort = next;
         self.pager.restart();
         self.fetch(BrowseRequestKind::Page, fx);
@@ -96,6 +263,8 @@ impl BrowseModel {
         let Some(target) = target else {
             return;
         };
+        self.cancel_quiet_page();
+        self.reset_auto_refresh_timer();
         self.pager.move_to(target);
         self.fetch(BrowseRequestKind::Page, fx);
         fx.output(BrowseTabOutput::StateChanged);

@@ -64,6 +64,7 @@ impl BrowseModel {
             DataInput::Command(command) => self.on_command(*command, fx),
             DataInput::LinkChanged(generation) => self.on_link_changed(generation, fx),
             DataInput::SchemaChanged => {
+                self.cancel_quiet_page();
                 self.begin_read(fx);
                 self.stop_count(true);
                 self.reload_from_columns(ColumnFreshness::Cached);
@@ -238,6 +239,37 @@ impl BrowseModel {
     /// are dropped, so nothing past the visible columns reaches a copy
     /// or an export.
     pub(super) fn on_rows_loaded(&mut self, offset: u64, reply: PageReply, fx: &mut Effects) {
+        let (rows, visible, elapsed) = self.unpack_page(offset, reply);
+        self.show_columns(self.grid_columns_for(&visible));
+        self.page = Some(PageState {
+            row_count: rows.len(),
+            start_ordinal: offset,
+            filtered: !self.current_filter.is_empty(),
+            elapsed,
+        });
+        self.shown_view = Some(self.page_view());
+        self.show_page(rows, offset, fx);
+    }
+
+    /// Apply a quiet Auto Refresh page without flashing the spinner,
+    /// recounting, or emitting `StateChanged`.
+    pub(super) fn on_quiet_rows_loaded(&mut self, offset: u64, reply: PageReply) {
+        let (rows, _, elapsed) = self.unpack_page(offset, reply);
+        self.page = Some(PageState {
+            row_count: rows.len(),
+            start_ordinal: offset,
+            filtered: !self.current_filter.is_empty(),
+            elapsed,
+        });
+        self.grid.replace_rows(rows, offset);
+        if !self.load.is_running() && self.load.presentation().stale.is_some() {
+            let presentation = self.load.succeed();
+            self.widgets.stale_banner.show(presentation.stale.as_ref());
+        }
+        self.refresh_grid_chrome();
+    }
+
+    fn unpack_page(&mut self, offset: u64, reply: PageReply) -> (Vec<RowData>, Vec<ResultColumn>, std::time::Duration) {
         let PageReply {
             position,
             result,
@@ -256,7 +288,6 @@ impl BrowseModel {
             &layout,
             &columns,
         );
-        let row_count = rows.len();
         let visible_end = layout.visible.end;
         let rows: Vec<RowData> = rows
             .into_iter()
@@ -266,16 +297,8 @@ impl BrowseModel {
                 RowData::persisted(key, cells.into())
             })
             .collect();
-        let visible = columns.get(layout.visible.clone()).unwrap_or_default();
-        self.show_columns(self.grid_columns_for(visible));
-        self.page = Some(PageState {
-            row_count,
-            start_ordinal: offset,
-            filtered: !self.current_filter.is_empty(),
-            elapsed,
-        });
-        self.shown_view = Some(self.page_view());
-        self.show_page(rows, offset, fx);
+        let visible = columns.get(layout.visible.clone()).unwrap_or_default().to_vec();
+        (rows, visible, elapsed)
     }
 
     fn page_view(&self) -> PageView {

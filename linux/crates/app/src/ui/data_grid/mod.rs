@@ -287,6 +287,14 @@ impl DataGrid {
         self.selection().selection().size() as u32
     }
 
+    /// True while a grid popover menu or the highlight rules dialog is open.
+    pub(crate) fn holds_transient_ui(&self) -> bool {
+        let imp = self.imp();
+        imp.menu_target.borrow().is_some()
+            || imp.highlight_dialog.upgrade().is_some()
+            || imp.menus.get().is_some_and(grid_menu::GridMenus::has_open_popover)
+    }
+
     pub(crate) fn row_base(&self) -> u64 {
         self.imp().row_base.get()
     }

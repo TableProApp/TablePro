@@ -26,7 +26,7 @@ use crate::services::change_tracker_registry::ChangeTrackerRegistry;
 use crate::services::history_service::HistoryService;
 use crate::services::session_context::SessionContext;
 use crate::services::structure_tracker_registry::StructureTrackerRegistry;
-use crate::ui::browse_tab::{BrowseTab, BrowseTabInit, TableFilter};
+use crate::ui::browse_tab::{AutoRefreshHost, BrowseTab, BrowseTabInit, TableFilter};
 use crate::ui::diagram::{DiagramTab, DiagramTabInit};
 use crate::ui::editor::{SqlEditor, SqlEditorInit};
 use crate::ui::key_tab::{KeyTab, KeyTabEvent, KeyTabInit};
@@ -63,6 +63,7 @@ pub(super) struct TabFactoryParts {
     /// The session's assistant, which editor tabs ask.
     pub assistant: Rc<crate::ui::assistant::AssistantAccess>,
     pub snippets: Rc<crate::services::snippet_library::SnippetLibrary>,
+    pub pending_catalog: Rc<dyn Fn() -> bool>,
 }
 
 /// The one place a tab is built: its widget, its page, its slot and its
@@ -284,10 +285,26 @@ impl TabFactory {
             first_load,
         });
         connect_browse(&browse, id, &parts.input);
+        browse.set_auto_refresh_host(AutoRefreshHost {
+            holds_transaction: {
+                let tabs = parts.tabs.clone();
+                Rc::new(move || {
+                    tabs.try_borrow().is_ok_and(|tabs| {
+                        tabs.values().any(
+                            |tab| matches!(tab, WorkspaceTab::Editor(slot) if slot.editor.open_transaction().is_some()),
+                        )
+                    })
+                })
+            },
+            has_sidebar_data_work: parts.pending_catalog.clone(),
+        });
         if session_has_ddl {
             browse.offer_structure();
         }
         let tab_page = self.append(&browse, id, parent);
+        browse.set_selected(tab_page.is_selected());
+        let shown = browse.clone();
+        tab_page.connect_selected_notify(move |page| shown.set_selected(page.is_selected()));
         let follow = follow_loading(&tab_page, browse.is_loading());
         browse.connect_loading_changed(move |browse, loading| {
             follow(loading || browse.structure_tab().is_some_and(|structure| structure.is_loading()));

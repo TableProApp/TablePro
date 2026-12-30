@@ -42,6 +42,7 @@ impl BrowseModel {
                 }
             }
             BrowseRequestKind::Page => self.fetch_page(fx),
+            BrowseRequestKind::QuietPage => self.fetch_quiet_page(),
             BrowseRequestKind::Estimate => self.fetch_estimate(),
             BrowseRequestKind::Count => self.start_count(self.total.estimate(), fx),
             BrowseRequestKind::Keys => self.fetch_keys(),
@@ -163,6 +164,44 @@ impl BrowseModel {
                 .map(|read| PageReply::new(read, started.elapsed()))
         };
         self.deliver(ticket, work, BrowseCommand::Page, OperationError::from);
+    }
+
+    /// Quiet keep-place read for Auto Refresh: leaves the spinner, count,
+    /// estimate, and open edits untouched.
+    pub(super) fn fetch_quiet_page(&mut self) {
+        let Some(plan) = self.read_plan() else {
+            return;
+        };
+        if self.filter_problem().is_some() {
+            return;
+        }
+        let ticket = self.issue(BrowseRequestKind::QuietPage);
+        let session = self.session.clone();
+        let cancel = ticket.cancel.clone();
+        let position = self.pager.position();
+        let work = async move {
+            let started = std::time::Instant::now();
+            session
+                .run_cancellable(OperationKind::Page, &cancel, move |lease, options| {
+                    let plan = plan.clone();
+                    let position = position.clone();
+                    async move {
+                        let request = PageRequest {
+                            table: &plan.table,
+                            columns: &plan.columns,
+                            filter: &plan.filter,
+                            sort: &plan.sort,
+                            identity: &plan.identity,
+                            position: &position,
+                            limit: plan.limit,
+                        };
+                        read_page::<OperationError>(&*lease, &request, &options).await
+                    }
+                })
+                .await
+                .map(|read| PageReply::new(read, started.elapsed()))
+        };
+        self.deliver(ticket, work, BrowseCommand::QuietPage, OperationError::from);
     }
 
     /// Run `work` on the app runtime and hand its stamped reply back to
