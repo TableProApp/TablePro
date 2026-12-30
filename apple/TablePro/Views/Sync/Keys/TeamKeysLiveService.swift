@@ -113,7 +113,8 @@ internal final class TeamKeysLiveService: TeamKeysService {
                     ownerName: $0.name ?? $0.email,
                     deviceName: nil,
                     version: $0.version,
-                    canReconfirm: $0.canReconfirm
+                    canReconfirm: $0.canReconfirm,
+                    isConfirmedAgain: $0.confirmedAgain
                 )
             },
             soleConfirmer: info.soleConfirmer,

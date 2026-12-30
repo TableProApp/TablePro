@@ -37,7 +37,7 @@ async fn approver_and_waiting(server: &std::sync::Arc<FakeServer>) -> (AccountId
 }
 
 // The rest of an approval once N asked, each step after a pass.
-async fn approve(n: &Device, a: &Device, request: RequestId) {
+pub(super) async fn approve(n: &Device, a: &Device, request: RequestId) {
     n.pass().await;
     a.pass().await;
     a.keys.choose_request(request).await.unwrap();

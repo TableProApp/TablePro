@@ -422,6 +422,35 @@ impl KeyService {
         }
     }
 
+    // Whether the next key change after the one at `av` may take an `av` the server already gave out before it went back,
+    // which a teammate may follow under other keys. Only an epoch opened since that certificate was written says so; one
+    // whose epoch can't be read counts as older, which costs one `av` (0051, Restore).
+    pub(crate) async fn may_repeat_an_av(&self, av: Version) -> Result<bool, SyncError> {
+        let body = match self.scopes_body().await {
+            Ok(body) => body,
+            Err(SyncError::Transport(_)) => return Ok(true),
+            Err(error) => return Err(error),
+        };
+        if scope_info(&body, ScopeName::Personal).is_none_or(|personal| personal.epochs.len() < 2) {
+            return Ok(false);
+        }
+        let id = KeyRecordId::Account {
+            account: self.account(),
+            av,
+        };
+        let key = RecordKey::new(ScopeName::Personal, KindName::parse(id.kind().name())?, id.to_wire());
+        let mut txn = self.begin().await?;
+        let written = match txn.get(&RowKey::Base(key)).await? {
+            Some(Row::Base(base)) => base.epoch,
+            // This device wrote it and has not pulled it back yet.
+            _ => match txn.get(&RowKey::Scope(ScopeName::Personal)).await? {
+                Some(Row::Scope(row)) => row.epoch,
+                _ => None,
+            },
+        };
+        Ok(written != Some(body.epoch))
+    }
+
     // The key objects of the personal scope and of each team this sign-in still reaches, with the team rows, each
     // team's roster from this body when the team's pull is caught up, and the bases that say what the server holds.
     async fn gather(&self, txn: &mut dyn StateTxn, body: &ScopesBody) -> Result<Gathered, SyncError> {
