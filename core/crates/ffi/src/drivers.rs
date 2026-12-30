@@ -325,7 +325,7 @@ mod tests {
     }
 
     #[test]
-    fn only_mysql_and_oracle_need_a_database_named_before_they_connect() {
+    fn an_engine_that_names_a_database_in_its_url_needs_one_before_it_connects() {
         let mut needing: Vec<String> = registry()
             .iter()
             .map(|driver| DriverInfo::of(driver.as_ref()))
@@ -333,8 +333,9 @@ mod tests {
             .map(|info| info.id)
             .collect();
 
+        // Cloudflare R2 SQL carries the bucket and Spanner the database in the URL.
         needing.sort();
-        assert_eq!(needing, ["mysql", "oracle"]);
+        assert_eq!(needing, ["cloudflarer2sql", "mysql", "oracle", "spanner"]);
     }
 
     #[test]

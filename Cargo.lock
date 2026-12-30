@@ -7755,9 +7755,13 @@ dependencies = [
  "tablepro-ai",
  "tablepro-cli",
  "tablepro-core",
+ "tablepro-driver-bigquery",
+ "tablepro-driver-bigtable",
  "tablepro-driver-cassandra",
  "tablepro-driver-clickhouse",
+ "tablepro-driver-cloudflarer2sql",
  "tablepro-driver-duckdb",
+ "tablepro-driver-firestore",
  "tablepro-driver-libsql",
  "tablepro-driver-mongodb",
  "tablepro-driver-mssql",
@@ -7765,7 +7769,10 @@ dependencies = [
  "tablepro-driver-oracle",
  "tablepro-driver-postgres",
  "tablepro-driver-redis",
+ "tablepro-driver-snowflake",
+ "tablepro-driver-spanner",
  "tablepro-driver-sqlite",
+ "tablepro-driver-trino",
  "tablepro-foreign-import",
  "tablepro-linux-platform",
  "tablepro-mcp",
@@ -7948,6 +7955,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "tablepro-driver-bigquery"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "tablepro-core",
+ "tablepro-gcp-auth",
+ "tablepro-net",
+ "tablepro-test-fixtures",
+ "tablepro-test-support",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "tablepro-driver-bigtable"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "secrecy",
+ "tablepro-core",
+ "tablepro-gcp-auth",
+ "tablepro-net",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "tablepro-driver-cassandra"
 version = "0.0.0"
 dependencies = [
@@ -7994,6 +8038,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "tablepro-driver-cloudflarer2sql"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "tablepro-core",
+ "tablepro-net",
+ "tablepro-test-fixtures",
+ "tablepro-test-support",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "tablepro-driver-duckdb"
 version = "0.0.0"
 dependencies = [
@@ -8009,6 +8076,20 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "tablepro-driver-firestore"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "secrecy",
+ "tablepro-core",
+ "tablepro-gcp-auth",
+ "tablepro-net",
+ "tokio",
+ "tokio-util",
+ "tracing",
 ]
 
 [[package]]
@@ -8194,6 +8275,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "tablepro-driver-snowflake"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "tablepro-core",
+ "tablepro-net",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "tablepro-driver-spanner"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "secrecy",
+ "tablepro-core",
+ "tablepro-gcp-auth",
+ "tablepro-net",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "tablepro-driver-sqlite"
 version = "0.0.0"
 dependencies = [
@@ -8211,6 +8325,31 @@ dependencies = [
  "tokio-util",
  "tracing",
  "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
+name = "tablepro-driver-trino"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
+ "rustls",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "tablepro-core",
+ "tablepro-net",
+ "tablepro-test-fixtures",
+ "tablepro-test-support",
+ "tokio",
+ "tokio-util",
+ "tracing",
  "uuid",
 ]
 
@@ -8235,9 +8374,13 @@ dependencies = [
  "tablepro-ai",
  "tablepro-cli",
  "tablepro-core",
+ "tablepro-driver-bigquery",
+ "tablepro-driver-bigtable",
  "tablepro-driver-cassandra",
  "tablepro-driver-clickhouse",
+ "tablepro-driver-cloudflarer2sql",
  "tablepro-driver-duckdb",
+ "tablepro-driver-firestore",
  "tablepro-driver-hana",
  "tablepro-driver-libsql",
  "tablepro-driver-mongodb",
@@ -8246,7 +8389,10 @@ dependencies = [
  "tablepro-driver-oracle",
  "tablepro-driver-postgres",
  "tablepro-driver-redis",
+ "tablepro-driver-snowflake",
+ "tablepro-driver-spanner",
  "tablepro-driver-sqlite",
+ "tablepro-driver-trino",
  "tablepro-foreign-import",
  "tablepro-keys",
  "tablepro-mcp",
@@ -8302,6 +8448,26 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "tablepro-gcp-auth"
+version = "0.0.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "tablepro-core",
+ "tablepro-net",
+ "thiserror 2.0.20",
+ "tokio",
 ]
 
 [[package]]
