@@ -358,6 +358,33 @@ async fn what_the_owner_saves_again_reaches_a_device_past_the_version_it_refused
     assert_eq!(sql(&new, world.team, FIRST).as_deref(), Some("select 'mine'"));
 }
 
+// The pass that takes the new version meets the item saved under it before it can place it. The edit made meanwhile
+// waits for that place, and then asks, instead of replacing text the person never saw.
+#[tokio::test]
+async fn an_edit_never_replaces_a_newer_copy_the_device_has_yet_to_place() {
+    let (world, new, key) = stopped().await;
+    world.editor.wire.set_offline(true);
+    let edit = TeamEdit {
+        opened: Some(query(FIRST, "Orders", "select 1")),
+        edited: query(FIRST, "Orders", "select 'mine'"),
+    };
+    let _ = world
+        .editor
+        .sync
+        .save_team_queries(world.team, Vec::new(), vec![edit])
+        .await;
+    new.replace(key).await;
+    settle(&[&new, &world.viewer]).await;
+    orders(&new, &world, "select 1", "select 'new'").await;
+
+    world.editor.wire.set_offline(false);
+    world.editor.pass().await;
+    settle(&[&new, &world.viewer]).await;
+    assert_eq!(sql(&new, world.team, FIRST).as_deref(), Some("select 'new'"));
+    settle(&[&new, &world.editor, &world.viewer]).await;
+    asked_about_orders(&world, &new, "select 'new'").await;
+}
+
 // What the two changes don't cover: the server lost a new recovery key. A teammate who followed it never takes the old
 // identity back, so they start over with a recovery key of their own.
 #[tokio::test]
