@@ -62,7 +62,7 @@ fn connection(fields: Value, secrets: TeamSecrets) -> TeamConnection {
     }
 }
 
-fn with_password(port: u16, password: &str) -> TeamConnection {
+pub(super) fn with_password(port: u16, password: &str) -> TeamConnection {
     connection(
         settings(port),
         TeamSecrets::Set(vec![secret(SecretKind::Password, password)]),
@@ -89,7 +89,7 @@ async fn approve_all(device: &Device) {
     }
 }
 
-async fn pulled(device: &Device) {
+pub(super) async fn pulled(device: &Device) {
     device.pass().await;
     approve_all(device).await;
 }
@@ -134,7 +134,7 @@ async fn world() -> World {
     }
 }
 
-async fn secrets(device: &Device, team: TeamId) -> Vec<(SecretKind, String)> {
+pub(super) async fn secrets(device: &Device, team: TeamId) -> Vec<(SecretKind, String)> {
     device
         .sync
         .team_connection_secrets(team, connection_id())
