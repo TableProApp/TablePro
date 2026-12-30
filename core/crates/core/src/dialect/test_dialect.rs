@@ -1,14 +1,15 @@
 use std::sync::Mutex;
 
 use crate::column::{ColumnInfo, ColumnType, SqlExpression, SqlTypeExpr};
-use crate::edit::{CellExpression, MomentKind};
+use crate::edit::{ArrayTextDialect, CellExpression, MomentKind};
+use crate::export::value_text;
 use crate::meta::{EngineRowId, EngineRowIdPart};
 use crate::sql_syntax::{
     CredentialRules, ExpressionSyntaxError, HistoryRecording, SqlGrammar, TypeSyntaxError, classify_for_history,
     parse_expression, parse_type,
 };
 use crate::statement::{BoundParam, ParamType};
-use crate::value::Value;
+use crate::value::{UndecodableReason, Value};
 
 use super::{
     BindError, BindTarget, DialectCapabilities, InsertBatchLimits, InsertConflict, KeysetDirection, LiteralError,
@@ -35,6 +36,7 @@ pub struct TestDialect {
     update_default: bool,
     missing_reads_null: bool,
     exact_times: bool,
+    array_text: bool,
     binds: Mutex<Vec<RecordedBind>>,
 }
 
@@ -78,6 +80,7 @@ impl Default for TestDialect {
             update_default: true,
             missing_reads_null: false,
             exact_times: false,
+            array_text: false,
             binds: Mutex::new(Vec::new()),
         }
     }
@@ -112,6 +115,14 @@ impl TestDialect {
 
     pub fn counting_with(self, count_all: &'static str) -> Self {
         Self { count_all, ..self }
+    }
+
+    /// Arrays read as `{a,b}`, with no quoting.
+    pub fn with_array_text(self) -> Self {
+        Self {
+            array_text: true,
+            ..self
+        }
     }
 
     pub fn sorting_by_key(self) -> Self {
@@ -185,7 +196,31 @@ impl TestDialect {
     }
 }
 
+impl ArrayTextDialect for TestDialect {
+    fn format_array(&self, elements: &[Value], column: &ColumnType) -> Result<String, UndecodableReason> {
+        let texts: Vec<_> = elements
+            .iter()
+            .map(|element| value_text(element, column).unwrap_or_else(|| "NULL".to_owned()))
+            .collect();
+        Ok(format!("{{{}}}", texts.join(",")))
+    }
+
+    fn array_elements(&self, text: &str, _column: &ColumnType) -> Option<Vec<Option<String>>> {
+        let inner = text.strip_prefix('{')?.strip_suffix('}')?;
+        Some(
+            inner
+                .split(',')
+                .map(|text| (text != "NULL").then(|| text.to_owned()))
+                .collect(),
+        )
+    }
+}
+
 impl SqlDialect for TestDialect {
+    fn array_text(&self) -> Option<&dyn ArrayTextDialect> {
+        self.array_text.then_some(self as &dyn ArrayTextDialect)
+    }
+
     fn capabilities(&self) -> DialectCapabilities {
         DialectCapabilities {
             exact_row_counts: self.exact_row_counts,

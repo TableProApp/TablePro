@@ -6,6 +6,7 @@
 //! each root gets its own rows, its own file and its own permissions.
 
 use std::error::Error;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::SystemTime;
@@ -145,6 +146,7 @@ async fn two_connection_stores_in_one_process_keep_their_own_entries() -> TestRe
     Ok(())
 }
 
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn store_files_are_private_in_both_roots() -> TestResult {
     let left_root = tempfile::tempdir()?;
@@ -195,6 +197,7 @@ fn names(store: &ConnectionStore) -> Result<Vec<String>, Box<dyn Error>> {
     }
 }
 
+#[cfg(unix)]
 fn mode(path: &Path) -> Result<u32, Box<dyn Error>> {
     Ok(std::fs::metadata(path)?.permissions().mode() & 0o777)
 }

@@ -1,8 +1,8 @@
 use tablepro_core::column::ColumnType;
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::edit::{
-    CellInput, EditContext, EditParseError, EditText, EmptyInputMeaning, edit_text, empty_input_meaning, is_unchanged,
-    parse_edit_text, typed_cell_expression,
+    CellInput, EditContext, EditParseError, EditText, EmptyInputMeaning, edit_text_with, empty_input_meaning,
+    is_unchanged, parse_edit_text_with, typed_cell_expression,
 };
 use tablepro_core::{ColumnInfo, Value};
 
@@ -38,9 +38,9 @@ pub fn edit_context(row: &GridRowId) -> EditContext {
 }
 
 /// The text an editor opens with for `input`.
-pub fn opening_text(input: &CellInput, column_type: &ColumnType) -> EditText {
+pub fn opening_text(input: &CellInput, column_type: &ColumnType, dialect: Option<&dyn SqlDialect>) -> EditText {
     match input {
-        CellInput::Value(value) => edit_text(value, column_type),
+        CellInput::Value(value) => edit_text_with(value, column_type, dialect),
         CellInput::Default => EditText::Editable(String::new()),
         CellInput::Expression(expression) => EditText::Editable(expression.sql.to_owned()),
     }
@@ -60,7 +60,7 @@ pub fn commit_edit(
     let Some(catalog) = column.catalog.as_ref() else {
         return CommitResult::Unchanged;
     };
-    let opened_with = opening_text(&start.original, &catalog.column_type);
+    let opened_with = opening_text(&start.original, &catalog.column_type, dialect);
     if matches!(&opened_with, EditText::Editable(text) if text == input) {
         return CommitResult::Unchanged;
     }
@@ -84,7 +84,7 @@ pub fn parse_cell_text(
 ) -> Result<CellInput, EditParseError> {
     match dialect.and_then(|dialect| typed_cell_expression(dialect, &column.column_type, text)) {
         Some(expression) => Ok(CellInput::Expression(expression)),
-        None => parse_edit_text(text, column, edit_context(row), Some(read)),
+        None => parse_edit_text_with(text, column, edit_context(row), Some(read), dialect),
     }
 }
 

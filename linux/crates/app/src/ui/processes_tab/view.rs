@@ -875,14 +875,14 @@ impl Inner {
             (state.rows.clone(), state.selected_index())
         };
         let store = &self.list.store;
-        let mut held: HashMap<(i64, Option<String>), ProcessRow> = (0..store.n_items())
+        let mut held: HashMap<(String, Option<String>), ProcessRow> = (0..store.n_items())
             .filter_map(|at| store.item(at).and_downcast::<ProcessRow>())
             .filter_map(|row| row.process().map(|process| ((process.id, process.session_key), row)))
             .collect();
         let rows: Vec<ProcessRow> = processes
             .into_iter()
             .map(
-                |process| match held.remove(&(process.id, process.session_key.clone())) {
+                |process| match held.remove(&(process.id.clone(), process.session_key.clone())) {
                     Some(row) => {
                         row.show(process);
                         row
@@ -954,7 +954,7 @@ impl Inner {
         let plan = match processes::plan_process_action(self.session.clone(), action, process.clone()) {
             Ok(plan) => plan,
             Err(error) => {
-                self.alert(wording::failed(action, process.id, &error));
+                self.alert(wording::failed(action, &process.id, &error));
                 return;
             }
         };
@@ -1002,9 +1002,9 @@ impl Inner {
                 self.read_until_over().await;
                 return;
             }
-            Ok(ProcessOutcome::Changed) => self.toast(wording::too_late(action, process.id)),
-            Ok(ProcessOutcome::Unknown(error)) => self.alert(wording::unanswered(action, process.id, &error)),
-            Ok(ProcessOutcome::Failed(error)) | Err(error) => self.alert(wording::failed(action, process.id, &error)),
+            Ok(ProcessOutcome::Changed) => self.toast(wording::too_late(action, &process.id)),
+            Ok(ProcessOutcome::Unknown(error)) => self.alert(wording::unanswered(action, &process.id, &error)),
+            Ok(ProcessOutcome::Failed(error)) | Err(error) => self.alert(wording::failed(action, &process.id, &error)),
         }
         // Also for a Refresh pressed meanwhile, which waited for this read.
         self.read_after_action().await;

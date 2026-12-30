@@ -147,8 +147,8 @@ async fn the_list_says_what_the_engine_keeps_and_what_each_session_takes() {
     );
     let running = &list.processes[0];
     assert_eq!(
-        (running.id, running.seconds, running.activity),
-        (7, Some(8), ProcessActivityTag::Running)
+        (running.id.as_str(), running.seconds, running.activity),
+        ("7", Some(8), ProcessActivityTag::Running)
     );
     assert_eq!(running.actions, [ProcessActionTag::Cancel, ProcessActionTag::Terminate]);
     assert_eq!(list.processes[1].actions, [ProcessActionTag::Terminate]);
@@ -247,7 +247,7 @@ async fn a_session_the_server_hides_the_identity_of_is_listed_and_takes_nothing(
     let server = Server::new(vec![hidden.clone()], runs(vec![hidden], TERMINATE, signalled("t")));
 
     let seen = server.session.server_processes(None).await.unwrap().processes;
-    assert_eq!((seen[0].id, seen[0].actions.as_slice()), (7, [].as_slice()));
+    assert_eq!((seen[0].id.as_str(), seen[0].actions.as_slice()), ("7", [].as_slice()));
 
     let plan = server.plan(ProcessActionTag::Terminate).await;
     assert_eq!(plan.run(true, None).await.unwrap(), ProcessOutcome::Changed);

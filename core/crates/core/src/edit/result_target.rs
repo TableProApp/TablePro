@@ -174,7 +174,7 @@ pub fn value_for_column(value: &Value, read: &ColumnType, column: &ColumnType) -
     }
 }
 
-fn text_is_exact(element: &ColumnKind) -> bool {
+pub(super) fn text_is_exact(element: &ColumnKind) -> bool {
     match element {
         ColumnKind::Array { element } => text_is_exact(element),
         ColumnKind::Text { .. }

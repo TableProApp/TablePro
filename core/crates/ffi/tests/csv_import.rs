@@ -212,6 +212,32 @@ async fn a_file_lands_in_the_table_by_the_mapping_its_headers_suggest() {
 }
 
 #[tokio::test]
+async fn a_missing_last_field_takes_the_default_and_an_empty_one_stays_empty() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = core(dir.path());
+    let session = seeded(&core, &dir.path().join("people.sqlite")).await;
+    let csv = write(dir.path(), "people.csv", "id,name,joined\n1,Ada\n2,Grace,\n");
+    let import = session.open_csv_import(people(), None).await.unwrap();
+
+    let preview = import.preview(csv.clone(), comma()).await.unwrap();
+    assert_eq!(preview.rows[0], ["1", "Ada"]);
+    assert_eq!(preview.rows[1], ["2", "Grace", ""]);
+    let mapping = import.suggest_mapping(preview.headers);
+    let check = import.plan(csv, comma(), mapping).await.unwrap();
+    let outcome = import.run(plan_of(&check), false, None).await.unwrap();
+
+    assert_eq!(outcome, CsvImportOutcome::Imported { rows: 2 });
+    assert_eq!(
+        rows(&session).await,
+        [
+            row([Some("1"), Some("Ada"), None, Some("today")]),
+            row([Some("2"), Some("Grace"), None, Some("")]),
+        ]
+    );
+    session.close().await.unwrap();
+}
+
+#[tokio::test]
 async fn a_field_the_column_cannot_read_names_its_line_and_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let core = core(dir.path());

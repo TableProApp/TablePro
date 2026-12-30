@@ -1,4 +1,6 @@
-use tablepro_core::import::{CsvImportOptions, CsvSheet, ImportError};
+use tablepro_core::edit::CellInput;
+use tablepro_core::import::{CsvImportOptions, CsvSheet, ImportError, cell_for};
+use tablepro_core::{ColumnInfo, Value};
 
 use crate::i18n::{gettext, gettext_f, ngettext_f, pgettext_f};
 use crate::ui::format::format_thousands;
@@ -54,15 +56,17 @@ pub(super) fn field_label(index: usize, header: &str) -> String {
     }
 }
 
-pub(super) fn sample_text(sheet: &CsvSheet, field: usize, options: &CsvImportOptions) -> String {
+pub(super) fn sample_text(sheet: &CsvSheet, field: usize, column: &ColumnInfo, options: &CsvImportOptions) -> String {
     let values: Vec<String> = sheet
         .rows
         .iter()
         .filter_map(|row| row.get(field))
         .take(SAMPLE_VALUES)
-        .map(|text| match text == &options.null_marker {
-            true => gettext("NULL"),
-            false => text.clone(),
+        .map(|text| match cell_for(text, column, options) {
+            Ok(CellInput::Value(Value::Null)) => gettext("NULL"),
+            Ok(CellInput::Default) => gettext("Default"),
+            _ if text.is_empty() => gettext("Empty"),
+            _ => text.clone(),
         })
         .collect();
     match values.is_empty() {

@@ -651,7 +651,7 @@ impl WorkspaceModel {
     }
 
     /// The table of every table or structure tab open.
-    fn open_tables(&self) -> Vec<TableRef> {
+    pub(super) fn open_tables(&self) -> Vec<TableRef> {
         let mut open: Vec<TableRef> = Vec::new();
         for tab in self.workspace_tabs.borrow().values() {
             let table = match tab {

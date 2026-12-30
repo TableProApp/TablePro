@@ -39,7 +39,7 @@ pub struct FileFormat {
     /// signature: its first bytes are as random as the rest.
     pub opens_encrypted_files: bool,
     /// Whether `Connection::backup_to_file` copies a database of the
-    /// engine into another file.
+    /// engine into another file, and `restore_from_file` takes it back.
     pub backs_up_to_file: bool,
 }
 

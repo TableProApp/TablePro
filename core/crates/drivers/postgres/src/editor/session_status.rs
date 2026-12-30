@@ -1,6 +1,7 @@
 use std::sync::Mutex;
 
 use tablepro_core::{DriverError, EditorSessionState, EditorSessionStatus, TransactionState};
+use tokio_util::sync::WaitForCancellationFutureOwned;
 
 /// What the session handle can answer without asking the actor, which
 /// may be busy running a script.
@@ -37,6 +38,10 @@ impl SessionStatus {
 
     pub(crate) fn lose(&self) {
         self.status.lose();
+    }
+
+    pub(super) fn lost(&self) -> WaitForCancellationFutureOwned {
+        self.status.lost()
     }
 
     pub(crate) fn transaction(&self) -> TransactionState {

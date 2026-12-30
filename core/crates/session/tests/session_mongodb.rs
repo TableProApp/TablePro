@@ -1,3 +1,4 @@
+#![cfg(unix)]
 //! A Session against a real MongoDB through OpenSSH: the collections it
 //! lists, the pages it reads, the edits it saves and the statements an
 //! editor sends go through the tunnel, to a replica set member that names
