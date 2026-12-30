@@ -7,14 +7,15 @@ use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use tablepro_core::admin::{ActivityDialect, ProcessAction, ProcessActivity, ProcessList, ServerProcess};
 use tablepro_core::ddl::{TableDraft, diff_table};
 use tablepro_core::meta::{IndexInfo, IndexKey, ObjectScope, RowCountEstimate, TableInfo};
 use tablepro_core::plan::parse;
 use tablepro_core::statement::GuardedStatement;
 use tablepro_core::{
-    Connection, Credentials, DriverError, EditorSession, ErrorCategory, NetworkEndpoint, ReadStatement, RunEnd,
-    RunOptions, StatementOutcome, TableRef, TlsConfig, TransactionState, Transport, UserSql, Value, WorkspaceSettings,
-    WriteKind,
+    Connection, Credentials, DriverError, EditorSession, ErrorCategory, NetworkEndpoint, ReadStatement, RowLimit,
+    RunEnd, RunOptions, StatementOutcome, TableRef, TlsConfig, TransactionState, Transport, UserSql, Value,
+    WorkspaceSettings, WriteKind,
 };
 #[cfg(unix)]
 use tablepro_net::LocalSocketTransport;
@@ -794,4 +795,120 @@ async fn a_transaction_resolves_a_name_to_the_table_it_first_read() {
 
     assert_eq!(inside.rows(), [[Value::Text("t".to_owned())]]);
     assert_eq!(after.rows(), [[Value::Text("f".to_owned())]]);
+}
+
+async fn sessions(connection: &dyn Connection, activity: &dyn ActivityDialect) -> Vec<ServerProcess> {
+    let listing = statement(&activity.processes_sql());
+    let result = connection
+        .query_bound(&listing, RowLimit::EDITOR_DEFAULT, within(CALL))
+        .await
+        .expect("the sessions");
+    ProcessList::read(activity, &result).expect("a list with ids").processes
+}
+
+async fn listed_as(connection: &dyn Connection, id: &str, activity: ProcessActivity) -> ServerProcess {
+    let dialect = connection.dialect();
+    let dialect = dialect.activity().expect("a session list");
+    let shown = async {
+        loop {
+            let listed = sessions(connection, dialect).await;
+            if let Some(process) = listed
+                .into_iter()
+                .find(|process| process.id == id && process.activity == activity)
+            {
+                return process;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    tokio::time::timeout(CALL, shown)
+        .await
+        .expect("the session in its state")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_statement_is_cancelled_then_its_open_transaction_ended() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let connection = connection.as_ref();
+    let dialect = connection.dialect();
+    let activity = dialect.activity().expect("a session list");
+    let worker = session(connection).await;
+    let admin = session(connection).await;
+    let id = text(&run_ok(worker.as_ref(), "SHOW session_id").await.rows()[0][0]);
+    let order = |action, process: &ServerProcess| activity.process_action_sql(action, process).expect("a statement");
+
+    let cancelling = async {
+        let running = listed_as(connection, &id, ProcessActivity::Running).await;
+        assert_eq!(running.query.as_deref(), Some("SELECT pg_sleep(60)"));
+        assert!(running.seconds.is_some() && running.takes(ProcessAction::Cancel));
+        run_ok(admin.as_ref(), &order(ProcessAction::Cancel, &running)).await;
+        running
+    };
+    let ((summary, _), cancelled) = tokio::join!(run(worker.as_ref(), "SELECT pg_sleep(60)"), cancelling);
+    assert!(matches!(summary.end, RunEnd::Failed(_)), "{:?}", summary.end);
+
+    let idle = listed_as(connection, &id, ProcessActivity::Idle).await;
+    assert_eq!((idle.seconds, idle.takes(ProcessAction::Cancel)), (None, false));
+    run_ok(worker.as_ref(), "BEGIN").await;
+    let open = listed_as(connection, &id, ProcessActivity::IdleInTransaction).await;
+    assert!(open.is_still(&cancelled, ProcessAction::Terminate));
+    run_ok(admin.as_ref(), &order(ProcessAction::Terminate, &open)).await;
+
+    for late in [
+        order(ProcessAction::Cancel, &cancelled),
+        order(ProcessAction::Terminate, &open),
+    ] {
+        let missed = async {
+            loop {
+                match run(admin.as_ref(), &late).await.0.end {
+                    RunEnd::Failed(error) if activity.process_action_missed(&error) => return,
+                    // The server takes a second order until the session is gone.
+                    RunEnd::Completed => tokio::time::sleep(Duration::from_millis(50)).await,
+                    end => panic!("{late}: {end:?}"),
+                }
+            }
+        };
+        tokio::time::timeout(CALL, missed).await.expect("a target already gone");
+    }
+    assert!(
+        !sessions(connection, activity)
+            .await
+            .iter()
+            .any(|process| process.id == id)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_function_ahead_of_the_catalog_does_not_change_the_session_list() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let connection = connection.as_ref();
+    let dialect = connection.dialect();
+    let activity = dialect.activity().expect("a session list");
+    let admin = session(connection).await;
+    let own = text(&run_ok(admin.as_ref(), "SHOW session_id").await.rows()[0][0]);
+    let worker = session(connection).await;
+    let other = text(&run_ok(worker.as_ref(), "SHOW session_id").await.rows()[0][0]);
+    for sql in [
+        "CREATE SCHEMA ahead",
+        "CREATE FUNCTION ahead.\"left\"(a text, b int) RETURNS text LANGUAGE SQL AS $$ SELECT 'ahead' $$",
+        "SET search_path = ahead, pg_catalog",
+    ] {
+        run_ok(admin.as_ref(), sql).await;
+    }
+
+    let rows = run_ok(admin.as_ref(), &activity.processes_sql()).await.rows();
+
+    let row = rows
+        .iter()
+        .find(|row| text(&row[0]) == other)
+        .expect("the other session");
+    assert_ne!(text(row.last().expect("the statement")), "ahead");
+    assert!(
+        !rows.iter().any(|row| text(&row[0]) == own),
+        "the reading session is left out"
+    );
 }
