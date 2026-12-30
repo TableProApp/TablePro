@@ -318,7 +318,8 @@ impl KeyService {
             txn.commit().await?;
             return Ok(if owed { Confirmed::Owed } else { Confirmed::Stays });
         }
-        if due && !waited && roster::keys_moved_since(&book, &mut facts, row.version, self.account()).await? {
+        // Whatever the server says is due: a wrap from here would make the account's older ones read as stale.
+        if !waited && roster::keys_moved_since(&book, &mut facts, row.version, self.account()).await? {
             return Err(SyncError::TeamKeyChangeFirst);
         }
         roster::check_room(&roster, &row.holders, account)?;

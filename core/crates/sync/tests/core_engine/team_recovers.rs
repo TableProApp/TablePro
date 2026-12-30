@@ -773,6 +773,43 @@ async fn an_older_computer_approved_again_leaves_the_rotation_to_the_person() {
     }
 }
 
+// The server says nothing is due, so only the account's own keys tell the older computer that a rotation is. A wrap from
+// it would make the older ones read as stale to the next computer, which would then drop whom they name.
+#[tokio::test]
+async fn an_older_computer_confirms_nobody_when_the_server_hides_that_the_key_has_to_change() {
+    let (world, key) = owned(false).await;
+    let new = recovered_on(&world, world.owner.account, key, "dev_new").await;
+    world.server.set_rotation_due(world.team, true);
+    settle(&[&new]).await;
+    approve(&new, &world.owner).await;
+    let newcomer = stranger(&world).await;
+    world.server.set_rotation_due(world.team, false);
+    settle(&[&world.owner, &new]).await;
+
+    let told = world.owner.keys.confirm_member(world.team, newcomer.account).await;
+
+    assert_eq!(told.map_err(|error| error.code()), Err("sync.team_key_change_first"));
+    assert!(wraps_to(&world, newcomer.account).is_empty());
+    let later = Device::with_team_library(&world.server, new.account, "dev_later", world.dir.path()).await;
+    approve(&new, &later).await;
+    settle(&[&later]).await;
+    let waits: Vec<AccountId> = keys(&later, &world)
+        .await
+        .members
+        .iter()
+        .filter(|member| member.holder && member.status == MemberKeyStatus::AwaitingConfirmation)
+        .map(|member| member.account)
+        .collect();
+    assert_eq!(waits.len(), 2, "{waits:?}");
+    for member in [&world.editor, &world.viewer] {
+        assert!(waits.contains(&member.account));
+    }
+    confirm(&later, &world, &[&world.editor, &world.viewer]).await;
+    settle(&[&later, &new, &world.owner, &world.editor, &world.viewer]).await;
+    let all = [&later, &new, &world.owner, &world.editor, &world.viewer];
+    all_read(&world, &all, "hidden").await;
+}
+
 // The lost computer signs a confirmation once the older computer knows the account's new keys. It counts for nothing
 // there, a rotation by hand included.
 #[tokio::test]
