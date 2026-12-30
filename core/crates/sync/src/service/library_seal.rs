@@ -244,11 +244,18 @@ impl ServiceSync {
         let pinned = pinned(begin(&self.state).await?.as_mut(), info.scope).await?;
         let listed = ctx.body.lists(CAPABILITY);
         let state = info.library.as_ref().map(|library| library.state);
+        // An edit from before the account's role was taken away.
+        let not_writable = TeamPush::Waits(TeamLibraryError::NotWritable.code());
+        let plain = if writes(info.role) {
+            TeamPush::Plain
+        } else {
+            not_writable
+        };
         if !listed {
             return Ok(if pinned {
                 TeamPush::Undone(SERVER_TOO_OLD)
             } else {
-                TeamPush::Plain
+                plain
             });
         }
         match state {
@@ -259,11 +266,10 @@ impl ServiceSync {
             Some(LibraryState::Off) if self.library_empty(info.scope).await? => {
                 return Ok(TeamPush::Waits(TeamLibraryError::EncryptionOff.code()));
             }
-            None | Some(LibraryState::Off) => return Ok(TeamPush::Plain),
+            None | Some(LibraryState::Off) => return Ok(plain),
         }
-        // An edit from before the account's role was taken away.
         if !writes(info.role) {
-            return Ok(TeamPush::Waits(TeamLibraryError::NotWritable.code()));
+            return Ok(not_writable);
         }
         if self.keys.team_needs_update(team).await? {
             return Ok(TeamPush::Waits(self.no_key_error(team).await?.code()));

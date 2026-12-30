@@ -10457,7 +10457,7 @@ New fingerprint: {2}</value>
     <value>Keys this team uses may have been changed by a newer version of TablePro. Update TablePro on this computer. If it is already up to date, select Check again.</value>
   </data>
   <data name="TeamKeyStatus_StoppedCatchUp" xml:space="preserve">
-    <value>This computer couldn't check a newer version of this team's key. An owner or admin who held the version it stopped at needs to confirm this computer again in their team keys.</value>
+    <value>This computer couldn't check a newer version of this team's key. It goes on once the key is rotated by someone it trusted at the version it stopped at, usually the person who made it, or by you on another computer.</value>
   </data>
   <data name="TeamKeyStatus_RestoreWait" xml:space="preserve">
     <value>The server was restored from a backup and lost this team's newest key. This computer goes on by itself once the computer that made the key is online again.</value>
@@ -10490,7 +10490,7 @@ New fingerprint: {2}</value>
     <value>Waiting for an owner or admin to confirm you. Show them your words so they can compare.</value>
   </data>
   <data name="TeamKeyStatus_AwaitingAnotherAdmin" xml:space="preserve">
-    <value>You're this team's only owner or admin, so no one here can confirm you. In the web portal, make a member who holds the team key an admin, then show them your words. If another computer of yours can still open this team, confirm its members there instead.</value>
+    <value>You're this team's only owner or admin, so no one here can confirm you. In the web portal, make a member who holds the team key an admin, then show them your words. If you got back in with your recovery key, the new admin also has to update TablePro, or click Rotate team key... for this team.</value>
   </data>
   <data name="TeamKeyStatus_RotationDue" xml:space="preserve">
     <value>A team key rotation is due. New passwords for this team wait until the key is rotated.</value>
@@ -10499,7 +10499,7 @@ New fingerprint: {2}</value>
     <value>A team key rotation is due, but this version of TablePro can't read the newest keys of {0}. Update TablePro on this computer. If it is already up to date, an owner or admin can rotate the key without them.</value>
   </data>
   <data name="TeamKeyStatus_RotationWaitsConfirm" xml:space="preserve">
-    <value>Confirm {0} again, so the team key can change. This computer needs that after you recover your keys on it. Until then your changes to this team wait here, and a lost computer can still open what the team shares.</value>
+    <value>Confirm {0} again, so the team key can change. That's needed after you or another owner or admin used a recovery key. Confirm everyone on the same computer, compare the words with each person first, and remove anyone you don't know from the team. Until then your changes to this team wait here, and a lost computer can still open what the team shares.</value>
     <comment>{0} is one or more people's names.</comment>
   </data>
   <data name="TeamKeyStatus_RotationWaitsAdmin" xml:space="preserve">

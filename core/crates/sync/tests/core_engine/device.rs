@@ -60,6 +60,7 @@ pub struct Wire {
     after_page: Mutex<Option<AfterPage>>,
     marker_refused: AtomicBool,
     items_refused: Mutex<Option<RejectedCode>>,
+    envelopes_refused: Mutex<Option<RejectedCode>>,
     calls: Mutex<Vec<Call>>,
 }
 
@@ -97,6 +98,7 @@ impl Wire {
             after_page: Mutex::new(None),
             marker_refused: AtomicBool::new(false),
             items_refused: Mutex::new(None),
+            envelopes_refused: Mutex::new(None),
             calls: Mutex::new(Vec::new()),
         }
     }
@@ -124,13 +126,22 @@ impl Wire {
         (reached, release)
     }
 
-    // No pull reaches the server.
+    // No scopes read, pull or push reaches the server.
     pub fn set_offline(&self, offline: bool) {
         self.offline.store(offline, Ordering::SeqCst);
     }
 
     pub fn after_next_page(&self, then: AfterPage) {
         *self.after_page.lock().unwrap() = Some(then);
+    }
+
+    fn link(&self) -> Result<(), TransportError> {
+        if self.offline.load(Ordering::SeqCst) {
+            return Err(TransportError::Network {
+                detail: "the link is down".to_owned(),
+            });
+        }
+        Ok(())
     }
 
     // The next push never reaches the server.
@@ -151,6 +162,11 @@ impl Wire {
     // Every item is refused with `code` and never lands, until it is None again. Envelopes land.
     pub fn refuse_items(&self, code: Option<RejectedCode>) {
         *self.items_refused.lock().unwrap() = code;
+    }
+
+    // The same of every envelope. Items land.
+    pub fn refuse_envelopes(&self, code: Option<RejectedCode>) {
+        *self.envelopes_refused.lock().unwrap() = code;
     }
 
     // The next push's answer names no change tag for the writes it applied.
@@ -238,11 +254,7 @@ impl RecordAdapter for CutAdapter {
 impl Transport for Wire {
     async fn pull(&self, request: PullRequest) -> Result<PulledPage, TransportError> {
         self.sent(Call::Pull(request.scope));
-        if self.offline.load(Ordering::SeqCst) {
-            return Err(TransportError::Network {
-                detail: "the link is down".to_owned(),
-            });
-        }
+        self.link()?;
         let personal = request.scope == ScopeName::Personal;
         let page = self.client.pull(request).await?;
         let then = if personal {
@@ -262,6 +274,7 @@ impl Transport for Wire {
 
     async fn push(&self, mut batch: PushBatch) -> Result<PushAnswer, TransportError> {
         self.sent(Call::Push(batch.scope));
+        self.link()?;
         let deletes_password = batch
             .changes
             .iter()
@@ -284,25 +297,26 @@ impl Transport for Wire {
             release.notified().await;
         }
         let items = self.items_refused.lock().unwrap().clone();
-        if let Some(code) = items {
-            let envelope = |kind: &KindName| kind.known() == Some(Kind::SecretEnvelope);
-            let kinds: Vec<KindName> = batch.changes.iter().map(|change| change.kind.clone()).collect();
-            batch.changes.retain(|change| envelope(&change.kind));
+        let envelopes = self.envelopes_refused.lock().unwrap().clone();
+        if items.is_some() || envelopes.is_some() {
+            let refusal = |kind: &KindName| {
+                let envelope = kind.known() == Some(Kind::SecretEnvelope);
+                if envelope { envelopes.clone() } else { items.clone() }
+            };
+            let refusals: Vec<Option<RejectedCode>> =
+                batch.changes.iter().map(|change| refusal(&change.kind)).collect();
+            batch.changes.retain(|change| refusal(&change.kind).is_none());
             let landed = if batch.changes.is_empty() {
                 Vec::new()
             } else {
                 self.client.push(batch).await?.outcomes
             };
             let mut landed = landed.into_iter();
-            let outcomes = kinds
-                .iter()
-                .map(|kind| {
-                    let refused = ChangeOutcome::Rejected { code: code.clone() };
-                    if envelope(kind) {
-                        landed.next().unwrap()
-                    } else {
-                        refused
-                    }
+            let outcomes = refusals
+                .into_iter()
+                .map(|refused| match refused {
+                    Some(code) => ChangeOutcome::Rejected { code },
+                    None => landed.next().unwrap(),
                 })
                 .collect();
             return Ok(PushAnswer { outcomes });
@@ -344,6 +358,7 @@ impl Transport for Wire {
 impl ServiceTransport for Wire {
     async fn scopes(&self, if_none_match: Option<String>, proof: Proof) -> Result<ScopesAnswer, TransportError> {
         self.sent(Call::Scopes);
+        self.link()?;
         self.client.scopes(if_none_match, proof).await
     }
 

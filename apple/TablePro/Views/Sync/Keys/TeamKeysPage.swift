@@ -271,7 +271,7 @@ private struct TeamKeyStatusSection: View {
                     """)),
                 title: String(localized: "Show My Words…")
             ) { model.sheet = .ownWords }
-            Text("If another computer of yours can still open this team, confirm its members there instead.")
+            Text("If you got back in with your recovery key, the new admin also has to update TablePro, or click Rotate Team Key… for this team.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         case .rotationDue:
@@ -309,8 +309,9 @@ private struct TeamKeyStatusSection: View {
         }
         return String(
             format: String(localized: """
-                This Mac stopped using the team key: it couldn't verify a newer version. An owner or admin who held version \
-                %lld needs to confirm this Mac again. TablePro has let them know.
+                This Mac stopped using the team key at version %lld: it couldn't verify a newer one. It goes on once the key is \
+                rotated by someone it trusted at that version, usually the person who made it, or by you on another computer. \
+                TablePro has let the owners and admins know.
                 """),
             Int64(version)
         )

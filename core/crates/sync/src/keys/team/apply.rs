@@ -551,10 +551,15 @@ impl KeyService {
         }
         if roster.rotation_due && self.may_rotate_unprompted(team, &roster).await? {
             let version = self.team_version(team).await?;
-            if self.rotation_backs_off(team, version) || self.awaits_proof(team, &[]).await? {
+            if self.rotation_backs_off(team, version) {
                 return Ok(());
             }
-            match self.rotate(team, &[]).await {
+            let written = if self.awaits_proof(team, &[]).await? {
+                self.copy_to_new_keys(team).await
+            } else {
+                self.rotate(team, &[]).await
+            };
+            match written {
                 // Another holder's rotation landed first and met the mark.
                 Ok(())
                 | Err(SyncError::Rejected {
@@ -691,7 +696,8 @@ impl KeyService {
     // Any holder rotates while the team is due, unless a removal review still has to choose whom the rotation leaves
     // out: this device's own account rotation that has not written this team yet, or another member's, which that
     // member's app writes. A team the flow already wrote waits for nothing, whatever other team keeps the flow open.
-    // The device that rotated its own account and has no flow left for the team knows of no review, so it rotates. One
+    // The device that rotated its own account and has no flow left for the team knows of no review, so it rotates. So
+    // does one that waited for the person at this version, whom only they could tell that nobody is left (0108). One
     // that cannot open the version in force leaves the team to an owner or admin, who reads its report (0100).
     async fn may_rotate_unprompted(&self, team: TeamId, roster: &Roster) -> Result<bool, SyncError> {
         let mut txn = self.begin().await?;
@@ -706,11 +712,12 @@ impl KeyService {
             return Ok(false);
         }
         let book = self.load_team(&mut *txn, team).await?;
-        if book.row().is_none_or(|row| row.state != KeyVersionState::Ok) {
+        let Some(row) = book.row().filter(|row| row.state == KeyVersionState::Ok) else {
             return Ok(false);
-        }
+        };
+        let waited = self.waited_here(&mut *txn, team, row.version).await?.is_some();
         let mut others = roster.clone();
-        if self.rotated_here(&mut *txn).await? {
+        if waited || self.rotated_here(&mut *txn).await? {
             others.members.retain(|member| member.account != self.account());
         }
         let mut cache = FactsCache::default();

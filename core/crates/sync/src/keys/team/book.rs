@@ -328,9 +328,15 @@ impl TeamBook {
         let Some(holders) = self.holder_set(version, facts).await? else {
             return Ok(None);
         };
+        // The copy an account makes for its own new keys while its rotation waits is no rotation (0108).
+        let own_version = self
+            .version_record(version)
+            .is_some_and(|record| record.signer == recipient && record.signer_av >= av);
         let mut signed = Vec::new();
         for wrap in self.wraps_of(version).filter(|wrap| {
-            wrap.target.recipient == Recipient::Account(recipient) && wrap.target.recipient_version >= av
+            wrap.target.recipient == Recipient::Account(recipient)
+                && wrap.target.recipient_version >= av
+                && (own_version || wrap.wrapper.account != recipient)
         }) {
             if let WrapCheck::Holder(_) = wrap_check(&self.origin, facts, &holders, wrap, false).await? {
                 signed.push(wrap.clone());
@@ -730,8 +736,11 @@ impl TeamBook {
         for item in self.wraps.get(&version).into_iter().flatten() {
             let wrap = &item.value;
             if let Some(recipient) = verified_wrap(&self.origin, facts, wrap).await? {
-                note(used, wrap.wrapper.account, wrap.wrapper.av);
-                note(used, recipient.account, wrap.target.recipient_version);
+                // An account's copy for its own new keys says nothing of when it signed the others (0108).
+                if wrap.wrapper.account != recipient.account {
+                    note(used, wrap.wrapper.account, wrap.wrapper.av);
+                    note(used, recipient.account, wrap.target.recipient_version);
+                }
                 signed.push((wrap.wrapper.account, wrap.wrapper.av, recipient));
             }
         }

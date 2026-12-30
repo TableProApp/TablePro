@@ -40,7 +40,7 @@
 
 - A teammate connects to a published connection without typing its password once the owner or an editor publishes it with the team's password sync on.
 - An editor's edit that moves a connection seals its secrets again for the new destination; an edit from a device that cannot seal leaves the old seal, which members then do not use, as 0056's F3 case 5 has it.
-- A password changed and published while offline waits with the publish's other edits, but Sign Out lists only the library items.
+- A password changed and published while offline waits with the publish's other edits. Where nothing else of its connection waits, the unsent edits and Sign Out list it under the connection's name.
 - An older build reading a `team_library.json` that holds envelopes ignores the list and writes it back without it; no build that runs Team Library on the engine has shipped.
 
 ## Alternatives considered
