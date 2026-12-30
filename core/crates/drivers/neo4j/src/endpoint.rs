@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use neo4rs::Graph;
-use tablepro_core::{DriverError, Liveness, NetworkTarget, ProcessEnvironment, ServerInfo, UnsupportedFeature};
+use tablepro_core::{ConnectEnvironment, DriverError, LivenessPolicy, NetworkTarget, ServerInfo, UnsupportedFeature};
 
 use crate::server_version;
 
@@ -26,7 +26,7 @@ const USER_AGENT: &str = concat!("TablePro/", env!("CARGO_PKG_VERSION"));
 pub(crate) struct Neo4jEndpoint {
     graph: Graph,
     database: Option<String>,
-    liveness: Liveness,
+    liveness: LivenessPolicy,
 }
 
 impl Neo4jEndpoint {
@@ -41,8 +41,8 @@ impl Neo4jEndpoint {
     /// crate first builds.
     pub(crate) async fn connect(
         _target: &NetworkTarget,
-        liveness: Liveness,
-        _environment: &ProcessEnvironment,
+        liveness: LivenessPolicy,
+        _environment: &ConnectEnvironment,
     ) -> Result<Self, DriverError> {
         let _ = (USER_AGENT, &liveness);
         Err(DriverError::Unsupported {
@@ -70,7 +70,7 @@ impl Neo4jEndpoint {
         self.database.as_deref()
     }
 
-    pub(crate) fn liveness(&self) -> &Liveness {
+    pub(crate) fn liveness(&self) -> &LivenessPolicy {
         &self.liveness
     }
 }

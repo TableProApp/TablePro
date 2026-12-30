@@ -4,6 +4,7 @@
 //! survives an edit and an export.
 
 use serde_json::{Number, Value as Json};
+use tablepro_core::export::value_to_text;
 use tablepro_core::value::{JsonText, Value};
 
 /// A field of a decoded row.
@@ -39,7 +40,7 @@ pub(crate) fn bind(value: &Value) -> Json {
         Value::Float64(number) => float_json(*number),
         Value::Text(text) => Json::String(text.clone()),
         Value::Json(json) => serde_json::from_str(json.as_str()).unwrap_or(Json::Null),
-        other => Json::String(other.to_string()),
+        other => Json::String(value_to_text(other).unwrap_or_default()),
     }
 }
 

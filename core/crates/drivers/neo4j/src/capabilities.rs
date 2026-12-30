@@ -1,6 +1,6 @@
 use tablepro_core::meta::ObjectKind;
 use tablepro_core::{
-    AuthMode, CommitResolutionSupport, DataModel, DriverCapabilities, EndpointKind, EstimateQuality, NetworkOption,
+    AuthMode, CommitResolutionSupport, DataModel, DriverCapabilities, EndpointKind, EstimateQuality,
     ReadOnlyEnforcement, ScriptExecution, ServerNameOverride, StatementStop, TlsCapabilities, TlsMode, WriteAtomicity,
 };
 
@@ -53,6 +53,8 @@ pub(crate) static CAPABILITIES: DriverCapabilities = DriverCapabilities {
 
 #[cfg(test)]
 mod tests {
+    use tablepro_core::NetworkOption;
+
     use super::*;
 
     #[test]

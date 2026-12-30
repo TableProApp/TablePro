@@ -1,4 +1,4 @@
-use tablepro_core::column::{ColumnInfo, ColumnType, SqlExpression};
+use tablepro_core::column::{ColumnType, SqlExpression};
 use tablepro_core::dialect::{
     BindError, BindTarget, DatabaseLayout, DialectCapabilities, InsertConflict, KeysetDirection, LiteralError,
     Placeholder, SqlDialect,

@@ -3,6 +3,7 @@ use tablepro_core::dialect::{
     BindError, BindTarget, DatabaseLayout, DialectCapabilities, InsertBatchLimits, InsertConflict, KeysetDirection,
     LiteralError, Placeholder, SqlDialect,
 };
+use tablepro_core::export::value_to_text;
 use tablepro_core::filter::FilterOp;
 use tablepro_core::meta::{EngineRowId, EngineRowIdPart};
 use tablepro_core::sql_syntax::{ExpressionSyntaxError, HistoryRecording, SqlGrammar, TypeSyntaxError};
@@ -67,7 +68,14 @@ impl SqlDialect for SurrealDialect {
             Value::Float64(number) => number.to_string(),
             Value::Text(text) => single_quoted(text),
             Value::Json(json) => json.as_str().to_owned(),
-            other => single_quoted(&other.to_string()),
+            other => match value_to_text(other) {
+                Some(text) => single_quoted(&text),
+                None => {
+                    return Err(LiteralError::Unrepresentable {
+                        found: other.variant_name(),
+                    });
+                }
+            },
         })
     }
 

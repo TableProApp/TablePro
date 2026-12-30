@@ -84,4 +84,9 @@ impl EditorSession for InfluxEditorSession {
             _ => Ok(TransactionState::Idle),
         }
     }
+
+    async fn close(&self) {
+        self.shutdown.cancel();
+        self.status.lose();
+    }
 }
