@@ -9,9 +9,9 @@ use tablepro_keys::trust::PinHow;
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{EpochId, ScopeName};
 use tablepro_sync::api::key_flows::{AccountFlows, Roster, TeamFlows, VaultKey, VaultKeyEnd, VaultKeyWait, VaultMaker};
-use tablepro_sync::api::scopes::Role;
+use tablepro_sync::api::scopes::{Role, ScopesAnswer};
 use tablepro_sync::api::state::{Row, RowKey, ScopeRow, TeamScopeRow, VaultRequestRow};
-use tablepro_sync::api::transport::{Proof, RejectedCode, ScopesAnswer, ServiceTransport};
+use tablepro_sync::api::transport::{Proof, RejectedCode, ServiceTransport};
 use tablepro_sync_testing::service::FakeServer;
 
 use super::flows::{new_team, pull_team, v, wrapped_to};
