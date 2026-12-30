@@ -150,8 +150,11 @@ async fn a_backup_older_than_the_keys_read_takes_a_new_sign_in() {
 async fn a_backup_older_than_the_keys_read_takes_the_computer_that_has_them() {
     let (team, waiting, has_them) = Box::pin(older_than_the_keys()).await;
     settle(&[&has_them, &waiting]).await;
+    for teammate in [&team.ben, &team.chi] {
+        team.confirm_on(&has_them, teammate).await;
+    }
     waiting.approved_by(&has_them).await;
-    reads(&team, "the keys put back", &[&waiting, &has_them]).await;
+    reads(&team, "the keys put back", &[&waiting, &has_them, &team.ben, &team.chi]).await;
 }
 
 // The first computer waits and read the account's new keys, which the second made after the backup with a new recovery

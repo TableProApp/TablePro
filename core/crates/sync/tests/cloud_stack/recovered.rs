@@ -42,9 +42,51 @@ async fn teammates_read_an_encrypted_library_on() {
         shows("one confirmed again", team.team, &before, &[&team.ben, &team.chi]).await;
     }))
     .await;
+    Box::pin(all_of_it_is_there(&team, &[&new, &team.ben, &team.chi])).await;
+}
+
+// Ana's other computer, approved by the new one before anyone is confirmed again, and used for the rest.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a tablepro-cloud stack"]
+async fn a_computer_approved_meanwhile_takes_the_confirmations() {
+    let mut team = Box::pin(encrypted()).await;
+    Box::pin(shares_passwords(&mut team)).await;
+    let before = team.version().await;
+    let new = Box::pin(the_owner_recovers(&team)).await;
+    team.ana.approved_by(&new).await;
+    let everyone = [&team.ana, &new, &team.ben, &team.chi];
+    Box::pin(nothing_is_lost(&team, "approved meanwhile", &everyone, before)).await;
+    Box::pin(everyone_is_confirmed_again(&team, &team.ana, async || {
+        Box::pin(nothing_is_lost(&team, "one confirmed again", &everyone, before)).await;
+    }))
+    .await;
+    Box::pin(all_of_it_is_there(&team, &everyone)).await;
+}
+
+// The computer Ana recovered on is gone too, before anyone was confirmed there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a tablepro-cloud stack"]
+async fn a_second_recovery_meanwhile_takes_the_confirmations() {
+    let mut team = Box::pin(encrypted()).await;
+    Box::pin(shares_passwords(&mut team)).await;
+    let before = team.version().await;
+    let first = Box::pin(the_owner_recovers(&team)).await;
+    let second = another(&team, "Second").await;
+    second.recover(&first).await;
+    drop(first);
+    let everyone = [&second, &team.ben, &team.chi];
+    Box::pin(nothing_is_lost(&team, "recovered twice", &everyone, before)).await;
+    Box::pin(everyone_is_confirmed_again(&team, &second, async || {
+        Box::pin(nothing_is_lost(&team, "one confirmed again", &everyone, before)).await;
+    }))
+    .await;
+    Box::pin(all_of_it_is_there(&team, &everyone)).await;
+}
+
+async fn all_of_it_is_there(team: &Rehearsal, reads: &[&Computer]) {
     let step = Step {
         name: "everyone confirmed again",
-        reads: &[&new, &team.ben, &team.chi],
+        reads,
         kept_out: &[],
     };
     check(team.team, &team.library, step).await;
@@ -74,9 +116,10 @@ async fn teammates_read_shared_passwords_on() {
     let added = team.library.connection(id).saved();
     // Each waits whole: no copy of it goes up without its password.
     let published = publishes(&new, &team, vec![changed, added]).await;
+    // Three new passwords of the first, and the second with its three.
     assert_eq!(
-        (published.unsent, published.problem.as_deref()),
-        (2, Some("sync.team_library.rotation_due")),
+        (published.edits, published.unsent, published.problem.as_deref()),
+        (7, 7, Some("sync.team_library.rotation_due")),
         "{published:?}"
     );
     settle(&reads).await;
@@ -106,16 +149,19 @@ async fn publishes(computer: &Computer, team: &Rehearsal, connections: Vec<TeamC
         .expect("a publish")
 }
 
-// Every one of them still holds the key the team had, and reads everything with it.
 async fn the_owner_recovers(team: &Rehearsal) -> Computer {
     let before = team.version().await;
     let new = another(team, "New").await;
     new.recover(&team.ana).await;
     let everyone = [&new, &team.ben, &team.chi];
-    settle(&everyone).await;
-    holds(team, &everyone, before).await;
-    shows("the owner recovered", team.team, &team.library, &everyone).await;
+    Box::pin(nothing_is_lost(team, "the owner recovered", &everyone, before)).await;
     new
+}
+
+async fn nothing_is_lost(team: &Rehearsal, name: &str, computers: &[&Computer], version: u32) {
+    settle(computers).await;
+    holds(team, computers, version).await;
+    shows(name, team.team, &team.library, computers).await;
 }
 
 // `with_one` runs after Ben and before Chi, when nothing may have changed yet.
