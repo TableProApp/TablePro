@@ -166,7 +166,7 @@ struct TeamKeysModelTests {
         await model.load()
         let loads = service.read { $0.loads }
 
-        let saved = await model.wordsDiffer(F.member(F.ana, status: .awaitingConfirmation), shown: shown)
+        let saved = await model.wordsDiffer(F.ana, shown: shown)
 
         #expect(saved)
         #expect(service.calls == [.wordsDiffer(account: F.ana, ik: "their-ik")])
@@ -233,6 +233,34 @@ struct TeamKeysModelTests {
         service.update { $0.failures["compareFingerprintQr"] = F.failure("keys.encoding") }
         #expect(await model.compareCode("not a code", with: ana) == .unreadable)
         #expect(model.failure == nil)
+    }
+
+    @Test("A code of this account or of someone else says whose it is, and is no mismatch")
+    func namesSomeoneElsesCode() async {
+        service.update { $0.scannedCodes = ["TPF1:MINE": .own, "TPF1:BO": .someone(account: F.bo)] }
+        let model = model()
+        await model.load()
+        let ana = F.member(F.ana, name: "Ana", status: .awaitingConfirmation)
+
+        let own = await model.compareCode("TPF1:MINE", with: ana)
+        let bos = await model.compareCode("TPF1:BO", with: ana)
+
+        #expect(own == .own)
+        #expect(bos == .someoneElse(account: F.bo))
+        #expect(TeamKeysPresentation.codeText(bos, of: ana, in: model.snapshot).contains("Bo"))
+        #expect(TeamKeysPresentation.codeText(bos, of: ana, in: nil) != TeamKeysPresentation.codeText(own, of: ana, in: nil))
+    }
+
+    @Test("A notice about words that didn't match opens the comparison, not a key change there isn't")
+    func noticeOpensTheComparison() async {
+        let bo = F.member(F.bo, name: "Bo", status: .wordsDiffer)
+        service.update { $0.snapshot = F.snapshot(members: [bo]) }
+        let model = model()
+        await model.load()
+
+        model.noticeAction(.compareKeyChange(account: F.bo))
+
+        #expect(model.sheet == .confirm(bo))
     }
 
     @Test("A held restart is accepted for the signer's key the person compared")

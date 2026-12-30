@@ -254,6 +254,9 @@ struct TeamKeysPresentationTests {
         #expect(TeamCodeComparison.settled(after: .differs, reading: .unreadable) == .differs)
         #expect(TeamCodeComparison.settled(after: .differs, reading: .matches) == .matches)
         #expect(TeamCodeComparison.settled(after: .matches, reading: .differs) == .differs)
+        #expect(TeamCodeComparison.settled(after: .differs, reading: .own) == .differs)
+        #expect(TeamCodeComparison.settled(after: .differs, reading: .someoneElse(account: F.bo)) == .differs)
+        #expect(TeamCodeComparison.settled(after: nil, reading: .own) == .own)
         #expect(TeamCodeComparison.settled(after: nil, reading: .unreadable) == .unreadable)
         #expect(TeamCodeComparison.settled(after: .matches, reading: .unreadable) == .unreadable)
     }

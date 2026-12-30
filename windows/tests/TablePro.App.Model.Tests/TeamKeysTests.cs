@@ -323,7 +323,7 @@ public sealed class TeamKeysTests
 
         Assert.True(await admin.ConfirmAsync(admin.Member("A")!, shown));
         Assert.True(await member.ConfirmAsync(member.Member("A")!, shown));
-        Assert.True(await admin.WordsDifferAsync(admin.Member("A")!, shown));
+        Assert.True(await admin.WordsDifferAsync("A", shown));
 
         Assert.Equal(
             ["words match A their-ik", $"confirm {Team} A", "words match A their-ik", "words differ A their-ik"],

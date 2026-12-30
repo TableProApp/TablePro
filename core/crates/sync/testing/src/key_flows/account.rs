@@ -15,7 +15,8 @@ use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::{
     Acceptance, AccountFlows, DraftId, Fingerprint, FinishOutcome, GenesisOutcome, KeyApplied, KeyArrival, KeyChange,
     KeyNotice, KeyNoticeKind, KeyState, MemberKeyStatus, NoticeId, OpenedEnvelope, OpenedRecords, RecordIds,
-    RecordToOpen, RecordToSeal, RecoveryKeyDraft, ReviewedDevice, RotationDraft, SealedOut, SignOutOutcome, TypedBack,
+    RecordToOpen, RecordToSeal, RecoveryKeyDraft, ReviewedDevice, RotationDraft, ScannedCode, SealedOut,
+    SignOutOutcome, TypedBack,
 };
 use tablepro_sync::api::transport::DpopKey;
 use uuid::Uuid;
@@ -271,15 +272,30 @@ impl AccountFlows for FakeKeyFlows {
         self.fingerprint_of(account)
     }
 
-    async fn compare_qr(&self, account: AccountId, text: String) -> Result<bool, SyncError> {
+    async fn compare_qr(&self, account: AccountId, text: String) -> Result<ScannedCode, SyncError> {
         let scanned = parse_qr(&text)?;
         let mut model = self.lock();
         let ik = self.identity(&mut model, account)?;
         let matches = scanned == fingerprint(&self.origin, account, &ik)?;
+        if !matches {
+            for (other, ik) in &model.identities {
+                if *other != account && scanned == fingerprint(&self.origin, *other, ik)? {
+                    return Ok(if *other == self.account {
+                        ScannedCode::Own
+                    } else {
+                        ScannedCode::Someone(*other)
+                    });
+                }
+            }
+        }
         if account != self.account {
             compared(&mut model, account, matches);
         }
-        Ok(matches)
+        Ok(if matches {
+            ScannedCode::Matches
+        } else {
+            ScannedCode::Differs
+        })
     }
 
     async fn words_compared(&self, account: AccountId, shown: Ed25519Public) -> Result<(), SyncError> {

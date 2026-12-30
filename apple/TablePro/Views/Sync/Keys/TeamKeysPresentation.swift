@@ -129,7 +129,7 @@ internal enum TeamKeysPresentation {
         case .awaitingConfirmation: String(localized: "Waiting for confirmation")
         case .noKeys: String(localized: "Waiting for this person to set up their keys")
         case .alert: String(localized: "Keys changed")
-        case .wordsDiffer: String(localized: "Their words didn't match when you compared them")
+        case .wordsDiffer: String(localized: "Their words or keys didn't match on one of your devices")
         case .updateNeeded: String(localized: "May use a newer TablePro. Update this Mac to share keys with this person.")
         }
     }
@@ -175,7 +175,9 @@ internal enum TeamKeysPresentation {
                 return TeamKeyNotice(
                     id: notice.id,
                     text: String(
-                        format: String(localized: "%@'s keys changed. Compare their words before sharing team keys with them."),
+                        format: member.status == .wordsDiffer
+                            ? String(localized: "%@'s words or keys didn't match on one of your devices. Compare their words.")
+                            : String(localized: "%@'s keys changed. Compare their words before sharing team keys with them."),
                         member.displayName
                     ),
                     severity: .warning,
@@ -275,7 +277,10 @@ internal enum TeamKeysPresentation {
     static func uncomparedWarning(_ member: TeamMemberKeys, team: String, sharesKey: Bool, opensLibrary: Bool) -> String {
         guard sharesKey else {
             return String(
-                format: String(localized: "If someone is standing in for %@, this Mac trusts that person's keys from now on."),
+                format: String(localized: """
+                    If someone is standing in for %@, this Mac trusts that person's keys from now on. If their words didn't match \
+                    before, don't accept without comparing.
+                    """),
                 member.displayName
             )
         }
@@ -283,15 +288,47 @@ internal enum TeamKeysPresentation {
             format: opensLibrary
                 ? String(localized: """
                     If someone is standing in for %1$@, that person can open the whole library of “%2$@”: every connection, query and \
-                    saved password. Only comparing the six words shows it.
+                    saved password. Only comparing the six words shows it. If their words didn't match before, don't accept without \
+                    comparing.
                     """)
                 : String(localized: """
                     If someone is standing in for %1$@, that person can open every password saved for “%2$@”. Only comparing the six \
-                    words shows it.
+                    words shows it. If their words didn't match before, don't accept without comparing.
                     """),
             member.displayName,
             team
         )
+    }
+
+    // Another owner or admin, and this account's other devices, know nothing of it.
+    static var mismatchText: String {
+        String(localized: """
+            This Mac won't give them the key of any team you share until their words match. Another owner or admin still can. Ask them \
+            to check their own words, then compare again. If they still don't match, someone may be standing in for them: tell the \
+            person who runs your TablePro server.
+            """)
+    }
+
+    static func codeText(_ comparison: TeamCodeComparison, of member: TeamMemberKeys, in snapshot: TeamKeysSnapshot?) -> String {
+        switch comparison {
+        case .matches:
+            return String(localized: "Their code matches. You can confirm them.")
+        case .differs:
+            return String(localized: "Their code doesn't match the keys this Mac has for them. Don't confirm them.")
+        case .own:
+            return String(format: String(localized: "That's your own code. Ask %@ to show theirs."), member.displayName)
+        case .someoneElse(let account):
+            guard let owner = snapshot?.member(account) else {
+                return String(format: String(localized: "That code is someone else's. Ask %@ to show theirs."), member.displayName)
+            }
+            return String(
+                format: String(localized: "That code is %1$@'s. Ask %2$@ to show theirs."),
+                owner.displayName,
+                member.displayName
+            )
+        case .unreadable:
+            return String(localized: "No TablePro code was found in the photo. Try again closer to the screen.")
+        }
     }
 
     static func restartHeldText(signer: TeamMemberKeys?) -> String {

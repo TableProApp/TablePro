@@ -84,7 +84,7 @@ internal struct TeamRestartSheet: View {
                             }
                             if !waitingForWords.isEmpty {
                                 Text(String(
-                                    format: String(localized: "Left out because their words didn't match: %@. Compare again on the team page."),
+                                    format: String(localized: "Left out until their words match: %@. Compare them on the team page."),
                                     waitingForWords.map(\.displayName).formatted(.list(type: .and))
                                 ))
                             }
@@ -169,7 +169,7 @@ internal struct TeamRestartSheet: View {
                             .accessibilityLabel(Text(String(format: String(localized: "%@'s words match"), member.displayName)))
                             Button(String(localized: "Words Don't Match")) {
                                 Task {
-                                    if await model.wordsDiffer(member, shown: shown) { shownWords = nil }
+                                    if await model.wordsDiffer(member.account, shown: shown) { shownWords = nil }
                                 }
                             }
                             .accessibilityLabel(Text(String(format: String(localized: "%@'s words don't match"), member.displayName)))

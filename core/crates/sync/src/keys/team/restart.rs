@@ -51,7 +51,8 @@ impl KeyService {
             return Err(KeysError::RestartHeld.into());
         }
         let pin = self.pin(&mut *txn, signer.account).await?;
-        if pin.as_ref().is_some_and(|pin| pin.alert || pin.ik != signer.ik) {
+        let differed = pin.as_ref().is_some_and(|pin| pin.alert);
+        if pin.as_ref().is_some_and(|pin| pin.ik != signer.ik) {
             return Err(SyncError::NotAllowed {
                 what: "accept a restart while its signer's key change is open",
             });
@@ -99,7 +100,11 @@ impl KeyService {
         row.record = record.digest(self.origin())?;
         row.holders = holders.into_iter().collect();
         self.put_team_row(&mut *txn, Some(&before), &row).await?;
-        txn.commit().await?;
+        if differed {
+            self.judge_after_alert(txn).await?;
+        } else {
+            txn.commit().await?;
+        }
         self.hooks().resume_scope(scope);
         self.hooks().pass_soon();
         Ok(())
@@ -169,12 +174,15 @@ impl KeyService {
         ) {
             return Err(KeysError::NotHolder.into());
         }
-        let pin = known_pin(&mut facts, record.signer)
-            .await?
-            .filter(|pin| !pin.alert)
-            .ok_or(SyncError::NotAllowed {
-                what: "accept a restart while its signer's key change is open",
-            })?;
+        let pin = known_pin(&mut facts, record.signer).await?;
+        // Words that didn't match are compared again right here; other keys on offer are answered first.
+        let answered = match &pin {
+            Some(pin) if pin.alert => self.words_differed(&mut *facts.txn, record.signer).await?,
+            pin => pin.is_some(),
+        };
+        let pin = pin.filter(|_| answered).ok_or(SyncError::NotAllowed {
+            what: "accept a restart while its signer's key change is open",
+        })?;
         check_signed_under_newest(record.signer_av, pin.av)?;
         Ok(Some((record, certificate)))
     }

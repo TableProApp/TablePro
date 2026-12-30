@@ -12,7 +12,7 @@ use tablepro_keys::trust::{PinHow, Replaced};
 use super::KeyService;
 use super::pins::seen_replaced;
 use crate::api::error::SyncError;
-use crate::api::key_flows::{Acceptance, Fingerprint, KeyChange, KeyNoticeKind};
+use crate::api::key_flows::{Acceptance, Fingerprint, KeyChange, KeyNoticeKind, ScannedCode};
 use crate::api::state::{KeyPinRow, Row, RowRange, StateTxn, Table};
 
 impl KeyService {
@@ -27,8 +27,9 @@ impl KeyService {
         self.fingerprint_of(account, &pin.ik)
     }
 
-    // A scanned `TPF1:` code against the pinned IK, with the answer kept as words read aloud are.
-    pub(crate) async fn compare_scanned(&self, account: AccountId, text: &str) -> Result<bool, SyncError> {
+    // A scanned `TPF1:` code against the pinned IK, with the answer kept as words read aloud are. A code of someone else
+    // is no answer: the person pointed the camera at the wrong screen.
+    pub(crate) async fn compare_scanned(&self, account: AccountId, text: &str) -> Result<ScannedCode, SyncError> {
         let _serial = self.serialized().await;
         self.finish_cut_off_sign_out().await?;
         let mut txn = self.begin().await?;
@@ -37,16 +38,47 @@ impl KeyService {
             .await?
             .ok_or(SyncError::Unknown { what: "pin" })?;
         let scanned = parse_qr(text)?;
-        let matches = scanned == fingerprint(self.origin(), account, &pin.ik)?;
-        if account == self.account() {
-            return Ok(matches);
+        if scanned == fingerprint(self.origin(), account, &pin.ik)? {
+            if account == self.account() {
+                return Ok(ScannedCode::Matches);
+            }
+            if seen_replaced(&pin.replaced, &pin.ik) {
+                return Err(SyncError::Unknown { what: "code shown" });
+            }
+            if !pin.alert || self.offered_certificate(txn.as_mut(), &pin).await?.is_none() {
+                self.trust_compared(txn, pin).await?;
+            }
+            return Ok(ScannedCode::Matches);
         }
-        if !matches {
+        if let Some(owner) = self.owner_of_code(txn.as_mut(), account, &scanned).await? {
+            return Ok(if owner == self.account() {
+                ScannedCode::Own
+            } else {
+                ScannedCode::Someone(owner)
+            });
+        }
+        if account != self.account() {
             self.distrust(txn, pin).await?;
-        } else if !pin.alert || self.offered_certificate(txn.as_mut(), &pin).await?.is_none() {
-            self.trust_compared(txn, pin).await?;
         }
-        Ok(matches)
+        Ok(ScannedCode::Differs)
+    }
+
+    // A fingerprint covers its account, so a server can't make one person's code read as another's.
+    async fn owner_of_code(
+        &self,
+        txn: &mut dyn StateTxn,
+        account: AccountId,
+        scanned: &[u8; 32],
+    ) -> Result<Option<AccountId>, SyncError> {
+        for row in txn.scan(&RowRange::Table(Table::KeyPins)).await? {
+            if let Row::KeyPin(pin) = row
+                && pin.account != account
+                && fingerprint(self.origin(), pin.account, &pin.ik)? == *scanned
+            {
+                return Ok(Some(pin.account));
+            }
+        }
+        Ok(None)
     }
 
     pub(crate) async fn compare_shown(
@@ -71,8 +103,11 @@ impl KeyService {
         if !matched {
             return self.distrust(txn, pin).await;
         }
-        // While other keys are offered, the person answers those (`reconfirm`).
-        if pin.alert && self.offered_certificate(txn.as_mut(), &pin).await?.is_some() {
+        // A merge can leave a retired IK pinned, which no comparison brings back. While other keys are offered, the person
+        // answers those (`reconfirm`).
+        if seen_replaced(&pin.replaced, &pin.ik)
+            || pin.alert && self.offered_certificate(txn.as_mut(), &pin).await?.is_some()
+        {
             return Err(SyncError::Unknown { what: "words shown" });
         }
         self.trust_compared(txn, pin).await
@@ -111,7 +146,7 @@ impl KeyService {
 
     // What the account signed waited for the alert to end, a restart of a team included: each team is judged again in
     // the same commit, not only once its next object arrives. A stale file judges its teams when its rebuild ends.
-    async fn judge_after_alert(&self, mut txn: Box<dyn StateTxn>) -> Result<(), SyncError> {
+    pub(crate) async fn judge_after_alert(&self, mut txn: Box<dyn StateTxn>) -> Result<(), SyncError> {
         let mut judged = Vec::new();
         if !self.is_rebuilding() {
             for team in super::key_teams(txn.as_mut()).await? {
@@ -125,10 +160,11 @@ impl KeyService {
         Ok(())
     }
 
-    // The account's words didn't match, and nothing else is on offer to answer.
+    // An alert with nothing on offer to answer: the words didn't match here or on the approver, or the two devices
+    // pinned other keys for the account. The person compares the pinned ones again.
     pub(crate) async fn words_differed(&self, txn: &mut dyn StateTxn, account: AccountId) -> Result<bool, SyncError> {
         Ok(match self.pin(txn, account).await? {
-            // A merge can leave a retired IK pinned under an alert, which nobody compared.
+            // A merge can leave a retired IK pinned under an alert, which no comparison ends.
             Some(pin) if pin.alert && !seen_replaced(&pin.replaced, &pin.ik) => {
                 self.offered_certificate(txn, &pin).await?.is_none()
             }

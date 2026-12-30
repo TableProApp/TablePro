@@ -106,6 +106,16 @@ pub struct FingerprintInfo {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum ScannedCodeInfo {
+    Matches,
+    Differs,
+    // This account's own code, which says nothing about the member.
+    Own,
+    // The code of another person this device knows, which says nothing about the member either.
+    Someone { account: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum ResetStateTag {
     Pending,
     Cancelled,
@@ -319,7 +329,8 @@ pub enum MemberKeyStatusTag {
     AwaitingConfirmation,
     Holder,
     Alert,
-    // The person said on this device that the member's words don't match.
+    // The member's words didn't match, here or on another of this account's devices, or two of them pinned other keys for
+    // it. The person compares again: `account_fingerprint`, then `words_compared`.
     WordsDiffer,
     // The member's keys are of a kind only a newer app reads.
     UpdateNeeded,
@@ -638,9 +649,9 @@ impl SyncService {
             .await
     }
 
-    pub async fn compare_fingerprint_qr(&self, account: String, text: String) -> Result<bool, CoreError> {
+    pub async fn compare_fingerprint_qr(&self, account: String, text: String) -> Result<ScannedCodeInfo, CoreError> {
         let account = account_arg(&account)?;
-        self.on_keys(move |keys| async move { keys.compare_qr(account, text).await })
+        self.on_keys(move |keys| async move { keys.compare_qr(account, text).await.map(ScannedCodeInfo::from) })
             .await
     }
 

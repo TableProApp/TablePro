@@ -21,14 +21,14 @@ internal struct TeamMemberConfirmSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var words: TeamFingerprintLoad = .loading
     @State private var codeCheck: TeamCodeComparison?
-    @State private var lastPhotoHadNoCode = false
+    @State private var lastPhoto: TeamCodeComparison?
     @State private var isReadingCode = false
     @State private var showsMismatch = false
 
     var body: some View {
         AccountKeysSheetLayout(
             title: comparesAgain
-                ? String(format: String(localized: "Compare %@'s Words Again"), member.displayName)
+                ? String(format: String(localized: "Compare %@'s Words"), member.displayName)
                 : String(format: String(localized: "Confirm %@"), member.displayName),
             message: nil,
             identifier: "team-member-confirm-sheet"
@@ -36,7 +36,7 @@ internal struct TeamMemberConfirmSheet: View {
             VStack(alignment: .leading, spacing: 14) {
                 if comparesAgain {
                     NoticeLabel(String(
-                        localized: "Their words didn't match when you compared them, so this Mac shares nothing with them until they do."
+                        localized: "Their words or keys didn't match on one of your devices. This Mac won't give them a team key until they do."
                     ))
                     .accessibilityIdentifier("team-member-confirm-differed")
                 }
@@ -94,8 +94,7 @@ internal struct TeamMemberConfirmSheet: View {
         .messageAlert(isPresented: $showsMismatch) {
             let content = AlertContent(
                 title: String(format: String(localized: "Don't Confirm “%@”"), member.displayName),
-                // swiftlint:disable:next line_length
-                message: String(localized: "This Mac shares nothing with them until their words match. Ask them to check their own words, then compare again. If they still don't match, someone may be standing in for them: tell the person who runs your TablePro server."),
+                message: TeamKeysPresentation.mismatchText,
                 kind: .acknowledge(String(localized: "Close"))
             )
             return .answered(content) { _ in dismiss() }
@@ -104,18 +103,28 @@ internal struct TeamMemberConfirmSheet: View {
 
     @ViewBuilder
     private var codeCheckLabel: some View {
-        switch codeCheck {
-        case .matches:
-            NoticeLabel(String(localized: "Their code matches. You can confirm them."), severity: .success)
-        case .differs:
-            NoticeLabel(String(localized: "Their code doesn't match the keys this Mac has for them. Don't confirm them."), severity: .error)
-            if lastPhotoHadNoCode {
-                NoticeLabel(String(localized: "The last photo had no TablePro code in it."), severity: .info)
+        if let codeCheck {
+            NoticeLabel(text(of: codeCheck), severity: Self.severity(of: codeCheck))
+            if codeCheck == .differs, let lastPhoto, lastPhoto != .differs {
+                NoticeLabel(
+                    lastPhoto == .unreadable
+                        ? String(localized: "The last photo had no TablePro code in it.")
+                        : text(of: lastPhoto),
+                    severity: .info
+                )
             }
-        case .unreadable:
-            NoticeLabel(String(localized: "No TablePro code was found in the photo. Try again closer to the screen."))
-        case nil:
-            EmptyView()
+        }
+    }
+
+    private func text(of comparison: TeamCodeComparison) -> String {
+        TeamKeysPresentation.codeText(comparison, of: member, in: model.snapshot)
+    }
+
+    private static func severity(of comparison: TeamCodeComparison) -> NoticeSeverity {
+        switch comparison {
+        case .matches: .success
+        case .differs: .error
+        case .own, .someoneElse, .unreadable: .warning
         }
     }
 
@@ -137,7 +146,7 @@ internal struct TeamMemberConfirmSheet: View {
     private func reportMismatch() {
         guard let shown else { return }
         Task {
-            if await model.wordsDiffer(member, shown: shown) { showsMismatch = true }
+            if await model.wordsDiffer(member.account, shown: shown) { showsMismatch = true }
         }
     }
 
@@ -165,7 +174,7 @@ internal struct TeamMemberConfirmSheet: View {
         } else {
             next = .unreadable
         }
-        lastPhotoHadNoCode = next == .unreadable
+        lastPhoto = next
         codeCheck = TeamCodeComparison.settled(after: codeCheck, reading: next)
     }
 }

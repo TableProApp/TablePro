@@ -527,6 +527,13 @@ public sealed partial class TeamKeysView : UserControl
                 "TeamCompare",
                 () => TeamDialogs.KeyChangeAsync(this, _workbench, model, member)));
         }
+        else if (notice.Kind == TeamKeyNoticeKind.KeysChanged && member is { Status: MemberKeyStatus.WordsDiffer })
+        {
+            actions.Children.Add(ActionButton(
+                "TeamNoticeCompare",
+                "TeamCompare",
+                () => TeamDialogs.ConfirmMemberAsync(this, _workbench, model, member)));
+        }
         else if (notice.Kind == TeamKeyNoticeKind.RestartHeld)
         {
             actions.Children.Add(ActionButton(
@@ -550,7 +557,7 @@ public sealed partial class TeamKeysView : UserControl
                 () => TeamDialogs.ConfirmMemberAsync(this, _workbench, model, member)),
             TeamMemberAction.CompareAgain => ActionButton(
                 "TeamMemberCompareAgain",
-                "TeamCompareAgain",
+                "TeamCompareWords",
                 () => TeamDialogs.ConfirmMemberAsync(this, _workbench, model, member)),
             TeamMemberAction.CompareKeyChange => ActionButton(
                 "TeamMemberCompare",

@@ -20657,6 +20657,9 @@
         }
       }
     },
+    "%@'s words or keys didn't match on one of your devices. Compare their words." : {
+
+    },
     "%@/s" : {
       "localizations" : {
         "fr" : {
@@ -122273,7 +122276,7 @@
         }
       }
     },
-    "Compare %@'s Words Again" : {
+    "Compare %@'s Words" : {
 
     },
     "Compare again, or exclude the tables not compared yet: %@." : {
@@ -122315,9 +122318,6 @@
           }
         }
       }
-    },
-    "Compare Again…" : {
-
     },
     "Compare each member's words with them. Only those whose words match get the new key." : {
       "localizations" : {
@@ -174759,6 +174759,9 @@
         }
       }
     },
+    "Don't Use the New Team Key" : {
+
+    },
     "Done" : {
       "localizations" : {
         "fr" : {
@@ -226210,10 +226213,19 @@
     "If someone is standing in for %@, this Mac trusts that person's keys from now on." : {
 
     },
+    "If someone is standing in for %@, this Mac trusts that person's keys from now on. If their words didn't match before, don't accept without comparing." : {
+
+    },
     "If someone is standing in for %1$@, that person can open every password saved for “%2$@”. Only comparing the six words shows it." : {
 
     },
+    "If someone is standing in for %1$@, that person can open every password saved for “%2$@”. Only comparing the six words shows it. If their words didn't match before, don't accept without comparing." : {
+
+    },
     "If someone is standing in for %1$@, that person can open the whole library of “%2$@”: every connection, query and saved password. Only comparing the six words shows it." : {
+
+    },
+    "If someone is standing in for %1$@, that person can open the whole library of “%2$@”: every connection, query and saved password. Only comparing the six words shows it. If their words didn't match before, don't accept without comparing." : {
 
     },
     "If TablePro is part of your work now, please buy a license. Licenses are what pay for the next release." : {
@@ -252044,9 +252056,6 @@
         }
       }
     },
-    "Left out because their words didn't match: %@. Compare again on the team page." : {
-
-    },
     "Left out of the INSERT, so the server fills it or leaves it NULL." : {
       "localizations" : {
         "fr" : {
@@ -252086,6 +252095,9 @@
           }
         }
       }
+    },
+    "Left out until their words match: %@. Compare them on the team page." : {
+
     },
     "Left out until you compare their new keys on the team page: %@." : {
       "localizations" : {
@@ -438606,6 +438618,12 @@
         }
       }
     },
+    "That code is %1$@'s. Ask %2$@ to show theirs." : {
+
+    },
+    "That code is someone else's. Ask %@ to show theirs." : {
+
+    },
     "That connection is no longer open." : {
       "localizations" : {
         "fr" : {
@@ -439700,6 +439718,9 @@
           }
         }
       }
+    },
+    "That's your own code. Ask %@ to show theirs." : {
+
     },
     "The _id cannot change. Put the original _id back, or insert a new document instead." : {
       "extractionState" : "manual",
@@ -487317,10 +487338,10 @@
         }
       }
     },
-    "Their words didn't match when you compared them" : {
+    "Their words or keys didn't match on one of your devices" : {
 
     },
-    "Their words didn't match when you compared them, so this Mac shares nothing with them until they do." : {
+    "Their words or keys didn't match on one of your devices. This Mac won't give them a team key until they do." : {
 
     },
     "Theme" : {
@@ -503672,9 +503693,6 @@
     "This Mac shares its 1 item again under the new key." : {
 
     },
-    "This Mac shares nothing with them until their words match. Ask them to check their own words, then compare again. If they still don't match, someone may be standing in for them: tell the person who runs your TablePro server." : {
-
-    },
     "This Mac signed in with a license key" : {
       "localizations" : {
         "fr" : {
@@ -504320,6 +504338,9 @@
           }
         }
       }
+    },
+    "This Mac won't give them the key of any team you share until their words match. Another owner or admin still can. Ask them to check their own words, then compare again. If they still don't match, someone may be standing in for them: tell the person who runs your TablePro server." : {
+
     },
     "This Mac, added %@" : {
       "localizations" : {

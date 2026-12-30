@@ -314,7 +314,7 @@ internal static class TeamDialogs
         var name = TeamText.MemberName(member);
         var again = member.Status == MemberKeyStatus.WordsDiffer;
         var dialog = KeyDialogs.Dialog(owner, "TeamConfirmMemberDialog");
-        dialog.Title = Strings.Format(again ? "TeamCompareAgainTitle" : "TeamConfirmTitle", name);
+        dialog.Title = Strings.Format(again ? "TeamCompareName" : "TeamConfirmTitle", name);
         dialog.PrimaryButtonText = Strings.Get(model.CanWrapCurrentVersion ? "TeamConfirmButton" : "TeamWordsMatch");
         dialog.SecondaryButtonText = Strings.Get("TeamWordsDontMatch");
         dialog.CloseButtonText = Strings.Get("Cancel");
@@ -326,7 +326,7 @@ internal static class TeamDialogs
             body.Children.Add(KeyDialogs.Paragraph(Strings.Get("TeamWordsDiffered")));
         }
 
-        body.Children.Add(KeyDialogs.Paragraph(Strings.Format(again ? "TeamCompareAgainMessage" : "TeamConfirmMessage", name)));
+        body.Children.Add(KeyDialogs.Paragraph(Strings.Format(again ? "TeamCompareWordsMessage" : "TeamConfirmMessage", name)));
         if (model.CanWrapCurrentVersion && TeamEncryptions.IsEncrypted(workbench.TeamLibrary.Team(model.Team.Id)?.Encryption))
         {
             body.Children.Add(KeyDialogs.Paragraph(Strings.Format("TeamConfirmOpensLibrary", name)));
@@ -358,9 +358,9 @@ internal static class TeamDialogs
                 await model.ConfirmAsync(member, compared).ConfigureAwait(true);
                 break;
             case ContentDialogResult.Secondary when compared is not null:
-                if (await model.WordsDifferAsync(member, compared).ConfigureAwait(true))
+                if (await model.WordsDifferAsync(member.Account, compared).ConfigureAwait(true))
                 {
-                    await MismatchAsync(owner, name).ConfigureAwait(true);
+                    await MismatchAsync(owner, Strings.Format("TeamMismatchTitle", name)).ConfigureAwait(true);
                 }
 
                 break;
@@ -369,10 +369,10 @@ internal static class TeamDialogs
         }
     }
 
-    private static async Task MismatchAsync(FrameworkElement owner, string name)
+    private static async Task MismatchAsync(FrameworkElement owner, string title)
     {
         var dialog = KeyDialogs.Dialog(owner, "TeamMismatchDialog");
-        dialog.Title = Strings.Format("TeamMismatchTitle", name);
+        dialog.Title = title;
         dialog.Content = KeyDialogs.Paragraph(Strings.Get("TeamMismatchMessage"));
         dialog.CloseButtonText = Strings.Get("TeamClose");
         dialog.DefaultButton = ContentDialogButton.Close;
@@ -443,8 +443,11 @@ internal static class TeamDialogs
         }
 
         if (answer == ContentDialogResult.Secondary
-            && TeamEncryptions.KeysOpenALibrary(workbench.TeamLibrary.Teams)
-            && !await TeamEncryptionDialogs.ConfirmUncomparedAsync(owner, workbench, name).ConfigureAwait(true))
+            && !await TeamEncryptionDialogs.ConfirmUncomparedAsync(
+                owner,
+                workbench,
+                name,
+                TeamEncryptions.RiskOf(workbench.TeamLibrary.Teams, model.CanWrapCurrentVersion)).ConfigureAwait(true))
         {
             return;
         }
@@ -505,7 +508,13 @@ internal static class TeamDialogs
                         signer is null ? Strings.Get("TeamTheOwner") : TeamText.MemberName(signer),
                         TeamText.Team(model.Team.Name))));
                     body.Children.Add(KeyDialogs.Words(held.Words.Words));
+                    if (signer is { Status: MemberKeyStatus.WordsDiffer })
+                    {
+                        body.Children.Add(Caption(TeamText.MemberStatus(MemberKeyStatus.WordsDiffer)));
+                    }
+
                     dialog.PrimaryButtonText = Strings.Get("TeamWordsMatch");
+                    dialog.SecondaryButtonText = Strings.Get("TeamWordsDontMatch");
                 }
             }
             catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
@@ -520,6 +529,12 @@ internal static class TeamDialogs
         if (held is not null && answer == ContentDialogResult.Primary)
         {
             await model.AcceptRestartAsync(held.SignerIdentityKey).ConfigureAwait(true);
+        }
+        else if (held is not null
+            && answer == ContentDialogResult.Secondary
+            && await model.WordsDifferAsync(held.Signer, held.Words).ConfigureAwait(true))
+        {
+            await MismatchAsync(owner, Strings.Get("TeamHeldRestartMismatchTitle")).ConfigureAwait(true);
         }
     }
 
@@ -626,7 +641,7 @@ internal static class TeamDialogs
                     differ.IsEnabled = false;
                     match.IsChecked = false;
                     match.IsEnabled = false;
-                    if (await model.WordsDifferAsync(member, compared).ConfigureAwait(true))
+                    if (await model.WordsDifferAsync(member.Account, compared).ConfigureAwait(true))
                     {
                         words.Children.Add(Caption(TeamText.MemberStatus(MemberKeyStatus.WordsDiffer)));
                     }

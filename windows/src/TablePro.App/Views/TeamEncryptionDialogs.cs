@@ -588,7 +588,11 @@ internal static class TeamEncryptionDialogs
     }
 
     // Accepting a stranger's keys opens whole libraries once a team is encrypted, so it is asked about on its own.
-    public static async Task<bool> ConfirmUncomparedAsync(FrameworkElement owner, Workbench workbench, string name)
+    public static async Task<bool> ConfirmUncomparedAsync(
+        FrameworkElement owner,
+        Workbench workbench,
+        string name,
+        UncomparedRisk risk)
     {
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(workbench);
@@ -598,7 +602,13 @@ internal static class TeamEncryptionDialogs
         dialog.CloseButtonText = Strings.Get("Cancel");
         dialog.DefaultButton = ContentDialogButton.Close;
         var body = new StackPanel { Spacing = 12, MaxWidth = 480 };
-        body.Children.Add(Bar(InfoBarSeverity.Warning, Strings.Format("TeamUncomparedWarning", name), "TeamUncomparedWarning"));
+        var warning = risk switch
+        {
+            UncomparedRisk.Library => "TeamUncomparedWarning",
+            UncomparedRisk.Passwords => "TeamUncomparedWarningPasswords",
+            _ => "TeamUncomparedWarningTrust",
+        };
+        body.Children.Add(Bar(InfoBarSeverity.Warning, Strings.Format(warning, name), "TeamUncomparedWarning"));
         body.Children.Add(KeyDialogs.Paragraph(Strings.Format("TeamUncomparedMessage", name)));
         dialog.Content = body;
         using var guard = new KeyDialogs.SessionGuard(workbench, dialog);

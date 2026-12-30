@@ -28,7 +28,7 @@ internal final class TeamKeysLiveService: TeamKeysService {
         try await service().accountFingerprint(account: account)
     }
 
-    func compareFingerprintQr(account: String, text: String) async throws -> Bool {
+    func compareFingerprintQr(account: String, text: String) async throws -> ScannedCodeInfo {
         try await service().compareFingerprintQr(account: account, text: text)
     }
 
