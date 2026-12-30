@@ -74,7 +74,8 @@ internal static partial class Mapping
         Microseconds(reset.HeldUntilUs));
 
     public static ResetActivation Activation(Native.ResetActivatedInfo activated) => new(
-        [.. activated.TeamsWaiting.Select(waiting => new TeamWaiting(waiting.Team, waiting.TeamName, waiting.Code))]);
+        [.. activated.TeamsWaiting.Select(waiting => new TeamWaiting(waiting.Team, waiting.TeamName, waiting.Code))],
+        activated.ReplaceRecoveryKey);
 
     public static Native.ResetKindTag Reset(ResetKind kind) => kind switch
     {

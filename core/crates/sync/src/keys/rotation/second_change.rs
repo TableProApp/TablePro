@@ -13,6 +13,7 @@ use super::rotation_flows;
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::state::{KeyPendingRow, PendingFlow, Row, RowKey, StateTxn};
+use crate::api::transport::RejectedCode;
 
 async fn steps_at(txn: &mut dyn StateTxn, av: Version) -> Result<Option<TeamSteps>, SyncError> {
     Ok(
@@ -67,8 +68,10 @@ impl KeyService {
         Ok(steps_at(txn, av.next()?).await?.filter(|steps| steps.after.is_some()))
     }
 
-    // Sends the second change once the first applied at `av`, and answers the `av` the team steps run at. The device
-    // holds the account's keys either way, so one that didn't get through goes up again on the next pass.
+    // Sends the second change once the first applied at `av`, and answers the `av` the team steps run at. What the person
+    // asked for is done with the first, so nothing here fails it. A second that didn't get through goes up again on the
+    // next pass. One the server refuses is over: another device's change took its `av`, which does as well, or the
+    // teammates it was for stop, and the team page says what helps them.
     pub(super) async fn second_change(&self, av: Version) -> Result<Version, SyncError> {
         {
             let mut txn = self.begin().await?;
@@ -78,14 +81,28 @@ impl KeyService {
         }
         let next = av.next()?;
         match self.push_own_candidates(next).await {
-            Ok(Resent::Refused(code)) => Err(SyncError::Rejected { code }),
+            Ok(Resent::Refused(code)) => {
+                self.second_refused(&code);
+                Ok(av)
+            }
             Ok(Resent::Applied | Resent::Nothing) => Ok(next),
-            Err(SyncError::Transport(_)) => {
+            Err(error) => {
+                tracing::warn!(
+                    code = error.code(),
+                    "the second key change after a restore waits for the next pass"
+                );
                 self.hooks().pass_soon();
                 Ok(next)
             }
-            Err(error) => Err(error),
         }
+    }
+
+    pub(super) fn second_refused(&self, code: &RejectedCode) {
+        tracing::warn!(
+            code = code.as_str(),
+            "the second key change after a restore was refused"
+        );
+        self.hooks().pass_soon();
     }
 
     // Whether the change at `av` may go up: a second one waits for the first and ends when another device's change took
@@ -184,7 +201,11 @@ impl KeyService {
             kept,
             current: &current,
         };
-        self.rotate_account(&rotation, &steps, None, None).await?;
+        let reached = self.rotate_account(&rotation, &steps, None, None).await?;
+        // Without the second change, teammates would refuse the replace itself.
+        if reached != own.av.next()?.next()? {
+            return Err(SyncError::EarlierChangeApplied);
+        }
         Ok(())
     }
 }

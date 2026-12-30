@@ -4,6 +4,8 @@
 // A certificate whose change set has not all arrived waits; one that leaves this device out locks it; an IK nothing
 // endorsed locks it as a reset elsewhere does. Nothing here erases a key, and an object refused is never in force.
 
+use std::sync::atomic::Ordering;
+
 use tablepro_keys::KeysError;
 use tablepro_keys::body::{KeyBody, KeyObject};
 use tablepro_keys::cert::{AccountCertificate, IkChange};
@@ -332,6 +334,19 @@ impl KeyService {
                 _ => None,
             })
             .collect())
+    }
+
+    pub(crate) async fn settle_held_account(&self) -> Result<(), SyncError> {
+        if self.settled_held.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        let _serial = self.serialized().await;
+        self.finish_cut_off_sign_out().await?;
+        let mut txn = self.begin().await?;
+        self.settle_account(txn.as_mut()).await?;
+        txn.commit().await?;
+        self.settled_held.store(true, Ordering::SeqCst);
+        Ok(())
     }
 
     // Moves the own pin and the personal and history keys as far as the held objects allow.

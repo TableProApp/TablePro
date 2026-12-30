@@ -205,8 +205,10 @@ impl ResetFlows for KeyService {
             self.check_account_suite(self.begin().await?.as_mut()).await?;
             self.activate(reset).await?
         };
+        let teams_waiting = self.publish_after_reset(&mut record).await?;
         Ok(ResetActivated {
-            teams_waiting: self.publish_after_reset(&mut record).await?,
+            teams_waiting,
+            replace_recovery_key: self.teammates_may_refuse(&record).await,
         })
     }
 
@@ -767,6 +769,30 @@ impl KeyService {
             txn.commit().await?;
         }
         Ok(waiting)
+    }
+}
+
+impl KeyService {
+    // The reset is done, so a read that fails here only leaves the hint out.
+    async fn teammates_may_refuse(&self, record: &ResetRecord) -> bool {
+        let judged = async {
+            let Some(before) = record.av.previous() else {
+                return Ok(false);
+            };
+            let mut txn = self.begin().await?;
+            if self.team_scopes(txn.as_mut()).await?.is_empty() {
+                return Ok(false);
+            }
+            drop(txn);
+            self.may_repeat_an_av(before).await
+        };
+        judged.await.unwrap_or_else(|error: SyncError| {
+            tracing::warn!(
+                code = error.code(),
+                "a finished reset can't tell whether a restore came before it"
+            );
+            false
+        })
     }
 }
 

@@ -159,8 +159,9 @@ public sealed record PendingReset(
     DateTimeOffset HeldUntil);
 
 // A finished reset, with each team that has not taken the account's new certificate yet; the core sends it there again
-// on later passes (core ADR 0106).
-public sealed record ResetActivation(IReadOnlyList<TeamWaiting> TeamsWaiting);
+// on later passes (core ADR 0106). After a restore teammates may refuse the new keys until the recovery key is replaced
+// (core ADR 0051, Restore).
+public sealed record ResetActivation(IReadOnlyList<TeamWaiting> TeamsWaiting, bool ReplaceRecoveryKey);
 
 // Code is the core's: sync.seat_required for a team this account has no seat in.
 public sealed record TeamWaiting(string Team, string? TeamName, string Code);

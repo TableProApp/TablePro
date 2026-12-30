@@ -389,6 +389,18 @@ public sealed partial class AccountKeysView : UserControl
             ResetHost.Children.Add(waiting);
         }
 
+        if (_resets.ReplacesRecoveryKey)
+        {
+            var replace = Bar(
+                Strings.Get("KeysResetReplaceRecoveryKey"),
+                InfoBarSeverity.Warning,
+                null,
+                "KeysResetReplaceRecoveryKey");
+            replace.IsClosable = true;
+            replace.CloseButtonClick += (_, _) => _resets.DismissReplacesRecoveryKey();
+            ResetHost.Children.Add(replace);
+        }
+
         if (_resets.Pending is { } pending)
         {
             var actions = new List<Button>();

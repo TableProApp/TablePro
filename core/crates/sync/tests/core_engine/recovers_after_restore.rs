@@ -1,21 +1,31 @@
 // An account's keys change after the server went back to a backup that lost an earlier change of them (0051, Restore). A
 // teammate may follow the lost one, and refuses another at its `av` for good.
 
+use std::collections::HashSet;
+
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::Value;
-use tablepro_keys::encoding::AccountId;
+use tablepro_keys::encoding::{AccountId, KeyDeviceId};
+use tablepro_storage::TeamLibraryKind;
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::ScopeName;
-use tablepro_sync::api::key_flows::{ApprovalFlows, DeviceFlows, KeyState, LockCause, TeamFlows};
+use tablepro_sync::api::key_flows::{
+    Acceptance, AccountFlows, ApprovalFlows, DeviceFlows, KeyState, LockCause, ResetActivated, ResetFlows, ResetKind,
+    TeamFlows,
+};
 use tablepro_sync::api::scopes::Role;
-use tablepro_sync::api::team_library::{TeamEdit, TeamLibraryControl, TeamPublish, TeamQuery, UnsentState};
+use tablepro_sync::api::state::{HeldReason, Row, RowKey, RowRange, Table};
+use tablepro_sync::api::team_library::{
+    TeamEdit, TeamItemRef, TeamLibraryControl, TeamPublish, TeamQuery, UnsentState,
+};
+use tablepro_sync::api::transport::{RejectedCode, TransportError};
 use tablepro_sync_testing::service::ScopeOwner;
 use uuid::Uuid;
 
 use super::device::Device;
-use super::harness::new_account;
+use super::harness::{new_account, typed_back};
 use super::restored_approval::approve;
-use super::team_library_sealed::{FIRST, SECOND, World, problem, publish, query, sql, v};
+use super::team_library_sealed::{FIRST, SECOND, World, holds, id, problem, publish, query, sql, v};
 use super::team_recovers::{all_read, confirm, holds_version, keys, owned, settle};
 use super::team_rejoin::{AFTER, BEFORE, password, recovered_on, share};
 
@@ -215,6 +225,58 @@ async fn a_change_cut_off_between_the_two_is_finished() {
     }
 }
 
+// The server refuses the second change, as when another computer took its place. The recovery is done all the same, and
+// a new recovery key brings back who follows the lost one.
+#[tokio::test]
+async fn a_recovery_is_done_when_only_its_second_change_is_refused() {
+    for on_a_later_pass in [false, true] {
+        let case = format!("on a later pass {on_a_later_pass}");
+        let (world, key) = lost_a_recovery(true).await;
+        let new = Device::with_team_library(&world.server, world.owner.account, "dev_again", world.dir.path()).await;
+        new.pass().await;
+
+        if on_a_later_pass {
+            let (reached, release) = new.wire.hold_next_push();
+            let meanwhile = async {
+                reached.notified().await;
+                new.wire.set_offline(true);
+                release.notify_one();
+            };
+            let (answer, ()) = tokio::join!(new.keys.recover(key.clone()), meanwhile);
+            assert_eq!(answer, Ok(()), "{case}");
+            new.wire.set_offline(false);
+            new.wire.refuse_items(Some(RejectedCode::BadValue));
+            new.approve().await;
+            new.pass().await;
+        } else {
+            let (reached, release) = new.wire.hold_next_push();
+            let meanwhile = async {
+                reached.notified().await;
+                let (second, go) = new.wire.hold_next_push();
+                release.notify_one();
+                second.notified().await;
+                new.wire.refuse_items(Some(RejectedCode::BadValue));
+                go.notify_one();
+            };
+            let (answer, ()) = tokio::join!(new.keys.recover(key.clone()), meanwhile);
+            assert_eq!(answer, Ok(()), "{case}");
+            new.approve().await;
+        }
+        new.wire.refuse_items(None);
+        let new = new.restarted().await;
+        let everyone = [&new, &world.editor, &world.viewer];
+        settle(&everyone).await;
+        assert!(matches!(new.key_state().await, KeyState::Approved { .. }), "{case}");
+        assert_eq!(certificates(&world, world.owner.account), [1, 2], "{case}");
+
+        // A teammate who counted everyone rotates the team for the person once the new certificate is there.
+        new.replace(key).await;
+        settle(&everyone).await;
+        assert_eq!(certificates(&world, world.owner.account), [1, 2, 3], "{case}");
+        all_read(&world, &everyone, &case).await;
+    }
+}
+
 // The backup lost one change more than the two make up for, so the editor's computer already follows other keys at both.
 async fn stopped() -> (World, Device, SecretString) {
     let (world, key) = lost_recoveries(true, &["dev_new", "dev_newer"]).await;
@@ -330,6 +392,51 @@ async fn asked_about_orders(world: &World, new: &Device, theirs: &str) {
     }
 }
 
+// A deletion of an item whose copy this device can't open waits as an edit does, and the person can take it back. An item
+// it never had is no deletion.
+#[tokio::test]
+async fn a_deletion_that_waits_is_listed_and_can_be_taken_back() {
+    let (world, new, key) = stopped().await;
+    let everyone = [&new, &world.editor, &world.viewer];
+    orders(&new, &world, "select 1", "select 'new'").await;
+    let added = TeamEdit {
+        opened: None,
+        edited: query(SECOND, "Users", "select 2"),
+    };
+    save(&new, &world, added).await;
+    settle(&everyone).await;
+    new.replace(key).await;
+    settle(&everyone).await;
+    assert!(world.editor.sync.unsent_team_edits().await.unwrap().is_empty());
+
+    let deleted = world
+        .editor
+        .sync
+        .remove_team_items(
+            world.team,
+            vec![TeamItemRef {
+                kind: TeamLibraryKind::Query,
+                id: id(FIRST),
+            }],
+        )
+        .await
+        .unwrap();
+    let code = "sync.team_library.item_unreadable";
+    assert_eq!((deleted.unsent, deleted.problem.as_deref()), (1, Some(code)));
+    let listed = world.editor.sync.unsent_team_edits().await.unwrap();
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert!(listed[0].deletion && listed[0].item.id == id(FIRST), "{listed:?}");
+    assert_eq!(listed[0].state, UnsentState::Refused { code: code.to_owned() });
+    settle(&everyone).await;
+    assert_eq!(sql(&new, world.team, FIRST).as_deref(), Some("select 'new'"));
+
+    world.editor.sync.discard_team_edits(Some(world.team)).await.unwrap();
+    settle(&everyone).await;
+    assert_eq!(sql(&world.editor, world.team, FIRST).as_deref(), Some("select 1"));
+    assert!(world.editor.sync.unsent_team_edits().await.unwrap().is_empty());
+    assert_eq!(problem(&world.editor, world.team).await, None);
+}
+
 // The way out the owner has: a new recovery key, then the items and passwords saved again.
 #[tokio::test]
 async fn what_the_owner_saves_again_reaches_a_device_past_the_version_it_refused() {
@@ -381,6 +488,14 @@ async fn an_edit_never_replaces_a_newer_copy_the_device_has_yet_to_place() {
 
     world.editor.wire.set_offline(false);
     world.editor.pass().await;
+    let waits = Some(HeldReason::AwaitingDeviceApproval);
+    assert_eq!(holds(&world.editor, world.team, FIRST).await, waits);
+    let listed = world.editor.sync.unsent_team_edits().await.unwrap();
+    assert!(
+        matches!(&listed[..], [edit] if edit.state == UnsentState::Waiting),
+        "{listed:?}"
+    );
+    assert_eq!(problem(&world.editor, world.team).await, None);
     settle(&[&new, &world.viewer]).await;
     assert_eq!(sql(&new, world.team, FIRST).as_deref(), Some("select 'new'"));
     settle(&[&new, &world.editor, &world.viewer]).await;
@@ -487,42 +602,213 @@ async fn opened_password(device: &Device, world: &World, id: u128) -> Option<Str
         .map(|secret| secret.value.expose_secret().to_owned())
 }
 
+// A second computer of the owner's, approved, with the owner's teammates settled.
+async fn with_second(restored: bool) -> (World, SecretString, Device) {
+    let (world, key) = owned(true).await;
+    settle(&[&world.owner, &world.editor, &world.viewer]).await;
+    let second = Device::with_team_library(&world.server, world.owner.account, "dev_kept", world.dir.path()).await;
+    second.pass().await;
+    let request = second.keys.request_approval().await.unwrap();
+    approve(&second, &world.owner, request).await;
+    if restored {
+        let backup = world.server.backup();
+        world.server.restore(&backup);
+        settle(&[&world.owner, &second]).await;
+    }
+    (world, key, second)
+}
+
+async fn key_device(device: &Device) -> KeyDeviceId {
+    device.keys.device_keys().await.unwrap().current.unwrap().key_device
+}
+
+// Changes the account's keys on the owner's computer, keeping the key devices named.
+async fn change_keys(world: &World, key: &SecretString, keep: Vec<KeyDeviceId>) {
+    let owner = &world.owner.keys;
+    let review = owner.begin_removal(key.clone(), Vec::new()).await.unwrap();
+    owner.finish_removal(review.review, keep, Vec::new()).await.unwrap();
+    settle(&[&world.owner]).await;
+}
+
+async fn approved_at(device: &Device, av: u32, case: &str) {
+    let state = device.key_state().await;
+    assert!(
+        matches!(state, KeyState::Approved { av: at, .. } if at == v(av)),
+        "{case}: {state:?}"
+    );
+}
+
 // A computer the person keeps follows two changes it was off for, whether a restore or two removals made them.
 #[tokio::test]
 async fn a_kept_computer_that_was_off_follows_two_changes() {
     for restored in [false, true] {
         let case = format!("restored {restored}");
-        let (world, key) = owned(true).await;
-        settle(&[&world.owner, &world.editor, &world.viewer]).await;
-        let kept = Device::with_team_library(&world.server, world.owner.account, "dev_kept", world.dir.path()).await;
-        kept.pass().await;
-        let request = kept.keys.request_approval().await.unwrap();
-        approve(&kept, &world.owner, request).await;
-        if restored {
-            let backup = world.server.backup();
-            world.server.restore(&backup);
-            settle(&[&world.owner, &kept]).await;
-        }
-
-        let keep = kept.keys.device_keys().await.unwrap().current.unwrap().key_device;
+        let (world, key, kept) = with_second(restored).await;
+        let keep = key_device(&kept).await;
         for _ in 0..if restored { 1 } else { 2 } {
-            let owner = &world.owner.keys;
-            let review = owner.begin_removal(key.clone(), Vec::new()).await.unwrap();
-            owner
-                .finish_removal(review.review, vec![keep], Vec::new())
-                .await
-                .unwrap();
-            settle(&[&world.owner]).await;
+            change_keys(&world, &key, vec![keep]).await;
         }
         assert_eq!(certificates(&world, world.owner.account), [1, 2, 3], "{case}");
         let everyone = [&world.owner, &kept, &world.editor, &world.viewer];
         settle(&everyone).await;
-
-        let state = kept.key_state().await;
-        assert!(
-            matches!(state, KeyState::Approved { av, .. } if av == v(3)),
-            "{case}: {state:?}"
-        );
+        approved_at(&kept, 3, &case).await;
         all_read(&world, &everyone, &case).await;
     }
+}
+
+#[tokio::test]
+async fn a_computer_kept_once_and_then_left_out_is_locked_and_opens_nothing_since() {
+    let (world, key, second) = with_second(false).await;
+    change_keys(&world, &key, vec![key_device(&second).await]).await;
+    change_keys(&world, &key, Vec::new()).await;
+    assert_eq!(certificates(&world, world.owner.account), [1, 2, 3]);
+    let everyone = [&world.owner, &world.editor, &world.viewer];
+    settle(&everyone).await;
+    share(&world.owner, &world, AFTER, "after").await;
+    publish(&world.owner, world.team, vec![query(SECOND, "Since", "select 2")]).await;
+    settle(&[&second]).await;
+
+    let cause = LockCause::LeftOutOfRotation;
+    assert_eq!(second.key_state().await, KeyState::Locked { cause });
+    assert_eq!(opened_password(&second, &world, AFTER).await, None);
+    assert_eq!(sql(&second, world.team, SECOND), None);
+}
+
+// What an earlier build saved: every personal key object the server serves is held and its page is read, and the
+// account was never followed past where it stood.
+async fn saved_by_an_earlier_build(device: &Device, world: &World) {
+    let served: HashSet<String> = world
+        .server
+        .records(ScopeOwner::Personal(world.owner.account))
+        .into_iter()
+        .filter(|record| record.kind.is_key() && record.deleted.is_none())
+        .map(|record| record.record_id)
+        .collect();
+    let mut from = world.owner.state.begin().await.unwrap();
+    let mut into = device.state.begin().await.unwrap();
+    for row in from.scan(&RowRange::Table(Table::KeyObjects)).await.unwrap() {
+        if let Row::KeyObject(object) = &row
+            && object.scope == ScopeName::Personal
+            && object.applied
+            && served.contains(&object.record_id)
+        {
+            into.put(row).await.unwrap();
+        }
+    }
+    let read = from.get(&RowKey::Scope(ScopeName::Personal)).await.unwrap().unwrap();
+    drop(from);
+    into.put(read).await.unwrap();
+    into.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_computer_an_earlier_build_left_behind_catches_up_after_the_update() {
+    for restored in [false, true] {
+        for kept in [false, true] {
+            let case = format!("restored {restored}, kept {kept}");
+            let (world, key, second) = with_second(restored).await;
+            second.pass().await;
+            let before = second.key_state().await;
+            let keep = if kept {
+                vec![key_device(&second).await]
+            } else {
+                Vec::new()
+            };
+            for _ in 0..if restored { 1 } else { 2 } {
+                change_keys(&world, &key, keep.clone()).await;
+            }
+            settle(&[&world.owner, &world.editor, &world.viewer]).await;
+            saved_by_an_earlier_build(&second, &world).await;
+            settle(&[&second]).await;
+            assert_eq!(second.key_state().await, before, "{case}");
+
+            let second = second.restarted().await;
+            settle(&[&second]).await;
+            if kept {
+                approved_at(&second, 3, &case).await;
+                let everyone = [&world.owner, &second, &world.editor, &world.viewer];
+                settle(&everyone).await;
+                all_read(&world, &everyone, &case).await;
+            } else {
+                let cause = LockCause::LeftOutOfRotation;
+                assert_eq!(second.key_state().await, KeyState::Locked { cause }, "{case}");
+            }
+        }
+    }
+}
+
+async fn resets(device: &Device, world: &World, kind: ResetKind) -> (ResetActivated, SecretString) {
+    let draft = device.keys.begin_reset(kind).await.unwrap();
+    let key = SecretString::from(draft.text.expose_secret().to_owned());
+    let proposed = device
+        .keys
+        .finish_reset_proposal(draft.draft, typed_back(&draft))
+        .await
+        .unwrap();
+    world
+        .server
+        .advance_clock(proposed.held_until_us - proposed.taken_at_us);
+    let done = device.keys.activate_reset(proposed.reset).await.unwrap();
+    device.approve().await;
+    (done, key)
+}
+
+// A reset has one `av`, which the owner may follow under the keys the server lost. The reset says so, and a new recovery
+// key makes the person one the owner can confirm.
+#[tokio::test]
+async fn a_reset_after_a_restore_asks_for_a_new_recovery_key() {
+    for restored in [false, true] {
+        let case = format!("restored {restored}");
+        let (world, _) = owned(true).await;
+        let member = new_account();
+        world.server.set_role(world.team, member, Some(Role::Editor));
+        let old = Device::with_team_library(&world.server, member, "dev_old", world.dir.path()).await;
+        let member_key = old.genesis().await;
+        settle(&[&old, &world.owner]).await;
+        confirm(&world.owner, &world, &[&old]).await;
+        settle(&[&old, &world.owner]).await;
+        if restored {
+            let backup = world.server.backup();
+            let lost = recovered_on(&world, member, member_key, "dev_lost").await;
+            // The backup goes in before that computer's rotation of the team got through.
+            world.server.set_rotation_due(world.team, false);
+            settle(&[&lost, &world.owner]).await;
+            world.server.restore(&backup);
+            settle(&[&world.owner]).await;
+        }
+        settle(&[&old]).await;
+
+        let (done, key) = resets(&old, &world, ResetKind::KeepScopeKeys).await;
+        assert_eq!(done.replace_recovery_key, restored, "{case}");
+        let everyone = [&world.owner, &old, &world.editor, &world.viewer];
+        settle(&everyone).await;
+        if restored {
+            old.replace(key).await;
+            settle(&everyone).await;
+        }
+        for device in [&world.owner, &world.editor, &world.viewer] {
+            let change = device.keys.key_change(member).await.unwrap().unwrap();
+            let compared = device
+                .keys
+                .accept_key_change(member, change.offered_ik, Acceptance::Compared);
+            compared.await.unwrap();
+        }
+        confirm(&world.owner, &world, &[&old]).await;
+        settle(&everyone).await;
+        all_read(&world, &everyone, &case).await;
+    }
+}
+
+// The activation removes every other row of the account, so a computer that was off for a key change before it is told so
+// whatever it can still read of that change.
+#[tokio::test]
+async fn a_computer_off_through_a_key_change_and_a_reset_is_told_it_was_removed() {
+    let (world, key, second) = with_second(false).await;
+    change_keys(&world, &key, vec![key_device(&second).await]).await;
+    let new = Device::with_team_library(&world.server, world.owner.account, "dev_new", world.dir.path()).await;
+    new.pass().await;
+    resets(&new, &world, ResetKind::StartEmpty).await;
+
+    let refused = second.try_pass().await.err();
+    assert_eq!(refused, Some(SyncError::Transport(TransportError::DeviceRemoved)));
 }

@@ -69,6 +69,12 @@ pub trait AccountFlows: Send + Sync {
         unimplemented("keys.resume_genesis")
     }
 
+    // Judges the account key objects this device already holds, once per start: an earlier build may have stopped short
+    // of a change it can follow, and nothing more arrives for that change (0056, A device left out).
+    async fn settle_held(&self) -> Result<(), SyncError> {
+        Ok(())
+    }
+
     // The revoke when online, then the device keys and key device id erased; nothing rotates (D7).
     async fn sign_out(&self) -> Result<SignOutOutcome, SyncError> {
         unimplemented("keys.sign_out")
@@ -1051,6 +1057,9 @@ pub struct PendingReset {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ResetActivated {
     pub teams_waiting: Vec<TeamWaiting>,
+    // The server went back to a backup since the keys before the reset, so a teammate may refuse the new ones until the
+    // person replaces the recovery key (0051, Restore).
+    pub replace_recovery_key: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

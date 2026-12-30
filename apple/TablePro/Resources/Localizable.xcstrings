@@ -226932,7 +226932,7 @@
         }
       }
     },
-    "If you got back in with your recovery key, the new admin also has to update TablePro, or click Rotate Team Key… for this team." : {
+    "If you got back in with your recovery key, you don't need an admin. Remove anyone you don't know from the team, then replace your recovery key. You get the team key the next time a teammate who holds it syncs." : {
 
     },
     "If you keep the one in %1$@, %2$@ keeps its copy too." : {
@@ -475418,6 +475418,9 @@
       }
     },
     "The server was restored from a backup. Your changes go up once the computer that made the team's key opens TablePro online." : {
+
+    },
+    "The server went back to a backup before this reset, so some teammates may not be able to confirm you. To fix that, replace your recovery key." : {
 
     },
     "The server writes the file, so it lands where the server can reach, not on this Mac." : {

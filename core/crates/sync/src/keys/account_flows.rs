@@ -54,6 +54,10 @@ impl AccountFlows for KeyService {
         self.send_queued_genesis().await
     }
 
+    async fn settle_held(&self) -> Result<(), SyncError> {
+        self.settle_held_account().await
+    }
+
     async fn sign_out(&self) -> Result<SignOutOutcome, SyncError> {
         self.erase_on_sign_out().await
     }
