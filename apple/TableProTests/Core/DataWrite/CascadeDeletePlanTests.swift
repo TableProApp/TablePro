@@ -299,6 +299,17 @@ struct CascadeDeletePlanTests {
         #expect(CascadeDeleteRoot(operations: [update]) == nil)
     }
 
+    @Test("A deleted row's FLOAT key is counted by the double the DELETE matches it by")
+    func floatKeyIsCountedAsDeleted() {
+        let delete = RowWriteOperation(
+            kind: .delete, target: DataWriteTarget(database: "shop", schema: nil, table: "rates"),
+            columns: ["id", "name"], primaryKeyColumns: ["id"],
+            preImage: [.text("0.3"), .text("0.3")], postImage: nil, writtenColumns: ["id", "name"], refusal: nil
+        )
+        let root = CascadeDeleteRoot(operations: [delete], rowMatchPolicy: RowMatchPolicy(floatColumns: ["id"]))
+        #expect(root?.rows == [[.text("0.30000001192092896"), .text("0.3")]])
+    }
+
     @Test("An edit in the same save to a key column of the table is noticed")
     func editedKeyColumns() {
         let keys = [
@@ -320,13 +331,14 @@ struct CascadeDeletePlanTests {
 
     @Test("Rows deleted through a view cascade from its table, under the table's column names")
     func viewDeleteStartsAtTheBaseTable() {
-        let viewRoot = CascadeDeleteRoot(
+        var viewRoot = CascadeDeleteRoot(
             table: "v_customers",
             columns: ["customer_id", "label", "total"],
             primaryKeyColumns: ["customer_id"],
             rows: [[.text("1"), .text("a"), .text("3")]],
             editedColumns: ["label"]
         )
+        viewRoot.columnTypeNames = ["customer_id": "DATE", "total": "NUMBER"]
         let target = TestFixtures.viewTarget(
             base: PluginViewBaseTable(schema: "public", name: "customers"),
             keys: ["customer_id"],
@@ -341,6 +353,7 @@ struct CascadeDeletePlanTests {
         #expect(root.rows == [[.text("1"), .text("a")]])
         #expect(root.primaryKeyColumns == ["id"])
         #expect(root.editedColumns == ["name"])
+        #expect(root.columnTypeNames == ["id": "DATE"])
         #expect(root.primaryKeyRows == .keyed(table: "customers", columns: ["id"], values: [["1"]]))
     }
 

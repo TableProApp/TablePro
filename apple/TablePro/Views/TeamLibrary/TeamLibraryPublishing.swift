@@ -5,6 +5,7 @@
 
 import AppKit
 import Combine
+import TableProFFI
 import TableProUIModels
 
 internal enum TeamLibraryPublishOutcome: Equatable {
@@ -24,6 +25,27 @@ internal enum TeamLibraryPublishing {
         let title: String
         let text: String
         let isError: Bool
+        var wait: Wait?
+    }
+
+    // What a notice says is still to come. The notice goes once it came, or once a person has to settle it, which other
+    // notices ask for.
+    enum Wait: Equatable {
+        case move(Set<QueryItemKey>)
+        case save(teamID: String, QueryItemKey)
+        // Of any team: a publish or a deletion of several items.
+        case edits
+
+        func isOver(moves: QueryMoveList, unsent: [UnsentTeamEditInfo]) -> Bool {
+            switch self {
+            case .move(let keys):
+                return !moves.entries.contains { keys.contains($0.item) && !$0.needsPerson }
+            case .save(let teamID, let key):
+                return !unsent.contains { $0.teamId == teamID && QueryItemKey($0.item) == key && $0.isOnItsWay }
+            case .edits:
+                return !unsent.contains(where: \.isOnItsWay)
+            }
+        }
     }
 
     // The first publish to an encrypted team also makes the key its members open the library with.
@@ -49,13 +71,15 @@ internal enum TeamLibraryPublishing {
             return Message(
                 title: String(localized: "Not Published Yet"),
                 text: String(format: String(localized: "%@ Your changes stay on this Mac until then."), failureText(failure)),
-                isError: false
+                isError: false,
+                wait: .edits
             )
         case .queued(let failure):
             return Message(
                 title: String(localized: "Not Published Yet"),
                 text: String(format: String(localized: "%@ TablePro publishes your changes once the team library answers again."), failureText(failure)),
-                isError: false
+                isError: false,
+                wait: .edits
             )
         }
     }
@@ -133,11 +157,20 @@ internal enum TeamLibraryPublishing {
         case .approvalNeeded:
             return String(localized: "Approve this Mac from another of your devices first.")
         case .rotationDue:
-            return String(localized: "Changes go up once the key change is finished. A computer that holds the key finishes it the next time it syncs.")
+            return String(localized: "Changes go up once the key change is finished. If they keep waiting, Settings > Account > Teams says who it waits for.")
         case .keyStopped:
             return String(localized: "Changes go up once this Mac can use the team key again. Settings > Account > Teams says what it needs.")
         case .keyEnded:
             return String(localized: "The team key ended on this Mac, so your changes stay on this Mac. The owner needs to create a new team and share the items there.")
+        case .updateNeeded:
+            return String(
+                localized: """
+                    Keys this team uses may have been changed by a newer version of TablePro, so changes stay on this Mac for now. Update \
+                    TablePro. If it's already up to date, use Check Again in Settings > Account > Teams.
+                    """
+            )
+        case .itemUnreadable:
+            return String(localized: "This Mac can't open the team's copy of an item you changed. Ask a teammate to change that item and save it.")
         case .sealingUndone:
             return String(localized: "The server says this team is no longer encrypted. TablePro sends nothing.")
         case .serverTooOld:
@@ -183,10 +216,29 @@ internal enum TeamLibraryPublishing {
 }
 
 // The last publish's reservation, shown in the welcome window's notice and over the saved queries in the sidebar until
-// it is dismissed or the next publish replaces it.
+// it is dismissed, the next publish replaces it, or what it waits for is over.
 @MainActor
 internal final class TeamLibraryPublishNotice: ObservableObject {
-    static let shared = TeamLibraryPublishNotice()
+    static let shared = TeamLibraryPublishNotice(library: .shared)
 
     @Published var message: TeamLibraryPublishing.Message?
+    private var observer: AnyCancellable?
+
+    init(library: TeamLibrary) {
+        // Every read of the library sets its status, also one that found the wait over before the notice was up.
+        observer = library.$moves.combineLatest(library.$unsent, library.$status)
+            .sink { [weak self] moves, unsent, _ in
+                guard let self, let wait = self.message?.wait, wait.isOver(moves: moves, unsent: unsent) else { return }
+                self.message = nil
+            }
+    }
+}
+
+private extension UnsentTeamEditInfo {
+    var isOnItsWay: Bool {
+        switch state {
+        case .pending, .waiting: true
+        case .conflict, .refused: false
+        }
+    }
 }

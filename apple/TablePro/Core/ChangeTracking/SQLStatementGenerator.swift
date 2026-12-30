@@ -74,6 +74,7 @@ struct SQLStatementGenerator {
         insertOverridesSystemValue: Bool = false,
         dialect: SQLDialectDescriptor? = nil,
         quoteIdentifier: ((String) -> String)? = nil,
+        typedLiteral: ((_ value: PluginCellValue, _ valueType: String) -> String?)? = nil,
         rowUpdateStatement: ((_ table: String, _ assignments: String, _ predicate: String) -> String?)? = nil,
         rowDeleteStatement: ((_ table: String, _ predicate: String?) -> String?)? = nil
     ) throws {
@@ -107,7 +108,8 @@ struct SQLStatementGenerator {
             numberBitColumns: Self.numberBitColumns(in: columnTypeNames, databaseType: databaseType),
             rowUpdateStatement: rowUpdateStatement,
             rowDeleteStatement: rowDeleteStatement,
-            overridesSystemValue: insertOverridesSystemValue
+            overridesSystemValue: insertOverridesSystemValue,
+            typedLiteral: typedLiteral
         )
     }
 
@@ -213,15 +215,19 @@ struct SQLStatementGenerator {
         -> ParameterizedStatement?
     {
         if let values = insertedRowData[change.rowID] {
-            return generateInsertSQLFromStoredData(values: values, expressionColumns: change.expressionColumns)
+            return generateInsertSQLFromStoredData(
+                values: values, expressionColumns: change.expressionColumns, valueTypes: change.valueTypes
+            )
         }
         return generateInsertSQLFromCellChanges(for: change)
     }
 
     // A cell is written as SQL only when its change says so. Text that merely reads like a function is bound.
-    private func generateInsertSQLFromStoredData(values: [PluginCellValue], expressionColumns: Set<Int>)
-        -> ParameterizedStatement?
-    {
+    private func generateInsertSQLFromStoredData(
+        values: [PluginCellValue],
+        expressionColumns: Set<Int>,
+        valueTypes: [Int: String]
+    ) -> ParameterizedStatement? {
         var nonDefaultColumns: [String] = []
         var placeholderParts: [String] = []
         var bindParameters = Bindings()
@@ -240,7 +246,9 @@ struct SQLStatementGenerator {
             case .text(let expression) where expressionColumns.contains(index):
                 placeholderParts.append(expression)
             default:
-                placeholderParts.append(bind(value, toColumn: columnName, into: &bindParameters))
+                placeholderParts.append(importStatements.bind(
+                    value, toColumn: columnName, valueType: valueTypes[index], into: &bindParameters
+                ))
             }
         }
 
@@ -268,12 +276,48 @@ struct SQLStatementGenerator {
         importStatements.insertStatement(columns: insertColumns, values: values).map(ParameterizedStatement.init)
     }
 
-    func insertStatement(columns insertColumns: [String], rows: [[PluginCellValue]]) -> ParameterizedStatement? {
-        importStatements.insertStatement(columns: insertColumns, rows: rows).map(ParameterizedStatement.init)
+    func insertStatement(
+        columns insertColumns: [String],
+        rows: [[PluginCellValue]],
+        valueTypes: [[Int: String]] = []
+    ) -> ParameterizedStatement? {
+        importStatements.insertStatement(columns: insertColumns, rows: rows, valueTypes: valueTypes)
+            .map(ParameterizedStatement.init)
     }
 
     func keyMatchCountStatement(keyColumns: [String], keys: [[PluginCellValue]]) -> ParameterizedStatement? {
         importStatements.keyMatchCountStatement(keyColumns: keyColumns, keys: keys).map(ParameterizedStatement.init)
+    }
+
+    // Each row led by the position of the key it holds, every key matched as an UPDATE matches it.
+    func keyedRowsStatement(keys: [[PluginCellValue]], selectColumns: [String]) -> ParameterizedStatement? {
+        guard !primaryKeyColumns.isEmpty, !keys.isEmpty,
+              keys.allSatisfy({ $0.count == primaryKeyColumns.count }) else { return nil }
+
+        var parameters = Bindings()
+        func condition(_ key: [PluginCellValue]) -> String {
+            let terms = zip(primaryKeyColumns, key).map { column, value in
+                RowMatchTerm(matched: quoteIdentifierFn(column), value: value, column: column)
+            }
+            return "(\(conditions(terms, parameters: &parameters)))"
+        }
+        // In the order the text holds them, since a `?` is matched by its place.
+        let cases = keys.enumerated().map { "WHEN \(condition($0.element)) THEN \($0.offset)" }.joined(separator: " ")
+        let matches = keys.map(condition).joined(separator: " OR ")
+        let selected = ["CASE \(cases) END AS tablepro_key"] + selectColumns.map(quoteIdentifierFn)
+        return statement(
+            "SELECT \(selected.joined(separator: ", ")) FROM \(qualifiedTableName) WHERE \(matches)", parameters
+        )
+    }
+
+    func sqliteTableDefinitionStatement() -> ParameterizedStatement {
+        // A temporary table hides the one it shares its name with, so an unqualified name may be either.
+        let catalogs = schemaName.map { [quoteIdentifierFn($0) + ".sqlite_master"] } ?? ["sqlite_temp_master", "sqlite_master"]
+        return ParameterizedStatement(
+            sql: catalogs.map { "SELECT sql FROM \($0) WHERE type = 'table' AND name = ? COLLATE NOCASE" }
+                .joined(separator: " UNION ALL "),
+            parameters: catalogs.map { _ in tableName }
+        )
     }
 
     func keyedUpdateStatement(
@@ -364,7 +408,11 @@ struct SQLStatementGenerator {
                     return nil
                 }
 
-                terms.append(RowMatchTerm(matched: quoteIdentifierFn(pkColumn), value: pkValue, column: pkColumn))
+                terms.append(RowMatchTerm(
+                    matched: quoteIdentifierFn(pkColumn),
+                    value: rowMatchPolicy.matchedValue(pkValue, for: pkColumn),
+                    column: pkColumn
+                ))
             }
 
             guard !terms.isEmpty else { return nil }
@@ -385,7 +433,7 @@ struct SQLStatementGenerator {
             for (index, columnName) in columns.enumerated() {
                 guard index < originalRow.count,
                       !rowMatchPolicy.excludedColumns.contains(columnName) else { continue }
-                let value = originalRow[index]
+                let value = rowMatchPolicy.matchedValue(originalRow[index], for: columnName)
                 let matched = rowMatchPolicy.matchExpression(
                     for: columnName, quoted: quoteIdentifierFn(columnName), value: value, databaseType: databaseType
                 )
@@ -521,7 +569,7 @@ struct SQLStatementGenerator {
                 guard let pkIndex = columns.firstIndex(of: pkColumn), pkIndex < originalRow.count else {
                     return nil
                 }
-                let value = originalRow[pkIndex]
+                let value = rowMatchPolicy.matchedValue(originalRow[pkIndex], for: pkColumn)
                 guard !value.isNull else { return nil }
                 matches.append(DeleteColumnMatch(column: pkColumn, boundValue: value))
             }
@@ -532,7 +580,7 @@ struct SQLStatementGenerator {
         for (index, columnName) in columns.enumerated() {
             guard index < originalRow.count,
                   !rowMatchPolicy.excludedColumns.contains(columnName) else { continue }
-            let value = originalRow[index]
+            let value = rowMatchPolicy.matchedValue(originalRow[index], for: columnName)
             if value.isNull {
                 matches.append(DeleteColumnMatch(column: columnName, boundValue: nil))
             } else {

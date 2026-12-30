@@ -157,10 +157,11 @@ extension DataGridViewController {
         let commands = gridCommands
         let rows = model.rows
         guard let info = rows.columnForeignKeys[cell.column.name], let row = rows.row(withID: cell.rowID),
+              let reference = rows.foreignKeyReference(ofColumn: cell.column.name, in: row),
               cell.column.dataIndex < row.values.count else { return [] }
-        let hasValue = row.values[cell.column.dataIndex].asText?.isEmpty == false
-        let canChoose = commands.typingCanEdit(cell)
-            && !ForeignKeyConstraintSpan.isMultiColumn(info, among: rows.columnForeignKeys)
+        let hasValue = row.values[cell.column.dataIndex].asText?.isEmpty == false && reference.nullSibling == nil
+        // The picker writes one column of the key.
+        let canChoose = commands.typingCanEdit(cell) && info.siblings.isEmpty
         var items: [NSMenuItem] = []
         if canChoose {
             items.append(menuItem(
@@ -354,8 +355,9 @@ extension DataGridViewController {
     private func openForeignKey(from sender: Any?, intent: ReferenceOpenIntent) {
         guard let cell = gridCommands.focusCell(commandScope(for: sender)) else { return }
         let rows = model.rows
-        guard let info = rows.columnForeignKeys[cell.column.name],
-              let value = rows.row(withID: cell.rowID)?[cell.column.dataIndex].asText, !value.isEmpty else { return }
-        model.actions?.gridNavigateForeignKey(value: value, info: info, intent: intent)
+        guard let row = rows.row(withID: cell.rowID),
+              let reference = rows.foreignKeyReference(ofColumn: cell.column.name, in: row),
+              let value = row[cell.column.dataIndex].asText, !value.isEmpty else { return }
+        model.actions?.gridNavigateForeignKey(value: value, reference: reference, intent: intent)
     }
 }

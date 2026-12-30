@@ -169,11 +169,17 @@ pub(crate) fn forget_host(path: &Path, name: &str) -> io::Result<()> {
         return Ok(());
     }
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let mut replacement = tempfile::NamedTempFile::new_in(dir)?;
+    let mut replacement = tempfile::Builder::new().make_in(dir, create_private)?;
     replacement.write_all(&kept)?;
     replacement.as_file().sync_all()?;
-    replacement.persist(path).map_err(|error| error.error)?;
-    Ok(())
+    tablepro_core::rename_over(&replacement.into_temp_path(), path)
+}
+
+fn create_private(path: &Path) -> io::Result<fs::File> {
+    let mut options = OpenOptions::new();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.write(true).create_new(true).open(path)
 }
 
 // ssh-key splits fields on one space, where OpenSSH takes any run of blanks and a trailing comment.

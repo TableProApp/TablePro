@@ -258,6 +258,24 @@ struct OracleEngineMappingTests {
         #expect(value == "3")
     }
 
+    @Test("The host writes a page that matches a date's text or names a region, which take the column's type")
+    func pagesTheHostWrites() {
+        func needsTypeName(_ column: String, _ op: String, _ value: String) -> Bool {
+            OracleEngineFilters.needsTypeName(
+                PluginQueryFilter(column: column, op: op, value: value), kinds: ["AT": .other, "NAME": .text]
+            )
+        }
+        for op in ["CONTAINS", "NOT CONTAINS", "STARTS WITH", "ENDS WITH", "REGEX"] {
+            #expect(needsTypeName("AT", op, "2024"))
+            #expect(!needsTypeName("NAME", op, "2024"))
+        }
+        #expect(needsTypeName("AT", "=", "2024-01-02 03:04:05 Europe/Paris"))
+        #expect(needsTypeName("AT", "IN", "2024-01-02, 2024-01-02 03:04:05 Europe/Paris"))
+        #expect(!needsTypeName("AT", "=", "2024-01-02 03:04:05+07:00"))
+        #expect(!needsTypeName("AT", "IS NULL", ""))
+        #expect(!needsTypeName("__RAW__", "CONTAINS", "ID > 3"))
+    }
+
     @Test("BETWEEN splits the bounds the host joined, a comma in either of them included", arguments: [
         ("1,5", "5", "1", "5"), ("a,b,c,d", "c,d", "a,b", "c,d"), ("1,5", nil, "1", "5"), ("1", "5", "1", "5"),
     ])
@@ -284,6 +302,16 @@ struct OracleEngineMappingTests {
         #expect(containers("SALES", nil) == .same)
         #expect(containers(nil, nil) == .same)
         #expect(containers("SALES", "HR") == .differ(listed: "SALES", editor: "HR"))
+    }
+
+    @Test("Only the types the session's NLS settings read are written as their own, so text stays a string of any length")
+    func typesReadByNLSSettings() {
+        for name in ["DATE", "TIMESTAMP(0)", "TIMESTAMP(6) WITH LOCAL TIME ZONE", "INTERVAL DAY(2) TO SECOND(6)", "NUMBER(10,2)"] {
+            #expect(OracleScalarType.isReadByNLSSettings(name) && OracleScalarType.contains(name))
+        }
+        for name in ["", "VARCHAR2(80)", "NVARCHAR2", "CLOB", "RAW(16)", "ROWID", "XMLTYPE"] {
+            #expect(!OracleScalarType.isReadByNLSSettings(name))
+        }
     }
 
     @Test("Catalog reads, saves, exports and the debugger are refused in another container, and the person's SQL is not")

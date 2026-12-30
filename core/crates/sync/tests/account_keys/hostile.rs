@@ -181,6 +181,76 @@ async fn a_certificate_replayed_from_before_or_one_that_skips_moves_nothing() {
     assert_eq!(device.pin(device.account).await.unwrap().av, av(2));
 }
 
+// A computer that a replace on another one left out, served that change set without its recovery blob, and the key that
+// replaced the old one.
+async fn left_out_with_no_blob() -> (Device, RecoveryKey) {
+    let server = FakeServer::new();
+    let account = new_account();
+    let left_out = Device::new(&server, account, "dev_a").await;
+    let text = left_out.genesis().await;
+    left_out.pull().await;
+    let other = Device::new(&server, account, "dev_b").await;
+    other.approved_by(&left_out).await;
+    left_out.pull().await;
+    other.pull().await;
+    let draft = other.service.begin_replace(text).await.unwrap();
+    other
+        .service
+        .finish_replace(draft.recovery.draft, typed_back(&draft.recovery), Vec::new())
+        .await
+        .unwrap();
+
+    let blob = format!("{}/2", account.to_wire());
+    let mut records = left_out.served().await;
+    let whole = records.len();
+    records.retain(|record| !(record.kind.as_str() == "key.recovery" && record.record_id == blob));
+    assert_eq!(records.len(), whole - 1);
+    left_out.feed(records, ArrivalOrder::InOrder).await;
+    let key = RecoveryKey::parse(draft.recovery.text.expose_secret()).unwrap();
+    (left_out, key)
+}
+
+// The server deletes a blob once a newer certificate applies, so only one the pin reaches excuses a set without its own.
+#[tokio::test]
+async fn a_change_set_with_no_recovery_blob_counts_only_below_a_later_certificate_that_verifies() {
+    for (case, genuine, at, follows) in [
+        ("another identity's", false, 3, false),
+        ("one past a gap", true, 4, false),
+        ("the next one", true, 3, true),
+    ] {
+        let (left_out, key) = left_out_with_no_blob().await;
+        let state = left_out.key_state().await;
+        assert!(
+            matches!(state, KeyState::Approved { av: at, .. } if at == Version::FIRST),
+            "{case}, before it: {state:?}"
+        );
+
+        let by = if genuine { key } else { RecoveryKey::generate().unwrap() };
+        let later = AccountCertificate::sign(
+            &origin(),
+            left_out.account,
+            av(at),
+            CertKind::GenesisOrRotation,
+            &by.identity_seed(&origin(), left_out.account).unwrap(),
+            AccountKeys::generate().unwrap().public().unwrap(),
+            None,
+        )
+        .unwrap();
+        left_out
+            .feed(vec![record_of(&account_object(&later))], ArrivalOrder::InOrder)
+            .await;
+
+        let cause = LockCause::LeftOutOfRotation;
+        let state = left_out.key_state().await;
+        assert_eq!(state == KeyState::Locked { cause }, follows, "{case}: {state:?}");
+        assert_eq!(
+            matches!(state, KeyState::Approved { .. }),
+            !follows,
+            "{case}: {state:?}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_personal_version_under_a_removed_device_s_account_key_stops_the_key_there() {
     let server = FakeServer::new();

@@ -557,6 +557,35 @@ async fn a_loss_is_told_by_an_error_and_not_by_a_timeout() {
     assert_eq!(after.held, settings_held());
 }
 
+#[tokio::test]
+async fn a_loss_says_whether_what_was_sent_may_have_lasted() {
+    let dropped = || {
+        FakeRun::session_error(DriverError::ConnectionLost {
+            during: LossPhase::Statement,
+        })
+    };
+    let refused = || FakeRun {
+        end: Ok(RunEnd::Failed(DriverError::server("terminating connection"))),
+        ..FakeRun::completed(Vec::new())
+    };
+    let open = || SessionHold::from(TransactionState::InTransaction);
+    for (sql, held, reply, unknown) in [
+        ("COMMIT", open(), dropped(), true),
+        ("UPDATE t SET a = 1", open(), dropped(), false),
+        ("UPDATE t SET a = 1", SessionHold::default(), dropped(), true),
+        ("SELECT 1", SessionHold::default(), dropped(), false),
+        ("COMMIT", open(), refused().losing_the_session(), false),
+    ] {
+        let mut runs = Replies::default();
+        runs.always(reply);
+        let (entries, _) = run_holding(runs, &script(sql, SqlGrammar::PostgreSql), held).await;
+        assert!(
+            matches!(entries[..], [ScriptEntry::Failed { lost: true, outcome_unknown, .. }] if outcome_unknown == unknown),
+            "{sql}: {entries:?}"
+        );
+    }
+}
+
 struct StopAfterFirst {
     reports: Vec<ScriptBatchReport>,
     cancel: CancellationToken,

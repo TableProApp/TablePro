@@ -59,11 +59,24 @@ impl TeamConnections {
         self.ended(id) && !self.open.contains(id)
     }
 
+    pub(super) fn is_here(&self, id: &str) -> bool {
+        self.here.contains(&id.to_lowercase())
+    }
+
     // Here again over the deletion the team took, which another device may still delete the envelopes for. Its id in any
     // case.
     pub(in crate::service) fn comes_back(&self, id: &str) -> bool {
         let id = &id.to_lowercase();
         self.here.contains(id) && self.deleted.contains(id) && !self.live.contains(id) && !self.open.contains(id)
+    }
+
+    // By the last copy pulled, whatever is asked about it.
+    pub(super) fn team_has(&self, id: &str) -> bool {
+        self.live.contains(&id.to_lowercase())
+    }
+
+    pub(super) fn in_team(&self, id: &str) -> bool {
+        self.team_has(id) && !self.open.contains(&id.to_lowercase())
     }
 
     fn takes_envelope(&self, envelope: &str) -> bool {
@@ -88,6 +101,64 @@ impl TeamConnections {
             PendingOp::Write { .. } => self.live.contains(&id) || !self.deleted.contains(&id),
         }
     }
+}
+
+// The last of what a snapshot or a page brought of one record.
+pub(super) fn last_of<'a>(records: &'a [PulledRecord], kind: Kind, id: &str) -> Option<&'a PulledRecord> {
+    records
+        .iter()
+        .rev()
+        .find(|record| record.kind.known() == Some(kind) && library_ids_match(&record.record_id, id))
+}
+
+fn base_of_connection<'a>(bases: &'a [BaseRow], connection: &str) -> Option<&'a BaseRow> {
+    bases
+        .iter()
+        .find(|base| library_ids_match(&base.key.record_id, connection))
+}
+
+// The revision of a person's removal of the connection once `records` land, None while the team has it.
+pub(super) fn removed_at(bases: &[BaseRow], records: &[PulledRecord], connection: &str) -> Option<u64> {
+    let (deleted, revision) = match last_of(records, Kind::LibraryConnection, connection) {
+        Some(record) => (record.deleted, record.service.as_ref().map(|service| service.revision)),
+        None => {
+            let base = base_of_connection(bases, connection)?;
+            (base.deleted, base.revision)
+        }
+    };
+    revision.filter(|_| deleted == Some(DeletedReason::User))
+}
+
+// Whether `record` is the deletion of an envelope from before the removal at `revision`, which left the team with none.
+pub(super) fn cleared_before(record: &PulledRecord, revision: u64) -> bool {
+    record.deleted == Some(DeletedReason::User)
+        && record
+            .service
+            .as_ref()
+            .is_some_and(|service| service.revision < revision)
+}
+
+// A restore sends deletions up again under a new epoch, which says nothing of a second one.
+fn removed_again(bases: &[BaseRow], records: &[PulledRecord], connection: &str) -> bool {
+    let removal = last_of(records, Kind::LibraryConnection, connection)
+        .filter(|record| record.deleted == Some(DeletedReason::User));
+    let (Some(removal), Some(base)) = (removal, base_of_connection(bases, connection)) else {
+        return false;
+    };
+    base.deleted.is_none()
+        || removal
+            .service
+            .as_ref()
+            .is_some_and(|service| base.epoch == Some(service.epoch) && base.revision < Some(service.revision))
+}
+
+// The first removal's deletion of `held` never came here, and `deletion` is a later one: the team wrote the envelope
+// again in between, by its version, or had none left at the second removal.
+fn outlived(held: &BaseRow, deletion: &PulledRecord, removed: u64) -> bool {
+    let written_since = deletion.service.as_ref().is_some_and(|service| {
+        held.epoch == Some(service.epoch) && held.version.is_some_and(|version| service.version > version + 1)
+    });
+    written_since || cleared_before(deletion, removed)
 }
 
 fn parent(envelope: &str) -> Option<String> {
@@ -204,11 +275,13 @@ impl ServiceSync {
         self.drop_ended_envelopes(scope, None).await
     }
 
-    // Before a page settles, so what it brings of a connection meets no copy from before the connection's deletion.
+    // Before a page settles, so what it brings of a connection meets no copy from before the connection's deletion. `lost`
+    // names the envelopes a restore of the server took back, whose older copy here changes nothing.
     pub(in crate::service) async fn drop_envelopes_before(
         &self,
         scope: ScopeName,
         records: &[PulledRecord],
+        lost: &HashSet<String>,
     ) -> Result<(), SyncError> {
         let back: HashSet<String> = records
             .iter()
@@ -219,11 +292,83 @@ impl ServiceSync {
                 _ => None,
             })
             .collect();
-        if !matches!(scope, ScopeName::Team(_)) || back.is_empty() {
+        let touches = |record: &PulledRecord| {
+            matches!(
+                record.kind.known(),
+                Some(Kind::LibraryConnection | Kind::SecretEnvelope)
+            )
+        };
+        if !matches!(scope, ScopeName::Team(_)) || !records.iter().any(touches) {
             return Ok(());
         }
-        self.drop_ended_envelopes(scope, Some(&back)).await?;
-        self.give_way(scope, records).await
+        self.keep_places(scope, records).await?;
+        self.drop_older_copies(scope, records, lost).await?;
+        if !back.is_empty() {
+            self.drop_ended_envelopes(scope, Some(&back)).await?;
+            self.give_way(scope, records).await?;
+        }
+        self.give_up_untyped(scope, records, lost).await?;
+        self.keep_agreed(scope, records, lost).await
+    }
+
+    // A connection is removed once more, whether this device saw it come back or only its later deletion: what it kept of
+    // the first removal is no longer the team's last password, which goes with this one or was never set. An envelope here
+    // that is only such a copy goes too. A newer one the team still has is `give_way`'s.
+    async fn drop_older_copies(
+        &self,
+        scope: ScopeName,
+        records: &[PulledRecord],
+        lost: &HashSet<String>,
+    ) -> Result<(), SyncError> {
+        let ScopeName::Team(team) = scope else {
+            return Ok(());
+        };
+        if self.readable().is_err() {
+            return Ok(());
+        }
+        let mut older = self.team_local(scope).await?.kept_envelopes;
+        if older.is_empty() {
+            return Ok(());
+        }
+        let bases = self.bases_in(scope, Kind::LibraryConnection).await?;
+        let mut live = self.bases_in(scope, Kind::SecretEnvelope).await?;
+        live.retain(|base| base.deleted.is_none());
+        older.retain(|copy| {
+            let Some((connection, _)) = connection_of(&copy.id) else {
+                return false;
+            };
+            match live.iter().find(|base| base.key.record_id == copy.id) {
+                Some(held) => {
+                    let deletion = last_of(records, Kind::SecretEnvelope, &copy.id)
+                        .filter(|record| record.deleted.is_some() && !lost.contains(&copy.id));
+                    let removed_here =
+                        base_of_connection(&bases, connection).is_some_and(|base| base.deleted.is_some());
+                    removed_here
+                        && deletion
+                            .zip(removed_at(&bases, records, connection))
+                            .is_some_and(|(deletion, removed)| outlived(held, deletion, removed))
+                }
+                None => removed_again(&bases, records, connection),
+            }
+        });
+        if older.is_empty() {
+            return Ok(());
+        }
+        let mut writes = EnvelopeWrites::default();
+        for held in self.team_envelopes(scope).await? {
+            if let Some(copy) = older.iter().find(|copy| copy.id == held.id)
+                && self.is_same_secret(team, copy, &held).await?
+            {
+                writes.removes.push(held.id);
+            }
+        }
+        self.write_envelopes(scope, &writes, None).await?;
+        self.update_local(scope, move |local| {
+            local
+                .kept_envelopes
+                .retain(|copy| !older.iter().any(|older| older.id == copy.id));
+        })
+        .await
     }
 
     // An envelope that holds no more than the team's password from before a removal, brought back by Keep Mine or sealed
@@ -240,6 +385,7 @@ impl ServiceSync {
             return Ok(());
         }
         let held = self.team_envelopes(scope).await?;
+        let known = self.team_connections(scope).await?;
         let removals = self.bases_in(scope, Kind::LibraryConnection).await?;
         let bases = self.bases_in(scope, Kind::SecretEnvelope).await?;
         let mut writes = EnvelopeWrites::default();
@@ -257,6 +403,10 @@ impl ServiceSync {
             ) else {
                 continue;
             };
+            // With no removal to answer, `settle_unsent_envelopes` decides once the connection's place is settled too.
+            if known.in_team(connection) {
+                continue;
+            }
             // A save that changed neither the place nor the password wrote no envelope: the kept copy is what it has.
             let mine = here.unwrap_or(copy);
             let since_the_removal = removals.iter().any(|base| {

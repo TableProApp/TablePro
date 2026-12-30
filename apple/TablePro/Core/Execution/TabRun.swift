@@ -20,6 +20,7 @@ struct TabRun {
     static func begin(
         onTab tabId: UUID,
         parameters: [QueryParameter] = [],
+        trigger: TableLoadTrigger = .userInitiated,
         in coordinator: MainContentCoordinator
     ) -> TabRun? {
         guard let tab = coordinator.tabManager.tabs.first(where: { $0.id == tabId }) else { return nil }
@@ -30,7 +31,7 @@ struct TabRun {
             return nil
         }
         // Claimed before the scope is known, so a load that cannot start still ends the one it replaces.
-        let (claim, lease) = coordinator.beginTabExecution(for: tabId)
+        let (claim, lease) = coordinator.beginTabExecution(for: tabId, trigger: trigger)
         coordinator.tabManager.mutate(tabId: tabId) { tab in
             tab.execution.executionTime = nil
             tab.execution.errorMessage = nil

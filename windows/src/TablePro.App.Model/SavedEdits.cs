@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using System.Text.Json.Serialization;
 using TablePro.Interop;
 
@@ -14,8 +13,6 @@ public delegate IReadOnlyList<StoredValue> StoredValueReader(int column, int fir
 // Pending changes as the session file keeps them; a key names each row, since the next page can hold it elsewhere.
 public sealed record SavedEdits
 {
-    private const int SharedKey = -1;
-
     // Each changed row once, in the order of its latest change, as a save orders them.
     public IReadOnlyList<SavedRowEdit> Rows { get; set; } = [];
 
@@ -30,7 +27,7 @@ public sealed record SavedEdits
         ArgumentNullException.ThrowIfNull(edits);
         ArgumentNullException.ThrowIfNull(stored);
         var columns = edits.Columns;
-        var key = KeyColumns(columns);
+        var key = RowKeys.Columns(columns);
         var open = draft is { Row: >= 0, Column: >= 0 } typed
             && typed.Row < edits.RowCount
             && typed.Column < columns.Count
@@ -98,7 +95,7 @@ public sealed record SavedEdits
             byName.TryAdd(columns[column].Name, column);
         }
 
-        var key = KeyColumns(columns);
+        var key = RowKeys.Columns(columns);
         Dictionary<string, int>? page = null;
         var restored = 0;
         var uncertain = false;
@@ -128,10 +125,11 @@ public sealed record SavedEdits
                 continue;
             }
 
-            page ??= PageRows(edits.DataRows, key, stored);
+            // Without the page's keys no row can be found, so every change waits.
+            page ??= RowKeys.Index(RowKeys.Read(columns, edits.DataRows, stored) ?? []);
             if (Wanted(saved.Key, columns, key) is not { } wanted
                 || !page.TryGetValue(wanted, out var row)
-                || row == SharedKey)
+                || row == RowKeys.Shared)
             {
                 waiting.Add(saved);
                 continue;
@@ -204,9 +202,6 @@ public sealed record SavedEdits
             : null;
     }
 
-    private static List<int> KeyColumns(IReadOnlyList<EditColumn> columns) =>
-        [.. Enumerable.Range(0, columns.Count).Where(column => columns[column].PrimaryKey)];
-
     private static Dictionary<string, SavedCell> Named(
         IReadOnlyList<EditColumn> columns, IEnumerable<(int Column, CellEdit Edit)> cells)
     {
@@ -255,46 +250,6 @@ public sealed record SavedEdits
         return named;
     }
 
-    // The page's rows by key, each key column read once; a key two rows share finds neither (SharedKey).
-    private static Dictionary<string, int> PageRows(int dataRows, List<int> key, StoredValueReader stored)
-    {
-        var rows = new Dictionary<string, int>(StringComparer.Ordinal);
-        if (key.Count == 0 || dataRows == 0)
-        {
-            return rows;
-        }
-
-        IReadOnlyList<StoredValue>[] values;
-        try
-        {
-            values = [.. key.Select(column => stored(column, 0, dataRows))];
-        }
-        catch (TableProException)
-        {
-            // Without the page's keys no row can be found, so every change waits.
-            return rows;
-        }
-
-        var parts = new StoredValue[key.Count];
-        // A row a key column did not read cannot be found.
-        var readable = values.Min(column => column.Count);
-        for (var row = 0; row < Math.Min(dataRows, readable); row++)
-        {
-            for (var part = 0; part < key.Count; part++)
-            {
-                parts[part] = values[part][row];
-            }
-
-            var joined = Joined(parts);
-            if (!rows.TryAdd(joined, row))
-            {
-                rows[joined] = SharedKey;
-            }
-        }
-
-        return rows;
-    }
-
     // The key must name the table's key columns now, no more and no fewer, each with a kind this build knows.
     private static string? Wanted(
         IReadOnlyDictionary<string, SavedKeyPart> saved, IReadOnlyList<EditColumn> columns, List<int> key)
@@ -315,27 +270,7 @@ public sealed record SavedEdits
             parts[part] = value;
         }
 
-        return Joined(parts);
-    }
-
-    // Kind and length first, so a BLOB and a text that read alike differ; a NULL holds its column's kind, so not that.
-    private static string Joined(StoredValue[] parts)
-    {
-        var joined = new StringBuilder();
-        foreach (var part in parts)
-        {
-            if (part.Text is null)
-            {
-                joined.Append("-;");
-            }
-            else
-            {
-                joined.Append(((byte)part.Kind).ToString(CultureInfo.InvariantCulture)).Append(':')
-                    .Append(part.Text.Length.ToString(CultureInfo.InvariantCulture)).Append(':').Append(part.Text);
-            }
-        }
-
-        return joined.ToString();
+        return RowKeys.Joined(parts);
     }
 
     // The cells that did not go back, by column name.

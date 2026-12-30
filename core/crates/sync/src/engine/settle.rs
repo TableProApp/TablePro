@@ -96,6 +96,13 @@ pub fn base_of(key: &RecordKey, create_once: bool, pulled: &PulledRecord) -> Bas
     }
 }
 
+// What the base of a deletion keeps: for a team library item the last fields this device had, since the server's
+// tombstone keeps its own and a revival clears them.
+pub fn last_fields(kind: Kind, base: Option<&BaseRow>) -> Option<Value> {
+    base.filter(|_| kind.is_team_library())
+        .and_then(|base| base.fields.clone())
+}
+
 fn put_if_changed(local: Option<&LocalRecord>, record_id: &str, fields: &Value) -> Option<LocalChange> {
     (local.map(|local| &local.fields) != Some(fields)).then(|| LocalChange::Put {
         record_id: record_id.to_owned(),

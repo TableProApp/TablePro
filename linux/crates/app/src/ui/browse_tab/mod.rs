@@ -9,6 +9,7 @@
 //! An input belongs to the group of state it changes, and each group is
 //! handled in its own `*_handlers` module.
 
+mod auto_refresh;
 mod browse_actions;
 mod browse_command;
 mod browse_pager;
@@ -48,6 +49,7 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gtk4 as gtk;
 use gtk4::glib;
@@ -57,6 +59,7 @@ use libadwaita as adw;
 use tablepro_core::browse::RowReference;
 use tablepro_core::dialect::{SqlDialect, TablePaging};
 use tablepro_core::meta::{RowIdentity, TableRef};
+use tablepro_core::ui_model::TableAutoRefreshInterval;
 use tablepro_core::{ColumnInfo, FilterSet};
 use tablepro_linux_platform::AppSettings;
 use tablepro_linux_platform::settings::{DefaultSort, GridSortDirection};
@@ -64,6 +67,8 @@ use tablepro_session::operation::DeadlinePolicy;
 use tablepro_session::runtime::{Tasks, WatchForwarder};
 use tablepro_session::{LinkGeneration, Session};
 
+use self::auto_refresh::AutoRefresh;
+pub use self::auto_refresh::AutoRefreshHost;
 use self::browse_actions::BrowseActions;
 pub(crate) use self::browse_command::{BrowseCommand, ColumnsReply};
 use self::browse_pager::BrowsePager;
@@ -124,6 +129,7 @@ pub struct BrowseTabInit {
     /// open tabs.
     pub settings: Rc<AppSettings>,
     pub first_load: FirstLoad,
+    pub auto_refresh: AutoRefreshHost,
 }
 
 impl BrowseTab {
@@ -220,11 +226,36 @@ impl BrowseTab {
             actions,
             saving: Cell::new(false),
             refresh_after_save: Cell::new(false),
+            auto_refresh: AutoRefresh::default(),
+            auto_refresh_host: init.auto_refresh,
             widgets,
         };
         tab.imp().model.replace(Some(model));
+        tab.connect_unmap(|tab| tab.send(PagingInput::LeftScreen));
         tab.start(link_changes, init.first_load);
         tab
+    }
+
+    pub(super) fn run_auto_refresh_timer(&self, interval: TableAutoRefreshInterval) {
+        self.stop_auto_refresh_timer();
+        if !interval.is_on() {
+            return;
+        }
+        let tab = self.downgrade();
+        let source = glib::timeout_add_local(Duration::from_secs(interval.seconds()), move || {
+            let Some(tab) = tab.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            tab.send(PagingInput::AutoRefreshTick);
+            glib::ControlFlow::Continue
+        });
+        self.imp().auto_refresh_timer.replace(Some(source));
+    }
+
+    pub(super) fn stop_auto_refresh_timer(&self) {
+        if let Some(source) = self.imp().auto_refresh_timer.take() {
+            source.remove();
+        }
     }
 
     pub(crate) fn shown_save_action(&self) -> Option<gio::SimpleAction> {
@@ -300,6 +331,7 @@ impl BrowseTab {
     /// reconnects now, rather than at dispose, which waits for the last
     /// reference to the widget.
     pub fn shutdown(&self) {
+        self.stop_auto_refresh_timer();
         let imp = self.imp();
         imp.link_watch.take();
         if let Some(view) = imp.json_view.borrow().as_ref() {
@@ -710,6 +742,8 @@ pub(crate) struct BrowseModel {
     saving: Cell<bool>,
     /// The save was asked for on the way to a refresh.
     refresh_after_save: Cell<bool>,
+    auto_refresh: AutoRefresh,
+    auto_refresh_host: AutoRefreshHost,
     widgets: BrowseTabWidgets,
 }
 

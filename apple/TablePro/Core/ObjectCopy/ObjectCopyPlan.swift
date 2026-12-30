@@ -32,6 +32,8 @@ internal struct ObjectCopyTableStep: Identifiable, Sendable {
     internal let targetColumnTypeNames: [String: String]
     internal let primaryKeyColumns: [String]
     internal let sourceQuery: String
+    // The columns whose values each carry a type. `sourceQuery` ends with one item per entry, which reads it.
+    internal let valueTypeColumns: [Int]
     internal let targetTable: String
     internal let targetSchema: String?
     // The driver's own estimate, for the progress bar. Nil where the driver has none.
@@ -75,6 +77,7 @@ internal struct ObjectCopyTableStep: Identifiable, Sendable {
         targetColumnTypeNames: [String: String] = [:],
         primaryKeyColumns: [String],
         sourceQuery: String,
+        valueTypeColumns: [Int] = [],
         targetTable: String,
         targetSchema: String?,
         estimatedRows: Int?,
@@ -105,6 +108,7 @@ internal struct ObjectCopyTableStep: Identifiable, Sendable {
         self.targetColumnTypeNames = targetColumnTypeNames
         self.primaryKeyColumns = primaryKeyColumns
         self.sourceQuery = sourceQuery
+        self.valueTypeColumns = valueTypeColumns
         self.targetTable = targetTable
         self.targetSchema = targetSchema
         self.estimatedRows = estimatedRows
@@ -118,6 +122,9 @@ internal struct ObjectCopyTableStep: Identifiable, Sendable {
     }
 
     internal var id: String { selection.id }
+
+    // Only where rows go back in: clearing a table with no data step deletes rows and writes none.
+    internal var isEmptied: Bool { copiesData && !truncateStatements.isEmpty }
 
     // What the DDL phase runs for this table. The truncate is deliberately absent: it belongs to
     // the data phase's transaction.
@@ -252,6 +259,16 @@ internal struct ObjectCopyKeysInside: Sendable, Equatable {
     internal var rows = false
 }
 
+// How tables whose keys hold each other's rows, or their own, are emptied and filled in the rows' own transaction.
+internal struct ObjectCopyEmptying: Sendable {
+    // The keys set to NULL before the first delete. Run only where a rollback can put them back.
+    internal let unlinks: [ObjectCopyStatementGroup]
+    // Step ids, in the order the tables are emptied.
+    internal let deletes: [String]
+    // Counted before the commit when the rows go in with the target's checks off. Empty keeps the checks on.
+    internal let keyChecks: [ForeignKeyCheck]
+}
+
 internal struct ObjectCopyPlan: Sendable {
     internal let request: ObjectCopyRequest
     internal let createsDatabase: Bool
@@ -263,6 +280,8 @@ internal struct ObjectCopyPlan: Sendable {
     // DDL read under the source's read scope may be written under the target's write scope.
     internal let isStructureReadPinned: Bool
     internal let keysInside: ObjectCopyKeysInside
+    // Nil where no emptied table points at itself or at another in a circle.
+    internal let emptying: ObjectCopyEmptying?
     // The target session's execution grammar, which the review script is written in.
     internal let targetGrammar: SQLLexicalGrammar
 
@@ -275,6 +294,7 @@ internal struct ObjectCopyPlan: Sendable {
         skipped: [ObjectCopySkip] = [],
         isStructureReadPinned: Bool = false,
         keysInside: ObjectCopyKeysInside = ObjectCopyKeysInside(),
+        emptying: ObjectCopyEmptying? = nil,
         targetGrammar: SQLLexicalGrammar? = nil
     ) {
         self.request = request
@@ -285,6 +305,7 @@ internal struct ObjectCopyPlan: Sendable {
         self.skipped = skipped
         self.isStructureReadPinned = isStructureReadPinned
         self.keysInside = keysInside
+        self.emptying = emptying
         self.targetGrammar = targetGrammar ?? request.target.databaseType.lexicalGrammar
     }
 
@@ -381,11 +402,14 @@ internal struct ObjectCopyPlan: Sendable {
         definitionSteps.filter { !$0.runsAfterData }.map(\.creationGroup)
     }
 
-    // Children first. Only tables whose rows go back in: clearing one with no data step deletes rows and writes none.
+    // Children first, by the target's own keys where they form a circle.
     internal var clearGroups: [ObjectCopyStatementGroup] {
-        tableSteps.reversed()
-            .filter { $0.copiesData && !$0.truncateStatements.isEmpty }
-            .map { ObjectCopyStatementGroup($0.selection, $0.truncateStatements) }
+        let emptied = Array(tableSteps.reversed().filter(\.isEmptied))
+        let rank = Dictionary(
+            (emptying?.deletes ?? []).enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first }
+        )
+        let ordered = rank.isEmpty ? emptied : emptied.sorted { (rank[$0.id] ?? .max) < (rank[$1.id] ?? .max) }
+        return ordered.map { ObjectCopyStatementGroup($0.selection, $0.truncateStatements) }
     }
 
     // A DELETE can be undone only inside its transaction. A run that promises no rollback keeps clears apart,
@@ -394,11 +418,7 @@ internal struct ObjectCopyPlan: Sendable {
         !clearGroups.isEmpty && dataRunsInOneTransaction
     }
 
-    // Only Stop and roll back promises an untouched target. PostgreSQL commits an aborted transaction as a ROLLBACK,
-    // so the other modes commit each batch.
-    internal var dataRunsInOneTransaction: Bool {
-        request.wrapEachTableInTransaction && request.errorHandling == .stopAndRollback
-    }
+    internal var dataRunsInOneTransaction: Bool { request.runsDataInOneTransaction }
 
     // An identity moves past keys only once they are in. A trigger would fire on the copy, and a materialized view
     // fills when created, so both wait for the rows too.
@@ -467,7 +487,7 @@ internal struct ObjectCopyPlan: Sendable {
         if !ddl.isEmpty {
             lines.append(script.script(ddl.map(\.sql)))
         }
-        let clears = clearGroups.flatMap(\.statements)
+        let clears = ((emptying?.unlinks ?? []) + clearGroups).flatMap(\.statements)
         if !clears.isEmpty {
             lines.append("")
             lines.append(String(localized: "-- Empty the tables the rows go into"))

@@ -1,11 +1,14 @@
 // `GET /v2/sync/scopes`, the calls beyond pull and push, and the transport traits over them.
 
+use std::time::Duration;
+
 use async_trait::async_trait;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest, Sha256};
 use tablepro_keys::encoding::{AccountId, KeyDeviceId, TeamId, Version};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
+use tablepro_sync::api::events::{EVENTS, EventStream, NoStream};
 use tablepro_sync::api::ids::{DeviceRowId, ScopeName};
 use tablepro_sync::api::scopes::{
     LibraryInfo, LibraryState, LineageEpoch, Role, ScopeInfo, ScopePolicies, ScopesAnswer, ScopesBody, ServerLimits,
@@ -55,13 +58,14 @@ impl FakeClient {
             capabilities: [
                 (state.sealed_records, "sealed_records"),
                 (state.sealed_library, "sealed_library"),
+                (self.server.lists_events(), EVENTS),
             ]
             .into_iter()
             .filter(|(listed, _)| *listed)
             .map(|(_, capability)| capability.to_owned())
             .collect(),
             idempotency_retention_secs: 86_400,
-            poll_interval_secs: 60,
+            poll_interval_secs: self.server.poll_secs(),
         }
     }
 
@@ -144,6 +148,8 @@ impl FakeClient {
                 state: library,
                 required_after: data.sealed_required.then(|| "2026-01-01T00:00:00Z".to_owned()),
             }),
+            team: team_data(state, scope).and_then(|data| data.owned_by),
+            name: team_data(state, scope).and_then(|data| data.name.clone()),
             approved: if matches!(scope, ScopeName::Team(_)) {
                 None
             } else {
@@ -274,6 +280,13 @@ fn end_resets_proposed_under(state: &mut State, account: tablepro_keys::encoding
     }
 }
 
+fn team_data(state: &State, scope: ScopeName) -> Option<&super::Team> {
+    match scope {
+        ScopeName::Team(team) => state.teams.get(&team),
+        _ => None,
+    }
+}
+
 fn team_reports(state: &State, team: TeamId) -> Vec<StopReport> {
     state
         .stopped
@@ -290,7 +303,10 @@ impl Transport for FakeClient {
     }
 
     async fn push(&self, batch: PushBatch) -> Result<PushAnswer, TransportError> {
-        self.push_batch(&batch)
+        let was = self.server.horizon(ScopeOwner::of(batch.scope, self.account));
+        let answer = self.push_batch(&batch);
+        self.tell_if_moved(batch.scope, was);
+        answer
     }
 }
 
@@ -315,6 +331,10 @@ impl ServiceTransport for FakeClient {
         })
     }
 
+    async fn events(&self, first_comment_within: Duration) -> Result<Box<dyn EventStream>, NoStream> {
+        self.open_events(first_comment_within).await
+    }
+
     async fn revoke_key_device(&self, proof: DpopKey) -> Result<(), TransportError> {
         let mut state = self.server.lock();
         self.admit(&mut state, None)?;
@@ -322,7 +342,7 @@ impl ServiceTransport for FakeClient {
         // ends a pending reset only under the DSK its `key.reset` names (0051, Sign Out).
         let key = super::push::proof_key(&Proof::Dpop(proof.clone()));
         if self.approval(&state, &Proof::Dpop(proof)) == Approval::Approved {
-            state.approved.remove(&self.device_row);
+            state.release(&self.device_row);
         }
         if let Some(key) = key {
             end_resets_proposed_under(&mut state, self.account, &key);
@@ -339,13 +359,20 @@ impl ServiceTransport for FakeClient {
             version,
         };
         state.stopped.insert((team, self.device_row.clone()), report);
+        drop(state);
+        // The server's trigger fires for a report that says the same again.
+        self.server.tell(ScopeOwner::Team(team));
         Ok(())
     }
 
     async fn withdraw_stopped(&self, team: TeamId, proof: DpopKey) -> Result<(), TransportError> {
         let mut state = self.server.lock();
         self.stop_gate(&mut state, team, &proof)?;
-        state.stopped.remove(&(team, self.device_row.clone()));
+        let held = state.stopped.remove(&(team, self.device_row.clone())).is_some();
+        drop(state);
+        if held {
+            self.server.tell(ScopeOwner::Team(team));
+        }
         Ok(())
     }
 
@@ -376,7 +403,7 @@ impl ServiceTransport for FakeClient {
         if held != expected {
             return Err(TransportError::KeyDeviceChanged);
         }
-        state.approved.remove(&device);
+        state.release(&device);
         state.removed_rows.insert(device.clone());
         state.stopped.retain(|(_, row), _| *row != device);
         Ok(ClearedKeyDevice::Said(held))
@@ -454,11 +481,11 @@ impl ServiceTransport for FakeClient {
 
 // A row holds the key device whose certificate names the DSK `approve` gave it.
 fn row_key_device(state: &State, account: AccountId, row: &DeviceRowId) -> Option<KeyDeviceId> {
-    let dsk = state.approved.get(row)?;
+    let dsk = state.held_dsk(row)?;
     let records = state.scopes.get(&ScopeOwner::Personal(account))?;
     records.records.values().find_map(|record| {
         let fields = record.fields.as_ref()?;
-        if record.kind.as_str() != "key.device" || super::push::key_field(fields, "dsk") != Some(*dsk) {
+        if record.kind.as_str() != "key.device" || super::push::key_field(fields, "dsk") != Some(dsk) {
             return None;
         }
         match KeyRecordId::parse(KeyKind::Device, &record.record_id).ok()? {

@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use tablepro_keys::KeysError;
 use tablepro_keys::body::{KeyBody, KeyObject};
 use tablepro_keys::cert::{AccountCertificate, CertKind};
-use tablepro_keys::encoding::{AccountId, TeamId, Version};
+use tablepro_keys::encoding::{AccountId, KeyPurpose, TeamId, Version};
 use tablepro_keys::keys::ScopeKey;
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
 use tablepro_keys::scope_key::Start;
@@ -17,13 +17,25 @@ use super::facts::known_pin;
 use super::roster;
 use super::secrets;
 use super::service_facts::{FactsCache, ServiceFacts};
+use super::status::confirmed_again;
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::key_flows::Roster;
 use crate::api::scopes::Role;
-use crate::api::state::{Holder, KeyVersionRow, KeyVersionState, Row, StateTxn};
+use crate::api::state::{Holder, KeyVersionRow, KeyVersionState, Row, RowKey, StateTxn};
 use crate::api::transport::{ChangeOutcome, RejectedCode};
+use crate::keys::newer_suite::needs_update;
 use crate::keys::{KeyService, MetRotation, OwnAccount, create_change};
+
+// What a confirmation leaves to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Confirmed {
+    Stays,
+    // It ended the wait, so the rotation goes up now (0108).
+    Last,
+    // It changed nothing, but the rotation an earlier one ended the wait for has not landed.
+    Owed,
+}
 
 fn rejected(code: RejectedCode) -> SyncError {
     SyncError::Rejected { code }
@@ -73,12 +85,13 @@ fn team_row(team: TeamId, version: Version, record: [u8; 32], holders: BTreeSet<
 impl KeyService {
     async fn acting(&self, txn: &mut dyn StateTxn) -> Result<OwnAccount, SyncError> {
         self.may_handle_secrets()?;
+        self.no_second_change_waiting(txn).await?;
         self.own_account(txn).await?.ok_or(SyncError::NotAllowed {
             what: "use team keys before this device holds the account's keys",
         })
     }
 
-    fn signer<'a>(&self, own: &'a OwnAccount) -> Signer<'a> {
+    pub(super) fn signer<'a>(&self, own: &'a OwnAccount) -> Signer<'a> {
         Signer {
             account: self.account(),
             av: own.av,
@@ -89,7 +102,11 @@ impl KeyService {
 
     // Nothing is held before the server applied the whole set, so a refused or lost push leaves no candidate behind; a
     // lost answer heals on the next pull, which serves the objects this device wrote.
-    async fn push_team_set(&self, team: TeamId, objects: &[KeyObject]) -> Result<Box<dyn StateTxn>, SyncError> {
+    pub(super) async fn push_team_set(
+        &self,
+        team: TeamId,
+        objects: &[KeyObject],
+    ) -> Result<Box<dyn StateTxn>, SyncError> {
         Ok(self.push_team_set_at(team, objects).await?.0)
     }
 
@@ -127,10 +144,12 @@ impl KeyService {
     pub(super) async fn publish_certificates(&self, team: TeamId, again: bool) -> Result<(), SyncError> {
         let scope = ScopeName::Team(team);
         let mut txn = self.begin().await?;
+        self.no_second_change_waiting(&mut *txn).await?;
         // Certificates are public, so this needs the account's keys held but no check on the key tables' secrets.
         let own = self.own_account(&mut *txn).await?.ok_or(SyncError::NotAllowed {
             what: "copy a certificate into a team before this device holds the account's keys",
         })?;
+        self.check_account_suite(&mut *txn).await?;
         let me = self.account();
         let in_team: BTreeSet<Version> = self
             .held_objects(&mut *txn, scope, KeyKind::Member)
@@ -186,6 +205,7 @@ impl KeyService {
     pub(super) async fn create_team(&self, team: TeamId) -> Result<(), SyncError> {
         let mut txn = self.begin().await?;
         let own = self.acting(&mut *txn).await?;
+        self.check_team_suite(&mut *txn, team, &[]).await?;
         let roster = self.roster_of(&mut *txn, team).await?;
         if roster.role != Some(Role::Owner) {
             return Err(rejected(RejectedCode::Role));
@@ -229,7 +249,7 @@ impl KeyService {
     }
 
     // The team as this account acts on it now: its own keys, the roster, and a current version it holds.
-    async fn held_team(
+    pub(super) async fn held_team(
         &self,
         txn: &mut dyn StateTxn,
         team: TeamId,
@@ -249,12 +269,17 @@ impl KeyService {
     }
 
     // An owner's or admin's Confirm: the current version wrapped to the member's newest certificate, which is pinned on
-    // first use. A member under an alert is re-confirmed only after the person compares or accepts its new key.
-    pub(super) async fn confirm(&self, team: TeamId, account: AccountId) -> Result<(), SyncError> {
+    // first use. A member under an alert is re-confirmed only after the person compares or accepts its new key. While
+    // members are unproven it writes nothing: the lost computer may have this version, and a wrap signed under the new
+    // `av` would make the account's older ones read as made after it (0108). The rotation the last confirmation starts
+    // brings the member the next version. Nor does it write one where another computer of this account holds that wait:
+    // this one can't tell the person's own confirmations from the lost computer's, so it adds nobody.
+    pub(super) async fn confirm(&self, team: TeamId, account: AccountId) -> Result<Confirmed, SyncError> {
         self.publish_certificates(team, false).await?;
         let scope = ScopeName::Team(team);
         let mut txn = self.begin().await?;
         let (own, roster, book, row) = self.held_team(&mut *txn, team).await?;
+        self.check_team_suite(&mut *txn, team, &[account]).await?;
         if !roster.role.is_some_and(Role::manages_keys) {
             return Err(rejected(RejectedCode::Role));
         }
@@ -268,7 +293,8 @@ impl KeyService {
             scope,
             cache: &mut cache,
         };
-        if !book.own_holds(&mut facts).await? {
+        // A confirmation counts on this device alone while members are unproven, so one that can't rotate takes none.
+        if !book.own_holds(&mut facts).await? || secrets::out_of_reach(self, &book, &mut facts).await? {
             return Err(KeysError::NotHolder.into());
         }
         let newest = facts.chain_newest(account).await?.ok_or(SyncError::NotAllowed {
@@ -282,27 +308,54 @@ impl KeyService {
         .ok_or(SyncError::NotAllowed {
             what: "confirm a member under an alert",
         })?;
+        let owed = self.owes_rotation(&mut *facts.txn, team).await?;
+        let waited = owed
+            || !roster::unproven_members(self.origin(), &mut facts, &roster, &book, &[])
+                .await?
+                .is_empty();
+        let due = waited || roster.rotation_due;
         if account_holds(self.origin(), &mut facts, &row.holders, account).await? {
+            if due && !owed {
+                return Err(SyncError::TeamKeyChangeFirst);
+            }
+            for report in roster.stopped.iter().filter(|report| report.account == account) {
+                if confirmed_again(&book, &mut facts, self.account(), Some(own.av), report).await? {
+                    return Err(SyncError::NotAllowed {
+                        what: "confirm a stopped device again under the same keys",
+                    });
+                }
+            }
             txn.commit().await?;
-            return Ok(());
+            return Ok(if owed { Confirmed::Owed } else { Confirmed::Stays });
+        }
+        // Whatever the server says is due: a wrap from here would make the account's older ones read as stale.
+        if !waited && roster::keys_moved_since(&book, &mut facts, row.version, self.account()).await? {
+            return Err(SyncError::TeamKeyChangeFirst);
         }
         roster::check_room(&roster, &row.holders, account)?;
-        let key = secrets::team_key(self, team, &book, &mut facts, row.version, row.version).await?;
-        let wrap = build::wrap_to(
-            self.origin(),
-            build::team_key(team, row.version),
-            &key,
-            &certificate,
-            &self.signer(&own),
-        )?;
-        txn.commit().await?;
-        let mut txn = match self.push_team_set(team, std::slice::from_ref(&wrap)).await {
-            Ok(txn) => txn,
-            // Another owner or admin confirmed the member first, at the same wrap id.
-            Err(SyncError::Rejected {
-                code: RejectedCode::CreateOnly,
-            }) => return Ok(()),
-            Err(other) => return Err(other),
+        let mut txn = if waited {
+            txn
+        } else {
+            let key = secrets::team_key(self, team, &book, &mut facts, row.version, row.version).await?;
+            let wrap = build::wrap_to(
+                self.origin(),
+                build::team_key(team, row.version),
+                &key,
+                &certificate,
+                &self.signer(&own),
+            )?;
+            txn.commit().await?;
+            match self.push_team_set(team, std::slice::from_ref(&wrap)).await {
+                Ok(txn) => txn,
+                // Another owner or admin confirmed the member first, at the same wrap id.
+                Err(SyncError::Rejected {
+                    code: RejectedCode::CreateOnly,
+                }) if due => return Err(SyncError::TeamKeyChangeFirst),
+                Err(SyncError::Rejected {
+                    code: RejectedCode::CreateOnly,
+                }) => return Ok(Confirmed::Stays),
+                Err(other) => return Err(other),
+            }
         };
         let mut holders: BTreeSet<Holder> = row.holders.iter().copied().collect();
         holders.insert(Holder {
@@ -314,8 +367,35 @@ impl KeyService {
             ..row.clone()
         };
         self.put_team_row(&mut *txn, Some(&row), &after).await?;
+        let unproven = book.unproven().into_iter().filter(|holder| holder.account != account);
+        self.keep_unproven(&mut *txn, team, &after, unproven.collect()).await?;
+        if !waited {
+            txn.commit().await?;
+            return Ok(Confirmed::Stays);
+        }
+        self.after_confirming(txn, team, row.version).await
+    }
+
+    // Whoever the member just proven confirmed is proven with them, and a version they signed may be the next.
+    async fn after_confirming(
+        &self,
+        mut txn: Box<dyn StateTxn + '_>,
+        team: TeamId,
+        version: Version,
+    ) -> Result<Confirmed, SyncError> {
+        let judged = self.judge_team(&mut *txn, team).await?;
+        let stays = matches!(
+            txn.get(&RowKey::KeyVersion(ScopeName::Team(team), KeyPurpose::Team)).await?,
+            Some(Row::KeyVersion(now)) if now.version == version
+        );
+        let proven = self.unproven_in(&mut *txn, team, &[]).await?.is_empty();
         txn.commit().await?;
-        Ok(())
+        self.tell_judged(&judged).await?;
+        Ok(if stays && proven {
+            Confirmed::Last
+        } else {
+            Confirmed::Stays
+        })
     }
 
     // The next version, its ring and a wrap to each holder on the roster without an open alert, less `remove`. An
@@ -328,6 +408,7 @@ impl KeyService {
         let scope = ScopeName::Team(team);
         let mut txn = self.begin().await?;
         let (own, roster, book, row) = self.held_team(&mut *txn, team).await?;
+        self.check_team_suite(&mut *txn, team, &[]).await?;
         let mut cache = FactsCache::default();
         let mut facts = ServiceFacts {
             service: self,
@@ -337,6 +418,24 @@ impl KeyService {
         };
         if !book.own_holds(&mut facts).await? {
             return Err(KeysError::NotHolder.into());
+        }
+        // One this build cannot wrap to is left out only when the call names them.
+        if self
+            .holders_past_this_suite(&mut facts, team, &roster, &row.holders)
+            .await?
+            .iter()
+            .any(|account| !remove.contains(account))
+        {
+            return Err(needs_update());
+        }
+        // Nobody goes without the person saying so (0108).
+        if !roster::unproven_members(self.origin(), &mut facts, &roster, &book, remove)
+            .await?
+            .is_empty()
+        {
+            return Err(SyncError::NotAllowed {
+                what: "rotate before every member who may hold the key is confirmed or left out by name",
+            });
         }
         let recipients =
             roster::rotation_recipients(self.origin(), &mut facts, &roster, &row.holders, self.account(), remove)
@@ -364,6 +463,7 @@ impl KeyService {
         let scope = ScopeName::Team(team);
         let mut txn = self.begin().await?;
         let (own, roster, book, row) = self.held_team(&mut *txn, team).await?;
+        self.check_team_suite(&mut *txn, team, confirm).await?;
         if roster.role != Some(Role::Owner) {
             return Err(rejected(RejectedCode::Role));
         }

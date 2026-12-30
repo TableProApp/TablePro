@@ -109,10 +109,11 @@ extension ConnectionFormViewModel {
         )
     }
 
-    // A file's key is no server's password, and the other way round.
+    // A file's key is no server's password, and the other way round. Neither is an access token another server's.
     var leavesPasswordBehind: Bool {
         guard let existingConnection else { return false }
         return (existingConnection.type == .sqlite) != (type == .sqlite)
+            || takesToken(as: existingConnection.type) != takesToken(as: type)
     }
 
     private static func changedSecret(_ value: String, loaded: String) -> String? {

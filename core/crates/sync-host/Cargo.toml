@@ -28,6 +28,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+tablepro-account = { workspace = true, features = ["fakes"] }
 tablepro-sync-testing.workspace = true
 chrono.workspace = true
 tempfile.workspace = true

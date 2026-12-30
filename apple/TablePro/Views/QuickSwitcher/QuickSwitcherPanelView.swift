@@ -156,9 +156,8 @@ struct QuickSwitcherPanelContent: View {
                 Text(scope.title).tag(scope)
             }
         }
-        .pickerStyle(.segmented)
+        .viewSwitcherStyle(.large)
         .labelsHidden()
-        .controlSize(.large)
         // The search field keeps first responder for the panel's whole life.
         .focusable(false)
         .accessibilityIdentifier("quick-switcher-scope-picker")

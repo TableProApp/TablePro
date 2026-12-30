@@ -37,6 +37,7 @@ body:
         - iPhone / iPad (iOS / iPadOS)
         - Linux
         - Windows
+        - Android
         - All
     validations:
       required: false

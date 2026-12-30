@@ -1,6 +1,6 @@
 # 0152: Team Library items go up sealed under the team key, and turning it on is one way
 
-- **Status**: Accepted; amends 0044, 0051, 0052, 0054, 0056, 0064, 0079, 0100, 0105, 0112 and 0114
+- **Status**: Accepted; amends 0044, 0051, 0052, 0054, 0056, 0064, 0079, 0080, 0100, 0105, 0112 and 0114; who creates a team's keys amended by 0157; the library's state per vault amended by 0160; what a restart deletes and what stays readable amended by 0161
 - **Date**: 2026-12-26
 
 ## Context
@@ -76,8 +76,16 @@ Where this ADR is silent, 0114's rules for a personal record hold for a sealed t
   - A publish names its connections before its first pass, and that pass ends no removal of theirs that another device left half sent. The person is asked next, and the envelopes follow the answer.
   - A publish that moves a connection the team deleted since the person saw it seals the secrets again for the new destination, from the copy the device showed, or from the earlier save the person is still asked about.
   - A device drops its copy of the password when it pulls the end of a removal. While its person is saving that connection, or is asked about it, the copy waits beside the store: Keep Mine sends it back, and Keep Theirs or a clear drops it. A password a teammate cleared before the removal leaves no copy, and a save that asks nothing drops its copies as it ends.
-  - The copy also tells a password this device only brought back from one the person set. If the team got a newer password after the removal, a password that is only the old one gives way to it. When this device's person keeps the connection at another place than the team has it, the newer password is sealed for the place they keep. The copy stays until the team has the connection again.
-  - A password still to go up gives way to the team's when it was sealed for a place the team's connection no longer names and the team's fits. A move that waits for approval here counts as the team's.
+  - The copy also tells a password this device only brought back from one the person set. If the team got a newer password after the removal, a password that is only the old one gives way to it. When this device's person keeps the connection at another place than the team has it, the newer password is sealed for the place they keep. The copy stays until the question is answered and the team has the connection again.
+  - Once a teammate brought the connection back, Keep Mine sends the password the team has at that moment, unless the person set one. If the team has none, neither does the connection. If the connection is removed a second time, the copy of the first removal goes, also when the device hears only of the second deletion: one at a later revision of the same epoch than the deletion it holds. It goes too when the first removal's deletion of the password never came here and the team wrote the password again since, which its version tells, or had none left at the second removal.
+  - **A password still to go up when the place changes.** The place is what the envelope's `dest` names.
+    - While a teammate's move waits for approval here, or after the person refused it, the password waits too. It stays sealed for the connection as this device has it, so it opens here, and it does not go up. One the person typed is sealed again when they approve only some of the values, or approve one while a question about another member of the connection is open.
+    - A pull that replaces or clears the team's envelope while another waits here keeps the one before beside the store, as the last value both sides had. With the team's first password, that is none. The first one kept stands until the device's own went up, which a later pull tells too when the answer was lost, or until the connection is removed.
+    - When a removal comes, a password here that is still the last agreed one, and that this device sees the team cleared or replaced before the removal, gives way: to the team's last, sealed for the place the person keeps, or to none.
+    - Keep Mine over another member of the connection leaves a password that opens here until the move is answered. One for a tunnel a teammate turned off waits with that change and then goes, and a policy's deletion is no clear.
+    - Once the place here and the team's are one, three values settle it. A value here that is still the last agreed one was not typed, so the team's wins, a clear included, and is the agreed one from then on. When the team's is still the last agreed one, or the team has none, only the place moved, so the typed one goes up. When both changed, the one sealed for that place wins, the device's first. When neither is, the device's goes up too, after either choice over another member of the connection.
+    - The winner is sealed again for that place when it was not sealed for it. That happens as the person answers the review, offline too, and again before each push.
+    - A device seals only for the place its own copy of the connection names, which each value of a pull reaches through approval, and only when the team's copy will name the same one. A save here that moved the connection and named no password is no word on where a waiting one goes, also once the team took the move or password sync was turned off and on, and neither is Keep Theirs over the place itself for the password of the side turned down. An envelope sealed for any other place does not go up, and neither does one for a connection or a move the server refused. One that is still the last agreed value does not go up over what the team has since, also when this device could not seal the winner.
   - A connection's removal drops every copy of its password on each device that pulls it, one a policy deleted earlier included.
   - A save writes its items, their sealed passwords and the questions it raises to the Team Library's file in one write. The questions go to the state file after it, and the next pass or answer writes those an app that died left there. A password is never sealed again afterwards from what is left of a save.
   - Removing a connection the person is still asked about answers the question as Keep Theirs does. That device then ends the removal itself, its kept copies included.
@@ -94,6 +102,8 @@ Where this ADR is silent, 0114's rules for a personal record hold for a sealed t
 2. **Its key version.** This differs from 0114, since a team's writer and the person who rotates are different people:
    - in a delta, a copy counts only under the version in force at its place in the revision order (0056, Rollback, In order);
    - in a snapshot, a copy counts under any version up to the newest.
+   - a copy that doesn't count is held, and the device keeps its own. An edit goes up over a held copy that never opened, that is under a version below the one in force, or that is older than the floor. Nobody loses anything they could have read, and one bad copy doesn't block the item for ever.
+   - a copy that opens under a version past the one in force at its place is a teammate's newer one this device can't place yet. It is held as one that waits for its key, and stays so when the version's record arrives. An edit or a deletion of it waits, the next snapshot judges the copy, and a member both changed becomes a question.
 3. **Its revision** against the floor's: above is taken, equal and the same changes nothing, below is refused as `keys.stale`.
 4. **A write-back** of a refused older copy, of a record a snapshot leaves out, or over a server tombstone, needs 0114's vouching and a role that writes. Vouching: the device wrote the copy, or took it under the newest TK version it holds.
 5. **Equal revision, another value.** Only a restore or a dishonest server makes this. A device that wrote its copy opens a conflict on every differing member, since taking its own would overwrite a teammate unasked. Any other device takes the served copy, and so does one whose floor has no fields (On the device).
@@ -105,8 +115,9 @@ Where this ADR is silent, 0114's rules for a personal record hold for a sealed t
 ### Conflicts
 
 - The server still never merges. It takes a write on the matching tag or answers `conflict` with no fields.
-- The merge is 0044's team rule on the opened plaintext, with the floor's copy as the common copy. A field one side changed merges, a field both changed waits for Keep Mine or Keep Theirs.
+- The merge is 0044's team rule on the opened plaintext, with the floor's copy as the common copy. A field one side changed merges, a field both changed waits for Keep Mine or Keep Theirs. Over a connection brought back, or a save over an open question, there is no common copy. A field only one side has then waits with the ones that differ.
 - An edit against a sealed deletion is a conflict too, as against a tombstone today. 0114's silent revival is for personal records only. Keep Mine writes the live record at the next revision.
+- **The question stays open when a teammate adds the item back.** The team's copy then waits whole for the review, sealed or not, and until the answer only the conflict has this device's side. Each later copy or deletion merges against that side. One that differs from it in no member both have ends the question, and this device's edit goes up. Keep Theirs takes back a refusal of the waiting copy: the review asks again, since the item lands only whole.
 - Approval of a changed destination ([0082](0082-a-team-conflict-decides-the-members-it-contests.md), [0085](0085-the-device-s-own-value-outlives-a-review-a-deletion-it-keeps-and-a-group-a-pull-deletes.md)) stays, and so does an envelope's wait for its connection's conflict ([0080](0080-team-secrets-follow-their-connection-s-conflict-and-an-edit-names-what-it-changes.md)).
 
 ### Keys over time
@@ -288,6 +299,15 @@ The body of an old app's write still reaches the server before it is refused.
 - **A restore from during sealing** resumes. One from after sealing is 0114's: floors decide.
 - **Items nobody sends back.** A device sends back on its own only a copy it vouches for. After a restore that follows a rotation, a copy written by someone who has left has no such device. The app lists, to an owner or admin, the items its store holds that the server lacks or serves older and that it does not vouch for, with **Send Again**. That sends them as the person's own edit, at the next revision.
 
+### Several scopes of one team
+
+The server may give a team more scopes than its first. Each is a team scope of its own: its key, its holders, its items and its marker are apart from the others', and nothing in this ADR reads across two of them.
+
+- **Two optional members** of a team scope in the scopes body (0051). `team` is the TypeID of the team that owns the scope, and `name` what the app calls it. Today's server sends `team` with the scope's own id and no `name`.
+- **Missing or odd reads as missing:** a `team` that is no team's TypeID or is the scope's own id, and a `name` that is no text, is blank, holds a control character or is past 200 characters. The scope is then its own team, as before, and the rest of the body still counts.
+- **Kept in the state file** in `team_scopes`, so a start offline still has them, and replaced by each scopes body. They are the server's words: no key, pin or check reads them.
+- **In the app** a scope the profile does not name takes `name`, and its people's names come from the member list of `team`. The profile's name wins where it has one.
+
 ### Company servers
 
 Under **Server > Sync**, owners and admins of the install get:
@@ -340,6 +360,7 @@ The threats are in the [sync threat model](../security/sync-threat-model.md).
 | `sync.team_library.conversion_stalled` | client | The server asks for a row this run already sealed, or a row's write never lands |
 | `sync.team_library.left_in_the_clear` | client | The server calls the team `sealed` and still serves a live item in the clear |
 | `sync.team_library.key_stopped`, `sync.team_library.key_ended` | client | An item write on a device whose team key stopped or ended (0056) |
+| `sync.team_library.item_unreadable` | client | An item edit on a device that holds the team key and can't open the team's copy of that item, as after a stop it came out of past the version that copy is under (0051, Account keys after a restore). The edit or deletion waits. One whose copy opens and only waits for its place (Reading, 2) has no code, since the next pass finds it |
 | `sync.team_library.not_confirmed` | client | An item write from a device that does not hold TK |
 | `sync.team_library.not_writable` | client | An unsent item edit of an account whose role no longer writes |
 | `sync.team_library.rotation_due` | client | An item write while the team is `rotation_due`, as for envelopes today |
@@ -382,7 +403,15 @@ The threats are in the [sync threat model](../security/sync-threat-model.md).
   - one saved again before the first save's question is answered has it too, two saves at once included;
   - one saved before the teammate's computer heard that the removal had ended has it when they pick Keep Mine, and no computer has a copy after Keep Theirs or a clear;
   - one a teammate set after the removal stays when this device picks Keep Mine, unless the person set one in that save;
+  - one the person set goes to no teammate's later one where this device knew of none of the team's;
+  - Keep Mine over a connection added back sends the password the team has then, also one set, cleared or moved after it came back, and after a second removal the team's last;
+  - a question over a removed connection the teammate added back outlives their next rename, move, password, removal and return, and a refill, with the edit and its password;
   - one a cut push left behind goes over none a teammate set for a later move;
+  - one typed before a teammate's move opens here while the move waits and after a refusal, goes up with none of them, and follows the move to the approved place, offline too, only once every value of it is answered, and whichever of the move and a question about the name is answered first;
+  - a new one whose push is cut follows the place a teammate's Keep Mine gave the connection, once its person approves that;
+  - a move that leaves the password alone puts no old one over a teammate's new one, their next one or their clear, also when a removal follows the clear, and two moves at once leave one that opens at the place both make, whichever of the review and a question about the name is answered first;
+  - one typed again after a push whose answer was lost goes over the one that push sent, and one for a move the server refuses waits here;
+  - after a removal, a return and a second removal pulled as one, Keep Mine sends none but what the person set, also when the first removal was only half sent;
   - no device has a copy after a removal made while password sync was off;
   - one whose app died in a save that moved the connection opens for the new server, whether the save asked anything or not;
   - a password a teammate cleared before the removal does not come back with Keep Mine, and a save that asks nothing leaves no copy;

@@ -101,6 +101,20 @@ struct DataGridValueEditorTests {
         return configuration
     }
 
+    @Test("A vector that arrives as bytes opens the hex editor from its chevron")
+    func vectorBytesOpenTheHexEditor() throws {
+        let rows = TableRows.from(
+            queryRows: [[.bytes(Data([0, 0, 0x80, 0x3F]))]],
+            columns: ["v"],
+            columnTypes: [.vector(rawType: "VECTOR")]
+        )
+        let grid = EditingGrid(rows: rows)
+        defer { grid.tearDown() }
+
+        let cell = try #require(grid.controller.editCell(at: GridCoord(row: 0, displayColumn: 0)))
+        #expect(grid.controller.chevronEditor(for: cell) == .blob)
+    }
+
     @Test("The command opens the JSON viewer on a JSON column of a read-only grid")
     func readOnlyJsonColumnOpensTheViewer() {
         let grid = EditingGrid(rows: Self.documents, configuration: Self.readOnly)

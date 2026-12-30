@@ -22,8 +22,7 @@ internal final class FavoritesOutlineCoordinator<Row: View>: NSObject, NSOutline
     // Set while a reload takes the keyboard from the editor, so that end of editing commits nothing.
     internal var isSuspendingRename = false
 
-    /// Keyed by id and mutated in place, never rebuilt, so `NSOutlineView` keeps the row identity a
-    /// reload would otherwise throw away along with the user's expansion and selection.
+    // Keyed by id and mutated in place, never rebuilt, so `NSOutlineView` keeps each row's identity over a reload.
     private var nodeCache: [String: FavoritesOutlineNode] = [:]
     private var childrenCache: [String: [FavoritesOutlineNode]] = [:]
     private var isSyncingSelection = false
@@ -55,9 +54,8 @@ internal final class FavoritesOutlineCoordinator<Row: View>: NSObject, NSOutline
         applyRenameState()
     }
 
-    /// Rebuilding on every SwiftUI pass would throw away the hosted views on each keystroke, so the
-    /// outline reloads only when the set of rows or their nesting changed. Depth is part of the
-    /// fingerprint because moving a favorite into a folder can leave the pre-order id list identical.
+    // Rebuilding on every SwiftUI pass would drop the hosted views on each keystroke, so the outline reloads only when
+    // its rows or their nesting changed. Moving a query into a folder can leave the ids in the same order, hence the depth.
     private static func fingerprint(of input: FavoritesOutlineInput) -> String {
         var parts: [String] = [input.activeDatabase ?? "", input.isNarrowingDatabases ? "filtering" : ""]
         parts += input.databaseGroups.flatMap { group in
@@ -66,7 +64,10 @@ internal final class FavoritesOutlineCoordinator<Row: View>: NSObject, NSOutline
         }
         parts += input.tables.map(\.id)
         parts += input.queryNodes.flatMap { Self.identifiers(of: $0, depth: 0) }
-        parts += input.teamQueries.map(\.id)
+        parts.append(input.showsEmptyQueries ? "queries" : "")
+        parts += input.teamSections.flatMap { section in
+            ["team|\(section.teamID)|\(section.title)"] + section.nodes.flatMap { Self.identifiers(of: $0, depth: 0) }
+        }
         return parts.joined(separator: "\u{1}")
     }
 
@@ -74,21 +75,28 @@ internal final class FavoritesOutlineCoordinator<Row: View>: NSObject, NSOutline
         ["\(depth)|\(node.id)"] + (node.children ?? []).flatMap { Self.identifiers(of: $0, depth: depth + 1) }
     }
 
+    private static func identifiers(of node: TeamLibraryNode, depth: Int) -> [String] {
+        ["\(depth)|\(node.id)"] + node.children.flatMap { Self.identifiers(of: $0, depth: depth + 1) }
+    }
+
     private func reload() {
         guard let outlineView else { return }
+        let selected = selectedNodes().map(\.id)
         isReloading = true
         suspendRenameForReload()
         childrenCache.removeAll()
         outlineView.reloadData()
         applyExpansion()
+        if selected.count > 1 {
+            let rows = selected.compactMap { nodeCache[$0] }.map { outlineView.row(forItem: $0) }.filter { $0 >= 0 }
+            outlineView.selectRowIndexes(IndexSet(rows), byExtendingSelection: false)
+        }
         applySelection()
         restoreRenameAfterReload()
         isReloading = false
     }
 
-    /// The rows are the same rows, but their contents may not be: renaming a folder or editing a
-    /// saved query keeps every id, so the cached nodes are re-derived from the current input before
-    /// anything is drawn. Reading the payload back out of the outline would redraw the stale copy.
+    // The rows are the same, but a rename or an edit keeps every id, so the cached nodes are read from the input again.
     private func refreshVisibleRows() {
         guard let outlineView else { return }
         refreshNodePayloads()
@@ -139,7 +147,9 @@ internal final class FavoritesOutlineCoordinator<Row: View>: NSObject, NSOutline
         case .query(let favoriteNode):
             guard let kids = favoriteNode.children else { return [] }
             return kids.map { node(id: $0.id, kind: .query($0)) }
-        case .header, .database, .table, .teamQuery:
+        case .team(let teamNode):
+            return teamNode.children.map { node(id: $0.id, kind: .team($0)) }
+        case .header, .database, .table:
             return []
         }
     }
@@ -164,18 +174,15 @@ internal final class FavoritesOutlineCoordinator<Row: View>: NSObject, NSOutline
                 node(id: row.id, kind: .table(row))
             }
         }
-        if !owner.input.queryNodes.isEmpty {
-            nodes.append(node(id: FavoritesOutlineNode.queriesHeaderId, kind: .header(String(localized: "Queries"))))
+        let teams = owner.input.teamSections
+        if !owner.input.queryNodes.isEmpty || owner.input.showsEmptyQueries {
+            let title = teams.isEmpty ? String(localized: "Queries") : String(localized: "My Queries")
+            nodes.append(node(id: FavoritesOutlineNode.queriesHeaderId, kind: .header(title)))
             nodes += owner.input.queryNodes.map { node(id: $0.id, kind: .query($0)) }
         }
-        if !owner.input.teamQueries.isEmpty {
-            nodes.append(node(id: FavoritesOutlineNode.teamHeaderId, kind: .header(String(localized: "Team Library"))))
-            nodes += owner.input.teamQueries.map { query in
-                node(
-                    id: FavoritesOutlineNode.teamQueryId(query.id),
-                    kind: .teamQuery(id: query.id, name: query.name, detail: query.detail)
-                )
-            }
+        for section in teams {
+            nodes.append(node(id: FavoritesOutlineNode.teamHeaderId(section.teamID), kind: .header(section.title)))
+            nodes += section.nodes.map { node(id: $0.id, kind: .team($0)) }
         }
         return nodes
     }
@@ -201,7 +208,9 @@ internal final class FavoritesOutlineCoordinator<Row: View>: NSObject, NSOutline
                     favoriteNode,
                     connectionId: owner.input.connectionId
                 )
-            case .header, .database, .table, .teamQuery:
+            case .team(let teamNode):
+                shouldExpand = FavoritesExpansion.isExpanded(teamNode, connectionId: owner.input.connectionId)
+            case .header, .database, .table:
                 shouldExpand = false
             }
             if shouldExpand {
@@ -238,7 +247,9 @@ internal final class FavoritesOutlineCoordinator<Row: View>: NSObject, NSOutline
                 expanded: expanded,
                 connectionId: owner.input.connectionId
             )
-        case .header, .database, .table, .teamQuery:
+        case .team(let teamNode):
+            FavoritesExpansion.setExpanded(teamNode, expanded: expanded, connectionId: owner.input.connectionId)
+        case .header, .database, .table:
             break
         }
     }
@@ -266,12 +277,15 @@ internal final class FavoritesOutlineCoordinator<Row: View>: NSObject, NSOutline
 
     internal func outlineViewSelectionDidChange(_ notification: Notification) {
         guard !isSyncingSelection, !isReloading, let outlineView else { return }
+        if outlineView.selectedRowIndexes.count > 1, let held = owner.selection,
+           let node = nodeCache[FavoritesOutlineSelection.nodeId(for: held)],
+           outlineView.selectedRowIndexes.contains(outlineView.row(forItem: node)) {
+            return
+        }
         guard let node = outlineView.item(atRow: outlineView.selectedRow) as? FavoritesOutlineNode else {
             owner.selection = nil
             return
         }
-        /// Selecting is not running. Arrowing through saved queries must never insert or execute
-        /// them, so the primary action stays behind a double-click or Return.
         owner.selection = FavoritesOutlineSelection.selection(for: node.kind)
     }
 
@@ -302,7 +316,13 @@ internal final class FavoritesOutlineCoordinator<Row: View>: NSObject, NSOutline
     }
 
     internal func performDelete() {
-        guard let node = selectedNode() else { return }
+        guard let node = selectedNode() else {
+            let favorites = FavoritesMenuSpec.favorites(in: selectedNodes().map(\.kind))
+            if !favorites.isEmpty {
+                owner.actions.performMenuCommand(.deleteFavorites(favorites))
+            }
+            return
+        }
         owner.actions.deleteSelection(node.kind)
     }
 
@@ -320,26 +340,49 @@ internal final class FavoritesOutlineCoordinator<Row: View>: NSObject, NSOutline
     }
 
     internal func performMenuCommand(_ command: FavoritesMenuCommand) {
-        owner.actions.performMenuCommand(command)
+        guard case .moveQueries(let request) = command else {
+            owner.actions.performMenuCommand(command)
+            return
+        }
+        move(request)
+    }
+
+    // Edit > Undo reaches the move through the list, and a right-click leaves the keyboard where it was.
+    private func move(_ request: QueryMoveRequest) {
+        guard let outlineView else { return }
+        outlineView.window?.makeFirstResponder(outlineView)
+        owner.actions.moveQueries(request, outlineView.undoManager, outlineView.window)
+    }
+
+    internal func command(for action: SavedQueryAction) -> FavoritesMenuCommand? {
+        let nodes = selectedNodes()
+        guard !nodes.isEmpty else { return nil }
+        return FavoritesMenuSpec.command(for: action, in: menuContext(for: nodes))
     }
 
     private func selectedNode() -> FavoritesOutlineNode? {
-        guard let outlineView, outlineView.selectedRow >= 0 else { return nil }
-        return outlineView.item(atRow: outlineView.selectedRow) as? FavoritesOutlineNode
+        let nodes = selectedNodes()
+        return nodes.count == 1 ? nodes.first : nil
     }
 
-    // MARK: - Rename
+    private func selectedNodes() -> [FavoritesOutlineNode] {
+        guard let outlineView else { return [] }
+        return outlineView.selectedRowIndexes.compactMap { outlineView.item(atRow: $0) as? FavoritesOutlineNode }
+    }
+
+    // A clicked row outside the selection stands alone, as AppKit highlights it.
+    private func clickedNodes() -> [FavoritesOutlineNode] {
+        guard let outlineView, outlineView.clickedRow >= 0,
+              let clicked = outlineView.item(atRow: outlineView.clickedRow) as? FavoritesOutlineNode else { return [] }
+        return outlineView.selectedRowIndexes.contains(outlineView.clickedRow) ? selectedNodes() : [clicked]
+    }
 
     // MARK: - NSMenuDelegate
 
-    /// `clickedRow` is a display position, so the node comes from the outline view rather than from
-    /// indexing anything. -1 is the empty area below the last row.
     internal func menuNeedsUpdate(_ menu: NSMenu) {
-        let clicked = outlineView
-            .flatMap { $0.clickedRow >= 0 ? $0.item(atRow: $0.clickedRow) as? FavoritesOutlineNode : nil }
         SidebarMenuBuilder.fill(
             menu,
-            with: FavoritesMenuSpec.sections(for: menuContext(for: clicked)),
+            with: FavoritesMenuSpec.sections(for: menuContext(for: clickedNodes())),
             target: self,
             action: #selector(performFavoritesMenuCommand(_:))
         )
@@ -348,16 +391,17 @@ internal final class FavoritesOutlineCoordinator<Row: View>: NSObject, NSOutline
     internal func fillActionsMenu(_ menu: NSMenu) {
         SidebarMenuBuilder.fill(
             menu,
-            with: FavoritesMenuSpec.actionSections(for: menuContext(for: selectedNode())),
+            with: FavoritesMenuSpec.actionSections(for: menuContext(for: selectedNodes())),
             target: self,
             action: #selector(performFavoritesMenuCommand(_:)),
             showsShortcuts: false
         )
     }
 
-    private func menuContext(for node: FavoritesOutlineNode?) -> FavoritesMenuContext {
+    private func menuContext(for nodes: [FavoritesOutlineNode]) -> FavoritesMenuContext {
         FavoritesMenuContext(
-            clicked: node?.kind,
+            clicked: nodes.count == 1 ? nodes.first?.kind : nil,
+            selected: nodes.map(\.kind),
             allFolders: owner.input.allFolders,
             teamLibraryTeams: owner.input.teamLibraryTeams,
             hasTeamLibraryConflicts: owner.input.hasTeamLibraryConflicts,
@@ -365,7 +409,8 @@ internal final class FavoritesOutlineCoordinator<Row: View>: NSObject, NSOutline
             activeDatabase: owner.input.activeDatabase,
             linkedFileGitStates: owner.input.linkedFileGitStates,
             linkedFolderGitStates: owner.input.linkedFolderGitStates,
-            sharesLinks: ShareAvailability.isAvailable
+            sharesLinks: ShareAvailability.isAvailable,
+            moveRules: owner.input.moveRules
         )
     }
 
@@ -377,16 +422,12 @@ internal final class FavoritesOutlineCoordinator<Row: View>: NSObject, NSOutline
 
     // MARK: - NSTextFieldDelegate
 
-    /// The rename editor's delegate callbacks. They live on the main declaration because a generic
-    /// class cannot adopt an `@objc` protocol from an extension; everything else about renaming is
-    /// in `FavoritesOutlineCoordinator+Rename`.
+    // Here, not in `+Rename`: a generic class can't adopt an `@objc` protocol from an extension.
     internal func controlTextDidChange(_ obj: Notification) {
         guard let field = obj.object as? NSTextField else { return }
         renameSession?.pendingName = field.stringValue
     }
 
-    /// The click-away path, which commits the way Finder and the Xcode navigator do. It fires for
-    /// free because `SidebarOutlineView.mouseDown` claims first responder on every click.
     internal func controlTextDidEndEditing(_ obj: Notification) {
         guard renameSession != nil, !isSuspendingRename else { return }
         endRename(commit: true)
@@ -402,8 +443,7 @@ internal final class FavoritesOutlineCoordinator<Row: View>: NSObject, NSOutline
             return true
         }
         if selector == #selector(NSResponder.cancelOperation(_:)) {
-            /// `abortEditing` discards the edit without posting `controlTextDidEndEditing`, so the
-            /// cancel does not immediately arrive back as a commit.
+            // Posts no `controlTextDidEndEditing`, so the cancel doesn't come back as a commit.
             (control as? NSTextField)?.abortEditing()
             endRename(commit: false)
             return true
@@ -415,8 +455,6 @@ internal final class FavoritesOutlineCoordinator<Row: View>: NSObject, NSOutline
         nodeCache[id]
     }
 
-    /// Every id the outline is currently showing, which is what tells a rename request whether its
-    /// row exists yet.
     internal func visibleNodeIds() -> [String] {
         guard let outlineView else { return [] }
         return (0..<outlineView.numberOfRows).compactMap {
@@ -474,27 +512,121 @@ internal final class FavoritesOutlineCoordinator<Row: View>: NSObject, NSOutline
         return FavoritesOutlineSelection.matchString(for: node.kind)
     }
 
-    /// Drag out only, which is all the SwiftUI rows offered. Nothing accepts a drop, so no dragged
-    /// types are registered and no reorder is implied.
+    // MARK: - Drag and drop
+
+    // The SQL goes to an editor or another app; the token names the row for a drop in this list.
     internal func outlineView(_ outlineView: NSOutlineView, pasteboardWriterForItem item: Any) -> NSPasteboardWriting? {
-        guard let node = item as? FavoritesOutlineNode, case .query(let favoriteNode) = node.kind else { return nil }
-        switch favoriteNode.content {
-        case .favorite(let favorite):
-            return Self.pasteboardItem(favorite.query)
-        case .linkedFavorite(let linked):
-            /// `FileTextLoader` walks the same encoding chain the row's own badge is derived from,
-            /// so a file the sidebar already flagged as non-UTF-8 still drags.
-            guard let loaded = FileTextLoader.load(linked.fileURL) else { return nil }
-            return Self.pasteboardItem(loaded.content)
-        case .folder, .linkedFolder, .linkedSubfolder:
+        guard renameSession == nil, let node = item as? FavoritesOutlineNode else { return nil }
+        let pasteboardItem = NSPasteboardItem()
+        switch node.kind {
+        case .query(let favoriteNode):
+            switch favoriteNode.content {
+            case .favorite(let favorite):
+                pasteboardItem.setString(favorite.query, forType: .string)
+            case .linkedFavorite(let linked):
+                guard let loaded = FileTextLoader.load(linked.fileURL) else { return nil }
+                pasteboardItem.setString(loaded.content, forType: .string)
+                return pasteboardItem
+            case .folder:
+                break
+            case .linkedFolder, .linkedSubfolder:
+                return nil
+            }
+        case .team(let teamNode):
+            if let query = teamNode.query {
+                pasteboardItem.setString(query.query, forType: .string)
+            }
+        case .header, .databaseEnvironment, .database, .table:
+            return nil
+        }
+        pasteboardItem.setString(node.id, forType: .tableProSavedQuery)
+        return pasteboardItem
+    }
+
+    internal func outlineView(
+        _ outlineView: NSOutlineView,
+        validateDrop info: NSDraggingInfo,
+        proposedItem item: Any?,
+        proposedChildIndex index: Int
+    ) -> NSDragOperation {
+        guard let drop = resolveDrop(info, proposedItem: item, index: index) else { return [] }
+        outlineView.setDropItem(drop.node, dropChildIndex: NSOutlineViewDropOnItemIndex)
+        return .move
+    }
+
+    internal func outlineView(
+        _ outlineView: NSOutlineView,
+        acceptDrop info: NSDraggingInfo,
+        item: Any?,
+        childIndex index: Int
+    ) -> Bool {
+        guard let drop = resolveDrop(info, proposedItem: item, index: index) else { return false }
+        move(drop.request)
+        return true
+    }
+
+    private func resolveDrop(
+        _ info: NSDraggingInfo,
+        proposedItem: Any?,
+        index: Int
+    ) -> (node: FavoritesOutlineNode, request: QueryMoveRequest)? {
+        guard let outlineView, info.draggingSource as? NSOutlineView === outlineView else { return nil }
+        let items = info.draggingPasteboard.pasteboardItems ?? []
+        let dragged = items.compactMap { $0.string(forType: .tableProSavedQuery) }.compactMap { nodeCache[$0] }
+        // A linked file in the drag carries no token, and refuses the drop whole.
+        guard dragged.count == items.count, let selection = QueryMoveSelection(dragged.map(\.kind)) else { return nil }
+        // Between two top level rows, the row above says which section it is.
+        let roots = children(of: nil)
+        let above = index > 0 && index <= roots.count ? roots[index - 1] : nil
+        guard let proposed = proposedItem as? FavoritesOutlineNode ?? above,
+              let holder = dropHolder(of: proposed),
+              let target = dropTarget(of: holder),
+              let request = QueryMoveDropResolver.resolve(selection, on: target, rules: owner.input.moveRules) else { return nil }
+        guard request.toFolder == target.folderID else {
+            return nodeCache[FavoritesOutlineNode.queriesHeaderId].map { ($0, request) }
+        }
+        return (holder, request)
+    }
+
+    // A row stands for the folder or the section that holds it.
+    private func dropHolder(of node: FavoritesOutlineNode) -> FavoritesOutlineNode? {
+        switch node.kind {
+        case .header:
+            return node
+        case .query(let favoriteNode):
+            if case .folder = favoriteNode.content { return node }
+            return (outlineView?.parent(forItem: node) as? FavoritesOutlineNode).flatMap { dropHolder(of: $0) }
+                ?? nodeCache[FavoritesOutlineNode.queriesHeaderId]
+        case .team(let teamNode):
+            if teamNode.isFolder { return node }
+            return outlineView?.parent(forItem: node) as? FavoritesOutlineNode
+                ?? nodeCache[FavoritesOutlineNode.teamHeaderId(teamNode.teamID)]
+        case .databaseEnvironment, .database, .table:
             return nil
         }
     }
 
-    private static func pasteboardItem(_ string: String) -> NSPasteboardWriting {
-        let item = NSPasteboardItem()
-        item.setString(string, forType: .string)
-        return item
+    private func dropTarget(of node: FavoritesOutlineNode) -> QueryMoveDropResolver.Target? {
+        switch node.kind {
+        case .header:
+            if node.id == FavoritesOutlineNode.queriesHeaderId {
+                return QueryMoveDropResolver.Target(place: .myQueries, folderID: nil)
+            }
+            return owner.input.teamSections
+                .first { FavoritesOutlineNode.teamHeaderId($0.teamID) == node.id }
+                .map { QueryMoveDropResolver.Target(place: .team($0.teamID), folderID: nil) }
+        case .query(let favoriteNode):
+            guard case .folder(let folder) = favoriteNode.content else { return nil }
+            return QueryMoveDropResolver.Target(
+                place: .myQueries,
+                folderID: TeamLibraryID.of(folder.id),
+                folderConnectionID: folder.connectionId.map(TeamLibraryID.of)
+            )
+        case .team(let teamNode):
+            return QueryMoveDropResolver.Target(place: .team(teamNode.teamID), folderID: teamNode.key.id)
+        case .databaseEnvironment, .database, .table:
+            return nil
+        }
     }
 
     private func makeCell() -> FavoritesOutlineCellView<Row> {

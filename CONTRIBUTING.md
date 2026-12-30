@@ -5,6 +5,7 @@ Thanks for helping. Setup, building and testing are described per app:
 - [Mac, iPhone and iPad](apple/CONTRIBUTING.md)
 - [Linux](linux/CONTRIBUTING.md)
 - [Windows](windows/CONTRIBUTING.md)
+- [Android](android/CONTRIBUTING.md)
 - [Shared Rust core](core/AGENTS.md)
 
 The docs site is in [TableProApp/docs](https://github.com/TableProApp/docs).

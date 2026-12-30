@@ -1,5 +1,5 @@
-// A state file whose commit of a team's cursor can be made not to land, as a kill between a pull's store write and it
-// leaves the two.
+// A state file whose commit of a team's cursor, or of the personal scope's new epoch, can be made not to land, as a kill
+// between a pull's store write or a push-back and it leaves the two.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,11 +14,12 @@ use tablepro_sync::api::state::{
 pub struct Killable {
     inner: Arc<dyn StateStore>,
     armed: Arc<AtomicBool>,
+    adoption: Arc<AtomicBool>,
 }
 
 impl Killable {
-    pub fn new(inner: Arc<dyn StateStore>, armed: Arc<AtomicBool>) -> Self {
-        Self { inner, armed }
+    pub fn new(inner: Arc<dyn StateStore>, armed: Arc<AtomicBool>, adoption: Arc<AtomicBool>) -> Self {
+        Self { inner, armed, adoption }
     }
 }
 
@@ -36,8 +37,10 @@ impl StateStore for Killable {
         Ok(Box::new(KillableTxn {
             inner: self.inner.begin().await?,
             armed: Arc::clone(&self.armed),
+            adoption: Arc::clone(&self.adoption),
             moves_items: false,
             moves_cursor: false,
+            moves_epoch: false,
         }))
     }
 
@@ -49,8 +52,10 @@ impl StateStore for Killable {
 struct KillableTxn {
     inner: Box<dyn StateTxn>,
     armed: Arc<AtomicBool>,
+    adoption: Arc<AtomicBool>,
     moves_items: bool,
     moves_cursor: bool,
+    moves_epoch: bool,
 }
 
 #[async_trait]
@@ -66,6 +71,12 @@ impl StateTxn for KillableTxn {
     async fn put(&mut self, row: Row) -> Result<(), StateError> {
         self.moves_items |= matches!(&row, Row::Base(base) if matches!(base.key.scope, ScopeName::Team(_)));
         self.moves_cursor |= matches!(&row, Row::Scope(row) if matches!(row.scope, ScopeName::Team(_)));
+        if let Row::Scope(next) = &row
+            && next.scope == ScopeName::Personal
+        {
+            let held = self.inner.get(&RowKey::Scope(next.scope)).await?;
+            self.moves_epoch |= matches!(held, Some(Row::Scope(held)) if held.epoch != next.epoch);
+        }
         self.inner.put(row).await
     }
 
@@ -82,7 +93,9 @@ impl StateTxn for KillableTxn {
     }
 
     async fn commit(self: Box<Self>) -> Result<Committed, StateError> {
-        if self.moves_items && self.moves_cursor && self.armed.swap(false, Ordering::SeqCst) {
+        let stops = self.moves_items && self.moves_cursor && self.armed.swap(false, Ordering::SeqCst)
+            || self.moves_epoch && self.adoption.swap(false, Ordering::SeqCst);
+        if stops {
             return Err(StateError::Io {
                 detail: "the process stopped".to_owned(),
             });

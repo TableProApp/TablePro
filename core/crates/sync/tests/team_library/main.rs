@@ -12,11 +12,18 @@
 #[expect(dead_code, reason = "the shared harness carries helpers only the engine tests use")]
 mod harness;
 
+mod any_order;
 mod close;
+mod cut_short;
 mod delete;
+mod icloud;
 mod import;
+mod move_answers;
+mod moves;
 mod publish;
 mod pull;
+mod save_gone;
 mod support;
 mod tunnels;
+mod two_devices;
 mod unsent;

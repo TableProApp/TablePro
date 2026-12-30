@@ -65,6 +65,16 @@ class PrompterAdapterTest {
         }
 
     @Test
+    fun `a session's own questions outlive the connect`() {
+        val adapter = PrompterAdapter({ PromptReply.Submitted() }, questions)
+
+        adapter.questions = Job()
+        questions.cancel()
+
+        assertEquals(PromptAnswer.Submitted(emptyList(), false), adapter.prompt(hostKey))
+    }
+
+    @Test
     fun `what was typed is not printed`() {
         assertTrue(
             "hunter2" !in "${PromptReply.Submitted(listOf("hunter2"))}${TypedSecrets(databasePassword = "hunter2")}",

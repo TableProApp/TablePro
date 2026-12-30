@@ -197,10 +197,22 @@ internal struct ObjectCopyPlanner {
             skipped: skipped,
             isStructureReadPinned: isStructureReadPinned,
             keysInside: keysInside,
+            emptying: try await emptying(of: tableSteps, request: request),
             targetGrammar: SQLLexicalResolver.executionGrammar(
                 for: request.target.databaseType, connectionId: request.target.connectionId
             )
         )
+    }
+
+    // Every emptied table is in the one schema the copy goes to: only a new database keeps the source's schemas.
+    private func emptying(
+        of steps: [ObjectCopyTableStep], request: ObjectCopyRequest
+    ) async throws -> ObjectCopyEmptying? {
+        guard request.runsDataInOneTransaction, steps.contains(where: { $0.isEmptied }) else { return nil }
+        let target = request.target
+        return try await manager.withMetadataDriver(scope: targetScope(request, endpoint: target)) { driver in
+            await Self.emptying(of: steps, schema: target.schema, database: target.database, on: driver)
+        }
     }
 
     // One dependency order over every scope, so `app.orders` waits for `core.users`. Drafts reorder before any step
@@ -580,6 +592,7 @@ internal struct ObjectCopyPlanner {
                 targetColumnTypeNames: draft.targetColumnTypeNames,
                 primaryKeyColumns: draft.snapshot.primaryKeyColumns,
                 sourceQuery: parts?.query ?? "",
+                valueTypeColumns: parts?.valueTypeColumns ?? [],
                 targetTable: draft.targetTable,
                 targetSchema: draft.targetSchema,
                 estimatedRows: parts?.estimatedRows,
@@ -601,6 +614,7 @@ internal struct ObjectCopyPlanner {
 
     private struct SourceParts: Sendable {
         let query: String
+        let valueTypeColumns: [Int]
         let estimatedRows: Int?
         let sequences: [String]
     }
@@ -710,6 +724,7 @@ internal struct ObjectCopyPlanner {
                 table: $0.snapshot.name,
                 schema: $0.sourceSchema,
                 columns: $0.sourceColumns,
+                typedColumns: $0.typedColumns,
                 copiesData: $0.copiesData,
                 // A sequence is read only where its `CREATE SEQUENCE` could run. Across engines it
                 // is the source's own DDL, and the column that defaulted from it already carries
@@ -730,13 +745,20 @@ internal struct ObjectCopyPlanner {
             for input in inputs {
                 try Task.checkCancellation()
                 var query = ""
+                var valueTypeColumns: [Int] = []
                 var estimatedRows: Int?
                 // Only the tables whose rows are actually copied. Teradata implements the row
                 // estimate as `SELECT COUNT(*)`, so preparing every draft made reviewing a
                 // structure-only copy scan every table it named.
                 if input.copiesData {
+                    let types = input.typedColumns.compactMap { column in
+                        plugin.valueTypeExpression(
+                            forColumn: input.columns[column.index], typeName: column.sourceTypeName
+                        ).map { (index: column.index, item: $0) }
+                    }
+                    valueTypeColumns = types.map(\.index)
                     query = ObjectCopySelectQuery.build(
-                        columns: input.columns, table: input.table, schema: input.schema,
+                        columns: input.columns, addedItems: types.map(\.item), table: input.table, schema: input.schema,
                         driver: plugin, databaseType: driver.connection.type, scope: input.scope
                     )
                     let counted = (try? await plugin.fetchApproximateRowCount(
@@ -760,7 +782,8 @@ internal struct ObjectCopyPlanner {
                     }
                 }
                 parts[input.id] = SourceParts(
-                    query: query, estimatedRows: estimatedRows, sequences: sequences
+                    query: query, valueTypeColumns: valueTypeColumns, estimatedRows: estimatedRows,
+                    sequences: sequences
                 )
             }
             return parts
@@ -865,7 +888,7 @@ internal struct ObjectCopyPlanner {
                 }
                 if input.emptiesFirst {
                     ddl.truncate = try Self.emptyStatements(
-                        table: input.snapshot.name,
+                        table: input.targetTable,
                         schema: input.targetSchema,
                         prefersDelete: input.clearsWithDelete,
                         driver: plugin,
@@ -964,49 +987,17 @@ internal struct ObjectCopyPlanner {
             let parent = SchemaQualifiedName.render(
                 name: key.referencedTable, schema: key.referencedSchema ?? schema, databaseType: databaseType, quote: quote
             )
-            // A key with any column NULL holds nothing, the way MATCH SIMPLE reads it.
-            let present = key.columns.map { "c.\(quote($0)) IS NOT NULL" }.joined(separator: " AND ")
-            let matches = zip(key.columns, key.referencedColumns)
-                .map { "p.\(quote($1)) = c.\(quote($0))" }
-                .joined(separator: " AND ")
             checks.append(ObjectCopyKeyCheck(
                 constraint: key.name,
-                sql: "SELECT COUNT(*) FROM \(child) c WHERE \(present) AND NOT EXISTS (SELECT 1 FROM \(parent) p WHERE \(matches))"
+                sql: BrokenForeignKeyRows.countStatement(
+                    child: child,
+                    parent: parent,
+                    columns: zip(key.columns, key.referencedColumns).map { (column: $0, referenced: $1) },
+                    quote: quote
+                )
             ))
         }
         return checks
-    }
-
-    // DELETE where the run promises a rollback: TRUNCATE commits implicitly where DDL is not transactional.
-    nonisolated static func emptyStatements(
-        table: String,
-        schema: String?,
-        prefersDelete: Bool,
-        driver: any PluginDatabaseDriver,
-        databaseType: DatabaseType
-    ) throws -> [SyncStatement] {
-        let qualified = SchemaQualifiedName.render(
-            name: table, schema: schema, databaseType: databaseType, quote: driver.quoteIdentifier
-        )
-        let truncate = prefersDelete
-            ? nil
-            : driver.truncateTableStatements(table: table, schema: schema, cascade: false)?.first
-        let sql = truncate ?? driver.rowDeleteStatement(table: qualified, predicate: nil) ?? "DELETE FROM \(qualified)"
-        let summary = String(format: String(localized: "Empty %@ before copying"), table)
-        let hazards = [SyncHazard(
-            kind: .dataLoss,
-            severity: .refusedByDefault,
-            explanation: String(
-                format: String(localized: "Every row already in %@ is removed."), table
-            )
-        )]
-        let grammar = SQLLexicalResolver.readings(for: databaseType, session: driver.sessionLexicalState).execution
-        guard let statements = SQLScriptText(databaseType: databaseType, grammar: grammar)
-            .sendableStatements(ofForeignText: sql)
-        else { throw CompareSyncError.severalStatements(in: table) }
-        return statements.map { statement in
-            SyncStatement(sql: statement, objectName: table, summary: summary, hazards: hazards)
-        }
     }
 
     // MARK: - Views, routines and triggers

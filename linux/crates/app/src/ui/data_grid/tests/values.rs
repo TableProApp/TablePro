@@ -275,7 +275,7 @@ fn a_blob_is_never_editable_whatever_the_engine_calls_it() {
         let columns = grid_columns(&[info.result_column()], &[info], |_| true);
         // A draft has the fewest locks: a column a draft cannot edit, no
         // row can.
-        cell_editability(&columns[0], &GridRowId::Draft(0), &keyed_by_id(), false, false).is_ok()
+        cell_editability(&columns[0], &GridRowId::Draft(0), &keyed_by_id(), false, false, None).is_ok()
     };
 
     for name in [

@@ -149,7 +149,8 @@ internal struct HelperProcessSvgRenderer: SvgImageRendering {
             collected.signal()
         }
         DispatchQueue.global(qos: .userInitiated).async {
-            input.fileHandleForWriting.write(data)
+            // write(_:) raises an exception that ends the app when the helper has already exited.
+            try? input.fileHandleForWriting.write(contentsOf: data)
             try? input.fileHandleForWriting.close()
         }
 

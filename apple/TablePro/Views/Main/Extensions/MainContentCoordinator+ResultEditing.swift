@@ -38,13 +38,13 @@ extension MainContentCoordinator {
     /// two. They all read this now.
     var canEditActiveResult: Bool {
         guard let tab = tabManager.selectedTab else { return false }
-        // A claimed execution or a landing save replaces these rows and clears whatever was staged on them meanwhile, as the data
-        // files grid does when busy.
+        // A load or a landing save replaces these rows and clears whatever was staged on them meanwhile, as the data files grid
+        // does when busy. An Auto Refresh read drops its own rows instead.
         return tab.tableContext.isEditable
             && tab.tableContext.allowsRowEditing
             && !safeModeLevel.blocksAllWrites
             && activeResultEditRefusal == nil
-            && !tabExecution.isExecuting(tab.id)
+            && !tabExecution.isLocked(tab.id)
             && !rowEditingCoordinator.isSaving(tabId: tab.id)
     }
 

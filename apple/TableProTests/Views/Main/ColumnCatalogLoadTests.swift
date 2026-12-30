@@ -124,6 +124,8 @@ extension GlobalStateSuites {
             driver.allColumnsToReturn = ["users": cataloged]
             driver.columnsToReturn = ["users": current]
             let fixture = CoordinatorFixture(connection: connection, driver: driver, services: services)
+            // A tick's rows go in only on a tab the user can see.
+            fixture.coordinator.autoRefresh.visibility = { _, _ in .onScreen }
             let scope = try #require(fixture.coordinator.browseScope)
             let catalog = SchemaProviderRegistry.shared.getOrCreate(for: scope)
             await catalog.resetForDatabase("db", tables: [Self.users], driver: driver)

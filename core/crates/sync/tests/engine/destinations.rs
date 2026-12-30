@@ -18,7 +18,7 @@ use tablepro_storage::{ConnectionStore, SavedConnection, StoragePaths};
 use tablepro_sync::adapters::envelopes::EnvelopeAdapter;
 use tablepro_sync::adapters::library::{DriverNames, Provider, adapters};
 use tablepro_sync::api::adapter::{LocalChange, LocalRecords, RecordAdapter, StoreStamp};
-use tablepro_sync::api::control::{SyncCategories, SyncControl};
+use tablepro_sync::api::control::{PassReason, SyncCategories, SyncControl};
 use tablepro_sync::api::error::{AdapterError, SyncError};
 use tablepro_sync::api::ids::{ChangeTag, KindName, RecordKey, ScopeName};
 use tablepro_sync::api::key_flows::{
@@ -27,6 +27,7 @@ use tablepro_sync::api::key_flows::{
 use tablepro_sync::api::secrets::{DeviceSecrets, SecretRef};
 use tablepro_sync::api::state::{BaseRow, HeldReason, HeldRow, Row, RowKey, RowRange, StateFiles, StateStore, Table};
 use tablepro_sync::api::transport::PulledRecord;
+use tablepro_sync::engine::JournalEntry;
 use tablepro_sync_testing::service::Policies;
 use tablepro_sync_testing::{FakeServer, MemoryStateFiles};
 use uuid::Uuid;
@@ -764,13 +765,71 @@ async fn a_password_that_never_synced_does_not_cross_between_a_server_and_a_file
     }
 }
 
+fn sql_server(host: &str, sign_in: &[(&str, &str)]) -> Value {
+    let mut fields = pointing_at(host);
+    fields["type"] = json!("SQL Server");
+    fields["auth_mode"] = json!("password");
+    fields["additional_fields"] = sign_in
+        .iter()
+        .map(|(id, value)| json!({"id": id, "value": value}))
+        .collect();
+    fields
+}
+
+const TOKEN: &[(&str, &str)] = &[("mssqlAuthMethod", "entra"), ("entraSignIn", "token")];
+
+// Else a server would be sent the token as a login's password, or the password as the token.
+#[tokio::test]
+async fn a_password_that_never_synced_does_not_cross_between_a_login_and_an_access_token() {
+    let password = sql_server("db.elsewhere", &[("mssqlAuthMethod", "sql")]);
+    let browser = sql_server("db.elsewhere", &[("mssqlAuthMethod", "entra")]);
+    for (from, to) in [
+        (sql_server("db.internal", TOKEN), password.clone()),
+        (sql_server("db.internal", TOKEN), browser),
+        (sql_server("db.internal", TOKEN), pointing_at("db.elsewhere")),
+        (sql_server("db.internal", TOKEN), a_file()),
+        (password, sql_server("db.internal", TOKEN)),
+        (pointing_at("db.elsewhere"), sql_server("db.internal", TOKEN)),
+        (a_file(), sql_server("db.internal", TOKEN)),
+    ] {
+        let (secrets, id) = unsynced(from.clone()).await;
+        land(&secrets, &id, to.clone()).await;
+        assert_eq!(secrets.vault.password(secrets.record), None, "{from} to {to}");
+
+        let (secrets, id) = unsynced(from.clone()).await;
+        retype(&secrets, &id, &to, true).await;
+        assert_eq!(secrets.vault.password(secrets.record), None, "{from} to {to}");
+
+        let (secrets, id) = unsynced(from.clone()).await;
+        retype(&secrets, &id, &to, false).await;
+        assert_eq!(
+            secrets.vault.password(secrets.record).as_deref(),
+            Some("hunter2"),
+            "{from} to {to}, which the records' store refused"
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_password_that_never_synced_follows_its_connection_to_another_server_and_a_key_to_another_file() {
     let mut mysql = pointing_at("db.elsewhere");
     mysql["type"] = json!("MySQL");
     let mut moved = a_file();
     moved["database"] = json!("/data/moved.db");
-    for (from, to) in [(pointing_at("db.internal"), mysql), (a_file(), moved)] {
+    // Another engine's fields that spell SQL Server's sign-in say nothing about its password.
+    let mut spelled = pointing_at("db.elsewhere");
+    spelled["additional_fields"] = sql_server("db.elsewhere", TOKEN)["additional_fields"].clone();
+    for (from, to) in [
+        (pointing_at("db.internal"), mysql.clone()),
+        (a_file(), moved),
+        (pointing_at("db.internal"), spelled),
+        (mysql, sql_server("db.internal", &[("mssqlAuthMethod", "windows")])),
+        (
+            sql_server("db.internal", &[]),
+            sql_server("db.elsewhere", &[("mssqlAuthMethod", "entra")]),
+        ),
+        (sql_server("db.internal", TOKEN), sql_server("db.elsewhere", TOKEN)),
+    ] {
         let (secrets, id) = unsynced(from).await;
         let adapter = &secrets.adapter;
         adapter
@@ -848,6 +907,37 @@ async fn with_password_sync_off_a_pulled_change_from_a_server_to_a_file_takes_th
 
     assert_eq!(mini.connections.get(&id), Some(a_file()));
     assert_eq!(vault.password(record), None);
+}
+
+#[tokio::test]
+async fn with_password_sync_off_a_pulled_change_of_sign_in_takes_the_password_or_the_token_out() {
+    let password = sql_server("db.elsewhere", &[("mssqlAuthMethod", "sql")]);
+    let token = sql_server("db.internal", TOKEN);
+    for (from, to) in [(token.clone(), password.clone()), (password, token)] {
+        let server = FakeServer::new();
+        let (mini, vault) = with_secrets(&server, "dev_mini").await;
+        let mac = Device::new(&server, "dev_mac").await;
+        let record = Uuid::from_u128(0xC9);
+        let id = tablepro_records::record_id::uuid_id(record);
+        mini.sync
+            .set_categories(SyncCategories {
+                off: Vec::new(),
+                passwords: false,
+            })
+            .await
+            .unwrap();
+        mini.connections.put(&id, from.clone());
+        vault.set(record, "hunter2");
+        mini.sync().await;
+        mac.sync().await;
+
+        mac.connections.put(&id, to.clone());
+        mac.sync().await;
+        mini.sync().await;
+
+        assert_eq!(mini.connections.get(&id), Some(to));
+        assert_eq!(vault.password(record), None, "{from}");
+    }
 }
 
 // A device over a connection store, as an app opens it: a Mac's by the Mac's engine names, the others' by driver id.
@@ -1604,6 +1694,62 @@ async fn with_password_sync_off_by_policy_a_pulled_destination_lands_and_the_sec
 
     assert!(asked.is_empty());
     assert_eq!(stored, Some(json!({"name": "Prod", "host": "db.elsewhere"})));
+}
+
+// The kinds a password changed alone sends, once `set` has set password sync, and whether the server's envelope moved.
+// The journal names the connection either way (0159), and a full pass follows.
+async fn sent_for_a_password_alone(set: impl AsyncFnOnce(&FakeServer, &Device)) -> (Vec<String>, bool) {
+    let server = FakeServer::new();
+    let (mac, vault) = with_secrets(&server, "dev_mac").await;
+    let record = Uuid::from_u128(0xC9);
+    let id = tablepro_records::record_id::uuid_id(record);
+    let envelope = || server.stored(personal(), "secret_envelope", &envelope_of(&id)).unwrap();
+    mac.connections.put(&id, pointing_at("db.internal"));
+    vault.set(record, "hunter2");
+    mac.sync().await;
+    set(&server, &mac).await;
+    mac.sync().await;
+    let (batches, before) = (mac.wire.pushed().len(), envelope());
+
+    vault.set(record, "rotated");
+    mac.sync.journal().changed(&[JournalEntry {
+        kind: Kind::Connection,
+        written: vec![id.clone()],
+        deleted: Vec::new(),
+    }]);
+    mac.sync.run_pass(PassReason::Journal).await.unwrap();
+    let sent = mac.wire.pushed()[batches..].concat();
+    mac.sync().await;
+
+    let after_full = mac.wire.pushed()[batches..].concat();
+    assert_eq!(sent, after_full, "the full pass sends nothing more");
+    (sent, envelope() != before)
+}
+
+#[tokio::test]
+async fn a_password_changed_alone_goes_up_only_while_password_sync_is_on() {
+    let on = sent_for_a_password_alone(async |_: &FakeServer, _: &Device| {}).await;
+    let off_here = sent_for_a_password_alone(async |_: &FakeServer, mac: &Device| {
+        mac.sync
+            .set_categories(SyncCategories {
+                off: Vec::new(),
+                passwords: false,
+            })
+            .await
+            .unwrap();
+    })
+    .await;
+    let off_by_policy = sent_for_a_password_alone(async |server: &FakeServer, _: &Device| {
+        server.set_policies(Policies {
+            password_sync: false,
+            ..Policies::default()
+        });
+    })
+    .await;
+
+    assert_eq!(on, (vec!["secret_envelope".to_owned()], true));
+    assert_eq!(off_here, (Vec::new(), false));
+    assert_eq!(off_by_policy, (Vec::new(), false));
 }
 
 // A device whose connections' and SSH profiles' secrets sync through the engine from `vault`.

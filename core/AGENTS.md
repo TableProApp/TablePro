@@ -1,13 +1,13 @@
 # TablePro shared core
 
-The Rust crates behind the apps: drivers, connections and SSH, sessions, storage, sync, the account, AI and the MCP server. The Linux app uses them directly. The Windows and Apple apps load them through `crates/ffi`.
+The Rust crates behind the apps: drivers, connections and SSH, sessions, storage, sync, the account, AI and the MCP server. The Linux app uses them directly. The Windows, Android and Apple apps load them through `crates/ffi`.
 
 `ARCHITECTURE.md` lists the crates and how they depend on each other.
 
 ## Rules
 
 - **No windows, no platform services.** What a platform does its own way comes in as a value or a trait from the app, or sits behind `cfg`.
-- **Everything builds for Linux, Windows and macOS.** Put Unix code behind `cfg(unix)`, with the Windows version next to it.
+- **Everything builds for Linux, Windows and macOS**, and what `crates/ffi` links for Android builds there too. Put Unix code behind `cfg(unix)`, with the Windows version next to it. Android is `unix` and not `linux`: `ARCHITECTURE.md`, Platforms.
 - **An error has a stable `code()` and typed fields.** The app writes the sentence.
 - **A database is one crate** in `crates/drivers/`: `docs/adding-drivers.md`.
 - **If you reverse a decision in `docs/decisions/`**, add a new record that replaces it.
@@ -16,7 +16,7 @@ Storage, errors and tests each have a page in `docs/`.
 
 ## Commands
 
-The Linux steps in `linux/AGENTS.md` build and test the whole workspace. For another system, name the packages, because the workspace also has the GTK app:
+The Linux steps in `linux/AGENTS.md` build the whole workspace and test all of it but `tablepro-ffi`, which CI tests on Linux in a step of its own. For another system, name the packages, because the workspace also has the GTK app:
 
 ```bash
 cargo test --locked -p tablepro-core --lib
@@ -38,7 +38,7 @@ A Mac links the system's SQLite, which reads no encrypted file. To test those th
 ```bash
 cargo test --locked -p tablepro-driver-sqlite --features sqlcipher
 cargo test --locked -p sqlcipher-sys --features on-apple
-cargo test --locked -p tablepro-ffi --features sqlcipher --test encrypted_file
+cargo test --locked -p tablepro-ffi --features sqlcipher --test api encrypted_file::
 ```
 
 ## Every change

@@ -33,6 +33,9 @@ impl BrowseModel {
                 fx.output(BrowseTabOutput::StateChanged);
             }
             PagingInput::CountRows => self.count_rows(fx),
+            PagingInput::SetAutoRefresh(seconds) => self.set_auto_refresh(seconds),
+            PagingInput::AutoRefreshTick => self.on_auto_refresh_tick(),
+            PagingInput::LeftScreen => self.sequencer.cancel(BrowseRequestKind::QuietPage),
         }
     }
 
@@ -43,6 +46,7 @@ impl BrowseModel {
         self.begin_read(fx);
         self.stop_count(true);
         self.reload_from_columns(ColumnFreshness::Refetch);
+        self.restart_auto_refresh();
     }
 
     fn apply_filter(&mut self, set: FilterSet, fx: &mut Effects) {

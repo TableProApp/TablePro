@@ -1054,48 +1054,54 @@ fn what_the_value_editor_shows_for_a_cell() {
     let saved = GridRowId::Persisted(RowKey::from_pk_values(&[Value::Int(1)]).expect("a key"));
     let value = |value: Value| CellInput::Value(value);
 
-    let null = value_content(&note, &saved, None, &value(Value::Null));
+    let null = value_content(&note, &saved, None, &value(Value::Null), None);
     assert_eq!(
         (null.text.as_str(), null.open_placeholder.as_deref()),
         ("", Some("NULL"))
     );
-    let empty = value_content(&note, &saved, None, &value(Value::Text(String::new())));
+    let empty = value_content(&note, &saved, None, &value(Value::Text(String::new())), None);
     assert_eq!(empty.open_placeholder, None, "an empty string read as NULL");
-    let number = value_content(&count, &saved, None, &value(Value::Int(5)));
+    let number = value_content(&count, &saved, None, &value(Value::Int(5)), None);
     assert_eq!(
         (number.text.as_str(), number.emptied_placeholder.as_deref()),
         ("5", Some("NULL"))
     );
-    let nul = value_content(&note, &saved, None, &value(Value::Text("a\0b".into())));
+    let nul = value_content(&note, &saved, None, &value(Value::Text("a\0b".into())), None);
     assert!(
         nul.message.is_some() && !nul.text.contains('\0'),
         "a NUL reached the buffer"
     );
-    let locked = value_content(&day, &saved, Some(CellLock::PendingDelete), &value(a_date(2024, 1, 1)));
+    let locked = value_content(
+        &day,
+        &saved,
+        Some(CellLock::PendingDelete),
+        &value(a_date(2024, 1, 1)),
+        None,
+    );
     assert_eq!(
         locked.message,
         Some(CellLock::PendingDelete.explanation(edit_parse_message))
     );
     assert!(!locked.calendar, "a locked cell offered a calendar");
-    assert!(value_content(&day, &saved, None, &value(a_date(2024, 1, 1))).calendar);
+    assert!(value_content(&day, &saved, None, &value(a_date(2024, 1, 1)), None).calendar);
     let size = column_of(named("size", "enum('s','l')", false));
     let small = value(Value::Text("s".into()));
-    assert!(value_content(&size, &saved, None, &small).choice);
+    assert!(value_content(&size, &saved, None, &small, None).choice);
     assert!(
-        !value_content(&size, &saved, Some(CellLock::PendingDelete), &small).choice,
+        !value_content(&size, &saved, Some(CellLock::PendingDelete), &small, None).choice,
         "a locked cell offered its labels"
     );
-    assert!(!value_content(&note, &saved, None, &value(Value::Null)).choice);
-    let nul = value_content(&size, &saved, None, &value(Value::Text("s\0".into())));
+    assert!(!value_content(&note, &saved, None, &value(Value::Null), None).choice);
+    let nul = value_content(&size, &saved, None, &value(Value::Text("s\0".into())), None);
     assert!(
         nul.message.is_some() && nul.choice,
         "a value the editor cannot hold hid the labels"
     );
     assert_eq!(
-        value_content(&doc, &saved, None, &value(Value::Null)).language,
+        value_content(&doc, &saved, None, &value(Value::Null), None).language,
         Some("json")
     );
-    let draft = value_content(&count, &GridRowId::Draft(1), None, &CellInput::Default);
+    let draft = value_content(&count, &GridRowId::Draft(1), None, &CellInput::Default, None);
     assert_eq!(draft.open_placeholder.as_deref(), Some("DEFAULT"));
 }
 
@@ -1103,7 +1109,7 @@ fn what_the_value_editor_shows_for_a_cell() {
 fn a_binary_value_shows_as_a_read_only_dump() {
     let blob = column_of(named("blob", "bytea", false));
     let saved = GridRowId::Persisted(RowKey::from_pk_values(&[Value::Int(1)]).expect("a key"));
-    let shown = |bytes: Vec<u8>| value_content(&blob, &saved, None, &CellInput::Value(Value::Bytes(bytes)));
+    let shown = |bytes: Vec<u8>| value_content(&blob, &saved, None, &CellInput::Value(Value::Bytes(bytes)), None);
 
     let dump = shown(vec![0xab, 0x41]);
     assert!(dump.hex_dump);
@@ -1625,6 +1631,7 @@ fn a_clock_is_offered_where_a_time_of_day_can_be_typed() {
             &saved,
             lock,
             &CellInput::Value(Value::Null),
+            None,
         )
         .clock
     };

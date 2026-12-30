@@ -214,7 +214,9 @@ enum CascadeDeletePreviewer {
 extension CascadeDeletePreviewer.Environment {
     // Only drivers that read every key in one query: the per-table fallback costs a round trip per table.
     @MainActor
-    static func live(scope: DatabaseScope, databaseType: DatabaseType) -> Self? {
+    static func live(
+        scope: DatabaseScope, databaseType: DatabaseType, columnTypeNames: [String: String]
+    ) -> Self? {
         let manager = DatabaseManager.shared
         guard let driver = manager.driver(for: scope.connectionId), driver.providesBulkForeignKeyFetch else {
             return nil
@@ -233,7 +235,11 @@ extension CascadeDeletePreviewer.Environment {
                     name: $0, schema: schema, implicitSchemaName: implicitSchema, quote: driver.quoteIdentifier
                 )
             },
-            textLiteral: { "\(prefix)'\(driver.escapeStringLiteral($0))'" }
+            keyLiteral: { value, column in
+                columnTypeNames[column].flatMap { driver.literal(for: .text(value), valueType: $0) }
+                    ?? "\(prefix)'\(driver.escapeStringLiteral(value))'"
+            },
+            nestsChainedConditions: SQLTypeFamily.of(databaseType) == .sqlite
         )
 
         @MainActor

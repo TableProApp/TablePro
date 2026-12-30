@@ -42,7 +42,7 @@ impl Account {
         let body = create_body(request)?;
         // The server is taken with the token, so a token never goes to a server picked during the upload.
         let (bearer, server, attempt) = {
-            let mut session = self.inner.session.lock().await;
+            let mut session = self.session().await;
             let taken = match session.waited(Call::ShareCreate) {
                 Ok(()) => self.bearer(&mut session, false).await,
                 Err(error) => Err(error),
@@ -54,7 +54,7 @@ impl Account {
         self.reachable()?;
         let api = v2::Client::new_with_client(&server.api, self.inner.http.clone(), bearer.lasting(UPLOAD_TIMEOUT));
         let sent = answer(api.create_share(&body).await).await;
-        let mut session = self.inner.session.lock().await;
+        let mut session = self.session().await;
         // A sign-in or sign-out since the token was taken owns the session now.
         let answered = match self.inner.attempts.load(Ordering::SeqCst) == attempt {
             true => {
@@ -149,7 +149,7 @@ impl Account {
         call: Call,
         request: impl AsyncFnOnce(v2::Client) -> Result<T, AccountError>,
     ) -> Result<T, AccountError> {
-        let mut session = self.inner.session.lock().await;
+        let mut session = self.session().await;
         let answered = self.share_answer(&mut session, call, request).await;
         self.ended_by(&mut session, answered).await
     }

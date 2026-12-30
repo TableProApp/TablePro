@@ -54,17 +54,17 @@ extension MainContentCoordinator {
                 guard !hasStagedRowEdits(inTab: tab.id) else { return .mountedOnly }
                 if hasStagedStructureEdits(in: tab) || hasStagedTypeChanges(in: tab) { return .saveable }
             }
-            return fileSavability(of: tab)
+            return documentSavability(of: tab)
         }
-        return liveUnsavedWork(in: tab) ? .saveable : fileSavability(of: tab)
+        return liveUnsavedWork(in: tab) ? .saveable : documentSavability(of: tab)
     }
 
     func holdsUnstagedDraft(inTab id: UUID) -> Bool {
         existingGridModel(forTab: id)?.holdsUnstagedDraft ?? false
     }
 
-    private func fileSavability(of tab: QueryTab) -> TabWorkSavability {
-        tab.content.isFileDirty ? .saveable : .nothingAtRisk
+    private func documentSavability(of tab: QueryTab) -> TabWorkSavability {
+        tab.content.isDocumentDirty ? .saveable : .nothingAtRisk
     }
 
     // Users & Roles keeps its own record because its view model outlives `usersRolesActions`.

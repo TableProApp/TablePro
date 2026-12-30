@@ -67,7 +67,10 @@ internal static partial class Mapping
         new(Transaction(summary.Transaction), summary.Lost, summary.LossTold);
 
     public static SessionLoss SessionLoss(bool inTransaction, IEnumerable<Native.SessionStateTag> kinds) =>
-        new(inTransaction, [.. kinds.Select(StateKind)]);
+        new(inTransaction, StateKinds(kinds));
+
+    public static IReadOnlyList<SessionStateKind> StateKinds(IEnumerable<Native.SessionStateTag> kinds) =>
+        [.. kinds.Select(StateKind)];
 
     private static SessionStateKind StateKind(Native.SessionStateTag kind) => kind switch
     {
@@ -97,7 +100,9 @@ internal static partial class Mapping
         Native.ScriptEntryInfo.Failed failed => new ScriptEntry.Failed(
             Error(failed.Info),
             failed.ErrorChar is { } position ? Count(position) : null,
-            failed.Lost ? SessionLoss(failed.InTransaction, failed.SessionState) : null),
+            failed.Lost
+                ? SessionLoss(failed.InTransaction, failed.SessionState) with { OutcomeUnknown = failed.OutcomeUnknown }
+                : null),
         Native.ScriptEntryInfo.TimedOut timedOut => new ScriptEntry.TimedOut(timedOut.ServerCancelled),
         Native.ScriptEntryInfo.Cancelled => new ScriptEntry.Cancelled(),
         _ => throw new InvalidOperationException($"The core sent a script entry this build does not know: {entry}"),

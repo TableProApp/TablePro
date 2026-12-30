@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -7,8 +8,8 @@ use tablepro_core::script_run::{
     BatchReporter, ReportFlow, ScriptBatchReport, ScriptEntry, ScriptResultStore, SessionHold, plan_script,
     run_batches as drive_batches,
 };
-use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::sql_syntax::script::{BatchErrorPolicy, ScriptDiagnostic};
+use tablepro_core::sql_syntax::{SessionStateKind, SqlGrammar};
 use tablepro_core::{DriverError, EditorSession, EditorSessionState, QueryTimeout, ReadOnlyRefusal, UserSql};
 use tablepro_session::{MonitorSignal, Session};
 use tokio::sync::mpsc;
@@ -166,6 +167,10 @@ pub async fn run_in_tab(
             refuse(&events, session_lost_message(&held), true).await;
             return;
         }
+        Err(AcquireError::LeavesBehind { database, state }) => {
+            refuse(&events, session_left_message(&database, &state), false).await;
+            return;
+        }
         Err(AcquireError::Moved { database, reason }) => {
             let message = crate::i18n::gettext_f(
                 "Could not move this tab to the database “{database}”: {reason}",
@@ -221,6 +226,16 @@ fn session_lost_message(held: &SessionHold) -> String {
             &[("kinds", &kinds)],
         ),
     }
+}
+
+fn session_left_message(database: &str, state: &BTreeSet<SessionStateKind>) -> String {
+    crate::i18n::gettext_f(
+        "This tab moved to “{database}”, which needs a new connection, so what the tab had set up will be gone: {kinds}. Nothing was run; run again to go ahead, or switch back to the old database to keep it.",
+        &[
+            ("database", database),
+            ("kinds", &crate::ui::error_text::session_state_names(state)),
+        ],
+    )
 }
 
 /// A batch Safe Mode kept from the server, which fails the way a write
@@ -718,6 +733,69 @@ mod tests {
             assert!(matches!(reopened.entries()[0].kind, EntryKind::Command { .. }));
             assert_eq!(second.texts(), [UserSql::new("UPDATE a SET x = 1")]);
         }
+    }
+
+    #[tokio::test]
+    async fn a_loss_before_the_answer_does_not_say_what_the_server_did() {
+        for (sql, transaction, told) in [
+            (
+                "COMMIT",
+                TransactionState::InTransaction,
+                "It is not known whether the transaction was committed.",
+            ),
+            (
+                "UPDATE a SET x = 1",
+                TransactionState::Idle,
+                "The server may have run the statement.",
+            ),
+        ] {
+            let mut runs = Replies::default();
+            runs.once(FakeRun::completed(Vec::new()).leaving(transaction));
+            runs.always(FakeRun::session_error(DriverError::ConnectionLost {
+                during: LossPhase::Statement,
+            }));
+            let (session, _) = session_opening(vec![Arc::new(FakeEditorSession::new(runs))]);
+            let slot = Arc::new(EditorSessionSlot::new());
+
+            run_in_slot(&session, &slot, "BEGIN").await;
+            let lost = run_in_slot(&session, &slot, sql).await;
+
+            let failure = first_failure(&lost);
+            assert!(failure.contains(told), "{failure}");
+            assert!(!failure.contains("rolled back"), "{failure}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_move_to_another_database_says_once_what_goes_with_the_connection() {
+        let shop = opening(TransactionState::Idle);
+        shop.set_database(Some("shop"));
+        shop.refuse_moves(DriverError::Unsupported {
+            feature: tablepro_core::UnsupportedFeature::DatabaseSwitching,
+        });
+        let analytics = Arc::new(FakeEditorSession::new(answering()));
+        analytics.set_database(Some("analytics"));
+        let (session, _) = session_opening(vec![shop.clone(), analytics.clone()]);
+        let slot = Arc::new(EditorSessionSlot::new());
+
+        run_in_slot(
+            &session,
+            &slot,
+            "SET search_path = staging; CREATE TEMP TABLE customers (id int)",
+        )
+        .await;
+        slot.set_database("analytics".to_owned());
+        let told = run_in_slot(&session, &slot, "UPDATE a SET x = 1").await;
+        let moved = run_in_slot(&session, &slot, "UPDATE a SET x = 1").await;
+
+        assert_eq!(
+            first_failure(&told),
+            "This tab moved to “analytics”, which needs a new connection, so what the tab had set up will be gone: temporary tables, session settings. Nothing was run; run again to go ahead, or switch back to the old database to keep it."
+        );
+        assert!(!told.lost(), "no connection was lost");
+        assert_eq!(shop.texts().len(), 2, "the old session ran the statement");
+        assert!(matches!(moved.entries()[0].kind, EntryKind::Command { .. }));
+        assert_eq!(analytics.texts(), [UserSql::new("UPDATE a SET x = 1")]);
     }
 
     /// Some engines notice an idle loss only on the next statement, whose

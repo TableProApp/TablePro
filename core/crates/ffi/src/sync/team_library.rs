@@ -107,8 +107,9 @@ pub struct TeamQueryArg {
     pub sort_order: i64,
 }
 
-// After the pass the publish starts. `edits` 0: the team already held everything as it would be sent. `conflicts`
-// wait for Keep Mine or Keep Theirs (`SyncService::conflicts`); `unsent` stay on this device, with the pass's error.
+// After the pass the publish starts. `edits` 0: the team already held everything as it would be sent, but for
+// `left_out`. `conflicts` wait for Keep Mine or Keep Theirs (`SyncService::conflicts`); `unsent` stay on this device,
+// with the pass's error.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct TeamPublishInfo {
     pub edits: u32,
@@ -119,6 +120,11 @@ pub struct TeamPublishInfo {
     // `.rotation_due` or `.passwords_role`. None when every secret went up, or there was none.
     #[uniffi(default = None)]
     pub secrets_left_out: Option<String>,
+    // What a publish of everything did not send: an item whose move is not over, which `query_moves` lists, and one a move
+    // put in this team, also once that move is over and `query_moves` no longer lists it. An edit of the team's copy goes
+    // up through `save_team_queries`.
+    #[uniffi(default = [])]
+    pub left_out: Vec<TeamLibraryItemRef>,
 }
 
 // One secret of a team connection: `kind` is core ADR 0056's name for it (`password`, `ssh_password`,
@@ -283,7 +289,7 @@ pub(super) fn item_ref_info(item: TeamItemRef) -> TeamLibraryItemRef {
     }
 }
 
-fn item_info(item: TeamItem, names: DriverNames) -> TeamLibraryItemInfo {
+pub(super) fn item_info(item: TeamItem, names: DriverNames) -> TeamLibraryItemInfo {
     let connection = item_connection(&item, names).map(|saved| LibraryConnectionRecord::from(&saved));
     TeamLibraryItemInfo {
         kind: kind_tag(item.item.kind),
@@ -317,6 +323,7 @@ pub(super) fn publish_info(publish: TeamPublish) -> TeamPublishInfo {
         unsent: publish.unsent,
         problem: publish.problem,
         secrets_left_out: publish.secrets_left_out.map(|reason| reason.code().to_owned()),
+        left_out: publish.left_out.into_iter().map(item_ref_info).collect(),
     }
 }
 
@@ -430,7 +437,7 @@ fn team_secret_arg(secret: TeamSecret) -> TeamSecretArg {
     }
 }
 
-fn folder(arg: TeamFolderArg) -> Result<TeamFolder, CoreError> {
+pub(super) fn folder(arg: TeamFolderArg) -> Result<TeamFolder, CoreError> {
     Ok(TeamFolder {
         id: entity(&arg.id, "folder id")?,
         name: arg.name,
@@ -439,7 +446,7 @@ fn folder(arg: TeamFolderArg) -> Result<TeamFolder, CoreError> {
     })
 }
 
-fn query(arg: TeamQueryArg) -> Result<TeamQuery, CoreError> {
+pub(super) fn query(arg: TeamQueryArg) -> Result<TeamQuery, CoreError> {
     Ok(TeamQuery {
         id: entity(&arg.id, "query id")?,
         name: arg.name,
@@ -686,7 +693,8 @@ impl SyncService {
 impl Core {
     // Every owner's Team Library data on this device but `keep`'s, as a sign-in by someone else after an involuntary
     // sign-out needs. Each owner's store file goes now, verified; the team scopes of its state file go before that
-    // owner's next sync service reads them, and until then Team Library stays off for it.
+    // owner's next sync service reads them, and until then Team Library stays off for it. A query of the person's own
+    // that a move took out of My Queries may come back there; a team's never does.
     pub async fn delete_other_team_library_data(&self, keep: Option<TeamLibraryOwnerArg>) -> Result<(), CoreError> {
         let keep = match keep {
             Some(owner) => {
@@ -699,8 +707,9 @@ impl Core {
             .clone()
             .ok_or_else(|| CoreError::failed("ffi.no_storage", "the core was started without a storage folder"))?;
         let tasks = self.tasks.clone();
+        let saved = self.synced_saved_queries().await;
         on_runtime(&self.tasks, async move {
-            Ok(tablepro_sync_host::team_library::delete_other_team_library_data(&tasks, paths, keep).await?)
+            Ok(tablepro_sync_host::team_library::delete_other_team_library_data(&tasks, paths, saved, keep).await?)
         })
         .await
     }

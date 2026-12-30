@@ -47,9 +47,11 @@ pub(super) fn build(tab: &BrowseTab, init: &LayoutInit<'_>) -> BrowseTabWidgets 
     imp.inner_stack.set_visible_child_name("loading");
     imp.read_only_banner.set_revealed(init.read_only);
     let page_sizes = page_sizes_with(init.page_size);
+    let auto_refresh = super::auto_refresh::menu();
+    let _ = imp.auto_refresh_menu.set(auto_refresh.clone());
     for (button, menu) in [
-        (&imp.options_button, options_menu(&page_sizes)),
-        (&imp.more_button, more_menu(&page_sizes)),
+        (&imp.options_button, options_menu(&page_sizes, &auto_refresh)),
+        (&imp.more_button, more_menu(&page_sizes, &auto_refresh)),
         (&imp.json_more, json_menu(&page_sizes)),
     ] {
         crate::application::keymap::follow_menu(&menu);
@@ -76,11 +78,12 @@ pub(super) fn build(tab: &BrowseTab, init: &LayoutInit<'_>) -> BrowseTabWidgets 
 }
 
 /// The options, and what a narrow tab takes off the bar.
-fn more_menu(page_sizes: &[u64]) -> gio::Menu {
+fn more_menu(page_sizes: &[u64], auto_refresh: &gio::Menu) -> gio::Menu {
     let actions = gio::Menu::new();
     actions.append(Some(&gettext("_Filter Rows")), Some("browse.filter"));
     actions.append(Some(&gettext("Col_umns…")), Some("grid.columns"));
     actions.append(Some(&gettext("_Highlight Rules…")), Some("grid.highlight-rules"));
+    actions.append_submenu(Some(&gettext("_Auto Refresh")), auto_refresh);
     actions.append_item(&export_item());
     actions.append(Some(&gettext("_Share Result…")), Some("grid.share"));
     actions.append(Some(&gettext("_Count Rows")), Some("browse.count-rows"));
@@ -102,10 +105,11 @@ fn more_menu(page_sizes: &[u64]) -> gio::Menu {
     menu
 }
 
-fn options_menu(page_sizes: &[u64]) -> gio::Menu {
+fn options_menu(page_sizes: &[u64], auto_refresh: &gio::Menu) -> gio::Menu {
     let actions = gio::Menu::new();
     actions.append(Some(&gettext("Col_umns…")), Some("grid.columns"));
     actions.append(Some(&gettext("_Highlight Rules…")), Some("grid.highlight-rules"));
+    actions.append_submenu(Some(&gettext("_Auto Refresh")), auto_refresh);
     actions.append_item(&export_item());
     actions.append(Some(&gettext("_Share Result…")), Some("grid.share"));
     let view = gio::Menu::new();
@@ -343,13 +347,15 @@ mod tests {
     #[test]
     fn every_action_in_the_more_menu_has_an_access_key_of_its_own() {
         // A page size is a number, which takes no key.
-        crate::test_support::assert_access_keys(&more_menu(&[]));
-        crate::test_support::assert_access_keys(&options_menu(&[]));
+        let auto_refresh = gio::Menu::new();
+        crate::test_support::assert_access_keys(&more_menu(&[], &auto_refresh));
+        crate::test_support::assert_access_keys(&options_menu(&[], &auto_refresh));
     }
 
     #[test]
     fn export_shows_the_export_results_key_in_every_menu() {
-        for menu in [options_menu(&[]), more_menu(&[])] {
+        let auto_refresh = gio::Menu::new();
+        for menu in [options_menu(&[], &auto_refresh), more_menu(&[], &auto_refresh)] {
             let actions = menu.item_link(0, "section").expect("the menu's actions");
             let read = |item: i32, attribute: &str| {
                 actions
@@ -380,6 +386,7 @@ mod tests {
 
     #[test]
     fn every_width_offers_the_same_options() {
+        let auto_refresh = gio::Menu::new();
         for action in [
             "grid.columns",
             "grid.highlight-rules",
@@ -388,9 +395,20 @@ mod tests {
             "grid.wrap-text",
             "browse.page-size",
         ] {
-            for menu in [options_menu(&[1_000]), more_menu(&[1_000])] {
+            for menu in [
+                options_menu(&[1_000], &auto_refresh),
+                more_menu(&[1_000], &auto_refresh),
+            ] {
                 assert!(offers(&menu, action), "a menu lacks {action}");
             }
+        }
+        for menu in [
+            options_menu(&[1_000], &auto_refresh),
+            more_menu(&[1_000], &auto_refresh),
+        ] {
+            let actions = menu.item_link(0, "section").expect("the menu's actions");
+            let submenu = (0..actions.n_items()).find_map(|item| actions.item_link(item, "submenu"));
+            assert_eq!(submenu.as_ref(), Some(auto_refresh.upcast_ref::<gio::MenuModel>()));
         }
     }
 

@@ -51,7 +51,7 @@ final class ChatGPTCodexService: ObservableObject {
         errorMessage = nil
         authState = .signingIn
 
-        let pkce = ChatGPTCodexPKCE()
+        let pkce = OAuthPKCE()
         guard let authorizeURL = oauthClient.authorizeURL(pkce: pkce) else {
             failSignIn(AIProviderError.invalidEndpoint(ChatGPTCodex.authorizeEndpoint))
             return

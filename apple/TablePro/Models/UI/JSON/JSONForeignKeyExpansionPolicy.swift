@@ -6,27 +6,29 @@
 //
 
 import Foundation
+import TableProPluginKit
 
 struct JSONForeignKeyVisit: Hashable, Sendable {
     let table: String
+    let database: String?
     let schema: String?
-    let column: String
-    let value: String?
+    // By referenced column, so a row reached through either column of its key is the same visit.
+    let key: [String: PluginCellValue]
 
     init(table: String, schema: String?, column: String, value: String?) {
         self.table = table
+        database = nil
         self.schema = schema
-        self.column = column
-        self.value = value
+        key = [column: value.map(PluginCellValue.text) ?? .null]
     }
 
     init(ref: JSONForeignKeyRef, value: String?) {
-        self.init(
-            table: ref.referencedTable,
-            schema: ref.referencedSchema,
-            column: ref.referencedColumn,
-            value: value
-        )
+        table = ref.referencedTable
+        database = ref.referencedDatabase
+        schema = ref.referencedSchema
+        var key = [ref.referencedColumn: value.map(PluginCellValue.text) ?? .null]
+        for sibling in ref.siblings { key[sibling.referencedColumn] = sibling.value ?? .null }
+        self.key = key
     }
 }
 

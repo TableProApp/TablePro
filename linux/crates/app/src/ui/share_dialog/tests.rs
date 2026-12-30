@@ -225,6 +225,7 @@ impl Harness {
             status: receiver,
             start: watch::channel(AccountStart::Ready(account)).1,
             restored: watch::channel(true).1,
+            signed_out_by: watch::channel(None).1,
             portal: stub.url.clone(),
         };
         let window = OwnedWindow::presented(adw::Window::builder().default_width(720).default_height(800).build());

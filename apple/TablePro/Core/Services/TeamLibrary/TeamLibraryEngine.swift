@@ -36,12 +36,50 @@ nonisolated protocol TeamLibraryEngine: TeamConflictEngine, TeamEncryptionEngine
         folders: [TeamFolderArg],
         queries: [TeamQueryArg]
     ) async throws -> TeamPublishInfo
+    func removeTeamItems(
+        expectedOwner: TeamLibraryOwnerArg,
+        teamId: String,
+        items: [TeamLibraryItemRef]
+    ) async throws -> TeamPublishInfo
     func unsentTeamEdits(expectedOwner: TeamLibraryOwnerArg) async throws -> [UnsentTeamEditInfo]
     func discardTeamEdits(expectedOwner: TeamLibraryOwnerArg, teamId: String?) async throws
     func deleteTeamLibraryData(expectedOwner: TeamLibraryOwnerArg) async throws
     func teamScopeStatus(expectedOwner: TeamLibraryOwnerArg) async throws -> [TeamScopeStatusInfo]
     func importTeamLibrary(expectedOwner: TeamLibraryOwnerArg, teams: [TeamLibraryImportArg]) async throws
     func syncNow(why: PassReasonTag) async throws
+    func moveSavedQueries(
+        expectedOwner: TeamLibraryOwnerArg,
+        from: QueryPlaceTag,
+        to: QueryPlaceTag,
+        toFolder: String?,
+        items: [TeamLibraryItemRef]
+    ) async throws -> QueryMoveInfo
+    func queryMoves(expectedOwner: TeamLibraryOwnerArg) async throws -> [QueryMoveStatusInfo]
+    func answerQueryMove(
+        expectedOwner: TeamLibraryOwnerArg,
+        item: TeamLibraryItemRef,
+        from: QueryPlaceTag,
+        to: QueryPlaceTag,
+        seen: QueryMoveSeenArg?,
+        keepCopy: QueryMoveKeepTag
+    ) async throws -> Bool
+    func dismissQueryMove(
+        expectedOwner: TeamLibraryOwnerArg,
+        item: TeamLibraryItemRef,
+        from: QueryPlaceTag,
+        to: QueryPlaceTag
+    ) async throws
+    func saveTeamQueries(
+        expectedOwner: TeamLibraryOwnerArg,
+        teamId: String,
+        folders: [TeamFolderEditArg],
+        queries: [TeamQueryEditArg]
+    ) async throws -> TeamPublishInfo
+    func copyTeamItemsToMyQueries(
+        expectedOwner: TeamLibraryOwnerArg,
+        teamId: String,
+        items: [TeamLibraryItemRef]
+    ) async throws -> [TeamLibraryItemRef]
 }
 
 extension SyncService: TeamLibraryEngine {}

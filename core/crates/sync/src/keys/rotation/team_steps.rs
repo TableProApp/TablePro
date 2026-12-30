@@ -105,6 +105,9 @@ impl KeyService {
                 return Ok(None);
             }
         };
+        if !self.comes_next(av, &steps).await? {
+            return Ok(None);
+        }
         match self.rotation_standing_locked(av, &steps).await? {
             Standing::Theirs => {
                 self.drop_lost_rotation(av, &steps).await?;
@@ -117,6 +120,10 @@ impl KeyService {
             Standing::Held => return Ok(None),
             Standing::Unsent => {
                 if let Resent::Refused(code) = self.push_own_candidates(av).await? {
+                    if steps.after.is_some() {
+                        self.second_refused(&code);
+                        return Ok(None);
+                    }
                     return Err(SyncError::Rejected { code });
                 }
                 if self.rotation_standing_locked(av, &steps).await? != Standing::Ours {
@@ -124,6 +131,11 @@ impl KeyService {
                 }
             }
             Standing::Ours => {}
+        }
+        // The second change's own steps rotate the teams, under keys every teammate can follow.
+        let mut txn = self.begin().await?;
+        if self.second_steps(txn.as_mut(), av).await?.is_some() {
+            return Ok(None);
         }
         Ok(Some((av, steps)))
     }
@@ -181,6 +193,7 @@ impl KeyService {
                         KeyVersionState::Ended => TeamRow::Ended,
                     }
                 }
+                _ if self.load_team(txn, team).await?.versions().next().is_some() => TeamRow::Unjudged,
                 _ => TeamRow::Missing,
             },
         )
@@ -196,15 +209,13 @@ impl KeyService {
             }
             other => other?,
         }
-        let held = match &steps.held {
-            Some(held) => held.contains(&team),
-            // A flow an earlier build began named no teams: those whose row still names this account count.
-            None => matches!(row, TeamRow::Ok { holds: true } | TeamRow::Stopped { holds: true }),
-        };
+        let named = steps.held.as_ref().is_some_and(|held| held.contains(&team));
+        let holds = matches!(row, TeamRow::Ok { holds: true } | TeamRow::Stopped { holds: true });
         match row {
-            _ if !held => return Ok(Step::Done),
             // The team's next pull brings its row back, or its stop clears: until then this device cannot rotate it,
             // and every other holder leaves the rotation to this flow (0056, A member's account keys rotate).
+            TeamRow::Unjudged => return Ok(Step::Wait),
+            _ if !named && !holds => return Ok(Step::Done),
             TeamRow::Missing | TeamRow::Stopped { .. } => return Ok(Step::Wait),
             // The key ended here, or another holder left this account out: nothing of it is this device's to rotate.
             TeamRow::Ended | TeamRow::Ok { holds: false } => return Ok(Step::Done),
@@ -215,6 +226,10 @@ impl KeyService {
             return Ok(Step::Done);
         }
         let keys = self.team_keys(team).await?;
+        // A device recovering with R had read no team's holders when the flow began, so it named none.
+        if !named && !self.rotation_still_due(team, av, &keys, &marked).await? {
+            return Ok(Step::Done);
+        }
         if let Some((_, met_at)) = steps.retry.iter().find(|(retried, _)| *retried == team) {
             if keys.version.is_none_or(|version| version <= *met_at) {
                 return Ok(Step::Wait);
@@ -223,12 +238,47 @@ impl KeyService {
                 return Ok(Step::Done);
             }
         }
+        // Only a holder that opens the version can rotate it. The next one an owner or admin writes for this device's
+        // report brings the key back, and the step runs again only when a marked member holds it.
+        if self.team_key_lost(team).await? {
+            return Ok(Step::Retry(keys.version.unwrap_or(Version::FIRST)));
+        }
+        if self.awaits_proof(team, &marked).await? {
+            let _serial = self.serialized().await;
+            self.copy_to_new_keys(team).await?;
+            return Ok(Step::Wait);
+        }
         match self.rotate_team_owed(team, av, &marked).await {
             Err(SyncError::Rejected {
                 code: RejectedCode::CreateOnly,
             }) => Ok(Step::Retry(keys.version.unwrap_or(Version::FIRST))),
             other => other.map(|()| Step::Done),
         }
+    }
+
+    // The teams a flow named whose step has not run yet. What answers a report ends the step only once the step itself met
+    // the version it cannot open, so the report waits for it.
+    pub(crate) async fn steps_not_run(&self, txn: &mut dyn StateTxn) -> Result<Vec<TeamId>, SyncError> {
+        let mut teams = Vec::new();
+        for flow in team_step_flows(&mut *txn).await? {
+            let Some(Row::KeyPending(row)) = txn.get(&RowKey::KeyPending(flow)).await? else {
+                continue;
+            };
+            let steps = TeamSteps::decode(&row.state)?;
+            let ran = |team: &TeamId| {
+                steps.done.contains(team)
+                    || steps.stuck.contains(team)
+                    || steps.retry.iter().any(|(retried, _)| retried == team)
+            };
+            teams.extend(steps.held.iter().flatten().copied().filter(|team| !ran(team)));
+        }
+        Ok(teams)
+    }
+
+    async fn team_key_lost(&self, team: TeamId) -> Result<bool, SyncError> {
+        let _serial = self.serialized().await;
+        let mut txn = self.begin().await?;
+        self.team_key_out_of_reach(txn.as_mut(), team).await
     }
 
     // Due unless a holder of the version in force wrapped it to this account at `av` or later, by a wrap that verifies,
@@ -398,6 +448,8 @@ impl KeyService {
 enum TeamRow {
     // No row: a device whose rows went has not pulled the team again.
     Missing,
+    // No row, but the team's key objects are here: read before a recovery, and judged once the next object arrives.
+    Unjudged,
     // Stopped or held; `holds` says whether this account holds the version it stopped at.
     Stopped { holds: bool },
     Ended,
@@ -407,9 +459,9 @@ enum TeamRow {
 // Where one team's step stands after this pass.
 enum Step {
     Done,
-    // Met `create_only` while this device held the version named: waits for a pull past it.
+    // Met `create_only` while this device held the version named, or cannot open that version: waits for a pull past it.
     Retry(Version),
-    // A pull has not moved past the version a `create_only` was met at.
+    // A pull has not moved past the version named by an earlier `Retry`, or the team's row is not there to judge.
     Wait,
 }
 

@@ -292,6 +292,7 @@ fn validate(request: &ConnectRequest) -> Result<(), ConnectError> {
                 _ if tls.mode != TlsMode::Disable => return refuse(ConfigError::UnsupportedTlsMode.into()),
                 _ => {}
             }
+            credentials.check(tls.mode).map_err(DriverError::from)?;
             if let Some(route) = request.target.transport_class() {
                 options.validate(capabilities, route).map_err(DriverError::from)?;
             }
@@ -338,15 +339,15 @@ mod tests {
     use secrecy::SecretString;
     use tablepro_core::meta::ObjectKind;
     use tablepro_core::{
-        ConnectEnvironment, Credentials, DriverCapabilities, FileEndpoint, LivenessPolicy, NetworkEndpoint, TlsConfig,
-        TransportKind, WorkspaceSettings,
+        ConnectEnvironment, Credentials, DriverCapabilities, FileEndpoint, LivenessPolicy, NetworkEndpoint, SshFailure,
+        TlsConfig, TransportKind, WorkspaceSettings,
     };
-    use tablepro_ssh::{SshAuth, SshConfig, SshDestination, SshRuntimeCell, SshServices};
+    use tablepro_ssh::{SshAuth, SshConfig, SshDestination};
     use tablepro_test_support::{ConnectionScript, FakeDriver, FakeReply};
     use uuid::Uuid;
 
     use super::*;
-    use crate::connect::ConnectionMetadata;
+    use crate::connect::{ConnectionMetadata, SshTunnel, SshTunnels};
     use crate::link::CloseReport;
     use crate::operation::DefaultDeadlines;
 
@@ -355,16 +356,25 @@ mod tests {
         ..FakeDriver::NETWORK_CAPABILITIES
     };
 
+    #[derive(Debug)]
+    struct NoSsh;
+
+    impl SshTunnels for NoSsh {
+        fn open(
+            &self,
+            _config: &SshConfig,
+            _liveness: LivenessPolicy,
+            _interaction: CredentialInteraction,
+            _cancel: CancellationToken,
+        ) -> BoxFuture<'static, Result<Arc<dyn SshTunnel>, TransportError>> {
+            Box::pin(std::future::ready(Err(SshFailure::Internal.into())))
+        }
+    }
+
     fn connector() -> DriverConnector {
         let services = ConnectServices {
             environment: ConnectEnvironment::new("test"),
-            ssh: Arc::new(SshServices {
-                runtime: Arc::new(SshRuntimeCell::new(PathBuf::from("/nonexistent"))),
-                ssh_program: PathBuf::from("/nonexistent/ssh"),
-                ssh_keygen_program: PathBuf::from("/nonexistent/ssh-keygen"),
-                askpass_program: PathBuf::from("/nonexistent/tablepro-askpass"),
-                config_file: None,
-            }),
+            ssh: Arc::new(NoSsh),
             liveness: LivenessPolicy::DESKTOP,
         };
         DriverConnector::new(services, Arc::new(DefaultDeadlines::new(LivenessPolicy::DESKTOP)))
@@ -402,7 +412,7 @@ mod tests {
     }
 
     fn file() -> RequestTarget {
-        RequestTarget::File(FileEndpoint::open_existing(PathBuf::from("/srv/app.db")).unwrap())
+        RequestTarget::File(FileEndpoint::open_existing(tablepro_test_support::fake_db_path()).unwrap())
     }
 
     fn network(credentials: Credentials, tls: TlsConfig, database: Option<&str>) -> RequestTarget {
@@ -703,6 +713,35 @@ mod tests {
             ConnectError::Driver(DriverError::Config(ConfigError::AuthModeUnsupported))
         );
         assert!(driver.requests().is_empty(), "the driver was asked anyway");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_access_token_that_cannot_be_sent_safely_never_reaches_the_driver() {
+        static TOKEN: DriverCapabilities = DriverCapabilities {
+            auth_modes: &[tablepro_core::AuthMode::EntraToken],
+            ..FakeDriver::NETWORK_CAPABILITIES
+        };
+        let token = |text: &str| Credentials::AccessToken(SecretString::from(text));
+        let cases = [
+            (token("eyJ0"), TlsConfig::disabled(), ConfigError::AccessTokenNeedsTls),
+            (token(" "), TlsConfig::verify_full(), ConfigError::AccessTokenMissing),
+            (token("a b"), TlsConfig::verify_full(), ConfigError::AccessTokenInvalid),
+        ];
+        for (credentials, tls, expected) in cases {
+            let driver = Arc::new(FakeDriver::connecting(&TOKEN, cataloguing()));
+
+            let refused = establish(
+                request(driver.clone(), network(credentials, tls, None)),
+                CancellationToken::new(),
+            )
+            .await;
+
+            assert_eq!(
+                refused.unwrap_err(),
+                ConnectError::Driver(DriverError::Config(expected))
+            );
+            assert!(driver.requests().is_empty(), "the driver was asked anyway");
+        }
     }
 
     #[tokio::test(start_paused = true)]

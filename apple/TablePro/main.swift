@@ -19,6 +19,9 @@ import AppKit
 /// started opens no window, and this is the only point early enough to keep LaunchServices from
 /// registering it as a foreground app and putting it in the Dock first.
 MainActor.assumeIsolated { LaunchTracer.shared.mark(.main) }
+// A write to a connection or pipe the other side dropped then fails instead of ending the app. A thread's signal mask
+// can't do this: macOS hands the signal to any thread. Process gives each tool it starts the default back.
+signal(SIGPIPE, SIG_IGN)
 AppStorageEnvironment.bootstrap()
 MainActor.assumeIsolated { LaunchTracer.shared.mark(.storageResolved) }
 let application = NSApplication.shared

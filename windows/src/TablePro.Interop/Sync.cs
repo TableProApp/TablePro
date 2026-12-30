@@ -124,6 +124,9 @@ public enum SyncLockCause
     AccountEnded,
     Unanchored,
     PersonalStopped,
+
+    // The account's keys are ones only a newer TablePro reads, so no approval, recovery or reset is offered.
+    UpdateNeeded,
 }
 
 // This device's place in the account's end-to-end keys (core ADR 0056).

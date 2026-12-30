@@ -135,6 +135,7 @@
                     <ComboBox x:Name="AuthBox" x:Uid="AuthBox" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="AuthBox" SelectionChanged="OnAuthChanged">
                         <ComboBoxItem x:Uid="AuthPassword" Tag="Password" />
                         <ComboBoxItem x:Uid="AuthIntegrated" Tag="Integrated" />
+                        <ComboBoxItem x:Uid="AuthEntraToken" Tag="EntraToken" />
                     </ComboBox>
                     <TextBox x:Uid="UserBox" x:Name="UserBox" AutomationProperties.AutomationId="UserBox" />
                     <PasswordBox x:Uid="PasswordInput" x:Name="PasswordInput" AutomationProperties.AutomationId="PasswordInput" />

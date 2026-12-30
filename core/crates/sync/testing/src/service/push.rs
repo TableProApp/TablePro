@@ -16,7 +16,7 @@ use tablepro_sync::api::transport::{
 };
 use uuid::Uuid;
 
-use super::{Approval, FakeClient, ScopeOwner, State, StoredAnswer, StoredRecord, sealed};
+use super::{Approval, FakeClient, ScopeOwner, State, StoredAnswer, StoredRecord, applied, sealed};
 
 const MAX_CHANGES: usize = 500;
 const MAX_CHANGE_SET: usize = 10_000;
@@ -122,6 +122,17 @@ impl FakeClient {
         if change_set && applied.iter().any(Option::is_some) {
             mark_change_set(&mut state, owner, &applied);
         }
+        let wrote_version = batch
+            .changes
+            .iter()
+            .zip(&applied)
+            .any(|(change, wrote)| wrote.is_some() && change.kind.as_str() == "key.version");
+        if change_set && applied.iter().any(Option::is_some) {
+            self.bind_rows(&mut state, owner, batch, proof_key(&batch.proof));
+            if let ScopeOwner::Personal(account) = owner {
+                applied::personal_set(&mut state, account, &self.device_row, &batch.changes);
+            }
+        }
         if applied.iter().any(Option::is_some) {
             let mut answer = stored.unwrap_or(StoredAnswer {
                 digest,
@@ -136,6 +147,13 @@ impl FakeClient {
             state.idempotency.insert(slot, answer);
         }
         if let ScopeOwner::Team(team) = owner {
+            // A team's new version meets every mark set before it (0051, Teams).
+            if change_set
+                && wrote_version
+                && let Some(data) = state.teams.get_mut(&team)
+            {
+                data.rotation_due = data.due_again;
+            }
             sealed::complete(&mut state, team);
         }
         Ok(PushAnswer { outcomes })
@@ -285,6 +303,7 @@ impl FakeClient {
             Some(record) if record.fields.as_ref() == Some(patch) => (applied(Some(&record)), false),
             Some(_) => rejected(RejectedCode::CreateOnly),
             None if keeps_released(state, owner, change, bind) => rejected(RejectedCode::BadStatement),
+            None if let Err(code) = self.check_session(state, owner, change, patch, bind) => rejected(code),
             None => self.write(state, owner, change, patch, None),
         }
     }
@@ -318,6 +337,7 @@ impl FakeClient {
         if personal_data && (!self.sealed_header || change.op == ChangeOp::Delete) {
             return Err(RejectedCode::SealedRequired);
         }
+        check_quota(state, owner, change)?;
         check_case(state, owner, change)
     }
 
@@ -462,7 +482,7 @@ impl FakeClient {
     // A reset proposal (0051, Resets): kind 2 from a row the push's DPoP key makes approved, kind 3 from one it does
     // not, else `bad_statement`; and the device certificate it proposes names that key, else `writer_bound`.
     fn reset_bound(&self, state: &State, patch: &Value, bind: &Binding<'_>) -> Result<(), RejectedCode> {
-        let approved = bind.proof.is_some() && state.approved.get(&self.device_row) == bind.proof;
+        let approved = bind.proof.is_some() && state.approved_dsk(&self.device_row).as_ref() == bind.proof;
         match patch
             .get("account")
             .and_then(|account| account.get("kind"))
@@ -503,6 +523,132 @@ impl FakeClient {
             "reveal" => requester == Some(proof),
             "cancel" => requester == Some(proof) || approver == Some(proof),
             _ => false,
+        }
+    }
+
+    // The account version step and the approval session's rules (0051, Change sets, Approval sessions): one open request
+    // per row, steps and an approval only in an open session, and an approval only from the device that chose it, once
+    // the new one revealed.
+    fn check_session(
+        &self,
+        state: &State,
+        owner: ScopeOwner,
+        change: &Change,
+        patch: &Value,
+        bind: &Binding<'_>,
+    ) -> Result<(), RejectedCode> {
+        let ScopeOwner::Personal(account) = owner else {
+            return Ok(());
+        };
+        let sets_account = bind.changes.iter().any(|other| other.kind.as_str() == "key.account");
+        let id = KeyKind::parse(change.kind.as_str())
+            .ok()
+            .and_then(|kind| KeyRecordId::parse(kind, &change.record_id).ok());
+        match id {
+            Some(KeyRecordId::Account { av, .. }) if av.get() != state.current_av.get(&account).unwrap_or(&0) + 1 => {
+                Err(RejectedCode::BadStatement)
+            }
+            Some(KeyRecordId::Request { .. }) => {
+                let pending = sessions(state, account).any(|request| {
+                    request.updated_device.as_ref() == Some(&self.device_row) && open(state, account, request)
+                });
+                // N asks again under the key device of a request that ended, with its own keys; no other device may.
+                let taken = patch
+                    .get("key_device")
+                    .and_then(Value::as_str)
+                    .is_some_and(|key_device| {
+                        certified_ever(state, account, key_device)
+                            || sessions(state, account)
+                                .filter(|request| text(request, "key_device") == Some(key_device))
+                                .any(|request| {
+                                    open(state, account, request)
+                                        || ["dsk", "dek"]
+                                            .iter()
+                                            .any(|key| text(request, key) != patch.get(*key).and_then(Value::as_str))
+                                })
+                    });
+                match (pending, taken) {
+                    (true, _) => Err(RejectedCode::RequestPending),
+                    (_, true) => Err(RejectedCode::BadStatement),
+                    _ => Ok(()),
+                }
+            }
+            Some(KeyRecordId::Sas { .. }) => {
+                let request = change.record_id.split('/').next().unwrap_or_default();
+                let reveals = change.record_id.ends_with("/reveal");
+                let running = sessions(state, account)
+                    .any(|held| held.record_id == request && open(state, account, held))
+                    && (!reveals || step(state, account, request, "nonce").is_some());
+                if running {
+                    Ok(())
+                } else {
+                    Err(RejectedCode::RequestClosed)
+                }
+            }
+            Some(KeyRecordId::Device { key_device, .. }) if !sets_account && !state.unasked_approvals => {
+                let wanted = key_device.to_wire();
+                let chosen = sessions(state, account)
+                    .filter(|request| open(state, account, request))
+                    .filter(|request| text(request, "key_device") == Some(wanted.as_str()))
+                    .filter(|request| step(state, account, &request.record_id, "reveal").is_some())
+                    .filter(|request| {
+                        !request
+                            .updated_device
+                            .as_ref()
+                            .is_some_and(|row| state.removed_rows.contains(row))
+                    })
+                    .find_map(|request| step(state, account, &request.record_id, "nonce"))
+                    .and_then(|nonce| nonce.fields.as_ref())
+                    .ok_or(RejectedCode::RequestClosed)?;
+                if key_field(chosen, "dsk").as_ref() == bind.proof {
+                    Ok(())
+                } else {
+                    Err(RejectedCode::WriterBound)
+                }
+            }
+            _ => Ok(()),
+        }
+    }
+
+    // The `av` an account set reaches, and the row a change set approves, which holds its key device from then on: the
+    // request's for an approval, the caller's for a genesis, a recovery and an activation.
+    fn bind_rows(&self, state: &mut State, owner: ScopeOwner, batch: &PushBatch, proof: Option<[u8; 32]>) {
+        let ScopeOwner::Personal(account) = owner else {
+            return;
+        };
+        let reached: Option<u32> = batch
+            .changes
+            .iter()
+            .filter(|change| change.kind.as_str() == "key.account")
+            .filter_map(|change| change.record_id.rsplit('/').next()?.parse().ok())
+            .max();
+        let own_set = reached.is_some();
+        if let Some(av) = reached {
+            let current = state.current_av.entry(account).or_default();
+            *current = av.max(*current);
+        }
+        if own_set && state.held_dsk(&self.device_row) == proof {
+            return;
+        }
+        for change in batch
+            .changes
+            .iter()
+            .filter(|change| change.kind.as_str() == "key.device")
+        {
+            let ChangeOp::Write { patch, .. } = &change.op else {
+                continue;
+            };
+            let Some(dsk) = key_field(patch, "dsk") else { continue };
+            let row = if own_set {
+                (Some(dsk) == proof).then(|| self.device_row.clone())
+            } else {
+                sessions(state, account)
+                    .find(|request| request.fields.as_ref().and_then(|fields| key_field(fields, "dsk")) == Some(dsk))
+                    .and_then(|request| request.updated_device.clone())
+            };
+            if let Some(row) = row {
+                state.bind_row(row, dsk);
+            }
         }
     }
 
@@ -628,6 +774,66 @@ impl FakeClient {
     }
 }
 
+fn live<'a>(state: &'a State, account: AccountId, kind: &'a str) -> impl Iterator<Item = &'a StoredRecord> {
+    state
+        .scopes
+        .get(&ScopeOwner::Personal(account))
+        .into_iter()
+        .flat_map(|data| data.records.values())
+        .filter(move |record| record.kind.as_str() == kind && record.deleted.is_none())
+}
+
+fn sessions(state: &State, account: AccountId) -> impl Iterator<Item = &StoredRecord> {
+    live(state, account, "key.request")
+}
+
+fn step<'a>(state: &'a State, account: AccountId, request: &str, step: &str) -> Option<&'a StoredRecord> {
+    let id = format!("{request}/{step}");
+    live(state, account, "key.sas").find(|record| record.record_id == id)
+}
+
+pub(crate) fn text<'a>(record: &'a StoredRecord, member: &str) -> Option<&'a str> {
+    record.fields.as_ref()?.get(member)?.as_str()
+}
+
+fn open(state: &State, account: AccountId, request: &StoredRecord) -> bool {
+    step(state, account, &request.record_id, "cancel").is_none()
+        && !text(request, "key_device").is_some_and(|key_device| certified_ever(state, account, key_device))
+        && expires_at(request).is_some_and(|expires| state.clock_us < expires)
+        && identity(state, account, request.revision) == identity(state, account, u64::MAX)
+}
+
+// The account's IK in force at a revision. The words cover it, so a request from before a replace is over.
+fn identity(state: &State, account: AccountId, before: u64) -> Option<&str> {
+    let current = state.current_av.get(&account)?;
+    live(state, account, "key.account")
+        .filter(|record| record.revision < before)
+        .filter_map(|record| Some((record.record_id.rsplit('/').next()?.parse::<u32>().ok()?, record)))
+        .filter(|(av, _)| av <= current)
+        .max_by_key(|(av, _)| *av)
+        .and_then(|(_, record)| text(record, "ik"))
+}
+
+fn certified_ever(state: &State, account: AccountId, key_device: &str) -> bool {
+    live(state, account, "key.device").any(|record| record.record_id.split('/').nth(1) == Some(key_device))
+}
+
+// Whether a `key.device` at the account's current `av` names the DSK.
+pub(crate) fn certified_now(state: &State, account: AccountId, dsk: &[u8; 32]) -> bool {
+    let Some(av) = state.current_av.get(&account).map(u32::to_string) else {
+        return false;
+    };
+    live(state, account, "key.device").any(|record| {
+        record.record_id.rsplit('/').next() == Some(av.as_str())
+            && record
+                .fields
+                .as_ref()
+                .and_then(|fields| key_field(fields, "dsk"))
+                .as_ref()
+                == Some(dsk)
+    })
+}
+
 pub(crate) fn expires_at(record: &StoredRecord) -> Option<i64> {
     (record.kind.as_str() == "key.request").then_some(record.taken_at_us + REQUEST_LIFETIME_US)
 }
@@ -680,9 +886,9 @@ fn keeps_released(state: &State, owner: ScopeOwner, change: &Change, bind: &Bind
         return false;
     };
     let held = state
-        .approved
+        .rows
         .iter()
-        .any(|(row, held)| *held == dsk && state.rows.get(row) == Some(&account) && !state.removed_rows.contains(row));
+        .any(|(row, of)| *of == account && state.held_dsk(row) == Some(dsk) && !state.removed_rows.contains(row));
     bind.proof != Some(&dsk) && state.taken.contains(&(account, dsk)) && !held
 }
 
@@ -817,6 +1023,28 @@ fn check_sealed(state: &State, owner: ScopeOwner, kind: &str, fields: &Value) ->
         Some(current) if kv == current => Ok(()),
         _ => Err(RejectedCode::KeyVersionUnknown),
     }
+}
+
+// A new item over the team's limit. An edit of one it holds, and a deletion, always fit.
+fn check_quota(state: &State, owner: ScopeOwner, change: &Change) -> Result<(), RejectedCode> {
+    let ScopeOwner::Team(team) = owner else {
+        return Ok(());
+    };
+    let Some(limit) = state.teams.get(&team).and_then(|data| data.item_limit) else {
+        return Ok(());
+    };
+    let library = |kind: &str| matches!(kind, "library_connection" | "library_folder" | "library_query");
+    let live = state.scopes.get(&owner).map_or(0, |data| {
+        data.records
+            .values()
+            .filter(|record| record.deleted.is_none() && library(record.kind.as_str()))
+            .filter(|record| record.kind != change.kind || record.record_id != change.record_id)
+            .count()
+    });
+    if library(change.kind.as_str()) && change.op != ChangeOp::Delete && live >= limit {
+        return Err(RejectedCode::QuotaExceeded);
+    }
+    Ok(())
 }
 
 // No two team library records of one kind whose ids match once lower-cased, tombstones included.

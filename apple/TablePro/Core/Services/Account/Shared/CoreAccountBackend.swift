@@ -208,6 +208,22 @@ nonisolated internal final class CoreAccountBackend: AccountBackend, SyncAccount
         await service.accessTokenRejected(token: token)
     }
 
+    // Before the restore nothing refreshes, and an account still opening is not worth the quit's time.
+    func finishRefresh() async {
+        guard isRestored, let service = await opening.value else { return }
+        try? await service.finishRefresh()
+    }
+
+    func waitForRefresh(running: Bool) async -> Bool {
+        guard let service = await opening.value else { return false }
+        do {
+            try await service.waitForRefresh(running: running)
+            return true
+        } catch {
+            return false
+        }
+    }
+
     func applyPolicy(_ policy: ManagedPolicyArg) async {
         guard let service = await opening.value else { return }
         service.applyPolicy(policy: policy)

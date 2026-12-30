@@ -120,7 +120,8 @@ impl TableEditor {
             .into_iter()
             .filter_map(|column| usize::try_from(column).ok())
             .collect();
-        match read_paste(&source, &self.named_as_read(), &in_order, at_cell) {
+        let dialect = self.session.current_dialect();
+        match read_paste(&source, &self.named_as_read(), &in_order, at_cell, dialect.as_deref()) {
             CoreRead::Nothing => PasteRead::Nothing,
             CoreRead::TooLarge => PasteRead::TooLarge,
             CoreRead::Value(text) => PasteRead::Value { text },

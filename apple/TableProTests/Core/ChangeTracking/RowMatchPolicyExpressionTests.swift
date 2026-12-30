@@ -46,4 +46,13 @@ struct RowMatchPolicyExpressionTests {
         #expect(!prefixes.contains("SQL_VARIANT"))
         #expect(PluginMetadataRegistry.mssqlRowMatchExcludedTypePrefixes == ["SQL_VARIANT"])
     }
+
+    @Test
+    func aFloatIsMatchedByItsDouble() {
+        let policy = RowMatchPolicy(floatColumns: ["ratio"])
+        #expect(policy.matchedValue("3.1415927", for: "ratio") == "3.1415927410125732")
+        #expect(policy.matchedValue("16777216", for: "ratio") == "16777216.0")
+        #expect(policy.matchedValue("3.1415927", for: "name") == "3.1415927")
+        #expect(policy.matchedValue(.null, for: "ratio") == .null)
+    }
 }

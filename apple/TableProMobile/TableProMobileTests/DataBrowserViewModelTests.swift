@@ -436,6 +436,34 @@ struct DataBrowserViewModelTests {
         #expect(seededColumns == ["id"])
     }
 
+    // Open Table on a date key failed with ORA-01861, and the export runs the same filter on a connection of its own.
+    @Test("A seeded date key is written by the driver that runs the page, the count or the export")
+    func seededDateKeyIsTyped() async {
+        let columns = [ColumnInfo(name: "DAY", typeName: "DATE", isPrimaryKey: true, isNullable: false, ordinalPosition: 0)]
+        let driver = MockDatabaseDriver()
+        driver.typedLiteral = { value, type in "\(type)<\(value)>" }
+        driver.scriptedColumns = columns
+        let vm = DataBrowserViewModel()
+        // A full page leaves the total to the count.
+        let page = Array(repeating: ["2020-01-31"] as [String?], count: vm.pagination.pageSize)
+        driver.scriptedExecuteResults = [
+            .success(QueryResult(columns: columns, rows: page, rowsAffected: 0, executionTime: 0)),
+            .success(QueryResult(columns: [], rows: [["500"]], rowsAffected: 0, executionTime: 0))
+        ]
+        vm.attach(session: makeSession(driver: driver), table: TableInfo(name: "DAYS"), databaseType: .oracle, host: "h")
+
+        vm.seedFilters([TableFilter(columnName: "DAY", value: "2020-01-31")])
+        await vm.load(isInitial: true)
+
+        #expect(driver.executedQueries.first?.contains(#"WHERE "DAY" = DATE<2020-01-31>"#) == true)
+        #expect(driver.executedQueries.contains(#"SELECT COUNT(*) FROM "DAYS" WHERE "DAY" = DATE<2020-01-31>"#))
+
+        let exportDriver = MockDatabaseDriver()
+        exportDriver.typedLiteral = { value, type in "EXPORT \(type)<\(value)>" }
+        #expect(vm.exportSelect()?.statement(on: exportDriver)
+            == #"SELECT * FROM "DAYS" WHERE ("DAY" = EXPORT DATE<2020-01-31>)"#)
+    }
+
     @Test("A seeded key spelled in another case than its TEXT column still compares as text")
     func seededFilterAcrossCaseStaysQuoted() async {
         let columns = [
@@ -1177,14 +1205,112 @@ struct DataBrowserViewModelTests {
     func userSortKeepsTheKeyAsTiebreak() async {
         let sort = SortState(columns: [SortColumn(name: "status", ascending: false)])
         let query = await firstPageQuery(.postgresql, columns: compositeKey, sort: sort)
-        #expect(query == #"SELECT * FROM "events" ORDER BY "status" DESC, "tenant" ASC, "id" ASC LIMIT {limit} OFFSET 0"#)
+        #expect(query == #"SELECT * FROM "events" ORDER BY "status" DESC, "tenant" DESC, "id" DESC LIMIT {limit} OFFSET 0"#)
+    }
+
+    @Test("A sorted page breaks ties by the key on every SQL engine, in the last sorted column's direction", arguments: [
+        DatabaseType.mysql, .mariadb, .sqlite, .duckdb, .clickhouse, .redshift, .mssql, .oracle,
+    ])
+    func everySortedPageBreaksTies(type: DatabaseType) async throws {
+        let sort = SortState(columns: [SortColumn(name: "status", ascending: false)])
+        let query = try #require(await firstPageQuery(type, columns: compositeKey, sort: sort))
+        let order = ["status", "tenant", "id"].map { "\(SQLBuilder.quoteIdentifier($0, for: type)) DESC" }
+        #expect(query.contains("ORDER BY \(order.joined(separator: ", "))"))
+    }
+
+    @Test("A sorted table with no key keeps the user's sort alone")
+    func sortedKeylessPageKeepsTheSort() async {
+        let sort = SortState(columns: [SortColumn(name: "status", ascending: true)])
+        let columns = [ColumnInfo(name: "status", typeName: "TEXT", ordinalPosition: 0)]
+        let query = await firstPageQuery(.mysql, columns: columns, sort: sort)
+        #expect(query == "SELECT * FROM `events` ORDER BY `status` ASC LIMIT {limit} OFFSET 0")
+    }
+
+    @Test("A key whose name only looks like the sorted column's still breaks its ties")
+    func canonicallyEquivalentKeyBreaksTies() async {
+        let columns = [
+            ColumnInfo(name: "\u{E9}", typeName: "INTEGER", isPrimaryKey: true, ordinalPosition: 0),
+            ColumnInfo(name: "e\u{301}", typeName: "TEXT", ordinalPosition: 1)
+        ]
+        let sort = SortState(columns: [SortColumn(name: "e\u{301}", ascending: false)])
+        let query = await firstPageQuery(.sqlite, columns: columns, sort: sort) ?? ""
+        #expect(query.utf8.elementsEqual(
+            "SELECT * FROM \"events\" ORDER BY \"e\u{301}\" DESC, \"\u{E9}\" DESC LIMIT {limit} OFFSET 0".utf8
+        ))
+    }
+
+    @Test("An unsorted MySQL page has no ORDER BY, as before")
+    func unsortedMySQLPageHasNoOrder() async {
+        let query = await firstPageQuery(.mysql, columns: compositeKey)
+        #expect(query == "SELECT * FROM `events` LIMIT {limit} OFFSET 0")
+    }
+
+    @Test("A page of a MySQL table with an invisible key names every column, so its rows have their key")
+    func pageNamesInvisibleColumns() async {
+        let columns = [
+            ColumnInfo(name: "my_row_id", typeName: "bigint", isPrimaryKey: true, ordinalPosition: 0, isInvisible: true),
+            ColumnInfo(name: "status", typeName: "TEXT", ordinalPosition: 1)
+        ]
+        let query = await firstPageQuery(.mysql, columns: columns)
+        #expect(query == "SELECT `my_row_id`, `status` FROM `events` LIMIT {limit} OFFSET 0")
+    }
+
+    @Test("A MySQL page sorts and pages a FLOAT column by the column itself")
+    func pageSelectsWholeFloats() async {
+        let columns = [
+            ColumnInfo(name: "id", typeName: "int", isPrimaryKey: true, ordinalPosition: 0),
+            ColumnInfo(name: "f", typeName: "float", ordinalPosition: 1)
+        ]
+        let sort = SortState(columns: [SortColumn(name: "f", ascending: true)])
+        let query = await firstPageQuery(.mysql, columns: columns, sort: sort)
+        #expect(query == "SELECT *, `f` + 0e0 AS `tablepro_whole_float_f` FROM `events` "
+            + "ORDER BY `f` ASC, `id` ASC LIMIT {limit} OFFSET 0")
+    }
+
+    @Test("A FLOAT column dropped elsewhere fails one page, and the next load reads the columns again")
+    func failedPageReadsTheColumnsAgain() async {
+        let id = ColumnInfo(name: "id", typeName: "int", isPrimaryKey: true, ordinalPosition: 0)
+        let driver = MockDatabaseDriver()
+        driver.scriptedColumns = [id, ColumnInfo(name: "f", typeName: "float", ordinalPosition: 1)]
+        driver.scriptedExecuteResults = [.failure(MockDatabaseDriver.MockError.scripted)]
+        let vm = DataBrowserViewModel()
+        vm.attach(session: makeSession(driver: driver), table: TableInfo(name: "users"), databaseType: .mysql, host: "localhost")
+        await vm.load(isInitial: true)
+        #expect(vm.loadError != nil)
+
+        driver.scriptedColumns = [id]
+        driver.scriptedExecuteResults = [
+            .success(QueryResult(columns: [id], rows: [["1"]], rowsAffected: 0, executionTime: 0))
+        ]
+        await vm.load()
+        #expect(vm.loadError == nil)
+        #expect(driver.executedQueries.contains { $0.hasPrefix("SELECT * FROM `users` LIMIT") })
+    }
+
+    // A save reads the column back this way, and showed six digits again.
+    @Test("A MySQL FLOAT read back by its key is read whole")
+    func storedFloatIsReadWhole() async throws {
+        let driver = MockDatabaseDriver()
+        driver.scriptedColumns = [
+            ColumnInfo(name: "id", typeName: "int", isPrimaryKey: true, ordinalPosition: 0),
+            ColumnInfo(name: "f", typeName: "float", ordinalPosition: 1)
+        ]
+        let vm = DataBrowserViewModel()
+        vm.attach(session: makeSession(driver: driver), table: TableInfo(name: "users"), databaseType: .mysql, host: "localhost")
+        await vm.load(isInitial: true)
+        driver.scriptedExecuteResults = [
+            .success(QueryResult(columns: [], rows: [["3.1415927"]], rowsAffected: 0, executionTime: 0))
+        ]
+        #expect(try await vm.loadFullValue(driver: driver, ref: bodyRef("f"), databaseType: .mysql, schema: nil) == "3.1415927")
+        #expect(driver.executedQueries.last
+            == "SELECT `f`, `f` + 0e0 AS `tablepro_whole_float_f` FROM `users` WHERE `id` = 1 LIMIT 1")
     }
 
     @Test("A key column the user sorts by is not repeated")
     func userSortOnAKeyColumnIsNotRepeated() async {
         let sort = SortState(columns: [SortColumn(name: "id", ascending: false)])
         let query = await firstPageQuery(.postgresql, columns: compositeKey, sort: sort)
-        #expect(query == #"SELECT * FROM "events" ORDER BY "id" DESC, "tenant" ASC LIMIT {limit} OFFSET 0"#)
+        #expect(query == #"SELECT * FROM "events" ORDER BY "id" DESC, "tenant" DESC LIMIT {limit} OFFSET 0"#)
     }
 
     @Test("SQL Server orders by the whole key, and a keyless table by its first column")

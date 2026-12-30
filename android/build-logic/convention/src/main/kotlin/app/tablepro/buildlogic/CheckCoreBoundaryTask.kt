@@ -105,6 +105,7 @@ abstract class CheckCoreBoundaryTask : DefaultTask() {
 
     private companion object {
         const val DISPOSABLE = "app/tablepro/ffi/Disposable"
-        val HOLD_SECRETS = setOf("ConnectionSecrets", "FileOpenRequest", "PromptAnswer").map { "app/tablepro/ffi/$it" }
+        val HOLD_SECRETS =
+            setOf("AppSshKey", "ConnectionSecrets", "FileOpenRequest", "PromptAnswer").map { "app/tablepro/ffi/$it" }
     }
 }

@@ -9,6 +9,17 @@ import AppKit
 @MainActor
 internal final class EditorTabBarController: NSViewController {
     private let paneHost = WorkspacePaneHost()
+    private let style: EditorTabStripStyle
+
+    internal init(style: EditorTabStripStyle = .current) {
+        self.style = style
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    internal required init?(coder: NSCoder) {
+        fatalError("EditorTabBarController does not support NSCoder init")
+    }
 
     override internal func loadView() {
         let band = NSView()
@@ -18,7 +29,7 @@ internal final class EditorTabBarController: NSViewController {
         hosted.translatesAutoresizingMaskIntoConstraints = false
         band.addSubview(hosted)
         NSLayoutConstraint.activate([
-            band.heightAnchor.constraint(equalToConstant: EditorTabStripLayout.bandHeight),
+            band.heightAnchor.constraint(equalToConstant: style.bandHeight),
             hosted.leadingAnchor.constraint(equalTo: band.leadingAnchor),
             hosted.trailingAnchor.constraint(equalTo: band.trailingAnchor),
             hosted.topAnchor.constraint(equalTo: band.topAnchor),

@@ -29,6 +29,40 @@ struct RowInsertPlannerTests {
         #expect(statements == [#"INSERT INTO "people" ("name", "note") VALUES ('Ada', 'hi')"#])
     }
 
+    // Oracle's own NLS_DATE_FORMAT refuses '2020-01-31 01:00:00' with ORA-01861.
+    @Test("a new row, an edit and a delete write each value the way the driver spells its column's type")
+    func columnTypesReachTheDriver() throws {
+        let driver = MockDatabaseDriver()
+        driver.typedLiteral = { value, type in
+            switch type {
+            case "DATE": "DATE<\(value)>"
+            case "BINARY_DOUBLE": "\(value)d"
+            default: nil
+            }
+        }
+        let columns = [
+            ColumnInfo(name: "day", typeName: "DATE", isPrimaryKey: true, isNullable: false, ordinalPosition: 0),
+            ColumnInfo(name: "due", typeName: "DATE", ordinalPosition: 1),
+            ColumnInfo(name: "note", typeName: "VARCHAR2", ordinalPosition: 2)
+        ]
+        let row = PayloadRow(values: ["day": .text("2020"), "due": .null, "note": .text("a")])
+        #expect(try RowInsertPlanner.statements(
+            table: "T", schema: nil, type: .oracle, driver: driver, columns: columns, rows: [row]
+        ) == [#"INSERT INTO "T" ("day", "due", "note") VALUES (DATE<2020>, NULL, 'a')"#])
+        #expect(SQLBuilder.buildUpdate(
+            table: "T", schema: nil, type: .oracle, driver: driver, changes: [("due", "2021"), ("note", "b")],
+            primaryKeys: [("day", "2020")], columns: columns
+        ) == #"UPDATE "T" SET "due" = DATE<2021>, "note" = 'b' WHERE "day" = DATE<2020>"#)
+        #expect(SQLBuilder.buildDelete(
+            table: "T", schema: nil, type: .oracle, driver: driver, primaryKeys: [("day", "2020")], columns: columns
+        ) == #"DELETE FROM "T" WHERE "day" = DATE<2020>"#)
+        // Past the range of a NUMBER, which is what 1e200 on its own is.
+        #expect(SQLBuilder.keyPredicate(
+            [("size", "1e200")], columns: [ColumnInfo(name: "size", typeName: "BINARY_DOUBLE", ordinalPosition: 0)],
+            type: .oracle, driver: driver
+        ) == #""size" = 1e200d"#)
+    }
+
     @Test("skips an empty primary key so the database can auto-generate it")
     func skipsEmptyPrimaryKey() throws {
         let row = PayloadRow(values: ["id": .text(""), "name": .text("Ada")])

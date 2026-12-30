@@ -155,6 +155,13 @@
                     </InfoBar.ActionButton>
                 </InfoBar>
 
+                <!-- A team query's save that waits on this computer. -->
+                <InfoBar
+                    x:Name="TeamSaveBar"
+                    Margin="8,8,8,0"
+                    AutomationProperties.AutomationId="TeamSaveBar"
+                    IsOpen="False" />
+
                 <!-- The app ended without a close while this tab held a transaction, which the server then rolled back. -->
                 <InfoBar
                     x:Name="RolledBackBar"

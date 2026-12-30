@@ -136,6 +136,8 @@ final class LibPQScriptedServer: @unchecked Sendable {
         holdsCancelUntil: String? = nil
     ) throws {
         self.status = status
+        // As the app does at launch: these tests run without it.
+        signal(SIGPIPE, SIG_IGN)
         self.onQuery = onQuery
         self.answer = answer
         self.failingStatement = failingStatement

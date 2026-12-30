@@ -23,8 +23,10 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
     private var deleteFailure: CoreError?
     private var importFailure: CoreError?
     private var unsentFailure: CoreError?
+    private var teamsFailure: CoreError?
     private var ended = false
     private var teamReadGate: AsyncGate?
+    private var teamReadCount = 0
     private var passGate: AsyncGate?
     private var connectionEditGate: AsyncGate?
     private(set) var connectionPublishes: [(team: String, connections: [LibraryConnectionRecord])] = []
@@ -32,11 +34,13 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
     private var heldSecrets: [String: [TeamSecretArg]] = [:]
     private var secretsFailure: CoreError?
     private(set) var queryPublishes: [(team: String, folders: [TeamFolderArg], queries: [TeamQueryArg])] = []
+    private(set) var removals: [(team: String, items: [TeamLibraryItemRef])] = []
     private(set) var discards: [String?] = []
     private(set) var deletes = 0
     private(set) var imports: [[TeamLibraryImportArg]] = []
     private(set) var passes = 0
     private(set) var namedOwners: [TeamLibraryOwnerArg] = []
+    let moveBook = FakeQueryMoves()
     // What `FakeTeamEncryption.swift` answers with.
     let encryption = FakeTeamEncryption()
 
@@ -83,6 +87,10 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
         state.withLock { unsentFailure = error }
     }
 
+    func failTeamReads(with error: CoreError?) {
+        state.withLock { teamsFailure = error }
+    }
+
     // The next pass waits at the gate before it answers.
     func holdNextPass(at gate: AsyncGate) {
         state.withLock { passGate = gate }
@@ -92,6 +100,8 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
     func endSignIn() {
         state.withLock { ended = true }
     }
+
+    var teamReads: Int { state.withLock { teamReadCount } }
 
     // The next read of the teams waits at the gate after it took what it answers.
     func holdNextTeamRead(at gate: AsyncGate) {
@@ -121,7 +131,9 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
     func teamLibrary(expectedOwner: TeamLibraryOwnerArg) async throws -> [TeamLibraryTeamInfo] {
         try check(expectedOwner)
         try signedIn()
-        let (answer, gate) = state.withLock { () -> ([TeamLibraryTeamInfo], AsyncGate?) in
+        let (answer, gate) = try state.withLock { () throws -> ([TeamLibraryTeamInfo], AsyncGate?) in
+            if let teamsFailure { throw teamsFailure }
+            teamReadCount += 1
             let gate = teamReadGate
             teamReadGate = nil
             return (teams, gate)
@@ -186,6 +198,30 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
         return try state.withLock {
             queryPublishes.append((teamId, folders, queries))
             return try publishAnswer.get()
+        }
+    }
+
+    func removeTeamItems(
+        expectedOwner: TeamLibraryOwnerArg,
+        teamId: String,
+        items: [TeamLibraryItemRef]
+    ) async throws -> TeamPublishInfo {
+        try check(expectedOwner)
+        try signedIn()
+        return try state.withLock {
+            removals.append((teamId, items))
+            let answer = try publishAnswer.get()
+            if answer.edits > 0 {
+                teams = teams.map { team in
+                    guard team.teamId == teamId else { return team }
+                    var left = team
+                    left.items.removeAll { held in
+                        items.contains { $0.kind == held.kind && $0.id == held.id.lowercased() }
+                    }
+                    return left
+                }
+            }
+            return answer
         }
     }
 
@@ -292,9 +328,11 @@ final class TeamLibraryFixture {
     let directory: URL
     let legacy: TeamLibraryLegacyImport
     private(set) var discarded: [[String]] = []
+    private(set) var forgottenRows: [UUID] = []
     private(set) var stepUps: [StepUpChallenge] = []
     var stepUpFailure: AccountError?
     private(set) var library: TeamLibrary!
+    private(set) var savedQueryPushes = 0
 
     init(engine: FakeTeamLibraryEngine = FakeTeamLibraryEngine(), signedIn: Bool = true) async throws {
         account = try AccountFixture()
@@ -332,6 +370,11 @@ final class TeamLibraryFixture {
             account: account.services,
             legacy: legacy,
             reportDiscarded: { [weak self] in self?.discarded.append($0) },
+            forgetRowSecrets: { [weak self] in self?.forgottenRows += $0 },
+            pushSavedQueries: { [weak self] in
+                self?.savedQueryPushes += 1
+                return true
+            },
             stepUp: StepUpRetry { [weak self] challenge in
                 self?.stepUps.append(challenge)
                 if let failure = self?.stepUpFailure { throw failure }

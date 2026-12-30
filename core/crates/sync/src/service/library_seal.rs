@@ -34,7 +34,7 @@ use crate::api::transport::RejectedCode;
 pub(super) const CAPABILITY: &str = "sealed_library";
 
 // What a pinned team on a server from before sealed libraries reports.
-const SERVER_TOO_OLD: &str = "sync.server_too_old";
+pub(super) const SERVER_TOO_OLD: &str = "sync.server_too_old";
 
 pub(super) const ROTATION_DUE: &str = "sync.team_library.rotation_due";
 
@@ -122,6 +122,16 @@ pub(super) async fn holds_back(txn: &mut dyn StateTxn, row: &HeldRow) -> Result<
     })
 }
 
+// Whether the store had the item before the team's copy of it was held for its key: one missing there now is a deletion
+// the person made. A hold that kept the item out of the store leaves no fields in the floor.
+pub(super) async fn deletes_held(txn: &mut dyn StateTxn, row: &HeldRow) -> Result<bool, SyncError> {
+    if row.reason != HeldReason::AwaitingDeviceApproval || !row.record.fields.as_ref().is_some_and(is_sealed_body) {
+        return Ok(false);
+    }
+    let own = sealed::floor(txn, &row.key).await?.and_then(|floor| floor.copy);
+    Ok(own.is_some_and(|copy| !copy.deleted && copy.fields.is_some()))
+}
+
 // How a team's items go up this pass.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TeamPush {
@@ -142,6 +152,9 @@ pub(super) enum Verdict {
     Same,
     // Two writes at one revision, one of them this device's: each differing member waits for the person.
     Contest { floor: FloorCopy },
+    // Under a version past the one in force at its place: a teammate's newer copy this device can't place yet. Held as one
+    // that waits for its key, so the next snapshot judges it and no edit goes up over what the person never saw.
+    Wait,
     // Held by id. The device keeps its own copy, and writes it back when it vouches for it and its role writes.
     Keep { write_back: bool },
 }
@@ -176,6 +189,9 @@ pub(super) fn judge(
             Place::Snapshot => opened.kv <= newest,
             Place::Delta(in_force) => in_force == Some(opened.kv),
         };
+    if !counts && matches!(place, Place::Delta(in_force) if Some(opened.kv) > in_force) {
+        return Verdict::Wait;
+    }
     if !counts {
         return Verdict::Keep { write_back: false };
     }
@@ -244,11 +260,18 @@ impl ServiceSync {
         let pinned = pinned(begin(&self.state).await?.as_mut(), info.scope).await?;
         let listed = ctx.body.lists(CAPABILITY);
         let state = info.library.as_ref().map(|library| library.state);
+        // An edit from before the account's role was taken away.
+        let not_writable = TeamPush::Waits(TeamLibraryError::NotWritable.code());
+        let plain = if writes(info.role) {
+            TeamPush::Plain
+        } else {
+            not_writable
+        };
         if !listed {
             return Ok(if pinned {
                 TeamPush::Undone(SERVER_TOO_OLD)
             } else {
-                TeamPush::Plain
+                plain
             });
         }
         match state {
@@ -259,11 +282,13 @@ impl ServiceSync {
             Some(LibraryState::Off) if self.library_empty(info.scope).await? => {
                 return Ok(TeamPush::Waits(TeamLibraryError::EncryptionOff.code()));
             }
-            None | Some(LibraryState::Off) => return Ok(TeamPush::Plain),
+            None | Some(LibraryState::Off) => return Ok(plain),
         }
-        // An edit from before the account's role was taken away.
         if !writes(info.role) {
-            return Ok(TeamPush::Waits(TeamLibraryError::NotWritable.code()));
+            return Ok(not_writable);
+        }
+        if self.keys.team_needs_update(team).await? {
+            return Ok(TeamPush::Waits(self.no_key_error(team).await?.code()));
         }
         if !ctx.keys_ready || !ctx.approved {
             return Ok(TeamPush::Waits(TeamLibraryError::NotConfirmed.code()));
@@ -304,7 +329,17 @@ impl ServiceSync {
         })
     }
 
+    // An alarm about the team's key says more than the update it also waits for (0051, Key suites).
+    pub(super) async fn waits_only_for_update(&self, team: TeamId) -> Result<bool, SyncError> {
+        Ok(self.keys.team_needs_update(team).await?
+            && self.team_key_wait(team).await?.is_none()
+            && self.keys.version_behind_key_change(team).await?.is_none())
+    }
+
     pub(super) async fn no_key_error(&self, team: TeamId) -> Result<TeamLibraryError, SyncError> {
+        if self.waits_only_for_update(team).await? {
+            return Ok(TeamLibraryError::UpdateNeeded);
+        }
         if self.team_has_no_key(team).await? {
             return Ok(TeamLibraryError::NoTeamKey);
         }
@@ -370,7 +405,9 @@ impl ServiceSync {
         {
             return Ok(met);
         }
-        Ok(if self.team_has_no_key(team).await? {
+        Ok(if self.waits_only_for_update(team).await? {
+            TeamLibraryError::UpdateNeeded.code()
+        } else if self.team_has_no_key(team).await? {
             TeamLibraryError::NoTeamKey.code()
         } else {
             TeamLibraryError::NotConfirmed.code()
@@ -503,8 +540,22 @@ mod tests {
             judge(&edit, Some(&held), v(2), Place::Delta(Some(v(2))), WRITER),
             Verdict::Keep { write_back: false }
         );
+    }
+
+    #[test]
+    fn a_copy_past_the_version_in_force_at_its_place_waits_for_a_snapshot() {
+        let held = floor(1, 3, false, Some("a"));
+        let newer = opened(2, 1, "b");
+
+        for in_force in [None, Some(v(1))] {
+            assert_eq!(
+                judge(&newer, Some(&held), v(2), Place::Delta(in_force), WRITER),
+                Verdict::Wait
+            );
+        }
+        assert!(taken(&judge(&newer, Some(&held), v(2), Place::Snapshot, WRITER)));
         assert_eq!(
-            judge(&edit, None, v(2), Place::Delta(None), WRITER),
+            judge(&newer, Some(&held), v(1), Place::Snapshot, WRITER),
             Verdict::Keep { write_back: false }
         );
     }

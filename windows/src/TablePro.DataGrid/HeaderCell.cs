@@ -99,6 +99,8 @@ internal sealed partial class HeaderCell : Microsoft.UI.Xaml.Controls.Grid
 
     public DataGridView Owner => _grid;
 
+    public bool IsResizing => _dragging;
+
     public string Title => _title.Text;
 
     public SortDirection SortDirection { get; private set; }

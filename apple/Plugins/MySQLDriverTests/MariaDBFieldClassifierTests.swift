@@ -86,6 +86,11 @@ struct MariaDBFieldClassifierTests {
         }
     }
 
+    @Test("VECTOR holds bytes")
+    func vectorIsBinary() {
+        #expect(MariaDBFieldClassifier.isBinary(typeRaw: 242, charset: 63))
+    }
+
     @Test("VAR_STRING and STRING route to binary only with charset 63")
     func varStringBinaryOnlyWithBinaryCharset() {
         #expect(MariaDBFieldClassifier.isBinary(typeRaw: 253, charset: 63))

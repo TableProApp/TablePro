@@ -53,7 +53,10 @@ impl ActivityDialect for MssqlDialect {
     fn process_action_sql(&self, action: ProcessAction, process: &ServerProcess) -> Result<String, ProcessUnsupported> {
         match action {
             ProcessAction::Cancel => Err(ProcessUnsupported(action)),
-            ProcessAction::Terminate => Ok(format!("KILL {}", process.id)),
+            ProcessAction::Terminate => {
+                let id: i64 = process.id.parse().map_err(|_| ProcessUnsupported(action))?;
+                Ok(format!("KILL {id}"))
+            }
         }
     }
 
@@ -86,14 +89,26 @@ mod tests {
         assert_eq!(dialect.process_actions(), &[ProcessAction::Terminate]);
         assert_eq!(
             dialect
-                .process_action_sql(ProcessAction::Terminate, &ServerProcess::new(55))
+                .process_action_sql(ProcessAction::Terminate, &ServerProcess::new("55"))
                 .as_deref(),
             Ok("KILL 55")
         );
         assert_eq!(
-            dialect.process_action_sql(ProcessAction::Cancel, &ServerProcess::new(55)),
+            dialect.process_action_sql(ProcessAction::Cancel, &ServerProcess::new("55")),
             Err(ProcessUnsupported(ProcessAction::Cancel))
         );
+    }
+
+    #[test]
+    fn a_non_numeric_process_id_is_rejected() {
+        let dialect = dialect();
+        for id in ["", "55; DROP TABLE orders", "18f4a2"] {
+            assert_eq!(
+                dialect.process_action_sql(ProcessAction::Terminate, &ServerProcess::new(id)),
+                Err(ProcessUnsupported(ProcessAction::Terminate)),
+                "{id:?}"
+            );
+        }
     }
 
     #[test]

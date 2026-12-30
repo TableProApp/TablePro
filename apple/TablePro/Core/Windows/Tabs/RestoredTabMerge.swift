@@ -24,11 +24,13 @@ internal struct RestoredTabMerge {
     ) -> RestoredTabMerge {
         let presentIds = Set(present.map(\.id))
         let presentFiles = Set(present.compactMap(\.content.sourceFileURL))
+        let presentTeamQueries = Set(present.compactMap(\.content.teamOrigin?.rowID))
         let kept = restored.filter { tab in
             guard !presentIds.contains(tab.id), !heldElsewhere.contains(tab.id) else { return false }
-            guard let url = tab.content.sourceFileURL, presentFiles.contains(url) else { return true }
-            /// A saved buffer with unsaved text is kept beside the open one: two tabs on a file lose nothing.
-            return tab.content.isFileDirty
+            let isOpenAlready = tab.content.sourceFileURL.map(presentFiles.contains) == true
+                || tab.content.teamOrigin.map { presentTeamQueries.contains($0.rowID) } == true
+            // A saved buffer with unsaved text is kept beside the open one, so nothing is lost.
+            return !isOpenAlready || tab.content.isDocumentDirty
         }
 
         var merged = kept

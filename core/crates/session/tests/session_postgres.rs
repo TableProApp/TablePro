@@ -6,31 +6,35 @@
     reason = "the setup helpers fail a test the way the test functions themselves do"
 )]
 
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use futures::future::BoxFuture;
 use secrecy::SecretString;
 use tablepro_core::credentials::CredentialInteraction;
 use tablepro_core::statement::{GuardedStatement, Statement, StatementBuilder};
 use tablepro_core::{
     BusyReason, CallOptions, ConnectEnvironment, ConnectOptions, ConnectTarget, Connection, Credentials,
     DatabaseDriver, DriverError, ErrorCategory, ForeignKeyMode, LivenessPolicy, NetworkEndpoint, NetworkTarget,
-    RowLimit, TableRef, TlsConfig, Value, WorkspaceSettings, WriteBatch, WriteKind,
+    RowLimit, SshFailure, TableRef, TlsConfig, TransportError, Value, WorkspaceSettings, WriteBatch, WriteKind,
 };
 use tablepro_driver_postgres::{PgDriver, WORKSPACE_POOL_MAX_SIZE};
 use tablepro_net::DirectTcpTransport;
+use tablepro_session::connect::{SshTunnel, SshTunnels};
 use tablepro_session::runtime::Tasks;
 use tablepro_session::{
     ConnectRequest, ConnectServices, ConnectionLease, ConnectionMetadata, Connector, DefaultDeadlines, DriverConnector,
     LinkGeneration, MonitorSignal, NoStoredCredentials, OperationError, OperationKind, PendingSession, RequestTarget,
     Session, SessionDeps, SessionHealth,
 };
-use tablepro_ssh::{SshAuth, SshConfig, SshDestination, SshRuntimeCell, SshServices};
-use tablepro_test_fixtures::{
-    FixtureCredentials, HbaMode, OpenSshFixture, PostgresFixture, PostgresVersion, SshAuthVariant, SshKeyPair,
-    TestNetwork,
-};
+use tablepro_ssh::SshConfig;
+#[cfg(unix)]
+use tablepro_ssh::{SshAuth, SshDestination, SshRuntimeCell, SshServices};
+use tablepro_test_fixtures::{FixtureCredentials, HbaMode, PostgresFixture, PostgresVersion};
+#[cfg(unix)]
+use tablepro_test_fixtures::{OpenSshFixture, SshAuthVariant, SshKeyPair, TestNetwork};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -62,11 +66,13 @@ fn password(credentials: &FixtureCredentials) -> Credentials {
 /// SSH services that run the system client with a private config: no
 /// agent and a throwaway known_hosts. The app asks about every host key
 /// it does not know, so a test trusts its server's key first.
+#[cfg(unix)]
 struct IsolatedSsh {
     dir: tempfile::TempDir,
     services: SshServices,
 }
 
+#[cfg(unix)]
 impl IsolatedSsh {
     async fn trust(&self, sshd: &OpenSshFixture) {
         let key = sshd.host_public_key().await.expect("the server's host key");
@@ -78,6 +84,7 @@ impl IsolatedSsh {
     }
 }
 
+#[cfg(unix)]
 fn isolated_ssh() -> IsolatedSsh {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let config = dir.path().join("ssh_config");
@@ -108,15 +115,34 @@ fn isolated_ssh() -> IsolatedSsh {
     IsolatedSsh { dir, services }
 }
 
-fn connector(ssh: SshServices) -> Arc<DriverConnector> {
+fn connector(ssh: Arc<dyn SshTunnels>) -> Arc<DriverConnector> {
     Arc::new(DriverConnector::new(
         ConnectServices {
             environment: ConnectEnvironment::new("test"),
-            ssh: Arc::new(ssh),
+            ssh,
             liveness: LivenessPolicy::DESKTOP,
         },
         Arc::new(DefaultDeadlines::new(LivenessPolicy::DESKTOP)),
     ))
+}
+
+#[derive(Debug)]
+struct NoSsh;
+
+impl SshTunnels for NoSsh {
+    fn open(
+        &self,
+        _config: &SshConfig,
+        _liveness: LivenessPolicy,
+        _interaction: CredentialInteraction,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'static, Result<Arc<dyn SshTunnel>, TransportError>> {
+        Box::pin(std::future::ready(Err(SshFailure::Internal.into())))
+    }
+}
+
+fn direct_connector() -> Arc<DriverConnector> {
+    connector(Arc::new(NoSsh))
 }
 
 fn request(target: RequestTarget) -> ConnectRequest {
@@ -219,7 +245,7 @@ async fn a_release_before_13_connects() {
     let fixture = PostgresFixture::start_version(PostgresVersion::V12, HbaMode::Password)
         .await
         .expect("PostgreSQL 12");
-    let connector = connector(isolated_ssh().services);
+    let connector = direct_connector();
     let session = start(
         connector.clone(),
         establish(&connector, request(direct_target(&fixture))).await,
@@ -236,7 +262,7 @@ async fn a_release_before_13_connects() {
 #[ignore = "requires docker"]
 async fn pg_terminate_backend_next_query_succeeds() {
     let fixture = PostgresFixture::start(HbaMode::Password).await.expect("PostgreSQL");
-    let connector = connector(isolated_ssh().services);
+    let connector = direct_connector();
     let session = start(
         connector.clone(),
         establish(&connector, request(direct_target(&fixture))).await,
@@ -275,7 +301,7 @@ async fn pg_terminate_backend_next_query_succeeds() {
 #[ignore = "requires docker"]
 async fn saturated_pool_operation_busy_probe_ok_stays_online() {
     let fixture = PostgresFixture::start(HbaMode::Password).await.expect("PostgreSQL");
-    let connector = connector(isolated_ssh().services);
+    let connector = direct_connector();
     let session = start(
         connector.clone(),
         establish(&connector, request(direct_target(&fixture))).await,
@@ -336,7 +362,7 @@ async fn sleeping_backends(admin: &Arc<dyn Connection>) -> Option<i64> {
 #[ignore = "requires docker"]
 async fn run_cancellable_stops_server_statement() {
     let fixture = PostgresFixture::start(HbaMode::Password).await.expect("PostgreSQL");
-    let connector = connector(isolated_ssh().services);
+    let connector = direct_connector();
     let session = start(
         connector.clone(),
         establish(&connector, request(direct_target(&fixture))).await,
@@ -376,6 +402,7 @@ async fn run_cancellable_stops_server_statement() {
     assert!(stopped.elapsed() < Duration::from_secs(2));
 }
 
+#[cfg(unix)]
 fn ssh_target(sshd: &OpenSshFixture, postgres: &PostgresFixture, key: &Path) -> RequestTarget {
     let postgres_host = postgres.network_alias().expect("PostgreSQL on the test network");
     RequestTarget::Network {
@@ -396,10 +423,12 @@ fn ssh_target(sshd: &OpenSshFixture, postgres: &PostgresFixture, key: &Path) -> 
     }
 }
 
+#[cfg(unix)]
 fn process_alive(pid: u32) -> bool {
     Path::new(&format!("/proc/{pid}")).exists()
 }
 
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires docker"]
 async fn session_through_openssh_reconnects_after_the_master_dies() {
@@ -414,7 +443,7 @@ async fn session_through_openssh_reconnects_after_the_master_dies() {
         .expect("an OpenSSH server");
     let ssh = isolated_ssh();
     ssh.trust(&sshd).await;
-    let connector = connector(ssh.services.clone());
+    let connector = connector(Arc::new(ssh.services.clone()));
 
     let pending = establish(&connector, request(ssh_target(&sshd, &postgres, &private_key))).await;
     let first_master = pending
@@ -531,7 +560,7 @@ async fn a_database_restart_replays_reads_and_never_writes() {
     let fixture = PostgresFixture::start_restartable(HbaMode::Password)
         .await
         .expect("PostgreSQL");
-    let connector = connector(isolated_ssh().services);
+    let connector = direct_connector();
     let session = start(
         connector.clone(),
         establish(&connector, request(direct_target(&fixture))).await,

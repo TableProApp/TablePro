@@ -210,7 +210,7 @@ final class MSSQLPlugin: NSObject, TableProPlugin, DriverPlugin {
             )
         ),
         ConnectionField(id: "mssqlSchema", label: "Schema", placeholder: "dbo", defaultValue: "dbo")
-    ] + EntraAuthFields.standard(
+    ] + EntraAuthFields.browserOrToken(
         gatedBy: MSSQLConnectionOptions.AdditionalFieldKey.authMethod,
         value: MSSQLAuthMethod.entra.rawValue
     )
@@ -541,6 +541,9 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     /// offer a browser sign-in, and wrapping it in a plugin error would erase that.
     private func resolveEntraTokenIfNeeded(authMethod: MSSQLAuthMethod) async throws -> String? {
         guard authMethod == .entra else { return nil }
+        guard EntraSignInMethod(fields: config.additionalFields) == .browser else {
+            return try MSSQLAccessToken.validated(config.password)
+        }
         return try await EntraCredentialResolver.shared.accessToken(
             fields: config.additionalFields,
             session: MSSQLEntraConnectSession.shared
@@ -937,11 +940,18 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     }
 
     func executeParameterized(query: String, parameters: [PluginCellValue]) async throws -> PluginQueryResult {
-        let statement = MSSQLParameterBatch.spExecuteSql(query: query, parameters: parameters.map(Self.parameter))
-        guard !parameters.isEmpty, !statement.isEmpty else {
-            return try await execute(query: query)
-        }
-        return try await execute(query: statement.executeSqlText)
+        try await executeParameterized(query: query, parameters: parameters, context: PluginStatementContext())
+    }
+
+    func executeParameterized(
+        query: String,
+        parameters: [PluginCellValue],
+        context: PluginStatementContext
+    ) async throws -> PluginQueryResult {
+        let statement = try MSSQLParameterBatch.spExecuteSql(
+            query: query, parameters: parameters.map(Self.parameter), typeNames: context.parameterTypeNames
+        )
+        return try await execute(query: statement.isEmpty ? query : statement.executeSqlText)
     }
 
     func fetchApproximateRowCount(table: String, schema: String?) async throws -> Int? {
@@ -1104,7 +1114,12 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     }
 
     func literal(for value: PluginCellValue, valueType: String) -> String? {
-        value.asText.flatMap { MSSQLVariantType.storing($0, properties: valueType) }
+        MSSQLStatementGenerator.literal(for: value, valueType: valueType)
+    }
+
+    func valueTypeExpression(forColumn column: String, typeName: String) -> String? {
+        guard MSSQLVariantValue.isVariant(typeName: typeName) else { return nil }
+        return MSSQLVariantType.propertiesExpression(ofColumn: quoteIdentifier(column))
     }
 
     var exportCatalog: MSSQLExportCatalog {

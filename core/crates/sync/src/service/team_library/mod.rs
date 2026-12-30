@@ -4,16 +4,22 @@
 // shares it. A sign-in that ended sends and shows nothing more, checked after every await.
 
 mod again;
+mod arrivals;
 mod convert;
 mod delete;
+mod departed;
 mod encryption;
 mod envelope_life;
 mod import;
+mod ledger;
+mod moves;
 mod pass;
+mod placed;
 mod plan;
 mod publish;
 mod secrets;
 mod send;
+mod settling;
 mod shown;
 mod tunnels;
 mod turn_on;
@@ -27,7 +33,8 @@ use async_trait::async_trait;
 use tablepro_keys::encoding::{AccountId, Origin, TeamId};
 use tablepro_records::Kind;
 use tablepro_storage::{
-    StorageError, TeamLibraryItem, TeamLibraryKind, TeamLibraryLocal, TeamLibraryStore, TeamLibraryWriter,
+    StorageError, TeamLibraryDeparted, TeamLibraryItem, TeamLibraryKind, TeamLibraryLocal, TeamLibraryStore,
+    TeamLibraryWriter,
 };
 use uuid::Uuid;
 
@@ -39,19 +46,20 @@ use crate::api::adapter::RecordAdapter;
 use crate::api::error::{AdapterError, StateError, SyncError};
 use crate::api::ids::ScopeName;
 use crate::api::scopes::{Role, ScopePolicies, ScopesBody};
-use crate::api::state::{BaseRow, Row, RowRange, StateIdentity, Table};
+use crate::api::state::{BaseRow, Row, RowRange, ScopeRow, StateIdentity, Table};
 use crate::api::team_encryption::{
     TeamAccess, TeamConversion, TeamEncryption, TeamEncryptionReadiness, TeamItemDecision, TeamNamedItem,
     TeamRestartPreview,
 };
 use crate::api::team_library::{
-    SignInGuard, TeamConnection, TeamFolder, TeamItem, TeamItemRef, TeamLibraryControl, TeamLibraryError,
-    TeamLibraryImport, TeamLibraryPolicy, TeamLibraryTeam, TeamPublish, TeamQuery, TeamScopeStatus, TeamSecret,
-    UnsentTeamEdit,
+    LibraryPlace, QueryMove, QueryMoveAnswer, QueryMoveStatus, QueryMoved, SignInGuard, TeamConnection, TeamEdit,
+    TeamFolder, TeamItem, TeamItemRef, TeamLibraryControl, TeamLibraryError, TeamLibraryImport, TeamLibraryPolicy,
+    TeamLibraryTeam, TeamPublish, TeamQuery, TeamScopeStatus, TeamSecret, UnsentTeamEdit,
 };
 use crate::engine::Fence;
 
 pub use delete::keep_team_pins;
+pub use departed::keep_departed_queries;
 pub(in crate::service) use plan::with_unknown_members;
 
 pub(crate) const LIBRARY_KINDS: [TeamLibraryKind; 3] = [
@@ -70,6 +78,11 @@ pub(in crate::service) fn colliding_ids<'a>(
 // A content edit here against a teammate's deletion, which Keep Mine or Keep Theirs decides whole.
 pub(in crate::service) fn against_deletion(row: &crate::api::state::ConflictRow) -> bool {
     row.mine.is_some() && row.theirs.is_none()
+}
+
+// The same question, also once a teammate brought the item back: it still stands against no agreed copy.
+fn over_removal(row: &crate::api::state::ConflictRow) -> bool {
+    row.mine.is_some() && (row.theirs.is_none() || crate::adapters::conflict::lacks_base(row))
 }
 
 pub(crate) fn library_kind(kind: Kind) -> Option<TeamLibraryKind> {
@@ -102,6 +115,8 @@ pub(crate) struct TeamLibrarySlot {
     named_at_ms: Mutex<Option<i64>>,
     // The connections of each publish under way, from before its first pass.
     publishing: Mutex<Vec<(ScopeName, String)>>,
+    // How many iCloud passes had begun when each deletion of a move was first seen to be taken.
+    taken_at: Mutex<Vec<(TeamLibraryDeparted, u64)>>,
 }
 
 // As often as the Swift app read the profile.
@@ -439,6 +454,11 @@ fn rotation_due(body: &ScopesBody, scope: ScopeName) -> bool {
     body.scopes.iter().any(|info| info.scope == scope && info.rotation_due)
 }
 
+// Whether the team listed this account when the server last answered, by the row that stays for its unsent edits.
+fn listed(row: &ScopeRow) -> bool {
+    row.epoch.is_none() || row.role.is_some()
+}
+
 // Owners, admins and editors write the library (0051, Roles in a team scope).
 pub(in crate::service) fn writes(role: Option<Role>) -> bool {
     role.is_some_and(|role| role != Role::Member)
@@ -552,8 +572,12 @@ impl TeamLibraryControl for ServiceSync {
         team: TeamId,
         connections: Vec<TeamConnection>,
     ) -> Result<TeamPublish, SyncError> {
-        self.publish(team, |view| plan::connections(view, &connections), &connections)
-            .await
+        self.publish(
+            team,
+            |view| Ok(plan::connections(view, &connections).into()),
+            &connections,
+        )
+        .await
     }
 
     async fn publish_team_saved_queries(
@@ -562,12 +586,57 @@ impl TeamLibraryControl for ServiceSync {
         folders: Vec<TeamFolder>,
         queries: Vec<TeamQuery>,
     ) -> Result<TeamPublish, SyncError> {
-        self.publish(team, move |view| plan::saved_queries(view, &folders, &queries), &[])
-            .await
+        let plan = move |view: &plan::TeamView<'_>| {
+            Ok(plan::Plan {
+                writes: plan::saved_queries(view, &folders, &queries),
+                left_out: plan::left_to_moves(view, &folders, &queries),
+            })
+        };
+        self.publish(team, plan, &[]).await
     }
 
     async fn remove_team_items(&self, team: TeamId, items: Vec<TeamItemRef>) -> Result<TeamPublish, SyncError> {
-        self.publish(team, move |view| plan::removals(view, &items), &[]).await
+        self.publish(team, move |view| Ok(plan::removals(view, &items).into()), &[])
+            .await
+    }
+
+    async fn save_team_queries(
+        &self,
+        team: TeamId,
+        folders: Vec<TeamEdit<TeamFolder>>,
+        queries: Vec<TeamEdit<TeamQuery>>,
+    ) -> Result<TeamPublish, SyncError> {
+        self.publish(team, move |view| Ok(plan::edits(view, &folders, &queries)?.into()), &[])
+            .await
+    }
+
+    async fn team_library_item(&self, team: TeamId, item: TeamItemRef) -> Result<Option<TeamItem>, SyncError> {
+        self.item(team, &item).await
+    }
+
+    async fn move_queries(&self, request: QueryMove) -> Result<QueryMoved, SyncError> {
+        self.move_items(request).await
+    }
+
+    async fn query_moves(&self) -> Result<Vec<QueryMoveStatus>, SyncError> {
+        self.moves().await
+    }
+
+    async fn answer_query_move(&self, answer: QueryMoveAnswer) -> Result<bool, SyncError> {
+        self.answer_move(answer).await
+    }
+
+    async fn dismiss_query_move(
+        &self,
+        item: TeamItemRef,
+        from: LibraryPlace,
+        to: LibraryPlace,
+    ) -> Result<(), SyncError> {
+        self.dismiss_move(&item, from, to).await
+    }
+
+    async fn copy_team_items(&self, team: TeamId, items: Vec<TeamItemRef>) -> Result<Vec<TeamItemRef>, SyncError> {
+        self.copy_items(team, items).await
     }
 
     async fn unsent_team_edits(&self) -> Result<Vec<UnsentTeamEdit>, SyncError> {
@@ -710,7 +779,9 @@ impl ServiceSync {
         Ok(rows
             .into_iter()
             .filter_map(|row| match row {
-                Row::Scope(row) if matches!(row.scope, ScopeName::Team(_)) => Some((row.scope, row.role, row.policies)),
+                Row::Scope(row) if matches!(row.scope, ScopeName::Team(_)) && listed(&row) => {
+                    Some((row.scope, row.role, row.policies))
+                }
                 _ => None,
             })
             .collect())

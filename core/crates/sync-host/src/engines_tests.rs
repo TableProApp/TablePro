@@ -14,7 +14,7 @@ use tablepro_sync::state::SqliteStateFiles;
 use tablepro_sync_testing::FakeDeviceStore;
 use uuid::Uuid;
 
-use super::{Hosts, ServiceSlot};
+use super::{Hosts, ServiceEngine, ServiceLink, ServiceSlot};
 
 struct Quiet;
 
@@ -65,6 +65,7 @@ async fn the_query_stores_kinds_sync_their_writes_reach_the_engine_and_history_w
         store_journal: Arc::clone(&store_journal),
         team_library: None,
         secrets: None,
+        carrier: tablepro_sync::engine::QueryCarrier::icloud(),
     };
     let journal = Journal::new(Wake::new());
     let id = Uuid::new_v4();
@@ -125,6 +126,7 @@ async fn the_library_s_kinds_sync_with_its_standing_and_its_writes_reach_the_eng
         store_journal,
         team_library: None,
         secrets: None,
+        carrier: tablepro_sync::engine::QueryCarrier::icloud(),
     };
     let journal = Journal::new(Wake::new());
 
@@ -181,6 +183,7 @@ async fn saved_queries_sync_without_the_history() {
         store_journal: StoreJournal::new(),
         team_library: None,
         secrets: None,
+        carrier: tablepro_sync::engine::QueryCarrier::icloud(),
     };
 
     let found = kinds(&hosts.adapters(Provider::ICloud, None));
@@ -219,6 +222,7 @@ async fn an_engine_s_journal_hears_the_stores_once_and_leaves_with_its_engine() 
         store_journal: Arc::clone(&store_journal),
         team_library: None,
         secrets: None,
+        carrier: tablepro_sync::engine::QueryCarrier::icloud(),
     };
     let transport: Arc<dyn tablepro_sync::api::CloudKitTransport> =
         Arc::new(tablepro_sync_testing::FakeCloudKit::signed_in("_a"));
@@ -254,4 +258,72 @@ async fn a_start_that_failed_for_a_reason_that_stays_is_not_tried_again() {
         !slot.waits_for_a_call(),
         "a wake starts nothing for a failure that stays"
     );
+}
+
+// The event stream follows the app in and out of the front, and goes with the service (core ADR 0159).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_service_holds_its_stream_only_in_front_and_none_once_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = tablepro_sync_testing::FakeServer::new();
+    server.set_streams(tablepro_sync_testing::service::Streams::On);
+    let account = tablepro_keys::encoding::AccountId::from_wire("019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8").unwrap();
+    let row = tablepro_sync::api::ids::DeviceRowId("dev_phone".to_owned());
+    let categories = tablepro_sync::api::control::SyncCategories::default();
+    let device_store = Arc::new(FakeDeviceStore::new()) as Arc<dyn HostDeviceStore>;
+    let hosts = Hosts {
+        files: Arc::new(SqliteStateFiles::at(dir.path().join("sync"), Arc::clone(&device_store))),
+        device_store,
+        settings: None,
+        events: Arc::new(Quiet),
+        library: None,
+        names: tablepro_sync::adapters::library::DriverNames::Mac,
+        publisher: None,
+        history: None,
+        saved_queries: None,
+        standing: Some(Arc::new(Syncs)),
+        store_journal: StoreJournal::new(),
+        team_library: None,
+        secrets: None,
+        carrier: tablepro_sync::engine::QueryCarrier::icloud(),
+    };
+    let link = ServiceLink {
+        origin: tablepro_keys::encoding::Origin::parse("https://sync.example.com").unwrap(),
+        sign_in: "sign-in".to_owned(),
+        account,
+        device_row: row.clone(),
+        transport: Arc::new(server.client(account, row)),
+        binding: None,
+    };
+    let engine = ServiceEngine::start(
+        &hosts,
+        link,
+        categories.clone(),
+        tablepro_sync::service::ServiceMode::Personal,
+        None,
+    )
+    .await;
+    let slot = ServiceSlot::new(engine, None, None, categories);
+    let becomes = async |streams: usize| {
+        for _ in 0..500 {
+            if server.open_streams() == streams {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        false
+    };
+
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let before = server.streams_asked_at().len();
+    slot.set_in_front(true);
+    let in_front = becomes(1).await;
+    slot.set_in_front(false);
+    let behind = becomes(0).await;
+    slot.set_in_front(true);
+    let again = becomes(1).await;
+    slot.close().await;
+
+    assert_eq!(before, 0);
+    assert!(in_front && behind && again);
+    assert_eq!(server.open_streams(), 0);
 }

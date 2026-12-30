@@ -570,6 +570,14 @@
   <data name="ScriptLineNotRun" xml:space="preserve">
     <value>Not run.</value>
   </data>
+  <data name="ScriptLineCommitUnknown" xml:space="preserve">
+    <value>{0} It isn't known whether the transaction was committed. Check the data before you run it again.</value>
+    <comment>{0} is the error and that the connection was lost.</comment>
+  </data>
+  <data name="ScriptLineWriteUnknown" xml:space="preserve">
+    <value>{0} The server may have run the statement. Check the data before you run it again.</value>
+    <comment>{0} is the error and that the connection was lost.</comment>
+  </data>
   <data name="ScriptLineLostInTransaction" xml:space="preserve">
     <value>{0} This tab's connection was lost, so the server rolled back its open transaction.</value>
     <comment>{0} is the error.</comment>
@@ -1277,6 +1285,9 @@
   <data name="PasswordKeptPlaceholder" xml:space="preserve">
     <value>Saved. Type to replace it.</value>
   </data>
+  <data name="AccessTokenPlaceholder" xml:space="preserve">
+    <value>Paste a token issued for https://database.windows.net/</value>
+  </data>
   <data name="FormHasErrors" xml:space="preserve">
     <value>Fix the marked fields</value>
   </data>
@@ -1429,6 +1440,9 @@
   <data name="Error_driver_auth" xml:space="preserve">
     <value>The server refused the user name or password.</value>
   </data>
+  <data name="Error_driver_access_token_refused" xml:space="preserve">
+    <value>The server refused the access token. It may have expired. Enter a new one.</value>
+  </data>
   <data name="Error_driver_login_refused" xml:space="preserve">
     <value>The server refused the login.</value>
   </data>
@@ -1509,6 +1523,15 @@
   </data>
   <data name="Error_config_oracle_network_encryption" xml:space="preserve">
     <value>This connection requires Oracle network encryption, and the server doesn't offer it. Turn SSL/TLS on, or set Network encryption to Accepted to connect without encryption.</value>
+  </data>
+  <data name="Error_config_access_token_missing" xml:space="preserve">
+    <value>Enter the access token to sign in with.</value>
+  </data>
+  <data name="Error_config_access_token_invalid" xml:space="preserve">
+    <value>The access token has a space, a line break or a character no token has in it. Copy the whole token again.</value>
+  </data>
+  <data name="Error_config_access_token_needs_tls" xml:space="preserve">
+    <value>An access token is only sent over an encrypted connection. Choose a required SSL/TLS mode.</value>
   </data>
   <data name="Error_config_empty_host" xml:space="preserve">
     <value>Enter a host.</value>
@@ -1599,6 +1622,9 @@
   </data>
   <data name="Error_storage_document_upgrade_failed" xml:space="preserve">
     <value>An earlier TablePro wrote this file, and it couldn't be brought up to date.</value>
+  </data>
+  <data name="Error_storage_write" xml:space="preserve">
+    <value>TablePro couldn't save the file. Another program may have it open, or the disk may be full.</value>
   </data>
   <data name="Error_storage_group_name_taken" xml:space="preserve">
     <value>Another group here has this name.</value>
@@ -1713,6 +1739,9 @@
   <data name="Secret_DatabasePassword" xml:space="preserve">
     <value>Password</value>
   </data>
+  <data name="Secret_AccessToken" xml:space="preserve">
+    <value>Access token</value>
+  </data>
   <data name="Secret_SshPassword" xml:space="preserve">
     <value>SSH password</value>
   </data>
@@ -1733,6 +1762,9 @@
   </data>
   <data name="SecretRequiredTitle" xml:space="preserve">
     <value>Password required</value>
+  </data>
+  <data name="AccessTokenRequiredTitle" xml:space="preserve">
+    <value>Access token required</value>
   </data>
   <data name="SecretRequiredMessage" xml:space="preserve">
     <value>Nothing is saved for {0}. Enter it to connect.</value>
@@ -1777,6 +1809,10 @@
   <data name="SessionStateLost" xml:space="preserve">
     <value>This tab's connection was lost, so what the tab had set up is gone: {0}. Nothing was run; run again to open a new connection.</value>
     <comment>{0} is a list, such as "temporary tables, session settings".</comment>
+  </data>
+  <data name="SessionStateLeft" xml:space="preserve">
+    <value>This tab moved to “{0}”, which needs a new connection, so what the tab had set up will be gone: {1}. Nothing was run; run again to go ahead, or switch back to the old database to keep it.</value>
+    <comment>{0} is a database's name, {1} a list, such as "temporary tables, session settings".</comment>
   </data>
   <data name="SessionStateTemporaryTables" xml:space="preserve">
     <value>temporary tables</value>
@@ -2200,6 +2236,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="AuthIntegrated.Content" xml:space="preserve">
     <value>Windows authentication</value>
+  </data>
+  <data name="AuthEntraToken.Content" xml:space="preserve">
+    <value>Microsoft Entra ID access token</value>
   </data>
   <data name="ServerNameCard.Header" xml:space="preserve">
     <value>Certificate host name</value>
@@ -2702,6 +2741,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="Error_edit_unknown_enum_label" xml:space="preserve">
     <value>This isn't one of the values this column allows.</value>
+  </data>
+  <data name="Error_edit_invalid_array" xml:space="preserve">
+    <value>Enter an array, such as {a,"b,c",NULL}.</value>
   </data>
   <data name="Error_edit_not_editable" xml:space="preserve">
     <value>This value can't be edited here.</value>
@@ -3526,6 +3568,15 @@ New fingerprint: {2}</value>
   </data>
   <data name="AccountRemovedMessage" xml:space="preserve">
     <value>This computer was removed from your account. Sign in again to use it here.</value>
+  </data>
+  <data name="AccountSignedOutTitle" xml:space="preserve">
+    <value>Signed out</value>
+  </data>
+  <data name="AccountSignInRefusedMessage" xml:space="preserve">
+    <value>The server no longer accepts this sign-in. Sign in again.</value>
+  </data>
+  <data name="AccountSignedOutElsewhereMessage" xml:space="preserve">
+    <value>Signed out in another copy of TablePro.</value>
   </data>
   <data name="AccountSignInTo" xml:space="preserve">
     <value>Sign in to {0}</value>
@@ -4370,6 +4421,252 @@ New fingerprint: {2}</value>
   <data name="NewSavedFolderButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
     <value>New folder</value>
   </data>
+  <data name="SelectQueriesButton.Label" xml:space="preserve">
+    <value>Select</value>
+  </data>
+  <data name="SelectQueriesButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Select several</value>
+  </data>
+  <data name="UndoMoveCommand.Label" xml:space="preserve">
+    <value>Undo move</value>
+  </data>
+  <data name="UndoMoveCommand.KeyboardAcceleratorTextOverride" xml:space="preserve">
+    <value>Ctrl+Z</value>
+  </data>
+  <data name="RedoMoveCommand.Label" xml:space="preserve">
+    <value>Redo move</value>
+  </data>
+  <data name="RedoMoveCommand.KeyboardAcceleratorTextOverride" xml:space="preserve">
+    <value>Ctrl+Y</value>
+  </data>
+  <data name="QueryMoveUndo" xml:space="preserve">
+    <value>Undo move to {0}</value>
+    <comment>{0} is where the move went, My Queries or a team.</comment>
+  </data>
+  <data name="QueryMoveRedo" xml:space="preserve">
+    <value>Redo move to {0}</value>
+    <comment>{0} is where the move goes, My Queries or a team.</comment>
+  </data>
+  <data name="SavedQueryMenuCopyToMine" xml:space="preserve">
+    <value>Copy to My Queries</value>
+  </data>
+  <data name="SavedQueryMenuMoveStatus" xml:space="preserve">
+    <value>Show move status...</value>
+  </data>
+  <data name="SavedQueryMenuCancelMove" xml:space="preserve">
+    <value>Cancel move</value>
+  </data>
+  <data name="MyQueries" xml:space="preserve">
+    <value>My Queries</value>
+    <comment>The person's own saved queries, beside Team Library.</comment>
+  </data>
+  <data name="MyQueriesEmpty" xml:space="preserve">
+    <value>No saved queries yet.</value>
+  </data>
+  <data name="QueryMoveTitle" xml:space="preserve">
+    <value>Move “{0}” to {1}?</value>
+    <comment>{0} is a query or folder, {1} is My Queries or a team.</comment>
+  </data>
+  <data name="QueryMoveItemsTitle_one" xml:space="preserve">
+    <value>Move {0:N0} item to {1}?</value>
+    <comment>{1} is My Queries or a team.</comment>
+  </data>
+  <data name="QueryMoveItemsTitle_other" xml:space="preserve">
+    <value>Move {0:N0} items to {1}?</value>
+    <comment>{1} is My Queries or a team.</comment>
+  </data>
+  <data name="QueryMoveIntoTeam_one" xml:space="preserve">
+    <value>Everyone in {0} can see it, and editors can change it. It leaves My Queries.</value>
+    <comment>{0} is the team.</comment>
+  </data>
+  <data name="QueryMoveIntoTeam_other" xml:space="preserve">
+    <value>Everyone in {0} can see them, and editors can change them. They leave My Queries.</value>
+    <comment>{0} is the team.</comment>
+  </data>
+  <data name="QueryMoveOutOfTeam_one" xml:space="preserve">
+    <value>Everyone else in {1} loses it.</value>
+    <comment>{1} is the team.</comment>
+  </data>
+  <data name="QueryMoveOutOfTeam_other" xml:space="preserve">
+    <value>Everyone else in {1} loses them.</value>
+    <comment>{1} is the team.</comment>
+  </data>
+  <data name="QueryMoveBetweenTeams_one" xml:space="preserve">
+    <value>Everyone in {0} can see it. Everyone in {1} who isn't in {0} loses it.</value>
+    <comment>{0} is the team it goes to, {1} the one it leaves.</comment>
+  </data>
+  <data name="QueryMoveBetweenTeams_other" xml:space="preserve">
+    <value>Everyone in {0} can see them. Everyone in {1} who isn't in {0} loses them.</value>
+    <comment>{0} is the team they go to, {1} the one they leave.</comment>
+  </data>
+  <data name="QueryMoveFolderQueries_one" xml:space="preserve">
+    <value>{0:N0} query goes with the folder.</value>
+  </data>
+  <data name="QueryMoveFolderQueries_other" xml:space="preserve">
+    <value>{0:N0} queries go with the folder.</value>
+  </data>
+  <data name="QueryMoveFoldersQueries_one" xml:space="preserve">
+    <value>{0:N0} query in the folders goes with them.</value>
+  </data>
+  <data name="QueryMoveFoldersQueries_other" xml:space="preserve">
+    <value>{0:N0} queries in the folders go with them.</value>
+  </data>
+  <data name="QueryMoveHiddenAlone" xml:space="preserve">
+    <value>It's from another connection and isn't shown here.</value>
+    <comment>After "1 query goes with the folder."</comment>
+  </data>
+  <data name="QueryMoveHidden_one" xml:space="preserve">
+    <value>{0:N0} of them is from another connection and isn't shown here.</value>
+    <comment>After "12 queries go with the folder."</comment>
+  </data>
+  <data name="QueryMoveHidden_other" xml:space="preserve">
+    <value>{0:N0} of them are from other connections and aren't shown here.</value>
+    <comment>After "12 queries go with the folder."</comment>
+  </data>
+  <data name="QueryMoveCreatesKeys" xml:space="preserve">
+    <value>This also creates the team's keys. Teammates see the library once you or an admin confirms them.</value>
+  </data>
+  <data name="QueryMoveAction" xml:space="preserve">
+    <value>Move</value>
+    <comment>The button that moves saved queries to a team or to My Queries.</comment>
+  </data>
+  <data name="QueryMoveMark_Moving" xml:space="preserve">
+    <value>Moving</value>
+    <comment>Beside a query or folder that is on its way.</comment>
+  </data>
+  <data name="QueryMoveMark_Paused" xml:space="preserve">
+    <value>Move paused</value>
+    <comment>Beside a query or folder that waits for something to go on.</comment>
+  </data>
+  <data name="QueryMoveMark_TwoVersions" xml:space="preserve">
+    <value>Two versions</value>
+    <comment>Beside a query or folder that changed in one place while it moved.</comment>
+  </data>
+  <data name="QueryMoveMark_NotMoved" xml:space="preserve">
+    <value>Not moved</value>
+  </data>
+  <data name="QueryMoveMark_PutBack" xml:space="preserve">
+    <value>Put back</value>
+  </data>
+  <data name="QueryMoveNotice_NotFinished" xml:space="preserve">
+    <value>“{0}” hasn't finished moving</value>
+    <comment>{0} is a query or folder.</comment>
+  </data>
+  <data name="QueryMoveNotice_TwoVersions" xml:space="preserve">
+    <value>“{0}” has two versions</value>
+    <comment>{0} is a query or folder.</comment>
+  </data>
+  <data name="QueryMoveNotice_NotMoved" xml:space="preserve">
+    <value>“{0}” wasn't moved</value>
+    <comment>{0} is a query or folder.</comment>
+  </data>
+  <data name="QueryMoveNotice_PutBack" xml:space="preserve">
+    <value>“{0}” was put back</value>
+    <comment>{0} is a query or folder.</comment>
+  </data>
+  <data name="QueryMoveDetails" xml:space="preserve">
+    <value>Details...</value>
+  </data>
+  <data name="QueryMoveRefusedTitle_one" xml:space="preserve">
+    <value>{0:N0} item wasn't moved</value>
+  </data>
+  <data name="QueryMoveRefusedTitle_other" xml:space="preserve">
+    <value>{0:N0} items weren't moved</value>
+  </data>
+  <data name="QueryMoveKeptBothTitle" xml:space="preserve">
+    <value>Kept in both places</value>
+  </data>
+  <data name="QueryMoveKeptBothMessage" xml:space="preserve">
+    <value>The other copy was changed meanwhile, so nothing was deleted.</value>
+  </data>
+  <data name="QueryMoveWaitsTitle" xml:space="preserve">
+    <value>Not moved yet</value>
+  </data>
+  <data name="QueryMoveElsewhereTitle" xml:space="preserve">
+    <value>Moved to My Queries</value>
+  </data>
+  <data name="QueryCopyElsewhereTitle" xml:space="preserve">
+    <value>Copied to My Queries</value>
+  </data>
+  <data name="QueryMoveElsewhereMessage" xml:space="preserve">
+    <value>It shows with the connection it belongs to.</value>
+  </data>
+  <data name="QueryMoveWaitingMessage" xml:space="preserve">
+    <value>TablePro finishes the move by itself.</value>
+  </data>
+  <data name="QueryMoveBothStay" xml:space="preserve">
+    <value>Both copies stay.</value>
+  </data>
+  <data name="QueryMoveStop" xml:space="preserve">
+    <value>Stop trying</value>
+  </data>
+  <data name="QueryMoveStopMessage" xml:space="preserve">
+    <value>Stopping leaves both copies.</value>
+  </data>
+  <data name="QueryMoveKeepTitle" xml:space="preserve">
+    <value>Which “{0}” do you want to keep?</value>
+    <comment>{0} is a query or folder.</comment>
+  </data>
+  <data name="QueryMoveKeepLead" xml:space="preserve">
+    <value>It was changed in one place while it moved.</value>
+  </data>
+  <data name="QueryMoveKeepLeadBoth" xml:space="preserve">
+    <value>It was changed in both places while it moved.</value>
+  </data>
+  <data name="QueryMoveKeepAgain" xml:space="preserve">
+    <value>One of them just changed. Check them again.</value>
+  </data>
+  <data name="QueryMoveKeepIn" xml:space="preserve">
+    <value>Keep in {0}</value>
+    <comment>{0} is My Queries or a team.</comment>
+  </data>
+  <data name="QueryMoveKeepsBoth" xml:space="preserve">
+    <value>If you keep the one in {0}, {1} keeps its copy too.</value>
+    <comment>{0} and {1} are My Queries or teams.</comment>
+  </data>
+  <data name="QueryMoveNewerFields" xml:space="preserve">
+    <value>A newer version of TablePro added details that My Queries can't hold.</value>
+  </data>
+  <data name="QueryMoveCode_seat_required" xml:space="preserve">
+    <value>You need a seat on this team to change its library.</value>
+  </data>
+  <data name="QueryMoveCode_not_writable" xml:space="preserve">
+    <value>Only the team's owner, admins and editors can change its library.</value>
+  </data>
+  <data name="QueryMoveCode_id_case_collision" xml:space="preserve">
+    <value>The team has two items under this id, so TablePro can't move it.</value>
+  </data>
+  <data name="QueryMoveCode_too_large" xml:space="preserve">
+    <value>This item is too large for the team library.</value>
+  </data>
+  <data name="QueryMoveCode_quota_exceeded" xml:space="preserve">
+    <value>The team library is full.</value>
+  </data>
+  <data name="TeamSaveFailedTitle" xml:space="preserve">
+    <value>Couldn't save “{0}”</value>
+    <comment>{0} is a team's query.</comment>
+  </data>
+  <data name="TeamSaveToMine" xml:space="preserve">
+    <value>Save to My Queries...</value>
+  </data>
+  <data name="TeamSaveAsNew" xml:space="preserve">
+    <value>Save as new query...</value>
+  </data>
+  <data name="TeamSaveReadOnly" xml:space="preserve">
+    <value>You can view this query, not change it.</value>
+  </data>
+  <data name="TeamSaveNeedsSeat" xml:space="preserve">
+    <value>You need a seat on this team to save this query.</value>
+  </data>
+  <data name="TeamSaveSignIn" xml:space="preserve">
+    <value>Sign in to your TablePro account to save this query.</value>
+  </data>
+  <data name="TeamSaveWaitsTitle" xml:space="preserve">
+    <value>Not sent yet</value>
+  </data>
+  <data name="TeamSaveQueued" xml:space="preserve">
+    <value>Your changes stay on this computer until the team library answers.</value>
+  </data>
   <data name="CloseSavedQueriesButton.Label" xml:space="preserve">
     <value>Close saved queries</value>
   </data>
@@ -4894,6 +5191,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="FileEncodingFailedMessage" xml:space="preserve">
     <value>The text holds {0}, which {1} can't store, so the file was left as it was. Save as... writes UTF-8.</value>
+  </data>
+  <data name="FileChangedWhileSavingMessage" xml:space="preserve">
+    <value>Another program changed the file while it was being saved, so it was left as it is. Save as... keeps your text in a new file.</value>
   </data>
   <data name="FileReloadFailedTitle" xml:space="preserve">
     <value>Couldn't reload {0}</value>
@@ -8446,6 +8746,9 @@ New fingerprint: {2}</value>
   <data name="SyncApprovalLabel_Authentication" xml:space="preserve">
     <value>Authentication</value>
   </data>
+  <data name="SyncApprovalLabel_EntraSignIn" xml:space="preserve">
+    <value>Microsoft Entra ID sign-in</value>
+  </data>
   <data name="SyncApprovalLabel_CredentialProfile" xml:space="preserve">
     <value>Credential profile</value>
   </data>
@@ -8661,6 +8964,15 @@ New fingerprint: {2}</value>
   <data name="SyncApprovalWord_AuthWindows" xml:space="preserve">
     <value>Windows authentication</value>
   </data>
+  <data name="SyncApprovalWord_AuthEntraId" xml:space="preserve">
+    <value>Microsoft Entra ID</value>
+  </data>
+  <data name="SyncApprovalWord_EntraAccessToken" xml:space="preserve">
+    <value>Access token</value>
+  </data>
+  <data name="SyncApprovalWord_EntraBrowser" xml:space="preserve">
+    <value>Browser</value>
+  </data>
   <data name="SyncApprovalWord_TunnelKubectl" xml:space="preserve">
     <value>kubectl port-forward</value>
     <comment>A tunnel command's method. kubectl port-forward is the command's name; keep it as is.</comment>
@@ -8706,6 +9018,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="SyncStatusKeysLost" xml:space="preserve">
     <value>Keys couldn't be restored</value>
+  </data>
+  <data name="SyncStatusUpdateNeeded" xml:space="preserve">
+    <value>Update needed</value>
   </data>
   <data name="SyncUnsyncedUnreadable_one" xml:space="preserve">
     <value>{0:N0} item is in a form this version of TablePro can't read. Update TablePro to apply it.</value>
@@ -8826,6 +9141,12 @@ New fingerprint: {2}</value>
   <data name="SyncLockMessage_PersonalStopped" xml:space="preserve">
     <value>The server showed keys this computer couldn't verify, so nothing personal syncs here. Approve it again or use your recovery key.</value>
   </data>
+  <data name="SyncLockTitle_UpdateNeeded" xml:space="preserve">
+    <value>Your keys may need a newer TablePro</value>
+  </data>
+  <data name="SyncLockMessage_UpdateNeeded" xml:space="preserve">
+    <value>Your keys may have been changed by a newer version of TablePro on another device. Nothing on this computer is lost. Update TablePro on this computer to sync again. If it is already up to date, select Check again under Settings &gt; Sync &gt; End-to-end encryption.</value>
+  </data>
   <data name="SyncPolicy_PersonalSyncOff" xml:space="preserve">
     <value>Your server doesn't keep personal data, so this computer keeps its own. Your account's keys go on syncing.</value>
   </data>
@@ -8852,6 +9173,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="SyncUploadKeys_Locked" xml:space="preserve">
     <value>This computer can no longer read your account's keys. Approve it again from another device, then check again.</value>
+  </data>
+  <data name="SyncUploadKeys_UpdateTablePro" xml:space="preserve">
+    <value>Your keys may have been changed by a newer version of TablePro on another device. Update TablePro on this computer, then check again.</value>
   </data>
   <data name="SyncUploadKeys_NoDeviceStore" xml:space="preserve">
     <value>This computer has no place to keep its device keys, so it can't use TablePro Sync.</value>
@@ -8929,6 +9253,12 @@ New fingerprint: {2}</value>
   <data name="SyncUploadButton" xml:space="preserve">
     <value>Upload</value>
   </data>
+  <data name="KeysCheckAgain" xml:space="preserve">
+    <value>Check again</value>
+  </data>
+  <data name="KeysCheckedJustNow" xml:space="preserve">
+    <value>Checked just now. Try again in a minute.</value>
+  </data>
   <data name="SyncUploadCheckAgain" xml:space="preserve">
     <value>Check again</value>
   </data>
@@ -8978,7 +9308,10 @@ New fingerprint: {2}</value>
     <value>Those groups don't match your recovery key. Check them and try again.</value>
   </data>
   <data name="Error_sync_wrong_recovery_key" xml:space="preserve">
-    <value>That isn't your account's current recovery key. If you replaced it, enter the new one.</value>
+    <value>That isn't the recovery key the server has for your account. If you replaced it, enter the new one. After a server restore, it may be the one you had when the backup was made.</value>
+  </data>
+  <data name="Error_sync_keys_not_restored" xml:space="preserve">
+    <value>The server lost your newest keys in a restore. Open TablePro on an approved device to send them back, then try again. If you have none, sign out, sign in again and use the recovery key you had when the backup was made.</value>
   </data>
   <data name="Error_sync_key_device_held" xml:space="preserve">
     <value>That device is still signed in to your account. Remove it from the list first.</value>
@@ -8994,6 +9327,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="Error_sync_team_not_read" xml:space="preserve">
     <value>This computer is still reading the team from the server. Try again in a moment.</value>
+  </data>
+  <data name="Error_sync_team_key_change_first" xml:space="preserve">
+    <value>Nothing changed, because the team key has to change first. If you used your recovery key on another computer, confirm everyone there. Otherwise confirm whoever is still waiting here, or try again once the key has changed.</value>
   </data>
   <data name="Error_sync_changed" xml:space="preserve">
     <value>This changed while you were deciding. Look again, then choose.</value>
@@ -9021,6 +9357,12 @@ New fingerprint: {2}</value>
   </data>
   <data name="Error_sync_step_up_required" xml:space="preserve">
     <value>Confirm it's you, then try again.</value>
+  </data>
+  <data name="Error_sync_update_needed" xml:space="preserve">
+    <value>Your keys may have been changed by a newer version of TablePro on another device. Nothing on this computer is lost. Update TablePro on this computer to sync again. If it is already up to date, select Check again under Settings &gt; Sync &gt; End-to-end encryption.</value>
+  </data>
+  <data name="Error_sync_account_choice" xml:space="preserve">
+    <value>Another account's data on this computer waits for your choice, so your queries stay on this computer. Choose Move my data or Start empty in Settings &gt; Sync.</value>
   </data>
   <data name="Error_sync_device_not_approved" xml:space="preserve">
     <value>This computer isn't approved for your keys yet. Approve it from another device, or use your recovery key.</value>
@@ -9113,10 +9455,10 @@ New fingerprint: {2}</value>
     <value>The connections went to the team without their passwords, because password sync is off for this team or on this computer.</value>
   </data>
   <data name="Error_sync_team_library_not_confirmed" xml:space="preserve">
-    <value>The connections went to the team without their passwords, because this computer doesn't hold the team key yet. An owner or admin needs to confirm you.</value>
+    <value>Passwords and encrypted items didn't go to the team, because this computer doesn't hold the team key yet. An owner or admin needs to confirm you.</value>
   </data>
   <data name="Error_sync_team_library_rotation_due" xml:space="preserve">
-    <value>The connections went to the team without their passwords, because the team key is being changed. Publish them again once a computer that holds the key has synced.</value>
+    <value>Passwords, connections with a new password and encrypted items wait on this computer, because the team key is being changed. They go to the team by themselves once a computer that holds the key has finished that.</value>
   </data>
   <data name="Error_sync_team_library_passwords_role" xml:space="preserve">
     <value>The connections went to the team without their passwords, because your role on this team doesn't share passwords.</value>
@@ -9148,11 +9490,26 @@ New fingerprint: {2}</value>
   <data name="Error_sync_team_library_id_case_collision" xml:space="preserve">
     <value>Two Team Library items have names that differ only in case. Rename one on another device.</value>
   </data>
+  <data name="Error_sync_team_library_only_on_this_computer" xml:space="preserve">
+    <value>This query wouldn't sync outside the team, because its connection isn't in your list or stays on this computer. The team keeps its copy.</value>
+  </data>
+  <data name="Error_sync_team_library_not_in_icloud" xml:space="preserve">
+    <value>The team keeps its copy until iCloud has this query too.</value>
+  </data>
+  <data name="Error_sync_team_library_my_queries_not_synced" xml:space="preserve">
+    <value>The team keeps its copy until your own queries sync again.</value>
+  </data>
+  <data name="Error_sync_team_library_came_back" xml:space="preserve">
+    <value>This query was deleted in the other place, so TablePro put it back.</value>
+  </data>
   <data name="Error_sync_team_library_encryption_off" xml:space="preserve">
     <value>Turn on encryption for this team before you share anything with it.</value>
   </data>
   <data name="Error_sync_team_library_no_team_key" xml:space="preserve">
     <value>This team has no keys yet. Its owner creates them under Settings &gt; Sync &gt; Team keys.</value>
+  </data>
+  <data name="Error_sync_team_library_item_unreadable" xml:space="preserve">
+    <value>This computer can't open the team's copy of an item you changed. Ask a teammate to change that item and save it.</value>
   </data>
   <data name="Error_sync_team_library_sealing_undone" xml:space="preserve">
     <value>The server says this team is no longer encrypted, so TablePro sends it nothing.</value>
@@ -9175,11 +9532,29 @@ New fingerprint: {2}</value>
   <data name="Error_sync_team_library_key_ended" xml:space="preserve">
     <value>This computer can no longer use this team's key, so your edits stay on this computer. The team's owner needs to create a new team and share the items there.</value>
   </data>
+  <data name="Error_sync_team_library_rotation_blocked" xml:space="preserve">
+    <value>The team key has to change first, and that waits for someone who holds it, so your edits wait here. Update TablePro. If it is already up to date, Settings &gt; Sync &gt; Team keys says who it waits for, and what to do.</value>
+  </data>
+  <data name="Error_sync_team_library_update_needed" xml:space="preserve">
+    <value>Keys this team uses may have been changed by a newer version of TablePro, so your edits stay on this computer for now. Update TablePro. If it is already up to date, select Check again under Settings &gt; Sync &gt; Team keys.</value>
+  </data>
+  <data name="Error_sync_team_library_item_gone" xml:space="preserve">
+    <value>This item isn't there anymore. Someone may have moved or deleted it.</value>
+  </data>
+  <data name="Error_sync_team_library_item_differs" xml:space="preserve">
+    <value>A different version of this item is already there, so nothing changed.</value>
+  </data>
+  <data name="Error_sync_team_library_still_moving" xml:space="preserve">
+    <value>This item is still being moved. Try again once it has arrived.</value>
+  </data>
+  <data name="Error_sync_team_library_in_conflict" xml:space="preserve">
+    <value>This item was changed in two places. Choose which version to keep, then try again.</value>
+  </data>
   <data name="Error_sync_team_library_conversion_stalled" xml:space="preserve">
     <value>The server keeps asking for items that are already encrypted. Ask your server's administrator, then try again.</value>
   </data>
   <data name="Error_keys_suite" xml:space="preserve">
-    <value>Your keys use a format this version can't read. Update TablePro.</value>
+    <value>Some of these keys use a format this version can't read. Update TablePro. If it is already up to date, select Check again on this team's keys, or on End-to-end encryption for your own.</value>
   </data>
   <data name="Error_keys_encoding" xml:space="preserve">
     <value>Your keys couldn't be read. Try again.</value>
@@ -9328,6 +9703,9 @@ New fingerprint: {2}</value>
   <data name="SyncUploadKeysAction_Locked" xml:space="preserve">
     <value>Open end-to-end encryption</value>
   </data>
+  <data name="SyncUploadKeysAction_UpdateTablePro" xml:space="preserve">
+    <value>Open end-to-end encryption</value>
+  </data>
   <data name="SyncUploadKeysAction_NoDeviceStore" xml:space="preserve">
     <value>Upload</value>
   </data>
@@ -9430,6 +9808,9 @@ New fingerprint: {2}</value>
   <data name="KeysResetSignOutFirst" xml:space="preserve">
     <value>To reset your keys from this computer, sign out, then sign in again.</value>
   </data>
+  <data name="KeysResetUpdateFirst" xml:space="preserve">
+    <value>To reset your keys from this computer, update TablePro first.</value>
+  </data>
   <data name="KeysResetLockedSignOut" xml:space="preserve">
     <value>This computer can't reset your keys while it's locked. Sign out, then sign in again to reset them.</value>
   </data>
@@ -9442,6 +9823,9 @@ New fingerprint: {2}</value>
   <data name="KeysResetTeamsLater" xml:space="preserve">
     <value>{0} didn't get your new keys yet. TablePro sends them the next time it syncs.</value>
   </data>
+  <data name="KeysResetReplaceRecoveryKey" xml:space="preserve">
+    <value>The server may have gone back to a backup before this reset. If a teammate can't confirm you, replace your recovery key.</value>
+  </data>
   <data name="KeysResetButton" xml:space="preserve">
     <value>Reset...</value>
   </data>
@@ -9450,6 +9834,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="KeysResetCancelButton" xml:space="preserve">
     <value>Cancel reset</value>
+  </data>
+  <data name="KeysResetCancelWithKeyButton" xml:space="preserve">
+    <value>Cancel with recovery key...</value>
   </data>
   <data name="KeysResetFinishButton" xml:space="preserve">
     <value>Finish reset</value>
@@ -9901,9 +10288,6 @@ New fingerprint: {2}</value>
   <data name="TeamShowMyWordsButton" xml:space="preserve">
     <value>Show my words...</value>
   </data>
-  <data name="TeamLibraryHeader.Text" xml:space="preserve">
-    <value>Team Library</value>
-  </data>
   <data name="TeamPublishToTeamButton.Content" xml:space="preserve">
     <value>Publish to team...</value>
   </data>
@@ -9940,7 +10324,7 @@ New fingerprint: {2}</value>
     <comment>{0} is when the item last changed.</comment>
   </data>
   <data name="TeamPublishing" xml:space="preserve">
-    <value>Publishing to the team library...</value>
+    <value>Updating the team library...</value>
   </data>
   <data name="TeamPublishUnchanged" xml:space="preserve">
     <value>The team library already has these saved queries.</value>
@@ -9952,6 +10336,14 @@ New fingerprint: {2}</value>
   <data name="TeamPublished_other" xml:space="preserve">
     <value>Published {0:N0} changes to the team library.</value>
     <comment>{0} is the number of changes.</comment>
+  </data>
+  <data name="TeamPublishLeftOut_one" xml:space="preserve">
+    <value>{0:N0} item was left out because a move has it.</value>
+    <comment>{0} is a count</comment>
+  </data>
+  <data name="TeamPublishLeftOut_other" xml:space="preserve">
+    <value>{0:N0} items were left out because a move has them.</value>
+    <comment>{0} is a count</comment>
   </data>
   <data name="TeamPublishConflicts_one" xml:space="preserve">
     <value>{0:N0} change conflicts with the team's version. Choose which one the team library keeps.</value>
@@ -9969,6 +10361,27 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamSignedOut" xml:space="preserve">
     <value>The sign-in changed before the publish went out, so nothing was sent.</value>
+  </data>
+  <data name="TeamDeleteConnectionsMessage_one" xml:space="preserve">
+    <value>The connection is deleted for everyone in {1}, along with the passwords shared for it. This can't be undone.</value>
+    <comment>{0} is the number of connections, {1} the names of their teams.</comment>
+  </data>
+  <data name="TeamDeleteConnectionsMessage_other" xml:space="preserve">
+    <value>The connections are deleted for everyone in {1}, along with the passwords shared for them. This can't be undone.</value>
+    <comment>{0} is the number of connections, {1} the names of their teams.</comment>
+  </data>
+  <data name="TeamDeleteQueryMessage" xml:space="preserve">
+    <value>"{0}" will be deleted for everyone in {1}. This can't be undone.</value>
+    <comment>{0} is the saved query's name, {1} the team's.</comment>
+  </data>
+  <data name="TeamDeleteQueued" xml:space="preserve">
+    <value>The deletion isn't finished yet. TablePro finishes it once the team library answers again.</value>
+  </data>
+  <data name="TeamDeleteNotWritable" xml:space="preserve">
+    <value>Only the team's owner, admins and editors can delete from its library.</value>
+  </data>
+  <data name="TeamDeleteSignedOut" xml:space="preserve">
+    <value>The sign-in changed before the deletion finished.</value>
   </data>
   <data name="TeamUnsentConflict" xml:space="preserve">
     <value>{0} (not sent: changed on the team since)</value>
@@ -10119,10 +10532,6 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamDiscardButton" xml:space="preserve">
     <value>Discard</value>
-  </data>
-  <data name="TeamQueriesName" xml:space="preserve">
-    <value>Queries of {0}</value>
-    <comment>{0} is the team's name.</comment>
   </data>
   <data name="TeamNoQueries" xml:space="preserve">
     <value>No saved queries in this team yet.</value>
@@ -10314,11 +10723,20 @@ New fingerprint: {2}</value>
   <data name="TeamRotateButton" xml:space="preserve">
     <value>Rotate</value>
   </data>
+  <data name="TeamRotateWithout" xml:space="preserve">
+    <value>Rotate without them...</value>
+  </data>
   <data name="TeamRotateTitle" xml:space="preserve">
     <value>Rotate the team key?</value>
   </data>
   <data name="TeamRotateMessage" xml:space="preserve">
-    <value>Every confirmed member gets the new key. New passwords for this team can be saved again once it is done.</value>
+    <value>Everyone marked Confirmed gets the new key. A lost computer may have confirmed someone, so check who is marked Confirmed first. New passwords for this team can be saved again once it's done.</value>
+  </data>
+  <data name="TeamRotateWithoutTitle" xml:space="preserve">
+    <value>Rotate the team key without {0}?</value>
+  </data>
+  <data name="TeamRotateWithoutMessage" xml:space="preserve">
+    <value>They can't open anything the team shares after this until an owner or admin confirms them again, which may take a newer version of TablePro. Everyone else who is confirmed gets the new key.</value>
   </data>
   <data name="TeamReconfirmTitle" xml:space="preserve">
     <value>Confirm this device again?</value>
@@ -10340,6 +10758,10 @@ New fingerprint: {2}</value>
     <value>Stopped at version {0:N0}</value>
     <comment>{0} is the team key's version.</comment>
   </data>
+  <data name="TeamStoppedConfirmedAgain" xml:space="preserve">
+    <value>Stopped at version {0:N0}. You confirmed it again. If it stays here after it syncs, replace your recovery key.</value>
+    <comment>{0} is the team key's version.</comment>
+  </data>
   <data name="TeamStoppedAtOthers" xml:space="preserve">
     <value>Stopped at version {0:N0}. Only an owner or admin who held it can confirm it again.</value>
     <comment>{0} is the team key's version.</comment>
@@ -10354,8 +10776,11 @@ New fingerprint: {2}</value>
   <data name="TeamKeyStatus_EndedOwner" xml:space="preserve">
     <value>This computer can no longer use this team's key. Create a new team and share the items there.</value>
   </data>
+  <data name="TeamKeyStatus_UpdateNeeded" xml:space="preserve">
+    <value>Keys this team uses may have been changed by a newer version of TablePro. Update TablePro on this computer. If it is already up to date, select Check again.</value>
+  </data>
   <data name="TeamKeyStatus_StoppedCatchUp" xml:space="preserve">
-    <value>This computer couldn't check a newer version of this team's key. An owner or admin who held the version it stopped at needs to confirm this computer again in their team keys.</value>
+    <value>This computer couldn't check a newer version of this team's key. It goes on once the key is rotated by someone it trusted at the version it stopped at, usually the person who made it, or by you on another computer.</value>
   </data>
   <data name="TeamKeyStatus_RestoreWait" xml:space="preserve">
     <value>The server was restored from a backup and lost this team's newest key. This computer goes on by itself once the computer that made the key is online again.</value>
@@ -10388,10 +10813,23 @@ New fingerprint: {2}</value>
     <value>Waiting for an owner or admin to confirm you. Show them your words so they can compare.</value>
   </data>
   <data name="TeamKeyStatus_AwaitingAnotherAdmin" xml:space="preserve">
-    <value>You're this team's only owner or admin, so no one here can confirm you. In the web portal, make a member who holds the team key an admin, then show them your words.</value>
+    <value>You're this team's only owner or admin, so no one here can confirm you. In the web portal, make a member who holds the team key an admin, then show them your words. If you got back in with your recovery key, you don't need an admin. Remove anyone you don't know from the team, then replace your recovery key. You get the team key the next time a teammate who holds it syncs.</value>
   </data>
   <data name="TeamKeyStatus_RotationDue" xml:space="preserve">
     <value>A team key rotation is due. New passwords for this team wait until the key is rotated.</value>
+  </data>
+  <data name="TeamKeyStatus_RotationDueManager" xml:space="preserve">
+    <value>If you used your recovery key on another computer, confirm everyone there, and the key changes by itself. To change it from here instead, check who is on this team first. Everyone marked Confirmed gets the new key, and a lost computer may have confirmed someone.</value>
+  </data>
+  <data name="TeamKeyStatus_RotationWaits" xml:space="preserve">
+    <value>A team key rotation is due, but this version of TablePro can't read the newest keys of {0}. Update TablePro on this computer. If it is already up to date, an owner or admin can rotate the key without them.</value>
+  </data>
+  <data name="TeamKeyStatus_RotationWaitsConfirm" xml:space="preserve">
+    <value>Confirm {0} again, so the team key can change. That's needed after you or another owner or admin used a recovery key. Confirm everyone on the same computer, compare the words with each person first, and remove anyone you don't know from the team. Until then your changes to this team wait here, and a lost computer can still open what the team shares.</value>
+    <comment>{0} is one or more people's names.</comment>
+  </data>
+  <data name="TeamKeyStatus_RotationWaitsAdmin" xml:space="preserve">
+    <value>A team key change is due. The TablePro of an owner or admin finishes it the next time it syncs.</value>
   </data>
   <data name="TeamKeyStatus_Holder" xml:space="preserve">
     <value>Version {0:N0}. This computer holds the team key and can share passwords with the team.</value>
@@ -10408,6 +10846,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamMemberStatus_Alert" xml:space="preserve">
     <value>Keys changed</value>
+  </data>
+  <data name="TeamMemberStatus_UpdateNeeded" xml:space="preserve">
+    <value>May use a newer TablePro. Update this computer to share keys with this person.</value>
   </data>
   <data name="TeamRole_Owner" xml:space="preserve">
     <value>Owner</value>
@@ -11391,7 +11832,7 @@ New fingerprint: {2}</value>
     <value>An owner or admin needs to confirm you before you can use this team's library.</value>
   </data>
   <data name="TeamProblem_RotationDue" xml:space="preserve">
-    <value>Changes upload once the key change is finished. A computer that holds the key finishes it the next time it syncs.</value>
+    <value>Changes upload once the key change is finished. If they keep waiting, Settings &gt; Sync &gt; Team keys says who it waits for.</value>
   </data>
   <data name="TeamProblem_ServerTooOld" xml:space="preserve">
     <value>This server is too old for this team's encrypted library. Ask your administrator to update it.</value>
@@ -11588,6 +12029,9 @@ New fingerprint: {2}</value>
   <data name="TeamLibraryNotice_KeyEndedOwner" xml:space="preserve">
     <value>This computer can no longer use this team's key, so your edits stay on this computer. Create a new team and share the items there.</value>
   </data>
+  <data name="TeamLibraryNotice_UpdateNeeded" xml:space="preserve">
+    <value>Keys this team uses may have been changed by a newer version of TablePro, so your edits stay on this computer for now. Update TablePro. If it is already up to date, select Check again under Settings &gt; Sync &gt; Team keys.</value>
+  </data>
   <data name="TeamLibraryNotice_ItemsWaiting_one" xml:space="preserve">
     <value>This library isn't complete on this computer. {0:N0} item shows once the owner's computer has encrypted it.</value>
     <comment>{0} is the count.</comment>
@@ -11604,8 +12048,11 @@ New fingerprint: {2}</value>
     <value>{0:N0} items show once your computer has encrypted them.</value>
     <comment>{0} is the count.</comment>
   </data>
+  <data name="TeamLibraryNotice_RotationBlocked" xml:space="preserve">
+    <value>The team key has to change first, and that waits for someone who holds it, so your edits wait here. Update TablePro. If it is already up to date, Settings &gt; Sync &gt; Team keys says who it waits for, and what to do.</value>
+  </data>
   <data name="TeamLibraryNotice_RotationDue" xml:space="preserve">
-    <value>Changes upload once the key change is finished. A computer that holds the key finishes it the next time it syncs.</value>
+    <value>Changes upload once the key change is finished. If they keep waiting, Settings &gt; Sync &gt; Team keys says who it waits for.</value>
   </data>
   <data name="TeamLibraryNoticeAction_SignIn" xml:space="preserve">
     <value>Sign in...</value>
@@ -13332,5 +13779,53 @@ New fingerprint: {2}</value>
   </data>
   <data name="TitleBarTabs.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Tabs</value>
+  </data>
+  <data name="AutoRefreshTableButton.Label" xml:space="preserve">
+    <value>Auto refresh</value>
+  </data>
+  <data name="AutoRefreshTableButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Reload this table on a timer</value>
+  </data>
+  <data name="MenuAutoRefresh.Text" xml:space="preserve">
+    <value>Auto refresh</value>
+  </data>
+  <data name="MenuAutoRefresh.AccessKey" xml:space="preserve">
+    <value>A</value>
+  </data>
+  <data name="TableAutoRefreshOff" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="TableAutoRefreshFiveSeconds" xml:space="preserve">
+    <value>Every 5 seconds</value>
+  </data>
+  <data name="TableAutoRefreshTenSeconds" xml:space="preserve">
+    <value>Every 10 seconds</value>
+  </data>
+  <data name="TableAutoRefreshThirtySeconds" xml:space="preserve">
+    <value>Every 30 seconds</value>
+  </data>
+  <data name="TableAutoRefreshOneMinute" xml:space="preserve">
+    <value>Every minute</value>
+  </data>
+  <data name="TableAutoRefreshFiveMinutes" xml:space="preserve">
+    <value>Every 5 minutes</value>
+  </data>
+  <data name="TableAutoRefreshPauseDisconnected" xml:space="preserve">
+    <value>Auto refresh waits until the connection is back.</value>
+  </data>
+  <data name="TableAutoRefreshPauseOpenTransaction" xml:space="preserve">
+    <value>Auto refresh waits while a transaction is open.</value>
+  </data>
+  <data name="TableAutoRefreshPauseUnsavedChanges" xml:space="preserve">
+    <value>Auto refresh waits while there are unsaved changes.</value>
+  </data>
+  <data name="TableAutoRefreshPauseEditing" xml:space="preserve">
+    <value>Auto refresh waits while a cell is being edited.</value>
+  </data>
+  <data name="TableAutoRefreshPauseLoading" xml:space="preserve">
+    <value>Auto refresh waits while rows load.</value>
+  </data>
+  <data name="TableAutoRefreshPauseUnkeyedSelection" xml:space="preserve">
+    <value>Auto refresh waits while rows are selected in a table without a primary key.</value>
   </data>
 </root>

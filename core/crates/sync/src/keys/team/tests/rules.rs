@@ -11,12 +11,13 @@ use tablepro_keys::scope_key::{KeyRef, Start, VersionRecord};
 use uuid::Uuid;
 
 use super::{Account, TestFacts, TestKeyring, book, insert_all, origin, row, team, v, version, wrap};
+use crate::api::ids::DeviceRowId;
 use crate::api::key_flows::{MemberKeyStatus, Roster};
-use crate::api::scopes::{Role, TeamMember};
+use crate::api::scopes::{Role, StopReport, TeamMember};
 use crate::api::state::{Holder, KeyVersionState, StoppedCause};
 use crate::api::transport::RejectedCode;
 use crate::keys::team::book::{Progress, TeamEvent};
-use crate::keys::team::envelopes::{check_may_seal, check_open_kv};
+use crate::keys::team::envelopes::{check_not_due, check_open_kv, check_role_seals};
 use crate::keys::team::facts::Certificate;
 use crate::keys::team::{roster, secrets};
 
@@ -33,11 +34,11 @@ fn refusal(progress: &Progress, objects: &[KeyObject], kind: &str) -> Option<&'s
         .map(|refused| refused.error.code())
 }
 
-fn key() -> ScopeKey {
+pub(super) fn key() -> ScopeKey {
     ScopeKey::generate().unwrap()
 }
 
-fn members(entries: &[(&Account, Role)]) -> Roster {
+pub(super) fn members(entries: &[(&Account, Role)]) -> Roster {
     let members = entries
         .iter()
         .map(|(account, role)| TeamMember {
@@ -608,6 +609,119 @@ async fn a_wrap_a_removed_device_signs_after_a_rotation_named_its_accounts_later
     assert_eq!(refusal(&progress, &injected, "key.version"), Some("keys.not_holder"));
 }
 
+// 0100: this device joined version 1 with none of its keys, which its account wrapped to A under `av` 1 before it moved
+// to `av` 3. A's version 2 lets it back in. One that no holder signed, one still short of its wrap, and a restart do not.
+#[tokio::test]
+async fn a_device_that_opens_nothing_of_its_version_goes_up_only_the_chain_a_new_one_would() {
+    let (a, m, mut me) = (
+        Account::generated(1, 1),
+        Account::generated(2, 1),
+        Account::generated(3, 1),
+    );
+    for av in [2, 3] {
+        me.keys
+            .insert(av, tablepro_keys::keys::AccountKeys::generate().unwrap());
+        me.sign_rotation(av);
+    }
+    let mut facts = TestFacts::default();
+    facts.know(&a, 1);
+    facts.know(&m, 1);
+    facts.know(&me, 3);
+    let mut device = me.clone();
+    device.keys.remove(&1);
+    let keyring = TestKeyring { account: device };
+    let (one, two) = (key(), key());
+    let first = version(1, Start::Over, &one, None, (&me, 1), &[(&me, 1), (&a, 1)]);
+    let next = |signer, start| {
+        let below = (start == Start::Next).then_some(&one);
+        version(2, start, &two, below, (signer, 1), &[(signer, 1), (&me, 3)])
+    };
+    let no_wrap = version(2, Start::Next, &two, Some(&one), (&a, 1), &[(&a, 1)]);
+    let mut over_later = no_wrap.clone();
+    over_later.extend(version(3, Start::Over, &key(), None, (&a, 1), &[(&a, 1), (&me, 3)]));
+    for (above, holders) in [
+        (next(&a, Start::Next), true, false),
+        (next(&m, Start::Next), false, false),
+        (no_wrap, false, false),
+        (over_later, false, true),
+        (next(&a, Start::Over), false, true),
+        (Vec::new(), false, true),
+    ]
+    .into_iter()
+    // An approval imports the version with no holders.
+    .flat_map(|case| [(case.clone(), vec![me.holder(1)]), (case, Vec::new())])
+    {
+        let (above, takes, leaves) = above;
+        let mut held = row(1, &holders, KeyVersionState::Ok);
+        held.record = first
+            .iter()
+            .find_map(KeyObject::version_record)
+            .unwrap()
+            .digest(&origin())
+            .unwrap();
+        let mut team = book(&me, Some(held));
+        insert_all(&mut team, &first);
+        insert_all(&mut team, &above);
+        assert!(secrets::out_of_reach(&keyring, &team, &mut facts).await.unwrap());
+
+        let progress = team.rejoin(&mut facts).await.unwrap();
+
+        assert_eq!(progress.is_none(), leaves, "{above:?}");
+        let row = team.row().unwrap();
+        assert_eq!(
+            (row.version, row.state),
+            (v(if takes { 2 } else { 1 }), KeyVersionState::Ok)
+        );
+        assert_eq!(
+            secrets::out_of_reach(&keyring, &team, &mut facts).await.unwrap(),
+            !takes
+        );
+        assert!(progress.is_none_or(|progress| progress.refused.is_empty()));
+    }
+}
+
+// 0100: the version it goes up to is wrapped to the keys it left too, and the one above starts over.
+#[tokio::test]
+async fn a_device_that_opens_nothing_of_the_next_version_either_leaves_a_restart_above_it_to_advancing() {
+    let (a, mut me) = (Account::generated(1, 1), Account::generated(3, 1));
+    for av in [2, 3] {
+        me.keys
+            .insert(av, tablepro_keys::keys::AccountKeys::generate().unwrap());
+        me.sign_rotation(av);
+    }
+    let mut facts = TestFacts::default();
+    facts.know(&a, 1);
+    facts.know(&me, 3);
+    let mut device = me.clone();
+    device.keys.remove(&1);
+    let keyring = TestKeyring { account: device };
+    let (one, two) = (key(), key());
+    let first = version(1, Start::Over, &one, None, (&me, 1), &[(&me, 1), (&a, 1)]);
+    let mut held = row(1, &[me.holder(1), a.holder(1)], KeyVersionState::Ok);
+    held.record = first
+        .iter()
+        .find_map(KeyObject::version_record)
+        .unwrap()
+        .digest(&origin())
+        .unwrap();
+    let mut team = book(&me, Some(held));
+    insert_all(&mut team, &first);
+    insert_all(
+        &mut team,
+        &version(2, Start::Next, &two, Some(&one), (&a, 1), &[(&a, 1), (&me, 1)]),
+    );
+    insert_all(
+        &mut team,
+        &version(3, Start::Over, &key(), None, (&a, 1), &[(&a, 1), (&me, 3)]),
+    );
+
+    assert!(team.rejoin(&mut facts).await.unwrap().is_some());
+
+    assert_eq!(team.row().unwrap().version, v(2));
+    assert!(secrets::out_of_reach(&keyring, &team, &mut facts).await.unwrap());
+    assert!(team.rejoin(&mut facts).await.unwrap().is_none());
+}
+
 // 0108, 0064: the chain ends at another account's restart, so a device whose account held the version below never
 // joins at or above the restart, and refuses it as a device that held that version does.
 #[tokio::test]
@@ -970,10 +1084,10 @@ fn a_team_due_a_rotation_holds_new_envelopes_and_a_plain_member_writes_none() {
         other => format!("{other:?}"),
     };
 
-    assert_eq!(code(check_may_seal(Some(&due), false)), "rotation_due");
-    assert_eq!(code(check_may_seal(Some(&editor), true)), "rotation_due");
-    assert_eq!(code(check_may_seal(Some(&member), false)), "role");
-    assert!(check_may_seal(Some(&editor), false).is_ok());
+    assert_eq!(code(check_not_due(Some(&due), false)), "rotation_due");
+    assert_eq!(code(check_not_due(Some(&editor), true)), "rotation_due");
+    assert_eq!(code(check_role_seals(Some(&member))), "role");
+    assert!(check_not_due(Some(&editor), false).is_ok() && check_role_seals(Some(&editor)).is_ok());
 }
 
 #[tokio::test]
@@ -1114,6 +1228,30 @@ async fn a_team_due_after_a_members_own_account_rotation_is_left_to_its_review_a
             .await
             .unwrap()
     );
+    // M's device reported that it cannot open a version. An older one than the version in force gives the rotation up too:
+    // the device never got past it.
+    let report = |account, version| StopReport {
+        account,
+        device: DeviceRowId("dev_m".to_owned()),
+        version: v(version),
+    };
+    for (reports, left) in [
+        (vec![report(t.m.id, 6)], false),
+        (vec![report(t.m.id, 5)], false),
+        (vec![report(t.m.id, 7)], true),
+        (vec![report(t.a.id, 6)], true),
+    ] {
+        let mut roster = on_roster.clone();
+        roster.stopped = reports;
+        assert_eq!(
+            roster::rotation_left_to_a_member(&team, &mut t.facts, &roster)
+                .await
+                .unwrap(),
+            left,
+            "{:?}",
+            roster.stopped
+        );
+    }
     // M's other devices wait for the one that ran the review too; the pins refusing the certificate holds nothing back.
     t.facts.alert(&t.m, 2);
     assert!(

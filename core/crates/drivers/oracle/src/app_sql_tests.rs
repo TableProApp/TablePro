@@ -291,6 +291,11 @@ fn a_written_value_never_hangs_on_the_sessions_formats() {
             "2024-01-02 03:04:05",
             "TO_TIMESTAMP_TZ('2024-01-02 03:04:05', 'SYYYY-MM-DD HH24:MI:SS.FFTZH:TZM')",
         ),
+        (
+            "TIMESTAMP(6) WITH TIME ZONE",
+            "2024-01-02",
+            "TO_TIMESTAMP_TZ('2024-01-02', 'SYYYY-MM-DD HH24:MI:SS.FFTZH:TZM')",
+        ),
         ("BINARY_DOUBLE", "nan", "BINARY_DOUBLE_NAN"),
         ("VARCHAR2(20)", "00123", "'00123'"),
         ("NVARCHAR2(20)", "it's", "N'it''s'"),
@@ -298,6 +303,8 @@ fn a_written_value_never_hangs_on_the_sessions_formats() {
         ("NVARCHAR2(20)", "😀", "UNISTR('\\D83D\\DE00')"),
         ("NCLOB", "é", "TO_NCLOB(UNISTR('\\00E9'))"),
         ("DATE", "not a date", "'not a date'"),
+        ("DATE", "31-12-24", "'31-12-24'"),
+        ("TIMESTAMP(6)", "1-2-2024 10:00", "'1-2-2024 10:00'"),
     ] {
         assert_eq!(
             inserted(type_name, typed),

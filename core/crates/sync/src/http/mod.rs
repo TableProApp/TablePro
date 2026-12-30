@@ -4,6 +4,7 @@
 
 mod account;
 mod errors;
+mod events;
 mod wire;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -18,6 +19,7 @@ use tablepro_cloud_api::{ApiError, StepUpChallenge, dpop_nonce, dpop_nonce_chall
 use tablepro_keys::dpop::{DpopRequest, proof as dpop_proof};
 use tablepro_keys::encoding::{AccountId, KeyDeviceId, Origin, TeamId, Version};
 
+use crate::api::events::{EventStream, NoStream};
 use crate::api::ids::{Cursor, DeviceRowId, ScopeName};
 use crate::api::scopes::{ScopesAnswer, SignInMethod};
 use crate::api::transport::{
@@ -41,6 +43,8 @@ const IF_KEY_DEVICE: &str = "If-Key-Device";
 const SEALED_RECORDS: &str = "TablePro-Sealed-Records";
 // And names itself as one that reads a team's sealed library, without which the server hides such a team (0152).
 const SEALED_LIBRARY: &str = "TablePro-Sealed-Library";
+// The key suites this build reads, comma-separated. It keeps an object of any other for its update (0051, Key suites).
+const KEY_SUITES: &str = "TablePro-Key-Suites";
 const KEY_DEVICE: &str = "Key-Device";
 
 // A page or a push keeps going while its bytes move, so a slow link still syncs and a stalled one fails: its answer
@@ -242,7 +246,10 @@ impl HttpTransport {
     }
 
     async fn token(&self) -> Result<SecretString, TransportError> {
-        let now = self.sign_in.signed_in().await?;
+        self.bound(self.sign_in.signed_in().await?)
+    }
+
+    fn bound(&self, now: SignedIn) -> Result<SecretString, TransportError> {
         if !self.binding.holds(&now.of) {
             return Err(TransportError::SignedOut);
         }
@@ -262,7 +269,10 @@ impl HttpTransport {
             request = request.header(*name, value);
         }
         if call.path.starts_with("/sync/") || call.path == "/sync" {
-            request = request.header(SEALED_RECORDS, "1").header(SEALED_LIBRARY, "1");
+            request = request
+                .header(SEALED_RECORDS, "1")
+                .header(SEALED_LIBRARY, "1")
+                .header(KEY_SUITES, tablepro_keys::encoding::SUITE);
         }
         if let Some(key) = call.proof {
             let nonce = self.nonce().clone();
@@ -527,21 +537,27 @@ impl ServiceTransport for HttpTransport {
             // 0051, Releases: a server with no `/v2/sync`.
             StatusCode::NOT_FOUND => Err(TransportError::ServerTooOld),
             status if status.is_success() => {
-                let parsed: types::SyncScopes = serde_json::from_slice(&body).map_err(|_| errors::malformed(status))?;
-                let libraries = wire::libraries(&body).map_err(|_| errors::malformed(status))?;
+                let mut body: serde_json::Value =
+                    serde_json::from_slice(&body).map_err(|_| errors::malformed(status))?;
+                let extras = wire::extras(&mut body).map_err(|_| errors::malformed(status))?;
+                let parsed: types::SyncScopes = serde_json::from_value(body).map_err(|_| errors::malformed(status))?;
                 let etag = headers
                     .get(ETAG)
                     .and_then(|value| value.to_str().ok())
                     .ok_or_else(|| errors::malformed(status))?
                     .to_owned();
                 Ok(ScopesAnswer::Body {
-                    body: Box::new(wire::scopes(parsed, &libraries).map_err(|_| errors::malformed(status))?),
+                    body: Box::new(wire::scopes(parsed, &extras).map_err(|_| errors::malformed(status))?),
                     etag,
                     served_to: SignInMethod::of_access_token(&token),
                 })
             }
             status => Err(self.refused(&token, status, &headers, &body).await),
         }
+    }
+
+    async fn events(&self, first_comment_within: Duration) -> Result<Box<dyn EventStream>, NoStream> {
+        self.open_events(first_comment_within).await
     }
 
     async fn revoke_key_device(&self, proof: DpopKey) -> Result<(), TransportError> {

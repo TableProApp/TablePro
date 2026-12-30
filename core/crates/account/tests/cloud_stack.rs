@@ -7,227 +7,26 @@
     reason = "the setup helpers fail a test the way the test functions themselves do"
 )]
 
-use std::path::Path;
-use std::sync::{Arc, Mutex};
+mod way_in;
+
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::Utc;
 use secrecy::{ExposeSecret, SecretString};
 use tablepro_account::{
-    Account, AccountError, AccountSettings, AccountStatus, BrowserLauncher, CallbackPage, CreatedShare,
-    DeviceDescription, EntitlementKeys, EntitlementProblem, FeatureAccess, FixedServer, InstallId, MachineId,
-    RefreshTokenVault, ServerSettings, Share, ShareExpiry, ShareKind, ShareRequest, SignedIn,
+    Account, AccountError, AccountStatus, CreatedShare, EntitlementProblem, FeatureAccess, RefreshTokenVault, Share,
+    ShareExpiry, ShareKind, ShareRequest,
 };
 use tablepro_core::column::{ColumnType, ResultColumn};
 use tablepro_core::credentials::SecretError;
 use tablepro_core::export::{ResultExtent, build_snapshot};
 use tablepro_core::value::Value;
-use tokio::process::{Child, Command};
-use url::Url;
+
+use way_in::{Browser, Machine, MemoryKeyring, Stack, User, node, sign_in, signed_in};
 
 const STARTER_FEATURE: &str = "env_var_references";
 const TEAM_FEATURE: &str = "team_library";
-
-struct Stack {
-    account_url: String,
-    api_url: String,
-    entitlement_key: String,
-    email_domain: String,
-}
-
-impl Stack {
-    fn from_env() -> Self {
-        let read =
-            |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set; see core/docs/testing.md"));
-        Self {
-            account_url: read("TABLEPRO_CLOUD_ACCOUNT_URL"),
-            api_url: read("TABLEPRO_CLOUD_API_URL"),
-            entitlement_key: read("TABLEPRO_CLOUD_ENTITLEMENT_KEY"),
-            email_domain: read("TABLEPRO_CLOUD_EMAIL_DOMAIN"),
-        }
-    }
-}
-
-struct Machine {
-    name: String,
-    machine_id: MachineId,
-    install_id: InstallId,
-    dir: tempfile::TempDir,
-}
-
-impl Machine {
-    fn new(label: &str) -> Self {
-        let machine_id = MachineId::derive(&format!("{}\n", random_hex(16))).expect("a machine ID");
-        Self {
-            name: format!("M17 {label} {}", random_hex(2)),
-            install_id: InstallId::derive(&machine_id, b"501"),
-            machine_id,
-            dir: tempfile::tempdir().expect("a temporary directory"),
-        }
-    }
-
-    fn account_file(&self) -> std::path::PathBuf {
-        self.dir.path().join("account.json")
-    }
-
-    fn account(&self, stack: &Stack, vault: Arc<dyn RefreshTokenVault>, browser: Arc<Browser>) -> Account {
-        let endpoints = tablepro_account::Endpoints::new(&stack.account_url, &stack.api_url).expect("the endpoints");
-        let settings = AccountSettings {
-            client: tablepro_account::AppClient::LINUX,
-            server: ServerSettings::Fixed(FixedServer {
-                issuer: endpoints.api_origin(),
-                endpoints,
-                keys: EntitlementKeys::from_public_keys([stack.entitlement_key.as_str()]).expect("the stack's key"),
-            }),
-            device: DeviceDescription {
-                name: self.name.clone(),
-                app_version: "0.1.0-test".to_owned(),
-                os_version: "Ubuntu 26.04".to_owned(),
-            },
-            machine_id: self.machine_id.clone(),
-            install_id: self.install_id.clone(),
-            account_file: self.account_file(),
-            callback_page: CallbackPage {
-                finished: "You can close this tab.".to_owned(),
-                unknown: "This is not TablePro's sign-in.".to_owned(),
-            },
-            legacy_entitlement_file: None,
-        };
-        let status = tokio::sync::watch::Sender::new(AccountStatus::SignedOut);
-        Account::new(settings, vault, browser, status).expect("an account")
-    }
-}
-
-// Started and left running, as a desktop hands the URL to a browser.
-struct Browser {
-    user: Arc<User>,
-    machine_name: String,
-    grant: bool,
-    seed_devices: usize,
-    running: Mutex<Option<Child>>,
-}
-
-// The profile keeps the portal session: the stack sends 5 sign-in emails an hour per address.
-struct User {
-    email: String,
-    profile: tempfile::TempDir,
-}
-
-impl User {
-    fn new(stack: &Stack, label: &str) -> Arc<Self> {
-        Arc::new(Self {
-            email: format!("linux-{label}-{}@{}", random_hex(4), stack.email_domain),
-            profile: tempfile::tempdir().expect("a browser profile"),
-        })
-    }
-}
-
-impl Browser {
-    fn new(user: &Arc<User>, machine: &Machine, grant: bool) -> Arc<Self> {
-        Arc::new(Self {
-            user: user.clone(),
-            machine_name: machine.name.clone(),
-            grant,
-            seed_devices: 0,
-            running: Mutex::new(None),
-        })
-    }
-
-    // The account holds the license on `count` other devices before this one asks.
-    fn over_the_limit(user: &Arc<User>, machine: &Machine, count: usize) -> Arc<Self> {
-        Arc::new(Self {
-            user: user.clone(),
-            machine_name: machine.name.clone(),
-            grant: true,
-            seed_devices: count,
-            running: Mutex::new(None),
-        })
-    }
-
-    fn exited(&self) -> Option<std::process::ExitStatus> {
-        let mut running = self.running.lock().expect("the browser slot");
-        running.as_mut()?.try_wait().expect("the browser's state")
-    }
-
-    fn portal(&self, step: &str) -> Command {
-        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/browser/portal.cjs");
-        let mut command = Command::new("node");
-        command
-            .arg(script)
-            .arg(step)
-            .env("TABLEPRO_CLOUD_EMAIL", &self.user.email)
-            .env("TABLEPRO_CLOUD_PROFILE", self.user.profile.path())
-            .env("TABLEPRO_CLOUD_MACHINE_NAME", &self.machine_name)
-            .env("TABLEPRO_CLOUD_GRANT", if self.grant { "starter" } else { "" })
-            .env("TABLEPRO_CLOUD_SEED_DEVICES", self.seed_devices.to_string())
-            .kill_on_drop(true);
-        command
-    }
-
-    // The portal makes the file the way its Devices page does, for a machine that never signs in.
-    async fn offline_file(&self, machine: &Machine) -> String {
-        let output = machine.dir.path().join("tablepro-offline.jwt");
-        let status = self
-            .portal("offline-file")
-            .env("TABLEPRO_CLOUD_MACHINE_ID", machine.machine_id.as_str())
-            .env("TABLEPRO_CLOUD_MACHINE_NAME", &machine.name)
-            .env("TABLEPRO_CLOUD_OUTPUT", &output)
-            .status()
-            .await
-            .expect("the browser ran");
-        assert!(status.success(), "the portal made no offline file: {status}");
-        std::fs::read_to_string(output).expect("the offline file")
-    }
-
-    async fn remove_device(&self) {
-        let status = self.portal("remove-device").status().await.expect("the browser ran");
-        assert!(status.success(), "the device was not removed in the portal: {status}");
-    }
-
-    async fn finished(&self) {
-        let child = self.running.lock().expect("the browser slot").take();
-        let status = child
-            .expect("the browser ran")
-            .wait()
-            .await
-            .expect("the browser's exit");
-        assert!(status.success(), "the browser step failed: {status}");
-    }
-}
-
-#[async_trait]
-impl BrowserLauncher for Browser {
-    async fn open(&self, url: &Url) -> Result<(), String> {
-        let child = self
-            .portal("approve")
-            .arg(url.as_str())
-            .spawn()
-            .map_err(|error| error.to_string())?;
-        *self.running.lock().map_err(|error| error.to_string())? = Some(child);
-        Ok(())
-    }
-}
-
-// Lets a test read the token the account holds.
-#[derive(Default)]
-struct MemoryKeyring(Mutex<Option<SecretString>>);
-
-#[async_trait]
-impl RefreshTokenVault for MemoryKeyring {
-    async fn load_refresh_token(&self) -> Result<Option<SecretString>, SecretError> {
-        Ok(self.0.lock().expect("the keyring").clone())
-    }
-
-    async fn store_refresh_token(&self, token: &SecretString) -> Result<(), SecretError> {
-        *self.0.lock().expect("the keyring") = Some(token.clone());
-        Ok(())
-    }
-
-    async fn delete_refresh_token(&self) -> Result<(), SecretError> {
-        *self.0.lock().expect("the keyring") = None;
-        Ok(())
-    }
-}
 
 #[derive(Default)]
 struct CountingKeyring {
@@ -276,12 +75,6 @@ fn unavailable() -> SecretError {
     }
 }
 
-fn random_hex(bytes: usize) -> String {
-    let mut buffer = vec![0u8; bytes];
-    getrandom::fill(&mut buffer).expect("random bytes");
-    buffer.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 async fn stored_token(keyring: &MemoryKeyring) -> SecretString {
     keyring
         .load_refresh_token()
@@ -303,45 +96,6 @@ async fn refresh_answer(stack: &Stack, token: &SecretString) -> String {
         .await
         .expect("an answer");
     answer.text().await.expect("the body")
-}
-
-fn signed_in(account: &Account) -> SignedIn {
-    match &*account.status().borrow() {
-        AccountStatus::SignedIn(signed_in) => (**signed_in).clone(),
-        other => panic!("the account is not signed in: {other:?}"),
-    }
-}
-
-// The stack takes 30 token requests a minute per client, which the whole suite passes; a sign-in it refuses for that
-// waits out the Retry-After and starts again.
-async fn sign_in(account: &Account, browser: &Browser) -> Result<(), AccountError> {
-    loop {
-        match sign_in_once(account, browser).await {
-            Err(AccountError::RateLimited { retry_after }) => {
-                tokio::time::sleep(retry_after.unwrap_or(std::time::Duration::from_secs(60))).await;
-            }
-            answered => return answered,
-        }
-    }
-}
-
-// Fails when the browser step does, not 10 minutes later when the sign-in times out.
-async fn sign_in_once(account: &Account, browser: &Browser) -> Result<(), AccountError> {
-    let signing_in = account.sign_in(std::future::pending());
-    tokio::pin!(signing_in);
-    loop {
-        tokio::select! {
-            result = &mut signing_in => {
-                browser.finished().await;
-                return result;
-            }
-            () = tokio::time::sleep(std::time::Duration::from_millis(250)) => {
-                if let Some(status) = browser.exited().filter(|status| !status.success()) {
-                    panic!("the browser step failed: {status}");
-                }
-            }
-        }
-    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -648,13 +402,8 @@ async fn signed_in_as(stack: &Stack, label: &str, licensed: bool) -> (Arc<User>,
 }
 
 async fn seed(user: &User, step: &str, member: Option<&User>) {
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/browser/seed.cjs");
-    let mut command = Command::new("node");
-    command
-        .arg(script)
-        .arg(step)
-        .env("TABLEPRO_CLOUD_EMAIL", &user.email)
-        .kill_on_drop(true);
+    let mut command = node("seed.cjs");
+    command.arg(step).env("TABLEPRO_CLOUD_EMAIL", &user.email);
     if let Some(member) = member {
         command.env("TABLEPRO_CLOUD_MEMBER_EMAIL", &member.email);
     }

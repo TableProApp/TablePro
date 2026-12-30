@@ -223,6 +223,9 @@ extension MainContentCoordinator {
             columns: operation?.columns ?? [],
             primaryKeyColumns: operation?.primaryKeyColumns ?? [],
             generatedColumns: Set(record.generatedColumns),
+            rowMatchPolicy: RowMatchPolicy(floatColumns: MySQLServerValues.wholeFloatColumns(
+                typeNames: record.columnTypeNames ?? [:], databaseType: record.databaseType, server: serverIdentity
+            )),
             columnTypeNames: record.columnTypeNames ?? [:],
             databaseType: record.databaseType,
             pluginDriver: changeManager.pluginDriver,

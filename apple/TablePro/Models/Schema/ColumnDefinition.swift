@@ -64,11 +64,19 @@ struct EditableColumnDefinition: Hashable, Codable, Identifiable {
     // Kept while auto increment is off, so turning it back on leaves the column equal to the one loaded.
     private var catalogIdentity: PluginIdentityOptions?
 
+    var isInvisible: Bool {
+        get { invisibleMark == true }
+        set { invisibleMark = newValue ? true : nil }
+    }
+    // Optional, so a column copied by a version without it still decodes.
+    private var invisibleMark: Bool?
+
     private enum CodingKeys: String, CodingKey {
         case id, name, dataType, isNullable, defaultValue, autoIncrement, unsigned, comment, collation
         case onUpdate, charset, extra, generationExpression, generationKind, isPrimaryKey
         // Two numbers name nothing on the server they were read from, so unlike a spelling they travel with a paste.
         case catalogIdentity = "identity"
+        case invisibleMark = "isInvisible"
     }
 
     static let currentTimestampExpression = "CURRENT_TIMESTAMP"
@@ -98,7 +106,8 @@ struct EditableColumnDefinition: Hashable, Codable, Identifiable {
         ddlDefault: String? = nil,
         ddlGenerationExpression: String? = nil,
         ddlCollation: String? = nil,
-        classificationTypeName: String? = nil
+        classificationTypeName: String? = nil,
+        isInvisible: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -122,6 +131,7 @@ struct EditableColumnDefinition: Hashable, Codable, Identifiable {
         self.catalogGeneration = Self.catalogSpelling(value: generationExpression, spelling: ddlGenerationExpression)
         self.catalogCollation = ddlCollation.map { CatalogSpelling(value: collation, spelling: $0) }
         self.catalogClassification = classificationTypeName.map { CatalogSpelling(value: dataType, spelling: $0) }
+        self.invisibleMark = isInvisible ? true : nil
     }
 
     private static func catalogSpelling(value: String?, spelling: String?) -> CatalogSpelling<String>? {
@@ -321,7 +331,8 @@ struct EditableColumnDefinition: Hashable, Codable, Identifiable {
             ddlDefault: columnInfo.ddlDefault,
             ddlGenerationExpression: columnInfo.ddlGenerationExpression,
             ddlCollation: columnInfo.ddlCollation,
-            classificationTypeName: columnInfo.classificationTypeName
+            classificationTypeName: columnInfo.classificationTypeName,
+            isInvisible: columnInfo.isInvisible
         )
     }
 
@@ -333,7 +344,7 @@ struct EditableColumnDefinition: Hashable, Codable, Identifiable {
     }
 
     func toPlugin() -> PluginColumnDefinition {
-        PluginColumnDefinition(
+        var definition = PluginColumnDefinition(
             name: name, dataType: dataType, isNullable: isNullable, defaultValue: defaultValue,
             isPrimaryKey: isPrimaryKey, autoIncrement: autoIncrement, comment: comment,
             unsigned: unsigned, onUpdate: onUpdate, charset: charset, collation: collation,
@@ -345,6 +356,8 @@ struct EditableColumnDefinition: Hashable, Codable, Identifiable {
             columnCheck: columnCheck,
             identity: identity
         )
+        definition.isInvisible = isInvisible
+        return definition
     }
 
     /// Convert back to ColumnInfo
@@ -368,7 +381,8 @@ struct EditableColumnDefinition: Hashable, Codable, Identifiable {
             ddlCollation: ddlCollation,
             classificationTypeName: classificationTypeName,
             columnCheck: columnCheck,
-            identity: identity
+            identity: identity,
+            isInvisible: isInvisible
         )
     }
 
@@ -386,7 +400,9 @@ struct EditableColumnDefinition: Hashable, Codable, Identifiable {
         from source: DatabaseType?, into target: DatabaseType, showsExpression: Bool
     ) -> EditableColumnDefinition {
         var copy = withNewIdentity()
-        if let source, source != target, !showsExpression || !isReadable {
+        guard let source, source != target else { return copy }
+        copy.isInvisible = false
+        if !showsExpression || !isReadable {
             copy.generationKind = nil
             copy.generationExpression = nil
             copy.extra = nil

@@ -388,6 +388,10 @@ fn build_tabs(shell: &WorkspaceShell, init: TabsInit<'_>, input: &WorkspaceSende
         .on_change(move |count| saves.deliver(WorkspaceInput::SavesInFlightChanged(count)));
 
     let naming = Rc::new(Cell::new(table_naming::TableNaming::default()));
+    let pending_catalog: Rc<dyn Fn() -> bool> = {
+        let catalog = workspace_handle.catalog().clone();
+        Rc::new(move || !catalog.is_empty())
+    };
     let factory = tab_factory::TabFactory::new(tab_factory::TabFactoryParts {
         view: tab_view.clone(),
         tabs: workspace_tabs.clone(),
@@ -409,6 +413,7 @@ fn build_tabs(shell: &WorkspaceShell, init: TabsInit<'_>, input: &WorkspaceSende
         label: label.clone(),
         assistant: assistant.clone(),
         snippets: services.snippets.clone(),
+        pending_catalog,
     });
     let tab_view_watch = workspace_tabs::connect_tab_view(&tab_view, &index, input);
     WorkspaceTabParts {

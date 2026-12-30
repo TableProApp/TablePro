@@ -50,10 +50,30 @@ struct DesignSystemAppKitHelperTests {
         if #available(macOS 27.0, *) {
             #expect(adopted)
             #expect(control.role == .tabs)
+            #expect(control.selectedSegmentBezelColor == nil)
             return
         }
         #endif
         #expect(adopted == false)
+        if #available(macOS 26.0, *) {
+            #expect(control.selectedSegmentBezelColor == .unemphasizedSelectedContentBackgroundColor)
+        }
+    }
+
+    @Test("A toolbar segmented control keeps the system bezel color")
+    func toolbarTabsRoleKeepsBezelColor() {
+        let control = NSSegmentedControl()
+        let adopted = control.adoptTabsRole(inToolbar: true)
+        #if SDK_MACOS_27
+        if #available(macOS 27.0, *) {
+            #expect(adopted)
+            #expect(control.role == .tabs)
+            #expect(control.selectedSegmentBezelColor == nil)
+            return
+        }
+        #endif
+        #expect(adopted == false)
+        #expect(control.selectedSegmentBezelColor == nil)
     }
 
     @Test("The sidebar search field is large on macOS 26 and regular before")

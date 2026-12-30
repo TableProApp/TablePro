@@ -5,6 +5,8 @@ mod ai;
 #[cfg(target_os = "android")]
 mod android;
 mod app_link;
+mod app_ssh_key;
+mod backup;
 pub mod batch_sink;
 mod cancel_token;
 mod catalog;
@@ -49,6 +51,7 @@ mod library;
 mod library_contents;
 mod library_details;
 mod library_writes;
+mod login_answers;
 mod maintenance;
 mod masking;
 mod mcp;
@@ -104,6 +107,7 @@ pub use ai::{
     ai_providers,
 };
 pub use app_link::{AppLinkInfo, parse_app_link};
+pub use app_ssh_key::{AppSshKey, app_ssh_key};
 pub use cancel_token::CancelToken;
 pub use catalog::{ColumnEntry, ObjectEntry, ObjectKindTag, ObjectScopeArg, SchemaEntry, TableName};
 pub use catalog_change::{
@@ -132,13 +136,13 @@ pub use diagram::{
     diagram_zoom_clamp, diagram_zoom_fit, diagram_zoom_in, diagram_zoom_opening, diagram_zoom_out,
     diagram_zoom_percent, diagram_zoom_range,
 };
-pub use drivers::{DataModelTag, DriverInfo, EndpointInfo, EngineCategoryTag, ServerNameOverrideTag};
+pub use drivers::{AuthModeTag, DataModelTag, DriverInfo, EndpointInfo, EngineCategoryTag, ServerNameOverrideTag};
 pub use dump::{
     DumpObjectKindTag, DumpOmittedRecord, DumpProgress, DumpReportRecord, DumpScopeArg, DumpSkipReasonTag,
     DumpSkipRecord,
 };
 pub use editor::{QueryEditor, RunSettings};
-pub use editor_drafts::EditorDraftStore;
+pub use editor_drafts::{EditorDraftInfo, EditorDraftStore};
 pub use engine::{
     EngineBrowse, EngineCell, EngineCellEdit, EngineColumn, EngineColumnDefinition, EngineColumnKind,
     EngineColumnReorder, EngineConnectBackFailure, EngineDebugArgument, EngineDebugArgumentValue,
@@ -221,8 +225,8 @@ pub use library::{
     jump_hosts_text, parse_jump_hosts,
 };
 pub use library_contents::{
-    LibraryConnectionRecord, LibraryContents, LibraryWriteRecord, library_connection_form, library_icon_for_symbol,
-    library_icon_symbol,
+    LibraryConnectionRecord, LibraryContents, LibraryWriteRecord, library_connection_form,
+    library_connection_with_auth_mode, library_icon_for_symbol, library_icon_symbol,
 };
 pub use library_details::{
     AwsTargetKindTag, CloudSqlAuthTag, CloudSqlProxyRecord, CloudflareAuthTag, CloudflareTunnelRecord,
@@ -305,6 +309,10 @@ pub use sync::{
     TeamScopeStatusInfo, UnsentTeamEditInfo, UnsentTeamEditTag,
 };
 pub use sync::{
+    QueryCopyInfo, QueryMoveInfo, QueryMoveKeepTag, QueryMoveSeenArg, QueryMoveStateTag, QueryMoveStatusInfo,
+    QueryPlaceTag, RefusedQueryMoveInfo, TeamFolderEditArg, TeamQueryEditArg,
+};
+pub use sync::{
     TeamAccessTag, TeamConnectionShownInfo, TeamConversionInfo, TeamConversionPhaseTag, TeamEncryptionBlockerTag,
     TeamEncryptionReadinessInfo, TeamEncryptionTag, TeamItemDecisionArg, TeamMemberShownInfo, TeamNamedItemInfo,
     TeamPersonAtRiskInfo, TeamRestartPreviewInfo, TeamRiskDeviceInfo, TeamRiskReasonTag, TeamUndecidedItemInfo,
@@ -324,8 +332,12 @@ pub use terminal::{
 };
 pub use ui_model::{
     ChangeSummaryInfo, DurationDisplayInfo, PaneReadArg, PaneStateInfo, PaneUnavailableTag, RunEndTag,
-    RunOutcomeSummaryInfo, SafeModeAxes, SafeModeTileTag, TransferItemStateArg, TransferOutcomeInfo,
-    TransferOverallTag, duration_display, resolve_pane_state, safe_mode_axes, safe_mode_for_tile, transfer_outcome,
+    RunOutcomeSummaryInfo, SafeModeAxes, SafeModeTileTag, TableAutoRefreshDecisionInfo, TableAutoRefreshGateArg,
+    TableAutoRefreshIntervalTag, TableAutoRefreshPauseTag, TransferItemStateArg, TransferOutcomeInfo,
+    TransferOverallTag, duration_display, evaluate_table_auto_refresh, resolve_pane_state, safe_mode_axes,
+    safe_mode_for_tile, table_auto_refresh_interval_from_seconds, table_auto_refresh_interval_is_on,
+    table_auto_refresh_interval_seconds, table_auto_refresh_intervals, table_auto_refresh_pause_has_note,
+    transfer_outcome,
 };
 
 use secrecy::{ExposeSecret, SecretString};

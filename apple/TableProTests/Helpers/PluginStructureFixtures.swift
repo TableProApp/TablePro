@@ -11,9 +11,9 @@ import TableProPluginKit
 
 enum PluginStructureFixtures {
     static let columns: [PluginColumnInfo] = [
-        column("a", nullable: true, primaryKey: false, generated: false, identity: .always, generation: .stored),
-        column("b", nullable: false, primaryKey: true, generated: false, identity: .byDefault, generation: .virtual),
-        column("c", nullable: false, primaryKey: false, generated: true, identity: .always, generation: .stored)
+        column("a", nullable: true, primaryKey: false, generated: false, invisible: true, identity: .always, generation: .stored),
+        column("b", nullable: false, primaryKey: true, generated: false, invisible: true, identity: .byDefault, generation: .virtual),
+        column("c", nullable: false, primaryKey: false, generated: true, invisible: false, identity: .always, generation: .stored)
     ]
 
     static let indexes: [PluginIndexInfo] = [
@@ -41,10 +41,11 @@ enum PluginStructureFixtures {
         nullable: Bool,
         primaryKey: Bool,
         generated: Bool,
+        invisible: Bool,
         identity: IdentityKind,
         generation: GenerationKind
     ) -> PluginColumnInfo {
-        PluginColumnInfo(
+        var column = PluginColumnInfo(
             name: "name-\(suffix)",
             dataType: "dataType-\(suffix)",
             isNullable: nullable,
@@ -67,6 +68,8 @@ enum PluginStructureFixtures {
             columnCheck: "columnCheck-\(suffix)",
             identity: PluginIdentityOptions(seed: "seed-\(suffix)", increment: "increment-\(suffix)")
         )
+        column.isInvisible = invisible
+        return column
     }
 
     private static func index(

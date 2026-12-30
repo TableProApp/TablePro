@@ -121,8 +121,14 @@ public sealed record TeamQueryEdit(
 // After the pass a publish starts: Edits 0 when the team already held everything as sent. Conflicts wait for Keep mine
 // or Keep theirs; Unsent stay on this device, with the pass's error code. SecretsLeftOut says why the connections went
 // up without their passwords (sync.team_library.passwords_off, .not_confirmed, .rotation_due, .passwords_role or
-// .interactive_sign_in_required).
-public sealed record TeamPublish(int Edits, int Conflicts, int Unsent, string? Problem, string? SecretsLeftOut = null);
+// .interactive_sign_in_required). LeftOut are the items of a publish of everything that a move has, which it didn't send.
+public sealed record TeamPublish(
+    int Edits,
+    int Conflicts,
+    int Unsent,
+    string? Problem,
+    string? SecretsLeftOut = null,
+    IReadOnlyList<TeamItemRef>? LeftOut = null);
 
 public enum UnsentTeamEditState
 {
@@ -183,17 +189,23 @@ public enum MemberKeyStatus
     AwaitingConfirmation,
     Holder,
     Alert,
+
+    // The member's keys are ones only a newer TablePro reads.
+    UpdateNeeded,
 }
 
+// Holder is whether the member holds the current key, which neither UpdateNeeded nor AwaitingConfirmation says.
 public sealed record MemberKeys(
     string Account,
     string? Name,
     string? Email,
     bool IsSelf,
     TeamRole Role,
-    MemberKeyStatus Status);
+    MemberKeyStatus Status,
+    bool Holder);
 
-// A device a team stopped on, which an owner or admin confirms again by rotating when CanReconfirm.
+// A device a team stopped on, which an owner or admin confirms again by rotating when CanReconfirm. ConfirmedAgain when
+// this account did already, so once more changes nothing.
 public sealed record StoppedDevice(
     string Account,
     string? Name,
@@ -201,7 +213,8 @@ public sealed record StoppedDevice(
     bool IsSelf,
     string Device,
     long Version,
-    bool CanReconfirm);
+    bool CanReconfirm,
+    bool ConfirmedAgain);
 
 public sealed record TeamKeys(
     string Team,
@@ -222,6 +235,9 @@ public sealed record TeamKeys(
 
     // False until a pass read the team's roster, as right after the web portal made the team (core ADR 0120).
     public bool RosterKnown { get; init; } = true;
+
+    // A newer key of the team, or of this account, is one only a newer TablePro reads (core ADR 0051, Key suites).
+    public bool NeedsUpdate { get; init; }
 }
 
 // A secret a member or device that left could read before it left, to change on the server it signs in to (core
@@ -334,17 +350,7 @@ public sealed partial class TableProSync
         ArgumentNullException.ThrowIfNull(queries);
         Native.TeamFolderArg[] folderArgs =
             [.. folders.Select(folder => new Native.TeamFolderArg(folder.Id, folder.Name, folder.ParentId, folder.SortOrder))];
-        Native.TeamQueryArg[] queryArgs =
-        [
-            .. queries.Select(query => new Native.TeamQueryArg(
-                query.Id,
-                query.Name,
-                query.Query,
-                query.Keyword,
-                query.FolderId,
-                query.ConnectionId,
-                query.SortOrder)),
-        ];
+        Native.TeamQueryArg[] queryArgs = [.. queries.Select(Mapping.Query)];
         return Mapping.Publish(await CoreCall.RunAsync(
             () => _service.PublishTeamSavedQueries(expected, teamId, folderArgs, queryArgs)).ConfigureAwait(false));
     }

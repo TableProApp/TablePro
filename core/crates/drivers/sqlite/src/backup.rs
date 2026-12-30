@@ -11,9 +11,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use sqlx::AssertSqlSafe;
-use sqlx::Executor as _;
 use sqlx::sqlite::{LockedSqliteHandle, SqliteConnectOptions, SqliteConnection as SqlxConnection};
+use sqlx::{AssertSqlSafe, Connection as _, Executor as _};
 use tablepro_core::{
     CallOptions, DriverError, FileIdentity, LossPhase, OwnedCalls, StopReason, StopRequest, deadline_elapsed,
 };
@@ -107,7 +106,12 @@ async fn copy(
         lock_timeout,
     } = source;
     let version = access.version();
-    let (standalone, close) = SqliteStandalone::opening(open_standalone(open, access, path, StandaloneUse::Backup));
+    let copied = CopiedFile {
+        path: target.partial.0.clone(),
+        options: open.clone().filename(&target.partial.0),
+        access: access.clone(),
+    };
+    let (standalone, close) = SqliteStandalone::opening(open_standalone(open, access, path, StandaloneUse::Copy));
     let partial = target.partial.clone();
     let whole = Arc::new(AtomicBool::new(false));
     let copied_whole = whole.clone();
@@ -132,11 +136,13 @@ async fn copy(
             opened = held.connection() => opened,
             () = request.requested() => Err(stopped_before_running(request.reason())),
         };
-        let result = match opened {
-            Ok(mut connection) => match flag.install(&mut connection, lock_timeout).await {
-                Ok(()) => vacuum(&mut connection, sql, version, &chosen, &request).await,
-                Err(error) => Err(error),
-            },
+        let made = async {
+            let mut connection = opened?;
+            flag.install(&mut connection, lock_timeout).await?;
+            vacuum(&mut connection, sql, version, &chosen, &request).await
+        };
+        let result = match made.await {
+            Ok(()) => copied.check().await,
             Err(error) => Err(error),
         };
         copied_whole.store(result.is_ok(), Ordering::SeqCst);
@@ -158,7 +164,34 @@ async fn copy(
     }
 }
 
-async fn vacuum(
+/// What `VACUUM INTO` wrote, before it takes the place of a file the user may have no other copy of.
+struct CopiedFile {
+    path: PathBuf,
+    options: SqliteConnectOptions,
+    access: Access,
+}
+
+impl CopiedFile {
+    /// Read as the original is. SQLite takes a file of no bytes for an empty database, and a copy
+    /// has a page at the least.
+    async fn check(self) -> Result<(), DriverError> {
+        let path = self.path.clone();
+        let written = blocking(move || std::fs::metadata(&path).map_err(|error| file_error(error.kind(), &path)));
+        if written.await?.len() == 0 {
+            return Err(DriverError::Protocol("SQLite wrote nothing into the copy".to_owned()));
+        }
+        let mut connection = open_standalone(self.options, self.access, self.path, StandaloneUse::Read).await?;
+        let read = connection
+            .execute("SELECT count(*) FROM sqlite_schema")
+            .await
+            .map(|_| ())
+            .map_err(map_error);
+        let _ = connection.close().await;
+        read
+    }
+}
+
+pub(super) async fn vacuum(
     connection: &mut SqlxConnection,
     sql: String,
     version: Option<cipher::CipherVersion>,
@@ -218,7 +251,7 @@ fn system_error(handle: &mut LockedSqliteHandle<'_>) -> ErrorKind {
 
 /// The path is a literal rather than a bound value because the check in
 /// `attach_guard` sees only a name the statement spells.
-fn vacuum_into(partial: &Path, chosen: &Path) -> Result<String, DriverError> {
+pub(super) fn vacuum_into(partial: &Path, chosen: &Path) -> Result<String, DriverError> {
     let text = partial
         .to_str()
         .ok_or_else(|| file_error(ErrorKind::InvalidInput, chosen))?;
@@ -253,11 +286,11 @@ impl Drop for GiveUp {
 /// The file the copy is written to, gone with its last holder unless it
 /// was renamed.
 #[derive(Debug)]
-struct Partial(PathBuf);
+pub(super) struct Partial(PathBuf);
 
 impl Partial {
     /// Made before SQLite writes to it, which would let others read it.
-    fn create(path: PathBuf) -> std::io::Result<Self> {
+    pub(super) fn create(path: PathBuf) -> std::io::Result<Self> {
         private_file().open(&path)?;
         let partial = Self(path);
         // Apple's SQLite refuses a file that is there, even an empty one.
@@ -265,6 +298,10 @@ impl Partial {
             std::fs::remove_file(&partial.0)?;
         }
         Ok(partial)
+    }
+
+    pub(super) fn path(&self) -> &Path {
+        &self.0
     }
 
     fn sync(&self) -> std::io::Result<()> {
@@ -340,7 +377,8 @@ impl BackupTarget {
         if !settled.take() {
             return Err(DriverError::Cancelled);
         }
-        std::fs::rename(&self.partial.0, &self.destination).map_err(|error| rename_error(&error, &self.chosen))?;
+        tablepro_core::rename_over(&self.partial.0, &self.destination)
+            .map_err(|error| rename_error(&error, &self.chosen))?;
         // What an earlier database left here would be replayed into the copy.
         remove_sidecars(&self.destination)?;
         // The copy is in place and whole, so this is no failed backup.
@@ -368,7 +406,7 @@ fn refuse_open_file(source: &Path, destination: &Path, chosen: &Path) -> Result<
 
 /// Whether SQLite keeps, or would make, the journal, log or index of
 /// `source` at `path`.
-fn is_beside(source: &Path, path: &Path) -> bool {
+pub(super) fn is_beside(source: &Path, path: &Path) -> bool {
     let source = std::fs::canonicalize(source).unwrap_or_else(|_| source.to_path_buf());
     let folder = |path: &Path| path.parent().and_then(FileIdentity::of);
     let name = |path: &Path| path.file_name().map(std::ffi::OsStr::to_ascii_lowercase);
@@ -381,7 +419,6 @@ fn is_beside(source: &Path, path: &Path) -> bool {
 mod tests {
     #![allow(clippy::disallowed_methods, reason = "a test makes its FIFO with mkfifo")]
 
-    use sqlx::Connection as _;
     use tablepro_core::{ServerCode, ServerDiagnostics};
     use tempfile::TempDir;
     use tokio_util::sync::CancellationToken;
@@ -416,6 +453,31 @@ mod tests {
 
         assert_eq!(target.finish(&Settled::default()), Ok(()));
 
+        assert_eq!(std::fs::read(&destination).unwrap(), b"today");
+        assert_eq!(names_in(&directory), ["backup.db", "shop.db"]);
+    }
+
+    // As an antivirus or backup tool has it, sharing reads and writes but no rename.
+    #[cfg(windows)]
+    #[test]
+    fn a_destination_another_program_has_open_for_a_moment_is_replaced() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        const FILE_SHARE_READ_WRITE: u32 = 0x1 | 0x2;
+        let (directory, destination, target) = replacing();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ_WRITE)
+            .open(&destination)
+            .unwrap();
+        let holder = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            drop(held);
+        });
+
+        assert_eq!(target.finish(&Settled::default()), Ok(()));
+
+        holder.join().unwrap();
         assert_eq!(std::fs::read(&destination).unwrap(), b"today");
         assert_eq!(names_in(&directory), ["backup.db", "shop.db"]);
     }
@@ -491,6 +553,24 @@ mod tests {
             assert!(busy.await.unwrap().is_err());
             calls.shutdown().await;
         });
+    }
+
+    #[tokio::test]
+    async fn a_copy_with_nothing_in_it_or_that_is_no_database_is_refused() {
+        let directory = tempfile::tempdir().unwrap();
+        for (bytes, refused) in [(vec![], "SQLite wrote nothing into the copy"), (vec![7; 4096], "")] {
+            let path = directory.path().join("copy.db");
+            std::fs::write(&path, bytes).unwrap();
+            let copied = CopiedFile {
+                path: path.clone(),
+                options: SqliteConnectOptions::new().filename(&path).read_only(true),
+                access: Access::Plain,
+            };
+
+            let error = copied.check().await.unwrap_err();
+
+            assert!(error.to_string().contains(refused), "{error:?}");
+        }
     }
 
     // A write a disk holds up holds up the close too. Here it is the open, of a FIFO nothing writes to.

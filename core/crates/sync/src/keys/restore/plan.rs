@@ -75,6 +75,8 @@ pub(crate) struct Plan {
     pub teams: Vec<(TeamId, TeamVerdict)>,
     // An account certificate above the server's that the device does not hold: nothing above it can go back.
     pub blind: bool,
+    // The server does not approve this device, and nothing it puts back does.
+    pub approval_lost: bool,
 }
 
 pub(crate) fn plan(inputs: &Inputs<'_>) -> Plan {
@@ -82,6 +84,7 @@ pub(crate) fn plan(inputs: &Inputs<'_>) -> Plan {
     // An account `av` the device verified with no certificate it holds: nothing above it can go back.
     let Some(personal) = plan_personal(inputs) else {
         plan.blind = true;
+        plan.approval_lost = !inputs.approved;
         for team in &inputs.teams {
             let (_, verdict) = plan_team(inputs, team);
             plan.teams.push((team.team, verdict));
@@ -92,6 +95,7 @@ pub(crate) fn plan(inputs: &Inputs<'_>) -> Plan {
     // object: its approval was lost and is done again with a new key device (0051, After a restore).
     let authorized = inputs.approved || personal.first().is_some_and(|set| certifies(set, inputs.key_device));
     if !authorized {
+        plan.approval_lost = true;
         return plan;
     }
     plan.sets.extend(personal);

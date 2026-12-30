@@ -75,11 +75,14 @@ pub fn write_private_blocking(path: &Path, bytes: &[u8]) -> Result<(), StorageEr
     let mut temporary = tempfile::Builder::new()
         .prefix(&format!(".{name}."))
         .suffix(".tmp")
-        .tempfile_in(directory)
+        // `tempfile_in` would mark it as temporary on Windows, and the file it replaces keeps the mark.
+        .make_in(directory, |path| {
+            private_file_options().write(true).create_new(true).open(path)
+        })
         .map_err(write_error)?;
     temporary.write_all(bytes).map_err(write_error)?;
     temporary.as_file().sync_all().map_err(write_error)?;
-    temporary.persist(path).map_err(|error| write_error(error.error))?;
+    tablepro_core::rename_over(&temporary.into_temp_path(), path).map_err(write_error)?;
     tablepro_core::sync_directory(directory).map_err(write_error)
 }
 

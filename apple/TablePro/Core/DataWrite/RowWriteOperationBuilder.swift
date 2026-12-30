@@ -222,7 +222,7 @@ enum RowWriteOperationBuilder {
         )
     }
 
-    private static func exceedsCapture(_ value: PluginCellValue) -> Bool {
+    static func exceedsCapture(_ value: PluginCellValue) -> Bool {
         switch value {
         case .null:
             return false

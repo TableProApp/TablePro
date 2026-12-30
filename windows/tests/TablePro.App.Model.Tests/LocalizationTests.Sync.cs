@@ -37,7 +37,7 @@ public sealed partial class LocalizationTests
             .Concat(Enum.GetValues<ResetKind>().SelectMany(kind =>
                 new[] { "KeysResetExplain_" + kind, "KeysResetCard_" + kind }))
             .Concat(Enum.GetValues<AccountKeyNoticeKind>().Select(kind => "KeysNotice_" + kind))
-            .Concat(["KeysDismissFailedTitle"])
+            .Concat(["KeysDismissFailedTitle", "KeysCheckAgain"])
             .Concat(["SyncStatusApproveAgain", "SyncStatusRemoved", "SyncStatusKeysLost"])
             .Concat(UnsyncedReasons.SelectMany(reason =>
                 new[] { "SyncUnsynced" + reason + "_one", "SyncUnsynced" + reason + "_other" }))
@@ -47,6 +47,38 @@ public sealed partial class LocalizationTests
         var missing = names.Where(name => !s_strings.Value.ContainsKey(name)).ToList();
 
         Assert.Empty(missing);
+    }
+
+    [Fact]
+    public void EveryStateOfAQueryMoveHasItsWords()
+    {
+        var item = new QueryMoveItem(new TeamItemRef(TeamItemKind.Query, "q"), "Q", null, 0, []);
+        QueryPlace team = new("one"), other = new("two");
+        var move = QueryMoveFixture.Move(new QueryMoveState.Waiting());
+        var names = Enum.GetValues<QueryMoveMark>().Select(mark => "QueryMoveMark_" + mark)
+            .Concat(new QueryMoveState[]
+            {
+                new QueryMoveState.Blocked("x"), QueryMoveFixture.TwoVersions, new QueryMoveState.Refused("x", false),
+                new QueryMoveState.CameBack(),
+            }.Select(state => QueryMoveWords.NoticeKey(move with { State = state })))
+            .Concat(new[] { (QueryPlace.MyQueries, team), (team, QueryPlace.MyQueries), (team, other) }
+                .Select(places => QueryMoveWords.ConsequenceKey(new QueryMoveRequest([item], places.Item1, places.Item2)))
+                .SelectMany(key => new[] { key + "_one", key + "_other" }))
+            .Concat(new[]
+            {
+                TeamProblems.SeatRequired, TeamLibraryModel.NotWritable, "sync.team_library.id_case_collision", "too_large",
+                "quota_exceeded",
+            }.Select(code => QueryMoveWords.CodeKey(code)!))
+            .Concat(new[]
+            {
+                TeamProblems.SeatRequired, TeamLibraryModel.NotWritable, TeamLibraryModel.UnknownTeam, "sync.signed_out",
+            }.Select(code => QueryMoveWords.SaveKey(code)!))
+            .Concat(["QueryMoveFolderQueries_one", "QueryMoveFolderQueries_other"])
+            .Concat(["QueryMoveFoldersQueries_one", "QueryMoveFoldersQueries_other"])
+            .Concat(["QueryMoveHiddenAlone", "QueryMoveHidden_one", "QueryMoveHidden_other"])
+            .Concat(["QueryMoveUndo", "QueryMoveRedo", "TeamPublishLeftOut_one", "TeamPublishLeftOut_other"]);
+
+        Assert.Empty(names.Where(name => !s_strings.Value.ContainsKey(name)).ToList());
     }
 
     // Each count of SyncUnsynced, which SyncText.Unsynced words in a line of its own.
@@ -121,7 +153,9 @@ public sealed partial class LocalizationTests
     [InlineData(TeamProblems.ServerTooOld)]
     [InlineData(TeamProblems.KeyStopped)]
     [InlineData(TeamProblems.KeyEnded)]
+    [InlineData(TeamProblems.UpdateNeeded)]
     [InlineData(TeamProblems.LeftInTheClear)]
+    [InlineData(TeamProblems.ItemUnreadable)]
     public void EveryTeamProblemIsWordedAsAProblem(string code)
     {
         var text = s_strings.Value.GetValueOrDefault(TeamProblems.TextKey(code) ?? "Error_" + code.Replace('.', '_'));

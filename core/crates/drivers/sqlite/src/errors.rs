@@ -74,6 +74,18 @@ fn server_error(sqlite: &SqliteError) -> DriverError {
     classify(primary_code(sqlite), diagnostics_of(sqlite))
 }
 
+/// The error of a call sqlx does not make, from its result code.
+pub(crate) fn code_error(extended: i32) -> DriverError {
+    // SAFETY: SQLite returns a static C string for every code, one it does not know included.
+    let message = unsafe { std::ffi::CStr::from_ptr(libsqlite3_sys::sqlite3_errstr(extended)) };
+    let primary = extended & 0xff;
+    let diagnostics = ServerDiagnostics::new(
+        Some(ServerCode::Sqlite { primary, extended }),
+        message.to_string_lossy().into_owned(),
+    );
+    classify(primary, diagnostics)
+}
+
 /// `SQLITE_LOCKED` is the server's own error: without a shared cache it
 /// is a conflict inside one connection, which no other program causes.
 fn classify(primary: i32, diagnostics: ServerDiagnostics) -> DriverError {

@@ -11,6 +11,7 @@ mod legacy;
 mod moves;
 mod open;
 mod profile_handover;
+mod query_moves;
 mod secrets;
 mod service;
 mod service_records;
@@ -39,6 +40,10 @@ pub use keys::{
 };
 pub use legacy::{
     HostLegacyMirror, LegacyMetadataArg, LegacyRecordArg, LegacyStandingArg, LegacyStandingTag, LegacyTombstoneArg,
+};
+pub use query_moves::{
+    QueryCopyInfo, QueryMoveInfo, QueryMoveKeepTag, QueryMoveSeenArg, QueryMoveStateTag, QueryMoveStatusInfo,
+    QueryPlaceTag, RefusedQueryMoveInfo, TeamFolderEditArg, TeamQueryEditArg,
 };
 pub use secrets::{HostSyncedSecrets, SyncedSecretParentTag, SyncedSecretRef};
 pub use service::{

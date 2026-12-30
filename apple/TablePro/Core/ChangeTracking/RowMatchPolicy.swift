@@ -21,14 +21,23 @@ struct RowMatchPolicy: Equatable, Sendable {
     /// `PluginMetadataSnapshot.SchemaInfo.rowMatchTextTypePrefixes`.
     let textColumns: Set<String>
 
-    static let none = RowMatchPolicy(excludedColumns: [], textColumns: [])
+    // Four-byte FLOAT columns the grid read in full, matched by the double the server widens them to.
+    let floatColumns: Set<String>
 
-    init(excludedColumns: Set<String> = [], textColumns: Set<String> = []) {
+    static let none = RowMatchPolicy()
+
+    init(excludedColumns: Set<String> = [], textColumns: Set<String> = [], floatColumns: Set<String> = []) {
         self.excludedColumns = excludedColumns
         self.textColumns = textColumns
+        self.floatColumns = floatColumns
     }
 
-    var isEmpty: Bool { excludedColumns.isEmpty && textColumns.isEmpty }
+    var isEmpty: Bool { excludedColumns.isEmpty && textColumns.isEmpty && floatColumns.isEmpty }
+
+    func matchedValue(_ value: PluginCellValue, for column: String) -> PluginCellValue {
+        guard floatColumns.contains(column) else { return value }
+        return value.asText.flatMap(MySQLServerValues.comparedFloat).map { PluginCellValue.text($0) } ?? value
+    }
 
     // Such text could match another row, and written back it replaces what the server could not convert
     // (`SchemaInfo.readsUnreadableTextAsReplacement`). The SQL Server plugin's save refuses the same.

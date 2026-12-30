@@ -39,6 +39,9 @@ public interface IQueryTabView
     // The run was not sent, since what the tab had set up went with its connection.
     void ShowSessionLost(SessionLoss loss);
 
+    // The run was not sent, since the tab opens a new connection in database, and what it had set up goes with the old.
+    void ShowSessionLeft(string database, IReadOnlyList<SessionStateKind> kinds);
+
     // The run's own error, and what went with the connection it lost.
     void ShowRunLost(CoreError failure, SessionLoss loss);
 
@@ -102,6 +105,9 @@ public sealed record DatabaseChoices(
     IReadOnlyList<string> SystemDatabases,
     string? Current);
 
+// Told is set once a run stopped to say what goes with the connection.
+internal sealed record LeavingEditor(ITabEditor Editor, string? Database, bool Told);
+
 // One editor connection for the tab, so a transaction holds from one run to the next.
 public sealed partial class QueryTab : IWorkspaceTab
 {
@@ -119,9 +125,16 @@ public sealed partial class QueryTab : IWorkspaceTab
     private readonly TabWork _work = new();
     private ITabEditor? _editor;
 
+    // The connection a move to another database leaves with what the tab had set up on it, open until a run opens one
+    // there, so going back still has it.
+    private LeavingEditor? _leaving;
+
     // What went with a lost connection and no run has said, which stops the next one.
     private SessionLoss? _untold;
     private Task? _closing;
+
+    // Set while a run waits for its connection, which Stop ends too.
+    private CancellationTokenSource? _readying;
     private ITabRun? _run;
     private ITabScriptRun? _scriptRun;
     private string? _statement;
@@ -158,7 +171,10 @@ public sealed partial class QueryTab : IWorkspaceTab
         bool restoring = false,
         IResultEditView? resultEdits = null,
         string? customTitle = null,
-        bool? wrapText = null)
+        bool? wrapText = null,
+        TeamQueryOrigin? teamQuery = null,
+        TeamLibraryModel? teams = null,
+        ITeamQueryView? teamView = null)
     {
         ArgumentNullException.ThrowIfNull(title);
         ArgumentNullException.ThrowIfNull(session);
@@ -174,6 +190,8 @@ public sealed partial class QueryTab : IWorkspaceTab
         _history = history;
         _files = files;
         _resultView = resultEdits;
+        _teams = teams;
+        _teamView = teamView;
         _rowEditing = new RowEditing(this, _work);
         // Read once: a later change of the setting is for new tabs, not this one.
         WrapsText = wrapText ?? settings().GridWrapText;
@@ -191,6 +209,12 @@ public sealed partial class QueryTab : IWorkspaceTab
 
             IsDirty = TextDiffers();
             _awaitingFile = restoring && onDisk is null;
+        }
+        else if (teamQuery is not null && files is not null && teams is not null && teamView is not null)
+        {
+            TeamQuery = teamQuery;
+            AutomaticTitle = teamQuery.Name;
+            IsDirty = TeamUnsaved;
         }
         else
         {
@@ -231,8 +255,8 @@ public sealed partial class QueryTab : IWorkspaceTab
     // Null until one is typed; a file's name takes over from it once the tab has a file.
     public string? CustomTitle { get; private set; }
 
-    // A file tab is named for its file, so only a query with none takes a typed name.
-    public bool CanRename => FilePath is null && !_work.IsClosed;
+    // A tab on a file or a team's query is named for it, so only a query with neither takes a typed name.
+    public bool CanRename => FilePath is null && TeamQuery is null && !_work.IsClosed;
 
     public TabKind Kind => TabKind.Query;
 
@@ -255,10 +279,10 @@ public sealed partial class QueryTab : IWorkspaceTab
 
     public string? FilePath { get; private set; }
 
-    // The text differs from the file as last read or saved; set as the view reports edits.
+    // The text differs from the file, or the team's query, as last read or saved; set as the view reports edits.
     public bool IsDirty { get; private set; }
 
-    public bool HasUnsavedChanges => FileUnsaved || HasPendingRows;
+    public bool HasUnsavedChanges => DocumentUnsaved || HasPendingRows;
 
     // The typed SQL whose results the tab shows, which a result share sends; null after Commit or Roll back.
     public string? LastStatement => _statement;
@@ -303,7 +327,8 @@ public sealed partial class QueryTab : IWorkspaceTab
     // Read afresh, since the view reports edits a moment later than they land; a file still being written counts too.
     private bool FileUnsaved => (FilePath is not null && TextDiffers()) || _saving is { IsCompleted: false };
 
-    // A scratch tab's text is kept in the session, so only a file's text is asked about, with the result's rows.
+    // A scratch tab's text is kept in the session, so only a file's or a team query's is asked about, with the result's
+    // rows.
     public async Task<bool> ConfirmCloseAsync(bool offerSave)
     {
         // A row save in flight is waited for, never asked about halfway; what it left pending is asked about after.
@@ -315,8 +340,8 @@ public sealed partial class QueryTab : IWorkspaceTab
         }
 
         var rows = HasPendingRows;
-        var file = _files is not null && FileUnsaved;
-        if (!rows && !file)
+        var document = _files is not null && DocumentUnsaved;
+        if (!rows && !document)
         {
             return true;
         }
@@ -336,7 +361,7 @@ public sealed partial class QueryTab : IWorkspaceTab
                 }
 
                 // Text typed while the file was written is still unsaved, so the tab stays.
-                return !file || (await SaveAsync().ConfigureAwait(true) && !FileUnsaved);
+                return !document || (await SaveAsync().ConfigureAwait(true) && !DocumentUnsaved);
             case SaveBeforeClose.DontSave:
                 return true;
             default:
@@ -370,7 +395,8 @@ public sealed partial class QueryTab : IWorkspaceTab
         Database = Database,
         FilePath = FilePath,
         FileStamp = FilePath is null ? null : _stamp,
-        FileUnsaved = FilePath is not null && TextDiffers(),
+        FileUnsaved = FilePath is null ? TeamUnsaved : TextDiffers(),
+        TeamQuery = TeamQuery,
         FoldedLines = _view.FoldedLines is { Count: > 0 } folded ? [.. folded] : null,
         WrapText = WrapsText,
     };
@@ -456,6 +482,7 @@ public sealed partial class QueryTab : IWorkspaceTab
 
     public void Stop()
     {
+        _readying?.Cancel();
         _run?.Cancel();
         _scriptRun?.Cancel();
     }
@@ -541,7 +568,7 @@ public sealed partial class QueryTab : IWorkspaceTab
             ShownDatabase);
     }
 
-    // An open editor keeps its connection, and with it its temporary tables and settings.
+    // An open editor moves with its temporary tables and settings where the engine can move a connection.
     public async Task PickDatabaseAsync(string database)
     {
         ArgumentException.ThrowIfNullOrEmpty(database);
@@ -563,6 +590,8 @@ public sealed partial class QueryTab : IWorkspaceTab
             _switching = false;
             StateChanged?.Invoke(this, EventArgs.Empty);
         }
+
+        await LookForLossAsync().ConfigureAwait(true);
     }
 
     // The view reports an edit; a file tab works out whether its text still matches the file.
@@ -734,6 +763,7 @@ public sealed partial class QueryTab : IWorkspaceTab
             _editor = null;
         }
 
+        await LeaveOldEditorAsync().ConfigureAwait(true);
         _view.CloseEditor();
         await _session.ReleaseAsync().ConfigureAwait(true);
     }
@@ -803,16 +833,21 @@ public sealed partial class QueryTab : IWorkspaceTab
         SetRunning(true);
         try
         {
+            // Text that was never sent is not the shown rows' own, which a sort would run and a share would name.
+            var statement = _statement;
+            _statement = null;
+            if (record)
+            {
+                LastFailure = null;
+            }
+
             if (await ReadyEditorAsync(cancellationToken).ConfigureAwait(true) is not { } editor)
             {
                 return;
             }
 
+            _statement = statement;
             DisposeRuns();
-            if (record)
-            {
-                LastFailure = null;
-            }
 
             var startedAt = DateTimeOffset.Now;
             var started = Stopwatch.GetTimestamp();
@@ -864,6 +899,7 @@ public sealed partial class QueryTab : IWorkspaceTab
         finally
         {
             SetRunning(false);
+            await LookForLossAsync().ConfigureAwait(true);
         }
 
         if (ended is not null && !_work.IsClosed)
@@ -885,36 +921,97 @@ public sealed partial class QueryTab : IWorkspaceTab
         }
     }
 
-    // Null when the run must not go ahead: the connection went with what the tab had set up, or the tab closed.
+    // Null when the run must not go ahead: the tab first says what went, or goes, with its connection, or a Stop or a
+    // close ended it.
     private async Task<ITabEditor?> ReadyEditorAsync(CancellationToken cancellationToken)
     {
-        await ReleaseLostEditorAsync().ConfigureAwait(true);
-        if (_work.IsClosed)
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _readying = stop;
+        try
         {
-            return null;
-        }
-
-        if (_untold is { } loss)
-        {
-            _untold = null;
-            _view.ShowSessionLost(loss);
-            return null;
-        }
-
-        // An editor that opens as the tab closes stays in _editor, which the close disposes.
-        if (_editor is null)
-        {
-            var opening = Database;
-            // Run elsewhere, the text would make its objects in the wrong database, so the core refuses the open.
-            _editor = await _session.OpenEditorAsync(Database, cancellationToken).ConfigureAwait(true);
-            if (opening is null)
+            await ReleaseLostEditorAsync().ConfigureAwait(true);
+            if (_work.IsClosed)
             {
-                _home ??= _editor.Database;
+                return null;
             }
+
+            if (_untold is { } loss)
+            {
+                _untold = null;
+                _view.ShowSessionLost(loss);
+                return null;
+            }
+
+            if (_leaving is { Told: false } leaving)
+            {
+                _leaving = leaving with { Told = true };
+                _view.ShowSessionLeft(ShownDatabase ?? string.Empty, leaving.Editor.Held);
+                return null;
+            }
+
+            if (_editor is null && !stop.IsCancellationRequested)
+            {
+                await OpenEditorAsync(stop.Token).ConfigureAwait(true);
+            }
+
+            return _work.IsClosed || stop.IsCancellationRequested ? null : _editor;
+        }
+        catch (OperationCanceledException) when (!_work.IsClosed && stop.IsCancellationRequested)
+        {
+            return null;
+        }
+        finally
+        {
+            _readying = null;
+        }
+    }
+
+    // An editor that opens as the tab closes stays in _editor, which the close disposes.
+    private async Task OpenEditorAsync(CancellationToken cancellationToken)
+    {
+        var opening = Database;
+        // Run elsewhere, the text would make its objects in the wrong database, so the core refuses the open.
+        var opened = await _session.OpenEditorAsync(Database, cancellationToken).ConfigureAwait(true);
+        if (_leaving is not null && cancellationToken.IsCancellationRequested)
+        {
+            // Stopped too late to end the open: the move is not made, so the old connection stays.
+            await opened.DisposeAsync().ConfigureAwait(true);
+            return;
         }
 
-        return _work.IsClosed ? null : _editor;
+        _editor = opened;
+        _ = WatchLossAsync(opened);
+        if (opening is null)
+        {
+            _home ??= opened.Database;
+        }
+
+        await LeaveOldEditorAsync().ConfigureAwait(true);
     }
+
+    // Closing the editor ends the wait, so each one is watched for as long as it is open.
+    private async Task WatchLossAsync(ITabEditor editor)
+    {
+        try
+        {
+            await editor.WaitForLossAsync().ConfigureAwait(true);
+        }
+        catch (Exception end) when (end is OperationCanceledException or ObjectDisposedException or TableProException)
+        {
+            return;
+        }
+
+        await LookForLossAsync().ConfigureAwait(true);
+    }
+
+    // A run or a move still uses the editor, so each looks again once it has ended.
+    private Task<bool> LookForLossAsync() => _work.RunAsync(async _ =>
+    {
+        if (!IsRunning && !_switching && await ReleaseLostEditorAsync().ConfigureAwait(true))
+        {
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        }
+    });
 
     // The sets the pane shows stay readable once their run is let go.
     private void DisposeRuns()
@@ -957,13 +1054,13 @@ public sealed partial class QueryTab : IWorkspaceTab
         SetRunning(true);
         try
         {
+            LastFailure = null;
             if (await ReadyEditorAsync(cancellationToken).ConfigureAwait(true) is not { } editor)
             {
                 return;
             }
 
             DisposeRuns();
-            LastFailure = null;
             var startedAt = DateTimeOffset.Now;
             var started = Stopwatch.GetTimestamp();
             // Where the script begins, before a USE in it moves the editor.
@@ -1008,6 +1105,7 @@ public sealed partial class QueryTab : IWorkspaceTab
         finally
         {
             SetRunning(false);
+            await LookForLossAsync().ConfigureAwait(true);
         }
 
         if (ended is not null && !_work.IsClosed)
@@ -1091,9 +1189,25 @@ public sealed partial class QueryTab : IWorkspaceTab
         ShowTransaction(WorkspaceNotices.Holds(state) ? state : TransactionState.Idle);
     }
 
+    private async Task LeaveOldEditorAsync()
+    {
+        if (_leaving is { } leaving)
+        {
+            _leaving = null;
+            await leaving.Editor.DisposeAsync().ConfigureAwait(true);
+        }
+    }
+
     // The next run may open a new connection, but not before the tab said what went with this one.
     private async Task<bool> ReleaseLostEditorAsync(bool told = false)
     {
+        // Told, it stays until the move is made: going back to it still has to say what it lost.
+        if (_leaving is { Told: false, Editor.Loss: { } gone })
+        {
+            _untold = gone.HeldNothing ? _untold : gone;
+            await LeaveOldEditorAsync().ConfigureAwait(true);
+        }
+
         if (_editor is not { Loss: { } loss } lost)
         {
             return false;
@@ -1105,9 +1219,8 @@ public sealed partial class QueryTab : IWorkspaceTab
             _untold = loss;
         }
 
-        await lost.DisposeAsync().ConfigureAwait(true);
-
         ShowTransaction(TransactionState.Idle);
+        await lost.DisposeAsync().ConfigureAwait(true);
         return true;
     }
 
@@ -1167,6 +1280,15 @@ public sealed partial class QueryTab : IWorkspaceTab
 
     private async Task MoveEditorAsync(string database, CancellationToken cancellationToken)
     {
+        if (_leaving is { } leaving)
+        {
+            var back = database == leaving.Database;
+            _editor = back ? leaving.Editor : null;
+            _leaving = back ? null : leaving with { Told = false };
+            SetDatabase(database, switched: true);
+            return;
+        }
+
         if (await ReleaseLostEditorAsync().ConfigureAwait(true) || _editor is not { } editor)
         {
             SetDatabase(database, switched: true);
@@ -1182,7 +1304,15 @@ public sealed partial class QueryTab : IWorkspaceTab
         {
             // The engine binds a connection to its database, so the next run opens one there.
             _editor = null;
-            await editor.DisposeAsync().ConfigureAwait(true);
+            if (editor.Held.Count > 0)
+            {
+                _leaving = new LeavingEditor(editor, editor.Database ?? ShownDatabase, Told: false);
+            }
+            else
+            {
+                await editor.DisposeAsync().ConfigureAwait(true);
+            }
+
             SetDatabase(database, switched: true);
         }
         catch (TableProException exception)
@@ -1201,13 +1331,20 @@ public sealed partial class QueryTab : IWorkspaceTab
     private async Task<bool> Saving(bool saveAs)
     {
         var waited = false;
+        var team = TeamQuery;
         while (_saving is { IsCompleted: false } pending)
         {
             waited = true;
             await pending.ConfigureAwait(true);
         }
 
-        if (waited && !saveAs && FilePath is not null && !TextDiffers())
+        // The save before this one kept the text as a new query, so there is nothing left to save here.
+        if (waited && !saveAs && team is not null && TeamQuery is null)
+        {
+            return true;
+        }
+
+        if (waited && !saveAs && (FilePath is null ? TeamQuery is not null && !TeamUnsaved : !TextDiffers()))
         {
             return true;
         }
@@ -1232,16 +1369,23 @@ public sealed partial class QueryTab : IWorkspaceTab
             return false;
         }
 
+        if (!saveAs && TeamQuery is { } origin && _teams is { } teams && _teamView is { } teamView)
+        {
+            return await SaveTeamQueryAsync(origin, teams, teamView).ConfigureAwait(true);
+        }
+
         if (saveAs || FilePath is not { } path || SqlFile.Stamp(path) is not { } seen)
         {
             return await SaveAsNewAsync(_files).ConfigureAwait(true);
         }
 
+        var overwrites = false;
         if (seen != _stamp && await ChangedOnDiskAsync(path).ConfigureAwait(true))
         {
             switch (await _files.AskSaveOverChangeAsync(path).ConfigureAwait(true))
             {
                 case SaveOverChange.Overwrite:
+                    overwrites = true;
                     break;
                 case SaveOverChange.Reload:
                     await ReloadAsync().ConfigureAwait(true);
@@ -1251,7 +1395,8 @@ public sealed partial class QueryTab : IWorkspaceTab
             }
         }
 
-        return await WriteAsync(_files, path, _format).ConfigureAwait(true);
+        // The version compared or asked about, so one written since is not overwritten.
+        return await WriteAsync(_files, path, _format, overwrites ? seen : _stamp).ConfigureAwait(true);
     }
 
     // Save As writes UTF-8, and the tab keeps saving the new file that way.
@@ -1277,16 +1422,18 @@ public sealed partial class QueryTab : IWorkspaceTab
             : name + ".sql";
     }
 
-    private async Task<bool> WriteAsync(IQueryFileView files, string path, SqlFileFormat format)
+    private async Task<bool> WriteAsync(
+        IQueryFileView files, string path, SqlFileFormat format, SqlFileStamp? replaces = null)
     {
         var text = _view.WholeText;
         try
         {
-            var stamp = await Task.Run(() => SqlFile.Write(path, text, format)).ConfigureAwait(true);
+            var stamp = await Task.Run(() => SqlFile.Write(path, text, format, replaces)).ConfigureAwait(true);
             FilePath = path;
             AutomaticTitle = Path.GetFileName(path);
             // The file's name takes over from a typed one, as a file tab is always named for its file.
             CustomTitle = null;
+            TeamQuery = null;
             Adopt(format, stamp, text);
             FileSaved?.Invoke(this, path);
             return true;
@@ -1340,7 +1487,7 @@ public sealed partial class QueryTab : IWorkspaceTab
 
     private void UpdateDirty()
     {
-        var dirty = FilePath is not null && TextDiffers();
+        var dirty = FilePath is null ? TeamUnsaved : TextDiffers();
         if (dirty != IsDirty)
         {
             IsDirty = dirty;

@@ -13,6 +13,8 @@ final class QueryResultExportDataSource: PluginExportDataSource, @unchecked Send
 
     private let columns: [String]
     private let columnTypeNames: [String]
+    // Left out of an INSERT, which cannot set them.
+    private let generatedColumns: Set<String>
     private let rows: [[PluginCellValue]]
     private let exportDocuments: [RowExportDocument?]
     // One entry per row, by column; see `PluginQueryResult.valueTypes`.
@@ -36,6 +38,7 @@ final class QueryResultExportDataSource: PluginExportDataSource, @unchecked Send
     private init(
         columns: [String],
         columnTypeNames: [String],
+        generatedColumns: Set<String> = [],
         rows: [[PluginCellValue]],
         exportDocuments: [RowExportDocument?] = [],
         valueTypes: [[Int: String]] = [],
@@ -52,6 +55,7 @@ final class QueryResultExportDataSource: PluginExportDataSource, @unchecked Send
         self.unreadableText = unreadableText
         self.columns = columns
         self.columnTypeNames = columnTypeNames
+        self.generatedColumns = generatedColumns
         self.rows = rows
         self.exportDocuments = exportDocuments
         self.valueTypes = valueTypes.contains { !$0.isEmpty } ? valueTypes : []
@@ -89,6 +93,7 @@ final class QueryResultExportDataSource: PluginExportDataSource, @unchecked Send
         self.init(
             columns: tableRows.columns,
             columnTypeNames: Self.columnTypeNames(of: tableRows),
+            generatedColumns: tableRows.generatedColumns,
             rows: rows,
             exportDocuments: exportDocuments,
             valueTypes: valueTypes,
@@ -182,11 +187,14 @@ final class QueryResultExportDataSource: PluginExportDataSource, @unchecked Send
     }
 
     func streamRows(for object: PluginExportTable) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        let rewrite = UnreadableTextTally.leavingOut(object.unwrittenColumns, then: nil)
         guard object.readsValueTypes, !valueTypes.isEmpty else {
-            return streamRows(table: object.name, databaseName: object.databaseName)
+            return unreadableText.counting(heldRows(), table: object.name, rewriteFor: rewrite)
         }
         let source = ValueTypeAddingSource(heldRows(), types: valueTypes)
-        return unreadableText.counting(AsyncThrowingStream(unfolding: { try await source.next() }), table: object.name)
+        return unreadableText.counting(
+            AsyncThrowingStream(unfolding: { try await source.next() }), table: object.name, rewriteFor: rewrite
+        )
     }
 
     private func heldRows() -> AsyncThrowingStream<PluginStreamElement, Error> {
@@ -280,6 +288,13 @@ final class QueryResultExportDataSource: PluginExportDataSource, @unchecked Send
 
     func escapeStringLiteral(_ value: String) -> String {
         escapeStringFn(value)
+    }
+
+    func fetchColumns(table: String, databaseName: String) async throws -> [PluginColumnInfo] {
+        let generated = Set(generatedColumns.map { CatalogName($0) })
+        return zip(columns, columnTypeNames).filter { generated.contains(CatalogName($0.0)) }.map {
+            PluginColumnInfo(name: $0.0, dataType: $0.1, isGenerated: true)
+        }
     }
 
     func fetchTableDDL(table: String, databaseName: String) async throws -> String {

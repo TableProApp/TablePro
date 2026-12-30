@@ -1,8 +1,9 @@
 use std::time::Duration;
 
 use tablepro_core::ui_model::{
-    ChangeSummary, DurationDisplay, PaneRead, PaneState, RunEndKind, RunOutcomeSummary, TransferItem,
-    TransferItemState, TransferOutcome, TransferOverall, Unavailable,
+    ChangeSummary, DurationDisplay, PaneRead, PaneState, RunEndKind, RunOutcomeSummary, TableAutoRefreshDecision,
+    TableAutoRefreshGate, TableAutoRefreshInterval, TableAutoRefreshPause, TransferItem, TransferItemState,
+    TransferOutcome, TransferOverall, Unavailable,
 };
 
 use tablepro_core::{SafeModeLevel, SafeModeTile};
@@ -314,6 +315,187 @@ pub fn safe_mode_for_tile(tile: SafeModeTileTag, asks_for_every_statement: bool)
     SafeModeLevel::from_tile(tile.into(), asks_for_every_statement).into()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum TableAutoRefreshIntervalTag {
+    Off,
+    FiveSeconds,
+    TenSeconds,
+    ThirtySeconds,
+    OneMinute,
+    FiveMinutes,
+}
+
+impl From<TableAutoRefreshIntervalTag> for TableAutoRefreshInterval {
+    fn from(tag: TableAutoRefreshIntervalTag) -> Self {
+        match tag {
+            TableAutoRefreshIntervalTag::Off => Self::Off,
+            TableAutoRefreshIntervalTag::FiveSeconds => Self::FiveSeconds,
+            TableAutoRefreshIntervalTag::TenSeconds => Self::TenSeconds,
+            TableAutoRefreshIntervalTag::ThirtySeconds => Self::ThirtySeconds,
+            TableAutoRefreshIntervalTag::OneMinute => Self::OneMinute,
+            TableAutoRefreshIntervalTag::FiveMinutes => Self::FiveMinutes,
+        }
+    }
+}
+
+impl From<TableAutoRefreshInterval> for TableAutoRefreshIntervalTag {
+    fn from(interval: TableAutoRefreshInterval) -> Self {
+        match interval {
+            TableAutoRefreshInterval::Off => Self::Off,
+            TableAutoRefreshInterval::FiveSeconds => Self::FiveSeconds,
+            TableAutoRefreshInterval::TenSeconds => Self::TenSeconds,
+            TableAutoRefreshInterval::ThirtySeconds => Self::ThirtySeconds,
+            TableAutoRefreshInterval::OneMinute => Self::OneMinute,
+            TableAutoRefreshInterval::FiveMinutes => Self::FiveMinutes,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum TableAutoRefreshPauseTag {
+    NotVisible,
+    Disconnected,
+    OtherViewMode,
+    OpenTransaction,
+    UnsavedChanges,
+    Editing,
+    Interacting,
+    ValueWindowOpen,
+    Loading,
+    SafeModePrompt,
+    UnkeyedSelection,
+}
+
+impl From<TableAutoRefreshPauseTag> for TableAutoRefreshPause {
+    fn from(tag: TableAutoRefreshPauseTag) -> Self {
+        match tag {
+            TableAutoRefreshPauseTag::NotVisible => Self::NotVisible,
+            TableAutoRefreshPauseTag::Disconnected => Self::Disconnected,
+            TableAutoRefreshPauseTag::OtherViewMode => Self::OtherViewMode,
+            TableAutoRefreshPauseTag::OpenTransaction => Self::OpenTransaction,
+            TableAutoRefreshPauseTag::UnsavedChanges => Self::UnsavedChanges,
+            TableAutoRefreshPauseTag::Editing => Self::Editing,
+            TableAutoRefreshPauseTag::Interacting => Self::Interacting,
+            TableAutoRefreshPauseTag::ValueWindowOpen => Self::ValueWindowOpen,
+            TableAutoRefreshPauseTag::Loading => Self::Loading,
+            TableAutoRefreshPauseTag::SafeModePrompt => Self::SafeModePrompt,
+            TableAutoRefreshPauseTag::UnkeyedSelection => Self::UnkeyedSelection,
+        }
+    }
+}
+
+impl From<TableAutoRefreshPause> for TableAutoRefreshPauseTag {
+    fn from(pause: TableAutoRefreshPause) -> Self {
+        match pause {
+            TableAutoRefreshPause::NotVisible => Self::NotVisible,
+            TableAutoRefreshPause::Disconnected => Self::Disconnected,
+            TableAutoRefreshPause::OtherViewMode => Self::OtherViewMode,
+            TableAutoRefreshPause::OpenTransaction => Self::OpenTransaction,
+            TableAutoRefreshPause::UnsavedChanges => Self::UnsavedChanges,
+            TableAutoRefreshPause::Editing => Self::Editing,
+            TableAutoRefreshPause::Interacting => Self::Interacting,
+            TableAutoRefreshPause::ValueWindowOpen => Self::ValueWindowOpen,
+            TableAutoRefreshPause::Loading => Self::Loading,
+            TableAutoRefreshPause::SafeModePrompt => Self::SafeModePrompt,
+            TableAutoRefreshPause::UnkeyedSelection => Self::UnkeyedSelection,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum TableAutoRefreshDecisionInfo {
+    Refresh,
+    Wait { pause: TableAutoRefreshPauseTag },
+    Stop,
+}
+
+impl From<TableAutoRefreshDecision> for TableAutoRefreshDecisionInfo {
+    fn from(decision: TableAutoRefreshDecision) -> Self {
+        match decision {
+            TableAutoRefreshDecision::Refresh => Self::Refresh,
+            TableAutoRefreshDecision::Wait(pause) => Self::Wait { pause: pause.into() },
+            TableAutoRefreshDecision::Stop => Self::Stop,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct TableAutoRefreshGateArg {
+    pub is_table_tab: bool,
+    pub previous_tick_failed: bool,
+    pub has_loaded: bool,
+    pub window_is_visible: bool,
+    pub is_selected_in_window: bool,
+    pub is_connected: bool,
+    pub is_data_view: bool,
+    pub holds_transaction: bool,
+    pub holds_unsaved_work: bool,
+    pub has_sidebar_data_work: bool,
+    pub is_editing_cell: bool,
+    pub grid_holds_transient_ui: bool,
+    pub grid_is_tracking_interaction: bool,
+    pub inspector_holds_value_window: bool,
+    pub is_loading: bool,
+    pub is_count_pending: bool,
+    pub is_loading_more: bool,
+    pub shows_safe_mode_prompt: bool,
+    pub has_selection: bool,
+    pub has_primary_key: bool,
+}
+
+#[uniffi::export]
+pub fn table_auto_refresh_intervals() -> Vec<TableAutoRefreshIntervalTag> {
+    TableAutoRefreshInterval::ALL.into_iter().map(Into::into).collect()
+}
+
+#[uniffi::export]
+pub fn table_auto_refresh_interval_seconds(interval: TableAutoRefreshIntervalTag) -> u64 {
+    TableAutoRefreshInterval::from(interval).seconds()
+}
+
+#[uniffi::export]
+pub fn table_auto_refresh_interval_is_on(interval: TableAutoRefreshIntervalTag) -> bool {
+    TableAutoRefreshInterval::from(interval).is_on()
+}
+
+#[uniffi::export]
+pub fn table_auto_refresh_interval_from_seconds(seconds: u64) -> Option<TableAutoRefreshIntervalTag> {
+    TableAutoRefreshInterval::from_seconds(seconds).map(Into::into)
+}
+
+#[uniffi::export]
+pub fn table_auto_refresh_pause_has_note(pause: TableAutoRefreshPauseTag) -> bool {
+    TableAutoRefreshPause::from(pause).has_note()
+}
+
+#[uniffi::export]
+pub fn evaluate_table_auto_refresh(gate: TableAutoRefreshGateArg) -> TableAutoRefreshDecisionInfo {
+    TableAutoRefreshGate {
+        is_table_tab: gate.is_table_tab,
+        previous_tick_failed: gate.previous_tick_failed,
+        has_loaded: gate.has_loaded,
+        window_is_visible: gate.window_is_visible,
+        is_selected_in_window: gate.is_selected_in_window,
+        is_connected: gate.is_connected,
+        is_data_view: gate.is_data_view,
+        holds_transaction: gate.holds_transaction,
+        holds_unsaved_work: gate.holds_unsaved_work,
+        has_sidebar_data_work: gate.has_sidebar_data_work,
+        is_editing_cell: gate.is_editing_cell,
+        grid_holds_transient_ui: gate.grid_holds_transient_ui,
+        grid_is_tracking_interaction: gate.grid_is_tracking_interaction,
+        inspector_holds_value_window: gate.inspector_holds_value_window,
+        is_loading: gate.is_loading,
+        is_count_pending: gate.is_count_pending,
+        is_loading_more: gate.is_loading_more,
+        shows_safe_mode_prompt: gate.shows_safe_mode_prompt,
+        has_selection: gate.has_selection,
+        has_primary_key: gate.has_primary_key,
+    }
+    .decision()
+    .into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -475,5 +657,59 @@ mod tests {
 
         assert_eq!(outcome.overall, TransferOverallTag::Running);
         assert_eq!((outcome.progress_done, outcome.progress_total), (Some(5), Some(10)));
+    }
+
+    #[test]
+    fn table_auto_refresh_crosses_ffi_with_intervals_notes_and_gate() {
+        let intervals = table_auto_refresh_intervals();
+        assert_eq!(
+            intervals
+                .iter()
+                .copied()
+                .map(table_auto_refresh_interval_seconds)
+                .collect::<Vec<_>>(),
+            vec![0, 5, 10, 30, 60, 300]
+        );
+        assert!(!table_auto_refresh_interval_is_on(TableAutoRefreshIntervalTag::Off));
+        assert!(table_auto_refresh_interval_is_on(
+            TableAutoRefreshIntervalTag::FiveSeconds
+        ));
+        assert_eq!(
+            table_auto_refresh_interval_from_seconds(60),
+            Some(TableAutoRefreshIntervalTag::OneMinute)
+        );
+        assert_eq!(table_auto_refresh_interval_from_seconds(7), None);
+
+        assert!(table_auto_refresh_pause_has_note(TableAutoRefreshPauseTag::Editing));
+        assert!(!table_auto_refresh_pause_has_note(TableAutoRefreshPauseTag::NotVisible));
+
+        let gate = TableAutoRefreshGateArg {
+            is_table_tab: true,
+            previous_tick_failed: false,
+            has_loaded: true,
+            window_is_visible: true,
+            is_selected_in_window: true,
+            is_connected: true,
+            is_data_view: true,
+            holds_transaction: false,
+            holds_unsaved_work: true,
+            has_sidebar_data_work: false,
+            is_editing_cell: true,
+            grid_holds_transient_ui: false,
+            grid_is_tracking_interaction: false,
+            inspector_holds_value_window: false,
+            is_loading: false,
+            is_count_pending: false,
+            is_loading_more: false,
+            shows_safe_mode_prompt: false,
+            has_selection: false,
+            has_primary_key: true,
+        };
+        assert_eq!(
+            evaluate_table_auto_refresh(gate),
+            TableAutoRefreshDecisionInfo::Wait {
+                pause: TableAutoRefreshPauseTag::Editing
+            }
+        );
     }
 }

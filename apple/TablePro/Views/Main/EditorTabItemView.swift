@@ -15,30 +15,52 @@ internal struct EditorTabContentLayout: Equatable {
     internal let title: CGRect
     internal let trailingSlot: CGRect
 
-    internal init(bounds: CGRect, titleSize: CGSize) {
+    // The symbol and title sit in the middle of the tab and keep clear of a slot only while it shows something, so
+    // one appearing moves a title only when there is no room for both.
+    @MainActor
+    internal init(
+        bounds: CGRect,
+        titleSize: CGSize,
+        showsLeadingSlot: Bool,
+        showsTrailingSlot: Bool,
+        style: EditorTabStripStyle
+    ) {
         let metrics = EditorTabStripLayout.self
         let slot = metrics.slotSize
         let gap = metrics.slotSpacing
-        let fixed = slot * 3 + gap * 3
-        let available = max(bounds.width - metrics.contentInset * 2 - fixed, 0)
-        let titleWidth = min(ceil(titleSize.width), available)
+        let kept = style.slotInset + slot + gap
+        let minX = bounds.minX + (showsLeadingSlot ? kept : metrics.contentInset)
+        let maxX = bounds.maxX - (showsTrailingSlot ? kept : metrics.contentInset)
+        let width = min(slot + gap + ceil(titleSize.width), max(maxX - minX, 0))
+        let titleWidth = max(width - slot - gap, 0)
         let titleHeight = ceil(titleSize.height)
-        let startX = (bounds.midX - (fixed + titleWidth) / 2).rounded()
+        let startX = max(min((bounds.midX - width / 2).rounded(), maxX - width), minX)
         let slotY = (bounds.midY - slot / 2).rounded()
-        leadingSlot = CGRect(x: startX, y: slotY, width: slot, height: slot)
-        symbol = CGRect(x: leadingSlot.maxX + gap, y: slotY, width: slot, height: slot)
+        let leadingX: CGFloat
+        let trailingX: CGFloat
+        switch style.slotPlacement {
+        case .besideTitle:
+            leadingX = startX - gap - slot
+            trailingX = startX + width + gap
+        case .atTabEdges:
+            leadingX = bounds.minX + style.slotInset
+            trailingX = bounds.maxX - style.slotInset - slot
+        }
+        leadingSlot = CGRect(x: leadingX, y: slotY, width: slot, height: slot)
+        symbol = CGRect(x: startX, y: slotY, width: slot, height: slot)
         title = CGRect(
             x: symbol.maxX + gap,
             y: (bounds.midY - titleHeight / 2).rounded(),
             width: titleWidth,
             height: titleHeight
         )
-        trailingSlot = CGRect(x: title.maxX + gap, y: slotY, width: slot, height: slot)
+        trailingSlot = CGRect(x: trailingX, y: slotY, width: slot, height: slot)
     }
 }
 
 // AppKit on purpose: a tab is a drag source, a key view and a tab button element, none of which a hosted view can be here.
-// It draws nothing itself: the selection is the strip's glass, and the rest are system symbols, a label and controls.
+// It draws nothing itself: the style gives the strip its selection or each tab a background, and the rest are system
+// symbols, a label and controls.
 @MainActor
 internal final class EditorTabItemView: NSView {
     internal private(set) var item: EditorTabItem
@@ -47,7 +69,9 @@ internal final class EditorTabItemView: NSView {
     internal var isHovered = false {
         didSet {
             guard isHovered != oldValue else { return }
+            background?.isHovered = isHovered
             updateLeadingSlot()
+            needsLayout = true
         }
     }
 
@@ -56,8 +80,12 @@ internal final class EditorTabItemView: NSView {
             guard isWindowActive != oldValue else { return }
             updateLeadingSlot()
             updateTitle()
+            needsLayout = true
         }
     }
+
+    internal let style: EditorTabStripStyle
+    internal let background: EditorTabFlatBackground?
 
     internal let closeButton = NSButton()
     internal let pendingDot = NSImageView()
@@ -72,8 +100,10 @@ internal final class EditorTabItemView: NSView {
     private var dragAwaitsRelease = false
     private var middlePressed = false
 
-    internal init(item: EditorTabItem) {
+    internal init(item: EditorTabItem, style: EditorTabStripStyle = .current) {
         self.item = item
+        self.style = style
+        background = style.makeTabBackground?()
         super.init(frame: .zero)
         configureSubviews()
         apply(item)
@@ -94,6 +124,7 @@ internal final class EditorTabItemView: NSView {
         let symbolChanged = newItem.symbolName != item.symbolName || symbolView.image == nil
         item = newItem
         toolTip = newItem.tooltip
+        background?.isSelected = newItem.isSelected
         if symbolChanged { updateSymbol() }
         updateTitle()
         updateStatus()
@@ -102,6 +133,12 @@ internal final class EditorTabItemView: NSView {
     }
 
     private func configureSubviews() {
+        if let background {
+            background.frame = bounds
+            background.autoresizingMask = [.width, .height]
+            addSubview(background)
+        }
+
         titleField.lineBreakMode = .byTruncatingTail
         titleField.maximumNumberOfLines = 1
         titleField.cell?.usesSingleLineMode = true
@@ -133,7 +170,7 @@ internal final class EditorTabItemView: NSView {
         closeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: String(localized: "Close Tab"))?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(
                 pointSize: EditorTabStripLayout.closeGlyphSize,
-                weight: .semibold
+                weight: style.closeGlyphWeight
             ))
         closeButton.imagePosition = .imageOnly
         closeButton.isBordered = false
@@ -152,12 +189,12 @@ internal final class EditorTabItemView: NSView {
 
     private func updateSymbol() {
         symbolView.image = NSImage(systemSymbolName: item.symbolName, accessibilityDescription: nil)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(textStyle: .body, scale: .small))
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(textStyle: style.titleTextStyle, scale: .small))
     }
 
     private func updateTitle() {
         titleField.stringValue = item.title
-        titleField.font = item.isPreview ? EditorTabStripLayout.previewFont : EditorTabStripLayout.titleFont
+        titleField.font = item.isPreview ? style.previewFont : style.titleFont
         let color = titleColor
         titleField.textColor = color
         symbolView.contentTintColor = color
@@ -262,7 +299,7 @@ internal final class EditorTabItemView: NSView {
         field.focusRingType = .default
         field.usesSingleLineMode = true
         field.alignment = .center
-        field.font = EditorTabStripLayout.titleFont
+        field.font = style.titleFont
         (field.cell as? NSTextFieldCell)?.isScrollable = true
         // The cell is what assistive technology reads; a label set on the field never reaches it.
         field.cell?.setAccessibilityLabel(String(localized: "Tab Name"))
@@ -294,7 +331,13 @@ internal final class EditorTabItemView: NSView {
         guard showsContent else { return }
 
         let titleSize = titleField.sizeThatFits(NSSize(width: CGFloat.greatestFiniteMagnitude, height: bounds.height))
-        let layout = EditorTabContentLayout(bounds: bounds, titleSize: titleSize)
+        let layout = EditorTabContentLayout(
+            bounds: bounds,
+            titleSize: titleSize,
+            showsLeadingSlot: !closeButton.isHidden || !pendingDot.isHidden,
+            showsTrailingSlot: !spinner.isHidden || !statusView.isHidden || !pinView.isHidden,
+            style: style
+        )
         closeButton.frame = layout.leadingSlot.insetBy(
             dx: -EditorTabStripLayout.closeButtonOutset,
             dy: -EditorTabStripLayout.closeButtonOutset
@@ -405,7 +448,7 @@ internal final class EditorTabItemView: NSView {
     override internal var focusRingMaskBounds: NSRect { bounds }
 
     override internal func drawFocusRingMask() {
-        let radius = bounds.height / 2
+        let radius = style.tabCornerRadius
         NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
     }
 

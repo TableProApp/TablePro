@@ -20,6 +20,7 @@ use crate::api::state::{
     BaseRow, ConflictRow, DeferredRow, HeldReason, HeldRow, Row, RowKey, ScopeRow, SealedFloorRow, StateTxn,
 };
 use crate::api::transport::PulledRecord;
+use crate::engine::{MY_QUERIES, of_mine};
 
 #[derive(Debug, Default)]
 pub(super) struct PageWrites {
@@ -42,6 +43,8 @@ pub(super) struct PageWrites {
     pub(super) rows: Vec<Row>,
     // Records the store refused to keep, held by id with the server's copy.
     pub(super) refused: Vec<RecordKey>,
+    // The queries a page cut short was taking out of My Queries, settled by a pull that read all that changed.
+    pub(super) cut_short: Vec<RecordKey>,
     // The refills this commit ends, as their `stores_kinds` marks.
     pub(super) refilled: Vec<RowKey>,
     // Each sealed personal record's floor, written with its base (0114, The floor and the mark).
@@ -64,13 +67,20 @@ impl PageWrites {
             && self.rows.is_empty()
             && self.refilled.is_empty()
             && self.floors.is_empty()
+            && self.cut_short.is_empty()
     }
 
-    // The team items whose served copy the stores take whole, with the base each gets once the page commits.
+    // The team items whose served copy the stores take whole, and the queries a pull takes out of My Queries, with the
+    // base each gets once the page commits.
     pub(super) fn landing(&self) -> Vec<Row> {
         self.store
             .iter()
-            .filter(|(_, record, _)| record.kind.known().and_then(library_kind).is_some())
+            .filter(|(_, record, change)| {
+                record.kind.known().is_some_and(|kind| {
+                    library_kind(kind).is_some()
+                        || (MY_QUERIES.contains(&kind) && matches!(change, LocalChange::Delete { .. }))
+                })
+            })
             .filter_map(|(_, record, change)| {
                 let base = self
                     .bases
@@ -121,6 +131,11 @@ impl PageWrites {
         self.held.push(held(reason, key.clone(), record));
         self.refused.push(key);
     }
+}
+
+// The kinds `landing` notes before the stores take them.
+pub(super) fn lands_first(key: &RecordKey) -> bool {
+    is_team_data(key.scope, &key.kind) || of_mine(key)
 }
 
 // Before a record lands with another destination, the store lets go of the secrets synced for the old one; a record
@@ -259,8 +274,9 @@ impl ServiceSync {
         for key in writes.unheld {
             txn.delete(&RowKey::Held(key)).await?;
         }
-        for key in writes.bases.iter().map(|base| &base.key).chain(&writes.refused) {
-            if is_team_data(key.scope, &key.kind) {
+        let settled = writes.bases.iter().map(|base| &base.key);
+        for key in settled.chain(&writes.refused).chain(&writes.cut_short) {
+            if lands_first(key) {
                 txn.delete(&RowKey::PendingBase(key.clone())).await?;
             }
         }

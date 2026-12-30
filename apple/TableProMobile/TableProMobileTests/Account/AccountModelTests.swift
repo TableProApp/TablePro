@@ -4,6 +4,7 @@ import TableProFFI
 @testable import TableProMobile
 import TableProTestSupport
 import Testing
+import UIKit
 
 // The core's account as AccountModel reaches it, with what each call did.
 private final class ScriptedAccountBackend: AccountBackend, @unchecked Sendable {
@@ -20,6 +21,7 @@ private final class ScriptedAccountBackend: AccountBackend, @unchecked Sendable 
 
     let machineID = String(repeating: "5f", count: 32)
     private let state = OSAllocatedUnfairLock(initialState: State())
+    private let (refreshes, refresher) = AsyncStream.makeStream(of: Bool.self)
 
     var isRestored: Bool { true }
     var isOpen: Bool { true }
@@ -95,6 +97,23 @@ private final class ScriptedAccountBackend: AccountBackend, @unchecked Sendable 
 
     func accessTokenRejected(_ token: String) async {}
 
+    func finishRefresh() async {}
+
+    func waitForRefresh(running: Bool) async -> Bool {
+        for await refreshing in refreshes where refreshing == running {
+            return true
+        }
+        return false
+    }
+
+    func refresh(running: Bool) {
+        refresher.yield(running)
+    }
+
+    func stopTellingOfRefreshes() {
+        refresher.finish()
+    }
+
     func applyPolicy(_ policy: ManagedPolicyArg) async {
         state.withLock { $0.policies.append(policy) }
     }
@@ -110,7 +129,55 @@ private struct NoPage: WebAuthenticating {
 }
 
 @MainActor
+private final class SpyAsserter: BackgroundTaskAsserting {
+    private(set) var held: Set<UIBackgroundTaskIdentifier> = []
+    private(set) var begun = 0
+    private var expire: (() -> Void)?
+
+    func beginBackgroundTask(name: String, expirationHandler: @escaping () -> Void) -> UIBackgroundTaskIdentifier {
+        begun += 1
+        expire = expirationHandler
+        let identifier = UIBackgroundTaskIdentifier(rawValue: begun)
+        held.insert(identifier)
+        return identifier
+    }
+
+    func endBackgroundTask(_ identifier: UIBackgroundTaskIdentifier) {
+        held.remove(identifier)
+    }
+
+    func runOutOfTime() {
+        expire?()
+    }
+}
+
+@MainActor
 struct AccountModelTests {
+    @Test("Background time is held while a refresh runs, and given back when it ends, runs out or cannot be told")
+    func refreshHoldsBackgroundTime() async throws {
+        let backend = ScriptedAccountBackend()
+        let asserter = SpyAsserter()
+        let account = AccountModel(asserter: asserter) { _, _ in backend }
+        account.openIfNeeded()
+        #expect(asserter.begun == 0)
+
+        backend.refresh(running: true)
+        try await waitUntil { asserter.held.count == 1 }
+        backend.refresh(running: false)
+        try await waitUntil { asserter.held.isEmpty }
+
+        backend.refresh(running: true)
+        try await waitUntil { asserter.begun == 2 }
+        asserter.runOutOfTime()
+        #expect(asserter.held.isEmpty)
+        backend.refresh(running: false)
+
+        backend.refresh(running: true)
+        try await waitUntil { asserter.begun == 3 }
+        backend.stopTellingOfRefreshes()
+        try await waitUntil { asserter.held.isEmpty }
+    }
+
     private func opened(_ backend: ScriptedAccountBackend) -> AccountModel {
         let account = AccountModel { _, _ in backend }
         account.openIfNeeded()

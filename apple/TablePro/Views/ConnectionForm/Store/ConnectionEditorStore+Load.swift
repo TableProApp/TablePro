@@ -447,6 +447,14 @@ private extension DatabaseConnection {
 }
 
 // A secret a read put in the draft, until the person changes the field.
+struct SetAsidePassword {
+    let value: String
+    let isToken: Bool
+    let type: DatabaseType
+    // Nil for a value the person typed.
+    let reading: SecretReading?
+}
+
 struct SecretReading {
     var reading: DialedSecrets.Reading
     // False for an SSH secret read from the linked profile's item, which a switch to Inline carries to the connection's.

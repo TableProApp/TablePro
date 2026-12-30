@@ -1,7 +1,7 @@
 use futures::future::BoxFuture;
 use secrecy::SecretString;
 use tablepro_core::credentials::{CredentialInteraction, SecretError, SecretKind, SecretSave};
-use tablepro_core::{Credentials, FileEndpoint, FileKey};
+use tablepro_core::{FileEndpoint, FileKey};
 use tablepro_ssh::SshAuth;
 use tablepro_storage::{CredentialDemand, KeyringCredentials, ResolvedSecret};
 
@@ -36,11 +36,11 @@ impl CredentialSource for KeyringCredentials {
                 }
                 RequestTarget::Network { credentials, ssh, .. } => (credentials, ssh),
             };
-            if let Credentials::Password { password, .. } = login {
+            if let Some(secret) = login.secret_mut() {
                 let resolved = credentials
-                    .resolve(SecretKind::DatabasePassword, Some(password), &interaction, demand)
+                    .resolve(SecretKind::DatabasePassword, Some(secret), &interaction, demand)
                     .await?;
-                fill(password, SecretKind::DatabasePassword, resolved, &mut typed);
+                fill(secret, SecretKind::DatabasePassword, resolved, &mut typed);
             }
             if let Some(ssh) = ssh {
                 match &mut ssh.auth {

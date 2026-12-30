@@ -67,6 +67,7 @@ public sealed class PostgresTests : SqlEngineTests
         await ExecuteAsync(editor, "BEGIN", cancellationToken);
         await ExecuteAsync(editor, $"CREATE TEMP TABLE picked_{Unique} (id integer)", cancellationToken);
         Assert.Null(editor.Loss);
+        Assert.Equal([SessionStateKind.TemporaryObjects, SessionStateKind.SessionSettings], editor.Held);
 
         await ExecuteAsync(
             other,

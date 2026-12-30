@@ -1,6 +1,7 @@
 //! Compiles SQLCipher with the cryptography left to `src/provider.rs`.
 
 use std::env;
+use std::path::PathBuf;
 
 const OPTIONS: [(&str, Option<&str>); 34] = [
     ("SQLITE_HAS_CODEC", None),
@@ -44,18 +45,38 @@ const OPTIONS: [(&str, Option<&str>); 34] = [
     ("NDEBUG", None),
 ];
 
+/// How SQLCipher keys a file attached without a `KEY`, and `VACUUM INTO` attaches the one it writes.
+/// A plain main file whose pages keep bytes at their end, as every one Apple's SQLite makes does,
+/// passes the second test with no key to pass on, and the attach fails as a misuse, which sqlx takes
+/// for a broken connection (core ADR 0158).
+const KEYED: &str = "if( nKey || sqlite3BtreeGetRequestedReserve(db->aDb[0].pBt)>0 ){";
+const KEYED_WITH_A_KEY: &str = "if( nKey ){";
+
+/// The amalgamation with that one line changed, in the build's own folder.
+#[expect(clippy::expect_used, reason = "a source that is not the pinned one ends the build")]
+fn patched_source() -> PathBuf {
+    let original = sqlcipher_src::source_dir().join(sqlcipher_src::SOURCE_FILE);
+    println!("cargo::rerun-if-changed={}", original.display());
+    let text = std::fs::read_to_string(&original).expect("the crate ships the amalgamation");
+    assert_eq!(
+        text.matches(KEYED).count(),
+        1,
+        "SQLCipher keys an attached file another way now"
+    );
+    let patched = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets it")).join(sqlcipher_src::SOURCE_FILE);
+    std::fs::write(&patched, text.replace(KEYED, KEYED_WITH_A_KEY)).expect("the build's folder takes the source");
+    patched
+}
+
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     let apple = env::var("CARGO_CFG_TARGET_VENDOR").is_ok_and(|vendor| vendor == "apple");
     if apple && env::var_os("CARGO_FEATURE_ON_APPLE").is_none() {
         return;
     }
-    let source = sqlcipher_src::source_dir().join(sqlcipher_src::SOURCE_FILE);
-    println!("cargo::rerun-if-changed={}", source.display());
-
     let mut build = cc::Build::new();
     build
-        .file(&source)
+        .file(patched_source())
         .include(sqlcipher_src::source_dir())
         .warnings(false)
         // The process may hold a second SQLite, the distribution's, through GTK. Hidden, neither

@@ -96,7 +96,15 @@ internal final class TeamKeysLiveService: TeamKeysService {
             rotationDue: info.rotationDue,
             holder: info.holder,
             members: info.members.map {
-                TeamMemberKeys(account: $0.account, name: $0.name, email: $0.email, isYou: $0.isSelf, role: $0.role, status: $0.status)
+                TeamMemberKeys(
+                    account: $0.account,
+                    name: $0.name,
+                    email: $0.email,
+                    isYou: $0.isSelf,
+                    role: $0.role,
+                    status: $0.status,
+                    isHolder: $0.holder
+                )
             },
             stoppedDevices: info.stopped.map {
                 TeamStoppedDevice(
@@ -105,12 +113,14 @@ internal final class TeamKeysLiveService: TeamKeysService {
                     ownerName: $0.name ?? $0.email,
                     deviceName: nil,
                     version: $0.version,
-                    canReconfirm: $0.canReconfirm
+                    canReconfirm: $0.canReconfirm,
+                    isConfirmedAgain: $0.confirmedAgain
                 )
             },
             soleConfirmer: info.soleConfirmer,
             holdersKnown: info.holdersKnown,
-            rosterKnown: info.rosterKnown
+            rosterKnown: info.rosterKnown,
+            needsUpdate: info.needsUpdate
         )
     }
 }

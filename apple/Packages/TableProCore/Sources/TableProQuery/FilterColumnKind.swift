@@ -3,6 +3,7 @@ import TableProCoreTypes
 import TableProModels
 import TableProPluginKit
 import TableProSQLGrammar
+import TableProSQLQuoting
 
 // Unknown types fall to `.text`: `int_col = '5'` still matches everywhere, `text_col = 02134` finds the wrong row.
 nonisolated public enum FilterColumnKind {
@@ -51,6 +52,26 @@ nonisolated public enum FilterColumnKind {
         databaseType?.isSQLiteFamily == true && kind(of: column, databaseType: databaseType) == nil
     }
 
+    // The catalog's own type answers: MariaDB lists a JSON column as `longtext` and compares it as text.
+    public static func comparesJSONByValue(_ column: ColumnInfo?, databaseType: DatabaseType?) -> Bool {
+        guard let column, let databaseType, mysqlServers.contains(databaseType) else { return false }
+        return column.typeName.trimmingCharacters(in: .whitespaces).lowercased() == "json"
+    }
+
+    public static func comparesAsMySQLFloat(_ column: ColumnInfo?, databaseType: DatabaseType?) -> Bool {
+        guard let column, let databaseType, mysqlServers.contains(databaseType) else { return false }
+        return MySQLFloatColumn.isFloat(typeName: column.typeName)
+    }
+
+    // The columns the server sends cut to six digits, so a read adds each one's whole value.
+    public static func cutFloatNames(_ columns: [ColumnInfo], databaseType: DatabaseType) -> [String] {
+        guard mysqlServers.contains(databaseType) else { return [] }
+        return columns.filter { MySQLFloatColumn.isCut(typeName: $0.typeName) && !$0.isReadOnlyByStar }.map(\.name)
+    }
+
+    // Without the products that only speak MySQL's protocol and may compare or print a value their own way.
+    private static let mysqlServers: Set<DatabaseType> = [.mysql, .mariadb, .tidb]
+
     // Character.isNumber takes digits of every script, and no engine parses those as a number.
     // An integer column takes a fraction bare too: PostgreSQL and SQL Server reject `int_col > '5.5'`.
     public static func isBareNumber(_ value: String, kind: PluginColumnKind?) -> Bool {
@@ -64,6 +85,10 @@ nonisolated public enum FilterColumnKind {
     public static func keyLiteral(_ value: String, column: ColumnInfo?, databaseType: DatabaseType) -> ComparisonLiteral {
         if comparesEitherStorageClass(column, databaseType: databaseType) {
             return SQLiteNumberText.isStoredSpelling(value) ? .numberOrText(value) : .text(value)
+        }
+        if let column, comparesAsMySQLFloat(column, databaseType: databaseType),
+           let stored = MySQLFloatColumn.shownValue(value, typeName: column.typeName) {
+            return .number(stored)
         }
         guard let kind = kind(of: column, databaseType: databaseType) else { return .text(value) }
         return isBareNumber(value, kind: kind) ? .number(value) : .text(value)

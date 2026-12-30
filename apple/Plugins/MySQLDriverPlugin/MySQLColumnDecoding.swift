@@ -7,8 +7,19 @@ import Foundation
 import TableProMySQLCore
 import TableProPluginKit
 
+// How a read takes its FLOAT columns. As text the server stops at six digits, and a prepared statement gets the stored
+// four bytes. `.whole` sends the statement as text and reads it again prepared when the result has such a column;
+// `.wholeExpected` prepares it first.
+nonisolated internal enum MySQLFloatRead: Sendable {
+    case serverText
+    case whole
+    case wholeExpected
+}
+
 nonisolated internal enum MySQLColumnDecoding: Equatable, Sendable {
     case geometry
+    // The four bytes a prepared statement sends.
+    case float(zerofillWidth: Int)
     case bit
     case bytes
     case text(MySQLCharacterSet)
@@ -52,6 +63,8 @@ nonisolated internal enum MySQLColumnDecoding: Equatable, Sendable {
         switch self {
         case .geometry:
             return .text(GeometryWKBParser.parse(bytes))
+        case .float(let zerofillWidth):
+            return .text(Self.floatText(bytes, zerofillWidth: zerofillWidth))
         case .bit:
             return .text(MariaDBFieldClassifier.bitFieldToString(bytes))
         case .bytes:
@@ -81,6 +94,10 @@ nonisolated internal enum MySQLColumnDecoding: Equatable, Sendable {
         switch self {
         case .geometry:
             let text = GeometryWKBParser.parse(bytes)
+            sink.appendText(column: column, utf8: text)
+            return text.utf8.count
+        case .float(let zerofillWidth):
+            let text = Self.floatText(bytes, zerofillWidth: zerofillWidth)
             sink.appendText(column: column, utf8: text)
             return text.utf8.count
         case .bit:
@@ -120,6 +137,10 @@ nonisolated internal enum MySQLColumnDecoding: Equatable, Sendable {
             return text.utf8.count
         }
     }
+
+    private static func floatText(_ bytes: UnsafeRawBufferPointer, zerofillWidth: Int) -> String {
+        MySQLFloatText.text(of: bytes.loadUnaligned(as: Float.self), zerofillWidth: zerofillWidth)
+    }
 }
 
 // The charset names whose decode returns valid UTF-8 input unchanged, so the field's bytes are already the shown text:
@@ -149,6 +170,8 @@ nonisolated internal struct MySQLResultColumns {
     private(set) var typeNames: [String] = []
     private(set) var decodings: [MySQLColumnDecoding] = []
     private(set) var metadata: [PluginColumnInfo] = []
+    // A FLOAT with no declared decimals, which the server cuts to six digits as text. FLOAT(M,D) prints all of its D.
+    var cutsFloats = false
 
     var count: Int { names.count }
 

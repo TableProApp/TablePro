@@ -1,8 +1,10 @@
 use crate::column::{ColumnKind, ColumnType};
+use crate::dialect::SqlDialect;
 use crate::export::value_text;
 use crate::value::Value;
 
-use super::ReadOnlyReason;
+use super::result_target::text_is_exact;
+use super::{ArrayTextDialect, ReadOnlyReason};
 
 /// What a cell editor starts from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,6 +19,14 @@ pub enum EditText {
 /// committing it would write the shortened form back. A value with no
 /// text form the parser could read back is read-only.
 pub fn edit_text(value: &Value, column: &ColumnType) -> EditText {
+    edit_text_with(value, column, None)
+}
+
+/// `edit_text`, with an array in the text `dialect` has for one.
+pub fn edit_text_with(value: &Value, column: &ColumnType, dialect: Option<&dyn SqlDialect>) -> EditText {
+    if let Some(array) = array_text(&column.kind, dialect) {
+        return array_edit_text(value, column, array);
+    }
     if let Some(reason) = read_only_reason(&column.kind) {
         return EditText::ReadOnly(reason);
     }
@@ -33,6 +43,32 @@ pub fn edit_text(value: &Value, column: &ColumnType) -> EditText {
     }
 }
 
+fn array_edit_text(value: &Value, column: &ColumnType, array: &dyn ArrayTextDialect) -> EditText {
+    let text = match value {
+        Value::Null => return EditText::Editable(String::new()),
+        Value::Array(elements) => array.format_array(elements, column).ok(),
+        // Every element is written back, and the session's settings shape how these read.
+        Value::Text(_) if !text_is_exact(&column.kind) => return EditText::ReadOnly(ReadOnlyReason::Composite),
+        // The server's own text for what is no list here, such as an array whose first index is not 1.
+        other => value_text(other, column),
+    };
+    match text {
+        Some(text) if array.array_elements(&text, column).is_some() => EditText::Editable(text),
+        Some(_) => EditText::ReadOnly(ReadOnlyReason::Composite),
+        None => EditText::ReadOnly(ReadOnlyReason::Undecodable),
+    }
+}
+
+pub(super) fn array_text<'a>(
+    kind: &ColumnKind,
+    dialect: Option<&'a dyn SqlDialect>,
+) -> Option<&'a dyn ArrayTextDialect> {
+    match kind {
+        ColumnKind::Array { .. } => dialect?.array_text(),
+        _ => None,
+    }
+}
+
 /// The kinds whose values have no text the parser takes back. Matches
 /// what `parse_literal_text` refuses, so a cell that opens can commit.
 pub fn read_only_reason(kind: &ColumnKind) -> Option<ReadOnlyReason> {
@@ -45,9 +81,18 @@ pub fn read_only_reason(kind: &ColumnKind) -> Option<ReadOnlyReason> {
     }
 }
 
+/// `read_only_reason`, with arrays open where `dialect` has a text for them.
+pub fn read_only_reason_for(kind: &ColumnKind, dialect: Option<&dyn SqlDialect>) -> Option<ReadOnlyReason> {
+    match array_text(kind, dialect) {
+        Some(_) => None,
+        None => read_only_reason(kind),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::column::{FloatWidth, ReadForm, TemporalZone, TextLength};
+    use crate::dialect::TestDialect;
     use crate::value::{Temporal, UndecodableReason, UndecodedValue};
 
     use super::*;
@@ -70,6 +115,39 @@ mod tests {
         });
 
         assert_eq!(edit_text(&Value::Text(long.clone()), &text), EditText::Editable(long));
+    }
+
+    #[test]
+    fn an_array_opens_in_the_text_the_engine_writes_and_nowhere_else() {
+        let dialect = TestDialect::default().with_array_text();
+        let array = |element| {
+            column(ColumnKind::Array {
+                element: Box::new(element),
+            })
+        };
+        let texts = array(ColumnKind::Text {
+            length: TextLength::Unbounded,
+        });
+        let floats = array(ColumnKind::Float(FloatWidth::F64));
+        let list = Value::Array(vec![Value::Text("a".to_owned()), Value::Null]);
+        let text = |text: &str| Value::Text(text.to_owned());
+        let refused = EditText::ReadOnly(ReadOnlyReason::Composite);
+
+        assert_eq!(
+            edit_text_with(&list, &texts, Some(&dialect)),
+            EditText::Editable("{a,NULL}".to_owned())
+        );
+        assert_eq!(
+            edit_text_with(&text("{a}"), &texts, Some(&dialect)),
+            EditText::Editable("{a}".to_owned())
+        );
+        assert_eq!(edit_text_with(&text("1 2"), &texts, Some(&dialect)), refused);
+        assert_eq!(
+            edit_text_with(&text("{0.1}"), &floats, Some(&dialect)),
+            refused,
+            "the session may have cut its digits"
+        );
+        assert_eq!(edit_text(&list, &texts), refused);
     }
 
     #[test]

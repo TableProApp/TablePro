@@ -59,6 +59,17 @@ public enum OracleRole
     SysOper,
 }
 
+public enum AuthMode
+{
+    Password,
+
+    // The signed-in Windows account.
+    Integrated,
+
+    // A Microsoft Entra ID access token, kept where the password is.
+    EntraToken,
+}
+
 // Oracle's own network encryption, for a connection without TLS.
 public enum OracleEncryption
 {
@@ -104,7 +115,7 @@ public sealed record SavedConnection(
     string UserName,
     TlsSettings Tls,
     SafeMode SafeMode = SafeMode.Off,
-    bool IntegratedAuth = false,
+    AuthMode AuthMode = AuthMode.Password,
     SshSettings? Ssh = null,
     int? QueryTimeoutSeconds = null,
     string? Color = null,

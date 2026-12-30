@@ -591,6 +591,36 @@ internal sealed class AppSession : IDisposable
         throw Failure($"Clicking {element.Properties.AutomationId.ValueOrDefault} did nothing.", screen: true);
     }
 
+    // An option near the end of a connection form's Options. A second click folds the expander, and its cards open past the
+    // fold, realized only in view.
+    public AutomationElement OpenOption(Window form, string automationId)
+    {
+        var header = Find("OptionsExpander", form)
+            .FindAllDescendants(condition => condition.ByControlType(ControlType.Button))
+            .FirstOrDefault(button => button.Patterns.ExpandCollapse.IsSupported);
+        Assert.NotNull(header);
+        header.Patterns.ExpandCollapse.Pattern.Expand();
+        var page = Find("DetailsPage", form).Patterns.Scroll.Pattern;
+        // The page grows while the cards open, so its end moves until they have.
+        if (!Retry.WhileFalse(
+                () =>
+                {
+                    if (page.VerticallyScrollable)
+                    {
+                        page.SetScrollPercent(-1, 100);
+                    }
+
+                    return TryFind(automationId, form) is { IsOffscreen: false };
+                },
+                Wait,
+                throwOnTimeout: false).Success)
+        {
+            throw Failure($"{automationId} stayed out of view.", screen: true);
+        }
+
+        return Find(automationId, form);
+    }
+
     public bool HasWindow(string title) => OpenWindow(title) is not null;
 
     // Waits, since rows from a new run replace the old ones.

@@ -74,14 +74,13 @@ impl CellEditorKind {
             | ColumnKind::Time { .. }
             | ColumnKind::Timestamp { .. }
             | ColumnKind::BitString { .. }
-            | ColumnKind::Other => inline(TextPurpose::FreeForm),
-            ColumnKind::Bytes { .. }
-            | ColumnKind::Spatial
             | ColumnKind::Array { .. }
-            | ColumnKind::Variant
-            | ColumnKind::Composite => Self::ReadOnly(CellLock::Value(
-                read_only_reason(kind).unwrap_or(ReadOnlyReason::Composite),
-            )),
+            | ColumnKind::Other => inline(TextPurpose::FreeForm),
+            ColumnKind::Bytes { .. } | ColumnKind::Spatial | ColumnKind::Variant | ColumnKind::Composite => {
+                Self::ReadOnly(CellLock::Value(
+                    read_only_reason(kind).unwrap_or(ReadOnlyReason::Composite),
+                ))
+            }
         }
     }
 
@@ -242,7 +241,7 @@ mod tests {
                 ColumnKind::Array {
                     element: Box::new(integer(true)),
                 },
-                CellEditorKind::ReadOnly(CellLock::Value(ReadOnlyReason::Composite)),
+                free(false),
             ),
             (
                 ColumnKind::Variant,

@@ -4,6 +4,8 @@
 // A certificate whose change set has not all arrived waits; one that leaves this device out locks it; an IK nothing
 // endorsed locks it as a reset elsewhere does. Nothing here erases a key, and an object refused is never in force.
 
+use std::sync::atomic::Ordering;
+
 use tablepro_keys::KeysError;
 use tablepro_keys::body::{KeyBody, KeyObject};
 use tablepro_keys::cert::{AccountCertificate, IkChange};
@@ -334,6 +336,20 @@ impl KeyService {
             .collect())
     }
 
+    pub(crate) async fn settle_held_account(&self) -> Result<(), SyncError> {
+        // A file with no anchor or still rebuilding trusts nothing it holds, so this waits for the pass after.
+        if self.is_unanchored() || self.is_rebuilding() || self.settled_held.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        let _serial = self.serialized().await;
+        self.finish_cut_off_sign_out().await?;
+        let mut txn = self.begin().await?;
+        self.settle_account(txn.as_mut()).await?;
+        txn.commit().await?;
+        self.settled_held.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
     // Moves the own pin and the personal and history keys as far as the held objects allow.
     pub(crate) async fn settle_account(&self, txn: &mut dyn StateTxn) -> Result<(), SyncError> {
         let Some(mut pin) = self.pin(txn, self.account).await? else {
@@ -370,7 +386,7 @@ impl KeyService {
                     Err(_) => break,
                 }
             };
-            if !self.whole_change_set(txn, next).await? {
+            if !self.whole_change_set(txn, &pin, next).await? {
                 break;
             }
             let followed = self.follow_own(txn, &certificate, device.as_ref()).await?;
@@ -469,8 +485,10 @@ impl KeyService {
     }
 
     // A rotation's change set as 0051 sends it whole: the certificate, its recovery blob, a device certificate, and the
-    // personal and history versions signed under it. Until it all arrives a device left out cannot tell.
-    async fn whole_change_set(&self, txn: &mut dyn StateTxn, av: Version) -> Result<bool, SyncError> {
+    // personal and history versions signed under it. Until it all arrives a device left out cannot tell. The server
+    // deletes the blob once a newer certificate applies (0051, Lifecycle and audit), so a device that was off through two
+    // changes finds none at the first: there a later certificate the pin reaches stands in for it.
+    async fn whole_change_set(&self, txn: &mut dyn StateTxn, pin: &KeyPinRow, av: Version) -> Result<bool, SyncError> {
         let recovery = KeyRecordId::Recovery {
             account: self.account,
             av,
@@ -479,6 +497,7 @@ impl KeyService {
             .applied_object(txn, ScopeName::Personal, KeyKind::Recovery, &recovery.to_wire())
             .await?
             .is_none()
+            && !self.later_certificate(txn, pin, av).await?
         {
             return Ok(false);
         }
@@ -501,6 +520,27 @@ impl KeyService {
             }
         }
         Ok(true)
+    }
+
+    // Whether a certificate above `av` verifies through every one between it and the pin.
+    async fn later_certificate(&self, txn: &mut dyn StateTxn, pin: &KeyPinRow, av: Version) -> Result<bool, SyncError> {
+        for object in self.applied_objects(txn, ScopeName::Personal, KeyKind::Account).await? {
+            let (KeyRecordId::Account { av: at, .. }, KeyBody::Account(body)) = (&object.id, &object.body) else {
+                continue;
+            };
+            let certificate = body.certificate(self.account, *at);
+            if *at > av
+                && certificate.verify(&self.origin).is_ok()
+                && self
+                    .walk(txn, ScopeName::Personal, pin, &certificate)
+                    .await?
+                    .stop
+                    .is_none()
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     // This device takes the account keys at the certificate's `av` when the change set certifies its key device and

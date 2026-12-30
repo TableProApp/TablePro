@@ -1898,6 +1898,23 @@ msgstr "Giá trị nhập trước đó không mở khóa được."
 msgid "The one given before did not open the file."
 msgstr "Giá trị nhập trước đó không mở được tệp."
 
+#: crates/app/src/ui/credential_prompt/prompt_text.rs
+msgid "Access Token Required"
+msgstr "Cần Access Token"
+
+#: crates/app/src/ui/credential_prompt/prompt_text.rs
+#, rust-format
+msgid "Enter a Microsoft Entra ID access token for {target}."
+msgstr "Nhập Access Token Microsoft Entra ID cho {target}."
+
+#: crates/app/src/ui/credential_prompt/prompt_text.rs
+msgid "No access token is saved for this connection."
+msgstr "Chưa lưu Access Token nào cho kết nối này."
+
+#: crates/app/src/ui/credential_prompt/prompt_text.rs
+msgid "The one given before was not accepted. It may have expired."
+msgstr "Access Token nhập trước đó không được chấp nhận. Có thể nó đã hết hạn."
+
 #: crates/app/src/ui/data_grid/columns.rs
 #, rust-format
 msgid "Moved {column} before {neighbor}"
@@ -3359,6 +3376,24 @@ msgstr ""
 
 #: crates/app/src/ui/editor/run_log.rs
 #, rust-format
+msgid ""
+"{error} It is not known whether the transaction was committed. Check the "
+"data before you run it again."
+msgstr ""
+"{error} Không rõ giao dịch đã được commit hay chưa. Hãy kiểm tra dữ liệu "
+"trước khi chạy lại."
+
+#: crates/app/src/ui/editor/run_log.rs
+#, rust-format
+msgid ""
+"{error} The server may have run the statement. Check the data before you run "
+"it again."
+msgstr ""
+"{error} Máy chủ có thể đã chạy câu lệnh này. Hãy kiểm tra dữ liệu trước khi "
+"chạy lại."
+
+#: crates/app/src/ui/editor/run_log.rs
+#, rust-format
 msgid "{error} This tab’s connection was lost; the next run opens a new one."
 msgstr ""
 "{error} Kết nối của tab này đã bị mất; lần chạy tiếp theo sẽ mở kết nối mới."
@@ -3420,6 +3455,17 @@ msgid ""
 msgstr ""
 "Kết nối của tab này đã bị mất, nên những gì tab đã thiết lập không còn nữa: "
 "{kinds}. Chưa có gì được chạy; hãy chạy lại để mở kết nối mới."
+
+#: crates/app/src/ui/editor/script_runner.rs
+#, rust-format
+msgid ""
+"This tab moved to “{database}”, which needs a new connection, so what the "
+"tab had set up will be gone: {kinds}. Nothing was run; run again to go "
+"ahead, or switch back to the old database to keep it."
+msgstr ""
+"Tab này đã chuyển sang “{database}”, cần một kết nối mới, nên những gì tab đã "
+"thiết lập sẽ không còn nữa: {kinds}. Chưa có gì được chạy; hãy chạy lại để "
+"tiếp tục, hoặc quay về cơ sở dữ liệu cũ để giữ lại."
 
 #: crates/app/src/ui/editor/script_runner.rs
 #, rust-format
@@ -7863,6 +7909,29 @@ msgid "Could Not Verify Your Plan"
 msgstr "Không xác minh được gói của bạn"
 
 #: crates/app/src/ui/preferences_dialog/account_view.rs
+msgid "Signed Out"
+msgstr "Đã đăng xuất"
+
+#: crates/app/src/ui/preferences_dialog/account_view.rs
+msgid "The server no longer accepts this sign-in. Sign in again."
+msgstr "Máy chủ không còn chấp nhận lần đăng nhập này. Hãy đăng nhập lại."
+
+#: crates/app/src/ui/preferences_dialog/account_view.rs
+msgid "Signed out in another copy of TablePro."
+msgstr "Đã đăng xuất ở một bản TablePro khác đang chạy."
+
+#: crates/app/src/ui/preferences_dialog/account_view.rs
+msgid "Removed from Your Account"
+msgstr "Đã bị gỡ khỏi tài khoản của bạn"
+
+#: crates/app/src/ui/preferences_dialog/account_view.rs
+msgid ""
+"This computer was removed from your account. Sign in again to use it here."
+msgstr ""
+"Máy tính này đã bị gỡ khỏi tài khoản của bạn. Hãy đăng nhập lại để dùng tài "
+"khoản ở đây."
+
+#: crates/app/src/ui/preferences_dialog/account_view.rs
 msgid "Sign-In Not Saved"
 msgstr "Chưa lưu đăng nhập"
 
@@ -9455,6 +9524,10 @@ msgstr "_Nhập mật khẩu SSH…"
 #: crates/app/src/ui/session_window/secret_retry.rs
 msgid "_Enter Passphrase…"
 msgstr "_Nhập cụm mật khẩu…"
+
+#: crates/app/src/ui/session_window/secret_retry.rs
+msgid "_Enter Access Token…"
+msgstr "_Nhập Access Token…"
 
 #: crates/app/src/ui/session_window/state_file_status.rs
 msgid "Column layouts could not be saved"
@@ -14762,6 +14835,30 @@ msgstr "Bảo mật"
 msgid "Encryption"
 msgstr "Mã hóa"
 
+#: crates/app/src/ui/connect_dialog/mod.rs
+msgid "Microsoft Entra ID access token"
+msgstr "Access Token Microsoft Entra ID"
+
+#: crates/app/src/ui/connect_dialog/mod.rs
+msgid "Access token"
+msgstr "Access Token"
+
+#: crates/app/src/ui/connect_dialog/mod.rs
+msgid "Remember Access Token"
+msgstr "Nhớ Access Token"
+
+#: crates/app/src/ui/connect_dialog/mod.rs
+msgid "Leave the field empty to keep the saved access token."
+msgstr "Để trống ô này để giữ Access Token đã lưu."
+
+#: crates/app/src/ui/connect_dialog/mod.rs
+msgid ""
+"Paste a token issued for https://database.windows.net/. It works until it "
+"expires."
+msgstr ""
+"Dán token được cấp cho https://database.windows.net/. Token dùng được đến khi"
+" hết hạn."
+
 #: data/resources/ui/tls-section.ui
 msgid "Certificates"
 msgstr "Chứng chỉ"
@@ -15718,6 +15815,38 @@ msgstr "Kết nối này không cho SQL truy cập tệp bên ngoài cơ sở d�
 #: crates/app/src/ui/error_text/driver.rs
 msgid "This connection keeps SQL from files outside its database. Turn on Allow File Access for the connection to let it."
 msgstr "Kết nối này không cho SQL truy cập tệp bên ngoài cơ sở dữ liệu. Bật Cho phép truy cập tệp trong kết nối để cho phép."
+
+#: crates/app/src/ui/error_text/driver.rs
+msgid "Enter the access token to sign in with."
+msgstr "Nhập Access Token dùng để đăng nhập."
+
+#: crates/app/src/ui/error_text/driver.rs
+msgid ""
+"The access token has a space, a line break or a character no token has in it."
+" Copy the whole token again."
+msgstr ""
+"Access Token có khoảng trắng, dấu xuống dòng hoặc ký tự mà token không bao "
+"giờ có. Hãy sao chép lại toàn bộ token."
+
+#: crates/app/src/ui/error_text/driver.rs
+msgid ""
+"An access token is only sent over an encrypted connection. Choose an "
+"Encryption mode other than Disable."
+msgstr ""
+"Access Token chỉ được gửi qua kết nối đã mã hóa. Hãy chọn một chế độ Mã hóa "
+"khác Tắt."
+
+#: crates/app/src/ui/error_text/driver.rs
+#, rust-format
+msgid ""
+"The server refused the access token. It may have expired. The server said: "
+"{detail}"
+msgstr ""
+"Máy chủ từ chối Access Token. Có thể nó đã hết hạn. Máy chủ báo: {detail}"
+
+#: crates/app/src/ui/error_text/driver.rs
+msgid "The server refused the access token. It may have expired."
+msgstr "Máy chủ từ chối Access Token. Có thể nó đã hết hạn."
 
 #: crates/app/src/ui/session_window/connections.rs
 msgid "Save this connection to allow file access, then turn it on in Edit Connection."

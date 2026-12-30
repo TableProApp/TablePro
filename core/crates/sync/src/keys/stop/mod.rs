@@ -2,7 +2,9 @@
 // not verify reports the version it stopped at, clears only when an owner or admin it had counted as a holder of
 // that version re-confirms it, and ends when no owner or admin on the roster held it. A report goes when the device
 // withdraws it: once its stop clears or its team ends, kept pending across a crash and settled before any new report
-// for that team. A `restore_wait` stop is never reported.
+// for that team. A `restore_wait` stop is never reported. A device that rotated its account and has no key left that
+// opens the team's version reports that version too, with the team not stopped, so an owner's or admin's app rotates it
+// (0100).
 
 mod holders;
 #[cfg(test)]
@@ -148,10 +150,29 @@ impl StopFlows for KeyService {
             .iter()
             .map(|team| StopAction::Withdraw { team: *team })
             .collect();
+        // What this device cannot read of one team's keys holds back no other team's report.
+        let unread = |error: SyncError| {
+            tracing::debug!(
+                code = error.code(),
+                "whether a team's key is out of reach is asked again next pass"
+            );
+            false
+        };
+        let rotated_here = self.rotated_here(&mut *txn).await.unwrap_or_else(unread);
+        let not_run = self.steps_not_run(&mut *txn).await?;
         for row in team_rows(&mut *txn).await? {
-            if let ScopeName::Team(team) = row.scope
-                && kind(&row) == Some(StoppedCause::CatchUp)
-                && !pending.contains(&team)
+            let ScopeName::Team(team) = row.scope else { continue };
+            if pending.contains(&team) {
+                continue;
+            }
+            // The account's other devices leave the team to the one that rotated it. No rotation helps one that waits for
+            // an update: it could not read the next version either (0051, Key suites).
+            if kind(&row) == Some(StoppedCause::CatchUp)
+                || (rotated_here
+                    && !not_run.contains(&team)
+                    && !self.needs_newer_suite(&mut *txn, team).await.unwrap_or(true)
+                    && (self.team_key_out_of_reach(&mut *txn, team).await.unwrap_or_else(unread)
+                        || self.waits_for_an_admin(&mut *txn, team).await.unwrap_or_else(unread)))
             {
                 actions.push(StopAction::Report {
                     team,

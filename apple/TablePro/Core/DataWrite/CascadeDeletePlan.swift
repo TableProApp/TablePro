@@ -115,6 +115,7 @@ struct CascadeDeleteRoot: Equatable, Sendable {
     let isComplete: Bool
     // Columns the same save writes in its inserts and updates, which run before the counts can see them.
     let editedColumns: Set<String>
+    var columnTypeNames: [String: String] = [:]
 
     init(
         table: String,
@@ -132,14 +133,17 @@ struct CascadeDeleteRoot: Equatable, Sendable {
         self.editedColumns = editedColumns
     }
 
-    init?(operations: [RowWriteOperation]) {
+    // The counts have to find the rows the save's own DELETE does, so a value is matched the same way.
+    init?(operations: [RowWriteOperation], rowMatchPolicy: RowMatchPolicy = .none) {
         let deletes = operations.filter { $0.kind == .delete }
         guard let first = deletes.first else { return nil }
         self.init(
             table: first.target.table,
             columns: first.columns,
             primaryKeyColumns: first.primaryKeyColumns,
-            rows: deletes.compactMap(\.preImage),
+            rows: deletes.compactMap(\.preImage).map { row in
+                zip(first.columns, row).map { rowMatchPolicy.matchedValue($1, for: $0) }
+            },
             isComplete: deletes.allSatisfy { $0.preImage != nil },
             editedColumns: Set(operations.filter { $0.kind != .delete }.flatMap(\.writtenColumns))
         )
@@ -148,7 +152,7 @@ struct CascadeDeleteRoot: Equatable, Sendable {
     // Rows deleted through a view are its table's rows, and only a table is referenced by a foreign key.
     func onBaseTable(of target: PluginViewWriteTarget) -> CascadeDeleteRoot {
         let shown = columns.indices.filter { target.baseColumnNames[columns[$0]] != nil }
-        return CascadeDeleteRoot(
+        var root = CascadeDeleteRoot(
             table: target.baseTable.name,
             columns: shown.compactMap { target.baseColumnNames[columns[$0]] },
             primaryKeyColumns: target.baseKeyColumns,
@@ -156,6 +160,11 @@ struct CascadeDeleteRoot: Equatable, Sendable {
             isComplete: isComplete,
             editedColumns: Set(editedColumns.compactMap { target.baseColumnNames[$0] })
         )
+        for index in shown {
+            guard let column = target.baseColumnNames[columns[index]] else { continue }
+            root.columnTypeNames[column] = columnTypeNames[columns[index]]
+        }
+        return root
     }
 
     // An edit to a key column of this table changes which rows the delete reaches.

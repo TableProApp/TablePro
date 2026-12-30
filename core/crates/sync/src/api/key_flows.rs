@@ -69,6 +69,12 @@ pub trait AccountFlows: Send + Sync {
         unimplemented("keys.resume_genesis")
     }
 
+    // Judges the account key objects this device already holds, once per start: an earlier build may have stopped short
+    // of a change it can follow, and nothing more arrives for that change (0056, A device left out).
+    async fn settle_held(&self) -> Result<(), SyncError> {
+        Ok(())
+    }
+
     // The revoke when online, then the device keys and key device id erased; nothing rotates (D7).
     async fn sign_out(&self) -> Result<SignOutOutcome, SyncError> {
         unimplemented("keys.sign_out")
@@ -302,6 +308,12 @@ pub trait DeviceFlows: Send + Sync {
             .collect())
     }
 
+    // Whether a record the server says `device` wrote is this device's own.
+    fn is_this_device(&self, device: &DeviceRowId) -> bool {
+        let _ = device;
+        false
+    }
+
     // The key device the server says a device row holds now, None when it holds none. Read where a failure shows, so a
     // removal never takes a row for keyless on a list that did not load (E2E F38).
     async fn row_key_device(&self, device: DeviceRowId) -> Result<Option<KeyDeviceId>, SyncError> {
@@ -493,11 +505,16 @@ pub trait TeamFlows: Send + Sync {
         unimplemented("keys.team_replay")
     }
 
-    // The version a team secret is sealed under now, refused for the reason a seal would be: the team due a rotation,
+    // The version a team secret goes up under now, refused for the reason a push would be: the team due a rotation,
     // a role that writes no envelope, or no current version this account holds.
     async fn team_writing_version(&self, team: TeamId) -> Result<Version, SyncError> {
         let _ = team;
         unimplemented("keys.team_writing_version")
+    }
+
+    // As `team_writing_version`, for an envelope this device keeps until it goes up: a team due a rotation refuses none.
+    async fn team_holding_version(&self, team: TeamId) -> Result<Version, SyncError> {
+        self.team_writing_version(team).await
     }
 
     // `since` is the version a copy of the same value was first sealed under, when this seals that value again; a new
@@ -562,6 +579,18 @@ pub trait TeamFlows: Send + Sync {
     async fn team_opens(&self, team: TeamId) -> Result<bool, SyncError> {
         let _ = team;
         unimplemented("keys.team_opens")
+    }
+
+    // Whether a key of the team, or this account's own, moved to a suite this build does not know (0051, Key suites).
+    async fn team_needs_update(&self, team: TeamId) -> Result<bool, SyncError> {
+        let _ = team;
+        Ok(false)
+    }
+
+    // Whether a rotation the team is due waits for a holder whose own keys moved to such a suite.
+    async fn team_rotation_blocked(&self, team: TeamId) -> Result<bool, SyncError> {
+        let _ = team;
+        Ok(false)
     }
 
     // Each body opened under TK at its own version. One that only waits for a key answers `NotAllowed`; one that names
@@ -679,6 +708,8 @@ pub enum LockCause {
     Unanchored,
     // A personal or history catch-up it could not verify (`keys.stale`).
     PersonalStopped,
+    // The account's keys moved to a suite this build does not know: only an update clears it (0051, Key suites).
+    UpdateNeeded,
 }
 
 // R as the person sees it once, and the two of its 14 groups they type back.
@@ -1026,6 +1057,9 @@ pub struct PendingReset {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ResetActivated {
     pub teams_waiting: Vec<TeamWaiting>,
+    // The server may have gone back to a backup since the keys before the reset, so a teammate may refuse the new ones
+    // until the person replaces the recovery key (0051, Restore).
+    pub replace_recovery_key: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1049,7 +1083,7 @@ pub struct TeamKeys {
     pub state: KeyVersionState,
     pub stopped_cause: Option<StoppedCause>,
     pub rotation_due: bool,
-    // This account holds the current version.
+    // This account holds the current version, and this device can open it (0100).
     pub holder: bool,
     // The device read who holds the current version. False while it has the version, as an approval brings it, but not
     // yet the key objects that say who holds it: no holder is left only once that is read (E2E W12).
@@ -1061,6 +1095,9 @@ pub struct TeamKeys {
     pub members: Vec<MemberKeys>,
     // The stop reports owners and admins see (0051, A stopped device).
     pub stopped: Vec<StoppedDevice>,
+    // A newer key of the team, or of this account, is of a suite this build does not know: what the rest says is of the
+    // older key, and no team key action runs before an update (0051, Key suites).
+    pub needs_update: bool,
 }
 
 impl TeamKeys {
@@ -1073,7 +1110,7 @@ impl TeamKeys {
             .iter()
             .any(|member| member.account == me && member.role.manages_keys())
             && !others().any(|member| member.role.manages_keys())
-            && others().any(|member| member.status == MemberKeyStatus::Holder)
+            && others().any(|member| member.holder)
     }
 }
 
@@ -1084,6 +1121,9 @@ pub struct StoppedDevice {
     pub version: Version,
     // This account held that version, so its rotation confirms the device again; the app offers it only then.
     pub can_reconfirm: bool,
+    // This account already did, under the keys it has now, so once more changes nothing. A device that stays stopped
+    // after it synced refuses those keys, and takes new ones: this account replaces its recovery key (0051, Restore).
+    pub confirmed_again: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1091,6 +1131,8 @@ pub struct MemberKeys {
     pub account: AccountId,
     pub role: Role,
     pub status: MemberKeyStatus,
+    // It holds the current version under no alert, whatever else `status` says: a rotation keeps it, or waits for it.
+    pub holder: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -1102,6 +1144,8 @@ pub enum MemberKeyStatus {
     Holder,
     // A key-change alert: nothing is wrapped to it until re-confirmed.
     Alert,
+    // Its newest certificate is of a suite this build does not know (0051, Key suites).
+    UpdateNeeded,
 }
 
 // A team scope as one scopes body gives it. A device decides on the roster only after its pull of that team is caught

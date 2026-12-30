@@ -30,7 +30,8 @@ internal struct DatabaseSearchQuery: Equatable, Sendable {
             quoteIdentifier: quoteIdentifier,
             stringLiteralPrefix: SQLStringLiteralPrefix.forDatabaseType(databaseType),
             databaseType: databaseType,
-            stringEscapes: SQLLexicalResolver.stringEscapes(for: databaseType, session: driver?.sessionLexicalState)
+            stringEscapes: SQLLexicalResolver.stringEscapes(for: databaseType, session: driver?.sessionLexicalState),
+            server: driver?.serverIdentity
         )
         var kept: [TableFilter] = []
         var conditions: [String] = []

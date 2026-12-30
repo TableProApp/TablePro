@@ -5,6 +5,7 @@
 
 use secrecy::SecretString;
 use serde_json::json;
+use tablepro_storage::{TeamLibraryDeparted, TeamLibraryKind, TeamLibrarySave};
 
 use super::*;
 
@@ -396,4 +397,46 @@ fn what_no_team_runs_leaves_the_row_shown_without_a_tunnel() {
         let saved = shown(tunnel.clone()).unwrap_or_else(|| panic!("refused {tunnel}"));
         assert_eq!(saved.device.tunnel_command, None, "{tunnel}");
     }
+}
+
+// Signing in to another account deletes the last one's Team Library. My Queries can go up to the account that signs in
+// next, so only what was in My Queries comes back there (0157).
+#[tokio::test(flavor = "multi_thread")]
+async fn another_account_s_sweep_puts_back_what_a_move_took_out_of_my_queries_and_no_team_s_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = StoragePaths::under(dir.path(), "tablepro", "app.tablepro.TablePro");
+    let saved = SavedQueryDatabase::open(&paths).await.unwrap();
+    let last = TeamLibraryOwner {
+        origin: "https://sync.example.com".to_owned(),
+        account_id: "last".to_owned(),
+    };
+    let next = TeamLibraryOwner {
+        account_id: "next".to_owned(),
+        ..last.clone()
+    };
+    let gone = |n: u128, from: Option<String>, sql: &str| TeamLibraryDeparted {
+        kind: TeamLibraryKind::Query,
+        id: Uuid::from_u128(n).to_string(),
+        from,
+        relies_on: Some(wire(5)),
+        fields: json!({"name": "Revenue", "query": sql, "sort_order": 0}),
+    };
+    let records = [gone(1, None, "select 1"), gone(2, Some(wire(5)), "select 2")];
+    TeamLibraryStore::new(&paths, last.clone())
+        .save_with_ledger_blocking(&wire(5), TeamLibrarySave::default(), |ledger| {
+            ledger.departed.extend(records);
+        })
+        .unwrap();
+    let texts = async || {
+        let held = saved.saved_queries().contents().await.unwrap();
+        held.queries.into_iter().map(|query| query.query).collect::<Vec<_>>()
+    };
+
+    for _ in 0..2 {
+        delete_other_team_library_data(&tasks(), paths.clone(), Some(saved.clone()), Some(next.clone()))
+            .await
+            .unwrap();
+        assert_eq!(texts().await, ["select 1"]);
+    }
+    assert!(!TeamLibraryStore::path_for(&paths, &last).exists());
 }

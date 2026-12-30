@@ -7,12 +7,13 @@ use secrecy::SecretString;
 use tablepro_account::{
     Account, AccountError, AccountHosts, AccountSettings, AccountStatus, AppClient, BrowserLauncher, CallbackPage,
     DeviceDescription, Endpoints, EntitlementKeys, FeatureAccess, FixedServer, InstallId, LicenseKeys, MachineId,
-    ManagedPolicy, RefreshTokenVault, RefreshTokenVaults, ServerPolicy, ServerSettings, SignInKey, Url, support,
+    ManagedPolicy, RefreshTokenVault, RefreshTokenVaults, ServerPolicy, ServerSettings, SignInKey, SignOutCause, Url,
+    support,
 };
 use tablepro_core::credentials::SecretError;
 use tablepro_linux_platform::{MACHINE_ID_FILES, SecretStore, read_machine_id};
 use tablepro_session::runtime::Tasks;
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{broadcast, oneshot, watch};
 use tokio_util::task::AbortOnDropHandle;
 
 use crate::config;
@@ -42,6 +43,8 @@ pub struct AccountHandle {
     pub start: watch::Receiver<AccountStart>,
     // True once the account has restored the sign-in it keeps; until then a person who paid reads as signed out.
     pub restored: watch::Receiver<bool>,
+    // Why the last sign-in ended. It follows the status, and is None until one ends in this run.
+    pub signed_out_by: watch::Receiver<Option<SignOutCause>>,
     // account.tablepro.app, or the development build's account service.
     pub portal: String,
 }
@@ -103,6 +106,7 @@ impl AccountService {
                 status: watch::channel(AccountStatus::SignedOut).1,
                 start: watch::channel(AccountStart::Starting).1,
                 restored: watch::channel(false).1,
+                signed_out_by: watch::channel(None).1,
                 portal: PRODUCTION_PORTAL.to_owned(),
             },
             _running: None,
@@ -121,6 +125,7 @@ impl AccountService {
         let (sender, status) = watch::channel(AccountStatus::SignedOut);
         let (started, start) = watch::channel(AccountStart::Starting);
         let (restoring, restored) = watch::channel(false);
+        let (ended, signed_out_by) = watch::channel(None);
         let callback_page = CallbackPage {
             finished: gettext("You can close this tab and go back to TablePro."),
             unknown: gettext("TablePro is not waiting for this sign-in. Start it again from TablePro."),
@@ -178,6 +183,7 @@ impl AccountService {
                 Ok(account) => {
                     // A development stack's server takes no values at launch, so they come here.
                     account.apply_policy(launch);
+                    let sign_outs = account.sign_outs();
                     started.send_replace(AccountStart::Ready(account.clone()));
                     // Account::run starts with the restore, and every way a restore ends publishes the status, so its
                     // first change means the status is known. Subscribed before run, so that change cannot be missed.
@@ -190,6 +196,7 @@ impl AccountService {
                     tokio::join!(
                         account.run(),
                         restore,
+                        follow_sign_outs(sign_outs, &ended),
                         follow_policy(&account, policy, &tasks_for_policy)
                     );
                 }
@@ -204,6 +211,7 @@ impl AccountService {
                 status,
                 start,
                 restored,
+                signed_out_by,
                 portal,
             },
             _running: Some(running),
@@ -216,6 +224,21 @@ impl AccountService {
 
     pub fn feature_access(&self, feature: &str) -> FeatureAccess {
         self.handle.status.borrow().feature_access(feature, Utc::now())
+    }
+}
+
+async fn follow_sign_outs(
+    mut sign_outs: broadcast::Receiver<SignOutCause>,
+    ended: &watch::Sender<Option<SignOutCause>>,
+) {
+    loop {
+        match sign_outs.recv().await {
+            Ok(cause) => {
+                ended.send_replace(Some(cause));
+            }
+            Err(broadcast::error::RecvError::Lagged(_)) => {}
+            Err(broadcast::error::RecvError::Closed) => return,
+        }
     }
 }
 
@@ -415,6 +438,7 @@ mod tests {
             status: receiver,
             start: start_receiver,
             restored,
+            signed_out_by: watch::channel(None).1,
             portal: PRODUCTION_PORTAL.to_owned(),
         };
         let starting = handle.has_paid();

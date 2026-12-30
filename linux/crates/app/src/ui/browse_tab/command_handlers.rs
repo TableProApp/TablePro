@@ -57,6 +57,11 @@ impl BrowseModel {
                     }
                 }
             }
+            BrowseCommand::QuietPage(Stamped { stamp, value }) => {
+                if self.sequencer.accept(BrowseRequestKind::QuietPage, stamp) {
+                    self.on_quiet_page(value, fx);
+                }
+            }
             BrowseCommand::Estimate(Stamped { stamp, value }) => {
                 if !self.sequencer.accept(BrowseRequestKind::Estimate, stamp) {
                     return;

@@ -5,12 +5,16 @@
 use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
+use tablepro_records::Kind;
+use tablepro_records::record_id::library_ids_match;
 use tablepro_storage::TeamLibraryKind;
 
-use super::super::library_seal::holds_back;
-use super::super::push::{fingerprint, waits_since};
+use super::super::library_seal::{deletes_held, holds_back, is_sealed_body};
+use super::super::push::{fingerprint, going_up, waits_since};
 use super::super::{ServiceSync, Session, begin};
-use super::{library_kind, team_of};
+use super::send::Opened;
+use super::settling::UnsentPassword;
+use super::{library_kind, listed, team_of};
 use crate::adapters::approval;
 use crate::adapters::fields::with_members_of;
 use crate::api::adapter::LocalChange;
@@ -18,9 +22,9 @@ use crate::api::control::conflict_digest;
 use crate::api::error::SyncError;
 use crate::api::ids::{KindName, RecordKey, ScopeName};
 use crate::api::state::{BaseRow, HeldReason, HeldRow, Row, RowKey, RowRange, Table};
-use crate::api::team_library::{TeamItemRef, UnsentState, UnsentTeamEdit};
+use crate::api::team_library::{TeamItemRef, TeamLibraryError, UnsentState, UnsentTeamEdit};
 use crate::api::transport::PulledRecord;
-use crate::engine::PendingOp;
+use crate::engine::{PendingOp, diff};
 
 // One record of a team that differs from what the team holds.
 pub(in crate::service) struct Unsent {
@@ -48,6 +52,7 @@ impl ServiceSync {
     pub(in crate::service) async fn team_diff(&self, scope: ScopeName) -> Result<Vec<Unsent>, SyncError> {
         let mut skip: HashMap<KindName, HashSet<String>> = HashMap::new();
         let mut held_back: HashSet<RecordKey> = HashSet::new();
+        let mut deletions: HashSet<RecordKey> = HashSet::new();
         for row in begin(&self.state)
             .await?
             .scan(&RowRange::Scope(Table::Conflicts, scope))
@@ -63,6 +68,9 @@ impl ServiceSync {
                 if let Row::Held(row) = row
                     && holds_back(txn.as_mut(), &row).await?
                 {
+                    if deletes_held(txn.as_mut(), &row).await? {
+                        deletions.insert(row.key.clone());
+                    }
                     held_back.insert(row.key);
                 }
             }
@@ -78,7 +86,7 @@ impl ServiceSync {
             let mut items = self.item_diff(scope, &adapter, &held, skipped).await?;
             for pending in std::mem::take(&mut items.diffed.pending) {
                 let waits = held_back.contains(&pending.key);
-                if waits && matches!(pending.op, PendingOp::Delete) {
+                if waits && matches!(pending.op, PendingOp::Delete) && !deletions.contains(&pending.key) {
                     continue;
                 }
                 let print = fingerprint(&items.sent(&pending).change());
@@ -124,7 +132,125 @@ impl ServiceSync {
         Ok(out)
     }
 
-    async fn team_conflicts(&self, scope: ScopeName) -> Result<Vec<Unsent>, SyncError> {
+    // The unsent passwords whose connection has nothing else unsent.
+    pub(in crate::service) async fn passwords_alone(
+        &self,
+        scope: ScopeName,
+        unsent: &[Unsent],
+    ) -> Result<Vec<UnsentPassword>, SyncError> {
+        let mut passwords = self.unsent_passwords(scope).await?;
+        passwords.retain(|password| {
+            !unsent.iter().any(|unsent| {
+                unsent.kind == TeamLibraryKind::Connection
+                    && library_ids_match(&unsent.key.record_id, &password.connection)
+            })
+        });
+        Ok(passwords)
+    }
+
+    // The envelopes the push would send as the server refused them.
+    async fn refused_passwords(&self, scope: ScopeName) -> Result<HashMap<String, String>, SyncError> {
+        let kind = Kind::SecretEnvelope;
+        let mut refused = self.refused_in(scope).await?;
+        refused.retain(|key, refusal| key.kind.known() == Some(kind) && !waits_since(refusal));
+        let adapters = self.adapters.in_scope(scope);
+        let Some(adapter) = adapters.iter().find(|adapter| adapter.kind() == kind) else {
+            return Ok(HashMap::new());
+        };
+        if refused.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let (records, bases) = (adapter.records(scope).await?, self.bases_in(scope, kind).await?);
+        let held = approval::held_members(begin(&self.state).await?.as_mut(), scope).await?;
+        let local = going_up(kind, scope, records, &bases, &held);
+        let diffed = diff(scope, kind, &local, &bases, &HashSet::new());
+        Ok(diffed
+            .pending
+            .into_iter()
+            .filter_map(|pending| {
+                let refusal = refused.remove(&pending.key)?;
+                (refusal.digest == fingerprint(&pending.change())).then_some((pending.key.record_id, refusal.code))
+            })
+            .collect())
+    }
+
+    // The edits that wait because the team's copy of their item is under a key this device can't reach, while the key it
+    // seals under works: no pass ends that wait, only a new copy of the item or the older keys. A copy that opens only
+    // waits for its place, which the next pass finds.
+    pub(in crate::service) async fn edits_on_unreadable(
+        &self,
+        scope: ScopeName,
+    ) -> Result<HashSet<RecordKey>, SyncError> {
+        let rows = begin(&self.state)
+            .await?
+            .scan(&RowRange::Scope(Table::Held, scope))
+            .await?;
+        let mut held: HashMap<RecordKey, PulledRecord> = rows
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Held(row)
+                    if row.reason == HeldReason::AwaitingDeviceApproval
+                        && row.record.fields.as_ref().is_some_and(is_sealed_body) =>
+                {
+                    Some((row.key, row.record))
+                }
+                _ => None,
+            })
+            .collect();
+        if held.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let ScopeName::Team(team) = scope else {
+            return Ok(HashSet::new());
+        };
+        let (keys, records): (Vec<RecordKey>, Vec<PulledRecord>) = self
+            .team_diff(scope)
+            .await?
+            .into_iter()
+            .filter(|unsent| unsent.state == UnsentState::Waiting)
+            .filter_map(|unsent| held.remove_entry(&unsent.key))
+            .unzip();
+        let opened = self.open_rows(team, &records.iter().collect::<Vec<_>>()).await?;
+        Ok(keys
+            .into_iter()
+            .zip(opened)
+            .filter(|(_, opened)| !matches!(opened, Opened::Record(_)))
+            .map(|(key, _)| key)
+            .collect())
+    }
+
+    // Each as an edit of its connection.
+    async fn password_edits(
+        &self,
+        scope: ScopeName,
+        unsent: &[Unsent],
+        hidden: bool,
+    ) -> Result<Vec<(TeamItemRef, Option<String>, UnsentState)>, SyncError> {
+        let passwords = self.passwords_alone(scope, unsent).await?;
+        if passwords.is_empty() {
+            return Ok(Vec::new());
+        }
+        let connections = self.team_items(scope).await?;
+        let refused = self.refused_passwords(scope).await?;
+        Ok(passwords
+            .into_iter()
+            .map(|password| {
+                let code = password.envelopes.iter().find_map(|id| refused.get(id));
+                let connection = connections.iter().find(|item| {
+                    item.kind == TeamLibraryKind::Connection && library_ids_match(&item.id, &password.connection)
+                });
+                let item = TeamItemRef {
+                    kind: TeamLibraryKind::Connection,
+                    id: connection.map_or(password.connection, |item| item.id.clone()),
+                };
+                let name = name_of(connection.map(|item| &item.fields).filter(|_| !hidden));
+                let state = code.map_or(UnsentState::Pending, |code| UnsentState::Refused { code: code.clone() });
+                (item, name, state)
+            })
+            .collect())
+    }
+
+    pub(super) async fn team_conflicts(&self, scope: ScopeName) -> Result<Vec<Unsent>, SyncError> {
         let rows = begin(&self.state)
             .await?
             .scan(&RowRange::Scope(Table::Conflicts, scope))
@@ -152,16 +278,38 @@ impl ServiceSync {
         let mut out = Vec::new();
         for scope in self.known_teams(session).await? {
             let Some(team) = team_of(scope) else { continue };
-            let reached = session
-                .body
-                .as_ref()
-                .is_none_or(|body| body.scopes.iter().any(|info| info.scope == scope));
+            let reached = match &session.body {
+                Some(_) => session.info(scope).is_some(),
+                None => self.scope_row(scope).await?.is_none_or(|row| listed(&row)),
+            };
             // The team's own copy names nothing to someone who may not open it, and a deletion has no other.
             let hidden = self.team_hidden(scope).await?;
-            for unsent in self.team_diff(scope).await? {
+            let diff = self.team_diff(scope).await?;
+            let unreadable = if self.problem(scope).as_deref() == Some(TeamLibraryError::ItemUnreadable.code()) {
+                self.edits_on_unreadable(scope).await?
+            } else {
+                HashSet::new()
+            };
+            for (item, name, state) in self.password_edits(scope, &diff, hidden).await? {
+                out.push(UnsentTeamEdit {
+                    team,
+                    item,
+                    name,
+                    deletion: false,
+                    state: if reached { state } else { unreached() },
+                });
+            }
+            for unsent in diff {
                 let mine = unsent.fields.as_ref().filter(|_| !(hidden && unsent.deletion));
                 let team_s = unsent.base.as_ref().and_then(|base| base.fields.as_ref());
                 let name = name_of(mine).or_else(|| name_of(team_s.filter(|_| !hidden)));
+                let state = if unreadable.contains(&unsent.key) {
+                    UnsentState::Refused {
+                        code: TeamLibraryError::ItemUnreadable.code().to_owned(),
+                    }
+                } else {
+                    unsent.state
+                };
                 out.push(UnsentTeamEdit {
                     team,
                     item: TeamItemRef {
@@ -170,7 +318,7 @@ impl ServiceSync {
                     },
                     name,
                     deletion: unsent.deletion,
-                    state: if reached { unsent.state } else { unreached() },
+                    state: if reached { state } else { unreached() },
                 });
             }
             for imported in self.team_local(scope).await?.imports {
@@ -215,13 +363,17 @@ impl ServiceSync {
             }
             reverted.extend(self.revert(scope).await?);
             self.forget_refusals(scope).await?;
+            // The team never took these, and each source is still where it was.
+            self.forget_moves_into(&scope.wire(), &reverted).await?;
             self.update_local(scope, move |local| {
                 local.imports.clear();
                 local.kept_envelopes.clear();
+                local.agreed_envelopes.clear();
+                local.set_envelopes.clear();
                 local.claims.retain(|claim| {
-                    !reverted.iter().any(|key| {
-                        claim.kind == key.0 && tablepro_records::record_id::library_ids_match(&claim.id, &key.1)
-                    })
+                    !reverted
+                        .iter()
+                        .any(|key| claim.kind == key.0 && library_ids_match(&claim.id, &key.1))
                 });
             })
             .await?;
@@ -337,9 +489,7 @@ impl ServiceSync {
 // A team this sign-in no longer reaches takes nothing: its edits stay listed until they are discarded.
 fn unreached() -> UnsentState {
     UnsentState::Refused {
-        code: crate::api::team_library::TeamLibraryError::UnknownTeam
-            .code()
-            .to_owned(),
+        code: TeamLibraryError::UnknownTeam.code().to_owned(),
     }
 }
 

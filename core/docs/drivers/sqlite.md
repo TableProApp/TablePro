@@ -1,6 +1,6 @@
 # SQLite
 
-Driver id `sqlite`, crate `core/crates/drivers/sqlite`. It runs on sqlx 0.9 and on the SQLite the platform's build links: SQLCipher, which is SQLite that also reads encrypted files, on Linux and Windows ([0150](../decisions/0150-linux-and-windows-link-sqlcipher.md)), and the system's on macOS. It calls `libsqlite3-sys` directly for what sqlx does not wrap, such as `sqlite3_get_autocommit`, for a connection's transaction state, and `sqlite3_busy_handler`, so a stop reaches a statement waiting for a lock. The library must be SQLite 3.43.0 or newer (`SQLITE_MIN_VERSION`), which the driver checks when it opens the file. The contract it implements is in [adding-drivers.md](../adding-drivers.md).
+Driver id `sqlite`, crate `core/crates/drivers/sqlite`. It runs on sqlx 0.9 and on the SQLite the platform's build links: SQLCipher, which is SQLite that also reads encrypted files, on Linux, Windows and Android ([0150](../decisions/0150-linux-and-windows-link-sqlcipher.md)), and the system's on macOS. It calls `libsqlite3-sys` directly for what sqlx does not wrap, such as `sqlite3_get_autocommit`, for a connection's transaction state, and `sqlite3_busy_handler`, so a stop reaches a statement waiting for a lock. The library must be SQLite 3.43.0 or newer (`SQLITE_MIN_VERSION`), which the driver checks when it opens the file. The contract it implements is in [adding-drivers.md](../adding-drivers.md).
 
 There is no network, login or TLS: the target is a `FileEndpoint`, an absolute path with a `FileOpenMode`.
 
@@ -29,7 +29,7 @@ A reconnect uses `FileEndpoint::for_reopen`, which is always `OpenExisting`, so 
 
 ### Encrypted files
 
-Only on Linux and Windows. A file SQLCipher encrypted looks like random bytes: SQLite answers `SQLITE_NOTADB` at the first read, whether the key is missing, the key is wrong, the version is, or the file is no database at all. So the driver (`opened_file.rs`) tries, and only that answer moves it on:
+Only on Linux, Windows and Android. A file SQLCipher encrypted looks like random bytes: SQLite answers `SQLITE_NOTADB` at the first read, whether the key is missing, the key is wrong, the version is, or the file is no database at all. So the driver (`opened_file.rs`) tries, and only that answer moves it on:
 
 1. Open the file without a key. A plain file ends here, and a key the user gave for it is reported as `ConnectionWarning::EncryptionKeyNotUsed` from `Connection::warnings`.
 2. Without a key from here on, the connect fails as `FileKeyRequired`, which a damaged database of whole pages gets too. A file whose size is not a multiple of 1,024 bytes was never SQLCipher's, and stays `NotADatabase`.
@@ -41,7 +41,7 @@ The key comes in the `FileEndpoint` as a `FileKey`: one the user typed, or one k
 
 Each connection to an encrypted file sets `cipher_store_pass = 1` before `cipher_compatibility`. Without it an `ATTACH` with no `KEY` from a version 1 to 3 file makes one its passphrase never opens. Temporary tables of an encrypted file stay in memory; those of a plain file go to a temporary file, as SQLite does by default.
 
-`ATTACH … KEY` and `VACUUM INTO` take their settings from `cipher_default_compatibility`, which SQLCipher keeps for the whole process. `CipherDefault` sets it around those statements under a process-wide lock and puts 4 back. An attached file is tried with the main file's version first, then the others. With no `KEY`, SQLCipher gives an attached file the main file's key, so a plain one needs `KEY ''`.
+`ATTACH … KEY` and `VACUUM INTO` take their settings from `cipher_default_compatibility`, which SQLCipher keeps for the whole process. `CipherDefault` sets it around those statements under a process-wide lock and puts 4 back. An attached file is tried with the main file's version first, then the others. With no `KEY`, SQLCipher gives an attached file the main file's key, so a plain one needs `KEY ''`. Beside a plain main file an attached file needs none, also when the main file keeps bytes at the end of each page, as the ones Apple's SQLite makes do ([0158](../decisions/0158-a-plain-file-with-reserved-bytes-attaches-without-a-key.md)).
 
 `PRAGMA rekey` changes the key of the file. The tab that ran it goes on, and every other connection needs a reconnect with the new key.
 
@@ -57,6 +57,7 @@ The driver does not detect any of these. Open such a file read-only, or copy it 
 |---|---|
 | One workspace connection (`WORKSPACE_POOL_MAX_SIZE` is 1) | The sidebar, the grid, counts, saves |
 | One read-only connection per call | `stream_read` (exports), `backup_to_file` |
+| A read-only connection to the backup and one to the database, per call | `restore_from_file` |
 | One connection per editor tab | `EditorSession` |
 
 One workspace connection is enough because SQLite takes one writer at a time anyway, and it keeps a temporary table or an attached database where the next call can see it. Calls wait for it for up to the pool wait (5 s).
@@ -68,7 +69,7 @@ The health probe runs `SELECT 1` on the workspace connection when it is free. Wh
 `backup_to_file` copies the whole database with `VACUUM INTO` on a read-only connection of its own, so the workspace connection stays free however long the copy takes. In rollback-journal mode the copy holds a read lock on the file, so a save that commits meanwhile waits for it and can fail as `Busy(FileLocked)`; in WAL mode it does not.
 
 1. An empty file is made beside the destination with mode 0600, so nobody else can read the copy while it is written. Apple's SQLite refuses a file that is there, so on macOS SQLite makes it and the mode is set afterwards.
-2. `VACUUM INTO` fills it, with `CipherDefault` held at the file's own version, so the copy of an encrypted file opens with the same key ([Encrypted files](#encrypted-files)). `synchronous` is off for this connection.
+2. `VACUUM INTO` fills it, with `CipherDefault` held at the file's own version, so the copy of an encrypted file opens with the same key ([Encrypted files](#encrypted-files)). `synchronous` is off for this connection. The copy is then opened and read as the original is: one with no bytes, or one that can't be read, is an error.
 3. The copy is flushed in a step of its own, since nothing interrupts a flush: a stop during it removes the copy and answers, and the flush ends on its own.
 4. It is renamed over the destination, and the sidecars an older database left there are removed. The rename is the point of success. A destination that is a symbolic link stays one, and the file it points to is replaced.
 
@@ -77,6 +78,19 @@ Until the rename, the destination is as it was. A copy that is given up is remov
 A disk that refuses a write is a `FileIo` that names the destination, never SQLite's own "disk I/O error", which reads as if the database were damaged. The source is open read-only, so `SQLITE_FULL`, `SQLITE_IOERR_WRITE`, `SQLITE_IOERR_FSYNC` and `SQLITE_IOERR_TRUNCATE` can only be about the copy, and `sqlite3_system_errno` tells a file that is too large and a used-up quota apart.
 
 The database itself, a file SQLite keeps beside it and any file this app has open are refused as `FileIo` with `ResourceBusy`, at the start and again before the rename.
+
+## Restores
+
+`restore_from_file` writes a backup into the open database with SQLite's [online backup API](https://www.sqlite.org/c3ref/backup_finish.html), on two connections of its own. The file is never swapped for another: tabs and other programs that have it open would go on writing to the old one, and [two files would share one journal](https://www.sqlite.org/howtocorrupt.html#_unlinking_or_renaming_a_database_file_while_in_use). It keeps its place, owner, mode and links, and every open connection reads the restored database at its next statement.
+
+1. The backup is opened read-only with the database's own key, so what its write-ahead log still holds comes along. `quick_check` reads all of it. Damage, or a file with no page, is `NotADatabase`; a file the key does not open is `FileKeyRefused`. Rows that break a constraint are not damage.
+2. A database in WAL mode takes only pages of the size it has. A backup with another size is first written again with `VACUUM INTO`, into a private file beside the database that goes when the restore ends.
+3. The first step takes the write lock and waits for it as any write does. An open transaction elsewhere ends the restore as `Busy(FileLocked)`.
+4. The pages are copied 1,024 at a time in one transaction, and a stop is looked at between two steps. The last step commits.
+
+Until the commit, a failure, a stop or a crash leaves the database as it was, through the rollback journal or the write-ahead log. A stop during the commit does not undo it.
+
+The database itself, what SQLite keeps beside it and a file DuckDB has open are refused as `FileIo` with `ResourceBusy`.
 
 ## Stops and timeouts
 

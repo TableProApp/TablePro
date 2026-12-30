@@ -1,0 +1,276 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- The database's NULL, shown in place of a value. -->
+    <string name="grid_null" translatable="false">NULL</string>
+    <string name="grid_unreadable">Can’t be read</string>
+    <!-- Read out for a row. %1$d is its number, %2$s its first fields. -->
+    <string name="grid_row">Row %1$d, %2$s</string>
+    <!-- %1$s is a column, %2$s its value. -->
+    <string name="grid_field">%1$s: %2$s</string>
+    <!-- Read out for a cell. %1$d is the row's number, %2$s the column, %3$s the value. -->
+    <string name="grid_cell_in_row">Row %1$d, %2$s: %3$s</string>
+    <plurals name="grid_more_columns">
+        <item quantity="one">%d more column</item>
+        <item quantity="other">%d more columns</item>
+    </plurals>
+
+    <string name="grid_open_row">Open row</string>
+    <string name="grid_select_row">Select row</string>
+    <string name="grid_select_rows">Select rows</string>
+    <string name="grid_deselect_row">Deselect row</string>
+    <string name="grid_select_all">Select all</string>
+    <plurals name="grid_selected">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
+    </plurals>
+
+    <string name="grid_column_options">Column options</string>
+    <string name="grid_sort_ascending">Sort ascending</string>
+    <string name="grid_sort_descending">Sort descending</string>
+    <string name="grid_sort_none">Remove sort</string>
+    <string name="grid_sorted_ascending">Sorted ascending</string>
+    <string name="grid_sorted_descending">Sorted descending</string>
+    <string name="grid_copy_name">Copy name</string>
+
+    <string name="grid_copy_value">Copy value</string>
+    <plurals name="grid_copy_rows">
+        <item quantity="one">Copy row as…</item>
+        <item quantity="other">Copy %d rows as…</item>
+    </plurals>
+    <string name="grid_copy_as_text">Text</string>
+    <string name="grid_copy_as_text_with_names">Text with column names</string>
+    <string name="grid_copy_as_csv">CSV</string>
+    <string name="grid_copy_as_json">JSON</string>
+    <string name="grid_copy_as_markdown">Markdown</string>
+    <string name="grid_copied">Copied</string>
+    <string name="grid_copy_failed">Couldn’t copy</string>
+    <string name="grid_copy_too_large">This is too much for the clipboard. Select fewer rows.</string>
+
+    <string name="grid_show_cards">Show as cards</string>
+    <string name="grid_show_grid">Show as grid</string>
+    <!-- Heads the keys that work in a table of rows, in the system's list of keyboard shortcuts. -->
+    <string name="grid_shortcuts">Rows</string>
+    <string name="grid_go_first_column">Go to the first column</string>
+    <string name="grid_go_last_column">Go to the last column</string>
+    <string name="grid_go_first_row">Go to the first row</string>
+    <string name="grid_go_last_row">Go to the last row</string>
+
+
+    <!-- Objects -->
+    <string name="objects_search">Search objects</string>
+    <string name="objects_search_keys">Search keys</string>
+    <string name="objects_searching">Searching</string>
+    <string name="objects_keys_cut">There are more keys than these. Search to find the others.</string>
+    <string name="objects_refresh">Refresh</string>
+    <string name="objects_failed">Couldn’t read the objects</string>
+    <string name="objects_refresh_failed">Couldn’t refresh the list</string>
+    <string name="objects_empty">Nothing here yet</string>
+    <string name="objects_no_keys">No keys in this database</string>
+    <string name="objects_empty_body">Tables, views and other objects will appear here.</string>
+    <string name="objects_no_database">No database chosen</string>
+    <string name="objects_no_schema">No schema chosen</string>
+    <string name="objects_no_place_body">Choose one to see what is in it.</string>
+    <string name="objects_choose_database">Choose database</string>
+    <string name="objects_choose_schema">Choose schema</string>
+    <string name="objects_database">Database</string>
+    <string name="objects_schema">Schema</string>
+    <!-- On a chip that opens a list. %1$s is a database or a schema. -->
+    <string name="objects_database_is">Database %1$s</string>
+    <string name="objects_search_places">Search</string>
+    <string name="objects_system_places">Used by the server</string>
+    <!-- Under a trigger. %1$s is the table it belongs to. -->
+    <string name="objects_on_table">On %1$s</string>
+    <string name="objects_tables">Tables</string>
+    <string name="objects_partitioned_tables">Partitioned tables</string>
+    <string name="objects_views">Views</string>
+    <string name="objects_materialized_views">Materialized views</string>
+    <string name="objects_foreign_tables">Foreign tables</string>
+    <string name="objects_sequences">Sequences</string>
+    <string name="objects_functions">Functions</string>
+    <string name="objects_procedures">Procedures</string>
+    <string name="objects_triggers">Triggers</string>
+    <string name="objects_dictionaries">Dictionaries</string>
+    <string name="objects_keys">Keys</string>
+    <string name="objects_others">Other</string>
+    <string name="objects_none_open">Pick an object to see it here</string>
+
+    <!-- A definition -->
+    <string name="definition_copy">Copy definition</string>
+    <string name="definition_failed">Couldn’t read the definition</string>
+    <string name="definition_none">No definition</string>
+    <string name="definition_none_body">The server doesn’t show this one, or your user may not read it.</string>
+
+    <!-- A key of a key-value store -->
+    <!-- What a key holds, as Redis names it. -->
+    <string name="key_string">String</string>
+    <string name="key_hash">Hash</string>
+    <string name="key_list">List</string>
+    <string name="key_set">Set</string>
+    <string name="key_sorted_set">Sorted set</string>
+    <string name="key_stream">Stream</string>
+    <string name="key_other">Other type</string>
+    <string name="key_failed">Couldn’t read the key</string>
+    <string name="key_more_failed">Couldn’t read more</string>
+    <string name="key_gone">This key is gone</string>
+    <string name="key_gone_body">It expired or was deleted.</string>
+    <string name="key_unsupported">This type can’t be shown</string>
+    <!-- %1$s is a type the server names, such as "vectorset". -->
+    <string name="key_unsupported_body">TablePro can’t read keys of type %1$s.</string>
+    <string name="key_more">Load more</string>
+    <string name="key_no_expiry">Never expires</string>
+    <!-- %1$s is a time span, such as "2 hr". -->
+    <string name="key_expires_in">Expires in %1$s</string>
+    <plurals name="key_length">
+        <item quantity="one">%s entry</item>
+        <item quantity="other">%s entries</item>
+    </plurals>
+    <string name="key_cut">Some values are too long to show in full.</string>
+
+    <!-- A table -->
+    <string name="table_rows">Rows</string>
+    <string name="table_structure">Structure</string>
+    <string name="table_failed">Couldn’t read the table</string>
+    <string name="table_reading">Reading rows</string>
+    <!-- %1$s is a table. -->
+    <string name="table_empty">No rows in %1$s</string>
+    <string name="table_past_end">No rows on this page</string>
+    <string name="table_first_page">Go to the first page</string>
+    <string name="table_add_row">Add row</string>
+    <string name="table_sort">Sort</string>
+    <string name="table_sort_none">Table’s own order</string>
+    <string name="table_previous_page">Previous page</string>
+    <string name="table_next_page">Next page</string>
+    <!-- %1$s and %2$s are the first and last row of a page. -->
+    <string name="table_range">%1$s–%2$s</string>
+    <!-- %1$s and %2$s are the first and last row of a page, %3$s is how many there are. -->
+    <string name="table_range_of">%1$s–%2$s of %3$s</string>
+    <string name="table_range_of_about">%1$s–%2$s of about %3$s</string>
+    <!-- Read out for the button between the arrows. %1$s is the text on it. -->
+    <string name="table_page_options">Rows %1$s. Page options</string>
+    <string name="table_page_size">Rows on a page</string>
+    <string name="table_go_to_page">Go to page</string>
+    <!-- Beside the field for a page number. %1$s is how many pages there are. -->
+    <string name="table_page_of">of %1$s</string>
+    <string name="table_page_of_about">of about %1$s</string>
+    <string name="table_go">Go</string>
+    <string name="table_all_rows">Rows in the table</string>
+    <plurals name="table_row_count">
+        <item quantity="one">%s row</item>
+        <item quantity="other">%s rows</item>
+    </plurals>
+    <plurals name="table_row_count_about">
+        <item quantity="one">About %s row</item>
+        <item quantity="other">About %s rows</item>
+    </plurals>
+    <string name="table_count">Count rows</string>
+    <string name="table_counting">Counting…</string>
+    <plurals name="table_cut">
+        <item quantity="one">The rows are large, so the page stops after %d. Show fewer rows on a page to reach the rest.</item>
+        <item quantity="other">The rows are large, so the page stops after %d. Show fewer rows on a page to reach the rest.</item>
+    </plurals>
+
+    <!-- What a table is made of -->
+    <string name="structure_failed">Couldn’t read the structure</string>
+    <string name="structure_columns">Columns</string>
+    <string name="structure_indexes">Indexes</string>
+    <string name="structure_foreign_keys">Foreign keys</string>
+    <string name="structure_definition">Definition</string>
+    <string name="structure_primary_key">Primary key</string>
+    <string name="structure_not_null">Not null</string>
+    <string name="structure_unique">Unique</string>
+    <string name="structure_auto_increment">Counts up by itself</string>
+    <string name="structure_generated">Generated</string>
+    <!-- %1$s is an SQL expression. -->
+    <string name="structure_default">Default: %1$s</string>
+    <string name="structure_where">Where %1$s</string>
+    <!-- A foreign key. %1$s is its columns, %2$s the table it points at, %3$s the columns there. -->
+    <string name="structure_references">%1$s → %2$s (%3$s)</string>
+    <!-- %1$s is what the server does, such as CASCADE. -->
+    <string name="structure_on_delete">On delete: %1$s</string>
+    <string name="structure_on_update">On update: %1$s</string>
+
+    <!-- A row -->
+    <!-- %1$s is the row's number. -->
+    <string name="row_title">Row %1$s</string>
+    <!-- One that is not on the page it was opened from any more, so its number is not known. -->
+    <string name="row_title_alone">Row</string>
+    <string name="row_edit_title">Edit row %1$s</string>
+    <string name="row_new_title">New row</string>
+    <string name="row_failed">Couldn’t read the row</string>
+    <string name="row_saved_unread">The row was saved, but it couldn’t be read again</string>
+    <string name="row_gone">This row is no longer here</string>
+    <string name="row_gone_body">It was deleted, or its key was changed.</string>
+    <!-- Heads what was put in a form before its row was gone. -->
+    <string name="row_gone_typed">What you typed</string>
+    <string name="row_go_back">Go back</string>
+    <string name="row_previous">Previous row</string>
+    <string name="row_next">Next row</string>
+    <string name="row_edit">Edit row</string>
+    <string name="row_delete">Delete row</string>
+    <!-- %1$s is a column. -->
+    <string name="row_copy_field">Copy %1$s</string>
+    <string name="row_empty_text">Empty</string>
+    <string name="row_show_more">Show more</string>
+    <string name="row_longest">The value goes on. Copy it to get all of it.</string>
+    <string name="row_key">Key</string>
+    <string name="row_unreadable">The driver can’t read this value.</string>
+    <string name="row_saving">Saving</string>
+    <string name="row_deleting">Deleting</string>
+    <string name="row_set_null">Set to NULL</string>
+    <string name="row_set_empty">Set to empty text</string>
+    <string name="row_set_default">Use the default</string>
+    <string name="row_undo">Undo change</string>
+    <string name="row_default">Default</string>
+    <string name="row_true" translatable="false">true</string>
+    <string name="row_false" translatable="false">false</string>
+    <string name="row_changed">Changed</string>
+    <!-- In an empty field of a new row that can’t be saved without it. -->
+    <string name="row_required">Required</string>
+    <string name="row_dropped">What you typed here was too long to keep while the app was closed. Enter it again.</string>
+    <string name="row_lock_key">Rows are found by their key, so it can’t be changed here.</string>
+    <string name="row_lock_filled">The server fills this in.</string>
+    <string name="row_lock_kind">Values of this type can’t be typed.</string>
+    <string name="row_lock_long">This value is too long to edit here.</string>
+    <string name="row_discard_title">Discard changes to this row?</string>
+
+    <string name="lock_no_key">This has no primary key, so its rows can’t be told apart and changed.</string>
+    <!-- %1$s is a column. -->
+    <string name="lock_key_unreadable">The key “%1$s” can’t be read back exactly, so this row can’t be changed here.</string>
+    <string name="lock_columns_changed">The table’s columns changed since the rows were read. Refresh the table to change them.</string>
+    <string name="lock_not_one_table">These rows aren’t from one table, so they can’t be changed here.</string>
+    <string name="lock_key_not_shown">The table’s key isn’t in these rows, so they can’t be changed here.</string>
+
+    <!-- Saving -->
+    <string name="save_failed">Nothing was saved</string>
+    <string name="save_unknown">It’s not known whether this was saved</string>
+    <string name="save_unknown_body">The connection was lost while saving. Check the row before you save again.</string>
+    <string name="save_unknown_new_body">The connection was lost while saving. Look for the row in the table before you save again, or it could be there twice.</string>
+    <string name="save_check">Check</string>
+    <string name="save_check_failed">Couldn’t check the row</string>
+    <!-- Shows the table, with its newest rows first. -->
+    <string name="save_look">Look in the table</string>
+    <string name="save_again_title">Save this row again?</string>
+    <string name="save_again_body">It’s not known whether the last save went through. If it did, the row will be in the table twice.</string>
+    <string name="save_again">Save again</string>
+    <string name="save_ask_title">Save this row?</string>
+    <!-- %1$s is a connection. -->
+    <plurals name="save_ask_body">
+        <item quantity="one">Safe Mode asks before every change to %1$s. This statement will run:</item>
+        <item quantity="other">Safe Mode asks before every change to %1$s. These statements will run:</item>
+    </plurals>
+    <!-- Under a statement. %1$s is its values, with commas. -->
+    <string name="save_values">Values: %1$s</string>
+    <!-- %2$s is a table. -->
+    <plurals name="delete_rows_title">
+        <item quantity="one">Delete %1$d row from %2$s?</item>
+        <item quantity="other">Delete %1$d rows from %2$s?</item>
+    </plurals>
+    <string name="delete_rows_body">This can’t be undone.</string>
+    <plurals name="delete_rows_confirm">
+        <item quantity="one">Delete row</item>
+        <item quantity="other">Delete %d rows</item>
+    </plurals>
+    <string name="delete_rows_failed">Nothing was deleted</string>
+    <string name="delete_rows_unknown">It’s not known whether this was deleted</string>
+    <string name="delete_rows_unknown_body">The connection was lost while deleting. Refresh the table to see what is there.</string>
+</resources>

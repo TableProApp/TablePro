@@ -333,6 +333,7 @@ public enum UploadKeysStep
     SetUpRecoveryKey,
     ApproveThisPc,
     Locked,
+    UpdateTablePro,
     NoDeviceStore,
 }
 
@@ -342,6 +343,7 @@ public static class UploadKeys
     {
         KeyState.Approved => null,
         KeyState.NeedsApproval => UploadKeysStep.ApproveThisPc,
+        KeyState.Locked { Cause: SyncLockCause.UpdateNeeded } => UploadKeysStep.UpdateTablePro,
         KeyState.Locked => UploadKeysStep.Locked,
         KeyState.NoDeviceStore => UploadKeysStep.NoDeviceStore,
         _ => UploadKeysStep.SetUpRecoveryKey,

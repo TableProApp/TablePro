@@ -148,7 +148,7 @@ public sealed partial class ShellTests
         app.Click(app.Find("Engine_postgres", form), () => app.TryFind("HostBox", form) is not null, form);
         app.Find("NameBox", form).AsTextBox().Text = "Slow link";
         app.Find("HostBox", form).AsTextBox().Text = "db.example.com";
-        var timeout = OpenConnectTimeout(app, form);
+        var timeout = app.OpenOption(form, "ConnectTimeoutBox").AsTextBox();
 
         timeout.Text = "0";
         app.Find("SaveButton", form).AsButton().Invoke();
@@ -165,7 +165,7 @@ public sealed partial class ShellTests
         app.RightClick(app.FindByNamePrefix("Slow link,", app.Find("ConnectionTree")));
         app.FindMenuItem("Edit...").Patterns.Invoke.Pattern.Invoke();
         var edit = app.WaitForWindow("Edit connection");
-        Assert.Equal("45", OpenConnectTimeout(app, edit).Text);
+        Assert.Equal("45", app.OpenOption(edit, "ConnectTimeoutBox").AsTextBox().Text);
         app.Screenshot("267-connect-timeout", edit);
         app.Find("CancelButton", edit).AsButton().Invoke();
         app.WaitForClose("Edit connection");
@@ -180,7 +180,7 @@ public sealed partial class ShellTests
         app.FindByName("Track", app.Find("ObjectTree"));
         app.TypeInto("Query 1", "SELECT GenreId, Name FROM Genre");
         app.Chord(
-            () => app.Find("QueryStatus").Name.StartsWith("Rows: ", StringComparison.Ordinal),
+            () => AppSession.TextOf(app.Find("QueryStatus")).StartsWith("Rows: ", StringComparison.Ordinal),
             VirtualKeyShort.CONTROL,
             VirtualKeyShort.ENTER);
         var grid = app.Find("ResultsGrid");
@@ -275,28 +275,5 @@ public sealed partial class ShellTests
                 && tree.FindFirstDescendant(condition => condition.ByName("tablepro_sales")) is null,
             AppSession.Wait,
             throwOnTimeout: false).Success);
-    }
-
-    // A second click folds the expander, and on a server's form its cards open past the fold, realized only in view.
-    private static TextBox OpenConnectTimeout(AppSession app, Window form)
-    {
-        var header = app.Find("OptionsExpander", form)
-            .FindAllDescendants(condition => condition.ByControlType(ControlType.Button))
-            .FirstOrDefault(button => button.Patterns.ExpandCollapse.IsSupported);
-        Assert.NotNull(header);
-        header.Patterns.ExpandCollapse.Pattern.Expand();
-        var page = app.Find("DetailsPage", form).Patterns.Scroll.Pattern;
-        // The page grows while the cards open, so its end moves until they have.
-        Assert.True(
-            Retry.WhileFalse(
-                () =>
-                {
-                    page.SetScrollPercent(-1, 100);
-                    return app.TryFind("ConnectTimeoutBox", form) is { IsOffscreen: false };
-                },
-                AppSession.Wait,
-                throwOnTimeout: false).Success,
-            "The connect timeout box stayed out of view.");
-        return app.Find("ConnectTimeoutBox", form).AsTextBox();
     }
 }

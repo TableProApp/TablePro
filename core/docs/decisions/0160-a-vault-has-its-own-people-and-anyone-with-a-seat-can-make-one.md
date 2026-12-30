@@ -1,0 +1,96 @@
+# 0160: A vault has its own people, and anyone with a seat can make one
+
+- **Status**: Accepted; amends 0051, 0056, 0152 and 0157
+- **Date**: 2026-12-29
+
+## Context
+
+[0157](0157-a-vault-is-a-team-scope-and-queries-move-into-it.md) made a vault a team scope and left open who is in one, who can make one, and how today's teams get there. The code has part of it:
+
+- **The core reads several scopes of one team.** It takes the optional `team` and `name` of a scope, treats an odd one as missing, keeps both across restarts and asks for people's names with the owning team's id ([0152](0152-team-library-items-go-up-sealed-under-the-team-key.md), Several scopes of one team). No release has it yet: 0.94.0-beta.1 shows a second vault as a team with no name.
+- **The server has one scope per team.** It answers `team` with the scope's own id and no `name`. Its scope list, the role in a scope, both loops that ask for a rotation, stop reports and change signals all go by the team.
+- **Both sides take key version 1 from the team's owner only.**
+
+## Decision
+
+### People and roles
+
+Each vault has its own list of people, each with one role.
+
+| Role | Reads | Edits, moves, restores | People and keys | Deletes the vault |
+|---|---|---|---|---|
+| Owner | yes | yes | yes | yes |
+| Admin | yes | yes | yes | no |
+| Editor | yes | yes | no | no |
+| Viewer | yes | no | no | no |
+
+- **The team owner is the Owner of every vault.** Nobody else is, and nobody can take them off. The app says so when a vault is made.
+- **Viewer is `member` on the wire.** Released apps know that word, and read a role they don't know as it.
+- **A role in the team is the role in the first vault only.** `editor` stays a team role until no server reads it.
+- **A scope's `role` and `members` in the scopes body are the vault's.** Where 0056 and 0152 say an owner or admin of the team confirms, adds or removes someone, it is the vault's.
+- **A person needs a seat in the team.** A vault costs nothing. Taking the seat away closes every vault to them and keeps their place in each.
+- **When the plan ends,** vaults stay readable and take no edit, as a scope that is not `writable` does today.
+
+### Making a vault
+
+- **Anyone with a seat can make one,** a team Viewer too. They become an Admin of it.
+- **The creator's device signs key version 1** and wraps it to its own account and the team owner's in one change set. The server refuses the set without the owner's wrap. If the device never confirmed the owner's words, it asks for that first.
+- **An owner with no account key yet doesn't hold it up.** The server then takes the set without their wrap. They are the vault's Owner and wait for its key like anyone else, until an Admin confirms them. This is a choice: a vault that waited for the owner would block people over a setup they can't do.
+- **It can cost the vault's items.** If the last person who holds the key leaves or loses it before the owner gets it, the owner can only restart the key (0056, No holder left), and nobody can open the items sealed before that. That includes queries that were moved in, which have no copy in My Queries. The app warns whoever is the only holder, when they make the vault and before they leave it.
+- **It starts `sealed`,** and the creator's device writes the marker.
+- **Team owners and admins see the name and people of every vault.** Only people in it read its items.
+- **A team has at most 20 vaults,** since a person who leaves can owe a rotation in each.
+
+### Adding, removing and transfer
+
+- **Adding someone this account already confirmed wraps the key at once.** Pins are per account, so one comparison of words covers every vault. Anyone else goes through the words first.
+- **Taking someone out of a vault marks that vault `rotation_due`.** Taking them out of the team marks each vault they were in, and so does a lost computer.
+- **A new team owner becomes the Owner of every vault,** and the one before an Admin. The new Owner waits for the key in each vault where they don't hold it, and the app names who can confirm them.
+- **At most 500 people hold a vault's key,** where 0056 said 5,000. One rotation wraps the key for each of them in one change set, which has to fit a 4 MiB push. About 7,500 people fit under `tp1`, and about 590 under the post-quantum `tp2` that comes next, whose wraps are that much larger. The server's limit changes only after the largest team is checked against it.
+
+### Leaving and deleting
+
+- **Anyone but the Owner can leave a vault, the first one too,** or be taken out of it, and stay in the team. They keep their seat, their other vaults and their role in the team. A later change of that role doesn't put them back in the first vault. Someone has to add them. For the first vault this waits for the setting below: a server that still reads people from `team_members` would let them back in, and so would a rollback to one.
+- **Only the Owner deletes a vault,** and the server asks for a fresh step-up, as it does to start encryption (`step_up_required`). The app also asks for the vault's name. That is only the app's own check.
+- **A deleted vault can't be restored.** Its records, keys, versions and people go in the same transaction. The row in `vaults` stays with `deleted_at`, so its id is not used again and the audit log can still name it. This is a choice: a team's deletion can be undone for 30 days, but for a vault that needs a second set of rules for keys and rotations.
+- **The first vault goes only with its team.** This is a choice too: it has the team's id, and an older app would write to it again.
+
+### Today's teams
+
+- **The server gives each team its first vault:** the team's id, the name "Team Library", its library state, its people and their roles. The scope, the key, the marker and every record stay as they are, in a team that is `off`, `sealing` or `sealed`.
+- **`vaults` and `vault_members` hold them,** and `sync_scopes.vault_id` names a scope's vault. `password_sync` stays with the team.
+- **This ships before any team can have a second vault,** and shows nothing. Triggers copy what the release before writes, so a team made during a deploy has its vault too.
+- **`sync_scopes` keeps one scope per team until the release after that.** The release before infers its first write from that rule, so dropping it earlier would stop new teams from syncing.
+- **A second vault, and leaving the first one, wait for a server setting.** It opens once everything in the next list is done and no server runs a release that expects one scope per team or reads a vault's people from `team_members`.
+
+### What the server does before the setting opens
+
+- Stop reports, change signals, both rotation loops, the scope list and the library's epoch horizons go by vault.
+- A vault's people and roles are read from `vault_members` only.
+- The trigger that copies a role also adds the row when the new role is `owner`. Today it only updates one that is there, so a team handed to someone who left the first vault would leave that vault with no Owner.
+- `unique (team_id)` on `sync_scopes` goes.
+
+## What this changes in earlier records
+
+| Where | Change |
+|---|---|
+| 0051, Scopes and records | A team scope has a `vault_id`. Its `role` and `members` are the vault's |
+| 0051, Teams | A stop report is about a vault |
+| 0051, Limits, and 0056, Teams, Size | 500 people per key, not 5,000 |
+| 0056, Teams | Owner and admin mean the vault's. Leaving the team marks every vault the person was in |
+| 0152, What the server checks, stores and serves | The library's state is kept per vault |
+| 0157, Vaults | The creator wraps the key to the team owner only if the owner has an account key. The owner is in every vault, but can read one, or restart its key without losing items, only once they hold its key |
+
+## Consequences
+
+- The team owner can read every vault whose key they hold, which is all of them once they have an account key and were confirmed in each. A vault without them needs a second person who can restart its key, and is not in this version.
+- A Viewer of the first vault can be the Admin of another, so the apps check the role in the vault and never the one in the team.
+- 0.94.0-beta.1 rotates the keys of a second vault but shows it without a name. That is read from the code, and is to be run against two vaults before the setting opens.
+- For a while the same people are in `team_members` and `vault_members`. The server's operations page has a query that lists what differs.
+
+## Alternatives considered
+
+- **Only owners and admins make vaults.** Someone who wants to share with two teammates would have to ask first, and would keep sending the SQL by chat.
+- **One role per person for the whole team.** It can't say that someone edits one vault and only reads another.
+- **The new server writes both tables, with no trigger.** A team made by the release before, during a deploy or after a rollback, would have no vault.
+- **Nothing copied, and a team with no vault row reads as its own vault.** Every query about people would have two forms for good.
