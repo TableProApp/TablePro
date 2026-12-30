@@ -9,7 +9,7 @@ use tablepro_keys::record_id::KeyRecordId;
 use tablepro_keys::scope_key::{KeyRef, Start, VersionRecord};
 use tablepro_keys::wrap::{Wrap, Wrapper, scope_key_target};
 use tablepro_sync::api::ids::KindName;
-use tablepro_sync::api::key_flows::{ApprovalFlows, MemberKeyStatus, SessionPhase, TeamFlows, TeamKeys};
+use tablepro_sync::api::key_flows::{ApprovalFlows, DeviceFlows, MemberKeyStatus, SessionPhase, TeamFlows, TeamKeys};
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::state::KeyVersionState;
 use tablepro_sync::api::team_encryption::TeamAccess;
