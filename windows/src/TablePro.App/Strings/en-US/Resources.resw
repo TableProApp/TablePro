@@ -13475,24 +13475,21 @@ New fingerprint: {2}</value>
     <value>Every 5 minutes</value>
   </data>
   <data name="TableAutoRefreshPauseDisconnected" xml:space="preserve">
-    <value>Auto Refresh waits until the connection is back.</value>
+    <value>Auto refresh waits until the connection is back.</value>
   </data>
   <data name="TableAutoRefreshPauseOpenTransaction" xml:space="preserve">
-    <value>Auto Refresh waits while a transaction is open.</value>
+    <value>Auto refresh waits while a transaction is open.</value>
   </data>
   <data name="TableAutoRefreshPauseUnsavedChanges" xml:space="preserve">
-    <value>Auto Refresh waits while the table has unsaved changes.</value>
+    <value>Auto refresh waits while there are unsaved changes.</value>
   </data>
   <data name="TableAutoRefreshPauseEditing" xml:space="preserve">
-    <value>Auto Refresh waits while a cell is being edited.</value>
-  </data>
-  <data name="TableAutoRefreshPauseValueWindowOpen" xml:space="preserve">
-    <value>Auto Refresh waits while a value is open in its own window.</value>
+    <value>Auto refresh waits while a cell is being edited.</value>
   </data>
   <data name="TableAutoRefreshPauseLoading" xml:space="preserve">
-    <value>Auto Refresh waits while rows load.</value>
+    <value>Auto refresh waits while rows load.</value>
   </data>
   <data name="TableAutoRefreshPauseUnkeyedSelection" xml:space="preserve">
-    <value>Auto Refresh waits while rows are selected in a table without a primary key.</value>
+    <value>Auto refresh waits while rows are selected in a table without a primary key.</value>
   </data>
 </root>

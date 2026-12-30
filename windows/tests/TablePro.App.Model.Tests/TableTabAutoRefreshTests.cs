@@ -1,26 +1,20 @@
+using TablePro.DataGrid.Model;
 using TablePro.Interop;
 
 namespace TablePro.App.Model.Tests;
 
 public sealed class TableTabAutoRefreshTests
 {
-    private readonly FakeSession _session = new() { TableRows = 3_503 };
+    private static readonly TableFilter s_byName = new(
+        FilterCombinator.And, [new FilterRule("Name", FilterOperator.Equal, new FilterValue.One("Accept"))], null);
+
+    private readonly FakeSession _session = new() { TableRows = 3_503, FilteredRows = 2 };
     private readonly FakeTableView _view = new();
     private readonly FakeResults _results = new();
     private readonly TableTab _tab;
 
     public TableTabAutoRefreshTests()
     {
-        _session.Designer = new FakeTableDesigner(new TableDraft(
-            null,
-            "Artist",
-            [
-                new DraftColumn("ArtistId", "ArtistId", "INTEGER", false, true, false, string.Empty, null, null, null),
-                new DraftColumn("Name", "Name", "TEXT", true, false, false, string.Empty, null, null, null),
-            ],
-            [],
-            [],
-            null));
         _tab = new TableTab(
             _session,
             _view,
@@ -32,359 +26,338 @@ public sealed class TableTabAutoRefreshTests
     }
 
     [Fact]
-    public void IntervalsAndNotesComeFromTheSharedCore()
+    public async Task ATickReadsThePageShownAgainWithItsSortAndFilterAndCountsNothing()
     {
-        Assert.Equal(
-            [0UL, 5UL, 10UL, 30UL, 60UL, 300UL],
-            TableAutoRefresh.Intervals.Select(TableAutoRefresh.Seconds).ToArray());
-        Assert.False(TableAutoRefresh.IsOn(TableAutoRefreshInterval.Off));
-        Assert.True(TableAutoRefresh.IsOn(TableAutoRefreshInterval.FiveSeconds));
-        Assert.Equal(TableAutoRefreshInterval.OneMinute, TableAutoRefresh.FromSeconds(60));
-        Assert.Null(TableAutoRefresh.FromSeconds(7));
+        _session.FilteredRows = 2_500;
+        await _tab.ApplyFilterAsync(s_byName);
+        await _tab.SortAsync(new GridSort(1, SortDirection.Descending));
+        await _tab.NextPageAsync();
+        _tab.SetAutoRefreshInterval(TableAutoRefreshInterval.FiveSeconds);
+        var (reads, counts) = (_session.Queries.Count, _session.Counts);
 
-        Assert.True(TableAutoRefresh.HasNote(TableAutoRefreshPause.Disconnected));
-        Assert.True(TableAutoRefresh.HasNote(TableAutoRefreshPause.Editing));
-        Assert.True(TableAutoRefresh.HasNote(TableAutoRefreshPause.UnkeyedSelection));
-        Assert.False(TableAutoRefresh.HasNote(TableAutoRefreshPause.NotVisible));
-        Assert.False(TableAutoRefresh.HasNote(TableAutoRefreshPause.OtherViewMode));
-        Assert.False(TableAutoRefresh.HasNote(TableAutoRefreshPause.Interacting));
-        Assert.False(TableAutoRefresh.HasNote(TableAutoRefreshPause.SafeModePrompt));
+        await _tab.AutoRefreshTickAsync();
+
+        Assert.Equal(reads + 1, _session.Queries.Count);
+        Assert.Equal(_session.Queries[^2], _session.Queries[^1]);
+        Assert.Same(s_byName, _session.PageFilters[^1]);
+        Assert.Equal("in place", _results.Shown[^1]);
+        Assert.Equal(counts, _session.Counts);
+        Assert.Equal(1_000, _tab.Page.Offset);
+        Assert.Equal(2_500, _tab.Page.Total);
+        Assert.Equal(1, _session.Pages[^2].Disposals);
+        Assert.Equal(0, _session.Pages[^1].Disposals);
+        Assert.True(_tab.AcceptsEdits);
     }
 
-    [Fact]
-    public async Task TickReadsQuietlyWithoutRecountStalenessEditorReopenOrStateChanged()
+    [Theory]
+    [InlineData("disconnected", TableAutoRefreshPause.Disconnected)]
+    [InlineData("transaction", TableAutoRefreshPause.OpenTransaction)]
+    [InlineData("drop waiting for Save", TableAutoRefreshPause.UnsavedChanges)]
+    [InlineData("edit", TableAutoRefreshPause.UnsavedChanges)]
+    [InlineData("open editor", TableAutoRefreshPause.Editing)]
+    [InlineData("selection without a key", TableAutoRefreshPause.UnkeyedSelection)]
+    [InlineData("other tab", null)]
+    [InlineData("hidden window", null)]
+    [InlineData("structure", null)]
+    [InlineData("menu", null)]
+    [InlineData("drag", null)]
+    public async Task ATickReadsNothingWhileTheTabIsHeldAndTheNextOneReadsAgain(string hold, TableAutoRefreshPause? note)
     {
-        await _tab.RunAsync();
-        await _tab.LoadStructureAsync(refresh: false);
-        await _tab.LoadFilterChoicesAsync();
-        await _tab.LoadInfoAsync(refresh: false);
-        var design = await _tab.OpenDesignAsync(new FakeDesignView());
+        await StartAsync();
+        var reads = _session.Queries.Count;
+        Hold(hold);
 
-        var queriesBefore = _session.Queries.Count;
-        var countsBefore = _session.Counts;
-        var editorsBefore = _session.Editors.Count;
-        var stateChanges = 0;
-        _tab.StateChanged += (_, _) => stateChanges++;
-        var totalBefore = _tab.Page.Total;
+        await _tab.AutoRefreshTickAsync();
 
-        _tab.SetAutoRefreshInterval(TableAutoRefreshInterval.FiveSeconds);
-        var keepRunning = await _tab.AutoRefreshTickAsync();
-
-        Assert.True(keepRunning);
-        Assert.Equal(queriesBefore + 1, _session.Queries.Count);
-        Assert.Equal(1, _results.QuietRuns);
-        Assert.Equal(countsBefore, _session.Counts);
-        Assert.Equal(totalBefore, _tab.Page.Total);
-        Assert.Equal(editorsBefore, _session.Editors.Count);
-        Assert.Equal(0, stateChanges);
-        Assert.False(design!.IsStale);
+        Assert.Equal(reads, _session.Queries.Count);
+        Assert.Equal(note, _tab.AutoRefreshPause);
         Assert.Equal(TableAutoRefreshInterval.FiveSeconds, _tab.AutoRefreshInterval);
+
+        Release(hold);
+        await _tab.AutoRefreshTickAsync();
+
+        Assert.Equal(reads + 1, _session.Queries.Count);
         Assert.Null(_tab.AutoRefreshPause);
+        Assert.Single(_results.Placed);
     }
 
-    [Fact]
-    public async Task OpenEditorPausesWithoutQueryingOrCommittingAndBeatsUnsavedWork()
+    [Theory]
+    [InlineData("disconnected")]
+    [InlineData("transaction")]
+    [InlineData("drop waiting for Save")]
+    [InlineData("edit")]
+    [InlineData("open editor")]
+    [InlineData("selection without a key")]
+    [InlineData("other tab")]
+    [InlineData("menu")]
+    [InlineData("drag")]
+    public async Task RowsThatArriveWhileTheTabIsHeldAreDropped(string hold)
     {
-        await _tab.RunAsync();
-        var committed = 0;
-        _view.HasOpenEdit = true;
-        _view.OnCommit = () => committed++;
-        _tab.SetAutoRefreshInterval(TableAutoRefreshInterval.FiveSeconds);
-        var queriesBefore = _session.Queries.Count;
+        await StartAsync();
+        var shown = _session.Pages[^1];
+        var (tick, reading) = await TickToTheReadAsync();
+        Hold(hold);
 
-        var keepRunning = await _tab.AutoRefreshTickAsync();
+        reading.Open();
+        await tick;
 
-        Assert.True(keepRunning);
-        Assert.Equal(queriesBefore, _session.Queries.Count);
-        Assert.Equal(0, committed);
-        Assert.Equal(TableAutoRefreshPause.Editing, _tab.AutoRefreshPause);
+        Assert.Empty(_results.Placed);
+        Assert.Equal(0, shown.Disposals);
+        Assert.Equal(1, _session.Pages[^1].Disposals);
         Assert.Equal(TableAutoRefreshInterval.FiveSeconds, _tab.AutoRefreshInterval);
+        Assert.Equal(hold is "edit" or "open editor", _tab.HasUnsavedChanges);
     }
 
-    [Fact]
-    public async Task TransientUiPausesWithoutShowingANote()
+    [Theory]
+    [InlineData("page")]
+    [InlineData("sort")]
+    [InlineData("filter")]
+    [InlineData("refresh")]
+    [InlineData("save")]
+    public async Task WhatTheUserAsksForDuringAReadRunsAtOnceAndItsRowsStay(string asked)
     {
-        await _tab.RunAsync();
-        _view.AutoRefreshHost = new AutoRefreshHostState { GridHoldsTransientUi = true };
-        _tab.SetAutoRefreshInterval(TableAutoRefreshInterval.FiveSeconds);
-        var queriesBefore = _session.Queries.Count;
+        await StartAsync();
+        var (tick, _) = await TickToTheReadAsync();
+        var dropped = _session.Pages[^1];
+        _session.PageReading = null;
 
-        var keepRunning = await _tab.AutoRefreshTickAsync();
+        switch (asked)
+        {
+            case "page":
+                await _tab.NextPageAsync();
+                break;
+            case "sort":
+                await _tab.SortAsync(new GridSort(1, SortDirection.Ascending));
+                break;
+            case "filter":
+                await _tab.ApplyFilterAsync(s_byName);
+                break;
+            case "refresh":
+                await _tab.RefreshAsync();
+                break;
+            default:
+                Assert.Null(_tab.CommitEdit(1, 1, "Accept II"));
+                Assert.True(await _tab.SaveAsync());
+                break;
+        }
 
-        Assert.True(keepRunning);
-        Assert.Equal(queriesBefore, _session.Queries.Count);
-        Assert.Null(_tab.AutoRefreshPause);
-    }
+        await tick;
 
-    [Fact]
-    public async Task ValueWindowOpenPausesWithItsNote()
-    {
-        await _tab.RunAsync();
-        _view.AutoRefreshHost = new AutoRefreshHostState { InspectorHoldsValueWindow = true };
-        _tab.SetAutoRefreshInterval(TableAutoRefreshInterval.FiveSeconds);
-        var queriesBefore = _session.Queries.Count;
-
-        var keepRunning = await _tab.AutoRefreshTickAsync();
-
-        Assert.True(keepRunning);
-        Assert.Equal(queriesBefore, _session.Queries.Count);
-        Assert.Equal(TableAutoRefreshPause.ValueWindowOpen, _tab.AutoRefreshPause);
-    }
-
-    [Fact]
-    public async Task MidReadEditorOrTransientUiDropsRowsAndNextTickApplies()
-    {
-        await _tab.RunAsync();
-        _tab.SetAutoRefreshInterval(TableAutoRefreshInterval.FiveSeconds);
-        _results.OnQuietRead = () => _view.AutoRefreshHost = new AutoRefreshHostState { InspectorHoldsValueWindow = true };
-
-        var keepFirst = await _tab.AutoRefreshTickAsync();
-
-        Assert.True(keepFirst);
-        Assert.Equal(1, _results.QuietRuns);
-        Assert.Equal(1, _results.QuietDropped);
-        Assert.Equal(TableAutoRefreshInterval.FiveSeconds, _tab.AutoRefreshInterval);
-
-        _results.OnQuietRead = null;
-        _view.AutoRefreshHost = new AutoRefreshHostState();
-        var keepSecond = await _tab.AutoRefreshTickAsync();
-
-        Assert.True(keepSecond);
-        Assert.Equal(2, _results.QuietRuns);
-        Assert.Equal(1, _results.QuietDropped);
-    }
-
-    [Fact]
-    public async Task MidReadOpenEditDropsRows()
-    {
-        await _tab.RunAsync();
-        _tab.SetAutoRefreshInterval(TableAutoRefreshInterval.FiveSeconds);
-        _results.OnQuietRead = () => _view.HasOpenEdit = true;
-
-        var keepRunning = await _tab.AutoRefreshTickAsync();
-
-        Assert.True(keepRunning);
-        Assert.Equal(1, _results.QuietDropped);
+        Assert.NotSame(dropped, _session.Pages[^1]);
+        Assert.Equal(1, dropped.Disposals);
+        Assert.Equal(0, _session.Pages[^1].Disposals);
+        Assert.Empty(_results.Placed);
         Assert.Equal(TableAutoRefreshInterval.FiveSeconds, _tab.AutoRefreshInterval);
     }
 
-    [Fact]
-    public async Task DisconnectedWaitsWithNoteAndRunsNothing()
+    [Theory]
+    [InlineData("tab left")]
+    [InlineData("off")]
+    [InlineData("close")]
+    public async Task ARefreshNobodyWaitsForStopsItsRead(string ended)
     {
-        await _tab.RunAsync();
-        _view.AutoRefreshHost = new AutoRefreshHostState { IsConnected = false };
-        _tab.SetAutoRefreshInterval(TableAutoRefreshInterval.FiveSeconds);
-        var queriesBefore = _session.Queries.Count;
+        await StartAsync();
+        var (tick, _) = await TickToTheReadAsync();
 
-        var keepRunning = await _tab.AutoRefreshTickAsync();
+        switch (ended)
+        {
+            case "tab left":
+                _tab.StopReadInPlace();
+                break;
+            case "off":
+                _tab.SetAutoRefreshInterval(TableAutoRefreshInterval.Off);
+                break;
+            default:
+                await _tab.CloseAsync();
+                break;
+        }
 
-        Assert.True(keepRunning);
-        Assert.Equal(queriesBefore, _session.Queries.Count);
-        Assert.Equal(TableAutoRefreshPause.Disconnected, _tab.AutoRefreshPause);
+        await tick;
+
+        Assert.Equal(1, _session.Pages[^1].Disposals);
+        Assert.Empty(_results.Placed);
+        Assert.DoesNotContain("read failed", _results.Shown);
     }
 
     [Fact]
-    public async Task OpenTransactionWaitsWithNoteAndRunsNothing()
+    public async Task ATickDuringAReadStartsNoOther()
     {
-        await _tab.RunAsync();
-        _view.AutoRefreshHost = new AutoRefreshHostState { HoldsTransaction = true };
-        _tab.SetAutoRefreshInterval(TableAutoRefreshInterval.FiveSeconds);
-        var queriesBefore = _session.Queries.Count;
+        await StartAsync();
+        var (tick, reading) = await TickToTheReadAsync();
+        var reads = _session.Queries.Count;
 
-        var keepRunning = await _tab.AutoRefreshTickAsync();
+        await _tab.AutoRefreshTickAsync();
 
-        Assert.True(keepRunning);
-        Assert.Equal(queriesBefore, _session.Queries.Count);
-        Assert.Equal(TableAutoRefreshPause.OpenTransaction, _tab.AutoRefreshPause);
+        Assert.Equal(reads, _session.Queries.Count);
+        reading.Open();
+        await tick;
+        Assert.Single(_results.Placed);
     }
 
-    [Fact]
-    public async Task HiddenOrUnselectedWaitsWithoutNote()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFailedReadKeepsTheRowsOffersAnotherTryAndTurnsAutoRefreshOff(bool someRowsCame)
     {
-        await _tab.RunAsync();
-        _tab.SetAutoRefreshInterval(TableAutoRefreshInterval.FiveSeconds);
+        await StartAsync();
+        var (shown, page, edits) = (_session.Pages[^1], _tab.Page, _tab.Edits);
+        if (someRowsCame)
+        {
+            _session.StopsAfter = 40;
+            _session.StoppedAs = new QueryOutcome.Failed(Errors.Of("driver.failed"));
+        }
+        else
+        {
+            _session.QueryFailure = Errors.Of("driver.failed");
+        }
 
-        _view.AutoRefreshHost = new AutoRefreshHostState { WindowIsVisible = false };
-        Assert.True(await _tab.AutoRefreshTickAsync());
-        Assert.Null(_tab.AutoRefreshPause);
+        await _tab.AutoRefreshTickAsync();
 
-        _view.AutoRefreshHost = new AutoRefreshHostState { IsSelectedInWindow = false };
-        Assert.True(await _tab.AutoRefreshTickAsync());
-        Assert.Null(_tab.AutoRefreshPause);
-        Assert.Equal(0, _results.QuietRuns);
-    }
-
-    [Fact]
-    public async Task FailedTickStopsAutoRefreshAndLeavesInlineError()
-    {
-        await _tab.RunAsync();
-        _tab.SetAutoRefreshInterval(TableAutoRefreshInterval.FiveSeconds);
-        _session.QueryFailure = Errors.Of("driver.failed");
-
-        var keepRunning = await _tab.AutoRefreshTickAsync();
-
-        Assert.False(keepRunning);
+        Assert.Equal("read failed", _results.Shown[^1]);
         Assert.Equal(TableAutoRefreshInterval.Off, _tab.AutoRefreshInterval);
-        Assert.Null(_tab.AutoRefreshPause);
-        Assert.Contains("error driver.failed", _results.Shown);
+        Assert.Empty(_results.Placed);
+        Assert.Equal(page, _tab.Page);
+        Assert.Same(edits, _tab.Edits);
+        Assert.Equal(0, shown.Disposals);
+
+        _session.StopsAfter = null;
+        _session.QueryFailure = null;
+        Assert.NotNull(_view.ReadAgain);
+        await _view.ReadAgain();
+        Assert.Equal(1_000, _tab.Page.Rows);
     }
 
     [Fact]
-    public async Task UnkeyedSelectionPausesAndKeyedSelectionRefreshes()
+    public async Task AReadTheServerStoppedLeavesTheNextTickToTry()
+    {
+        await StartAsync();
+        _session.StopsAfter = 40;
+
+        await _tab.AutoRefreshTickAsync();
+
+        Assert.Empty(_results.Placed);
+        Assert.Equal(1_000, _tab.Page.Rows);
+        Assert.Equal(TableAutoRefreshInterval.FiveSeconds, _tab.AutoRefreshInterval);
+    }
+
+    [Fact]
+    public async Task TheLastPageGivesTheTotalAsTheTableGrowsAndShrinks()
     {
         await _tab.RunAsync();
+        await _tab.LastPageAsync();
         _tab.SetAutoRefreshInterval(TableAutoRefreshInterval.FiveSeconds);
-        _view.AutoRefreshHost = new AutoRefreshHostState { HasSelection = true };
 
-        Assert.True(await _tab.AutoRefreshTickAsync());
-        Assert.Equal(1, _results.QuietRuns);
+        _session.TableRows = 3_600;
+        await _tab.AutoRefreshTickAsync();
+        Assert.Equal(600, _tab.Page.Rows);
+        Assert.Equal(3_600, _tab.Page.Total);
 
-        _session.TableEditor.Columns =
-        [
-            new("Id", Editable: true, EditableInNewRow: true, CellEdit.Null.Instance, Nullable: true, PrimaryKey: false, TakesEmpty: true, TakesDefault: false),
-        ];
-        Assert.True(await _tab.AutoRefreshTickAsync());
-        Assert.Equal(1, _results.QuietRuns);
-        Assert.Equal(TableAutoRefreshPause.UnkeyedSelection, _tab.AutoRefreshPause);
+        _session.TableRows = 3_100;
+        await _tab.AutoRefreshTickAsync();
+        Assert.Equal(100, _tab.Page.Rows);
+        Assert.Equal(3_100, _tab.Page.Total);
+
+        // A page filled past the total the count gave: the table grew, and nobody counted by how much.
+        _session.TableRows = 9_000;
+        await _tab.AutoRefreshTickAsync();
+        Assert.Equal(1_000, _tab.Page.Rows);
+        Assert.Null(_tab.Page.Total);
+        Assert.True(_tab.Page.HasNext);
     }
 
     [Fact]
-    public void PrimaryKeySelectionCaptureAndMatchFollowsCompositeKeysAcrossReordering()
+    public async Task TheViewAndTheSelectionFollowTheirRowsByKey()
     {
-        var editor = new FakeTableEditor
+        _session.TableRows = 3;
+        await StartAsync();
+        string[] shown = ["a", "b", "c"];
+        string[] next = ["c", "a", "b"];
+        var reads = 0;
+        _session.TableEditor.Values = (row, _) =>
         {
-            Columns =
-            [
-                new("tenant", Editable: false, EditableInNewRow: false, CellEdit.ServerDefault.Instance, Nullable: false, PrimaryKey: true, TakesEmpty: false, TakesDefault: false),
-                new("id", Editable: false, EditableInNewRow: false, CellEdit.ServerDefault.Instance, Nullable: false, PrimaryKey: true, TakesEmpty: false, TakesDefault: false),
-                new("name", Editable: true, EditableInNewRow: true, CellEdit.Null.Instance, Nullable: true, PrimaryKey: false, TakesEmpty: true, TakesDefault: false),
-            ],
+            // The rows shown are read before the ones that replace them.
+            reads += row == 0 ? 1 : 0;
+            return new StoredValue(ValueKind.Text, (reads == 1 ? shown : next)[row]);
         };
-        var before = new (string Tenant, string Id)[] { ("a", "1"), ("a", "2"), ("b", "3") };
-        editor.Values = (row, column) => column switch
-        {
-            0 => new StoredValue(ValueKind.Text, before[row].Tenant),
-            1 => new StoredValue(ValueKind.Integer, before[row].Id),
-            _ => new StoredValue(ValueKind.Text, "name"),
-        };
+        _results.Place = new GridPlace(FirstRow: 1, AnchorRow: 0, FocusRow: 1, SelectionKind.Rows);
 
-        var captured = TableTab.CaptureRowKeys(editor, rows: null, [1, 2]);
-        Assert.NotNull(captured);
+        await _tab.AutoRefreshTickAsync();
 
-        var after = new (string Tenant, string Id)[] { ("b", "3"), ("c", "9"), ("a", "1") };
-        editor.Values = (row, column) => column switch
-        {
-            0 => new StoredValue(ValueKind.Text, after[row].Tenant),
-            1 => new StoredValue(ValueKind.Integer, after[row].Id),
-            _ => new StoredValue(ValueKind.Text, "name"),
-        };
-
-        var matched = TableTab.MatchRowKeys(editor, rows: null, after.Length, captured);
-        Assert.Equal([0], matched);
+        Assert.Equal(new GridPlace(2, 1, 2, SelectionKind.Rows), Assert.Single(_results.Placed));
     }
 
     [Fact]
-    public async Task ManualRefreshSignalsTimerReset()
+    public async Task OnlyARefreshOrAnotherIntervalStartsTheWaitOver()
     {
-        await _tab.RunAsync();
-        var resets = 0;
-        _tab.AutoRefreshResetRequested += (_, _) => resets++;
+        await StartAsync();
+        var restarts = 0;
+        _tab.AutoRefreshRestarted += (_, _) => restarts++;
+
+        await _tab.AutoRefreshTickAsync();
+        await _tab.NextPageAsync();
+        Assert.Equal(0, restarts);
 
         await _tab.RefreshAsync();
+        Assert.Equal(1, restarts);
 
-        Assert.Equal(1, resets);
+        _tab.SetAutoRefreshInterval(TableAutoRefreshInterval.OneMinute);
+        Assert.Equal(2, restarts);
     }
 
-    [Fact]
-    public async Task IntervalIsSessionOnlyAndResetsOnClose()
+    private async Task StartAsync()
     {
         await _tab.RunAsync();
-        _tab.SetAutoRefreshInterval(TableAutoRefreshInterval.ThirtySeconds);
-
-        var snapshot = _tab.Snapshot();
-        var reopened = new TableTab(
-            new FakeSession(),
-            new FakeTableView(),
-            new FakeResults(),
-            new TableName(null, "Artist"),
-            ObjectKind.Table,
-            () => new AppSettings(),
-            snapshot);
-        Assert.Equal(TableAutoRefreshInterval.Off, reopened.AutoRefreshInterval);
-
-        await _tab.CloseAsync();
-        Assert.Equal(TableAutoRefreshInterval.Off, _tab.AutoRefreshInterval);
-        Assert.Null(_tab.AutoRefreshPause);
-    }
-
-    [Fact]
-    public async Task MidReadDropKeepsPreviousRunAliveAndDisposesDroppedRun()
-    {
-        await _tab.RunAsync();
-        var initialRun = _session.Pages[^1];
         _tab.SetAutoRefreshInterval(TableAutoRefreshInterval.FiveSeconds);
-        _results.OnQuietRead = () => _view.AutoRefreshHost = new AutoRefreshHostState { InspectorHoldsValueWindow = true };
-
-        var keepFirst = await _tab.AutoRefreshTickAsync();
-        var droppedRun = _session.Pages[^1];
-
-        Assert.True(keepFirst);
-        Assert.Equal(0, initialRun.Disposals);
-        Assert.Equal(1, droppedRun.Cancels);
-        Assert.Equal(1, droppedRun.Disposals);
-
-        _results.OnQuietRead = null;
-        _view.AutoRefreshHost = new AutoRefreshHostState();
-        var keepSecond = await _tab.AutoRefreshTickAsync();
-        var appliedRun = _session.Pages[^1];
-
-        Assert.True(keepSecond);
-        Assert.Equal(1, initialRun.Disposals);
-        Assert.Equal(0, appliedRun.Disposals);
     }
 
-    [Fact]
-    public void MatchRowKeysHandlesDuplicateKeysAndDeletedRows()
+    private async Task<(Task Tick, Gate Reading)> TickToTheReadAsync()
     {
-        var editor = new FakeTableEditor
+        var reading = new Gate();
+        _session.PageReading = reading;
+        var tick = _tab.AutoRefreshTickAsync();
+        await reading.Reached;
+        return (tick, reading);
+    }
+
+    private void Hold(string hold)
+    {
+        var host = _view.AutoRefreshHost;
+        switch (hold)
         {
-            Columns =
-            [
-                new("id", Editable: false, EditableInNewRow: false, CellEdit.ServerDefault.Instance, Nullable: false, PrimaryKey: true, TakesEmpty: false, TakesDefault: false),
-            ],
-        };
-        var before = new[] { "1", "2" };
-        editor.Values = (row, _) => new StoredValue(ValueKind.Integer, before[row]);
-        var captured = TableTab.CaptureRowKeys(editor, rows: null, [0]);
-        Assert.NotNull(captured);
-
-        var withDuplicates = new[] { "3", "1", "1", "4" };
-        editor.Values = (row, _) => new StoredValue(ValueKind.Integer, withDuplicates[row]);
-        Assert.Equal([1, 2], TableTab.MatchRowKeys(editor, rows: null, withDuplicates.Length, captured));
-
-        var deleted = new[] { "3", "4" };
-        editor.Values = (row, _) => new StoredValue(ValueKind.Integer, deleted[row]);
-        Assert.Empty(TableTab.MatchRowKeys(editor, rows: null, deleted.Length, captured));
+            case "edit":
+                Assert.Null(_tab.CommitEdit(1, 1, "Accept II"));
+                break;
+            case "open editor":
+                _view.HasOpenEdit = true;
+                break;
+            case "selection without a key":
+                _session.TableEditor.Columns = [_session.TableEditor.Columns[1]];
+                _view.AutoRefreshHost = host with { HasSelection = true };
+                break;
+            default:
+                _view.AutoRefreshHost = hold switch
+                {
+                    "disconnected" => host with { IsConnected = false },
+                    "transaction" => host with { HoldsTransaction = true },
+                    "drop waiting for Save" => host with { HasPendingDrops = true },
+                    "other tab" => host with { IsSelected = false },
+                    "hidden window" => host with { WindowIsVisible = false },
+                    "structure" => host with { ShowsRows = false },
+                    "menu" => host with { HasOpenPopup = true },
+                    "drag" => host with { IsDragging = true },
+                    _ => throw new ArgumentOutOfRangeException(nameof(hold), hold, null),
+                };
+                break;
+        }
     }
 
-    [Fact]
-    public async Task AutoRefreshChangedDoesNotFireRedundantly()
+    private void Release(string hold)
     {
-        await _tab.RunAsync();
-        var changes = 0;
-        _tab.AutoRefreshChanged += (_, _) => changes++;
-
-        _tab.SetAutoRefreshInterval(TableAutoRefreshInterval.FiveSeconds);
-        Assert.Equal(1, changes);
-
-        _tab.SetAutoRefreshInterval(TableAutoRefreshInterval.FiveSeconds);
-        Assert.Equal(1, changes);
-
-        _view.AutoRefreshHost = new AutoRefreshHostState { IsConnected = false };
-        Assert.True(await _tab.AutoRefreshTickAsync());
-        Assert.Equal(2, changes);
-
-        Assert.True(await _tab.AutoRefreshTickAsync());
-        Assert.Equal(2, changes);
+        _view.HasOpenEdit = false;
+        _view.AutoRefreshHost = new FakeTableView().AutoRefreshHost;
+        if (hold == "edit")
+        {
+            _tab.Edits?.Discard();
+        }
     }
 }

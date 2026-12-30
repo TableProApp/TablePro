@@ -1,13 +1,46 @@
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using TablePro.App.Services;
 using TablePro.Interop;
 
 namespace TablePro.App.Views;
 
-// Populates the table toolbar button flyout and Database > Auto Refresh submenu with identical items and pause note.
-internal static class TableAutoRefreshMenu
+// The intervals a table refreshes at and why it waits, the same under the toolbar's button and in the Database menu.
+internal sealed class TableAutoRefreshMenu
 {
-    public static string Title(TableAutoRefreshInterval interval) => Strings.Get(interval switch
+    private readonly Dictionary<TableAutoRefreshInterval, RadioMenuFlyoutItem> _choices = [];
+    private readonly MenuFlyoutSeparator _separator = new();
+    private readonly MenuFlyoutItem _note = new() { IsEnabled = false };
+
+    public TableAutoRefreshMenu(IList<MenuFlyoutItemBase> items, Action<TableAutoRefreshInterval> choose)
+    {
+        // Radio items check each other by group name across the whole app, so each menu has a group of its own.
+        var group = "AutoRefresh" + Guid.NewGuid();
+        foreach (var interval in TableAutoRefresh.Intervals)
+        {
+            var item = new RadioMenuFlyoutItem { Text = Title(interval), GroupName = group };
+            item.Click += (_, _) => choose(interval);
+            _choices.Add(interval, item);
+            items.Add(item);
+        }
+
+        items.Add(_separator);
+        items.Add(_note);
+    }
+
+    public void Show(TableAutoRefreshInterval? current, TableAutoRefreshPause? pause)
+    {
+        foreach (var (interval, item) in _choices)
+        {
+            item.IsChecked = interval == current;
+        }
+
+        var note = Note(pause);
+        _note.Text = note ?? string.Empty;
+        _note.Visibility = _separator.Visibility = note is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private static string Title(TableAutoRefreshInterval interval) => Strings.Get(interval switch
     {
         TableAutoRefreshInterval.Off => "TableAutoRefreshOff",
         TableAutoRefreshInterval.FiveSeconds => "TableAutoRefreshFiveSeconds",
@@ -18,43 +51,14 @@ internal static class TableAutoRefreshMenu
         _ => throw new ArgumentOutOfRangeException(nameof(interval), interval, null),
     });
 
-    public static string? PauseNote(TableAutoRefreshPause? pause) => pause switch
+    private static string? Note(TableAutoRefreshPause? pause) => pause switch
     {
         TableAutoRefreshPause.Disconnected => Strings.Get("TableAutoRefreshPauseDisconnected"),
         TableAutoRefreshPause.OpenTransaction => Strings.Get("TableAutoRefreshPauseOpenTransaction"),
         TableAutoRefreshPause.UnsavedChanges => Strings.Get("TableAutoRefreshPauseUnsavedChanges"),
         TableAutoRefreshPause.Editing => Strings.Get("TableAutoRefreshPauseEditing"),
-        TableAutoRefreshPause.ValueWindowOpen => Strings.Get("TableAutoRefreshPauseValueWindowOpen"),
         TableAutoRefreshPause.Loading => Strings.Get("TableAutoRefreshPauseLoading"),
         TableAutoRefreshPause.UnkeyedSelection => Strings.Get("TableAutoRefreshPauseUnkeyedSelection"),
         _ => null,
     };
-
-    public static void Populate(
-        IList<MenuFlyoutItemBase> items,
-        string groupName,
-        TableAutoRefreshInterval? current,
-        TableAutoRefreshPause? pause,
-        Action<TableAutoRefreshInterval> select)
-    {
-        items.Clear();
-        foreach (var interval in TableAutoRefresh.Intervals)
-        {
-            var chosen = interval;
-            var item = new RadioMenuFlyoutItem
-            {
-                Text = Title(interval),
-                GroupName = groupName,
-                IsChecked = interval == current,
-            };
-            item.Click += (_, _) => select(chosen);
-            items.Add(item);
-        }
-
-        if (current is { } active && TableAutoRefresh.IsOn(active) && PauseNote(pause) is { } note)
-        {
-            items.Add(new MenuFlyoutSeparator());
-            items.Add(new MenuFlyoutItem { Text = note, IsEnabled = false });
-        }
-    }
 }

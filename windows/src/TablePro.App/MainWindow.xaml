@@ -233,7 +233,7 @@
                 <ToggleMenuFlyoutItem x:Uid="MenuWrapText" x:Name="MenuWrapText" Click="OnToggleWrapText" IsEnabled="False" />
             </MenuBarItem>
 
-            <MenuBarItem x:Uid="DatabaseMenu" x:Name="DatabaseMenu" PointerEntered="OnDatabaseMenuOpening" GotFocus="OnDatabaseMenuOpening">
+            <MenuBarItem x:Uid="DatabaseMenu" x:Name="DatabaseMenu">
                 <MenuFlyoutItem x:Uid="MenuRefresh" x:Name="MenuRefresh" Click="OnRefresh" IsEnabled="False">
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Refresh" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
