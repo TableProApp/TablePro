@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use tablepro_keys::encoding::{AccountId, TeamId};
+use tablepro_keys::keys::Ed25519Seed;
 use tablepro_keys::trust::PinHow;
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{EpochId, ScopeName};
@@ -15,6 +16,7 @@ use tablepro_sync_testing::service::FakeServer;
 
 use super::flows::{new_team, pull_team, v, wrapped_to};
 use super::harness::{Device, new_account};
+use super::hostile::{certificate, served, signer};
 
 struct Vault {
     server: Arc<FakeServer>,
@@ -254,19 +256,33 @@ async fn a_request_from_before_a_restore_starts_nothing() {
 }
 
 #[tokio::test]
-async fn the_owner_s_changed_key_waits_for_the_person_and_gets_no_wrap() {
+async fn the_owner_s_key_gets_no_wrap_while_their_words_differ_or_it_changed() {
     let t = made(&[]).await;
     let owner = t.owner.account;
     compare(&t.creator, owner).await;
-    let mut pin = t.creator.pin(owner).await.unwrap();
-    assert_eq!(pin.how, PinHow::Compared);
-    pin.alert = true;
-    t.creator.put(vec![Row::KeyPin(pin)]).await;
+    assert_eq!(t.creator.pin(owner).await.unwrap().how, PinHow::Compared);
+    let service = &t.creator.service;
+    let shown = service.fingerprint(owner).await.unwrap();
 
-    let asked = t.creator.service.request_vault_key(t.vault).await.unwrap();
+    service.account_words_differ(owner, shown.ik).await.unwrap();
+    let differed = service.request_vault_key(t.vault).await.unwrap();
+    let other_key = Ed25519Seed::generate().unwrap();
+    served(
+        &t.creator,
+        t.vault,
+        &[certificate(&signer(&t.owner).await, 2, &other_key)],
+    )
+    .await;
+    let changed = said(&t.creator, t.vault).await;
 
     assert_eq!(
-        asked,
+        differed,
+        VaultKey::Starting {
+            wait: VaultKeyWait::OwnerWordsDiffer { owner }
+        }
+    );
+    assert_eq!(
+        changed,
         VaultKey::Starting {
             wait: VaultKeyWait::OwnerKeysChanged { owner }
         }

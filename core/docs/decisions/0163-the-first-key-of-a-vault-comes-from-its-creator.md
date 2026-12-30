@@ -91,9 +91,11 @@ The core answers one of these for each vault but the first (`vault_key`), and th
 | `Starting { Pass }` | This device was asked, and sends the key | The next pass |
 | `Starting { CompareOwner }` | The key would go to a key nobody compared | This person compares the Owner's words |
 | `Starting { OwnerKeysChanged }` | The Owner's key changed | This person compares the new words |
+| `Starting { OwnerWordsDiffer }` | The Owner's words didn't match | This person compares them again |
 | `Starting { OwnerKeys }` | The vault lacks the Owner's certificate | The server, or the Owner's app |
 | `Unconfirmed` | There is a key, and none of it is for this account | The Owner or an Admin who holds it |
 | `KeysChanged { person }` | The key hangs on a person whose key changed | This person accepts the change |
+| `WordsDiffer { person }` | The key hangs on a person whose words didn't match | This person compares them again |
 | `Refused { ends }` | The key goes back to nobody this device can check | As `ends` says |
 | `Held` | This device has the key | |
 | `Held { newcomers_wait }` | This device has it, and someone new would be refused | As `newcomers_wait` says |

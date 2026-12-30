@@ -1191,6 +1191,8 @@ pub enum VaultKey {
     Unconfirmed,
     // This person accepts the new key of `account`, who started the vault's key or confirmed this account.
     KeysChanged { account: AccountId },
+    // The same person, whose words didn't match when this person compared them.
+    WordsDiffer { account: AccountId },
     // Nobody whose key this device can check stands behind the vault's key, so it takes none of it.
     Refused { ends: VaultKeyEnd },
     // With `newcomers_wait`, the same refusal waits for whoever is added, until it ends that way.
@@ -1225,6 +1227,8 @@ pub enum VaultKeyWait {
     CompareOwner { owner: AccountId },
     // The Owner's key changed: this person compares the new words.
     OwnerKeysChanged { owner: AccountId },
+    // The Owner's words didn't match when this person compared them.
+    OwnerWordsDiffer { owner: AccountId },
     // The vault hasn't got the Owner's newest certificate. The server or the Owner's app brings it.
     OwnerKeys { owner: AccountId },
 }

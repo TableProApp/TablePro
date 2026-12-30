@@ -170,7 +170,11 @@ impl KeyService {
             return Ok(Some(VaultKeyWait::OwnerKeys { owner }));
         }
         Ok(match self.pin(&mut *facts.txn, owner).await? {
-            Some(pin) if pin.alert => Some(VaultKeyWait::OwnerKeysChanged { owner }),
+            Some(pin) if pin.alert => Some(if self.words_differed(&mut *facts.txn, owner).await? {
+                VaultKeyWait::OwnerWordsDiffer { owner }
+            } else {
+                VaultKeyWait::OwnerKeysChanged { owner }
+            }),
             Some(pin) if pin.how == PinHow::Compared => None,
             _ => Some(VaultKeyWait::CompareOwner { owner }),
         })
@@ -333,7 +337,13 @@ impl KeyService {
                 wait: wait.unwrap_or(VaultKeyWait::Pass),
             }));
         }
-        Ok(Some(joining_status(&book, &roster, &mut facts).await?))
+        let status = joining_status(&book, &roster, &mut facts).await?;
+        Ok(Some(match status {
+            VaultKey::KeysChanged { account } if self.words_differed(&mut *facts.txn, account).await? => {
+                VaultKey::WordsDiffer { account }
+            }
+            status => status,
+        }))
     }
 }
 

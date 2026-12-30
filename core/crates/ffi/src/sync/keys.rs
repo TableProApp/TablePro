@@ -427,6 +427,8 @@ pub enum VaultKeyInfo {
     Unconfirmed,
     // This person accepts the new key of `person` first.
     KeysChanged { person: VaultPersonInfo },
+    // The words of `person` didn't match when this person compared them, and they compare again: `words_compared`.
+    WordsDiffer { person: VaultPersonInfo },
     // Nobody whose key this device can check stands behind the vault's key.
     Refused { ends: VaultKeyEndInfo },
     // With `newcomers_wait`, whoever is added is refused until it ends that way.
@@ -459,6 +461,8 @@ pub enum VaultKeyWaitInfo {
     CompareOwner { owner: VaultPersonInfo },
     // The Owner's key changed, and this person answers that first: `account_key_change`.
     OwnerKeysChanged { owner: VaultPersonInfo },
+    // The Owner's words didn't match when this person compared them, and they compare again: `words_compared`.
+    OwnerWordsDiffer { owner: VaultPersonInfo },
     // The vault lacks the Owner's newest certificate, which the server or the Owner's app brings.
     OwnerKeys { owner: VaultPersonInfo },
 }
@@ -536,11 +540,15 @@ pub(crate) fn vault_key_info(key: VaultKey, vault: TeamId, names: &Names, me: Ac
                 VaultKeyWait::Pass => VaultKeyWaitInfo::Pass,
                 VaultKeyWait::CompareOwner { owner } => VaultKeyWaitInfo::CompareOwner { owner: person(owner) },
                 VaultKeyWait::OwnerKeysChanged { owner } => VaultKeyWaitInfo::OwnerKeysChanged { owner: person(owner) },
+                VaultKeyWait::OwnerWordsDiffer { owner } => VaultKeyWaitInfo::OwnerWordsDiffer { owner: person(owner) },
                 VaultKeyWait::OwnerKeys { owner } => VaultKeyWaitInfo::OwnerKeys { owner: person(owner) },
             },
         },
         VaultKey::Unconfirmed => VaultKeyInfo::Unconfirmed,
         VaultKey::KeysChanged { account } => VaultKeyInfo::KeysChanged {
+            person: person(account),
+        },
+        VaultKey::WordsDiffer { account } => VaultKeyInfo::WordsDiffer {
             person: person(account),
         },
         VaultKey::Refused { ends: how } => VaultKeyInfo::Refused { ends: ends(how) },
