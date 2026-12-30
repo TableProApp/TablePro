@@ -621,6 +621,7 @@ fn a_move_and_a_team_s_waiting_passwords_keep_each_other() {
         .save_blocking("team_a", TeamLibrarySave::default(), |local| {
             local.agreed_envelopes.push(agreed.clone());
             local.left_envelopes.push(left.clone());
+            local.set_envelopes.push("e3".to_owned());
         })
         .expect("a password");
     store
@@ -632,8 +633,8 @@ fn a_move_and_a_team_s_waiting_passwords_keep_each_other() {
     let reopened = TeamLibraryStore::new(&paths(&root), owner("o", "a"));
     let local = reopened.local_blocking("team_a").expect("read");
     assert_eq!(
-        (local.agreed_envelopes, local.left_envelopes),
-        (vec![agreed], vec![left])
+        (local.agreed_envelopes, local.left_envelopes, local.set_envelopes),
+        (vec![agreed], vec![left], vec!["e3".to_owned()])
     );
     assert_eq!(local.moved_in, [moved_in]);
     let row = TeamLibraryMove {

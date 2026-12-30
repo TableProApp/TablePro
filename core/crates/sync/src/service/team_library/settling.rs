@@ -204,7 +204,7 @@ impl ServiceSync {
     }
 
     // The connections here with a password this device set or cleared and the team does not have so yet. One a policy
-    // took from the team is no save (0051).
+    // took from the team is no save (0051), nor is the team's own sealed again for a move, unless the person set it.
     pub(in crate::service) async fn unsent_passwords(
         &self,
         scope: ScopeName,
@@ -214,13 +214,17 @@ impl ServiceSync {
         }
         let connections = self.team_connections(scope).await?;
         let taken = self.taken_by_policy(scope).await?;
+        let local = self.team_local(scope).await?;
         let mut envelopes: Vec<String> = self
             .unsent_envelopes(scope)
             .await?
             .into_iter()
             .map(|held| held.id)
             .collect();
-        envelopes.retain(|id| !taken.contains(id));
+        envelopes.retain(|id| {
+            local.set_envelopes.contains(id)
+                || !(taken.contains(id) || local.agreed_envelopes.iter().any(|agreed| agreed.id == *id))
+        });
         if self.categories().syncs(Kind::SecretEnvelope) {
             let here: HashSet<String> = self
                 .team_envelopes(scope)
@@ -540,6 +544,7 @@ impl ServiceSync {
             local
                 .left_envelopes
                 .retain(|held| !left.iter().any(|left| left.id == held.id));
+            local.set_envelopes.retain(|id| !left.iter().any(|left| left.id == *id));
             local.left_envelopes.extend(left);
         })
         .await
@@ -580,6 +585,9 @@ impl ServiceSync {
                 local
                     .agreed_envelopes
                     .retain(|agreed| !taken.iter().any(|taken| taken.id == agreed.id));
+                local
+                    .set_envelopes
+                    .retain(|id| !taken.iter().any(|taken| taken.id == *id));
                 // Under an open question the copy that tells the team's password from the person's is this one now.
                 for kept in &mut local.kept_envelopes {
                     let taken = taken.iter().find(|taken| taken.id == kept.id);

@@ -59,6 +59,7 @@ pub struct Wire {
     unanswered: AtomicBool,
     marker_refused: AtomicBool,
     items_refused: Mutex<Option<RejectedCode>>,
+    envelopes_refused: Mutex<Option<RejectedCode>>,
     calls: Mutex<Vec<Call>>,
 }
 
@@ -88,6 +89,7 @@ impl Wire {
             unanswered: AtomicBool::new(false),
             marker_refused: AtomicBool::new(false),
             items_refused: Mutex::new(None),
+            envelopes_refused: Mutex::new(None),
             calls: Mutex::new(Vec::new()),
         }
     }
@@ -147,6 +149,11 @@ impl Wire {
     // Every item is refused with `code` and never lands, until it is None again. Envelopes land.
     pub fn refuse_items(&self, code: Option<RejectedCode>) {
         *self.items_refused.lock().unwrap() = code;
+    }
+
+    // The same of every envelope. Items land.
+    pub fn refuse_envelopes(&self, code: Option<RejectedCode>) {
+        *self.envelopes_refused.lock().unwrap() = code;
     }
 
     // The next push's answer names no change tag for the writes it applied.
@@ -263,25 +270,26 @@ impl Transport for Wire {
             release.notified().await;
         }
         let items = self.items_refused.lock().unwrap().clone();
-        if let Some(code) = items {
-            let envelope = |kind: &KindName| kind.known() == Some(Kind::SecretEnvelope);
-            let kinds: Vec<KindName> = batch.changes.iter().map(|change| change.kind.clone()).collect();
-            batch.changes.retain(|change| envelope(&change.kind));
+        let envelopes = self.envelopes_refused.lock().unwrap().clone();
+        if items.is_some() || envelopes.is_some() {
+            let refusal = |kind: &KindName| {
+                let envelope = kind.known() == Some(Kind::SecretEnvelope);
+                if envelope { envelopes.clone() } else { items.clone() }
+            };
+            let refusals: Vec<Option<RejectedCode>> =
+                batch.changes.iter().map(|change| refusal(&change.kind)).collect();
+            batch.changes.retain(|change| refusal(&change.kind).is_none());
             let landed = if batch.changes.is_empty() {
                 Vec::new()
             } else {
                 self.client.push(batch).await?.outcomes
             };
             let mut landed = landed.into_iter();
-            let outcomes = kinds
-                .iter()
-                .map(|kind| {
-                    let refused = ChangeOutcome::Rejected { code: code.clone() };
-                    if envelope(kind) {
-                        landed.next().unwrap()
-                    } else {
-                        refused
-                    }
+            let outcomes = refusals
+                .into_iter()
+                .map(|refused| match refused {
+                    Some(code) => ChangeOutcome::Rejected { code },
+                    None => landed.next().unwrap(),
                 })
                 .collect();
             return Ok(PushAnswer { outcomes });

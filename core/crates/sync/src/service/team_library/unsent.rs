@@ -10,7 +10,7 @@ use tablepro_records::record_id::library_ids_match;
 use tablepro_storage::TeamLibraryKind;
 
 use super::super::library_seal::holds_back;
-use super::super::push::{fingerprint, waits_since};
+use super::super::push::{fingerprint, going_up, waits_since};
 use super::super::{ServiceSync, Session, begin};
 use super::settling::UnsentPassword;
 use super::{library_kind, listed, team_of};
@@ -23,7 +23,7 @@ use crate::api::ids::{KindName, RecordKey, ScopeName};
 use crate::api::state::{BaseRow, HeldReason, HeldRow, Row, RowKey, RowRange, Table};
 use crate::api::team_library::{TeamItemRef, UnsentState, UnsentTeamEdit};
 use crate::api::transport::PulledRecord;
-use crate::engine::PendingOp;
+use crate::engine::{PendingOp, diff};
 
 // One record of a team that differs from what the team holds.
 pub(in crate::service) struct Unsent {
@@ -143,6 +143,32 @@ impl ServiceSync {
         Ok(passwords)
     }
 
+    // The envelopes the push would send as the server refused them.
+    async fn refused_passwords(&self, scope: ScopeName) -> Result<HashMap<String, String>, SyncError> {
+        let kind = Kind::SecretEnvelope;
+        let mut refused = self.refused_in(scope).await?;
+        refused.retain(|key, refusal| key.kind.known() == Some(kind) && !waits_since(refusal));
+        let adapters = self.adapters.in_scope(scope);
+        let Some(adapter) = adapters.iter().find(|adapter| adapter.kind() == kind) else {
+            return Ok(HashMap::new());
+        };
+        if refused.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let (records, bases) = (adapter.records(scope).await?, self.bases_in(scope, kind).await?);
+        let held = approval::held_members(begin(&self.state).await?.as_mut(), scope).await?;
+        let local = going_up(kind, scope, records, &bases, &held);
+        let diffed = diff(scope, kind, &local, &bases, &HashSet::new());
+        Ok(diffed
+            .pending
+            .into_iter()
+            .filter_map(|pending| {
+                let refusal = refused.remove(&pending.key)?;
+                (refusal.digest == fingerprint(&pending.change())).then_some((pending.key.record_id, refusal.code))
+            })
+            .collect())
+    }
+
     // Each as an edit of its connection.
     async fn password_edits(
         &self,
@@ -155,14 +181,11 @@ impl ServiceSync {
             return Ok(Vec::new());
         }
         let connections = self.team_items(scope).await?;
-        let refused = self.refused_in(scope).await?;
+        let refused = self.refused_passwords(scope).await?;
         Ok(passwords
             .into_iter()
             .map(|password| {
-                let code = password.envelopes.iter().find_map(|id| {
-                    let key = RecordKey::new(scope, Kind::SecretEnvelope, id.clone());
-                    refused.get(&key).filter(|refusal| !waits_since(refusal))
-                });
+                let code = password.envelopes.iter().find_map(|id| refused.get(id));
                 let connection = connections.iter().find(|item| {
                     item.kind == TeamLibraryKind::Connection && library_ids_match(&item.id, &password.connection)
                 });
@@ -171,9 +194,7 @@ impl ServiceSync {
                     id: connection.map_or(password.connection, |item| item.id.clone()),
                 };
                 let name = name_of(connection.map(|item| &item.fields).filter(|_| !hidden));
-                let state = code.map_or(UnsentState::Pending, |refusal| UnsentState::Refused {
-                    code: refusal.code.clone(),
-                });
+                let state = code.map_or(UnsentState::Pending, |code| UnsentState::Refused { code: code.clone() });
                 (item, name, state)
             })
             .collect())
@@ -286,6 +307,7 @@ impl ServiceSync {
                 local.imports.clear();
                 local.kept_envelopes.clear();
                 local.agreed_envelopes.clear();
+                local.set_envelopes.clear();
                 local.claims.retain(|claim| {
                     !reverted
                         .iter()

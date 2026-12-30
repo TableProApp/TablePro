@@ -7,12 +7,13 @@ use tablepro_sync::api::control::{ConflictChoice, SyncControl};
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::team_library::{TeamItemRef, TeamLibraryControl, TeamPublish, UnsentState};
-use tablepro_sync::api::transport::TransportError;
+use tablepro_sync::api::transport::{RejectedCode, TransportError};
 use tablepro_sync_testing::service::Policies;
 
 use super::device::Device;
 use super::envelope_life::{
-    answer, clearing, everyone_catches_up, everyone_has, held_here, passwords, setting, shop_world,
+    SAVED_PORT, answer, clearing, everyone_catches_up, everyone_has, held_here, passwords, setting, shop_world,
+    untouched,
 };
 use super::team_encryption::{pushes, settle, turn_on};
 use super::team_library_sealed::{
@@ -272,16 +273,102 @@ async fn a_viewer_has_no_unsent_password_of_a_teammate_s_change_or_of_a_policy()
         };
         publish_connection(&world.owner, world.team, connection("Shop", 7000, setting("typed"))).await;
         clean("a move to review").await;
-        world.server.set_policies(Policies {
-            password_sync: false,
-            ..Policies::default()
-        });
+        world.server.set_policies(passwords_off());
         clean("passwords off").await;
         clean("the pass after").await;
+        world.server.set_policies(Policies::default());
+        clean("passwords on again").await;
 
         world.server.set_role(world.team, world.viewer.account, None);
         world.viewer.pass().await;
         assert!(held_here(&world.viewer, &world).is_none(), "encrypted {encrypted}");
+    }
+}
+
+fn passwords_off() -> Policies {
+    Policies {
+        password_sync: false,
+        ..Policies::default()
+    }
+}
+
+// The editor moved the connection and named no password, so the teammate's new one is sealed again for the new place.
+#[tokio::test]
+async fn a_teammate_s_password_sealed_again_for_a_move_is_no_unsent_password() {
+    for encrypted in [false, true] {
+        for off in [false, true] {
+            let case = format!("encrypted {encrypted}, passwords off {off}");
+            let world = shop_world(encrypted).await;
+            world.editor.wire.cut_next_push();
+            publish_connection(&world.editor, world.team, connection("Shop", SAVED_PORT, untouched())).await;
+            publish_connection(&world.owner, world.team, connection("Shop", 5432, setting("newer"))).await;
+            world.editor.wire.refuse_envelopes(Some(RejectedCode::TooLarge));
+            world.editor.pass().await;
+            assert_eq!(passwords(&world.editor, &world).await, ["newer"], "{case}");
+            assert_eq!(unsent(&world.editor).await, 0, "{case}");
+
+            if off {
+                world.server.set_policies(passwords_off());
+                world.editor.pass().await;
+                assert_eq!(unsent(&world.editor).await, 0, "{case}");
+            }
+            refuse(&world, Refusal::Removed);
+            world.editor.pass().await;
+            assert!(held_here(&world.editor, &world).is_none(), "{case}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_password_typed_over_a_refused_one_is_not_refused_yet() {
+    for encrypted in [false, true] {
+        let world = shop_world(encrypted).await;
+        let state = async || world.editor.sync.unsent_team_edits().await.unwrap().remove(0).state;
+        world.editor.wire.refuse_envelopes(Some(RejectedCode::TooLarge));
+        publish_connection(&world.editor, world.team, connection("Shop", 5432, setting("typed"))).await;
+        let code = RejectedCode::TooLarge.as_str().to_owned();
+        assert_eq!(state().await, UnsentState::Refused { code }, "encrypted {encrypted}");
+
+        world.editor.wire.set_offline(true);
+        publish_connection(&world.editor, world.team, connection("Shop", 5432, setting("again"))).await;
+        assert_eq!(state().await, UnsentState::Pending, "encrypted {encrypted}");
+
+        world.editor.wire.refuse_envelopes(None);
+        world.editor.wire.set_offline(false);
+        everyone_catches_up(&world).await;
+        everyone_has(&world, "Shop", 5432, "again", &format!("encrypted {encrypted}")).await;
+    }
+}
+
+#[tokio::test]
+async fn a_password_typed_over_one_a_policy_took_is_listed_and_outlives_a_removal() {
+    for encrypted in [false, true] {
+        for typed_first in [false, true] {
+            let case = format!("encrypted {encrypted}, typed first {typed_first}");
+            let world = shop_world(encrypted).await;
+            if !typed_first {
+                world.server.set_policies(passwords_off());
+                world.editor.pass().await;
+                assert_eq!(unsent(&world.editor).await, 0, "{case}");
+                world.server.set_policies(Policies::default());
+                world.editor.wire.refuse_envelopes(Some(RejectedCode::TooLarge));
+                world.editor.pass().await;
+                assert_eq!(unsent(&world.editor).await, 0, "{case}");
+            }
+            world.editor.wire.cut_next_push();
+            publish_connection(&world.editor, world.team, connection("Shop", 5432, setting("typed"))).await;
+            if typed_first {
+                world.server.set_policies(passwords_off());
+                world.editor.pass().await;
+            }
+            assert_eq!(unsent(&world.editor).await, 1, "{case}");
+
+            refuse(&world, Refusal::Removed);
+            world.editor.pass().await;
+
+            assert_eq!(unsent(&world.editor).await, 1, "{case}");
+            assert!(held_here(&world.editor, &world).is_some(), "{case}");
+        }
     }
 }
 

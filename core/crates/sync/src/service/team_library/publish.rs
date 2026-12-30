@@ -272,6 +272,12 @@ impl ServiceSync {
         let left = envelopes.left.clone();
         let mut settled = envelopes.back.clone();
         settled.extend(envelopes.puts.iter().map(|put| put.id.clone()));
+        let set: Vec<String> = envelopes
+            .puts
+            .iter()
+            .map(|put| put.id.clone())
+            .filter(|id| envelopes.set.contains(id))
+            .collect();
         let own: Vec<String> = envelopes.removes.iter().chain(&envelopes.set).cloned().collect();
         let team = scope.wire();
         self.team_commit_check()?;
@@ -290,6 +296,8 @@ impl ServiceSync {
                         && !left.iter().any(|left| left.id == held.id)
                 });
                 local.left_envelopes.extend(left);
+                local.set_envelopes.retain(|id| !own.contains(id));
+                local.set_envelopes.extend(set);
                 for (kind, id, claim) in claims {
                     local
                         .claims
