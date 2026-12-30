@@ -1,16 +1,20 @@
 use tablepro_core::ServerInfo;
 
-/// Which of the two servers speaking the MySQL protocol is on the other
-/// end. They share the wire and most of the SQL, but name their timeouts,
-/// error numbers and catalogue columns differently.
+/// Which server speaking the MySQL protocol is on the other end. They
+/// share the wire and most of the SQL, but name their timeouts, error
+/// numbers and catalogue columns differently. StarRocks is an OLAP fork
+/// that answers the wire with a plain MySQL version, so it is never
+/// detected from the banner: its own driver picks it at connect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MySqlFlavour {
     MySql,
     MariaDb,
+    StarRocks,
 }
 
 impl MySqlFlavour {
     /// MariaDB says so in `VERSION()`, as in `11.4.5-MariaDB-ubu2404`.
+    /// StarRocks never reaches this: its driver forces the flavour.
     pub fn detect(version: &str) -> Self {
         match version.to_ascii_lowercase().contains("mariadb") {
             true => Self::MariaDb,
@@ -18,10 +22,15 @@ impl MySqlFlavour {
         }
     }
 
+    pub fn is_starrocks(self) -> bool {
+        matches!(self, Self::StarRocks)
+    }
+
     pub fn product(self) -> &'static str {
         match self {
             Self::MySql => "MySQL",
             Self::MariaDb => "MariaDB",
+            Self::StarRocks => "StarRocks",
         }
     }
 
@@ -89,5 +98,15 @@ mod tests {
         assert_eq!(info.report(), None);
 
         assert_eq!(MySqlFlavour::MySql.server_info("").release, "");
+    }
+
+    #[test]
+    fn starrocks_is_its_own_product_and_never_detected_from_a_banner() {
+        assert_eq!(MySqlFlavour::StarRocks.product(), "StarRocks");
+        assert!(MySqlFlavour::StarRocks.is_starrocks());
+        assert!(!MySqlFlavour::MySql.is_starrocks());
+        // A StarRocks frontend answers VERSION() with a plain MySQL number.
+        assert_eq!(MySqlFlavour::detect("5.1.0"), MySqlFlavour::MySql);
+        assert_eq!(MySqlFlavour::StarRocks.server_info("5.1.0").product.as_str(), "StarRocks");
     }
 }
