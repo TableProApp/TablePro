@@ -527,8 +527,19 @@ internal sealed class FakeTeamCalls : ITeamCalls
         }
     }
 
-    public Task<IReadOnlyList<TeamLibraryTeam>> GetTeamLibraryAsync(TeamLibraryOwner owner) =>
-        Answer("teams", Teams, owner);
+    // Holds a read of the library until it is set.
+    public TaskCompletionSource? ReadGate { get; set; }
+
+    public async Task<IReadOnlyList<TeamLibraryTeam>> GetTeamLibraryAsync(TeamLibraryOwner owner)
+    {
+        var teams = Answer("teams", Teams, owner);
+        if (ReadGate is { } gate)
+        {
+            await gate.Task.ConfigureAwait(true);
+        }
+
+        return await teams.ConfigureAwait(true);
+    }
 
     public Task<IReadOnlyList<TeamScopeStatus>> GetTeamScopeStatusAsync(TeamLibraryOwner owner) =>
         Answer("statuses", Statuses, owner);
@@ -662,6 +673,85 @@ internal sealed class FakeTeamCalls : ITeamCalls
     public Task<IReadOnlyList<KeyNotice>> GetKeyNoticesAsync() => Answer("notices", Notices);
 
     public Task DismissKeyNoticeAsync(string notice) => Answer($"dismiss {notice}", true);
+
+    public List<QueryMoveStatus> Moves { get; } = [];
+
+    public QueryMoveAnswer Moved { get; set; } = new(1, 0, [], [], null);
+
+    // Holds a move until it completes.
+    public TaskCompletionSource? MoveGate { get; set; }
+
+    public bool AnswerKeepsBoth { get; set; }
+
+    public async Task<QueryMoveAnswer> MoveSavedQueriesAsync(
+        TeamLibraryOwner owner,
+        QueryPlace source,
+        QueryPlace target,
+        string? toFolder,
+        IReadOnlyList<TeamItemRef> items)
+    {
+        var moved = await Answer(
+            $"move {string.Join(',', items.Select(item => item.Id))} {Name(source)} to {Name(target)}/{toFolder}",
+            Moved,
+            owner).ConfigureAwait(true);
+        if (MoveGate is { } gate)
+        {
+            await gate.Task.ConfigureAwait(true);
+        }
+
+        return moved;
+    }
+
+    public Task<IReadOnlyList<QueryMoveStatus>> GetQueryMovesAsync(TeamLibraryOwner owner) =>
+        Answer<IReadOnlyList<QueryMoveStatus>>("moves", [.. Moves], owner);
+
+    public Task<bool> AnswerQueryMoveAsync(
+        TeamLibraryOwner owner,
+        QueryMoveStatus move,
+        QueryMoveState.Differs? seen,
+        QueryMoveKeep keep) =>
+        Answer($"answer {move.Item.Id} {seen?.Source.Digest ?? "unseen"} {keep}", AnswerKeepsBoth, owner);
+
+    public Task DismissQueryMoveAsync(TeamLibraryOwner owner, QueryMoveStatus move) =>
+        Answer($"dismiss move {move.Item.Id}", Moves.Remove(move), owner);
+
+    // The edits as they went up, since a call notes only their id.
+    public List<(TeamQueryEdit Opened, TeamQueryEdit Edited)> Saved { get; } = [];
+
+    // What a save leaves the library at.
+    public Action<TeamQueryEdit>? SaveDoes { get; set; }
+
+    // The queries that moved away, which the core refuses a save of.
+    public HashSet<string> Gone { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public Task<TeamPublish> SaveTeamQueryAsync(
+        TeamLibraryOwner owner,
+        string teamId,
+        TeamQueryEdit opened,
+        TeamQueryEdit edited)
+    {
+        if (Gone.Contains(edited.Id))
+        {
+            return Task.FromException<TeamPublish>(new TableProException(SyncErrors.Of(TeamLibraryModel.ItemGone)));
+        }
+
+        var answer = Answer($"save {teamId} {edited.Id}", Publish, owner);
+        if (answer.IsCompletedSuccessfully)
+        {
+            Saved.Add((opened, edited));
+            SaveDoes?.Invoke(edited);
+        }
+
+        return answer;
+    }
+
+    public Task<IReadOnlyList<TeamItemRef>> CopyTeamItemsToMyQueriesAsync(
+        TeamLibraryOwner owner,
+        string teamId,
+        IReadOnlyList<TeamItemRef> items) =>
+        Answer($"copy {teamId} {string.Join(',', items.Select(item => item.Id))}", items, owner);
+
+    private static string Name(QueryPlace place) => place.TeamId ?? "mine";
 
     public TeamEncryptionReadiness Readiness { get; set; } = new(TeamEncryptionState.Off, 0, [], [], false);
 

@@ -21,10 +21,11 @@ internal static class SaveQueryDialog
         SavedQueries store,
         Guid connectionId,
         string connectionName,
-        string sql)
+        string sql,
+        string? name = null)
     {
         ArgumentNullException.ThrowIfNull(store);
-        var draft = new Draft(null, SavedQueryText.AutoName(sql, Strings.Get("SavedQueryUntitled")), sql, null);
+        var draft = new Draft(null, name ?? SavedQueryText.AutoName(sql, Strings.Get("SavedQueryUntitled")), sql, null);
         var folders = await FoldersAsync(store, connectionId).ConfigureAwait(true);
         while (true)
         {
@@ -89,6 +90,92 @@ internal static class SaveQueryDialog
                 () => CommitAsync(store, connectionId, connectionName, draft, replace: true))
             .ConfigureAwait(true);
         return answer == Answer.Saved ? draft.Place : null;
+    }
+
+    // A team's query, changed where it is (docs/decisions/0064-moving-saved-queries.md). Both null when canceled; Kept is
+    // the person's own copy of a query the team no longer has.
+    public static async Task<(TeamSaveOutcome? Outcome, SavedQueryPlace? Kept)> EditTeamAsync(
+        FrameworkElement owner,
+        SavedQueries? store,
+        Guid connectionId,
+        string connectionName,
+        TeamLibraryModel library,
+        TeamQuery query)
+    {
+        ArgumentNullException.ThrowIfNull(library);
+        ArgumentNullException.ThrowIfNull(query);
+        var editing = new TeamQueryDraft(library, query);
+        var folders = library.Team(query.Team) is { } team ? QueryLibraryTree.Folders(team) : [];
+        var held = folders.FirstOrDefault(each =>
+            string.Equals(each.Id, query.FolderId, StringComparison.OrdinalIgnoreCase)).Choice?.Id;
+        var draft = new Draft(Guid.Empty, query.Name, query.Sql, held, query.Keyword);
+        TeamSaveOutcome? outcome = null;
+
+        // A teammate may use the keyword too, so one of the person's own queries having it is no reason to refuse.
+        async Task<KeywordCheck> CheckAsync(string keyword)
+        {
+            var check = store is null
+                ? new KeywordCheck(KeywordCheckKind.Valid)
+                : await store.CheckKeywordAsync(keyword, connectionId, null).ConfigureAwait(true);
+            return check.Kind == KeywordCheckKind.Taken ? new KeywordCheck(KeywordCheckKind.Valid) : check;
+        }
+
+        TeamQueryEdit Typed() => editing.Opened with
+        {
+            Name = draft.Name,
+            // The box has its own line breaks and trims, which are no change of the text.
+            Query = draft.Sql == TextDocument.Normalize(query.Sql).Trim() ? query.Sql : draft.Sql,
+            Keyword = draft.Keyword.Length == 0 ? null : draft.Keyword,
+            FolderId = draft.FolderChosen
+                ? folders.FirstOrDefault(each => each.Choice.Id == draft.FolderId).Id
+                : query.FolderId,
+        };
+
+        async Task<bool> CommitAsync()
+        {
+            outcome = await editing.SaveAsync(Typed).ConfigureAwait(true);
+            return outcome switch
+            {
+                TeamSaveOutcome.Failed { Code: TeamLibraryModel.ItemGone } => true,
+                // The dialog stays with what was typed, which nothing else holds.
+                TeamSaveOutcome.Failed failed => throw new TableProException(
+                    new CoreError(failed.Code, [failed.Code], failed.Code, null, null)),
+                TeamSaveOutcome.Cancelled => throw new TableProException(KeyErrors.Cancelled),
+                _ => true,
+            };
+        }
+
+        while (true)
+        {
+            var answer = await ShowAsync(
+                    owner,
+                    Strings.Get("EditSavedQueryTitle"),
+                    draft,
+                    [.. folders.Select(each => each.Choice)],
+                    editsSql: true,
+                    CheckAsync,
+                    CommitAsync,
+                    error => QueryMoveText.SaveFailure(error.Code))
+                .ConfigureAwait(true);
+            if (answer != Answer.Saved)
+            {
+                return (null, null);
+            }
+
+            if (outcome is not TeamSaveOutcome.Failed gone)
+            {
+                return (outcome, null);
+            }
+
+            // WinUI shows one dialog at a time, so the offer comes once this one closed, and Cancel goes back to it.
+            if (await QueryMoveDialogs.SaveFailedAsync(owner, query.Name, gone.Code, store is not null).ConfigureAwait(true)
+                && store is not null
+                && await SaveAsync(owner, store, connectionId, connectionName, draft.Sql, draft.Name).ConfigureAwait(true)
+                    is { } kept)
+            {
+                return (null, kept);
+            }
+        }
     }
 
     // A refusal from apply shows under the box and keeps the dialog open.
@@ -218,7 +305,8 @@ internal static class SaveQueryDialog
         IReadOnlyList<SavedQueryFolderChoice> folders,
         bool editsSql,
         Func<string, Task<KeywordCheck>> checkKeyword,
-        Func<Task<bool>> commit)
+        Func<Task<bool>> commit,
+        Func<CoreError, string>? word = null)
     {
         var content = new StackPanel { Spacing = 12, MinWidth = 360 };
         var error = new InfoBar
@@ -354,7 +442,16 @@ internal static class SaveQueryDialog
             catch (TableProException exception)
             {
                 args.Cancel = true;
-                draft.Error = Strings.Error(exception.Error);
+                if (exception.Error.Code == KeyErrors.Cancelled.Code)
+                {
+                    // The person closed the sign-in page, so there is nothing to tell them.
+                    draft.Error = null;
+                    error.IsOpen = false;
+                    error.Visibility = Visibility.Collapsed;
+                    return;
+                }
+
+                draft.Error = (word ?? Strings.Error)(exception.Error);
                 error.Message = draft.Error;
                 error.Visibility = Visibility.Visible;
                 // Narrator reads an InfoBar when it opens, not when its text changes.

@@ -10,18 +10,20 @@ internal static partial class Mapping
         team.Name,
         team.Role is { } role ? Role(role) : null,
         team.CanWrite,
-        [.. team.Items.Select(item => new TeamItem(
-            Kind(item.Kind),
-            item.Id,
-            item.FieldsJson,
-            item.UpdatedBy,
-            item.UpdatedAtMs is { } at ? DateTimeOffset.FromUnixTimeMilliseconds(at) : null,
-            item.Connection is { } connection ? new TeamConnectionCopy(connection, item.FieldsJson) : null))],
+        [.. team.Items.Select(Item)],
         team.SyncsPasswords,
         team.Encryption is { } encryption ? Encryption(encryption) : null,
         team.Access is { } access ? Access(access) : null,
         checked((int)team.UnreadableItems),
         checked((int)team.WaitingItems));
+
+    public static TeamItem Item(Native.TeamLibraryItemInfo item) => new(
+        Kind(item.Kind),
+        item.Id,
+        item.FieldsJson,
+        item.UpdatedBy,
+        item.UpdatedAtMs is { } at ? DateTimeOffset.FromUnixTimeMilliseconds(at) : null,
+        item.Connection is { } connection ? new TeamConnectionCopy(connection, item.FieldsJson) : null);
 
     public static TeamScopeStatus TeamStatus(Native.TeamScopeStatusInfo status) => new(
         status.TeamId,
@@ -35,7 +37,8 @@ internal static partial class Mapping
         checked((int)publish.Conflicts),
         checked((int)publish.Unsent),
         publish.Problem,
-        publish.SecretsLeftOut);
+        publish.SecretsLeftOut,
+        [.. publish.LeftOut.Select(Ref)]);
 
     // Core ADR 0056's names for a team connection's secrets; a kind this app has no field for stays with the team.
     public static string TeamSecretKind(SecretKind kind) => kind switch
@@ -107,7 +110,7 @@ internal static partial class Mapping
 
     public static UnsentTeamEdit Unsent(Native.UnsentTeamEditInfo edit) => new(
         edit.TeamId,
-        new TeamItemRef(Kind(edit.Item.Kind), edit.Item.Id),
+        Ref(edit.Item),
         edit.Name,
         edit.Deletion,
         edit.State switch
