@@ -261,6 +261,10 @@ jobs:
           path: linux/_build/meson-logs/testlog.txt
           if-no-files-found: ignore
           retention-days: 7
+      # Not in `meson test`, which every package builder also runs: the crate links every engine. No other job tests it.
+      # The Clippy step has already compiled DuckDB's C++ for it.
+      - name: FFI tests
+        run: meson devenv -C _build cargo test --locked -p tablepro-ffi --features terminal --tests
       - name: Secret Service tests
         run: |
           dbus-run-session -- bash -c "gnome-keyring-daemon --components=secrets --daemonize --unlock <<< ci \

@@ -1494,7 +1494,8 @@ async fn the_session_s_shutdown_ends_a_relayed_client_and_frees_its_port() {
 
     assert!(started.elapsed() < WAIT, "{:?}", started.elapsed());
     let deadline = Instant::now() + WAIT;
-    while std::net::TcpListener::bind(("127.0.0.1", port)).is_err() {
+    // Linux refuses a bind to the port for a minute after its connections closed, so this asks whether anyone listens.
+    while std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
         assert!(
             Instant::now() < deadline,
             "the relay kept its port after the client exited"
