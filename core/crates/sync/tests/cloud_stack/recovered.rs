@@ -46,25 +46,39 @@ async fn teammates_read_an_encrypted_library_on() {
     Box::pin(all_of_it_is_there(&team, &[&new, &team.ben, &team.chi])).await;
 }
 
-// Ana's other computer, approved by the new one before anyone is confirmed again, and used for the rest.
+// The computer Ana had before, approved by the new one before anyone is confirmed again, and used for the rest.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires a tablepro-cloud stack"]
-async fn a_computer_approved_meanwhile_takes_the_confirmations() {
+async fn the_old_computer_approved_meanwhile_takes_the_confirmations() {
     let mut team = Box::pin(encrypted()).await;
     Box::pin(shares_passwords(&mut team)).await;
-    let before = team.version().await;
     let new = Box::pin(the_owner_recovers(&team)).await;
-    team.ana.approved_by(&new).await;
-    let everyone = [&team.ana, &new, &team.ben, &team.chi];
-    Box::pin(nothing_is_lost(&team, "approved meanwhile", &everyone, before)).await;
+    Box::pin(approved_meanwhile(&team, &new, &team.ana)).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a tablepro-cloud stack"]
+async fn another_computer_approved_meanwhile_takes_the_confirmations() {
+    let mut team = Box::pin(encrypted()).await;
+    Box::pin(shares_passwords(&mut team)).await;
+    let new = Box::pin(the_owner_recovers(&team)).await;
+    let other = another(&team, "Other").await;
+    Box::pin(approved_meanwhile(&team, &new, &other)).await;
+}
+
+async fn approved_meanwhile(team: &Rehearsal, new: &Computer, approved: &Computer) {
+    let before = version(new, team.team).await;
+    approved.approved_by(new).await;
+    let everyone = [approved, new, &team.ben, &team.chi];
+    Box::pin(nothing_is_lost(team, "approved meanwhile", &everyone, before)).await;
     // No other computer can send the rotation the last confirmation starts, so a later pass of this one does.
-    Box::pin(everyone_is_confirmed_again(&team, &team.ana, async || {
-        Box::pin(nothing_is_lost(&team, "one confirmed again", &everyone, before)).await;
-        team.ana.wire().arm(Call::Rotation, Fault::Cut);
+    Box::pin(everyone_is_confirmed_again(team, approved, async || {
+        Box::pin(nothing_is_lost(team, "one confirmed again", &everyone, before)).await;
+        approved.wire().arm(Call::Rotation, Fault::Cut);
     }))
     .await;
-    assert!(!team.ana.wire().is_armed(), "the rotation was never cut");
-    Box::pin(all_of_it_is_there(&team, &everyone)).await;
+    assert!(!approved.wire().is_armed(), "the rotation was never cut");
+    Box::pin(all_of_it_is_there(team, &everyone)).await;
 }
 
 // The computer Ana recovered on is gone too, before anyone was confirmed there.
