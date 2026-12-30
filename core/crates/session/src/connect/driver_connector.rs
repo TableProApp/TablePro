@@ -339,15 +339,15 @@ mod tests {
     use secrecy::SecretString;
     use tablepro_core::meta::ObjectKind;
     use tablepro_core::{
-        ConnectEnvironment, Credentials, DriverCapabilities, FileEndpoint, LivenessPolicy, NetworkEndpoint, TlsConfig,
-        TransportKind, WorkspaceSettings,
+        ConnectEnvironment, Credentials, DriverCapabilities, FileEndpoint, LivenessPolicy, NetworkEndpoint, SshFailure,
+        TlsConfig, TransportKind, WorkspaceSettings,
     };
-    use tablepro_ssh::{SshAuth, SshConfig, SshDestination, SshRuntimeCell, SshServices};
+    use tablepro_ssh::{SshAuth, SshConfig, SshDestination};
     use tablepro_test_support::{ConnectionScript, FakeDriver, FakeReply};
     use uuid::Uuid;
 
     use super::*;
-    use crate::connect::ConnectionMetadata;
+    use crate::connect::{ConnectionMetadata, SshTunnel, SshTunnels};
     use crate::link::CloseReport;
     use crate::operation::DefaultDeadlines;
 
@@ -356,16 +356,25 @@ mod tests {
         ..FakeDriver::NETWORK_CAPABILITIES
     };
 
+    #[derive(Debug)]
+    struct NoSsh;
+
+    impl SshTunnels for NoSsh {
+        fn open(
+            &self,
+            _config: &SshConfig,
+            _liveness: LivenessPolicy,
+            _interaction: CredentialInteraction,
+            _cancel: CancellationToken,
+        ) -> BoxFuture<'static, Result<Arc<dyn SshTunnel>, TransportError>> {
+            Box::pin(std::future::ready(Err(SshFailure::Internal.into())))
+        }
+    }
+
     fn connector() -> DriverConnector {
         let services = ConnectServices {
             environment: ConnectEnvironment::new("test"),
-            ssh: Arc::new(SshServices {
-                runtime: Arc::new(SshRuntimeCell::new(PathBuf::from("/nonexistent"))),
-                ssh_program: PathBuf::from("/nonexistent/ssh"),
-                ssh_keygen_program: PathBuf::from("/nonexistent/ssh-keygen"),
-                askpass_program: PathBuf::from("/nonexistent/tablepro-askpass"),
-                config_file: None,
-            }),
+            ssh: Arc::new(NoSsh),
             liveness: LivenessPolicy::DESKTOP,
         };
         DriverConnector::new(services, Arc::new(DefaultDeadlines::new(LivenessPolicy::DESKTOP)))
@@ -403,7 +412,7 @@ mod tests {
     }
 
     fn file() -> RequestTarget {
-        RequestTarget::File(FileEndpoint::open_existing(PathBuf::from("/srv/app.db")).unwrap())
+        RequestTarget::File(FileEndpoint::open_existing(tablepro_test_support::fake_db_path()).unwrap())
     }
 
     fn network(credentials: Credentials, tls: TlsConfig, database: Option<&str>) -> RequestTarget {

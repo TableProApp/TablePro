@@ -390,6 +390,34 @@ fn an_open_transaction_marks_the_tab() {
     assert_eq!(changes.take(), [true]);
 }
 
+/// As PostgreSQL ends a session at `idle_in_transaction_session_timeout`.
+#[gtk4::test]
+fn a_transaction_the_server_ended_while_the_tab_was_idle_stops_showing() {
+    let harness = editor_with(transaction_runs(), OPENS_A_TRANSACTION);
+    let _window = InWindow::new(&harness.editor);
+    run_and_wait(&harness);
+    let sent_before = sent(&harness.fake);
+    let changes = SignalLog::connect(&harness.editor, "transaction-changed", |values| {
+        values[1].get::<bool>().expect("a flag")
+    });
+
+    harness.fake.lose();
+    wait_until(WAIT, || !harness.editor.has_open_transaction()).expect("the tab to notice the loss");
+
+    assert_eq!(changes.take(), [false]);
+    assert_eq!(harness.editor.open_transaction(), None);
+    assert!(!widget_shown(&harness, &button_labelled(&harness, "Co_mmit")));
+    assert!(!widget_shown(&harness, &button_labelled(&harness, "Roll _Back")));
+
+    run_and_wait(&harness);
+
+    assert_eq!(
+        sent(&harness.fake),
+        sent_before,
+        "the next run went out without saying the loss"
+    );
+}
+
 // With a WHERE clause, so Safe Mode runs it without asking.
 const OPENS_A_TRANSACTION: &str = "BEGIN; UPDATE t SET a = 1 WHERE id = 1";
 

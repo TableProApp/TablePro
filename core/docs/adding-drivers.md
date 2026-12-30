@@ -122,6 +122,7 @@ A `Connection` serves the sidebar, the grid and saves. Every call takes `CallOpt
 | `query_bound` | Keeps at most `limit` rows, and reads one more to know whether the result was cut |
 | `stream_read` | Reads every row on a read-only connection of its own |
 | `backup_to_file` | Copies the whole database into a file, for a driver whose `FileFormat` sets `backs_up_to_file` |
+| `restore_from_file` | Puts such a copy back into the open database, for the same drivers |
 | `write_batch` | Refuses before it sends anything if the connection is read-only |
 | `resolve_commit` | Says what became of a commit that got no answer |
 | `close` | Stops every call. Can be called twice, and never closes an editor session |

@@ -6,9 +6,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
 use tablepro_core::browse::{DeclaredPrecisionSink, ExportFields, ExportRequest, SortKey, build_export};
-use tablepro_core::column::{ColumnKind, ColumnType, ResultColumn};
+use tablepro_core::column::ResultColumn;
 use tablepro_core::dialect::SqlDialect;
-use tablepro_core::edit::parse_filter_text;
+use tablepro_core::edit::array_from_json;
 use tablepro_core::export::{
     CsvDecimal, CsvDelimiter, CsvEncoder, CsvLineBreak, CsvOptions, CsvQuote, EncodeError, HtmlEncoder,
     JsonArrayEncoder, JsonLinesEncoder, MarkdownEncoder, RenderError, RowEncoder, SqlInsertEncoder, XLSX_MAX_DATA_ROWS,
@@ -700,47 +700,13 @@ pub(crate) fn held_value(set: &ResultSet, row: u64, index: usize, column: &Resul
             Ok(json) => Value::Json(json),
             Err(_) => other(text),
         },
-        Some(ValueKind::Array) => array_value(&text, &column.column_type).unwrap_or_else(|| other(text)),
+        Some(ValueKind::Array) => array_from_json(&text, &column.column_type).unwrap_or_else(|| other(text)),
         // Refused by every encoder, as a streamed export refuses it.
         Some(ValueKind::Undecodable) => Value::Undecodable(Box::new(UndecodedValue {
             type_name: column.column_type.name.clone(),
             reason: UndecodableReason::UnsupportedType,
         })),
         _ => other(text),
-    }
-}
-
-// The store keeps an array as JSON whose items are each element's text (`value_text`), so each is read back by the
-// element's kind: a number stays a number and a binary value its bytes, as a streamed read gives them.
-pub(crate) fn array_value(text: &str, column: &ColumnType) -> Option<Value> {
-    items(&serde_json::from_str(text).ok()?, &element_of(column))
-}
-
-fn items(json: &serde_json::Value, element: &ColumnType) -> Option<Value> {
-    let serde_json::Value::Array(list) = json else {
-        return None;
-    };
-    list.iter()
-        .map(|item| match item {
-            serde_json::Value::Null => Some(Value::Null),
-            serde_json::Value::String(text) => {
-                Some(parse_filter_text(text, element).unwrap_or_else(|_| Value::Text(text.clone())))
-            }
-            // An inner dimension, which a declared kind such as PostgreSQL's int4[][] does not name again.
-            serde_json::Value::Array(_) => items(item, &element_of(element)),
-            _ => None,
-        })
-        .collect::<Option<Vec<_>>>()
-        .map(Value::Array)
-}
-
-fn element_of(column: &ColumnType) -> ColumnType {
-    match &column.kind {
-        ColumnKind::Array { element } => ColumnType {
-            kind: (**element).clone(),
-            ..column.clone()
-        },
-        _ => column.clone(),
     }
 }
 
@@ -915,7 +881,7 @@ fn not_connected() -> CoreError {
 
 #[cfg(test)]
 mod tests {
-    use tablepro_core::column::{IntegerKind, IntegerWidth, ReadForm, TextLength};
+    use tablepro_core::column::{ColumnKind, ColumnType, IntegerKind, IntegerWidth, ReadForm, TextLength};
     use tablepro_core::export::{ResultExtent, build_snapshot};
 
     use super::*;
@@ -1014,7 +980,7 @@ mod tests {
     fn an_array_whose_text_does_not_read_back_stays_its_text() {
         let column = array_of("odd", bigint());
 
-        let value = array_value("{1,2,3}", &column.column_type);
+        let value = array_from_json("{1,2,3}", &column.column_type);
 
         assert_eq!(value, None);
     }

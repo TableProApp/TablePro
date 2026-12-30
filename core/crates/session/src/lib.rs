@@ -19,6 +19,7 @@ pub mod operation;
 pub mod processes;
 pub mod registry;
 pub mod runtime;
+pub mod schema_diff;
 pub mod session;
 mod ssh_shell;
 #[cfg(test)]

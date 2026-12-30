@@ -26,6 +26,7 @@ mod lock_wait;
 mod open;
 mod opened_file;
 mod read_guard;
+mod restore;
 mod result_stream;
 mod sqlite_pooled;
 mod sqlite_standalone;

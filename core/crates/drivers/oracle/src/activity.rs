@@ -51,7 +51,7 @@ impl ActivityDialect for OracleDialect {
 
     fn process_action_sql(&self, action: ProcessAction, process: &ServerProcess) -> Result<String, ProcessUnsupported> {
         let serial = first_word(process.session_key.as_deref()).ok_or(ProcessUnsupported(action))?;
-        let id = process.id;
+        let id: i64 = process.id.parse().map_err(|_| ProcessUnsupported(action))?;
         match action {
             ProcessAction::Cancel if self.major_version() < CANCELS_SQL => Err(ProcessUnsupported(action)),
             ProcessAction::Cancel => {
@@ -98,7 +98,7 @@ mod tests {
         ServerProcess {
             session_key: Some("8872 1 20261226092734".to_owned()),
             statement_key: Some("81pnrc6x8jn4u 16777216 20261226092733".to_owned()),
-            ..ServerProcess::new(58)
+            ..ServerProcess::new("58")
         }
     }
 
@@ -140,9 +140,27 @@ mod tests {
     #[test]
     fn a_session_without_its_serial_number_takes_no_action() {
         assert_eq!(
-            OracleDialect::new(19).process_action_sql(ProcessAction::Terminate, &ServerProcess::new(58)),
+            OracleDialect::new(19).process_action_sql(ProcessAction::Terminate, &ServerProcess::new("58")),
             Err(ProcessUnsupported(ProcessAction::Terminate))
         );
+    }
+
+    #[test]
+    fn a_non_numeric_process_id_is_rejected() {
+        let dialect = OracleDialect::new(19);
+        for id in ["", "58,8872' OR '1'='1", "18f4a2"] {
+            let process = ServerProcess {
+                id: id.to_owned(),
+                ..process()
+            };
+            for action in [ProcessAction::Cancel, ProcessAction::Terminate] {
+                assert_eq!(
+                    dialect.process_action_sql(action, &process),
+                    Err(ProcessUnsupported(action)),
+                    "{action:?} {id:?}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -78,6 +78,8 @@ pub struct SqlEditor {
     /// Whether the last run left a transaction open, as last reported.
     pub transaction_dirty: Cell<bool>,
     pub open_transaction: Cell<Option<OpenTransaction>>,
+    /// Waits for the open transaction's connection to go between runs.
+    pub loss_watch: RefCell<Option<glib::JoinHandle<()>>>,
     /// Whether the run in flight, or the last one, can change what the
     /// catalog lists.
     pub changes_catalog: Cell<bool>,
