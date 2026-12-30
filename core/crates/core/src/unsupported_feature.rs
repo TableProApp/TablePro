@@ -80,6 +80,8 @@ pub enum UnsupportedFeature {
     ScriptRunsCommands,
     /// A consistent copy of the database written straight to a local file.
     FileBackup,
+    /// Replacing the database file with a local backup file.
+    FileRestore,
     // A plan this engine does not fetch, or a statement the server returned no plan for.
     QueryPlan,
 }
@@ -122,6 +124,7 @@ impl UnsupportedFeature {
             Self::PartitionedTableScript => "unsupported.partitioned_table_script",
             Self::ScriptRunsCommands => "unsupported.script_runs_commands",
             Self::FileBackup => "unsupported.file_backup",
+            Self::FileRestore => "unsupported.file_restore",
             Self::QueryPlan => "unsupported.query_plan",
         }
     }
@@ -167,6 +170,7 @@ impl fmt::Display for UnsupportedFeature {
             Self::PartitionedTableScript => f.write_str("a script of a partitioned table"),
             Self::ScriptRunsCommands => f.write_str("a script with a line the client would run as a command"),
             Self::FileBackup => f.write_str("a file backup"),
+            Self::FileRestore => f.write_str("a file restore"),
             Self::QueryPlan => f.write_str("a query plan for this statement"),
         }
     }

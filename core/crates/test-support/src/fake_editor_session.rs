@@ -4,11 +4,11 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use async_trait::async_trait;
 use tablepro_core::{
     CallOptions, CopyInPiece, CopyInRows, CopyInSummary, DriverError, EditorSession, EditorSessionId,
-    EditorSessionState, ErrorCategory, LossPhase, ResultEvent, ResultSink, RunEnd, RunOptions, RunSummary, SinkFlow,
-    TimeoutPhase, TransactionState, UserSql,
+    EditorSessionState, ErrorCategory, LinkWatch, LossPhase, ResultEvent, ResultSink, RunEnd, RunOptions, RunSummary,
+    SinkFlow, TimeoutPhase, TransactionState, UserSql,
 };
 use tokio::time::Instant;
-use tokio_util::sync::CancellationToken;
+use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
 use crate::fake_reply::Stop;
 use crate::{CloseBehaviour, FakeCopyIn, FakeRun, Replies, RunWait, lock};
@@ -32,6 +32,7 @@ pub struct FakeEditorSession {
     texts: Mutex<Vec<UserSql>>,
     copies: Mutex<Vec<FakeCopyIn>>,
     state: Mutex<EditorSessionState>,
+    lost: LinkWatch,
     transaction_state: Mutex<TransactionState>,
     database: Mutex<Option<String>>,
     moves: Mutex<Vec<String>>,
@@ -58,6 +59,7 @@ impl FakeEditorSession {
             texts: Mutex::new(Vec::new()),
             copies: Mutex::new(Vec::new()),
             state: Mutex::new(EditorSessionState::Ready),
+            lost: LinkWatch::new(),
             transaction_state: Mutex::new(TransactionState::Idle),
             database: Mutex::new(None),
             moves: Mutex::new(Vec::new()),
@@ -139,6 +141,7 @@ impl FakeEditorSession {
     /// ends a session left idle in a transaction.
     pub fn lose(&self) {
         *lock(&self.state) = EditorSessionState::Lost;
+        self.lost.mark_lost();
     }
 
     fn begin(&self) -> Result<RunningGuard<'_>, DriverError> {
@@ -185,14 +188,14 @@ impl FakeEditorSession {
     /// What the end of a run or a copy leaves the session in.
     fn settle(&self, loses_session: bool, end: &Result<RunEnd, DriverError>) {
         if loses_session {
-            *lock(&self.state) = EditorSessionState::Lost;
+            self.lose();
         }
         match end {
             Ok(RunEnd::Cancelled | RunEnd::TimedOut { .. }) => {
                 self.stopped_runs.fetch_add(1, Ordering::SeqCst);
             }
             Err(error) if error.category() == ErrorCategory::ConnectionLost => {
-                *lock(&self.state) = EditorSessionState::Lost;
+                self.lose();
             }
             _ => {}
         }
@@ -266,6 +269,10 @@ impl EditorSession for FakeEditorSession {
 
     fn state(&self) -> EditorSessionState {
         *lock(&self.state)
+    }
+
+    fn lost(&self) -> WaitForCancellationFutureOwned {
+        self.lost.lost()
     }
 
     async fn run(
@@ -369,7 +376,7 @@ impl EditorSession for FakeEditorSession {
     async fn close(&self) {
         let first = self.closes.fetch_add(1, Ordering::SeqCst) == 0;
         self.closing.cancel();
-        *lock(&self.state) = EditorSessionState::Lost;
+        self.lose();
         if first {
             self.close_behaviour.run().await;
         }

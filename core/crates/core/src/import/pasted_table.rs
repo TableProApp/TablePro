@@ -4,7 +4,8 @@ use serde::Deserialize;
 use serde::de::{self, Deserializer, IgnoredAny, SeqAccess, Visitor};
 
 use crate::column::{ColumnInfo, ColumnKind, ReadForm};
-use crate::edit::{CellInput, EditContext, EditParseError, new_draft_cell, parse_edit_text, read_only_reason};
+use crate::dialect::SqlDialect;
+use crate::edit::{CellInput, EditContext, EditParseError, new_draft_cell, parse_edit_text_with, read_only_reason_for};
 use crate::export::TSV_NULL;
 use crate::value::Value;
 
@@ -298,7 +299,12 @@ impl PastedTable {
     /// edit, keep that too, and a value meant for one counts as skipped.
     /// A key the server does not give a new row takes the value: the row
     /// cannot be saved without it.
-    pub fn rows(&self, columns: &[ColumnInfo], in_order: &[usize]) -> Result<PastedRows, CsvRowError> {
+    pub fn rows(
+        &self,
+        columns: &[ColumnInfo],
+        in_order: &[usize],
+        dialect: Option<&dyn SqlDialect>,
+    ) -> Result<PastedRows, CsvRowError> {
         let (placement, records) = match &self.header {
             Header::Named(names) => (Placement::Named(named_columns(columns, names)), self.records.as_slice()),
             Header::Unnamed(names) => match every_column_named(columns, names) {
@@ -323,11 +329,11 @@ impl PastedTable {
                     pasted.skipped += usize::from(carries_value(text));
                     continue;
                 };
-                if left_to_the_row(column, columns) {
+                if left_to_the_row(column, columns, dialect) {
                     pasted.skipped += usize::from(carries_value(text));
                     continue;
                 }
-                cells[index] = pasted_cell(value.as_ref(), column).map_err(|reason| CsvRowError {
+                cells[index] = pasted_cell(value.as_ref(), column, dialect).map_err(|reason| CsvRowError {
                     line: record.line,
                     column: column.name.clone(),
                     text: text.unwrap_or(TSV_NULL).to_owned(),
@@ -395,8 +401,10 @@ fn column_named(columns: &[ColumnInfo], field: &str) -> Option<usize> {
 
 /// A column a pasted row leaves as a new row has it: the server fills
 /// it, or the grid has no text form to edit its values in.
-fn left_to_the_row(column: &ColumnInfo, columns: &[ColumnInfo]) -> bool {
-    column.is_generated || column.is_assigned_on_insert(columns) || read_only_reason(&column.column_type.kind).is_some()
+fn left_to_the_row(column: &ColumnInfo, columns: &[ColumnInfo], dialect: Option<&dyn SqlDialect>) -> bool {
+    column.is_generated
+        || column.is_assigned_on_insert(columns)
+        || read_only_reason_for(&column.column_type.kind, dialect).is_some()
 }
 
 /// A column of no type the app knows whose values are read as the
@@ -415,14 +423,18 @@ fn carries_value(text: Option<&str>) -> bool {
     text.is_some_and(|text| !text.is_empty())
 }
 
-fn pasted_cell(field: Option<&PastedField>, column: &ColumnInfo) -> Result<CellInput, EditParseError> {
+fn pasted_cell(
+    field: Option<&PastedField>,
+    column: &ColumnInfo,
+    dialect: Option<&dyn SqlDialect>,
+) -> Result<CellInput, EditParseError> {
     if let Some(field) = field {
         if stores_as_given(column)
             && let Some(value) = field.stored_value()
         {
             return Ok(CellInput::Value(value));
         }
-        return parse_edit_text(&field.text, column, EditContext::InsertDraft, None);
+        return parse_edit_text_with(&field.text, column, EditContext::InsertDraft, None, dialect);
     }
     if column.nullable {
         return Ok(CellInput::Value(Value::Null));
@@ -441,6 +453,7 @@ mod tests {
     use crate::column::{
         ColumnDefault, ColumnKind, ColumnType, IntegerKind, IntegerWidth, ReadForm, SqlExpression, TextLength,
     };
+    use crate::dialect::TestDialect;
     use crate::export::{CellsEncoder, RowEncoder, render_tsv};
 
     fn column(name: &str, kind: ColumnKind) -> ColumnInfo {
@@ -515,7 +528,7 @@ mod tests {
     fn pasted(text: &str, columns: &[ColumnInfo], start: usize) -> PastedRows {
         PastedTable::read(text)
             .expect("read")
-            .rows(columns, &from(start, columns))
+            .rows(columns, &from(start, columns), None)
             .expect("rows")
     }
 
@@ -568,7 +581,7 @@ mod tests {
 
         let rows = PastedTable::read("London\tAda\n")
             .expect("read")
-            .rows(&columns, &[2, 1])
+            .rows(&columns, &[2, 1], None)
             .expect("rows");
 
         assert_eq!(rows.rows, vec![vec![null(), value("Ada"), value("London")]]);
@@ -658,7 +671,7 @@ mod tests {
 
         let error = PastedTable::read("Ada\t36\n\"Grace\nHopper\"\t\nLinus\tforty\n")
             .expect("read")
-            .rows(&columns, &from(0, &columns))
+            .rows(&columns, &from(0, &columns), None)
             .expect_err("forty is no number");
 
         assert_eq!(
@@ -684,11 +697,37 @@ mod tests {
         let rows = pasted("NULL\t\tNULL\t3\n", &columns, 0);
         let refused = PastedTable::read("Ada\t1\t1\tNULL\n")
             .expect("read")
-            .rows(&columns, &from(0, &columns))
+            .rows(&columns, &from(0, &columns), None)
             .expect_err("rank needs a value");
 
         assert_eq!(rows.rows[0], vec![null(), null(), CellInput::Default, number(3)]);
         assert_eq!(refused.reason, EditParseError::Required);
+    }
+
+    #[test]
+    fn an_array_pastes_where_the_engine_has_a_text_for_it() {
+        let tags = column(
+            "tags",
+            ColumnKind::Array {
+                element: Box::new(ColumnKind::Text {
+                    length: TextLength::Unbounded,
+                }),
+            },
+        );
+        let columns = [text("name"), tags];
+        let dialect = TestDialect::default().with_array_text();
+        let paste = |text: &str, dialect: Option<&dyn SqlDialect>| {
+            PastedTable::read(text).expect("read").rows(&columns, &[0, 1], dialect)
+        };
+
+        let written = paste("Ada\t{a,b}\n", Some(&dialect)).expect("rows");
+        let refused = paste("Ada\ta,b\n", Some(&dialect)).expect_err("no array");
+        let left_out = paste("Ada\t{a,b}\n", None).expect("rows");
+
+        assert!(matches!(&written.rows[0][1], CellInput::Value(Value::Other(other)) if other.text == "{a,b}"));
+        assert_eq!(written.skipped, 0);
+        assert_eq!((refused.line, refused.reason), (1, EditParseError::InvalidArray));
+        assert_eq!((&left_out.rows[0][1], left_out.skipped), (&null(), 1));
     }
 
     #[test]
@@ -767,7 +806,7 @@ mod tests {
 
         let rows = PastedTable::from_cells(&copied)
             .expect("read")
-            .rows(&columns, &from(0, &columns))
+            .rows(&columns, &from(0, &columns), None)
             .expect("rows");
 
         assert_eq!(
@@ -790,7 +829,7 @@ mod tests {
 
         let rows = PastedTable::from_cells(&copied)
             .expect("read")
-            .rows(&[key("id"), text("name"), text("city")], &[2])
+            .rows(&[key("id"), text("name"), text("city")], &[2], None)
             .expect("rows");
 
         assert_eq!(rows.rows, vec![vec![null(), value("Ada"), value("London")]]);
@@ -810,7 +849,7 @@ mod tests {
 
         let rows = PastedTable::from_cells(&copied)
             .expect("read")
-            .rows(&columns, &from(0, &columns))
+            .rows(&columns, &from(0, &columns), None)
             .expect("rows");
 
         assert_eq!(rows.rows.len(), 2, "the first row was read as a header");
@@ -823,7 +862,7 @@ mod tests {
 
         let rows = PastedTable::from_cells(&copied)
             .expect("read")
-            .rows(&columns, &from(0, &columns))
+            .rows(&columns, &from(0, &columns), None)
             .expect("rows");
 
         assert_eq!(rows.rows, vec![vec![null(), value("Ada")]]);
@@ -840,7 +879,7 @@ mod tests {
 
         let rows = PastedTable::from_cells(&copied)
             .expect("read")
-            .rows(&[key("id"), text("city"), text("name")], &[0, 1, 2])
+            .rows(&[key("id"), text("city"), text("name")], &[0, 1, 2], None)
             .expect("rows");
 
         assert_eq!(rows.rows, vec![vec![null(), value("London"), value("Ada")]]);
@@ -857,7 +896,7 @@ mod tests {
 
         let rows = PastedTable::from_cells(&copied)
             .expect("read")
-            .rows(&[key("id"), text("name"), text("city")], &[1, 2])
+            .rows(&[key("id"), text("name"), text("city")], &[1, 2], None)
             .expect("rows");
 
         assert_eq!(rows.rows, vec![vec![null(), value("Ada"), value("London")]]);
@@ -930,9 +969,11 @@ mod tests {
 
         let rows = PastedTable::from_cells(&copied)
             .expect("read")
-            .rows(std::slice::from_ref(&untyped), &[0])
+            .rows(std::slice::from_ref(&untyped), &[0], None)
             .expect("rows");
-        let typed = PastedTable::from_cells(&copied).expect("read").rows(&[int("v")], &[0]);
+        let typed = PastedTable::from_cells(&copied)
+            .expect("read")
+            .rows(&[int("v")], &[0], None);
 
         assert_eq!(rows.rows[0], vec![number(42)]);
         assert!(
@@ -965,7 +1006,7 @@ mod tests {
         let read = |column: &ColumnInfo| {
             PastedTable::from_cells(&copied)
                 .expect("read")
-                .rows(std::slice::from_ref(column), &[0])
+                .rows(std::slice::from_ref(column), &[0], None)
                 .expect("rows")
                 .rows
         };

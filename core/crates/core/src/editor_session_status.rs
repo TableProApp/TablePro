@@ -1,7 +1,10 @@
 use std::sync::atomic::{AtomicU8, Ordering};
 
+use tokio_util::sync::WaitForCancellationFutureOwned;
+
 use crate::editor_session::EditorSessionState;
 use crate::error::DriverError;
+use crate::link_watch::LinkWatch;
 use crate::loss_phase::LossPhase;
 
 const READY: u8 = 0;
@@ -12,12 +15,14 @@ const LOST: u8 = 2;
 #[derive(Debug)]
 pub struct EditorSessionStatus {
     state: AtomicU8,
+    lost: LinkWatch,
 }
 
 impl EditorSessionStatus {
     pub fn new() -> Self {
         Self {
             state: AtomicU8::new(READY),
+            lost: LinkWatch::new(),
         }
     }
 
@@ -52,6 +57,11 @@ impl EditorSessionStatus {
 
     pub fn lose(&self) {
         self.state.store(LOST, Ordering::SeqCst);
+        self.lost.mark_lost();
+    }
+
+    pub fn lost(&self) -> WaitForCancellationFutureOwned {
+        self.lost.lost()
     }
 }
 
@@ -82,5 +92,30 @@ mod tests {
             EditorSessionState::Lost,
             "a finished run revived a lost session"
         );
+    }
+
+    #[tokio::test]
+    async fn lost_resolves_immediately_when_already_lost() {
+        let status = EditorSessionStatus::new();
+        status.lose();
+
+        tokio::time::timeout(std::time::Duration::from_secs(1), status.lost())
+            .await
+            .expect("lost future should resolve immediately");
+    }
+
+    #[tokio::test]
+    async fn lose_wakes_a_waiting_lost_future() {
+        let status = EditorSessionStatus::new();
+        let waiter = tokio::spawn(status.lost());
+        tokio::task::yield_now().await;
+        assert!(!waiter.is_finished());
+
+        status.lose();
+
+        tokio::time::timeout(std::time::Duration::from_secs(1), waiter)
+            .await
+            .expect("lost future should wake on lose")
+            .expect("waiter task should succeed");
     }
 }

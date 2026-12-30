@@ -3,7 +3,7 @@ use crate::app_sql::AppScript;
 use crate::column::{ColumnInfo, ColumnType, SqlExpression};
 use crate::ddl::DdlDialect;
 use crate::dump::DumpDialect;
-use crate::edit::CellExpression;
+use crate::edit::{ArrayTextDialect, CellExpression};
 use crate::filter::{Combinator, FilterOp, operators_for};
 use crate::meta::{EngineRowId, EngineRowIdPart, TableRef};
 use crate::plan::ExplainVariant;
@@ -172,6 +172,12 @@ pub trait SqlDialect: Send + Sync + std::fmt::Debug {
     /// How the engine lists its sessions and ends one, or `None` where it
     /// keeps no list the app shows.
     fn activity(&self) -> Option<&dyn ActivityDialect> {
+        None
+    }
+
+    /// How the engine prints and reads array values as text, or `None`
+    /// where array cells stay read-only.
+    fn array_text(&self) -> Option<&dyn ArrayTextDialect> {
         None
     }
 

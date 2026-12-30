@@ -39,7 +39,7 @@ async fn listed(connection: &dyn Connection) -> Vec<ServerProcess> {
     read(&dialect, &result)
 }
 
-async fn listed_until(connection: &dyn Connection, id: i64, seen: impl Fn(&ServerProcess) -> bool) -> ServerProcess {
+async fn listed_until(connection: &dyn Connection, id: &str, seen: impl Fn(&ServerProcess) -> bool) -> ServerProcess {
     let shown = async {
         loop {
             if let Some(process) = listed(connection)
@@ -69,12 +69,12 @@ fn result_of(events: &Events) -> QueryResult {
     QueryResult::new(columns, events.rows())
 }
 
-async fn id_of(session: &dyn EditorSession) -> i64 {
+async fn id_of(session: &dyn EditorSession) -> String {
     let answer = run_ok(session, "SELECT pg_backend_pid()").await.rows();
-    text(&answer[0][0]).parse().expect("a process id")
+    text(&answer[0][0])
 }
 
-async fn act(admin: &dyn EditorSession, dialect: &PgDialect, action: ProcessAction, id: i64) -> bool {
+async fn act(admin: &dyn EditorSession, dialect: &PgDialect, action: ProcessAction, id: &str) -> bool {
     let sql = dialect
         .process_action_sql(action, &ServerProcess::new(id))
         .expect("a statement");
@@ -94,7 +94,10 @@ async fn a_statement_is_cancelled_and_its_session_stays() {
     let id = id_of(&*worker).await;
 
     let cancelling = async {
-        let process = listed_until(&*connection, id, |process| process.activity == ProcessActivity::Running).await;
+        let process = listed_until(&*connection, &id, |process| {
+            process.activity == ProcessActivity::Running
+        })
+        .await;
         assert_eq!(process.query.as_deref(), Some(SLEEP));
         assert!(process.takes(ProcessAction::Cancel));
         let again = read(&dialect, &result_of(&run_ok(&*admin, &dialect.processes_sql()).await));
@@ -102,7 +105,7 @@ async fn a_statement_is_cancelled_and_its_session_stays() {
             again.iter().any(|now| now.is_still(&process, ProcessAction::Cancel)),
             "the editor read the pool's session as another one: {again:?}"
         );
-        assert!(act(&*admin, &dialect, ProcessAction::Cancel, id).await);
+        assert!(act(&*admin, &dialect, ProcessAction::Cancel, &id).await);
         process
     };
     let ((summary, _), first) = tokio::join!(run(&*worker, SLEEP), cancelling);
@@ -111,14 +114,17 @@ async fn a_statement_is_cancelled_and_its_session_stays() {
     assert_eq!(id_of(&*worker).await, id);
 
     let repeating = async {
-        let next = listed_until(&*connection, id, |process| process.activity == ProcessActivity::Running).await;
+        let next = listed_until(&*connection, &id, |process| {
+            process.activity == ProcessActivity::Running
+        })
+        .await;
         assert_eq!(next.query, first.query);
         assert!(next.is_still(&first, ProcessAction::Terminate));
         assert!(
             !next.is_still(&first, ProcessAction::Cancel),
             "the same text run again read as the statement listed: {next:?}"
         );
-        assert!(act(&*admin, &dialect, ProcessAction::Cancel, id).await);
+        assert!(act(&*admin, &dialect, ProcessAction::Cancel, &id).await);
     };
     tokio::join!(run(&*worker, SLEEP), repeating);
 }
@@ -133,17 +139,17 @@ async fn a_session_left_in_a_transaction_is_ended() {
     let id = id_of(&*worker).await;
     run_ok(&*worker, "BEGIN").await;
 
-    let process = listed_until(&*connection, id, |process| {
+    let process = listed_until(&*connection, &id, |process| {
         process.activity == ProcessActivity::IdleInTransaction
     })
     .await;
 
     assert!(!process.takes(ProcessAction::Cancel));
-    assert!(act(&*admin, &dialect, ProcessAction::Terminate, id).await);
+    assert!(act(&*admin, &dialect, ProcessAction::Terminate, &id).await);
     for _ in 0..200 {
         if !listed(&*connection).await.iter().any(|process| process.id == id) {
             assert!(
-                !act(&*admin, &dialect, ProcessAction::Terminate, id).await,
+                !act(&*admin, &dialect, ProcessAction::Terminate, &id).await,
                 "a session already gone was reached"
             );
             return;
@@ -179,7 +185,7 @@ async fn a_login_without_the_privilege_still_sees_who_is_connected() {
     let id = id_of(&*worker).await;
 
     let watcher = connect_as(&fixture, "watcher", "watcher").await;
-    let seen = listed_until(&*watcher, id, |_| true).await;
+    let seen = listed_until(&*watcher, &id, |_| true).await;
 
     assert!(seen.user.is_some() && seen.database.is_some(), "{seen:?}");
     assert_eq!(seen.state, None);
@@ -221,7 +227,7 @@ async fn a_replica_is_no_client_to_a_login_without_the_privilege() {
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    let sender = sender.expect("a replica that streams");
+    let sender = sender.expect("a replica that streams").to_string();
 
     let watcher = connect_as(&fixture, "watcher", "watcher").await;
     for reader in [&connection, &watcher] {
@@ -290,7 +296,12 @@ async fn a_chain_of_waits_names_each_blocker_and_its_table() {
     let (_, (seen, hidden)) = tokio::join!(run_ok(&*sessions[1], "ALTER TABLE held ADD note text"), watching);
 
     let blocked: Vec<_> = seen.iter().map(|wait| (wait.id, wait.blocked_by.clone())).collect();
-    assert_eq!(blocked, [(ids[1], vec![ids[0]]), (ids[2], vec![ids[1]])]);
+    let id_num = |id: &str| id.parse::<i64>().expect("a numeric pid");
+    let expected = [
+        (id_num(&ids[1]), vec![id_num(&ids[0])]),
+        (id_num(&ids[2]), vec![id_num(&ids[1])]),
+    ];
+    assert_eq!(blocked, expected);
     assert_eq!(seen[0].relation.as_deref(), Some("held"));
     assert_eq!(seen[0].lock_type.as_deref(), Some("relation"));
     assert_eq!(seen[0].mode.as_deref(), Some("AccessExclusiveLock"));
@@ -338,7 +349,11 @@ async fn a_schema_ahead_of_the_catalog_changes_nothing() {
     let seen = read(&dialect, &result_of(&run_ok(&*admin, &dialect.processes_sql()).await));
 
     assert!(!seen.is_empty());
-    assert!(seen.iter().all(|process| process.id > 1), "{seen:?}");
+    assert!(
+        seen.iter()
+            .all(|process| process.id.parse::<i64>().is_ok_and(|id| id > 1)),
+        "{seen:?}"
+    );
     let waits = dialect.lock_waits_sql().expect("a statement");
     assert!(LockWait::read(&result_of(&run_ok(&*admin, &waits).await)).is_empty());
 }
