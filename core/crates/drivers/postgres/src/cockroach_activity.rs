@@ -13,10 +13,24 @@ fn hexadecimal(id: &str) -> Option<&str> {
     (!id.is_empty() && id.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(id)
 }
 
+/// A cursor's query runs in a session of its own on the same goroutine, and goes on when only its DECLARE is cancelled.
+fn cancel_sql(session: &str, statement: &str) -> String {
+    format!(
+        "CANCEL QUERIES (SELECT '{statement}' UNION ALL \
+         SELECT q.query_id FROM crdb_internal.cluster_queries AS q \
+         JOIN crdb_internal.cluster_sessions AS behind ON behind.session_id = q.session_id \
+         JOIN crdb_internal.cluster_sessions AS own \
+         ON own.node_id = behind.node_id AND own.goroutine_id = behind.goroutine_id \
+         WHERE own.session_id = '{session}' AND behind.session_id <> '{session}')"
+    )
+}
+
 impl ActivityDialect for CockroachActivity {
     // `SHOW CLUSTER SESSIONS` leaves out `kv_txn`, the one sign that an idle session holds a transaction. The two tables
     // are read one after the other, so a statement's text and start come from the row that names it. The server says
     // when a statement began and not since when a session is idle. An id is never given twice, so it is its own key.
+    // `$$ ` starts the name of a session the server opened for another one, as for a cursor's query.
+    // A cast cuts the text: the server takes a `left` ahead on the search path even for `pg_catalog.left`.
     fn processes_sql(&self) -> String {
         format!(
             "SELECT s.session_id AS process_id, \
@@ -28,13 +42,14 @@ impl ActivityDialect for CockroachActivity {
              s.status AS state, \
              (s.kv_txn IS NOT NULL)::int8 AS open_transactions, \
              EXTRACT(EPOCH FROM (pg_catalog.clock_timestamp() - q.start))::int8 AS seconds, \
-             pg_catalog.\"left\"(COALESCE(q.query, s.last_active_query), {QUERY_TEXT_LIMIT}) AS query_text \
+             COALESCE(q.query, s.last_active_query)::varchar({QUERY_TEXT_LIMIT}) AS query_text \
              FROM crdb_internal.cluster_sessions AS s \
              LEFT JOIN (SELECT DISTINCT ON (session_id) session_id, query_id, start, query \
              FROM crdb_internal.cluster_queries ORDER BY session_id, start, query_id) AS q \
              ON q.session_id = s.session_id \
              WHERE s.session_id <> pg_catalog.current_setting('session_id') \
              AND s.application_name NOT LIKE '$ internal%' \
+             AND s.application_name NOT LIKE '$$ %' \
              ORDER BY q.start NULLS LAST, s.session_start, s.session_id"
         )
     }
@@ -44,12 +59,15 @@ impl ActivityDialect for CockroachActivity {
     }
 
     fn process_action_sql(&self, action: ProcessAction, process: &ServerProcess) -> Result<String, ProcessUnsupported> {
-        let (statement, id) = match action {
-            ProcessAction::Cancel => ("CANCEL QUERY", process.statement_key.as_deref()),
-            ProcessAction::Terminate => ("CANCEL SESSION", Some(process.id.as_str())),
-        };
-        let id = id.and_then(hexadecimal).ok_or(ProcessUnsupported(action))?;
-        Ok(format!("{statement} '{id}'"))
+        let unsupported = ProcessUnsupported(action);
+        let session = hexadecimal(&process.id).ok_or(unsupported)?;
+        match action {
+            ProcessAction::Cancel => {
+                let statement = process.statement_key.as_deref().and_then(hexadecimal);
+                Ok(cancel_sql(session, statement.ok_or(unsupported)?))
+            }
+            ProcessAction::Terminate => Ok(format!("CANCEL SESSION '{session}'")),
+        }
     }
 
     fn process_activity(&self, state: Option<&str>, _command: Option<&str>) -> ProcessActivity {
@@ -86,10 +104,12 @@ mod tests {
 
     #[test]
     fn a_cancel_names_the_statement_and_a_terminate_the_session() {
-        assert_eq!(
-            sql(ProcessAction::Cancel, SESSION, Some(QUERY)),
-            Ok(format!("CANCEL QUERY '{QUERY}'"))
+        let cancel = sql(ProcessAction::Cancel, SESSION, Some(QUERY)).expect("a statement");
+        assert!(
+            cancel.starts_with(&format!("CANCEL QUERIES (SELECT '{QUERY}' UNION ALL")),
+            "{cancel}"
         );
+        assert!(cancel.contains(&format!("own.session_id = '{SESSION}'")), "{cancel}");
         assert_eq!(
             sql(ProcessAction::Terminate, SESSION, Some(QUERY)),
             Ok(format!("CANCEL SESSION '{SESSION}'"))
