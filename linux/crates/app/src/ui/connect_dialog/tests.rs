@@ -600,8 +600,8 @@ fn an_edit_keeps_the_saved_token_and_drops_it_with_the_method() {
     harness.dialog.imp().connect_button.emit_clicked();
     wait_until(WAIT, || log.count() == 1).expect("the save");
     assert_eq!(stored(&harness), None, "the token was kept as a password");
-    let entry = harness.store.load_blocking().expect("the list").remove(0);
-    assert_eq!(entry.login_mode(), AuthMode::Password);
+    let entries = harness.store.load_blocking().expect("the list");
+    assert_eq!(entries[0].login_mode(), AuthMode::Password);
 }
 
 #[gtk4::test]

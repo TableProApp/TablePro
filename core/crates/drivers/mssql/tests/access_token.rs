@@ -1,3 +1,8 @@
+#![expect(
+    clippy::unwrap_used,
+    reason = "the setup helpers fail a test the way the test functions themselves do"
+)]
+
 use std::sync::Arc;
 
 use secrecy::SecretString;
@@ -131,7 +136,9 @@ fn feature_extension(login: &[u8]) -> &[u8] {
 // A pre-login option's value.
 fn prelogin_option(message: &[u8], wanted: u8) -> Option<&[u8]> {
     message
-        .chunks_exact(5)
+        .as_chunks::<5>()
+        .0
+        .iter()
         .take_while(|option| option[0] != 0xff)
         .find(|option| option[0] == wanted)
         .map(|option| {
