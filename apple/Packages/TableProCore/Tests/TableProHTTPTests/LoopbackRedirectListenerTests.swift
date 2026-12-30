@@ -263,22 +263,28 @@ struct LoopbackRedirectListenerTests {
 
     @Test("A fixed port whose IPv6 loopback side is taken fails without trying another")
     func fixedPortDoesNotTryAnother() async throws {
-        let fixed = try #require(LoopbackProbe.freeIPv4Port())
-        let attempts = PortAttempts()
-        let listener = LoopbackRedirectListener<String>(
-            port: fixed,
-            headTimeout: 5,
-            holdIPv6: { port in
-                _ = attempts.record(port)
-                return .taken(EADDRINUSE)
-            },
-            answer: LoopbackProbe.answer
-        )
+        // Another program can take the port between the probe and the start, and then the IPv6 side is never asked for.
+        for _ in 0..<10 {
+            let fixed = try #require(LoopbackProbe.freeIPv4Port())
+            let attempts = PortAttempts()
+            let listener = LoopbackRedirectListener<String>(
+                port: fixed,
+                headTimeout: 5,
+                holdIPv6: { port in
+                    _ = attempts.record(port)
+                    return .taken(EADDRINUSE)
+                },
+                answer: LoopbackProbe.answer
+            )
 
-        await #expect(throws: LoopbackRedirectListenerError.portInUse) {
-            try await listener.start()
+            await #expect(throws: LoopbackRedirectListenerError.portInUse) {
+                try await listener.start()
+            }
+            if attempts.ports.isEmpty { continue }
+            #expect(attempts.ports == [fixed])
+            return
         }
-        #expect(attempts.ports == [fixed])
+        Issue.record("No port stayed free long enough to start on")
     }
 
     @Test("Stopping ends the wait")
