@@ -24,7 +24,7 @@ use tablepro_session::runtime::Tasks;
 use tablepro_storage::{
     SavedQueryDatabase, StoragePaths, TeamLibraryDeparted, TeamLibraryKind, TeamLibraryOwner, TeamLibraryStore,
 };
-use tablepro_sync::api::control::{PassReason, SyncCategories};
+use tablepro_sync::api::control::{PassReason, SyncCategories, SyncPhase};
 use tablepro_sync::api::ids::{ScopeName, typeid};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{BaseRow, Row, RowKey, RowRange, ScopeRow, StateIdentity, StateStore, Table};
@@ -488,7 +488,11 @@ async fn a_query_icloud_removed_before_it_was_turned_off_comes_back() {
         rig.cloud.delete_elsewhere(ICLOUD, &name);
         let host = rig.open_with(SyncProvider::ICloud, Some(ICLOUD), false).await;
         host.wake(PassReason::Person);
-        until("iCloud removed it", async || rig.mine().await == 0).await;
+        // To the end of the pass, which commits after the store's write.
+        until("iCloud removed it", async || {
+            rig.mine().await == 0 && host.status().phase != SyncPhase::Syncing
+        })
+        .await;
         rig.close(host).await;
         match left {
             IcloudFile::Whole => {}
