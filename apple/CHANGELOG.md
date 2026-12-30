@@ -9,6 +9,14 @@ Unreleased changes are files in `changelog.d/`.
 
 <!-- towncrier release notes start -->
 
+## [0.93.1](https://github.com/TableProApp/TablePro/releases/tag/v0.93.1) - 2026-12-30
+
+### Fixed
+
+- TablePro quit when you pressed Stop on PostgreSQL, or ran a Redis or Teradata command, as the connection dropped. ([#5791](https://github.com/TableProApp/TablePro/pull/5791))
+- Folding a long block in the JSON or SQL editor could leave the lines after it blank until you scrolled. ([#5793](https://github.com/TableProApp/TablePro/pull/5793))
+
+
 ## [0.93.0](https://github.com/TableProApp/TablePro/releases/tag/v0.93.0) - 2026-12-27 [CRITICAL]
 
 **Terminal tabs.** Turn on Terminal in Settings > Plugins to open a shell, or a client such as psql, next to your tables. <!-- symbol: terminal -->
