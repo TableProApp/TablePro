@@ -53,6 +53,8 @@ sqlcipher = ["engines", "tablepro-driver-sqlite?/sqlcipher"]
 # The Windows package's tablepro command, beside TablePro.exe (src/command_line/mod.rs).
 name = "tablepro-cli"
 path = "src/bin/tablepro-cli.rs"
+# It only calls the library, and a test binary for it would link every engine once more.
+test = false
 
 [dependencies]
 tablepro-account.workspace = true

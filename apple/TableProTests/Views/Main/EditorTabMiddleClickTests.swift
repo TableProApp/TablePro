@@ -15,7 +15,7 @@ import Testing
 struct EditorTabMiddleClickTests {
     private func makeTab() -> (EditorTabItemView, EditorTabStripView, EditorTabCommandRecorder) {
         let recorder = EditorTabCommandRecorder()
-        let strip = EditorTabStripView(frame: NSRect(x: 0, y: 0, width: 652, height: EditorTabStripLayout.bandHeight))
+        let strip = EditorTabStripView(frame: NSRect(x: 0, y: 0, width: 652, height: EditorTabStripStyle.current.bandHeight))
         strip.commands = .stub(recorder: recorder)
         let item = EditorTabItem.sample()
         strip.apply([item])

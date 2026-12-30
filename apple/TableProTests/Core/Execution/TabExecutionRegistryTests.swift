@@ -71,6 +71,22 @@ struct TabExecutionRegistryTests {
         #expect(registry.isAnyExecuting == false)
     }
 
+    @Test("A tick's read keeps the tab busy without locking it, and the claim that replaces it locks it again")
+    func yieldingClaimDoesNotLock() {
+        var registry = TabExecutionRegistry()
+        let tabId = UUID()
+        #expect(registry.isLocked(tabId) == false)
+
+        _ = registry.claim(tabId, yieldsToUser: TableLoadTrigger.autoRefresh.yieldsToUser)
+        #expect(registry.isBusy(tabId))
+        #expect(registry.isYielding(tabId))
+        #expect(registry.isLocked(tabId) == false)
+
+        _ = registry.claim(tabId, yieldsToUser: TableLoadTrigger.userInitiated.yieldsToUser)
+        #expect(registry.isYielding(tabId) == false)
+        #expect(registry.isLocked(tabId))
+    }
+
     /// A late result must not clear the busy state of the navigation that superseded it, or the
     /// window reports idle while a query is still running.
     @Test("A stale claim settles nothing")

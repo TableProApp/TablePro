@@ -56,6 +56,19 @@ impl RowTotal {
         }
     }
 
+    // A page read with no count beside it still says where the table ends, or that the count is out of date.
+    pub(super) fn follow_page(&mut self, start: u64, rows: u64, ends_table: bool) {
+        let Self::Exact(total) = *self else {
+            return;
+        };
+        let last = start.saturating_add(rows);
+        if ends_table && (rows > 0 || start == 0) {
+            *self = Self::Exact(last);
+        } else if ends_table || total < last {
+            *self = Self::Unknown;
+        }
+    }
+
     // Under a filter, an inserted or updated row may no longer match.
     pub(crate) fn adjust_after_save(&mut self, inserted: u64, deleted: u64, filtered: bool) {
         let moved = |total: u64| total.saturating_add(inserted).saturating_sub(deleted);
@@ -142,6 +155,23 @@ mod tests {
         let mut unknown = RowTotal::Unknown;
         unknown.adjust_after_save(5, 0, false);
         assert_eq!(unknown, RowTotal::Unknown);
+    }
+
+    #[test]
+    fn a_page_read_again_corrects_an_exact_total_only() {
+        for (total, start, rows, ends_table, expected) in [
+            (RowTotal::Exact(503), 0, 100, false, RowTotal::Exact(503)),
+            (RowTotal::Exact(503), 500, 7, true, RowTotal::Exact(507)),
+            (RowTotal::Exact(503), 500, 1, true, RowTotal::Exact(501)),
+            (RowTotal::Exact(3), 0, 0, true, RowTotal::Exact(0)),
+            (RowTotal::Exact(503), 500, 0, true, RowTotal::Unknown),
+            (RowTotal::Exact(503), 500, 100, false, RowTotal::Unknown),
+            (RowTotal::Estimated(90), 0, 3, true, RowTotal::Estimated(90)),
+        ] {
+            let mut after = total.clone();
+            after.follow_page(start, rows, ends_table);
+            assert_eq!(after, expected, "{total:?}, {rows} rows from {start}");
+        }
     }
 
     #[test]

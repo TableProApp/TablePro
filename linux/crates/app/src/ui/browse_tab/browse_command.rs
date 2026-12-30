@@ -23,6 +23,7 @@ pub(crate) struct ColumnsReply {
 pub(crate) enum BrowseCommand {
     Columns(Stamped<Result<ColumnsReply, LoadFailure>>),
     Page(Stamped<Result<PageReply, OperationError>>),
+    QuietPage(Stamped<Result<PageReply, OperationError>>),
     Estimate(Stamped<Result<TableEstimate, OperationError>>),
     Count(Stamped<Result<u64, OperationError>>),
     Keys(Stamped<Result<TableKeys, OperationError>>),

@@ -38,7 +38,7 @@ struct FavoritesOutlineSelectionTests {
         ))))
         #expect(FavoritesOutlineSelection.isSelectable(.table(table("users"))))
         #expect(FavoritesOutlineSelection.isSelectable(.query(.favorite(favorite("daily")))))
-        #expect(FavoritesOutlineSelection.isSelectable(.teamQuery(id: "t1", name: "Shared", detail: nil)))
+        #expect(FavoritesOutlineSelection.isSelectable(.team(QueryMoveFixture.query("t1"))))
     }
 
     @Test("A table row maps to the table selection the app persists")
@@ -97,28 +97,9 @@ struct FavoritesOutlineSelectionTests {
     @Test("A Team Library row maps to a selection of its own")
     func teamQueryMapsToSelection() {
         let selection = FavoritesOutlineSelection.selection(
-            for: .teamQuery(id: "abc", name: "Shared", detail: "sam")
+            for: .team(QueryMoveFixture.query("abc", team: "team_acme"))
         )
-        #expect(selection == .node(id: FavoritesOutlineNode.teamQueryId("abc")))
-    }
-
-    @Test("A Team Library row names the query's last writer, and its folder when the pull names no one")
-    func teamQueryRowNamesItsWriter() {
-        let named = TeamLibraryQuery(
-            id: "q1", name: "Orders", query: "select 1", keyword: nil, folderName: "Reports", lastWriter: "Grace Hopper",
-            teamID: "team_acme", canWrite: true
-        )
-        let nameless = TeamLibraryQuery(
-            id: "q2", name: "Users", query: "select 1", keyword: nil, folderName: "Reports", lastWriter: nil,
-            teamID: "team_acme", canWrite: false
-        )
-
-        #expect(FavoritesOutlineTeamQuery(named).detail == "Grace Hopper")
-        #expect(FavoritesOutlineTeamQuery(nameless).detail == "Reports")
-        #expect(FavoritesOutlineTeamQuery(named).id == "q1")
-        #expect(FavoritesOutlineTeamQuery(named).name == "Orders")
-        #expect(FavoritesOutlineTeamQuery(named).canWrite)
-        #expect(!FavoritesOutlineTeamQuery(nameless).canWrite)
+        #expect(selection == .node(id: FavoritesOutlineNode.teamQueryId("team_acme/abc")))
     }
 
     @Test("A header maps to no selection")
@@ -143,7 +124,7 @@ struct FavoritesOutlineSelectionTests {
         #expect(FavoritesOutlineSelection.matchString(for: .query(.favorite(favorite("daily")))) == "daily")
         #expect(
             FavoritesOutlineSelection.matchString(
-                for: .teamQuery(id: "t", name: "Shared", detail: nil)
+                for: .team(QueryMoveFixture.query("t", name: "Shared"))
             ) == "Shared"
         )
     }
@@ -167,5 +148,7 @@ struct FavoritesOutlineSelectionTests {
         #expect(branch.isExpandable)
         #expect(header.isExpandable == false)
         #expect(databaseGroup.isExpandable)
+        #expect(FavoritesOutlineNode(id: "e", kind: .team(QueryMoveFixture.folder("f1"))).isExpandable)
+        #expect(!FavoritesOutlineNode(id: "f", kind: .team(QueryMoveFixture.query("q1"))).isExpandable)
     }
 }

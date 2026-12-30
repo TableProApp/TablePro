@@ -162,6 +162,9 @@ extension MainContentCommandActions {
         } else if trailingPaneState.inspector.editState.hasEdits {
             guard await saveInspectorEditsAwaiting(), isShowing(tabId) else { return false }
         }
+        if let tab = coordinator.tabManager.selectedTab, tab.content.isTeamQueryDirty {
+            return await saveTeamQuery(onTab: tab.id)
+        }
         guard coordinator.tabManager.selectedTab?.content.isFileDirty == true else { return true }
         return await saveSelectedFileAwaiting()
     }

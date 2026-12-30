@@ -41,6 +41,8 @@ internal sealed partial class SidePaneHost : UserControl
 
     internal event EventHandler<string>? SaveRequested;
 
+    internal event EventHandler<TeamQuery>? TeamQueryRequested;
+
     internal bool HoldsHistory => Content is HistoryPane;
 
     internal bool HoldsSavedQueries => Content is SavedQueriesPane;
@@ -198,6 +200,7 @@ internal sealed partial class SidePaneHost : UserControl
             pane = new SavedQueriesPane(store, connectionId, () => _connection.Name, _workbench);
             pane.InsertRequested += (_, sql) => InsertRequested?.Invoke(this, sql);
             pane.OpenRequested += (_, sql) => OpenRequested?.Invoke(this, sql);
+            pane.TeamQueryRequested += (_, query) => TeamQueryRequested?.Invoke(this, query);
             pane.CloseRequested += (_, _) => CloseRequested?.Invoke(this, EventArgs.Empty);
             _savedPane = pane;
         }

@@ -26,7 +26,7 @@ use crate::services::change_tracker_registry::ChangeTrackerRegistry;
 use crate::services::history_service::HistoryService;
 use crate::services::session_context::SessionContext;
 use crate::services::structure_tracker_registry::StructureTrackerRegistry;
-use crate::ui::browse_tab::{BrowseTab, BrowseTabInit, TableFilter};
+use crate::ui::browse_tab::{AutoRefreshHost, BrowseTab, BrowseTabInit, TableFilter};
 use crate::ui::diagram::{DiagramTab, DiagramTabInit};
 use crate::ui::editor::{SqlEditor, SqlEditorInit};
 use crate::ui::key_tab::{KeyTab, KeyTabEvent, KeyTabInit};
@@ -63,6 +63,7 @@ pub(super) struct TabFactoryParts {
     /// The session's assistant, which editor tabs ask.
     pub assistant: Rc<crate::ui::assistant::AssistantAccess>,
     pub snippets: Rc<crate::services::snippet_library::SnippetLibrary>,
+    pub pending_catalog: Rc<dyn Fn() -> bool>,
 }
 
 /// The one place a tab is built: its widget, its page, its slot and its
@@ -282,6 +283,21 @@ impl TabFactory {
             deadlines: parts.context.deadlines.clone(),
             settings: parts.settings.clone(),
             first_load,
+            auto_refresh: AutoRefreshHost {
+                holds_transaction: {
+                    // Weak, since these tabs hold this one.
+                    let tabs = Rc::downgrade(&parts.tabs);
+                    Rc::new(move || {
+                        tabs.upgrade().is_some_and(|tabs| {
+                            tabs.borrow().values().any(|tab| match tab {
+                                WorkspaceTab::Editor(slot) => slot.editor.open_transaction().is_some(),
+                                _ => false,
+                            })
+                        })
+                    })
+                },
+                has_sidebar_data_work: parts.pending_catalog.clone(),
+            },
         });
         connect_browse(&browse, id, &parts.input);
         if session_has_ddl {

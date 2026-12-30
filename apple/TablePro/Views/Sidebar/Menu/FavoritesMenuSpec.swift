@@ -13,6 +13,8 @@ internal struct LinkedFolderGitMenuState: Equatable {
 
 internal struct FavoritesMenuContext {
     internal let clicked: FavoritesOutlineNode.Kind?
+    // Every selected row, when the command is for more than one.
+    internal let selected: [FavoritesOutlineNode.Kind]
     internal let allFolders: [SQLFavoriteFolder]
     internal let teamLibraryTeams: [TeamLibraryTeam]
     internal let hasTeamLibraryConflicts: Bool
@@ -21,11 +23,11 @@ internal struct FavoritesMenuContext {
     internal let linkedFileGitStates: [UUID: LinkedFileGitState]
     internal let linkedFolderGitStates: [UUID: LinkedFolderGitMenuState]
     internal let sharesLinks: Bool
-    // Team Library queries of teams whose library this account writes.
-    internal let editableTeamQueryIds: Set<String>
+    internal let moveRules: QueryMoveRules
 
     internal init(
         clicked: FavoritesOutlineNode.Kind?,
+        selected: [FavoritesOutlineNode.Kind] = [],
         allFolders: [SQLFavoriteFolder] = [],
         teamLibraryTeams: [TeamLibraryTeam] = [],
         hasTeamLibraryConflicts: Bool = false,
@@ -34,9 +36,10 @@ internal struct FavoritesMenuContext {
         linkedFileGitStates: [UUID: LinkedFileGitState] = [:],
         linkedFolderGitStates: [UUID: LinkedFolderGitMenuState] = [:],
         sharesLinks: Bool = true,
-        editableTeamQueryIds: Set<String> = []
+        moveRules: QueryMoveRules = QueryMoveRules()
     ) {
         self.clicked = clicked
+        self.selected = selected
         self.allFolders = allFolders
         self.teamLibraryTeams = teamLibraryTeams
         self.hasTeamLibraryConflicts = hasTeamLibraryConflicts
@@ -45,12 +48,19 @@ internal struct FavoritesMenuContext {
         self.linkedFileGitStates = linkedFileGitStates
         self.linkedFolderGitStates = linkedFolderGitStates
         self.sharesLinks = sharesLinks
-        self.editableTeamQueryIds = editableTeamQueryIds
+        self.moveRules = moveRules
     }
+
+    internal var rows: [FavoritesOutlineNode.Kind] {
+        selected.count > 1 ? selected : [clicked].compactMap { $0 }
+    }
+
+    internal var selection: QueryMoveSelection? { QueryMoveSelection(rows) }
 }
 
 internal enum FavoritesMenuSpec {
     internal static func sections(for context: FavoritesMenuContext) -> [FavoritesMenuSection] {
+        if context.selected.count > 1 { return multipleSections(context) }
         guard let clicked = context.clicked else { return backgroundSections(context) }
         switch clicked {
         case .databaseEnvironment:
@@ -61,8 +71,8 @@ internal enum FavoritesMenuSpec {
             return tableSections(row)
         case .query(let node):
             return querySections(node, context: context)
-        case .teamQuery(let id, _, _):
-            return backgroundSections(context) + teamQuerySections(id, context: context)
+        case .team(let node):
+            return teamSections(node, context: context)
         case .header:
             return backgroundSections(context)
         }
@@ -70,18 +80,110 @@ internal enum FavoritesMenuSpec {
 
     // The sidebar's Actions menu: the selected row's own commands, then the library's, which no row carries.
     internal static func actionSections(for context: FavoritesMenuContext) -> [FavoritesMenuSection] {
+        if context.selected.count > 1 { return multipleSections(context) + [teamSection(context)] }
         guard let clicked = context.clicked else { return backgroundSections(context) }
         switch clicked {
-        case .database, .table, .query:
+        case .database, .table, .query, .team:
             return sections(for: context) + [teamSection(context)]
-        case .databaseEnvironment, .header, .teamQuery:
+        case .databaseEnvironment, .header:
             return sections(for: context)
         }
     }
 
-    private static func teamQuerySections(_ id: String, context: FavoritesMenuContext) -> [FavoritesMenuSection] {
-        guard context.editableTeamQueryIds.contains(id) else { return [] }
-        return [FavoritesMenuSection([.command(String(localized: "Delete"), .deleteTeamQuery(id: id))])]
+    private static func teamSections(_ node: TeamLibraryNode, context: FavoritesMenuContext) -> [FavoritesMenuSection] {
+        let moves = [moveSubmenu(context)].compactMap { $0 } + copyItems(context) + statusItems(context)
+        guard let query = node.query else { return [FavoritesMenuSection(moves)] }
+        var edits: [FavoritesMenuItem] = [.command(String(localized: "Copy Query"), .copyText(query.query))]
+        if node.canEdit {
+            edits.append(.command(String(localized: "Edit…"), .editTeamQuery(id: query.rowID)))
+        }
+        return [
+            FavoritesMenuSection([.command(String(localized: "Open in New Tab"), .openTeamQuery(id: query.rowID))]),
+            FavoritesMenuSection(edits + moves),
+            FavoritesMenuSection(
+                node.canEdit ? [.command(String(localized: "Delete"), .deleteTeamQuery(id: query.rowID))] : []
+            )
+        ]
+    }
+
+    private static func multipleSections(_ context: FavoritesMenuContext) -> [FavoritesMenuSection] {
+        let favorites = Self.favorites(in: context.rows)
+        let moves = [moveSubmenu(context)].compactMap { $0 } + copyItems(context)
+        // Rows of two places have no command in common, and an empty menu opens as a blank frame.
+        guard !moves.isEmpty || !favorites.isEmpty else { return creationSections() }
+        return [
+            FavoritesMenuSection(moves),
+            FavoritesMenuSection(
+                favorites.isEmpty ? [] : [.command(String(localized: "Delete"), .deleteFavorites(favorites))]
+            )
+        ]
+    }
+
+    // Empty unless every row is a saved query of this person's.
+    internal static func favorites(in rows: [FavoritesOutlineNode.Kind]) -> [SQLFavorite] {
+        let favorites = rows.compactMap { row -> SQLFavorite? in
+            guard case .query(let node) = row else { return nil }
+            return node.asFavorite
+        }
+        return favorites.count == rows.count ? favorites : []
+    }
+
+    // MARK: - Moves
+
+    private static func destinationItems(_ context: FavoritesMenuContext) -> [FavoritesMenuItem] {
+        guard let selection = context.selection else { return [] }
+        return context.moveRules.requests(for: selection).map { .command($0.name, .moveQueries($0.request)) }
+    }
+
+    private static func moveSubmenu(
+        _ context: FavoritesMenuContext,
+        folders: [FavoritesMenuSection] = []
+    ) -> FavoritesMenuItem? {
+        let sections = folders + [FavoritesMenuSection(destinationItems(context))]
+        guard sections.contains(where: { !$0.items.isEmpty }) else { return nil }
+        return .submenu(title: String(localized: "Move to"), sections: sections)
+    }
+
+    private static func copyItems(_ context: FavoritesMenuContext) -> [FavoritesMenuItem] {
+        guard let selection = context.selection, let teamID = selection.place.teamID else { return [] }
+        return [.command(
+            String(localized: "Copy to My Queries"),
+            .copyTeamItems(teamID: teamID, items: selection.items.map(\.key))
+        )]
+    }
+
+    private static func statusItems(_ context: FavoritesMenuContext) -> [FavoritesMenuItem] {
+        guard let selection = context.selection, let entry = context.moveRules.entry(for: selection) else { return [] }
+        var items: [FavoritesMenuItem] = [.command(String(localized: "Show Move Status…"), .showMoveStatus(entry))]
+        if entry.canCancel {
+            items.append(.command(String(localized: "Cancel Move"), .cancelMove(entry)))
+        }
+        return items
+    }
+
+    // What a menu bar command does to the selected rows, or nil when it can't, which dims it.
+    internal static func command(for action: SavedQueryAction, in context: FavoritesMenuContext) -> FavoritesMenuCommand? {
+        switch action {
+        case .edit:
+            guard context.rows.count == 1, let row = context.rows.first else { return nil }
+            if case .query(let node) = row { return node.asFavorite.map(FavoritesMenuCommand.editFavorite) }
+            guard case .team(let node) = row, node.canEdit, let query = node.query else { return nil }
+            return .editTeamQuery(id: query.rowID)
+        case .copyToMyQueries:
+            guard let selection = context.selection, let teamID = selection.place.teamID else { return nil }
+            return .copyTeamItems(teamID: teamID, items: selection.items.map(\.key))
+        case .move(let place):
+            return context.selection
+                .flatMap { context.moveRules.request($0, to: place) }
+                .map(FavoritesMenuCommand.moveQueries)
+        case .showMoveStatus:
+            return context.selection
+                .flatMap { context.moveRules.entry(for: $0) }
+                .map(FavoritesMenuCommand.showMoveStatus)
+        case .cancelMove:
+            guard let entry = context.selection.flatMap({ context.moveRules.entry(for: $0) }), entry.canCancel else { return nil }
+            return .cancelMove(entry)
+        }
     }
 
     private static func databaseSections(
@@ -146,7 +248,7 @@ internal enum FavoritesMenuSpec {
                 sharesLinks: context.sharesLinks
             )
         case .folder(let folder):
-            return folderSections(folder)
+            return folderSections(folder, context: context)
         case .linkedFolder(let folder):
             return linkedFolderSections(
                 folder,
@@ -175,9 +277,10 @@ internal enum FavoritesMenuSpec {
             .command(String(localized: "Edit…"), .editFavorite(favorite)),
             .command(String(localized: "Show History"), .showFavoriteHistory(favorite))
         ]
-        if let moveTo = moveToSubmenu(favorite, folders: context.allFolders) {
+        if let moveTo = moveSubmenu(context, folders: folderTargets(of: favorite, folders: context.allFolders)) {
             edits.append(moveTo)
         }
+        edits += statusItems(context)
         return [
             FavoritesMenuSection([
                 .command(String(localized: "Insert in Editor"), .insertFavorite(favorite)),
@@ -188,10 +291,10 @@ internal enum FavoritesMenuSpec {
         ]
     }
 
-    private static func moveToSubmenu(
-        _ favorite: SQLFavorite,
+    private static func folderTargets(
+        of favorite: SQLFavorite,
         folders: [SQLFavoriteFolder]
-    ) -> FavoritesMenuItem? {
+    ) -> [FavoritesMenuSection] {
         var root: [FavoritesMenuItem] = []
         if favorite.folderId != nil {
             root.append(.command(
@@ -203,11 +306,7 @@ internal enum FavoritesMenuSpec {
             .filter { $0.id != favorite.folderId }
             .filter { SQLFavoriteScopeRule.folder($0.connectionId, canHold: favorite.connectionId) }
             .map { .command($0.name, .moveFavorite(id: favorite.id, toFolder: $0.id)) }
-        guard !root.isEmpty || !targets.isEmpty else { return nil }
-        return .submenu(
-            title: String(localized: "Move to"),
-            sections: [FavoritesMenuSection(root), FavoritesMenuSection(targets)]
-        )
+        return [FavoritesMenuSection(root), FavoritesMenuSection(targets)]
     }
 
     private static func linkedFavoriteSections(
@@ -301,7 +400,10 @@ internal enum FavoritesMenuSpec {
         return items
     }
 
-    private static func folderSections(_ folder: SQLFavoriteFolder) -> [FavoritesMenuSection] {
+    private static func folderSections(
+        _ folder: SQLFavoriteFolder,
+        context: FavoritesMenuContext
+    ) -> [FavoritesMenuSection] {
         let isGlobal = folder.connectionId == nil
         return [
             FavoritesMenuSection([
@@ -315,7 +417,7 @@ internal enum FavoritesMenuSpec {
                     command: .setFolderGlobal(folder, !isGlobal),
                     isOn: isGlobal
                 ))
-            ]),
+            ] + [moveSubmenu(context)].compactMap { $0 } + statusItems(context)),
             FavoritesMenuSection([.command(String(localized: "Delete Folder"), .deleteFolder(folder))])
         ]
     }

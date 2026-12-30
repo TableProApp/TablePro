@@ -108,6 +108,9 @@ pub struct BrowseTab {
     pub(super) dispatching: Cell<bool>,
     /// Delivers each reconnect, for as long as the tab is open.
     pub(super) link_watch: RefCell<Option<WatchForwarder>>,
+    pub(super) auto_refresh_timer: RefCell<Option<glib::SourceId>>,
+    // The one submenu both of the toolbar's menus hold.
+    pub(super) auto_refresh_menu: OnceCell<gtk::gio::Menu>,
 }
 
 #[glib::object_subclass]
@@ -168,6 +171,7 @@ impl ObjectImpl for BrowseTab {
     /// A cancelled read lets the server drop its statement rather than
     /// finish it for nobody.
     fn dispose(&self) {
+        self.obj().stop_auto_refresh_timer();
         self.link_watch.take();
         if let Some(view) = self.json_view.borrow_mut().take() {
             view.shutdown();

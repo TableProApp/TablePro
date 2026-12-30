@@ -225,6 +225,7 @@ final class MainContentCoordinator: ObservableObject {
     @Published var windowId: UUID?
 
     @Published var favoriteDialogQuery: FavoriteDialogQuery?
+    @Published var showsTeamLibraryConflicts = false
 
     weak var sidebarViewModel: SidebarViewModel?
 
@@ -417,6 +418,9 @@ final class MainContentCoordinator: ObservableObject {
     // Counts every appearance, a switch back to this connection included.
     internal private(set) var activationCount = 0
     private var externalFileModCancellable: AnyCancellable?
+    private var teamLibraryCancellable: AnyCancellable?
+    // A var so a test can hand in a library of its own.
+    lazy var teamLibrary = TeamLibrary.shared
     internal lazy var sourceFileDiskChangeMonitor = SourceFileDiskChangeMonitor(tabManager: tabManager)
     private var schemaSwitchCancellable: AnyCancellable?
     private var selectedTabEditsCancellable: AnyCancellable?
@@ -750,6 +754,12 @@ final class MainContentCoordinator: ObservableObject {
                 self.refreshSourceFileDiskChanges()
             }
 
+        teamLibraryCancellable = services.appEvents.teamLibraryDidUpdate
+            .receive(on: RunLoop.main)
+            .sink { [weak self] in
+                self?.followTeamQueries()
+            }
+
         schemaSwitchCancellable = services.appEvents.currentSchemaChanged
             .sink { [weak self] changedConnectionId in
                 guard let self, changedConnectionId == self.connectionId else { return }
@@ -942,6 +952,7 @@ final class MainContentCoordinator: ObservableObject {
         schemaLoadTask?.cancel()
         schemaLoadTask = nil
         externalFileModCancellable = nil
+        teamLibraryCancellable = nil
         sourceFileDiskChangeMonitor.cancel()
         schemaSwitchCancellable = nil
         browseContainerCancellable = nil
@@ -1060,7 +1071,8 @@ final class MainContentCoordinator: ObservableObject {
         target: AIQueryTarget = .selectionOrStatementAtCursor
     ) {
         guard let tab = tabManager.tabs.first(where: { $0.id == tabId }) else { return }
-        guard !tabExecution.isExecuting(tabId) else {
+        // Refused during a tick's read, a sort, a filter or a page turn would change the query and leave the old rows under it.
+        guard !tabExecution.isLocked(tabId) else {
             traceExecutionBlocked(tabId: tabId, site: "runQuery")
             return
         }
@@ -1225,7 +1237,8 @@ final class MainContentCoordinator: ObservableObject {
                 if tabManager.selectedTabId != tabId {
                     declineTableLoad(for: tabId)
                 }
-                lazyLoadCurrentTabIfNeeded(trigger: trigger)
+                // Another tab's first load is no tick, whose rows may be dropped.
+                lazyLoadCurrentTabIfNeeded(trigger: trigger == .autoRefresh ? .userInitiated : trigger)
                 return
             }
             switch decision {

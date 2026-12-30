@@ -95,6 +95,24 @@ struct RestoredTabMergeTests {
         #expect(result.tabs.map(\.id) == [saved[0].id])
     }
 
+    private func teamTab(text: String = "select 1", team: String = QueryMoveFixture.acme) -> QueryTab {
+        var tab = QueryTab(title: "Orders", query: text, tabType: .query)
+        tab.content.teamOrigin = TeamQueryOrigin(QueryMoveFixture.teamQuery("q1", team: team))
+        return tab
+    }
+
+    @Test("A saved tab on a team's query that is open already is left out, unless it holds unsaved text")
+    func openTeamQueryIsNotRestoredTwice() {
+        let present = teamTab()
+        let clean = teamTab()
+        let dirty = teamTab(text: "select 2")
+        let otherTeam = teamTab(team: QueryMoveFixture.beta)
+
+        let result = merge(restored: [clean, dirty, otherTeam], present: [present], presentSelection: present.id)
+
+        #expect(result.restoredTabIds == [dirty.id, otherTeam.id])
+    }
+
     /// The regression this guards: the saved tab's unsaved text was dropped because another tab
     /// opened the same file first.
     @Test("A saved file tab with unsaved text is kept beside the present tab on that file")

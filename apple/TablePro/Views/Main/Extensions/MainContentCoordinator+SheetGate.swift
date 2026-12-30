@@ -13,7 +13,7 @@ internal extension MainContentCoordinator {
 
     // The window sees every presenter (AppKit, other SwiftUI sheets, another hosted connection); `activeSheet` sees the turn before SwiftUI attaches it.
     var isPresentingSheet: Bool {
-        activeSheet != nil || favoriteDialogQuery != nil || fileConflictRequest != nil
+        activeSheet != nil || favoriteDialogQuery != nil || showsTeamLibraryConflicts || fileConflictRequest != nil
             || workspaceWindow?.attachedSheet != nil
     }
 

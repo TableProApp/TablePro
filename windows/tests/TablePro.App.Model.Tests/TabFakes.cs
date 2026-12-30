@@ -688,6 +688,24 @@ internal sealed class FakeResults : IResultsView
 
     public int KeptSets { get; private set; }
 
+    public GridPlace Place { get; set; } = new(null, 0, 0, SelectionKind.Cells);
+
+    // The place each page put in for the rows shown was given.
+    public List<GridPlace> Placed { get; } = [];
+
+    public void ShowInPlace(PageRows page, GridPlace place)
+    {
+        Shown.Add("in place");
+        Placed.Add(place);
+        ResultSetCount = 1;
+        RowCount = page.Result.Rows;
+        SizeLimit = page.Result.SizeLimit;
+        Outcome = page.Outcome;
+        ShownSetChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void ShowReadFailed(QueryOutcome outcome) => Shown.Add("read failed");
+
     public async Task ShowRunAsync(ITabRun run, GridSort sort, int visibleColumns, int keptSets,
         CancellationToken cancellationToken)
     {
@@ -933,6 +951,18 @@ internal sealed class FakeTableView : ITableTabView
     public int ClosesAsked { get; private set; }
 
     public int SavesCancelled { get; private set; }
+
+    // A connected tab on screen that nothing holds.
+    public AutoRefreshHost AutoRefreshHost { get; set; } = new(
+        WindowIsVisible: true,
+        IsSelected: true,
+        IsConnected: true,
+        ShowsRows: true,
+        HoldsTransaction: false,
+        HasPendingDrops: false,
+        HasOpenPopup: false,
+        IsDragging: false,
+        HasSelection: false);
 
     public List<CoreError> StructureFailures { get; } = [];
 

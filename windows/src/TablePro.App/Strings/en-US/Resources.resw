@@ -4421,6 +4421,252 @@ New fingerprint: {2}</value>
   <data name="NewSavedFolderButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
     <value>New folder</value>
   </data>
+  <data name="SelectQueriesButton.Label" xml:space="preserve">
+    <value>Select</value>
+  </data>
+  <data name="SelectQueriesButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Select several</value>
+  </data>
+  <data name="UndoMoveCommand.Label" xml:space="preserve">
+    <value>Undo move</value>
+  </data>
+  <data name="UndoMoveCommand.KeyboardAcceleratorTextOverride" xml:space="preserve">
+    <value>Ctrl+Z</value>
+  </data>
+  <data name="RedoMoveCommand.Label" xml:space="preserve">
+    <value>Redo move</value>
+  </data>
+  <data name="RedoMoveCommand.KeyboardAcceleratorTextOverride" xml:space="preserve">
+    <value>Ctrl+Y</value>
+  </data>
+  <data name="QueryMoveUndo" xml:space="preserve">
+    <value>Undo move to {0}</value>
+    <comment>{0} is where the move went, My Queries or a team.</comment>
+  </data>
+  <data name="QueryMoveRedo" xml:space="preserve">
+    <value>Redo move to {0}</value>
+    <comment>{0} is where the move goes, My Queries or a team.</comment>
+  </data>
+  <data name="SavedQueryMenuCopyToMine" xml:space="preserve">
+    <value>Copy to My Queries</value>
+  </data>
+  <data name="SavedQueryMenuMoveStatus" xml:space="preserve">
+    <value>Show move status...</value>
+  </data>
+  <data name="SavedQueryMenuCancelMove" xml:space="preserve">
+    <value>Cancel move</value>
+  </data>
+  <data name="MyQueries" xml:space="preserve">
+    <value>My Queries</value>
+    <comment>The person's own saved queries, beside Team Library.</comment>
+  </data>
+  <data name="MyQueriesEmpty" xml:space="preserve">
+    <value>No saved queries yet.</value>
+  </data>
+  <data name="QueryMoveTitle" xml:space="preserve">
+    <value>Move “{0}” to {1}?</value>
+    <comment>{0} is a query or folder, {1} is My Queries or a team.</comment>
+  </data>
+  <data name="QueryMoveItemsTitle_one" xml:space="preserve">
+    <value>Move {0:N0} item to {1}?</value>
+    <comment>{1} is My Queries or a team.</comment>
+  </data>
+  <data name="QueryMoveItemsTitle_other" xml:space="preserve">
+    <value>Move {0:N0} items to {1}?</value>
+    <comment>{1} is My Queries or a team.</comment>
+  </data>
+  <data name="QueryMoveIntoTeam_one" xml:space="preserve">
+    <value>Everyone in {0} can see it, and editors can change it. It leaves My Queries.</value>
+    <comment>{0} is the team.</comment>
+  </data>
+  <data name="QueryMoveIntoTeam_other" xml:space="preserve">
+    <value>Everyone in {0} can see them, and editors can change them. They leave My Queries.</value>
+    <comment>{0} is the team.</comment>
+  </data>
+  <data name="QueryMoveOutOfTeam_one" xml:space="preserve">
+    <value>Everyone else in {1} loses it.</value>
+    <comment>{1} is the team.</comment>
+  </data>
+  <data name="QueryMoveOutOfTeam_other" xml:space="preserve">
+    <value>Everyone else in {1} loses them.</value>
+    <comment>{1} is the team.</comment>
+  </data>
+  <data name="QueryMoveBetweenTeams_one" xml:space="preserve">
+    <value>Everyone in {0} can see it. Everyone in {1} who isn't in {0} loses it.</value>
+    <comment>{0} is the team it goes to, {1} the one it leaves.</comment>
+  </data>
+  <data name="QueryMoveBetweenTeams_other" xml:space="preserve">
+    <value>Everyone in {0} can see them. Everyone in {1} who isn't in {0} loses them.</value>
+    <comment>{0} is the team they go to, {1} the one they leave.</comment>
+  </data>
+  <data name="QueryMoveFolderQueries_one" xml:space="preserve">
+    <value>{0:N0} query goes with the folder.</value>
+  </data>
+  <data name="QueryMoveFolderQueries_other" xml:space="preserve">
+    <value>{0:N0} queries go with the folder.</value>
+  </data>
+  <data name="QueryMoveFoldersQueries_one" xml:space="preserve">
+    <value>{0:N0} query in the folders goes with them.</value>
+  </data>
+  <data name="QueryMoveFoldersQueries_other" xml:space="preserve">
+    <value>{0:N0} queries in the folders go with them.</value>
+  </data>
+  <data name="QueryMoveHiddenAlone" xml:space="preserve">
+    <value>It's from another connection and isn't shown here.</value>
+    <comment>After "1 query goes with the folder."</comment>
+  </data>
+  <data name="QueryMoveHidden_one" xml:space="preserve">
+    <value>{0:N0} of them is from another connection and isn't shown here.</value>
+    <comment>After "12 queries go with the folder."</comment>
+  </data>
+  <data name="QueryMoveHidden_other" xml:space="preserve">
+    <value>{0:N0} of them are from other connections and aren't shown here.</value>
+    <comment>After "12 queries go with the folder."</comment>
+  </data>
+  <data name="QueryMoveCreatesKeys" xml:space="preserve">
+    <value>This also creates the team's keys. Teammates see the library once you or an admin confirms them.</value>
+  </data>
+  <data name="QueryMoveAction" xml:space="preserve">
+    <value>Move</value>
+    <comment>The button that moves saved queries to a team or to My Queries.</comment>
+  </data>
+  <data name="QueryMoveMark_Moving" xml:space="preserve">
+    <value>Moving</value>
+    <comment>Beside a query or folder that is on its way.</comment>
+  </data>
+  <data name="QueryMoveMark_Paused" xml:space="preserve">
+    <value>Move paused</value>
+    <comment>Beside a query or folder that waits for something to go on.</comment>
+  </data>
+  <data name="QueryMoveMark_TwoVersions" xml:space="preserve">
+    <value>Two versions</value>
+    <comment>Beside a query or folder that changed in one place while it moved.</comment>
+  </data>
+  <data name="QueryMoveMark_NotMoved" xml:space="preserve">
+    <value>Not moved</value>
+  </data>
+  <data name="QueryMoveMark_PutBack" xml:space="preserve">
+    <value>Put back</value>
+  </data>
+  <data name="QueryMoveNotice_NotFinished" xml:space="preserve">
+    <value>“{0}” hasn't finished moving</value>
+    <comment>{0} is a query or folder.</comment>
+  </data>
+  <data name="QueryMoveNotice_TwoVersions" xml:space="preserve">
+    <value>“{0}” has two versions</value>
+    <comment>{0} is a query or folder.</comment>
+  </data>
+  <data name="QueryMoveNotice_NotMoved" xml:space="preserve">
+    <value>“{0}” wasn't moved</value>
+    <comment>{0} is a query or folder.</comment>
+  </data>
+  <data name="QueryMoveNotice_PutBack" xml:space="preserve">
+    <value>“{0}” was put back</value>
+    <comment>{0} is a query or folder.</comment>
+  </data>
+  <data name="QueryMoveDetails" xml:space="preserve">
+    <value>Details...</value>
+  </data>
+  <data name="QueryMoveRefusedTitle_one" xml:space="preserve">
+    <value>{0:N0} item wasn't moved</value>
+  </data>
+  <data name="QueryMoveRefusedTitle_other" xml:space="preserve">
+    <value>{0:N0} items weren't moved</value>
+  </data>
+  <data name="QueryMoveKeptBothTitle" xml:space="preserve">
+    <value>Kept in both places</value>
+  </data>
+  <data name="QueryMoveKeptBothMessage" xml:space="preserve">
+    <value>The other copy was changed meanwhile, so nothing was deleted.</value>
+  </data>
+  <data name="QueryMoveWaitsTitle" xml:space="preserve">
+    <value>Not moved yet</value>
+  </data>
+  <data name="QueryMoveElsewhereTitle" xml:space="preserve">
+    <value>Moved to My Queries</value>
+  </data>
+  <data name="QueryCopyElsewhereTitle" xml:space="preserve">
+    <value>Copied to My Queries</value>
+  </data>
+  <data name="QueryMoveElsewhereMessage" xml:space="preserve">
+    <value>It shows with the connection it belongs to.</value>
+  </data>
+  <data name="QueryMoveWaitingMessage" xml:space="preserve">
+    <value>TablePro finishes the move by itself.</value>
+  </data>
+  <data name="QueryMoveBothStay" xml:space="preserve">
+    <value>Both copies stay.</value>
+  </data>
+  <data name="QueryMoveStop" xml:space="preserve">
+    <value>Stop trying</value>
+  </data>
+  <data name="QueryMoveStopMessage" xml:space="preserve">
+    <value>Stopping leaves both copies.</value>
+  </data>
+  <data name="QueryMoveKeepTitle" xml:space="preserve">
+    <value>Which “{0}” do you want to keep?</value>
+    <comment>{0} is a query or folder.</comment>
+  </data>
+  <data name="QueryMoveKeepLead" xml:space="preserve">
+    <value>It was changed in one place while it moved.</value>
+  </data>
+  <data name="QueryMoveKeepLeadBoth" xml:space="preserve">
+    <value>It was changed in both places while it moved.</value>
+  </data>
+  <data name="QueryMoveKeepAgain" xml:space="preserve">
+    <value>One of them just changed. Check them again.</value>
+  </data>
+  <data name="QueryMoveKeepIn" xml:space="preserve">
+    <value>Keep in {0}</value>
+    <comment>{0} is My Queries or a team.</comment>
+  </data>
+  <data name="QueryMoveKeepsBoth" xml:space="preserve">
+    <value>If you keep the one in {0}, {1} keeps its copy too.</value>
+    <comment>{0} and {1} are My Queries or teams.</comment>
+  </data>
+  <data name="QueryMoveNewerFields" xml:space="preserve">
+    <value>A newer version of TablePro added details that My Queries can't hold.</value>
+  </data>
+  <data name="QueryMoveCode_seat_required" xml:space="preserve">
+    <value>You need a seat on this team to change its library.</value>
+  </data>
+  <data name="QueryMoveCode_not_writable" xml:space="preserve">
+    <value>Only the team's owner, admins and editors can change its library.</value>
+  </data>
+  <data name="QueryMoveCode_id_case_collision" xml:space="preserve">
+    <value>The team has two items under this id, so TablePro can't move it.</value>
+  </data>
+  <data name="QueryMoveCode_too_large" xml:space="preserve">
+    <value>This item is too large for the team library.</value>
+  </data>
+  <data name="QueryMoveCode_quota_exceeded" xml:space="preserve">
+    <value>The team library is full.</value>
+  </data>
+  <data name="TeamSaveFailedTitle" xml:space="preserve">
+    <value>Couldn't save “{0}”</value>
+    <comment>{0} is a team's query.</comment>
+  </data>
+  <data name="TeamSaveToMine" xml:space="preserve">
+    <value>Save to My Queries...</value>
+  </data>
+  <data name="TeamSaveAsNew" xml:space="preserve">
+    <value>Save as new query...</value>
+  </data>
+  <data name="TeamSaveReadOnly" xml:space="preserve">
+    <value>You can view this query, not change it.</value>
+  </data>
+  <data name="TeamSaveNeedsSeat" xml:space="preserve">
+    <value>You need a seat on this team to save this query.</value>
+  </data>
+  <data name="TeamSaveSignIn" xml:space="preserve">
+    <value>Sign in to your TablePro account to save this query.</value>
+  </data>
+  <data name="TeamSaveWaitsTitle" xml:space="preserve">
+    <value>Not sent yet</value>
+  </data>
+  <data name="TeamSaveQueued" xml:space="preserve">
+    <value>Your changes stay on this computer until the team library answers.</value>
+  </data>
   <data name="CloseSavedQueriesButton.Label" xml:space="preserve">
     <value>Close saved queries</value>
   </data>
@@ -10039,9 +10285,6 @@ New fingerprint: {2}</value>
   <data name="TeamShowMyWordsButton" xml:space="preserve">
     <value>Show my words...</value>
   </data>
-  <data name="TeamLibraryHeader.Text" xml:space="preserve">
-    <value>Team Library</value>
-  </data>
   <data name="TeamPublishToTeamButton.Content" xml:space="preserve">
     <value>Publish to team...</value>
   </data>
@@ -10090,6 +10333,14 @@ New fingerprint: {2}</value>
   <data name="TeamPublished_other" xml:space="preserve">
     <value>Published {0:N0} changes to the team library.</value>
     <comment>{0} is the number of changes.</comment>
+  </data>
+  <data name="TeamPublishLeftOut_one" xml:space="preserve">
+    <value>{0:N0} item was left out because a move has it.</value>
+    <comment>{0} is a count</comment>
+  </data>
+  <data name="TeamPublishLeftOut_other" xml:space="preserve">
+    <value>{0:N0} items were left out because a move has them.</value>
+    <comment>{0} is a count</comment>
   </data>
   <data name="TeamPublishConflicts_one" xml:space="preserve">
     <value>{0:N0} change conflicts with the team's version. Choose which one the team library keeps.</value>
@@ -10278,10 +10529,6 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamDiscardButton" xml:space="preserve">
     <value>Discard</value>
-  </data>
-  <data name="TeamQueriesName" xml:space="preserve">
-    <value>Queries of {0}</value>
-    <comment>{0} is the team's name.</comment>
   </data>
   <data name="TeamNoQueries" xml:space="preserve">
     <value>No saved queries in this team yet.</value>
@@ -10480,7 +10727,7 @@ New fingerprint: {2}</value>
     <value>Rotate the team key?</value>
   </data>
   <data name="TeamRotateMessage" xml:space="preserve">
-    <value>Every confirmed member gets the new key. New passwords for this team can be saved again once it is done.</value>
+    <value>Everyone marked Confirmed gets the new key. A lost computer may have confirmed someone, so check who is marked Confirmed first. New passwords for this team can be saved again once it's done.</value>
   </data>
   <data name="TeamRotateWithoutTitle" xml:space="preserve">
     <value>Rotate the team key without {0}?</value>
@@ -13529,5 +13776,53 @@ New fingerprint: {2}</value>
   </data>
   <data name="TitleBarTabs.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Tabs</value>
+  </data>
+  <data name="AutoRefreshTableButton.Label" xml:space="preserve">
+    <value>Auto refresh</value>
+  </data>
+  <data name="AutoRefreshTableButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Reload this table on a timer</value>
+  </data>
+  <data name="MenuAutoRefresh.Text" xml:space="preserve">
+    <value>Auto refresh</value>
+  </data>
+  <data name="MenuAutoRefresh.AccessKey" xml:space="preserve">
+    <value>A</value>
+  </data>
+  <data name="TableAutoRefreshOff" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="TableAutoRefreshFiveSeconds" xml:space="preserve">
+    <value>Every 5 seconds</value>
+  </data>
+  <data name="TableAutoRefreshTenSeconds" xml:space="preserve">
+    <value>Every 10 seconds</value>
+  </data>
+  <data name="TableAutoRefreshThirtySeconds" xml:space="preserve">
+    <value>Every 30 seconds</value>
+  </data>
+  <data name="TableAutoRefreshOneMinute" xml:space="preserve">
+    <value>Every minute</value>
+  </data>
+  <data name="TableAutoRefreshFiveMinutes" xml:space="preserve">
+    <value>Every 5 minutes</value>
+  </data>
+  <data name="TableAutoRefreshPauseDisconnected" xml:space="preserve">
+    <value>Auto refresh waits until the connection is back.</value>
+  </data>
+  <data name="TableAutoRefreshPauseOpenTransaction" xml:space="preserve">
+    <value>Auto refresh waits while a transaction is open.</value>
+  </data>
+  <data name="TableAutoRefreshPauseUnsavedChanges" xml:space="preserve">
+    <value>Auto refresh waits while there are unsaved changes.</value>
+  </data>
+  <data name="TableAutoRefreshPauseEditing" xml:space="preserve">
+    <value>Auto refresh waits while a cell is being edited.</value>
+  </data>
+  <data name="TableAutoRefreshPauseLoading" xml:space="preserve">
+    <value>Auto refresh waits while rows load.</value>
+  </data>
+  <data name="TableAutoRefreshPauseUnkeyedSelection" xml:space="preserve">
+    <value>Auto refresh waits while rows are selected in a table without a primary key.</value>
   </data>
 </root>
