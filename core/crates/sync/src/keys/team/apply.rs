@@ -546,6 +546,12 @@ impl KeyService {
             return Ok(());
         }
         self.end_unconfirmable_stop(team, &roster).await?;
+        {
+            let mut txn = self.begin().await?;
+            if self.second_change_waits(&mut *txn).await? {
+                return Ok(());
+            }
+        }
         if self.own_account_in_team_missing(team).await? {
             self.publish_certificates(team, false).await?;
         }

@@ -358,6 +358,7 @@ The threats are in the [sync threat model](../security/sync-threat-model.md).
 | `sync.team_library.conversion_stalled` | client | The server asks for a row this run already sealed, or a row's write never lands |
 | `sync.team_library.left_in_the_clear` | client | The server calls the team `sealed` and still serves a live item in the clear |
 | `sync.team_library.key_stopped`, `sync.team_library.key_ended` | client | An item write on a device whose team key stopped or ended (0056) |
+| `sync.team_library.item_unreadable` | client | An item edit on a device that holds the team key and can't open the team's copy of that item, as after a stop it came out of past the version that copy is under (0051, Account keys after a restore). The edit waits |
 | `sync.team_library.not_confirmed` | client | An item write from a device that does not hold TK |
 | `sync.team_library.not_writable` | client | An unsent item edit of an account whose role no longer writes |
 | `sync.team_library.rotation_due` | client | An item write while the team is `rotation_due`, as for envelopes today |

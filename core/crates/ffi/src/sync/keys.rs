@@ -352,6 +352,7 @@ pub struct StoppedDeviceInfo {
     pub version: u32,
     // This account held that version, so the app offers to confirm the device again by rotating.
     pub can_reconfirm: bool,
+    pub confirmed_again: bool,
 }
 
 // One envelope a removed party could read (core ADR 0056, Old data). `connection` is the parent's id when the parent is
@@ -458,6 +459,7 @@ pub(crate) fn team_keys_info(keys: TeamKeys, names: &Names, me: AccountId) -> Te
                     device: stopped.device.0,
                     version: stopped.version.get(),
                     can_reconfirm: stopped.can_reconfirm,
+                    confirmed_again: stopped.confirmed_again,
                 }
             })
             .collect(),

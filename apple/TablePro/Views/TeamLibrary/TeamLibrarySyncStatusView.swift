@@ -99,7 +99,7 @@ internal enum TeamLibrarySyncDescription {
             return String(format: String(localized: "%@ TablePro tries again shortly."), TeamLibraryPublishing.failureText(failure))
         case .signedOut, .licenseKeySignIn, .unreadable, .writeForbidden, .licenseExpired, .refused, .deletePending,
              .stateUnreadable, .encryptionOff, .noTeamKey, .keysNotCreated, .notConfirmed, .approvalNeeded, .rotationDue,
-             .keyStopped, .keyEnded, .updateNeeded, .sealingUndone, .serverTooOld, .unavailable:
+             .keyStopped, .keyEnded, .updateNeeded, .itemUnreadable, .sealingUndone, .serverTooOld, .unavailable:
             return TeamLibraryPublishing.failureText(failure)
         }
     }

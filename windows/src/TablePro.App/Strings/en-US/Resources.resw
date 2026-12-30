@@ -9262,6 +9262,9 @@ New fingerprint: {2}</value>
   <data name="Error_sync_team_library_no_team_key" xml:space="preserve">
     <value>This team has no keys yet. Its owner creates them under Settings &gt; Sync &gt; Team keys.</value>
   </data>
+  <data name="Error_sync_team_library_item_unreadable" xml:space="preserve">
+    <value>This computer can't open the team's copy of an item you changed. Ask a teammate to change that item and save it.</value>
+  </data>
   <data name="Error_sync_team_library_sealing_undone" xml:space="preserve">
     <value>The server says this team is no longer encrypted, so TablePro sends it nothing.</value>
   </data>
@@ -10503,6 +10506,10 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamStoppedAt" xml:space="preserve">
     <value>Stopped at version {0:N0}</value>
+    <comment>{0} is the team key's version.</comment>
+  </data>
+  <data name="TeamStoppedConfirmedAgain" xml:space="preserve">
+    <value>Stopped at version {0:N0}. You confirmed it again. If it stays here after it syncs, replace your recovery key.</value>
     <comment>{0} is the team key's version.</comment>
   </data>
   <data name="TeamStoppedAtOthers" xml:space="preserve">
