@@ -52,6 +52,11 @@ fn placed<'a>(connections: &'a [Placed], id: &str) -> Option<&'a Placed> {
         .find(|connection| library_ids_match(&connection.id, id))
 }
 
+pub(in crate::service) struct UnsentPassword {
+    pub(in crate::service) connection: String,
+    pub(super) envelopes: Vec<String>,
+}
+
 // The value both sides last had of envelope `id`, None when the team's is still it. A copy from before a removal says it
 // too, once the team has a password again.
 fn agreed_of<'a>(local: &'a TeamLibraryLocal, id: &str, theirs: Option<&Value>) -> Option<Option<&'a Value>> {
@@ -196,6 +201,59 @@ impl ServiceSync {
             held.retain(|envelope| live.get(&envelope.id) != Some(&envelope.fields));
         }
         Ok(held)
+    }
+
+    // The connections here with a password this device set or cleared and the team does not have so yet. One a policy
+    // took from the team is no save (0051).
+    pub(in crate::service) async fn unsent_passwords(
+        &self,
+        scope: ScopeName,
+    ) -> Result<Vec<UnsentPassword>, SyncError> {
+        if self.readable().is_err() {
+            return Ok(Vec::new());
+        }
+        let connections = self.team_connections(scope).await?;
+        let taken = self.taken_by_policy(scope).await?;
+        let mut envelopes: Vec<String> = self
+            .unsent_envelopes(scope)
+            .await?
+            .into_iter()
+            .map(|held| held.id)
+            .collect();
+        envelopes.retain(|id| !taken.contains(id));
+        if self.categories().syncs(Kind::SecretEnvelope) {
+            let here: HashSet<String> = self
+                .team_envelopes(scope)
+                .await?
+                .into_iter()
+                .map(|held| held.id)
+                .collect();
+            let skipped = self.skipped(scope).await?;
+            let waiting = skipped.get(&KindName::of(Kind::SecretEnvelope));
+            envelopes.extend(self.live_envelopes(scope).await?.into_keys().filter(|id| {
+                !here.contains(id)
+                    && waiting.is_none_or(|waiting| !waiting.contains(id))
+                    && connection_of(id).is_some_and(|(connection, _)| connections.in_team(connection))
+            }));
+        }
+        let mut out: Vec<UnsentPassword> = Vec::new();
+        for id in envelopes {
+            let Some((connection, _)) = connection_of(&id).filter(|(connection, _)| connections.is_here(connection))
+            else {
+                continue;
+            };
+            match out
+                .iter_mut()
+                .find(|held| library_ids_match(&held.connection, connection))
+            {
+                Some(held) => held.envelopes.push(id),
+                None => out.push(UnsentPassword {
+                    connection: connection.to_owned(),
+                    envelopes: vec![id],
+                }),
+            }
+        }
+        Ok(out)
     }
 
     pub(super) async fn open_here(

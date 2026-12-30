@@ -100,7 +100,10 @@ impl ServiceSync {
     // scope row goes first, so a rejoin starts from a snapshot and never resumes a cursor past items no longer here.
     async fn drop_unreached(&self, session: &Session, reached: &[ScopeName]) -> Result<(), SyncError> {
         for scope in self.known_teams(session).await? {
-            if reached.contains(&scope) || !self.team_diff(scope).await?.is_empty() {
+            if reached.contains(&scope)
+                || !self.team_diff(scope).await?.is_empty()
+                || !self.unsent_passwords(scope).await?.is_empty()
+            {
                 continue;
             }
             if !self.team_local(scope).await?.imports.is_empty() {

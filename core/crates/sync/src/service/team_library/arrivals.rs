@@ -17,7 +17,7 @@ use super::placed::{self, Placed, inside, personal_kind};
 use super::plan::{Planned, kind_of};
 use super::secrets::EnvelopeWrites;
 use super::unsent::Unsent;
-use super::{UnsentState, writes};
+use super::{UnsentState, listed, writes};
 use crate::api::adapter::LocalChange;
 use crate::api::error::{AdapterError, SyncError};
 use crate::api::ids::{KindName, RecordKey, ScopeName};
@@ -581,7 +581,10 @@ impl ServiceSync {
                 Some(info) => info.role,
                 None => return Ok(Reach::Lost),
             },
-            None => self.scope_row(scope).await?.and_then(|row| row.role),
+            None => match self.scope_row(scope).await? {
+                Some(row) if !listed(&row) => return Ok(Reach::Lost),
+                row => row.and_then(|row| row.role),
+            },
         };
         if pulled.is_some_and(|pulled| !pulled.contains(&scope)) || !self.team_pulled(scope).await? {
             return Ok(Reach::Unread);

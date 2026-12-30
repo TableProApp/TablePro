@@ -20,7 +20,7 @@ use super::placed::Placed;
 use super::plan::{Plan, Planned, TeamView, kind_of, same_item, secret_targets};
 use super::secrets::{EnvelopeWrites, drop_kept};
 use super::unsent::{Unsent, settled};
-use super::writes;
+use super::{listed, writes};
 use crate::adapters::approval::{self, Contest, split_under};
 use crate::adapters::conflict::{contested, left_open, overlay};
 use crate::api::control::PassReason;
@@ -185,6 +185,9 @@ impl ServiceSync {
             }
             (None, Some(error)) if retryable(error) => {
                 let row = self.scope_row(scope).await?.ok_or_else(|| error.clone())?;
+                if !listed(&row) {
+                    return Err(TeamLibraryError::UnknownTeam.into());
+                }
                 Writer {
                     role: row.role,
                     policies: row.policies,

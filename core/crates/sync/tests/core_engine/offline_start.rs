@@ -8,12 +8,16 @@ use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::team_library::{TeamItemRef, TeamLibraryControl, TeamPublish, UnsentState};
 use tablepro_sync::api::transport::TransportError;
+use tablepro_sync_testing::service::Policies;
 
 use super::device::Device;
-use super::envelope_life::{answer, everyone_catches_up, everyone_has, passwords, setting, shop_world};
+use super::envelope_life::{
+    answer, clearing, everyone_catches_up, everyone_has, held_here, passwords, setting, shop_world,
+};
 use super::team_encryption::{pushes, settle, turn_on};
 use super::team_library_sealed::{
-    FIRST, QUERY, SECOND, World, connection, id, publish, publish_connection, query, sql, unsealed_world, unsent,
+    CONNECTION, FIRST, QUERY, SECOND, World, connection, id, problem, publish, publish_connection, query, sql,
+    unsealed_world, unsent,
 };
 
 async fn started_offline(device: Device) -> Device {
@@ -99,6 +103,33 @@ enum Refusal {
     Lapsed,
 }
 
+fn refuse(world: &World, refusal: Refusal) {
+    let (server, editor) = (&world.server, world.editor.account);
+    match refusal {
+        Refusal::Viewer => server.set_role(world.team, editor, Some(Role::Member)),
+        Refusal::Removed => server.set_role(world.team, editor, None),
+        Refusal::Lapsed => server.set_lapsed(true),
+    }
+}
+
+async fn assert_told(world: &World, refusal: Refusal, case: &str) {
+    let statuses = world.editor.sync.team_scope_status().await.unwrap();
+    let status = statuses.iter().find(|status| status.team == world.team);
+    match refusal {
+        Refusal::Viewer => {
+            let status = status.unwrap();
+            assert!(status.write_forbidden, "{case}");
+            assert_eq!(
+                status.problem.as_deref(),
+                Some("sync.team_library.not_writable"),
+                "{case}"
+            );
+        }
+        Refusal::Removed => assert!(status.is_none(), "{case}"),
+        Refusal::Lapsed => assert!(status.unwrap().pull_only, "{case}"),
+    }
+}
+
 #[tokio::test]
 async fn what_the_server_refuses_once_it_answers_stays_here_and_reaches_no_teammate() {
     for encrypted in [false, true] {
@@ -106,19 +137,14 @@ async fn what_the_server_refuses_once_it_answers_stays_here_and_reaches_no_teamm
             let case = format!("encrypted {encrypted}, {refusal:?}");
             let world = edited_offline(encrypted).await;
             let (before, pushed) = (rows(&world), pushes(&world.editor, &world));
-            match refusal {
-                Refusal::Viewer => world
-                    .server
-                    .set_role(world.team, world.editor.account, Some(Role::Member)),
-                Refusal::Removed => world.server.set_role(world.team, world.editor.account, None),
-                Refusal::Lapsed => world.server.set_lapsed(true),
-            }
+            refuse(&world, refusal);
 
             world.editor.wire.set_offline(false);
             for _ in 0..2 {
                 world.editor.try_pass().await.ok();
             }
 
+            assert_told(&world, refusal, &case).await;
             assert_eq!(rows(&world), before, "{case}");
             assert_eq!(pushes(&world.editor, &world), pushed, "{case}");
             assert_kept(&world).await;
@@ -187,6 +213,141 @@ async fn an_offline_start_keeps_no_edit_the_last_pull_did_not_allow() {
     assert_eq!((unsent(&world.viewer).await, unsent(&newcomer).await), (0, 0));
 }
 
+#[tokio::test]
+async fn a_password_alone_that_the_server_no_longer_takes_is_listed_until_it_goes_up() {
+    for encrypted in [false, true] {
+        for cleared in [false, true] {
+            for refusal in [Refusal::Viewer, Refusal::Removed, Refusal::Lapsed] {
+                let case = format!("encrypted {encrypted}, cleared {cleared}, {refusal:?}");
+                let mut world = shop_world(encrypted).await;
+                world.editor = started_offline(world.editor).await;
+                let secrets = if cleared { clearing() } else { setting("typed") };
+                let saved = publish_connection(&world.editor, world.team, connection("Shop", 5432, secrets)).await;
+                assert_eq!((saved.edits, saved.unsent), (1, 1), "{case}");
+                let mine = if cleared { vec![] } else { vec!["typed"] };
+                let before = rows(&world);
+                refuse(&world, refusal);
+
+                world.editor.wire.set_offline(false);
+                for _ in 0..2 {
+                    world.editor.try_pass().await.ok();
+                }
+
+                assert_told(&world, refusal, &case).await;
+                assert_eq!(rows(&world), before, "{case}");
+                let edits = world.editor.sync.unsent_team_edits().await.unwrap();
+                assert_eq!(edits.len(), 1, "{case}, {edits:?}");
+                assert_eq!(edits[0].item.id, id(CONNECTION), "{case}");
+                let refused = matches!(edits[0].state, UnsentState::Refused { .. });
+                assert_eq!(refused, refusal == Refusal::Removed, "{case}, {edits:?}");
+
+                world.server.set_lapsed(false);
+                world
+                    .server
+                    .set_role(world.team, world.editor.account, Some(Role::Editor));
+                world.server.set_rotation_due(world.team, false);
+                if refusal != Refusal::Removed {
+                    everyone_catches_up(&world).await;
+                    assert_eq!(passwords(&world.owner, &world).await, mine, "{case}");
+                    assert_eq!(unsent(&world.editor).await, 0, "{case}");
+                }
+            }
+        }
+    }
+}
+
+// A viewer saved none, whatever happens to the team's.
+#[tokio::test]
+async fn a_viewer_has_no_unsent_password_of_a_teammate_s_change_or_of_a_policy() {
+    for encrypted in [false, true] {
+        let world = shop_world(encrypted).await;
+        let clean = async |step: &str| {
+            world.viewer.pass().await;
+            assert_eq!(unsent(&world.viewer).await, 0, "encrypted {encrypted}, {step}");
+            assert_eq!(
+                problem(&world.viewer, world.team).await,
+                None,
+                "encrypted {encrypted}, {step}"
+            );
+        };
+        publish_connection(&world.owner, world.team, connection("Shop", 7000, setting("typed"))).await;
+        clean("a move to review").await;
+        world.server.set_policies(Policies {
+            password_sync: false,
+            ..Policies::default()
+        });
+        clean("passwords off").await;
+        clean("the pass after").await;
+
+        world.server.set_role(world.team, world.viewer.account, None);
+        world.viewer.pass().await;
+        assert!(held_here(&world.viewer, &world).is_none(), "encrypted {encrypted}");
+    }
+}
+
+#[tokio::test]
+async fn a_password_discarded_after_a_removal_takes_the_team_with_it() {
+    let world = shop_world(true).await;
+    world.editor.wire.cut_next_push();
+    publish_connection(&world.editor, world.team, connection("Shop", 5432, setting("typed"))).await;
+    refuse(&world, Refusal::Removed);
+    world.editor.pass().await;
+    assert_eq!(unsent(&world.editor).await, 1);
+
+    world.editor.sync.discard_team_edits(Some(world.team)).await.unwrap();
+    world.editor.pass().await;
+
+    assert_eq!(unsent(&world.editor).await, 0);
+    assert!(held_here(&world.editor, &world).is_none());
+}
+
+#[tokio::test]
+async fn a_team_that_removed_the_person_takes_no_new_edit_after_an_offline_start() {
+    for encrypted in [false, true] {
+        let mut world = edited_offline(encrypted).await;
+        refuse(&world, Refusal::Removed);
+        world.editor.wire.set_offline(false);
+        world.editor.pass().await;
+        world.editor = started_offline(world.editor).await;
+
+        let refused = save_orders(&world.editor, &world, "select 21").await.unwrap_err();
+
+        assert_eq!(
+            refused.code(),
+            "sync.team_library.unknown_team",
+            "encrypted {encrypted}"
+        );
+        assert_kept(&world).await;
+        assert!(world.editor.sync.team_library().await.unwrap().is_empty());
+        let edits = world.editor.sync.unsent_team_edits().await.unwrap();
+        let refused = |state: &UnsentState| matches!(state, UnsentState::Refused { .. });
+        assert!(edits.iter().all(|edit| refused(&edit.state)), "{edits:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_server_that_answers_only_with_a_failure_keeps_the_edit_too() {
+    let busy = TransportError::RateLimited { retry_after_ms: None };
+    let down = TransportError::Server {
+        status: 502,
+        code: "bad_gateway".to_owned(),
+        retry_after_ms: None,
+    };
+    for error in [busy, down] {
+        let mut world = shop_world(true).await;
+        world.editor = world.editor.restarted().await;
+        for _ in 0..2 {
+            world.server.fail_next(error.clone());
+        }
+
+        let saved = save_orders(&world.editor, &world, "select 20").await.unwrap();
+
+        assert_eq!((saved.unsent, saved.problem.as_deref()), (1, Some(error.code())));
+        everyone_catches_up(&world).await;
+        assert_eq!(sql(&world.owner, world.team, SECOND).as_deref(), Some("select 20"));
+    }
+}
+
 // The last pull speaks only for a server that did not answer.
 #[tokio::test]
 async fn a_refusal_at_the_start_is_told_and_keeps_nothing() {
@@ -213,6 +374,8 @@ async fn the_first_item_of_a_library_waits_for_encryption_and_never_goes_up_in_t
     world.editor.pass().await;
     assert!(world.server.stored(world.scope(), QUERY, &id(SECOND)).is_none());
     assert_eq!(unsent(&world.editor).await, 1);
+    let told = problem(&world.editor, world.team).await;
+    assert_eq!(told.as_deref(), Some("sync.team_library.encryption_off"));
 
     world.server.set_step_up(&world.owner.row, true);
     world.owner.pass().await;
