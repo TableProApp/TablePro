@@ -16,6 +16,7 @@ mod service_facts;
 mod status;
 #[cfg(test)]
 mod tests;
+mod unproven;
 mod write;
 
 use async_trait::async_trait;
@@ -30,6 +31,7 @@ use tablepro_keys::scope_key::{KeyRef, Start};
 
 pub(crate) use self::apply::{RefusedRotation, TeamJudged};
 use self::book::TeamBook;
+use self::write::Confirmed;
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::key_flows::{
@@ -61,7 +63,23 @@ impl TeamFlows for KeyService {
 
     async fn confirm_member(&self, team: TeamId, account: AccountId) -> Result<(), SyncError> {
         let _serial = self.serialized().await;
-        self.confirm(team, account).await
+        let confirmed = self.confirm(team, account).await?;
+        if confirmed == Confirmed::Stays {
+            return Ok(());
+        }
+        let Err(error) = self.rotate(team, &self.owed_marks(team).await?).await else {
+            return Ok(());
+        };
+        tracing::debug!(
+            code = error.code(),
+            "the rotation the last confirmation ended the wait for goes up again next pass"
+        );
+        self.hooks().pass_soon();
+        if confirmed == Confirmed::Owed {
+            Err(error)
+        } else {
+            Ok(())
+        }
     }
 
     // A removal's marks this device still owes the team are left out too, so a rotation by hand never gives them the
@@ -124,6 +142,12 @@ impl TeamFlows for KeyService {
     async fn team_writing_version(&self, team: TeamId) -> Result<Version, SyncError> {
         let _serial = self.serialized().await;
         self.team_sealing_version(team).await
+    }
+
+    async fn team_holding_version(&self, team: TeamId) -> Result<Version, SyncError> {
+        let _serial = self.serialized().await;
+        let mut txn = self.begin().await?;
+        Ok(self.holding_book(&mut *txn, team).await?.1)
     }
 
     async fn seal_team_envelope(
@@ -189,7 +213,7 @@ impl TeamFlows for KeyService {
     async fn team_rotation_blocked(&self, team: TeamId) -> Result<bool, SyncError> {
         let _serial = self.serialized().await;
         let mut txn = self.begin().await?;
-        self.rotation_needs_update(&mut *txn, team).await
+        Ok(self.rotation_needs_update(&mut *txn, team).await? || self.waits_or_owes(&mut *txn, team).await?)
     }
 
     async fn open_team_records(&self, team: TeamId, records: Vec<RecordToOpen>) -> Result<OpenedRecords, SyncError> {
@@ -206,7 +230,13 @@ impl KeyService {
             Some(Row::KeyVersion(row)) => Some(row),
             _ => None,
         };
+        let version = row.as_ref().map(|row| row.version);
         let mut book = TeamBook::new(self.origin().clone(), team, self.account(), row);
+        if let Some(Row::TeamJoin(join)) = txn.get(&RowKey::TeamJoin(team)).await?
+            && Some(join.version) == version
+        {
+            book = book.with_unproven(&join.unproven);
+        }
         for kind in [KeyKind::Version, KeyKind::Ring, KeyKind::Wrap] {
             for held in self.held_objects(txn, scope, kind).await? {
                 // An object of another team or purpose was refused when it came and is never one of this team's.
@@ -441,7 +471,9 @@ impl KeyService {
             }
             _ => false,
         };
-        if reported && !still_reported {
+        let moved = before.is_none_or(|before| before.version != row.version);
+        let waited = moved && self.end_wait(&mut *txn, team).await?;
+        if (reported || waited) && !still_reported {
             txn.put(Row::KeyPending(KeyPendingRow {
                 flow: PendingFlow::StopWithdrawal { team },
                 state: Vec::new(),

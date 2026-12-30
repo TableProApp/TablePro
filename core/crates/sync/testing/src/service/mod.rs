@@ -182,8 +182,14 @@ pub(crate) struct State {
     pub(crate) scopes: BTreeMap<ScopeOwner, ScopeData>,
     pub(crate) teams: BTreeMap<TeamId, Team>,
     pub(crate) idempotency: HashMap<(ScopeOwner, AccountId, String), StoredAnswer>,
-    // Each device row's approved DSK: the key device it holds, certified at the current `av`.
+    // Each device row's DSK a test approved, whatever certificates the scope holds.
     pub(crate) approved: HashMap<DeviceRowId, [u8; 32]>,
+    // The DSK of the key device each row holds, as an approval, a genesis, a recovery or an activation gave it.
+    pub(crate) bound: HashMap<DeviceRowId, [u8; 32]>,
+    // The `av` each account's own change sets reached; a planted certificate raises none.
+    pub(crate) current_av: HashMap<AccountId, u32>,
+    // An approval's change set needs no request, for a test that builds the approval by hand.
+    pub(crate) unasked_approvals: bool,
     // Each DSK a row of the account took, kept once the row signs out, is removed or takes another, as the server's
     // `device_key_devices` keeps key devices.
     pub(crate) taken: HashSet<(AccountId, [u8; 32])>,
@@ -211,6 +217,34 @@ pub(crate) struct State {
 }
 
 impl State {
+    // The DSK under which the row's calls are approved: a test's word, or the key device the row holds while the
+    // account's current `av` certifies it (0051, Approved).
+    pub(crate) fn approved_dsk(&self, row: &DeviceRowId) -> Option<[u8; 32]> {
+        if let Some(dsk) = self.approved.get(row) {
+            return Some(*dsk);
+        }
+        let (dsk, account) = (self.bound.get(row)?, self.rows.get(row)?);
+        push::certified_now(self, *account, dsk).then_some(*dsk)
+    }
+
+    // The DSK of the key device the row holds, certified now or not.
+    pub(crate) fn held_dsk(&self, row: &DeviceRowId) -> Option<[u8; 32]> {
+        self.approved.get(row).or_else(|| self.bound.get(row)).copied()
+    }
+
+    pub(crate) fn bind_row(&mut self, row: DeviceRowId, dsk: [u8; 32]) {
+        if let Some(account) = self.rows.get(&row).copied() {
+            self.taken.insert((account, dsk));
+        }
+        self.approved.remove(&row);
+        self.bound.insert(row, dsk);
+    }
+
+    pub(crate) fn release(&mut self, row: &DeviceRowId) {
+        self.approved.remove(row);
+        self.bound.remove(row);
+    }
+
     pub(crate) fn epoch(&self) -> EpochId {
         self.lineage.last().map_or(EpochId(Uuid::nil()), |epoch| epoch.id)
     }
@@ -294,6 +328,9 @@ impl FakeServer {
             teams: BTreeMap::new(),
             idempotency: HashMap::new(),
             approved: HashMap::new(),
+            bound: HashMap::new(),
+            current_av: HashMap::new(),
+            unasked_approvals: false,
             taken: HashSet::new(),
             removed_rows: HashSet::new(),
             stopped: BTreeMap::new(),
@@ -496,6 +533,11 @@ impl FakeServer {
         state.open_epoch()
     }
 
+    // Serves an older copy of the database as it is, its epoch included, as a proxy that points back at it does.
+    pub fn serve_again(&self, backup: &Backup) {
+        *self.lock() = backup.0.clone();
+    }
+
     pub fn add_team(&self, team: TeamId, members: &[(AccountId, Role)]) {
         self.lock().teams.insert(
             team,
@@ -559,24 +601,31 @@ impl FakeServer {
     // The device row holds a key device whose DSK is `dsk`, certified at the current `av`.
     pub fn approve(&self, device_row: &DeviceRowId, dsk: [u8; 32]) {
         let mut state = self.lock();
+        if state.approved_dsk(device_row) == Some(dsk) {
+            return;
+        }
         if let Some(account) = state.rows.get(device_row).copied() {
             state.taken.insert((account, dsk));
         }
         state.approved.insert(device_row.clone(), dsk);
     }
 
+    pub fn take_unasked_approvals(&self) {
+        self.lock().unasked_approvals = true;
+    }
+
     pub fn unapprove(&self, device_row: &DeviceRowId) {
-        self.lock().approved.remove(device_row);
+        self.lock().release(device_row);
     }
 
     pub fn is_approved(&self, device_row: &DeviceRowId) -> bool {
-        self.lock().approved.contains_key(device_row)
+        self.lock().approved_dsk(device_row).is_some()
     }
 
     // An install admin removing the row from the portal: the row's device gets `device_removed` from then on.
     pub fn remove_row(&self, device_row: &DeviceRowId) {
         let mut state = self.lock();
-        state.approved.remove(device_row);
+        state.release(device_row);
         state.removed_rows.insert(device_row.clone());
         state.stopped.retain(|(_, row), _| row != device_row);
     }
@@ -804,9 +853,9 @@ impl FakeClient {
         match proof {
             Proof::None => Approval::NoProof,
             Proof::Dpop(key) => {
-                let held = state.approved.get(&self.device_row);
+                let held = state.approved_dsk(&self.device_row);
                 let public = key.0.public().ok().map(|public| public.0);
-                if held.is_some() && held.copied() == public {
+                if held.is_some() && held == public {
                     Approval::Approved
                 } else {
                     Approval::Unapproved

@@ -173,7 +173,7 @@ async fn removing_a_published_folder_moves_what_others_keep_in_it_and_leaves_tha
 async fn team_library_runs_on_a_mac_whose_personal_provider_is_icloud_or_off() {
     let server = team_server(Role::Owner);
     let dir = tempfile::tempdir().unwrap();
-    let mac = Mac::teams_only(&server, "dev_mac", dir.path()).await;
+    let mac = Mac::sync_off(&server, "dev_mac", dir.path()).await;
     let mini = Mac::new(&server, "dev_mini", dir.path()).await;
 
     let published = mac

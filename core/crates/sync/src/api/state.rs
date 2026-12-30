@@ -225,6 +225,8 @@ pub enum Table {
     SealedIds,
     // 0114: per scope, the epoch its sealed records started over in.
     SealedMarks,
+    // 0108: per team, who may hold the version the device joined at besides the holders it could count.
+    TeamJoins,
     // 0152: per team scope whose server says so, the team it belongs to and its name.
     TeamScopes,
     // Per record key: a deletion the iCloud zone sent this device, kept until the zone holds the record again.
@@ -240,7 +242,7 @@ pub enum Table {
 }
 
 impl Table {
-    pub const SYNC: [Self; 21] = [
+    pub const SYNC: [Self; 22] = [
         Self::Binding,
         Self::Scopes,
         Self::Stores,
@@ -260,6 +262,7 @@ impl Table {
         Self::SealedFloors,
         Self::SealedIds,
         Self::SealedMarks,
+        Self::TeamJoins,
         Self::TeamScopes,
         Self::ZoneDeletions,
     ];
@@ -298,6 +301,7 @@ impl Table {
             Self::SealedIds => "sealed_ids",
             Self::SealedMarks => "sealed_marks",
             Self::TeamScopes => "team_scopes",
+            Self::TeamJoins => "team_joins",
             Self::KeyObjects => "key_objects",
             Self::KeyPins => "key_pins",
             Self::KeyDevicePins => "key_device_pins",
@@ -630,6 +634,16 @@ pub struct TeamScopeRow {
     pub name: Option<String>,
 }
 
+// The accounts whose standing at `version` rests on a confirmation signed under account keys since replaced, which a
+// device with no record of the team can't tell from one a lost computer signed (0108). Empty once the person confirmed the
+// last of them, and of no use at another version.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TeamJoinRow {
+    pub team: TeamId,
+    pub version: Version,
+    pub unproven: Vec<Holder>,
+}
+
 // The one row of `moves`. `from` is None for a first upload from no provider.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MoveRow {
@@ -903,6 +917,7 @@ pub enum Row {
     SealedId(SealedIdRow),
     SealedMark(SealedMarkRow),
     TeamScope(TeamScopeRow),
+    TeamJoin(TeamJoinRow),
     KeyObject(KeyObjectRow),
     KeyPin(KeyPinRow),
     KeyDevicePin(KeyDevicePinRow),
@@ -936,6 +951,7 @@ pub enum RowKey {
     SealedId(String),
     SealedMark(ScopeName),
     TeamScope(ScopeName),
+    TeamJoin(TeamId),
     KeyObject(ScopeName, KindName, String),
     KeyPin(AccountId),
     KeyDevicePin(KeyDeviceId),
@@ -970,6 +986,7 @@ impl Row {
             Self::SealedId(row) => RowKey::SealedId(row.wire_id.clone()),
             Self::SealedMark(row) => RowKey::SealedMark(row.scope),
             Self::TeamScope(row) => RowKey::TeamScope(row.scope),
+            Self::TeamJoin(row) => RowKey::TeamJoin(row.team),
             Self::KeyObject(row) => RowKey::KeyObject(row.scope, row.kind.clone(), row.record_id.clone()),
             Self::KeyPin(row) => RowKey::KeyPin(row.account),
             Self::KeyDevicePin(row) => RowKey::KeyDevicePin(row.key_device),
@@ -1020,6 +1037,7 @@ impl RowKey {
             Self::SealedId(_) => Table::SealedIds,
             Self::SealedMark(_) => Table::SealedMarks,
             Self::TeamScope(_) => Table::TeamScopes,
+            Self::TeamJoin(_) => Table::TeamJoins,
             Self::KeyObject(..) => Table::KeyObjects,
             Self::KeyPin(_) => Table::KeyPins,
             Self::KeyDevicePin(_) => Table::KeyDevicePins,
@@ -1043,6 +1061,7 @@ impl RowKey {
             Self::Store(text) | Self::LegacyMirror(text) | Self::DeletedHistory(text) | Self::SealedId(text) => {
                 column(&mut out, text.as_bytes());
             }
+            Self::TeamJoin(team) => column(&mut out, ScopeName::Team(*team).wire().as_bytes()),
             Self::StoresKind(store, kind) => {
                 column(&mut out, store.as_bytes());
                 column(&mut out, kind.as_str().as_bytes());

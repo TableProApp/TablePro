@@ -271,6 +271,7 @@ async fn a_type_with_no_adapter_keeps_the_swift_engine_s_marks_and_is_read_whole
         journal: Journal::default(),
         events: None,
         last_account: None,
+        carrier: tablepro_sync::engine::QueryCarrier::icloud(),
     })
     .with_legacy_mirror(Arc::clone(&mirror) as Arc<dyn LegacyMirror>);
 

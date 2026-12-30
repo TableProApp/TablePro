@@ -122,6 +122,21 @@ public sealed class TeamKeysTests
         Assert.Contains($"rotate {Team} B", _calls.Calls);
     }
 
+    // After a recovery the computer can't prove who should get the next key. A newcomer who never had it holds nothing up.
+    [Fact]
+    public async Task ADueRotationNamesWhomToConfirmAgain()
+    {
+        var again = Member("B", MemberKeyStatus.AwaitingConfirmation) with { Holder = true };
+        var newcomer = Member("C", MemberKeyStatus.AwaitingConfirmation);
+        var newer = Member("D", MemberKeyStatus.UpdateNeeded) with { Holder = true };
+        var model = Model(Admin);
+        _calls.Keys = Keys(members: [again, newcomer, newer, Member("A", MemberKeyStatus.Holder)]) with { RotationDue = true };
+        await model.LoadAsync();
+
+        Assert.Equal([again, newer], model.RotationWaitsFor);
+        Assert.Equal([again], model.RotationWaitsForConfirming);
+    }
+
     // The holder left may be one whose newest keys this version can't read, and a restart would take the key from them.
     [Fact]
     public void AHolderWhoseKeysNeedAnUpdateIsStillAHolder()

@@ -120,7 +120,9 @@ pub struct TeamPublishInfo {
     // `.rotation_due` or `.passwords_role`. None when every secret went up, or there was none.
     #[uniffi(default = None)]
     pub secrets_left_out: Option<String>,
-    // What a publish of everything did not send, because a move of it is not over: `query_moves` says why.
+    // What a publish of everything did not send: an item whose move is not over, which `query_moves` lists, and one a move
+    // put in this team, also once that move is over and `query_moves` no longer lists it. An edit of the team's copy goes
+    // up through `save_team_queries`.
     #[uniffi(default = [])]
     pub left_out: Vec<TeamLibraryItemRef>,
 }
@@ -691,7 +693,8 @@ impl SyncService {
 impl Core {
     // Every owner's Team Library data on this device but `keep`'s, as a sign-in by someone else after an involuntary
     // sign-out needs. Each owner's store file goes now, verified; the team scopes of its state file go before that
-    // owner's next sync service reads them, and until then Team Library stays off for it.
+    // owner's next sync service reads them, and until then Team Library stays off for it. A query of the person's own
+    // that a move took out of My Queries may come back there; a team's never does.
     pub async fn delete_other_team_library_data(&self, keep: Option<TeamLibraryOwnerArg>) -> Result<(), CoreError> {
         let keep = match keep {
             Some(owner) => {
@@ -704,8 +707,9 @@ impl Core {
             .clone()
             .ok_or_else(|| CoreError::failed("ffi.no_storage", "the core was started without a storage folder"))?;
         let tasks = self.tasks.clone();
+        let saved = self.synced_saved_queries().await;
         on_runtime(&self.tasks, async move {
-            Ok(tablepro_sync_host::team_library::delete_other_team_library_data(&tasks, paths, keep).await?)
+            Ok(tablepro_sync_host::team_library::delete_other_team_library_data(&tasks, paths, saved, keep).await?)
         })
         .await
     }

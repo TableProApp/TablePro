@@ -5,14 +5,15 @@ use std::sync::Arc;
 
 use tablepro_records::Kind;
 use tablepro_records::move_marker::MoveMarker;
-use tablepro_records::record_id::{library_ids_match, parse_envelope_id};
+use tablepro_records::record_id::{library_ids_match, parse_envelope_id, uuid_id};
 use tablepro_storage::{TeamLibraryEnvelope, TeamLibraryKind};
+use uuid::Uuid;
 
 use super::super::library_seal::is_team_data;
 use super::super::team_library::{against_deletion, colliding_ids, library_kind};
 use super::super::{ServiceSync, begin};
 use super::Pull;
-use super::commit::{PageWrites, tell_writers, writers_of};
+use super::commit::{PageWrites, lands_first, tell_writers, writers_of};
 use super::waiting::{held, keep_repairs, kept_copy_base};
 use crate::adapters::approval::{self, Split};
 use crate::adapters::{conflict, local_view, unsettled};
@@ -41,7 +42,8 @@ struct SettleInputs {
 }
 
 // A kill between the stores' write and the page's commit leaves an item in the store that no base names, which would read
-// as the person's edit. What the page meant to agree on stands for the base while the store still holds it.
+// as the person's edit, or takes one out that a base still names, which would read as their deletion. What the page
+// meant to agree on stands for the base while the store is as the page left it.
 fn landed<'a>(landing: Option<&'a BaseRow>, stored: Option<&serde_json::Value>) -> Option<&'a BaseRow> {
     landing.filter(|base| match stored {
         Some(fields) => base.deleted.is_none() && base.fields.as_ref() == Some(fields),
@@ -547,6 +549,10 @@ impl ServiceSync {
         // With no zone listing, this device's own CloudKit copy stands in when the marker names another (0104).
         let own_base = |marker: &MoveMarker| arrival.is_some_and(|arrival| arrival.meets_own_base(&key, marker));
         let stored_side = stored.and(mine.as_ref());
+        let apart = marker.is_none()
+            && judgement == Judgement::Merge
+            && written_apart(kind, base_view.as_ref(), stored_side, &record);
+        let judgement = if apart { Judgement::PullWins } else { judgement };
         let mut settled = match marker {
             Some(marker) if meets && own_base(&marker) => {
                 settle(&key, kind, Judgement::Merge, base_view.as_ref(), stored_side, &record)
@@ -560,15 +566,7 @@ impl ServiceSync {
         // them, so a value that waits or was refused is never taken for the device's edit. Against a deletion the
         // device keeps its own copy whole.
         if let Some(conflict) = settled.conflict.as_mut() {
-            conflict.mine = if conflict.theirs.is_some() {
-                let names = conflict::contested(conflict);
-                conflict
-                    .mine
-                    .as_ref()
-                    .map(|view| conflict::overlay(view, mine_side.as_ref(), &names))
-            } else {
-                mine_side.clone()
-            };
+            conflict.mine = conflict_side(conflict, mine_side.as_ref());
         }
         let undecided: BTreeSet<String> = rows
             .iter()
@@ -626,6 +624,8 @@ impl ServiceSync {
                 approval::taken_alone(rows, stored_fields, record.fields.as_ref()),
             )),
         }
+        let beside = stored.filter(|_| apart).map(under_a_new_id);
+        writes.store.extend(beside.map(|copy| (index, record.clone(), copy)));
         if open.is_some() && settled.base.is_some() && settled.conflict.is_none() {
             writes.resolved.push(key.clone());
         }
@@ -670,7 +670,7 @@ impl ServiceSync {
             if let Some(Row::Base(base)) = txn.get(&RowKey::Base(key.clone())).await? {
                 inputs.bases.insert(key.clone(), base);
             }
-            if is_team_data(key.scope, &key.kind)
+            if lands_first(key)
                 && let Some(Row::PendingBase(base)) = txn.get(&RowKey::PendingBase(key.clone())).await?
             {
                 inputs.landing.insert(key.clone(), base);
@@ -729,6 +729,34 @@ fn from_before_a_return(held: &BaseRow, base: &BaseRow, stored: &[BaseRow], writ
             && base.epoch == removed.epoch
             && base.revision > removed.revision
     })
+}
+
+fn conflict_side(conflict: &ConflictRow, mine: Option<&serde_json::Value>) -> Option<serde_json::Value> {
+    if conflict.theirs.is_none() {
+        return mine.cloned();
+    }
+    let names = conflict::contested(conflict);
+    let view = conflict.mine.as_ref()?;
+    Some(conflict::overlay(view, mine, &names))
+}
+
+fn under_a_new_id(stored: &LocalRecord) -> LocalChange {
+    LocalChange::Put {
+        record_id: uuid_id(Uuid::new_v4()),
+        fields: stored.fields.clone(),
+    }
+}
+
+// A saved query put back over its deletion by someone, and put back or edited on another device meanwhile: with no copy both
+// sides had, nothing says which text is newer, so this device's stays beside the server's under a new id (0157).
+fn written_apart(kind: Kind, base: Option<&BaseRow>, mine: Option<&LocalRecord>, theirs: &PulledRecord) -> bool {
+    let (Kind::SavedQuery, None, Some(mine), Some(theirs)) = (kind, theirs.deleted, mine, &theirs.fields) else {
+        return false;
+    };
+    base.is_some_and(|base| base.deleted == Some(DeletedReason::User))
+        && ["name", "query", "keyword", "connection_id"]
+            .iter()
+            .any(|member| mine.fields.get(member) != theirs.get(member))
 }
 
 fn live_fields(base: Option<&BaseRow>) -> Option<&serde_json::Value> {
@@ -807,4 +835,51 @@ pub(super) async fn local_indexes(
         );
     }
     Ok(indexes)
+}
+
+#[cfg(test)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "record fields in a test are written with json!; their key order means nothing here"
+)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::api::ids::KindName;
+
+    #[test]
+    fn only_a_query_someone_deleted_is_written_apart() {
+        let id = "6f9619ff-8b86-4d01-b42d-00cf4fc964ff".to_owned();
+        let named = |sql: &str| json!({"name": "Revenue", "query": sql});
+        let theirs = PulledRecord {
+            kind: KindName::of(Kind::SavedQuery),
+            record_id: id.clone(),
+            tag: ChangeTag::Service("3".to_owned()),
+            fields: Some(named("select 'theirs'")),
+            fields_json: None,
+            deleted: None,
+            service: None,
+        };
+        let mine = LocalRecord {
+            record_id: id.clone(),
+            fields: named("select 'mine'"),
+            standing: crate::api::state::Standing::Syncs,
+        };
+        let base = |deleted| BaseRow {
+            key: RecordKey::new(ScopeName::Personal, Kind::SavedQuery, id.clone()),
+            tag: ChangeTag::Service("2".to_owned()),
+            version: None,
+            revision: None,
+            epoch: None,
+            deleted,
+            fields: None,
+            created_ms: None,
+        };
+        let apart = |deleted| written_apart(Kind::SavedQuery, Some(&base(deleted)), Some(&mine), &theirs);
+
+        assert!(apart(Some(DeletedReason::User)));
+        assert!(!apart(Some(DeletedReason::Policy)));
+        assert!(!apart(None));
+    }
 }

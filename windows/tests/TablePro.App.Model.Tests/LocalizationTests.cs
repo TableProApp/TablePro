@@ -195,6 +195,12 @@ public sealed partial class LocalizationTests
         Assert.Empty(missing);
     }
 
+    [Theory]
+    [InlineData("TeamLibraryNotice_RotationBlocked")]
+    [InlineData("Error_sync_team_library_rotation_blocked")]
+    public void AKeyChangeThisVersionCannotFinishSaysToUpdate(string name) =>
+        Assert.Contains("Update TablePro.", s_strings.Value[name], StringComparison.Ordinal);
+
     // This app has no table or database favorites, so a switch that doesn't say so looks like one that does nothing.
     [Theory]
     [InlineData("SyncTableFavoritesCard.Description")]

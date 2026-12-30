@@ -230,11 +230,17 @@ public sealed class TeamKeysModel
         ? [.. snapshot.Members.Where(member => !member.IsSelf && member.Status == MemberKeyStatus.Alert)]
         : [];
 
-    // A rotation that is due waits for these members: they hold the key, and this version can't read their newest keys.
+    // A rotation that is due waits for these members, who hold the key: this version can't read their newest keys, or
+    // this computer can't prove they still should get the next one, as after a recovery (core ADR 0108).
     public IReadOnlyList<MemberKeys> RotationWaitsFor => Snapshot is { } snapshot && Status == TeamKeyStatus.RotationDue
         ? [.. snapshot.Members.Where(member =>
-            !member.IsSelf && member.Holder && member.Status == MemberKeyStatus.UpdateNeeded)]
+            !member.IsSelf
+            && member.Holder
+            && member.Status is MemberKeyStatus.UpdateNeeded or MemberKeyStatus.AwaitingConfirmation)]
         : [];
+
+    public IReadOnlyList<MemberKeys> RotationWaitsForConfirming =>
+        [.. RotationWaitsFor.Where(member => member.Status == MemberKeyStatus.AwaitingConfirmation)];
 
     public MemberKeys? Member(string account) => Snapshot?.Members.FirstOrDefault(member => member.Account == account);
 

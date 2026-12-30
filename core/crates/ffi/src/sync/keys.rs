@@ -305,7 +305,8 @@ pub struct MemberKeysInfo {
     pub is_self: bool,
     pub role: TeamRoleTag,
     pub status: MemberKeyStatusTag,
-    // The member holds the current key, whatever else `status` says.
+    // The member holds the current key, whatever else `status` says. One who does and awaits confirmation holds the
+    // rotation up: the device can't prove they should get the next key (core ADR 0108).
     pub holder: bool,
 }
 
