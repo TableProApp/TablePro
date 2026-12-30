@@ -104,6 +104,7 @@ fn mapping(type_name: &str) -> Option<Mapping> {
 }
 
 /// The SQL name a column shows, from its R2 SQL type name.
+#[cfg_attr(not(test), expect(dead_code, reason = "column type display wired in a follow-up"))]
 pub(crate) fn display_name(type_name: &str) -> String {
     match mapping(type_name) {
         Some(mapping) => mapping.display.to_owned(),

@@ -375,7 +375,7 @@ impl Connection for R2SqlConnection {
         _cancel: CancellationToken,
     ) -> Result<Arc<dyn EditorSession>, DriverError> {
         self.ensure_open()?;
-        let session = R2SqlEditorSession::open(self.endpoint.clone(), self.settings.clone(), options);
+        let session = R2SqlEditorSession::open(self.endpoint.clone(), self.settings, options);
         Ok(Arc::new(session))
     }
 

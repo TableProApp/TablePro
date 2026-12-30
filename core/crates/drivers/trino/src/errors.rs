@@ -11,6 +11,7 @@ use tablepro_core::{DriverError, ServerDiagnostics};
 use crate::protocol::QueryError;
 
 /// The name the coordinator gives a query a DELETE stopped.
+#[cfg_attr(not(test), expect(dead_code, reason = "stop classification wired in a follow-up"))]
 const USER_CANCELED: &str = "USER_CANCELED";
 
 /// An error a query ended with, as reported in a `QueryResults`.
@@ -19,6 +20,7 @@ pub(crate) fn query_error(error: &QueryError) -> DriverError {
 }
 
 /// Whether the coordinator reports a query the driver's DELETE stopped.
+#[cfg_attr(not(test), expect(dead_code, reason = "stop classification wired in a follow-up"))]
 pub(crate) fn is_canceled(error: &QueryError) -> bool {
     error.error_name.as_deref() == Some(USER_CANCELED)
 }

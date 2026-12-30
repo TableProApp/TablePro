@@ -102,15 +102,6 @@ fn decode(status: StatusCode, body: &[u8]) -> Result<QueryBody, DriverError> {
     Ok(envelope.result.unwrap_or_default())
 }
 
-impl Default for QueryBody {
-    fn default() -> Self {
-        Self {
-            schema: Vec::new(),
-            rows: Vec::new(),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

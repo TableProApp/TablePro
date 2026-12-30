@@ -39,7 +39,7 @@ pub(crate) struct ApiError {
     pub(crate) message: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub(crate) struct QueryBody {
     #[serde(default)]
     pub(crate) schema: Vec<Field>,
@@ -57,6 +57,7 @@ pub(crate) type Row = HashMap<String, Box<RawValue>>;
 pub(crate) struct Field {
     pub(crate) name: String,
     pub(crate) type_name: String,
+    #[cfg_attr(not(test), expect(dead_code, reason = "wire field, surfaced in a follow-up"))]
     pub(crate) nullable: bool,
 }
 

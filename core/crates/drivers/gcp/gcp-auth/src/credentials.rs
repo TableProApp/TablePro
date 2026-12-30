@@ -71,10 +71,10 @@ pub fn discover() -> Result<CredentialSource, AuthError> {
     if let Some(path) = env::var_os(ENV_CREDENTIALS).filter(|value| !value.is_empty()) {
         return from_file(Path::new(&path));
     }
-    if let Some(path) = well_known_file() {
-        if path.exists() {
-            return from_file(&path);
-        }
+    if let Some(path) = well_known_file()
+        && path.exists()
+    {
+        return from_file(&path);
     }
     Err(AuthError::NoCredentials)
 }

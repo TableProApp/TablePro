@@ -1,4 +1,3 @@
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
@@ -29,7 +28,6 @@ pub(crate) struct TrinoStop {
     client: Arc<TrinoClient>,
     cancel_uri: Mutex<Option<String>>,
     progress: Mutex<StopProgress>,
-    withheld: AtomicBool,
 }
 
 impl TrinoStop {
@@ -38,7 +36,6 @@ impl TrinoStop {
             client,
             cancel_uri: Mutex::new(None),
             progress: Mutex::new(StopProgress::NotSent),
-            withheld: AtomicBool::new(false),
         }
     }
 
@@ -63,14 +60,6 @@ impl TrinoStop {
 
     pub(crate) fn progress(&self) -> StopProgress {
         *lock(&self.progress)
-    }
-
-    pub(crate) fn withhold(&self) {
-        self.withheld.store(true, Ordering::SeqCst);
-    }
-
-    pub(crate) fn withheld(&self) -> bool {
-        self.withheld.load(Ordering::SeqCst)
     }
 
     /// What a call stopped before it reached the coordinator reads as.

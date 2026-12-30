@@ -6,6 +6,7 @@ use serde::Deserialize;
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct QueryResults {
+    #[cfg_attr(not(test), expect(dead_code, reason = "wire field, surfaced in a follow-up"))]
     pub(crate) id: String,
     /// The GET to bring the next batch. Absent once the query is done.
     pub(crate) next_uri: Option<String>,
@@ -17,6 +18,7 @@ pub(crate) struct QueryResults {
     pub(crate) error: Option<QueryError>,
     /// `INSERT`, `DELETE`, `CREATE TABLE`, and so on, for a statement that
     /// is not a read.
+    #[expect(dead_code, reason = "wire field, surfaced in a follow-up")]
     pub(crate) update_type: Option<String>,
     pub(crate) update_count: Option<i64>,
 }
@@ -32,8 +34,11 @@ pub(crate) struct ColumnMeta {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct QueryError {
     pub(crate) message: String,
+    #[expect(dead_code, reason = "wire field, surfaced in a follow-up")]
     pub(crate) error_code: Option<i32>,
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by stop classification, wired in a follow-up"))]
     pub(crate) error_name: Option<String>,
+    #[cfg_attr(not(test), expect(dead_code, reason = "wire field, surfaced in a follow-up"))]
     pub(crate) error_type: Option<String>,
 }
 

@@ -74,10 +74,10 @@ impl TokenProvider {
     /// A fresh access token for `scope`, minting a new one only when the
     /// cached one is spent.
     pub async fn token(&self, scope: &str) -> Result<AccessToken, AuthError> {
-        if let Some(token) = self.cache.lock().await.get(scope) {
-            if token.is_fresh() {
-                return Ok(token.clone());
-            }
+        if let Some(token) = self.cache.lock().await.get(scope)
+            && token.is_fresh()
+        {
+            return Ok(token.clone());
         }
         let token = match &self.source {
             CredentialSource::ServiceAccount(key) => self.client.fetch(key, scope).await?,

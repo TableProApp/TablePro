@@ -135,10 +135,10 @@ impl BigQueryConnection {
     }
 
     fn settle<T>(&self, outcome: Result<T, DriverError>) -> Result<T, DriverError> {
-        if let Err(error) = &outcome {
-            if error.means_link_lost() {
-                self.link.mark_lost();
-            }
+        if let Err(error) = &outcome
+            && error.means_link_lost()
+        {
+            self.link.mark_lost();
         }
         outcome
     }
@@ -392,7 +392,7 @@ impl Connection for BigQueryConnection {
         self.ensure_open()?;
         Ok(BigQueryEditorSession::open(
             self.api.clone(),
-            self.settings.clone(),
+            self.settings,
             options,
         ))
     }

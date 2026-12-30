@@ -152,10 +152,6 @@ impl BigQueryApi {
         })
     }
 
-    pub(crate) fn project(&self) -> &str {
-        &self.project
-    }
-
     pub(crate) async fn list_datasets(&self) -> Result<DatasetList, DriverError> {
         self.get(&format!("/projects/{}/datasets?maxResults=1000", self.project)).await
     }

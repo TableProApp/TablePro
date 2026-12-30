@@ -29,6 +29,7 @@ struct ErrorItem {
     #[serde(default)]
     reason: Option<String>,
     #[serde(default)]
+    #[expect(dead_code, reason = "wire field, surfaced in a follow-up")]
     message: Option<String>,
 }
 
