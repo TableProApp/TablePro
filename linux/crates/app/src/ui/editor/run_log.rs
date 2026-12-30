@@ -388,6 +388,11 @@ impl RunLog {
         self.lost
     }
 
+    /// The connection went after the run ended.
+    pub fn lose(&mut self) {
+        self.lost = true;
+    }
+
     pub fn elapsed_ms(&self) -> u128 {
         self.elapsed_ms
     }
