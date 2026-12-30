@@ -9824,7 +9824,7 @@ New fingerprint: {2}</value>
     <value>{0} didn't get your new keys yet. TablePro sends them the next time it syncs.</value>
   </data>
   <data name="KeysResetReplaceRecoveryKey" xml:space="preserve">
-    <value>The server went back to a backup before this reset, so some teammates may not be able to confirm you. To fix that, replace your recovery key.</value>
+    <value>The server may have gone back to a backup before this reset. If a teammate can't confirm you, replace your recovery key.</value>
   </data>
   <data name="KeysResetButton" xml:space="preserve">
     <value>Reset...</value>

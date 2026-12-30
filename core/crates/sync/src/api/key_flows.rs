@@ -1057,8 +1057,8 @@ pub struct PendingReset {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ResetActivated {
     pub teams_waiting: Vec<TeamWaiting>,
-    // The server went back to a backup since the keys before the reset, so a teammate may refuse the new ones until the
-    // person replaces the recovery key (0051, Restore).
+    // The server may have gone back to a backup since the keys before the reset, so a teammate may refuse the new ones
+    // until the person replaces the recovery key (0051, Restore).
     pub replace_recovery_key: bool,
 }
 

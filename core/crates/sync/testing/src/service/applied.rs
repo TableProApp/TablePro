@@ -96,27 +96,76 @@ fn mark_teams_held(state: &mut State, account: AccountId, av: u32) {
     }
 }
 
+// An account at one of its `av`s.
+type Named = (AccountId, u32);
+
+// The version's signer holds it, and so does each account a holder wrapped it to, from the `av` named there on for as
+// long as it keeps its identity key.
 fn held_at(state: &State, team: TeamId, account: AccountId, av: u32) -> bool {
     let owner = ScopeOwner::Team(team);
     let Some(current) = current_version(state, owner, "team") else {
         return false;
     };
-    let me = account.to_wire();
-    records(state, owner).any(|record| match KeyKind::parse(record.kind.as_str()) {
-        Ok(KeyKind::Version) => {
-            record.record_id.rsplit('/').next() == Some(current.to_string().as_str())
-                && text(record, "signer") == Some(me.as_str())
-                && number(record, "signer_av") == Some(u64::from(av))
+    let mut named: HashSet<Named> = records(state, owner)
+        .filter(|record| record.kind.as_str() == "key.version")
+        .filter(|record| record.record_id.rsplit('/').next() == Some(current.to_string().as_str()))
+        .filter_map(|record| named_in(record, "signer", "signer_av"))
+        .collect();
+    let mut wraps: Vec<(Named, Named)> = records(state, owner)
+        .filter_map(|record| Some((named_in(record, "wrapper", "wrapper_av")?, wrapped_to(record, current)?)))
+        .collect();
+    loop {
+        let open = wraps.len();
+        wraps.retain(|(wrapper, recipient)| {
+            let counts = holds(state, &named, *wrapper);
+            if counts {
+                named.insert(*recipient);
+            }
+            !counts
+        });
+        if wraps.len() == open {
+            return holds(state, &named, (account, av));
         }
-        Ok(KeyKind::Wrap) => matches!(
-            KeyRecordId::parse(KeyKind::Wrap, &record.record_id),
-            Ok(KeyRecordId::Wrap(target))
-                if target.version.get() == current
-                    && target.recipient == Recipient::Account(account)
-                    && target.recipient_version.get() == av
-        ),
-        _ => false,
-    })
+    }
+}
+
+fn named_in(record: &StoredRecord, account: &str, av: &str) -> Option<Named> {
+    let account = AccountId::from_wire(text(record, account)?).ok()?;
+    Some((account, u32::try_from(number(record, av)?).ok()?))
+}
+
+fn wrapped_to(record: &StoredRecord, version: u32) -> Option<Named> {
+    if record.kind.as_str() != "key.wrap" {
+        return None;
+    }
+    let Ok(KeyRecordId::Wrap(target)) = KeyRecordId::parse(KeyKind::Wrap, &record.record_id) else {
+        return None;
+    };
+    match target.recipient {
+        Recipient::Account(account) if target.version.get() == version => {
+            Some((account, target.recipient_version.get()))
+        }
+        _ => None,
+    }
+}
+
+fn holds(state: &State, named: &HashSet<Named>, (account, av): Named) -> bool {
+    named
+        .iter()
+        .any(|(holder, at)| *holder == account && *at <= av && kept_identity(state, account, *at, av))
+}
+
+// Every certificate after `from` up to `to` is stored and none is a reset's. A missing one may have been.
+fn kept_identity(state: &State, account: AccountId, from: u32, to: u32) -> bool {
+    let kept = records(state, ScopeOwner::Personal(account))
+        .filter_map(|record| match KeyRecordId::parse(KeyKind::Account, &record.record_id) {
+            Ok(KeyRecordId::Account { av, .. }) if record.kind.as_str() == "key.account" => Some((av.get(), record)),
+            _ => None,
+        })
+        .filter(|(av, _)| (from + 1..=to).contains(av))
+        .filter(|(_, record)| !matches!(number(record, "kind"), Some(RESET_KEEPING | RESET_EMPTY)))
+        .count();
+    u32::try_from(kept) == Ok(to - from)
 }
 
 fn remove_other_rows(state: &mut State, account: AccountId, caller: &DeviceRowId) {

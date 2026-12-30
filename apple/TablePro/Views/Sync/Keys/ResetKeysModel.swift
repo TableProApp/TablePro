@@ -273,7 +273,7 @@ internal final class ResetKeysModel: ObservableObject {
         }
         if activated.replaceRecoveryKey {
             lines.append(String(
-                localized: "The server went back to a backup before this reset, so some teammates may not be able to confirm you. To fix that, replace your recovery key."
+                localized: "The server may have gone back to a backup before this reset. If a teammate can't confirm you, replace your recovery key."
             ))
         }
         return lines.isEmpty ? nil : lines.joined(separator: "\n\n")

@@ -784,12 +784,12 @@ impl KeyService {
                 return Ok(false);
             }
             drop(txn);
-            self.may_repeat_an_av(before).await
+            self.epoch_opened_since(before).await
         };
         judged.await.unwrap_or_else(|error: SyncError| {
             tracing::warn!(
                 code = error.code(),
-                "a finished reset can't tell whether a restore came before it"
+                "a finished reset can't tell whether the server went back before it"
             );
             false
         })

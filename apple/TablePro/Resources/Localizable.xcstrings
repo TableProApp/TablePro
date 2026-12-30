@@ -473827,6 +473827,9 @@
     "The server lost your newest keys in a restore. Open TablePro on an approved device to send them back, then try again. If you have none, sign out, sign in again and use the recovery key you had when the backup was made." : {
 
     },
+    "The server may have gone back to a backup before this reset. If a teammate can't confirm you, replace your recovery key." : {
+
+    },
     "The server may keep part of what it had already done." : {
       "localizations" : {
         "fr" : {
@@ -475418,9 +475421,6 @@
       }
     },
     "The server was restored from a backup. Your changes go up once the computer that made the team's key opens TablePro online." : {
-
-    },
-    "The server went back to a backup before this reset, so some teammates may not be able to confirm you. To fix that, replace your recovery key." : {
 
     },
     "The server writes the file, so it lands where the server can reach, not on this Mac." : {

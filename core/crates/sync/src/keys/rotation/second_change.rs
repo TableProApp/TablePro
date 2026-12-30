@@ -169,8 +169,7 @@ impl KeyService {
         Ok(())
     }
 
-    // Both changes, for a replace: it moves to a new identity key, which teammates follow only from a certificate they
-    // took. What comes after them is an ordinary replace.
+    // Both changes, for a replace. What comes after them is an ordinary replace.
     pub(crate) async fn change_keys_before_replace(
         &self,
         recovery: &RecoveryKey,
@@ -202,7 +201,8 @@ impl KeyService {
             current: &current,
         };
         let reached = self.rotate_account(&rotation, &steps, None, None).await?;
-        // Without the second change, teammates would refuse the replace itself.
+        // Another device's change may have taken the second's `av`, so the person starts again from the keys as they are
+        // now. Teammates would follow the replace even so.
         if reached != own.av.next()?.next()? {
             return Err(SyncError::EarlierChangeApplied);
         }

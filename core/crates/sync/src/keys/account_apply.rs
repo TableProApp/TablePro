@@ -337,7 +337,8 @@ impl KeyService {
     }
 
     pub(crate) async fn settle_held_account(&self) -> Result<(), SyncError> {
-        if self.settled_held.load(Ordering::SeqCst) {
+        // A file with no anchor or still rebuilding trusts nothing it holds, so this waits for the pass after.
+        if self.is_unanchored() || self.is_rebuilding() || self.settled_held.load(Ordering::SeqCst) {
             return Ok(());
         }
         let _serial = self.serialized().await;

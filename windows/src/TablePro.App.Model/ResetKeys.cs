@@ -55,7 +55,7 @@ public sealed class ResetKeys
     // A finished reset's teams that have not taken the new certificate yet, until the page says so once.
     public IReadOnlyList<TeamWaiting> TeamsWaiting { get; private set; } = [];
 
-    // The same for a recovery key to replace, as the server went back to a backup before the reset.
+    // The same for a recovery key to replace, as the server may have gone back to a backup before the reset.
     public bool ReplacesRecoveryKey { get; private set; }
 
     // Kind 2 from an approved PC, kind 3 from one waiting for approval or one a key change left out. Any other lock

@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::Value;
-use tablepro_keys::encoding::{AccountId, KeyDeviceId};
+use tablepro_keys::encoding::{AccountId, KeyDeviceId, ResetId};
 use tablepro_storage::TeamLibraryKind;
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::ScopeName;
@@ -737,7 +737,7 @@ async fn a_computer_an_earlier_build_left_behind_catches_up_after_the_update() {
     }
 }
 
-async fn resets(device: &Device, world: &World, kind: ResetKind) -> (ResetActivated, SecretString) {
+async fn proposes_reset(device: &Device, world: &World, kind: ResetKind) -> (ResetId, SecretString) {
     let draft = device.keys.begin_reset(kind).await.unwrap();
     let key = SecretString::from(draft.text.expose_secret().to_owned());
     let proposed = device
@@ -748,9 +748,35 @@ async fn resets(device: &Device, world: &World, kind: ResetKind) -> (ResetActiva
     world
         .server
         .advance_clock(proposed.held_until_us - proposed.taken_at_us);
-    let done = device.keys.activate_reset(proposed.reset).await.unwrap();
+    (proposed.reset, key)
+}
+
+async fn resets(device: &Device, world: &World, kind: ResetKind) -> (ResetActivated, SecretString) {
+    let (reset, key) = proposes_reset(device, world, kind).await;
+    let done = device.keys.activate_reset(reset).await.unwrap();
     device.approve().await;
     (done, key)
+}
+
+// Losing the network says nothing about what the server went back to.
+#[tokio::test]
+async fn a_reset_that_loses_the_network_once_it_applied_asks_for_no_new_recovery_key() {
+    let (world, _) = owned(true).await;
+    settle(&[&world.owner]).await;
+    let (reset, _) = proposes_reset(&world.owner, &world, ResetKind::KeepScopeKeys).await;
+    let (reached, release) = world.owner.wire.hold_next_push();
+    let meanwhile = async {
+        reached.notified().await;
+        world.owner.wire.set_offline(true);
+        release.notify_one();
+    };
+
+    let (done, ()) = tokio::join!(world.owner.keys.activate_reset(reset), meanwhile);
+
+    let done = done.unwrap();
+    assert_eq!(certificates(&world, world.owner.account), [1, 2]);
+    assert_eq!(done.teams_waiting.len(), 1);
+    assert!(!done.replace_recovery_key);
 }
 
 // A reset has one `av`, which the owner may follow under the keys the server lost. The reset says so, and a new recovery

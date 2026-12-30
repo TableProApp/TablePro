@@ -2010,6 +2010,10 @@ fn team_held_at(server: &FakeServer, id: u128, av: u32) -> TeamId {
     team
 }
 
+fn someone() -> AccountId {
+    AccountId(Uuid::new_v4())
+}
+
 async fn is_due(device: &Device, team: TeamId) -> bool {
     let body = device.client.scopes(None, device.proof()).await.unwrap();
     let ScopesAnswer::Body { body, .. } = body else {
@@ -2040,6 +2044,55 @@ async fn a_key_change_ends_the_reset_it_overtakes_and_marks_the_teams_held_under
     assert!(below);
     assert_eq!(due, (true, false));
     assert!(!is_live(&server, owner, "key.reset", &reset));
+}
+
+// Who holds a team's key follows its signer and the wraps, from an earlier `av` too, while the identity key stays.
+#[tokio::test]
+async fn a_key_change_marks_a_team_whose_key_a_holder_wrapped_to_the_account() {
+    let server = FakeServer::new();
+    let mac = device(&server, "dev_mac", true);
+    for certificate in [certificate(1, 0), certificate(2, 1)] {
+        mac.push(ScopeName::Personal, vec![certificate]).await.unwrap();
+    }
+    let (signer, between, stranger) = (someone(), someone(), someone());
+    let signed_earlier = team_held_at(&server, 0x7EA5, 1);
+    let wrapped = |id: u128, by: AccountId| {
+        let team = TeamId(Uuid::from_u128(id));
+        server.add_team(team, &[(account(), Role::Owner)]);
+        let version = format!("{}/team/1", tablepro_keys::encoding::uuid_to_wire(team.0));
+        let plant = |kind, id: &str, fields| server.plant(ScopeOwner::Team(team), kind, id, fields);
+        plant(
+            tablepro_records::Kind::KeyVersion,
+            &version,
+            json!({"suite": "tp1", "signer": signer.to_wire(), "signer_av": 1}),
+        );
+        for (from, to) in [(by, account()), (signer, between)] {
+            plant(
+                tablepro_records::Kind::KeyWrap,
+                &format!("{version}/account/{}/1", to.to_wire()),
+                json!({"suite": "tp1", "wrapper": from.to_wire(), "wrapper_av": 1}),
+            );
+        }
+        team
+    };
+    let by_holder = wrapped(0x7EA6, between);
+    let by_stranger = wrapped(0x7EA7, stranger);
+    let teams = [signed_earlier, by_holder, by_stranger];
+
+    mac.push(ScopeName::Personal, vec![certificate(3, 2)]).await.unwrap();
+    let mut due = Vec::new();
+    for team in teams {
+        due.push(is_due(&mac, team).await);
+        server.set_rotation_due(team, false);
+    }
+    mac.push(ScopeName::Personal, vec![certificate(4, 1)]).await.unwrap();
+    let mut due_after_a_reset = Vec::new();
+    for team in teams {
+        due_after_a_reset.push(is_due(&mac, team).await);
+    }
+
+    assert_eq!(due, [true, true, false]);
+    assert_eq!(due_after_a_reset, [false, false, false]);
 }
 
 #[tokio::test]
