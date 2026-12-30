@@ -117,7 +117,7 @@ async fn a_device_new_to_a_team_joins_at_the_version_its_account_holds_after_its
 }
 
 #[tokio::test]
-async fn a_device_recovered_with_r_joins_a_team_at_the_version_its_account_holds() {
+async fn a_device_recovered_with_r_joins_a_team_at_the_version_its_account_holds_and_rotates_it() {
     let server = FakeServer::new();
     let a = Device::new(&server, new_account(), "dev_a").await;
     let recovery = a.genesis().await;
@@ -136,7 +136,7 @@ async fn a_device_recovered_with_r_joins_a_team_at_the_version_its_account_holds
     let keys = e.service.team_keys(history.team).await.unwrap();
     assert_eq!(
         (keys.version, keys.state, keys.holder),
-        (Some(v(3)), KeyVersionState::Ok, true)
+        (Some(v(4)), KeyVersionState::Ok, true)
     );
     assert!(!stopped_any(&e));
     opens_what_the_admin_sealed(&history, &e).await;

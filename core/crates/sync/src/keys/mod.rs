@@ -113,6 +113,8 @@ pub struct KeyService {
     rebuilding: AtomicBool,
     // A file opened with no anchor handles no secret until an approval or a recovery applies (0054, A stale file).
     unanchored: AtomicBool,
+    // The held account key objects were judged once since the start.
+    settled_held: AtomicBool,
     // Other devices' resets as pulls served them this session: the times the server serves beside each `key.reset`,
     // which `key_objects` does not keep, and how each ended (0064).
     served_resets: Mutex<HashMap<ResetId, PendingReset>>,
@@ -162,6 +164,7 @@ impl KeyService {
             unanchored: AtomicBool::new(unanchored),
             rosters: Rosters::default(),
             rebuilding: AtomicBool::new(rebuilding),
+            settled_held: AtomicBool::new(false),
             served_resets: Mutex::new(HashMap::new()),
             refused_rotations: Mutex::new(HashMap::new()),
             comparisons: Mutex::new(HashMap::new()),

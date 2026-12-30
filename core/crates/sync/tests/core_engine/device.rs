@@ -17,6 +17,7 @@ use tablepro_sync::adapters::envelopes::EnvelopeAdapter;
 use tablepro_sync::adapters::team_library::{TeamEnvelopeAdapter, TeamLibraryAdapter};
 use tablepro_sync::api::adapter::{LocalChange, LocalRecords, PulledWriter, RecordAdapter, StoreStamp};
 use tablepro_sync::api::control::PassReason;
+use tablepro_sync::api::device_store::HostDeviceStore;
 use tablepro_sync::api::error::AdapterError;
 use tablepro_sync::api::ids::{DeviceRowId, KindName, ScopeName};
 use tablepro_sync::api::key_flows::{AccountFlows, KeyFlows, KeyHooks, KeyState};
@@ -29,7 +30,7 @@ use tablepro_sync::api::transport::{
     PushAnswer, PushBatch, RejectedCode, RowKeyDevice, ServiceTransport, Transport, TransportError,
 };
 use tablepro_sync::engine::{Adapters, EngineHooks, Journal, StopSignal, SystemClock, Wake};
-use tablepro_sync::keys::{Clock, KeyService, KeyServiceParts};
+use tablepro_sync::keys::{Clock, KeyService, KeyServiceParts, open_service_state};
 use tablepro_sync::service::{PassReport, ServiceMode, ServiceParts, ServiceSync};
 use tablepro_sync::state::SqliteStateFiles;
 use tablepro_sync_testing::{FakeClient, FakeDeviceStore, FakeServer, MemoryStateFiles};
@@ -771,11 +772,9 @@ impl Device {
         device
     }
 
-    // Started again over a state file on disk that holds every row this one had. Also returns the file's path.
-    pub async fn on_disk(mut self, dir: &std::path::Path) -> (Self, std::path::PathBuf) {
-        let files = SqliteStateFiles::at(dir.to_path_buf(), Arc::clone(&self.device_store) as _);
-        let identity = self.state.identity().clone();
-        let state = files.open(identity.clone()).await.unwrap();
+    // Every row this one's state file holds, copied to a file on disk.
+    async fn copied_to(&self, files: &SqliteStateFiles) {
+        let state = files.open(self.state.identity().clone()).await.unwrap();
         let mut from = self.state.begin().await.unwrap();
         let mut into = state.begin().await.unwrap();
         for table in Table::SYNC.into_iter().chain(Table::KEY) {
@@ -785,7 +784,32 @@ impl Device {
         }
         drop(from);
         into.commit().await.unwrap();
-        self.state = state;
+    }
+
+    // Signed in again after the server removed the row: the new one takes the state file over (0081).
+    pub async fn signed_in_again(mut self, row: &str, dir: &std::path::Path) -> Self {
+        let device_store = Arc::clone(&self.device_store) as Arc<dyn HostDeviceStore>;
+        let files = SqliteStateFiles::at(dir.to_path_buf(), Arc::clone(&device_store));
+        self.copied_to(&files).await;
+        self.row = DeviceRowId(row.to_owned());
+        self.wire = Arc::new(Wire::new(self.server.client(self.account, self.row.clone())));
+        let mut identity = self.state.identity().clone();
+        if let StateIdentity::Service { device_row, .. } = &mut identity {
+            device_row.clone_from(&self.row);
+        }
+        let transport = Arc::clone(&self.wire) as Arc<dyn ServiceTransport>;
+        self.state = open_service_state(&files, identity, &device_store, &transport)
+            .await
+            .unwrap();
+        self.restarted().await
+    }
+
+    // Started again over a state file on disk that holds every row this one had. Also returns the file's path.
+    pub async fn on_disk(mut self, dir: &std::path::Path) -> (Self, std::path::PathBuf) {
+        let files = SqliteStateFiles::at(dir.to_path_buf(), Arc::clone(&self.device_store) as _);
+        let identity = self.state.identity().clone();
+        self.copied_to(&files).await;
+        self.state = files.open(identity.clone()).await.unwrap();
         (self.restarted().await, files.path(&identity))
     }
 

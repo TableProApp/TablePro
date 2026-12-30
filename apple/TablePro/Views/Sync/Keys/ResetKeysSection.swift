@@ -100,7 +100,7 @@ private struct ResetKeysRows: View {
             }
         }
         .errorAlert($model.failure) { $0.presentation }
-        .messageAlert($model.teamsWaiting) { note in
+        .messageAlert($model.resetFollowUp) { note in
             .acknowledgement(note.title, message: note.message)
         }
     }

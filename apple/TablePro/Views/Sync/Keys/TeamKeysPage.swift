@@ -271,7 +271,10 @@ private struct TeamKeyStatusSection: View {
                     """)),
                 title: String(localized: "Show My Words…")
             ) { model.sheet = .ownWords }
-            Text("If you got back in with your recovery key, the new admin also has to update TablePro, or click Rotate Team Key… for this team.")
+            Text("""
+                If you got back in with your recovery key, you don't need an admin. Remove anyone you don't know from the \
+                team, then replace your recovery key. You get the team key the next time a teammate who holds it syncs.
+                """)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         case .rotationDue:

@@ -248,6 +248,10 @@ impl ServiceSync {
                 writes.bases.push(base_of(&key, false, &plain));
                 writes.unheld.push(key);
             }
+            Verdict::Wait => {
+                pull.new_waits = true;
+                writes.held.push(held(HeldReason::AwaitingDeviceApproval, key, record));
+            }
             Verdict::Keep { .. } => {
                 writes.bases.push(base_of(&key, false, &plain));
                 writes.held.push(held(HeldReason::Unreadable, key, record));
@@ -345,6 +349,10 @@ impl ServiceSync {
                 let tag = stored_base.as_ref().map(|base| &base.tag);
                 let common = mine.as_ref().map(|copy| sealed::ancestor(&key, copy, tag));
                 settle_item(pull, &key, common, record, plain, to_settle);
+            }
+            Verdict::Wait => {
+                pull.new_waits = true;
+                writes.held.push(held(HeldReason::AwaitingDeviceApproval, key, record));
             }
             Verdict::Keep { write_back } => {
                 tracing::debug!(write_back, "a team item does not count");

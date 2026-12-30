@@ -120,6 +120,10 @@ impl KeyService {
             Standing::Held => return Ok(None),
             Standing::Unsent => {
                 if let Resent::Refused(code) = self.push_own_candidates(av).await? {
+                    if steps.after.is_some() {
+                        self.second_refused(&code);
+                        return Ok(None);
+                    }
                     return Err(SyncError::Rejected { code });
                 }
                 if self.rotation_standing_locked(av, &steps).await? != Standing::Ours {

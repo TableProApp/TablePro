@@ -149,9 +149,21 @@ struct ResetKeysModelTests {
         await model.activate(R.pending())
 
         #expect(model.failure == nil)
-        #expect(model.teamsWaiting?.title == String(localized: "Your Keys Were Reset"))
-        #expect(model.teamsWaiting?.message.contains("Acme") == true)
-        #expect(model.teamsWaiting?.message.contains("Ops") == true)
+        #expect(model.resetFollowUp?.title == String(localized: "Your Keys Were Reset"))
+        #expect(model.resetFollowUp?.message.contains("Acme") == true)
+        #expect(model.resetFollowUp?.message.contains("Ops") == true)
+    }
+
+    @Test("A finished reset that follows a restore asks for a new recovery key")
+    func finishedResetAfterRestore() async {
+        service.update { $0.replaceRecoveryKey = true }
+        let model = model(now: R.held)
+
+        await model.activate(R.pending())
+
+        #expect(model.failure == nil)
+        #expect(model.resetFollowUp?.title == String(localized: "Your Keys Were Reset"))
+        #expect(model.resetFollowUp?.message.contains("replace your recovery key") == true)
     }
 
     @Test("A finished reset that reached every team says nothing more")
@@ -161,7 +173,7 @@ struct ResetKeysModelTests {
         await model.activate(R.pending())
 
         #expect(model.failure == nil)
-        #expect(model.teamsWaiting == nil)
+        #expect(model.resetFollowUp == nil)
         #expect(service.calls == [.activate(reset: "reset-1")])
     }
 

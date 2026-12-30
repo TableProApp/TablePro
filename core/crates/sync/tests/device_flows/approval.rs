@@ -774,6 +774,8 @@ async fn a_device_locked_by_its_own_account_s_reset_is_approved_by_the_resetting
         .unwrap();
     a.server_approves().await;
     a.pull().await;
+    // A restore can bring back the row an activation removed.
+    server.put_back_row(&b.row);
     b.pull().await;
     let locked = b.key_state().await;
 

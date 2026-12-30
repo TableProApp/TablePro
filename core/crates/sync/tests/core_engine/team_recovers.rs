@@ -569,14 +569,15 @@ async fn a_team_listed_after_the_recovery_ended_gets_its_copy_too() {
 }
 
 // The first computer was gone before it read the team, so nothing wrapped the key to the account's newest keys. A
-// teammate the person makes an admin rotates (0100).
+// teammate the person makes an admin rotates (0100). So does any teammate once the person replaces the recovery key,
+// which leaves the rotation to them.
 #[tokio::test]
-async fn a_second_recovery_before_the_first_read_the_team_waits_for_an_admin() {
-    for sealed in [false, true] {
-        let case = format!("sealed {sealed}");
+async fn a_second_recovery_before_the_first_read_the_team_waits_for_an_admin_or_a_new_recovery_key() {
+    for (sealed, replaces) in [(false, false), (true, false), (false, true), (true, true)] {
+        let case = format!("sealed {sealed}, replaces {replaces}");
         let (world, key) = owned(sealed).await;
         drop(recovered_on(&world, world.owner.account, key.clone(), "dev_first").await);
-        let second = recovered_on(&world, world.owner.account, key, "dev_second").await;
+        let second = recovered_on(&world, world.owner.account, key.clone(), "dev_second").await;
         world.server.set_rotation_due(world.team, true);
         settle(&[&second, &world.editor, &world.viewer]).await;
 
@@ -586,9 +587,13 @@ async fn a_second_recovery_before_the_first_read_the_team_waits_for_an_admin() {
         let refused = second.keys.confirm_member(world.team, world.editor.account).await;
         assert_eq!(refused.map_err(|error| error.code()), Err("keys.not_holder"), "{case}");
 
-        world
-            .server
-            .set_role(world.team, world.viewer.account, Some(Role::Admin));
+        if replaces {
+            second.replace(key).await;
+        } else {
+            world
+                .server
+                .set_role(world.team, world.viewer.account, Some(Role::Admin));
+        }
         let all = [&second, &world.editor, &world.viewer];
         settle(&all).await;
 
