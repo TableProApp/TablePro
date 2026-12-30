@@ -17,7 +17,7 @@ paths:
 
 # Views on the Mac
 
-Use the control AppKit or SwiftUI already has, the way Apple documents it, in the look of the newest macOS the app runs on. When you're not sure how a screen should look, open the closest one in an Apple app on the same macOS and compare. Colors that come from a theme: `.claude/rules/theme.md`.
+Use the control AppKit or SwiftUI already has, the way Apple documents it, in the look of the macOS it runs on. When you're not sure how a screen should look, open the closest one in an Apple app on the same macOS and compare. Colors that come from a theme: `.claude/rules/theme.md`.
 
 ## Layout
 
@@ -81,7 +81,7 @@ The maintainer chose these. Don't "fix" them.
 
 ## Older macOS
 
-An older macOS gets the same layout in its own system style. Put the `#available` check and its fallback in one shared helper, as `UnavailableStateView` does, not in each view. A macOS 27 API also needs `#if SDK_MACOS_27`.
+An older macOS gets the same functions in that version's own look, shapes and sizes included. Don't draw a newer macOS's design on it: the editor tabs are a capsule with glass from macOS 26 and a flat bar before it (`EditorTabStripStyle`). Put the `#available` check and its fallback in one shared helper, as `UnavailableStateView` does, not in each view. A macOS 27 API also needs `#if SDK_MACOS_27`.
 
 ## Lifecycle
 

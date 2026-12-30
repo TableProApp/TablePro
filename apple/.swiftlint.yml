@@ -399,7 +399,7 @@ custom_rules:
     included: ['.*/TablePro/Views/']
     excluded:
       - '.*/Views/Components/DesignSystem/'
-      - '.*/(EditorTabSelectionSurface|EditorTabStripLayout|EditorTabTrack|QuickSwitcherPanel|QuickSwitcherSurface|ViewSwitcherStyle)\.swift$'
+      - '.*/(EditorTabStripStyle|EditorTabTrack|QuickSwitcherPanel|QuickSwitcherSurface|ViewSwitcherStyle)\.swift$'
     excluded_match_kinds: [comment, doccomment]
     message: "Put the check in one helper under Views/Components/DesignSystem and call that, so each design API has one fallback."
     severity: error

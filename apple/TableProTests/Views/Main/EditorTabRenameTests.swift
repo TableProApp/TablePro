@@ -55,7 +55,7 @@ struct EditorTabRenameTests {
         let content = NSView(frame: NSRect(x: 0, y: 0, width: Self.width, height: 120))
         let focus = FocusTarget(frame: NSRect(x: 0, y: 60, width: Self.width, height: 60))
         let strip = EditorTabStripView(
-            frame: NSRect(x: 0, y: 0, width: Self.width, height: EditorTabStripLayout.bandHeight)
+            frame: NSRect(x: 0, y: 0, width: Self.width, height: EditorTabStripStyle.current.bandHeight)
         )
         content.addSubview(focus)
         content.addSubview(strip)
