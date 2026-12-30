@@ -205,6 +205,6 @@ async fn reads(team: &Rehearsal, name: &str, computers: &[&Computer]) {
         kept_out: &[],
     };
     check(team.team, &team.library, step).await;
-    let found = in_the_database(&[team.library.mark.clone()]).await;
+    let found = in_the_database(std::slice::from_ref(&team.library.mark)).await;
     assert!(found.is_empty(), "{name}: the database holds {found:?}");
 }
