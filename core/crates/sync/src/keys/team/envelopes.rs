@@ -102,12 +102,16 @@ pub(crate) fn check_open_kv(
 
 // While the team is due a rotation the engine holds new team envelopes in its queue, and a plain member writes none
 // (0051, Teams, `rotation_due`; Roles in a team scope).
-pub(crate) fn check_may_seal(roster: Option<&Roster>, scope_due: bool) -> Result<(), SyncError> {
+pub(crate) fn check_not_due(roster: Option<&Roster>, scope_due: bool) -> Result<(), SyncError> {
     if scope_due || roster.is_some_and(|roster| roster.rotation_due) {
         return Err(SyncError::Rejected {
             code: RejectedCode::RotationDue,
         });
     }
+    Ok(())
+}
+
+pub(crate) fn check_role_seals(roster: Option<&Roster>) -> Result<(), SyncError> {
     if roster.and_then(|roster| roster.role) == Some(Role::Member) {
         return Err(SyncError::Rejected {
             code: RejectedCode::Role,
@@ -117,8 +121,28 @@ pub(crate) fn check_may_seal(roster: Option<&Roster>, scope_due: bool) -> Result
 }
 
 impl KeyService {
-    // The team's book and the version a seal writes under, refused as a seal is.
+    // The team's book and the version a change goes up under, refused as a push is.
     pub(super) async fn sealing_book(
+        &self,
+        txn: &mut dyn StateTxn,
+        team: TeamId,
+    ) -> Result<(TeamBook, Version), SyncError> {
+        let due = self.scope_row(&mut *txn, ScopeName::Team(team)).await?.rotation_due;
+        check_not_due(self.current_roster(&mut *txn, team).await?.as_ref(), due)?;
+        let sealing = self.holding_book(&mut *txn, team).await?;
+        // A computer that is gone may read this version until the person's confirmations end it, whatever the server
+        // says of it (0108).
+        if !self.unproven_in(&mut *txn, team, &[]).await?.is_empty() {
+            return Err(SyncError::Rejected {
+                code: RejectedCode::RotationDue,
+            });
+        }
+        Ok(sealing)
+    }
+
+    // As `sealing_book`, for an envelope that stays on this device until the team is no longer due a rotation, and is
+    // sealed again under the next version then (0079).
+    pub(super) async fn holding_book(
         &self,
         txn: &mut dyn StateTxn,
         team: TeamId,
@@ -135,8 +159,7 @@ impl KeyService {
                 what: "seal under a team key a version of a newer suite replaced",
             });
         }
-        let due = self.scope_row(&mut *txn, scope).await?.rotation_due;
-        check_may_seal(self.current_roster(&mut *txn, team).await?.as_ref(), due)?;
+        check_role_seals(self.current_roster(&mut *txn, team).await?.as_ref())?;
         let book = self.load_team(&mut *txn, team).await?;
         book.check_anchor()?;
         let Some(version) = book
@@ -168,13 +191,6 @@ impl KeyService {
                 code: RejectedCode::Role,
             });
         }
-        // A computer that is gone may read this version until a teammate's app replaces it, whatever the server says of
-        // it (0108).
-        if !self.unproven_in(&mut *txn, team, &[]).await?.is_empty() {
-            return Err(SyncError::Rejected {
-                code: RejectedCode::RotationDue,
-            });
-        }
         Ok((book, version))
     }
 
@@ -194,7 +210,7 @@ impl KeyService {
         team_envelope(envelope)?;
         let scope = ScopeName::Team(team);
         let mut txn = self.begin().await?;
-        let (book, version) = self.sealing_book(&mut *txn, team).await?;
+        let (book, version) = self.holding_book(&mut *txn, team).await?;
         let mut cache = FactsCache::default();
         let mut facts = ServiceFacts {
             service: self,

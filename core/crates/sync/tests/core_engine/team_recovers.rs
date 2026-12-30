@@ -193,8 +193,37 @@ async fn teammates_read_on_after_the_only_owner_recovers_and_the_key_rotates_onc
     }
 }
 
+// A version a teammate signed proves whom it wraps to, whoever confirmed them first, so there is nobody to wait for.
+#[tokio::test]
+async fn nobody_is_confirmed_again_when_a_teammate_signed_the_version_in_force() {
+    for sealed in [false, true] {
+        let case = format!("sealed {sealed}");
+        let (world, key) = owned(sealed).await;
+        world.server.set_rotation_due(world.team, true);
+        world.editor.keys.rotate_team(world.team, Vec::new()).await.unwrap();
+        settle(&[&world.owner, &world.editor, &world.viewer]).await;
+        let new = recovered_on(&world, world.owner.account, key, "dev_new").await;
+        world.server.set_rotation_due(world.team, true);
+
+        settle(&[&new, &world.editor, &world.viewer]).await;
+
+        assert_eq!(keys(&new, &world).await.version, Some(v(3)), "{case}");
+        assert!(!holds_version(&world, 4), "{case}");
+        all_read(&world, &[&new, &world.editor, &world.viewer], &case).await;
+    }
+}
+
 async fn access(device: &Device) -> Option<TeamAccess> {
     device.sync.team_library().await.unwrap().remove(0).access
+}
+
+async fn lists(device: &Device, id: u128) -> bool {
+    let id = uuid::Uuid::from_u128(id);
+    let teams = device.sync.team_library().await.unwrap();
+    teams
+        .iter()
+        .flat_map(|team| &team.items)
+        .any(|held| uuid::Uuid::parse_str(&held.item.id) == Ok(id))
 }
 
 async fn unsent(device: &Device) -> usize {
@@ -215,10 +244,19 @@ async fn an_edit_made_during_the_wait_outlives_a_restart_and_goes_up_after_the_c
             .publish_team_connections(world.team, vec![shop(AFTER, "after")])
             .await
             .unwrap();
-        assert!(
-            published.unsent > 0 || published.secrets_left_out.is_some(),
-            "{case}: {published:?}"
-        );
+        // A password alone waits too, and the team keeps the one it has.
+        let changed = new
+            .sync
+            .publish_team_connections(world.team, vec![shop(BEFORE, "changed")])
+            .await
+            .unwrap();
+        for publish in [&published, &changed] {
+            assert_eq!(
+                (publish.unsent > 0, publish.problem.is_some(), publish.secrets_left_out),
+                (true, true, None),
+                "{case}: {publish:?}"
+            );
+        }
 
         for restarted in [false, true] {
             if restarted {
@@ -236,8 +274,12 @@ async fn an_edit_made_during_the_wait_outlives_a_restart_and_goes_up_after_the_c
             assert_eq!(waits_for.len(), 2, "{case}: {waits_for:?}");
             if sealed {
                 assert_eq!(access(&new).await, Some(TeamAccess::RotationBlocked), "{case}");
-                assert_eq!(unsent(&new).await, 1, "{case}");
             }
+            assert_eq!(unsent(&new).await, 1, "{case}");
+            // Teammates get the connection and its password together, never one that asks for a password.
+            assert_eq!(password(&world.editor, &world, BEFORE).await.as_deref(), Some("before"));
+            assert!(lists(&world.editor, BEFORE).await, "{case}");
+            assert!(!lists(&world.editor, AFTER).await, "{case}");
             assert!(!holds_version(&world, 2), "{case}");
         }
 
@@ -249,6 +291,11 @@ async fn an_edit_made_during_the_wait_outlives_a_restart_and_goes_up_after_the_c
             assert_eq!(
                 password(device, &world, AFTER).await.as_deref(),
                 Some("after"),
+                "{case}"
+            );
+            assert_eq!(
+                password(device, &world, BEFORE).await.as_deref(),
+                Some("changed"),
                 "{case}"
             );
         }
@@ -299,10 +346,10 @@ async fn one_member_nobody_reaches_does_not_hold_the_team() {
     }
 }
 
-// The first new computer goes too, before the person confirmed everyone. Whom it confirmed, a newcomer included, got no
-// wrap, so the next one starts from the same signatures and drops nobody.
+// The person uses the recovery key again before they confirmed everyone. The newest keys open no wrap of the version
+// (0100), and nobody is dropped: a teammate the person makes an admin rotates.
 #[tokio::test]
-async fn a_second_recovery_before_the_first_is_settled_starts_over_with_nobody_dropped() {
+async fn a_second_recovery_before_the_first_is_settled_drops_nobody_and_has_a_way_out() {
     for sealed in [false, true] {
         let case = format!("sealed {sealed}");
         let (world, key) = owned(sealed).await;
@@ -317,15 +364,29 @@ async fn a_second_recovery_before_the_first_is_settled_starts_over_with_nobody_d
         let second = recovered_on(&world, world.owner.account, key, "dev_second").await;
         world.server.set_rotation_due(world.team, true);
         settle(&[&second, &world.editor, &world.viewer, &newcomer]).await;
-        assert!(!holds_version(&world, 2), "{case}");
-        let by_hand = second.keys.rotate_team(world.team, Vec::new()).await;
-        assert_eq!(by_hand.map_err(|error| error.code()), Err("sync.not_allowed"), "{case}");
 
-        confirm(&second, &world, &[&newcomer, &world.editor, &world.viewer]).await;
-        let all = [&second, &world.editor, &world.viewer, &newcomer];
-        settle(&all).await;
+        assert!(!holds_version(&world, 2), "{case}");
+        let waiting = keys(&second, &world).await;
+        assert!(!waiting.holder && waiting.holders_known, "{case}: {waiting:?}");
+        let refused = second.keys.confirm_member(world.team, world.editor.account).await;
+        assert_eq!(refused.map_err(|error| error.code()), Err("keys.not_holder"), "{case}");
+        for device in [&world.editor, &world.viewer] {
+            assert_eq!(
+                password(device, &world, BEFORE).await.as_deref(),
+                Some("before"),
+                "{case}"
+            );
+        }
+
+        world
+            .server
+            .set_role(world.team, world.editor.account, Some(Role::Admin));
+        settle(&[&second, &world.editor, &world.viewer, &newcomer]).await;
 
         assert_eq!(keys(&second, &world).await.version, Some(v(2)), "{case}");
+        confirm(&second, &world, &[&newcomer]).await;
+        let all = [&second, &world.editor, &world.viewer, &newcomer];
+        settle(&all).await;
         all_read(&world, &all, &case).await;
     }
 }
@@ -352,8 +413,7 @@ async fn one_confirmation_each_brings_back_teammates_an_earlier_app_dropped() {
     }
 }
 
-async fn approved_by(world: &World, approver: &Device, row: &str) -> Device {
-    let device = Device::with_team_library(&world.server, approver.account, row, world.dir.path()).await;
+async fn approve(approver: &Device, device: &Device) {
     device.pass().await;
     let request = device.keys.request_approval().await.unwrap();
     approver.pass().await;
@@ -366,39 +426,41 @@ async fn approved_by(world: &World, approver: &Device, row: &str) -> Device {
     device.keys.confirm_session(request).await.unwrap();
     approver.pass().await;
     device.pass().await;
+    device.approve().await;
     let phase = device.keys.approval_session(request).await.map(|session| session.phase);
     assert!(!matches!(phase, Ok(SessionPhase::Compare { .. })), "{phase:?}");
-    device
 }
 
-// The second computer is approved while the first still waits for the person, and waits with it. Either takes their
-// word, and the other follows.
+// An approval brings the newest keys alone (0100), so a computer approved during the wait opens nothing of the team and
+// takes no confirmation. It follows once the first one took them.
 #[tokio::test]
-async fn a_second_computer_approved_meanwhile_waits_too_and_either_takes_the_confirmations() {
-    for (sealed, on_second) in [(false, true), (true, false), (true, true)] {
-        let case = format!("sealed {sealed}, on the second {on_second}");
+async fn a_second_computer_approved_meanwhile_follows_the_first() {
+    for sealed in [false, true] {
+        let case = format!("sealed {sealed}");
         let (world, key) = owned(sealed).await;
         let new = recovered_on(&world, world.owner.account, key, "dev_new").await;
         world.server.set_rotation_due(world.team, true);
         settle(&[&new]).await;
-        let second = approved_by(&world, &new, "dev_second").await;
+        let second = Device::with_team_library(&world.server, new.account, "dev_second", world.dir.path()).await;
+        approve(&new, &second).await;
         settle(&[&second, &new, &world.editor, &world.viewer]).await;
+
         let waiting = keys(&second, &world).await;
-        assert_eq!(
-            (waiting.version, waiting.state),
-            (Some(v(1)), KeyVersionState::Ok),
-            "{case}"
+        assert_eq!(waiting.state, KeyVersionState::Ok, "{case}");
+        assert!(!waiting.holder, "{case}: {waiting:?}");
+        assert!(
+            waiting.members.iter().any(|member| member.holder),
+            "{case}: {waiting:?}"
         );
+        let refused = second.keys.confirm_member(world.team, world.editor.account).await;
+        assert_eq!(refused.map_err(|error| error.code()), Err("keys.not_holder"), "{case}");
         assert!(!holds_version(&world, 2), "{case}");
 
-        let asked = if on_second { &second } else { &new };
-        confirm(asked, &world, &[&world.editor, &world.viewer]).await;
+        confirm(&new, &world, &[&world.editor, &world.viewer]).await;
         settle(&[&second, &new, &world.editor, &world.viewer]).await;
 
         assert_eq!(keys(&second, &world).await.version, Some(v(2)), "{case}");
-        let others = [&world.editor, &world.viewer];
-        let own = if on_second { [&second, &new] } else { [&new, &second] };
-        all_read(&world, &[own, others].concat(), &case).await;
+        all_read(&world, &[&second, &new, &world.editor, &world.viewer], &case).await;
     }
 }
 

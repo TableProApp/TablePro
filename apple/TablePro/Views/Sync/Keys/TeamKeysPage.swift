@@ -271,6 +271,9 @@ private struct TeamKeyStatusSection: View {
                     """)),
                 title: String(localized: "Show My Words…")
             ) { model.sheet = .ownWords }
+            Text("If another computer of yours can still open this team, confirm its members there instead.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         case .rotationDue:
             actionRow(
                 NoticeLabel(encrypted

@@ -10487,7 +10487,7 @@ New fingerprint: {2}</value>
     <value>Waiting for an owner or admin to confirm you. Show them your words so they can compare.</value>
   </data>
   <data name="TeamKeyStatus_AwaitingAnotherAdmin" xml:space="preserve">
-    <value>You're this team's only owner or admin, so no one here can confirm you. In the web portal, make a member who holds the team key an admin, then show them your words.</value>
+    <value>You're this team's only owner or admin, so no one here can confirm you. In the web portal, make a member who holds the team key an admin, then show them your words. If another computer of yours can still open this team, confirm its members there instead.</value>
   </data>
   <data name="TeamKeyStatus_RotationDue" xml:space="preserve">
     <value>A team key rotation is due. New passwords for this team wait until the key is rotated.</value>
@@ -11503,7 +11503,7 @@ New fingerprint: {2}</value>
     <value>An owner or admin needs to confirm you before you can use this team's library.</value>
   </data>
   <data name="TeamProblem_RotationDue" xml:space="preserve">
-    <value>Changes upload once the key change is finished. A computer that holds the key finishes it the next time it syncs.</value>
+    <value>Changes upload once the key change is finished. If they keep waiting, Settings &gt; Sync &gt; Team keys says who it waits for.</value>
   </data>
   <data name="TeamProblem_ServerTooOld" xml:space="preserve">
     <value>This server is too old for this team's encrypted library. Ask your administrator to update it.</value>

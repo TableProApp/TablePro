@@ -277,6 +277,21 @@ impl ServiceSync {
         Ok(out)
     }
 
+    // By lowercase id, as `library_ids_match` compares them.
+    pub(in crate::service) async fn connections_with_waiting_passwords(
+        &self,
+        scope: ScopeName,
+    ) -> Result<HashSet<String>, SyncError> {
+        let stay = self.envelopes_out_of_place(scope).await?;
+        let mut unsent = self.unsent_envelopes(scope).await?;
+        unsent.retain(|envelope| !stay.contains(&envelope.id));
+        Ok(unsent
+            .iter()
+            .filter_map(|envelope| connection_of(&envelope.id))
+            .map(|(connection, _)| connection.to_lowercase())
+            .collect())
+    }
+
     async fn is_outdated(
         &self,
         team: TeamId,

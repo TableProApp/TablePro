@@ -136,6 +136,12 @@ impl TeamFlows for KeyService {
         self.team_sealing_version(team).await
     }
 
+    async fn team_holding_version(&self, team: TeamId) -> Result<Version, SyncError> {
+        let _serial = self.serialized().await;
+        let mut txn = self.begin().await?;
+        Ok(self.holding_book(&mut *txn, team).await?.1)
+    }
+
     async fn seal_team_envelope(
         &self,
         team: TeamId,

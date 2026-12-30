@@ -100956,7 +100956,7 @@
         }
       }
     },
-    "Changes go up once the key change is finished. A computer that holds the key finishes it the next time it syncs." : {
+    "Changes go up once the key change is finished. If they keep waiting, Settings > Account > Teams says who it waits for." : {
 
     },
     "Changes go up once this Mac can use the team key again. Settings > Account > Teams says what it needs." : {
@@ -225945,6 +225945,9 @@
           }
         }
       }
+    },
+    "If another computer of yours can still open this team, confirm its members there instead." : {
+
     },
     "If another of your computers has a newer copy, start over there instead." : {
 

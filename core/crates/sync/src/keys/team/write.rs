@@ -275,7 +275,8 @@ impl KeyService {
             scope,
             cache: &mut cache,
         };
-        if !book.own_holds(&mut facts).await? {
+        // A confirmation counts on this device alone while members are unproven, so one that can't rotate takes none.
+        if !book.own_holds(&mut facts).await? || secrets::out_of_reach(self, &book, &mut facts).await? {
             return Err(KeysError::NotHolder.into());
         }
         let newest = facts.chain_newest(account).await?.ok_or(SyncError::NotAllowed {
