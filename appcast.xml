@@ -179,6 +179,47 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
             <enclosure url="https://github.com/TableProApp/TablePro/releases/download/v0.94.0-beta.1/TablePro-0.94.0-beta.1-x86_64.tar.xz" length="57979484" type="application/octet-stream" sparkle:edSignature="R6K4R8D0IWNP6N+vQMfVTNfecalUjbS2SgPiYDdn08jqNG2z8Ywcem4osQINYoe5BJQfv7nliIaMTFLFMFxVCA=="/>
         </item>
         <item>
+            <title>0.93.1</title>
+            <pubDate>Wed, 30 Dec 2026 17:47:52 +0000</pubDate>
+            <sparkle:fullReleaseNotesLink>https://docs.tablepro.app/changelog</sparkle:fullReleaseNotesLink>
+            <sparkle:phasedRolloutInterval>21600</sparkle:phasedRolloutInterval>
+            <sparkle:criticalUpdate sparkle:version="930099"/>
+            <sparkle:version>930199</sparkle:version>
+            <sparkle:shortVersionString>0.93.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# What's New in TablePro 0.93.1
+
+### Fixed
+
+- TablePro quit when you pressed Stop on PostgreSQL, or ran a Redis or Teradata command, as the connection dropped. ([#5791](https://github.com/TableProApp/TablePro/pull/5791))
+- Folding a long block in the JSON or SQL editor could leave the lines after it blank until you scrolled. ([#5793](https://github.com/TableProApp/TablePro/pull/5793))
+
+[View full changelog](https://docs.tablepro.app/changelog)
+]]></description>
+            <enclosure url="https://github.com/TableProApp/TablePro/releases/download/v0.93.1/TablePro-0.93.1-arm64.tar.xz" length="45493060" type="application/octet-stream" sparkle:edSignature="j8LzT6n4RX7F+QCAA0b4Hp6O/gleC5aeGQJlJ7bTTCTAFqYGPEe7wkvTDSk4tgL2u0YMTRUP9Zj6/EwQk5AvBQ=="/>
+        </item>
+        <item>
+            <title>0.93.1</title>
+            <pubDate>Wed, 30 Dec 2026 17:47:52 +0000</pubDate>
+            <sparkle:fullReleaseNotesLink>https://docs.tablepro.app/changelog</sparkle:fullReleaseNotesLink>
+            <sparkle:phasedRolloutInterval>21600</sparkle:phasedRolloutInterval>
+            <sparkle:criticalUpdate sparkle:version="930099"/>
+            <sparkle:version>930199</sparkle:version>
+            <sparkle:shortVersionString>0.93.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[# What's New in TablePro 0.93.1
+
+### Fixed
+
+- TablePro quit when you pressed Stop on PostgreSQL, or ran a Redis or Teradata command, as the connection dropped. ([#5791](https://github.com/TableProApp/TablePro/pull/5791))
+- Folding a long block in the JSON or SQL editor could leave the lines after it blank until you scrolled. ([#5793](https://github.com/TableProApp/TablePro/pull/5793))
+
+[View full changelog](https://docs.tablepro.app/changelog)
+]]></description>
+            <enclosure url="https://github.com/TableProApp/TablePro/releases/download/v0.93.1/TablePro-0.93.1-x86_64.tar.xz" length="54185044" type="application/octet-stream" sparkle:edSignature="BW/ihzq0YkRy5j57FKS0NkQ7OSpI+Mfmw8S+5gGzH5/zyhCJXX3k0f5dK4j811HbrcCSBRL7/gEjD0ExRRi5DQ=="/>
+        </item>
+        <item>
             <title>0.93.0</title>
             <pubDate>Mon, 28 Dec 2026 00:38:04 +0000</pubDate>
             <sparkle:fullReleaseNotesLink>https://docs.tablepro.app/changelog</sparkle:fullReleaseNotesLink>
@@ -1283,63 +1324,8 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 ]]></description>
             <enclosure url="https://github.com/TableProApp/TablePro/releases/download/v0.92.1/TablePro-0.92.1-x86_64.tar.xz" length="51407060" type="application/octet-stream" sparkle:edSignature="RaMk97NETrvcEpQtmdWrONSNb/VolMfkOmgFx9Vpdf0V0Ci/KzV+sj3JqLTdFccCSJREMKg5X2HRnTicS4RTCA=="/>
         </item>
-        <item>
-            <title>0.92.0</title>
-            <pubDate>Mon, 21 Dec 2026 15:41:28 +0000</pubDate>
-            <sparkle:fullReleaseNotesLink>https://docs.tablepro.app/changelog</sparkle:fullReleaseNotesLink>
-            <sparkle:phasedRolloutInterval>21600</sparkle:phasedRolloutInterval>
-            <sparkle:criticalUpdate sparkle:version="860099"/>
-            <sparkle:version>920099</sparkle:version>
-            <sparkle:shortVersionString>0.92.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# What's New in TablePro 0.92.0
-
-Cell editors, value windows, the inspector and object sheets use standard macOS controls, with dates in the system date field.
-
-Structure shows a PostgreSQL table's owner and privileges, and its DDL keeps grants, policies, inheritance and constraint names.
-
-Triggers edited on the Structure view now wait for Save Changes with the table's other changes.
-
-Failure alerts name what failed and offer a fix, and connect questions are asked in the connection window.
-
-The SQL editor uses the macOS find bar; typed regular expressions are gone, and Insert Pattern covers common ones.
-
-The Assistant is a transcript in standard macOS controls and suggests questions built from your tables.
-
-[View full changelog](https://docs.tablepro.app/changelog)
-]]></description>
-            <enclosure url="https://github.com/TableProApp/TablePro/releases/download/v0.92.0/TablePro-0.92.0-arm64.tar.xz" length="42901160" type="application/octet-stream" sparkle:edSignature="juP4w3IfxlhcH4wmPg7d+zFAMjLVgO8PpbhrXWxAYAX+cANgW5dLHsXNCxrTecmJvOA7J8xhbNVOFYQCZIHZAA=="/>
-        </item>
-        <item>
-            <title>0.92.0</title>
-            <pubDate>Mon, 21 Dec 2026 15:41:28 +0000</pubDate>
-            <sparkle:fullReleaseNotesLink>https://docs.tablepro.app/changelog</sparkle:fullReleaseNotesLink>
-            <sparkle:phasedRolloutInterval>21600</sparkle:phasedRolloutInterval>
-            <sparkle:criticalUpdate sparkle:version="860099"/>
-            <sparkle:version>920099</sparkle:version>
-            <sparkle:shortVersionString>0.92.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# What's New in TablePro 0.92.0
-
-Cell editors, value windows, the inspector and object sheets use standard macOS controls, with dates in the system date field.
-
-Structure shows a PostgreSQL table's owner and privileges, and its DDL keeps grants, policies, inheritance and constraint names.
-
-Triggers edited on the Structure view now wait for Save Changes with the table's other changes.
-
-Failure alerts name what failed and offer a fix, and connect questions are asked in the connection window.
-
-The SQL editor uses the macOS find bar; typed regular expressions are gone, and Insert Pattern covers common ones.
-
-The Assistant is a transcript in standard macOS controls and suggests questions built from your tables.
-
-[View full changelog](https://docs.tablepro.app/changelog)
-]]></description>
-            <enclosure url="https://github.com/TableProApp/TablePro/releases/download/v0.92.0/TablePro-0.92.0-x86_64.tar.xz" length="51257124" type="application/octet-stream" sparkle:edSignature="gTLqzj6Syjj7hQKRBCmVSxi3R7JExTR2SUQav7NL1781dIJ/o7q5iDQC4vCs6o1Kd34qKWt8x7yaoyKoWME3AA=="/>
-        </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: Akz4PFmFI1ZlO13dZUhMSYzYZgnF1LjcLIuBvYf/XznNgOF5rrTw6S3KMy3oY+BDVyMj03/RmymoYh4AgxNgDQ==
-length: 180726
+edSignature: G0+cbfioA4Klo5/enVHydPb+2WLiMixMBkEm7sIXdL6m5J6XC8HdR/E/39Do/gHdVeMZ5Ewx18E0gQuYHeRFCg==
+length: 180070
 -->
