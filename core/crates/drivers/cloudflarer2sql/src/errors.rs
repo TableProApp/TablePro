@@ -1,0 +1,107 @@
+//! What the R2 SQL API answers when it refuses, as the app's errors.
+
+use http::StatusCode;
+use tablepro_core::{DriverError, ServerDiagnostics};
+
+use crate::wire::ApiError;
+
+/// The Cloudflare account scopes an R2 SQL token needs, named in the
+/// hint when the token is refused.
+const TOKEN_SCOPES: &str = "The API token needs the R2 SQL, R2 Data Catalog and R2 Storage permissions for this account.";
+
+/// A refusal the API sent as a decoded envelope: 401 and 403 are the
+/// token's, everything else is the server's own answer.
+///
+/// The Cloudflare error code is folded into the message, because the core
+/// has no `ServerCode` for this engine yet.
+pub(crate) fn api_error(status: StatusCode, errors: &[ApiError]) -> DriverError {
+    let message = joined(errors).unwrap_or_else(|| format!("R2 SQL returned HTTP {}", status.as_u16()));
+    match status {
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
+            let diagnostics = ServerDiagnostics {
+                hint: Some(TOKEN_SCOPES.to_owned()),
+                ..ServerDiagnostics::new(None, message)
+            };
+            DriverError::auth(Some(diagnostics))
+        }
+        _ => DriverError::reported(ServerDiagnostics::new(None, message)),
+    }
+}
+
+/// A body the driver could not read as an R2 SQL answer.
+pub(crate) fn malformed(status: StatusCode, body: &[u8]) -> DriverError {
+    let snippet = String::from_utf8_lossy(&body[..body.len().min(300)]);
+    let snippet = snippet.trim();
+    let detail = if snippet.is_empty() { "empty body" } else { snippet };
+    DriverError::Protocol(format!(
+        "R2 SQL returned a response TablePro could not read (HTTP {}): {detail}",
+        status.as_u16()
+    ))
+}
+
+fn joined(errors: &[ApiError]) -> Option<String> {
+    let messages: Vec<String> = errors
+        .iter()
+        .map(|error| match (error.code, error.message.trim()) {
+            (_, "") => String::new(),
+            (0, message) => message.to_owned(),
+            (code, message) => format!("{message} (code {code})"),
+        })
+        .filter(|message| !message.is_empty())
+        .collect();
+    (!messages.is_empty()).then(|| messages.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use tablepro_core::ErrorCategory;
+
+    use super::*;
+
+    fn error(code: i64, message: &str) -> ApiError {
+        ApiError {
+            code,
+            message: message.to_owned(),
+        }
+    }
+
+    fn message(error: &DriverError) -> String {
+        match error {
+            DriverError::Server(diagnostics)
+            | DriverError::Auth {
+                diagnostics: Some(diagnostics),
+            } => diagnostics.message.clone(),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_refused_token_is_an_authentication_error_with_the_scope_hint() {
+        let error = api_error(StatusCode::FORBIDDEN, &[error(10000, "Authentication error")]);
+
+        assert_eq!(error.category(), ErrorCategory::Authentication);
+        assert_eq!(message(&error), "Authentication error (code 10000)");
+    }
+
+    #[test]
+    fn a_server_refusal_keeps_its_message() {
+        let error = api_error(StatusCode::BAD_REQUEST, &[error(0, "no such table: orders")]);
+
+        assert!(matches!(error, DriverError::Server(_)));
+        assert_eq!(message(&error), "no such table: orders");
+    }
+
+    #[test]
+    fn an_empty_error_list_still_says_the_status() {
+        let error = api_error(StatusCode::INTERNAL_SERVER_ERROR, &[]);
+
+        assert_eq!(message(&error), "R2 SQL returned HTTP 500");
+    }
+
+    #[test]
+    fn a_body_that_is_not_json_is_a_protocol_error() {
+        let error = malformed(StatusCode::BAD_GATEWAY, b"<html>bad gateway</html>");
+
+        assert!(matches!(error, DriverError::Protocol(detail) if detail.contains("502")));
+    }
+}
