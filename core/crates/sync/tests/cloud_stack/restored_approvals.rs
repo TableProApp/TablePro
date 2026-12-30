@@ -80,6 +80,45 @@ async fn computers_waiting_through_two_restores_get_in() {
     recovers(&team, &off, "recovered after two restores").await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a tablepro-cloud stack"]
+async fn a_backup_older_than_the_keys_read_takes_a_new_sign_in() {
+    let (team, mut waiting, gone) = Box::pin(older_than_the_keys()).await;
+    drop(gone);
+    waiting.sign_out_and_in().await;
+    recovers(&team, &waiting, "signed in again").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a tablepro-cloud stack"]
+async fn a_backup_older_than_the_keys_read_takes_the_computer_that_has_them() {
+    let (team, waiting, has_them) = Box::pin(older_than_the_keys()).await;
+    settle(&[&has_them, &waiting]).await;
+    waiting.approved_by(&has_them).await;
+    reads(&team, "the keys put back", &[&waiting, &has_them]).await;
+}
+
+// The first computer waits and read the account's new keys, which the second made after the backup. Ana's own never
+// heard of them.
+async fn older_than_the_keys() -> (Rehearsal, Computer, Computer) {
+    let team = Box::pin(encrypted()).await;
+    let waiting = another(&team, "Waiting").await;
+    let newer = another(&team, "Newer").await;
+    let backup = Backup::taken().await;
+    newer.recover(&team.ana).await;
+    settle(&[&newer, &waiting]).await;
+    let down = kill_server().await;
+    down.restore(&backup).await;
+    down.start().await;
+    settle(&[&team.ana, &waiting]).await;
+    let refused = waiting.try_recover(&team.ana).await;
+    assert_eq!(
+        refused.expect_err("keys the server lost").code(),
+        "sync.keys_not_restored"
+    );
+    (team, waiting, newer)
+}
+
 pub async fn encrypted() -> Rehearsal {
     let mut team = Box::pin(Rehearsal::started(small_library())).await;
     Box::pin(team.confirm(&team.chi)).await;

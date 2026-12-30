@@ -216,6 +216,16 @@ impl Computer {
         self.open().await;
     }
 
+    // Sign Out and a sign-in after it, as the Mac app does them: the keys go first.
+    pub async fn sign_out_and_in(&mut self) {
+        self.keys().sign_out().await.expect("signed out of the keys");
+        self.engine = None;
+        self.files.settled().await;
+        self.account.sign_out().await.expect("signed out");
+        sign_in(&self.account, &self.browser).await.expect("signed in again");
+        self.open().await;
+    }
+
     fn engine(&self) -> &Engine {
         self.engine.as_ref().expect("the computer syncs")
     }
@@ -321,15 +331,18 @@ impl Computer {
 
     // With the recovery key of the computer that is gone.
     pub async fn recover(&self, lost: &Self) {
-        let recovery_key = lost.recovery_key();
         self.pass().await;
         let before = self.keys().key_state().await.expect("a key state");
         assert!(matches!(before, KeyState::NeedsApproval { .. }), "{before:?}");
-        self.stepping_up(async || self.keys().recover(recovery_key.clone()).await)
-            .await
-            .expect("recovered");
+        self.try_recover(lost).await.expect("recovered");
         assert!(self.is_approved().await);
-        self.wrote_down(recovery_key).await;
+        self.wrote_down(lost.recovery_key()).await;
+    }
+
+    pub async fn try_recover(&self, lost: &Self) -> Result<(), SyncError> {
+        self.stepping_up(async || self.keys().recover(lost.recovery_key()).await)
+            .await
+            .map(|_| ())
     }
 
     // From another computer of the same person, who compares the words on both.
