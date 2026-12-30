@@ -151,7 +151,7 @@ impl CatalogRelease {
 
     pub(crate) fn of(server: &ServerInfo) -> Self {
         match ServerProduct::of(server) {
-            ServerProduct::PostgreSql => Self::new(server.major),
+            ServerProduct::PostgreSql | ServerProduct::KingbaseEs => Self::new(server.major),
             ServerProduct::CockroachDb => Self::COCKROACH,
         }
     }
@@ -163,7 +163,7 @@ impl CatalogRelease {
     pub(crate) fn render(self, sql: &str) -> String {
         let sql = PRODUCT_FRAGMENTS.iter().fold(sql.to_owned(), |sql, fragment| {
             let text = match self.product {
-                ServerProduct::PostgreSql => fragment.postgres,
+                ServerProduct::PostgreSql | ServerProduct::KingbaseEs => fragment.postgres,
                 ServerProduct::CockroachDb => fragment.cockroach,
             };
             sql.replace(fragment.placeholder, text)
