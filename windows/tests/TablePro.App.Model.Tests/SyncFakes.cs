@@ -301,8 +301,6 @@ internal sealed class FakeKeyFlows : IKeyFlows
     // What a finished reset answers: the teams that have not taken the new certificate yet.
     public IReadOnlyList<TeamWaiting> TeamsWaiting { get; set; } = [];
 
-    public bool ReplaceRecoveryKey { get; set; }
-
     public IReadOnlyList<ResetTeam> TeamsOnlyYouConfirm { get; set; } = [];
 
     // Each session read answers the next of these, then the last again.
@@ -426,7 +424,7 @@ internal sealed class FakeKeyFlows : IKeyFlows
         Answer($"cancel reset {reset} {recoveryKey ?? "this device"}", true);
 
     public Task<ResetActivation> ActivateResetAsync(string reset) =>
-        Answer($"activate {reset}", new ResetActivation(TeamsWaiting, ReplaceRecoveryKey));
+        Answer($"activate {reset}", new ResetActivation(TeamsWaiting));
 
     public Task<IReadOnlyList<ResetTeam>> GetTeamsOnlyYouConfirmAsync() => Answer("teams only you confirm", TeamsOnlyYouConfirm);
 

@@ -798,24 +798,56 @@ pub struct KeyNotice {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KeyNoticeKind {
     // "Ana replaced her recovery key."
-    RecoveryKeyReplaced { account: AccountId },
+    RecoveryKeyReplaced {
+        account: AccountId,
+    },
     // An alert in every team the account is in.
-    KeysChanged { account: AccountId },
-    TeamKeyRestarted { team: TeamId },
+    KeysChanged {
+        account: AccountId,
+    },
+    TeamKeyRestarted {
+        team: TeamId,
+    },
     // "The team key was started over by Ana. Compare her words before using it." (0064)
-    RestartHeld { team: TeamId, signer: AccountId },
-    ResetPending { reset: ResetId },
+    RestartHeld {
+        team: TeamId,
+        signer: AccountId,
+    },
+    ResetPending {
+        reset: ResetId,
+    },
     // A kind 3 reset a restore lost, which this device proposes again only after a fresh step-up (0065).
-    ResetWaitsForStepUp { reset: ResetId },
-    ResetEnded { reset: ResetId, state: ResetState },
-    DeviceRemoved { device: DeviceRowId },
+    ResetWaitsForStepUp {
+        reset: ResetId,
+    },
+    // With `replace_recovery_key` the server may have gone back to a backup since the keys before the reset, so a
+    // teammate may refuse the new ones until the person replaces the recovery key (0051, Restore).
+    ResetEnded {
+        reset: ResetId,
+        state: ResetState,
+        replace_recovery_key: bool,
+    },
+    DeviceRemoved {
+        device: DeviceRowId,
+    },
     // A wrap or version addressed to one of this account's superseded `av`s: the member copied its certificate again.
-    SupersededWrap { team: TeamId },
+    SupersededWrap {
+        team: TeamId,
+    },
     // A key object at a held id with other fields, or another record at an anchored version.
-    Conflict { scope: ScopeName },
-    ScopeStopped { scope: ScopeName, cause: StoppedCause },
-    ScopeEnded { scope: ScopeName },
-    Locked { cause: LockCause },
+    Conflict {
+        scope: ScopeName,
+    },
+    ScopeStopped {
+        scope: ScopeName,
+        cause: StoppedCause,
+    },
+    ScopeEnded {
+        scope: ScopeName,
+    },
+    Locked {
+        cause: LockCause,
+    },
 }
 
 // What a pull served for the key layer, in revision order on a delta page; a snapshot's go in as one set once the
@@ -1057,9 +1089,6 @@ pub struct PendingReset {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ResetActivated {
     pub teams_waiting: Vec<TeamWaiting>,
-    // The server may have gone back to a backup since the keys before the reset, so a teammate may refuse the new ones
-    // until the person replaces the recovery key (0051, Restore).
-    pub replace_recovery_key: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -129,23 +129,55 @@ pub enum StopCauseTag {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum KeyNoticeKindTag {
-    RecoveryKeyReplaced { account: String },
+    RecoveryKeyReplaced {
+        account: String,
+    },
     // This account's recovery key was replaced, from this device or another of the account's (core ADR 0056, Replace
     // Recovery Key). The person sees it as their own, never as a teammate's.
     OwnRecoveryKeyReplaced,
-    KeysChanged { account: String },
-    TeamKeyRestarted { team: String },
-    RestartHeld { team: String, signer: String },
-    ResetPending { reset: String },
+    KeysChanged {
+        account: String,
+    },
+    TeamKeyRestarted {
+        team: String,
+    },
+    RestartHeld {
+        team: String,
+        signer: String,
+    },
+    ResetPending {
+        reset: String,
+    },
     // A kind 3 reset a restore lost, proposed again only after a fresh step-up (core ADR 0065).
-    ResetWaitsForStepUp { reset: String },
-    ResetEnded { reset: String, state: ResetStateTag },
-    DeviceRemoved { device: String },
-    SupersededWrap { team: String },
-    Conflict { scope: String },
-    ScopeStopped { scope: String, cause: StopCauseTag },
-    ScopeEnded { scope: String },
-    Locked { cause: LockCauseTag },
+    ResetWaitsForStepUp {
+        reset: String,
+    },
+    // With replace_recovery_key teammates may refuse the new keys until the recovery key is replaced (core ADR 0051,
+    // Restore).
+    ResetEnded {
+        reset: String,
+        state: ResetStateTag,
+        replace_recovery_key: bool,
+    },
+    DeviceRemoved {
+        device: String,
+    },
+    SupersededWrap {
+        team: String,
+    },
+    Conflict {
+        scope: String,
+    },
+    ScopeStopped {
+        scope: String,
+        cause: StopCauseTag,
+    },
+    ScopeEnded {
+        scope: String,
+    },
+    Locked {
+        cause: LockCauseTag,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -256,8 +288,6 @@ pub struct PendingResetInfo {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ResetActivatedInfo {
     pub teams_waiting: Vec<TeamWaitingInfo>,
-    // A restore came before the reset, so teammates may refuse the new keys until the recovery key is replaced.
-    pub replace_recovery_key: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -839,7 +869,6 @@ impl SyncService {
                         code: waiting.error.code().to_owned(),
                     })
                     .collect(),
-                replace_recovery_key: activated.replace_recovery_key,
             })
         })
         .await

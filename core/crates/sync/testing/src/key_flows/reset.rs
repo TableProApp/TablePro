@@ -34,6 +34,7 @@ fn settle(model: &mut Model) {
             KeyNoticeKind::ResetEnded {
                 reset,
                 state: ResetState::Superseded,
+                replace_recovery_key: false,
             },
         );
     }
@@ -161,6 +162,7 @@ impl ResetFlows for FakeKeyFlows {
             KeyNoticeKind::ResetEnded {
                 reset,
                 state: ResetState::Cancelled,
+                replace_recovery_key: false,
             },
         );
         Ok(())

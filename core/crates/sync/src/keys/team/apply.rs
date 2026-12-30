@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use tablepro_keys::KeysError;
 use tablepro_keys::body::{KeyBody, KeyObject};
+use tablepro_keys::cert::AccountCertificate;
 use tablepro_keys::encoding::{KeyPurpose, TeamId, Version, WrapPurpose};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
 use tablepro_keys::wrap::{Recipient, device_target};
@@ -75,6 +76,18 @@ fn arrival_order(arrival: &KeyArrival) -> Vec<(&PulledRecord, Result<KeyObject, 
     parsed
 }
 
+// The certificates at the head of `records`, up to the first object of another kind.
+fn certificates_from(records: &[(&PulledRecord, Result<KeyObject, KeysError>)]) -> Vec<AccountCertificate> {
+    records
+        .iter()
+        .filter_map(|(_, object)| object.as_ref().ok())
+        .map_while(|object| match (&object.id, &object.body) {
+            (KeyRecordId::Member { account, av }, KeyBody::Member(body)) => Some(body.certificate(*account, *av)),
+            _ => None,
+        })
+        .collect()
+}
+
 fn merge(into: &mut Progress, from: Progress) {
     let offset = into.events.len();
     into.cleared.extend(from.cleared.into_iter().map(|mut clearing| {
@@ -117,11 +130,13 @@ impl KeyService {
         // Versions, rings or wraps taken since the last advance. In order, a certificate or the next version record
         // is judged only after what came before it.
         let mut pending = false;
-        for (record, object) in arrival_order(&arrival) {
+        let ordered = arrival_order(&arrival);
+        let mut in_run = false;
+        for (at, (record, object)) in ordered.iter().enumerate() {
             let object = match object {
                 Ok(object) => object,
                 Err(error) => {
-                    refuse(&mut progress, &record.record_id, error);
+                    refuse(&mut progress, &record.record_id, error.clone());
                     continue;
                 }
             };
@@ -131,14 +146,22 @@ impl KeyService {
                 merge(&mut progress, step);
                 pending = false;
             }
-            self.take_object(&mut *txn, &mut book, &mut cache, &object, &mut progress, &mut outcome)
+            // The certificates that come one after the other are met together: the server copies all a person has when
+            // they join, and only the newest is theirs now (0163).
+            let certificate = matches!(object.id, KeyRecordId::Member { .. });
+            if certificate && !in_run {
+                self.pin_first_met(&mut *txn, arrival.scope, certificates_from(&ordered[at..]))
+                    .await?;
+            }
+            in_run = certificate;
+            self.take_object(&mut *txn, &mut book, &mut cache, object, &mut progress, &mut outcome)
                 .await?;
             let kept = !progress
                 .refused
                 .iter()
                 .any(|refused| refused.record_id == record.record_id);
             if kept {
-                self.note_served(&mut *txn, arrival.scope, &object, record).await?;
+                self.note_served(&mut *txn, arrival.scope, object, record).await?;
             }
             match object.id {
                 KeyRecordId::Member { account, av } => {

@@ -124,6 +124,90 @@ async fn a_teammate_is_pinned_on_first_use_then_followed_silently_at_a_higher_av
     assert!(device.service.notices().await.unwrap().is_empty());
 }
 
+// The account reset twice before this device met it, and the scope brought the certificates in any order.
+#[tokio::test]
+async fn first_use_pins_the_newest_certificate_the_scope_holds() {
+    let device = device().await;
+    let scope = team();
+    let first = Member::new();
+    let second = Member {
+        account: first.account,
+        ik: Ed25519Seed::generate().unwrap(),
+    };
+    let third = Member {
+        account: first.account,
+        ik: Ed25519Seed::generate().unwrap(),
+    };
+    let (one, two, three, four) = (
+        first.certificate(1),
+        first.certificate(2),
+        second.certificate(3),
+        third.certificate(4),
+    );
+    for held in [&one, &three, &four] {
+        device.put(vec![member_row(scope, held)]).await;
+    }
+
+    assert_eq!(offer(&device, scope, &two).await, Ok(PinChange::FirstUse));
+
+    let pin = device.pin(first.account).await.unwrap();
+    assert_eq!(
+        (pin.ik, pin.av, pin.how, pin.alert),
+        (four.ik, av(4), PinHow::FirstUse, false)
+    );
+    assert_eq!(
+        pin.replaced,
+        [
+            Replaced { ik: one.ik, av: av(3) },
+            Replaced {
+                ik: three.ik,
+                av: av(4)
+            }
+        ]
+    );
+    for older in [&one, &two, &three] {
+        assert_eq!(offer(&device, scope, older).await, Ok(PinChange::Unchanged));
+    }
+    assert!(device.service.notices().await.unwrap().is_empty());
+    assert_eq!(
+        offer(&device, scope, &first.certificate(5)).await,
+        Err("keys.retired_ik".to_owned())
+    );
+    assert_eq!(
+        offer(
+            &device,
+            scope,
+            &Member {
+                account: first.account,
+                ik: Ed25519Seed::generate().unwrap()
+            }
+            .certificate(5)
+        )
+        .await,
+        Ok(PinChange::Alert)
+    );
+}
+
+// An IK that comes back after another replaced it ends what first use follows.
+#[tokio::test]
+async fn first_use_stops_before_an_ik_that_comes_back() {
+    let device = device().await;
+    let scope = team();
+    let first = Member::new();
+    let second = Member {
+        account: first.account,
+        ik: Ed25519Seed::generate().unwrap(),
+    };
+    let (one, two, back) = (first.certificate(1), second.certificate(2), first.certificate(3));
+    device.put(vec![member_row(scope, &one), member_row(scope, &two)]).await;
+
+    offer(&device, scope, &back).await.unwrap();
+
+    let pin = device.pin(first.account).await.unwrap();
+    assert_eq!((pin.ik, pin.av), (two.ik, av(2)));
+    assert_eq!(offer(&device, scope, &back).await, Err("keys.retired_ik".to_owned()));
+}
+
 #[tokio::test]
 async fn a_replace_the_pinned_ik_endorsed_is_followed_with_a_notice_and_the_old_ik_never_returns() {
     let device = device().await;

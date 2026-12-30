@@ -186,7 +186,7 @@ A new secret kind needs a row here first.
 
 A client keeps, per account it meets, its own included, a pin: the IK, the newest `av` it has verified, how it pinned (`first_use`, `compared`, `replaced`), whether an alert is open, and the IKs it saw replaced.
 
-- **First use.** The first time a client meets an account, it pins that account's IK from its certificate, with no prompt.
+- **First use.** The first time a client meets an account, it pins that account's IK from its certificate, with no prompt. When the scope brings several certificates of the account, it pins the newest ([0163](0163-the-first-key-of-a-vault-comes-from-its-creator.md)).
 - **Following.** A certificate with the pinned IK and a higher `av` is followed silently: the account rotated its keys, as after a device removal (D7). A lower `av` never becomes the newest; it still verifies the objects signed under it (Rollback, Verifying).
 - **Replace.** A new IK endorsed by the pinned IK is followed with a notice ("Ana replaced her recovery key"), and the old IK joins the replaced list. The client never goes back to an IK it has seen replaced.
 - **Any other change** is an alert, in every team the account is in: "Ana's keys changed. Compare her words before sharing team keys with her." Until the person re-confirms on that device, the client wraps nothing to the account and gives its version records and wraps no effect as a holder's. Re-confirming offers the words. Accepting without comparing is allowed and recorded as `first_use`.

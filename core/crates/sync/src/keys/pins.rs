@@ -2,6 +2,8 @@
 // it, how it pinned, an open alert and the IKs it saw replaced. Verifying checks an object's certificate against the
 // pin and moves nothing; advancing moves the pin forward only (0056, Rollback).
 
+use std::collections::BTreeMap;
+
 use tablepro_keys::KeysError;
 use tablepro_keys::body::KeyBody;
 use tablepro_keys::cert::{AccountCertificate, IkChange};
@@ -30,7 +32,7 @@ pub enum IkStanding {
 // What offering a certificate as an account's newest did to its pin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PinChange {
-    // The first certificate of an account this device meets.
+    // An account this device had no pin of, at the newest certificate held.
     FirstUse,
     // At or below the pinned `av` under the pinned IK: verified, nothing moves.
     Unchanged,
@@ -66,6 +68,34 @@ pub(crate) struct Walk {
     pub(crate) replaced: Vec<Replaced>,
     pub(crate) endorsed: bool,
     pub(crate) stop: Option<KeysError>,
+}
+
+// The pin of an account met through `certificates`, ascending by `av`. One under an IK an earlier one already replaced
+// ends it, as an IK seen replaced never comes back.
+fn first_use(mut certificates: impl Iterator<Item = AccountCertificate>) -> Option<KeyPinRow> {
+    let first = certificates.next()?;
+    let mut pin = KeyPinRow {
+        account: first.account,
+        ik: first.ik,
+        av: first.av,
+        how: PinHow::FirstUse,
+        alert: false,
+        replaced: Vec::new(),
+    };
+    for certificate in certificates {
+        if certificate.ik != pin.ik {
+            if seen_replaced(&pin.replaced, &certificate.ik) {
+                break;
+            }
+            pin.replaced.push(Replaced {
+                ik: pin.ik,
+                av: certificate.av,
+            });
+            pin.ik = certificate.ik;
+        }
+        pin.av = certificate.av;
+    }
+    Some(pin)
 }
 
 impl KeyService {
@@ -222,15 +252,7 @@ impl KeyService {
             return Ok(PinChange::Unchanged);
         }
         let Some(pin) = self.pin(txn, account).await? else {
-            txn.put(Row::KeyPin(KeyPinRow {
-                account,
-                ik: certificate.ik,
-                av: certificate.av,
-                how: PinHow::FirstUse,
-                alert: false,
-                replaced: Vec::new(),
-            }))
-            .await?;
+            self.pin_first_met(txn, scope, vec![certificate.clone()]).await?;
             return Ok(PinChange::FirstUse);
         };
         if certificate.av <= pin.av {
@@ -284,6 +306,59 @@ impl KeyService {
                 Ok(change)
             }
         }
+    }
+
+    // First use of each account in `certificates` this device has no pin of: the newest certificate of those `scope`
+    // holds and these. A key change among them, a reset too, came before this device met the account, so it raises no
+    // notice and no alert, and the IK before it still verifies what was signed below it (0163).
+    pub(crate) async fn pin_first_met(
+        &self,
+        txn: &mut dyn StateTxn,
+        scope: ScopeName,
+        certificates: Vec<AccountCertificate>,
+    ) -> Result<(), SyncError> {
+        let mut met: BTreeMap<AccountId, BTreeMap<Version, AccountCertificate>> = BTreeMap::new();
+        for certificate in certificates {
+            let account = certificate.account;
+            if account != self.account && certificate.verify(&self.origin).is_ok() {
+                met.entry(account).or_default().insert(certificate.av, certificate);
+            }
+        }
+        for account in met.keys().copied().collect::<Vec<_>>() {
+            if self.pin(txn, account).await?.is_some() {
+                met.remove(&account);
+            }
+        }
+        if met.is_empty() {
+            return Ok(());
+        }
+        let kind = match scope {
+            ScopeName::Team(_) => KeyKind::Member,
+            ScopeName::Personal | ScopeName::History => KeyKind::Account,
+        };
+        for held in self.held_objects(txn, scope, kind).await? {
+            let (
+                KeyRecordId::Member { account, av } | KeyRecordId::Account { account, av },
+                KeyBody::Member(body) | KeyBody::Account(body),
+            ) = (held.object.id, held.object.body)
+            else {
+                continue;
+            };
+            let certificate = body.certificate(account, av);
+            // What is held at an id stays, so it counts and another record at it does not.
+            if held.applied
+                && certificate.verify(&self.origin).is_ok()
+                && let Some(known) = met.get_mut(&account)
+            {
+                known.insert(av, certificate);
+            }
+        }
+        for certificates in met.into_values() {
+            if let Some(pin) = first_use(certificates.into_values()) {
+                txn.put(Row::KeyPin(pin)).await?;
+            }
+        }
+        Ok(())
     }
 
     // The six words and the `TPF1:` code of an account's IK.

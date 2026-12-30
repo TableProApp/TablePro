@@ -56077,8 +56077,7 @@ class FfiConverterTypeRemovalReviewInfo: FfiConverterRustBuffer<RemovalReviewInf
 
 
 internal record ResetActivatedInfo (
-    TeamWaitingInfo[] TeamsWaiting, 
-    bool ReplaceRecoveryKey
+    TeamWaitingInfo[] TeamsWaiting
 ) {
 }
 
@@ -56087,20 +56086,17 @@ class FfiConverterTypeResetActivatedInfo: FfiConverterRustBuffer<ResetActivatedI
 
     public override ResetActivatedInfo Read(BigEndianStream stream) {
         return new ResetActivatedInfo(
-            TeamsWaiting: FfiConverterSequenceTypeTeamWaitingInfo.INSTANCE.Read(stream),
-            ReplaceRecoveryKey: FfiConverterBoolean.INSTANCE.Read(stream)
+            TeamsWaiting: FfiConverterSequenceTypeTeamWaitingInfo.INSTANCE.Read(stream)
         );
     }
 
     public override int AllocationSize(ResetActivatedInfo value) {
         return 0
-            + FfiConverterSequenceTypeTeamWaitingInfo.INSTANCE.AllocationSize(value.TeamsWaiting)
-            + FfiConverterBoolean.INSTANCE.AllocationSize(value.ReplaceRecoveryKey);
+            + FfiConverterSequenceTypeTeamWaitingInfo.INSTANCE.AllocationSize(value.TeamsWaiting);
     }
 
     public override void Write(ResetActivatedInfo value, BigEndianStream stream) {
             FfiConverterSequenceTypeTeamWaitingInfo.INSTANCE.Write(value.TeamsWaiting, stream);
-            FfiConverterBoolean.INSTANCE.Write(value.ReplaceRecoveryKey, stream);
     }
 }
 
@@ -71852,7 +71848,8 @@ internal record KeyNoticeKindTag {
     
     public record ResetEnded (
         string Reset,
-        ResetStateTag State
+        ResetStateTag State,
+        bool ReplaceRecoveryKey
     ) : KeyNoticeKindTag {}
     
     public record DeviceRemoved (
@@ -71921,7 +71918,8 @@ class FfiConverterTypeKeyNoticeKindTag : FfiConverterRustBuffer<KeyNoticeKindTag
             case 8:
                 return new KeyNoticeKindTag.ResetEnded(
                     FfiConverterString.INSTANCE.Read(stream),
-                    FfiConverterTypeResetStateTag.INSTANCE.Read(stream)
+                    FfiConverterTypeResetStateTag.INSTANCE.Read(stream),
+                    FfiConverterBoolean.INSTANCE.Read(stream)
                 );
             case 9:
                 return new KeyNoticeKindTag.DeviceRemoved(
@@ -71979,7 +71977,8 @@ class FfiConverterTypeKeyNoticeKindTag : FfiConverterRustBuffer<KeyNoticeKindTag
             case KeyNoticeKindTag.ResetEnded variant_value:
                 return 4
                     + FfiConverterString.INSTANCE.AllocationSize(variant_value.Reset)
-                    + FfiConverterTypeResetStateTag.INSTANCE.AllocationSize(variant_value.State);
+                    + FfiConverterTypeResetStateTag.INSTANCE.AllocationSize(variant_value.State)
+                    + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.ReplaceRecoveryKey);
             case KeyNoticeKindTag.DeviceRemoved variant_value:
                 return 4
                     + FfiConverterString.INSTANCE.AllocationSize(variant_value.Device);
@@ -72038,6 +72037,7 @@ class FfiConverterTypeKeyNoticeKindTag : FfiConverterRustBuffer<KeyNoticeKindTag
                 stream.WriteInt(8);
                 FfiConverterString.INSTANCE.Write(variant_value.Reset, stream);
                 FfiConverterTypeResetStateTag.INSTANCE.Write(variant_value.State, stream);
+                FfiConverterBoolean.INSTANCE.Write(variant_value.ReplaceRecoveryKey, stream);
                 break;
             case KeyNoticeKindTag.DeviceRemoved variant_value:
                 stream.WriteInt(9);
