@@ -1,3 +1,4 @@
+#![cfg(unix)]
 //! A Session against a real Redis through OpenSSH: the keys it lists and
 //! the commands an editor sends go through the tunnel.
 
