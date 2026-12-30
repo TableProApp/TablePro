@@ -2,6 +2,7 @@
 // all the while. The owner's new computer changes the team's key, and sends anything sealed with it, only once the owner
 // confirmed each of them there again.
 
+use tablepro_sync::api::key_flows::TeamFlows;
 use tablepro_sync::api::team_library::{TeamConnection, TeamLibraryControl, TeamPublish};
 use uuid::Uuid;
 
@@ -46,14 +47,61 @@ async fn teammates_read_an_encrypted_library_on() {
     Box::pin(all_of_it_is_there(&team, &[&new, &team.ben, &team.chi])).await;
 }
 
-// The computer Ana had before, approved by the new one before anyone is confirmed again, and used for the rest.
+// What the computer Ana had before accepted there can include someone the lost one confirmed, so it rotates for nobody's
+// word but Ana's own.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires a tablepro-cloud stack"]
-async fn the_old_computer_approved_meanwhile_takes_the_confirmations() {
+async fn the_old_computer_approved_meanwhile_rotates_by_hand() {
     let mut team = Box::pin(encrypted()).await;
     Box::pin(shares_passwords(&mut team)).await;
+    let before = team.version().await;
     let new = Box::pin(the_owner_recovers(&team)).await;
-    Box::pin(approved_meanwhile(&team, &new, &team.ana)).await;
+    Box::pin(the_old_computer_confirms_nobody(&team, &new, before)).await;
+    let everyone = [&team.ana, &new, &team.ben, &team.chi];
+    team.ana
+        .keys()
+        .rotate_team(team.team, Vec::new())
+        .await
+        .expect("the rotation by hand");
+    settle(&everyone).await;
+    holds(&team, &everyone, before + 1).await;
+    Box::pin(all_of_it_is_there(&team, &everyone)).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a tablepro-cloud stack"]
+async fn the_old_computer_approved_meanwhile_follows_the_new_one() {
+    let mut team = Box::pin(encrypted()).await;
+    Box::pin(shares_passwords(&mut team)).await;
+    let before = team.version().await;
+    let new = Box::pin(the_owner_recovers(&team)).await;
+    Box::pin(the_old_computer_confirms_nobody(&team, &new, before)).await;
+    let everyone = [&team.ana, &new, &team.ben, &team.chi];
+    Box::pin(everyone_is_confirmed_again(&team, &new, async || {
+        Box::pin(nothing_is_lost(&team, "one confirmed again", &everyone, before)).await;
+    }))
+    .await;
+    settle(&everyone).await;
+    holds(&team, &everyone, before + 1).await;
+    Box::pin(all_of_it_is_there(&team, &everyone)).await;
+}
+
+async fn the_old_computer_confirms_nobody(team: &Rehearsal, new: &Computer, before: u32) {
+    let everyone = [&team.ana, new, &team.ben, &team.chi];
+    team.ana.approved_by(new).await;
+    Box::pin(nothing_is_lost(team, "approved meanwhile", &everyone, before)).await;
+    let on_the_server = stored(team.team).await;
+    for teammate in [&team.ben, &team.chi] {
+        let refused = team
+            .ana
+            .keys()
+            .confirm_member(team.team, teammate.account_id())
+            .await
+            .expect_err("a confirmation that would change nothing");
+        assert_eq!(refused.code(), "sync.team_key_change_first", "{refused:?}");
+    }
+    assert_eq!(stored(team.team).await, on_the_server, "both refused");
+    Box::pin(nothing_is_lost(team, "both refused", &everyone, before)).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
