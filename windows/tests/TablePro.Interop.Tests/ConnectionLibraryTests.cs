@@ -79,7 +79,8 @@ public sealed class ConnectionLibraryTests : IDisposable
         };
 
         var refused = await Assert.ThrowsAsync<TableProException>(
-            () => _core.TestConnectionAsync(connection, new ConnectionSecrets(token)));
+            () => _core.TestConnectionAsync(
+                connection, new ConnectionSecrets(token), cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Contains(code, refused.Error.Codes);
     }
