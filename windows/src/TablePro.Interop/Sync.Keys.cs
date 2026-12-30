@@ -169,7 +169,7 @@ public sealed record TeamWaiting(string Team, string? TeamName, string Code);
 // could confirm it again (core ADR 0106).
 public sealed record ResetTeam(string Team, string? TeamName);
 
-public sealed record KeyFingerprint(IReadOnlyList<string> Words, string Qr);
+public sealed record KeyFingerprint(string IdentityKey, IReadOnlyList<string> Words, string Qr);
 
 // Row by row from the top left with no quiet zone, so the app draws the light margin at its own scale (core ADR 0110).
 public sealed record QrModules(int Size, IReadOnlyList<bool> Dark);

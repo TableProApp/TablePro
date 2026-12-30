@@ -410,9 +410,11 @@ async fn fingerprints_are_six_words_and_a_qr_code_a_scan_of_which_counts_as_a_co
     let own = device.service.own_fingerprint().await.unwrap();
     assert_ne!(own, words);
     assert!(!device.service.compare_qr(member.account, own.qr).await.unwrap());
-    assert_eq!(device.pin(member.account).await.unwrap().how, PinHow::FirstUse);
+    let differed = device.pin(member.account).await.unwrap();
+    assert_eq!((differed.how, differed.alert), (PinHow::FirstUse, true));
     assert!(device.service.compare_qr(member.account, words.qr).await.unwrap());
-    assert_eq!(device.pin(member.account).await.unwrap().how, PinHow::Compared);
+    let matched = device.pin(member.account).await.unwrap();
+    assert_eq!((matched.how, matched.alert), (PinHow::Compared, false));
     assert_eq!(
         device
             .service
@@ -677,6 +679,81 @@ async fn words_compared_count_only_for_the_key_shown_and_with_no_alert_open() {
     let own = device.service.own_fingerprint().await.unwrap();
     let own = device.service.words_compared(device.account, own.ik).await;
     assert_eq!(own.unwrap_err().code(), "sync.not_allowed");
+}
+
+// Whoever holds the IK the person turned down can sign the next one, so an endorsed replace ends nothing.
+#[tokio::test]
+async fn words_that_differ_keep_the_account_under_an_alert_until_a_comparison_matches() {
+    let device = device().await;
+    let scope = team();
+    let member = Member::new();
+    let next = Ed25519Seed::generate().unwrap();
+    offer(&device, scope, &member.certificate(1)).await.unwrap();
+    compared(&device, member.account).await;
+    let shown = device.service.fingerprint(member.account).await.unwrap();
+
+    device
+        .service
+        .account_words_differ(member.account, shown.ik)
+        .await
+        .unwrap();
+    let differed = device.pin(member.account).await.unwrap();
+    let change = device.service.key_change(member.account).await.unwrap();
+    offer(&device, scope, &member.replace(2, &next)).await.unwrap();
+    let replaced = device.pin(member.account).await.unwrap();
+    let late = device.service.words_compared(member.account, shown.ik).await;
+    compared(&device, member.account).await;
+    let matched = device.pin(member.account).await.unwrap();
+
+    assert_eq!(
+        (differed.ik, differed.how, differed.alert),
+        (shown.ik, PinHow::FirstUse, true)
+    );
+    assert_eq!(change, None);
+    assert_eq!((replaced.ik, replaced.alert), (next.public().unwrap(), true));
+    assert_eq!(late.unwrap_err().code(), "sync.unknown");
+    assert_eq!(
+        (matched.ik, matched.how, matched.alert),
+        (replaced.ik, PinHow::Compared, false)
+    );
+
+    let own = device.service.own_fingerprint().await.unwrap();
+    let own = device.service.account_words_differ(device.account, own.ik).await;
+    assert_eq!(own.unwrap_err().code(), "sync.not_allowed");
+}
+
+#[tokio::test]
+async fn words_that_differ_give_way_to_other_keys_on_offer() {
+    let device = device().await;
+    let scope = team();
+    let member = Member::new();
+    let reset = Member {
+        account: member.account,
+        ik: Ed25519Seed::generate().unwrap(),
+    };
+    offer(&device, scope, &member.certificate(1)).await.unwrap();
+    let shown = device.service.fingerprint(member.account).await.unwrap();
+    device
+        .service
+        .account_words_differ(member.account, shown.ik)
+        .await
+        .unwrap();
+
+    offer(&device, scope, &reset.certificate(2)).await.unwrap();
+    let pinned = device.service.words_compared(member.account, shown.ik).await;
+    let change = device.service.key_change(member.account).await.unwrap().unwrap();
+    device
+        .service
+        .accept_key_change(member.account, change.offered_ik, Acceptance::Compared)
+        .await
+        .unwrap();
+    let accepted = device.pin(member.account).await.unwrap();
+
+    assert_eq!(pinned.unwrap_err().code(), "sync.unknown");
+    assert_eq!(
+        (accepted.ik, accepted.how, accepted.alert),
+        (reset.ik.public().unwrap(), PinHow::Compared, false)
+    );
 }
 
 // An accepted alert has no replace certificate: the old IK's point is the `av` after the one this device pinned under

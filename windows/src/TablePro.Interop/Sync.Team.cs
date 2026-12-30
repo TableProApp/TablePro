@@ -190,6 +190,9 @@ public enum MemberKeyStatus
     Holder,
     Alert,
 
+    // The person said on this computer that the member's words don't match.
+    WordsDiffer,
+
     // The member's keys are ones only a newer TablePro reads.
     UpdateNeeded,
 }
@@ -477,6 +480,22 @@ public sealed partial class TableProSync
     {
         ArgumentException.ThrowIfNullOrEmpty(account);
         return Mapping.Fingerprint(await CoreCall.RunAsync(() => _service.AccountFingerprint(account)).ConfigureAwait(false));
+    }
+
+    // identityKey is the one of the words the person saw: the core refuses one it no longer has for the account.
+    public Task WordsComparedAsync(string account, string identityKey)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(account);
+        ArgumentException.ThrowIfNullOrEmpty(identityKey);
+        return CoreCall.RunAsync(() => _service.WordsCompared(account, identityKey));
+    }
+
+    // Nothing is shared with that key until a later comparison matches or the account's keys change.
+    public Task AccountWordsDifferAsync(string account, string identityKey)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(account);
+        ArgumentException.ThrowIfNullOrEmpty(identityKey);
+        return CoreCall.RunAsync(() => _service.AccountWordsDiffer(account, identityKey));
     }
 
     private static Native.TeamLibraryOwnerArg Owner(TeamLibraryOwner owner)

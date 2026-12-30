@@ -126,19 +126,61 @@ struct TeamKeysModelTests {
         #expect(!model.checkedJustNow)
     }
 
-    @Test("Confirming wraps to that member and reloads")
+    private var shown: FingerprintInfo {
+        FingerprintInfo(ik: "their-ik", words: F.otherWords, qr: F.qr)
+    }
+
+    @Test("Confirming settles the words shown, wraps to that member and reloads")
     func confirmsAndReloads() async {
         let model = model()
         await model.load()
         let ana = F.member(F.ana, name: "Ana", role: .editor, status: .awaitingConfirmation)
         let loads = service.read { $0.loads }
 
-        let confirmed = await model.confirm(ana)
+        let confirmed = await model.confirm(ana, shown: shown)
 
         #expect(confirmed)
-        #expect(service.calls == [.confirm(team: F.teamID, account: F.ana)])
+        #expect(service.calls == [
+            .wordsMatch(account: F.ana, ik: "their-ik"),
+            .confirm(team: F.teamID, account: F.ana),
+        ])
         #expect(service.read { $0.loads } == loads + 1)
         #expect(model.work == nil)
+    }
+
+    @Test("Words this Mac no longer has for the member confirm no one")
+    func staleWordsConfirmNoOne() async {
+        service.update { $0.failures["wordsCompared"] = F.failure("sync.unknown") }
+        let model = model()
+        await model.load()
+
+        let confirmed = await model.confirm(F.member(F.ana, status: .awaitingConfirmation), shown: shown)
+
+        #expect(!confirmed)
+        #expect(service.calls == [.wordsMatch(account: F.ana, ik: "their-ik")])
+    }
+
+    @Test("Words that don't match are saved for the keys shown, and the member is read again")
+    func savesAMismatch() async {
+        let model = model()
+        await model.load()
+        let loads = service.read { $0.loads }
+
+        let saved = await model.wordsDiffer(F.member(F.ana, status: .awaitingConfirmation), shown: shown)
+
+        #expect(saved)
+        #expect(service.calls == [.wordsDiffer(account: F.ana, ik: "their-ik")])
+        #expect(service.read { $0.loads } == loads + 1)
+    }
+
+    @Test("A member who can't share the team key only settles their own comparison")
+    func memberOnlySettlesTheWords() async {
+        let model = model(role: .member)
+        await model.load()
+
+        await model.confirm(F.member(F.ana, status: .wordsDiffer), shown: shown)
+
+        #expect(service.calls == [.wordsMatch(account: F.ana, ik: "their-ik")])
     }
 
     @Test("A confirmation another admin made first says so and still reloads")
@@ -148,7 +190,7 @@ struct TeamKeysModelTests {
         await model.load()
         let loads = service.read { $0.loads }
 
-        let confirmed = await model.confirm(F.member(F.ana, name: "Ana", status: .awaitingConfirmation))
+        let confirmed = await model.confirm(F.member(F.ana, name: "Ana", status: .awaitingConfirmation), shown: shown)
 
         #expect(!confirmed)
         #expect(model.failure?.message == TeamKeysFailureText.rejected("create_only"))

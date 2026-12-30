@@ -15,19 +15,6 @@ use crate::api::error::SyncError;
 use crate::api::key_flows::{Acceptance, Fingerprint, KeyChange, KeyNoticeKind};
 use crate::api::state::{KeyPinRow, Row, RowRange, StateTxn, Table};
 
-async fn mark_compared(mut txn: Box<dyn StateTxn>, pin: KeyPinRow) -> Result<(), SyncError> {
-    if pin.how == PinHow::Compared {
-        return Ok(());
-    }
-    txn.put(Row::KeyPin(KeyPinRow {
-        how: PinHow::Compared,
-        ..pin
-    }))
-    .await?;
-    txn.commit().await?;
-    Ok(())
-}
-
 impl KeyService {
     pub(crate) async fn fingerprint_of_account(&self, account: AccountId) -> Result<Fingerprint, SyncError> {
         let _serial = self.serialized().await;
@@ -40,8 +27,7 @@ impl KeyService {
         self.fingerprint_of(account, &pin.ik)
     }
 
-    // A scanned `TPF1:` code against the pinned IK. A match is a comparison, unless an alert is open: that waits for
-    // the person to compare the IK offered instead.
+    // A scanned `TPF1:` code against the pinned IK, with the answer kept as words read aloud are.
     pub(crate) async fn compare_scanned(&self, account: AccountId, text: &str) -> Result<bool, SyncError> {
         let _serial = self.serialized().await;
         self.finish_cut_off_sign_out().await?;
@@ -52,13 +38,23 @@ impl KeyService {
             .ok_or(SyncError::Unknown { what: "pin" })?;
         let scanned = parse_qr(text)?;
         let matches = scanned == fingerprint(self.origin(), account, &pin.ik)?;
-        if matches && !pin.alert {
-            mark_compared(txn, pin).await?;
+        if account == self.account() {
+            return Ok(matches);
+        }
+        if !matches {
+            self.distrust(txn, pin).await?;
+        } else if !pin.alert || self.offered_certificate(txn.as_mut(), &pin).await?.is_none() {
+            self.trust_compared(txn, pin).await?;
         }
         Ok(matches)
     }
 
-    pub(crate) async fn compare_shown(&self, account: AccountId, shown: Ed25519Public) -> Result<(), SyncError> {
+    pub(crate) async fn compare_shown(
+        &self,
+        account: AccountId,
+        shown: Ed25519Public,
+        matched: bool,
+    ) -> Result<(), SyncError> {
         if account == self.account() {
             return Err(SyncError::NotAllowed {
                 what: "compare this device's own account with itself",
@@ -70,9 +66,74 @@ impl KeyService {
         let pin = self
             .pin(txn.as_mut(), account)
             .await?
-            .filter(|pin| pin.ik == shown && !pin.alert)
+            .filter(|pin| pin.ik == shown)
             .ok_or(SyncError::Unknown { what: "words shown" })?;
-        mark_compared(txn, pin).await
+        if !matched {
+            return self.distrust(txn, pin).await;
+        }
+        // While other keys are offered, the person answers those (`reconfirm`).
+        if pin.alert && self.offered_certificate(txn.as_mut(), &pin).await?.is_some() {
+            return Err(SyncError::Unknown { what: "words shown" });
+        }
+        self.trust_compared(txn, pin).await
+    }
+
+    // The pinned IK isn't the person's. An alert with no other keys on offer says so, which older apps honor too: they
+    // wrap nothing to the account. An endorsed replace keeps it, as whoever holds this IK signs that (0056, Pins).
+    async fn distrust(&self, mut txn: Box<dyn StateTxn>, pin: KeyPinRow) -> Result<(), SyncError> {
+        txn.put(Row::KeyPin(KeyPinRow {
+            how: PinHow::FirstUse,
+            alert: true,
+            ..pin
+        }))
+        .await?;
+        txn.commit().await?;
+        Ok(())
+    }
+
+    async fn trust_compared(&self, mut txn: Box<dyn StateTxn>, pin: KeyPinRow) -> Result<(), SyncError> {
+        if pin.how == PinHow::Compared && !pin.alert {
+            return Ok(());
+        }
+        let waited = pin.alert;
+        txn.put(Row::KeyPin(KeyPinRow {
+            how: PinHow::Compared,
+            alert: false,
+            ..pin
+        }))
+        .await?;
+        if waited {
+            return self.judge_after_alert(txn).await;
+        }
+        txn.commit().await?;
+        Ok(())
+    }
+
+    // What the account signed waited for the alert to end, a restart of a team included: each team is judged again in
+    // the same commit, not only once its next object arrives. A stale file judges its teams when its rebuild ends.
+    async fn judge_after_alert(&self, mut txn: Box<dyn StateTxn>) -> Result<(), SyncError> {
+        let mut judged = Vec::new();
+        if !self.is_rebuilding() {
+            for team in super::key_teams(txn.as_mut()).await? {
+                judged.push(self.judge_team(txn.as_mut(), team).await?);
+            }
+        }
+        txn.commit().await?;
+        for judged in &judged {
+            self.tell_judged(judged).await?;
+        }
+        Ok(())
+    }
+
+    // The account's words didn't match, and nothing else is on offer to answer.
+    pub(crate) async fn words_differed(&self, txn: &mut dyn StateTxn, account: AccountId) -> Result<bool, SyncError> {
+        Ok(match self.pin(txn, account).await? {
+            // A merge can leave a retired IK pinned under an alert, which nobody compared.
+            Some(pin) if pin.alert && !seen_replaced(&pin.replaced, &pin.ik) => {
+                self.offered_certificate(txn, &pin).await?.is_none()
+            }
+            _ => false,
+        })
     }
 
     pub(crate) async fn open_key_change(
@@ -144,19 +205,7 @@ impl KeyService {
             replaced,
         }))
         .await?;
-        // What the account signed under the accepted IK waited for this, a restart of a team included: each team is
-        // judged again in the same commit, not only once its next object arrives. A stale file judges its teams when
-        // its rebuild ends.
-        let mut judged = Vec::new();
-        if !self.is_rebuilding() {
-            for team in super::key_teams(txn.as_mut()).await? {
-                judged.push(self.judge_team(txn.as_mut(), team).await?);
-            }
-        }
-        txn.commit().await?;
-        for judged in &judged {
-            self.tell_judged(judged).await?;
-        }
+        self.judge_after_alert(txn).await?;
         for notice in self.held_notices() {
             if notice.kind == (KeyNoticeKind::KeysChanged { account }) {
                 self.dismiss(notice.id);

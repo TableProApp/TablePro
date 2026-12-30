@@ -32,6 +32,7 @@ internal enum TeamKeyStatus: Equatable {
 
 internal enum TeamMemberAction: Equatable {
     case confirm
+    case compareAgain
     case compareKeyChange
 }
 
@@ -99,6 +100,8 @@ internal enum TeamKeysPresentation {
         switch member.status {
         case .alert:
             return .compareKeyChange
+        case .wordsDiffer:
+            return .compareAgain
         case .awaitingConfirmation:
             return canWrapCurrentVersion(snapshot, team: team) ? .confirm : nil
         case .holder, .noKeys, .updateNeeded:
@@ -116,12 +119,17 @@ internal enum TeamKeysPresentation {
         snapshot.members.filter { !$0.isYou && $0.status == .alert }
     }
 
+    static func restartWaitsForWords(_ snapshot: TeamKeysSnapshot) -> [TeamMemberKeys] {
+        snapshot.members.filter { !$0.isYou && $0.status == .wordsDiffer }
+    }
+
     static func statusText(of member: TeamMemberKeys) -> String {
         switch member.status {
         case .holder: String(localized: "Confirmed")
         case .awaitingConfirmation: String(localized: "Waiting for confirmation")
         case .noKeys: String(localized: "Waiting for this person to set up their keys")
         case .alert: String(localized: "Keys changed")
+        case .wordsDiffer: String(localized: "Their words didn't match when you compared them")
         case .updateNeeded: String(localized: "May use a newer TablePro. Update this Mac to share keys with this person.")
         }
     }

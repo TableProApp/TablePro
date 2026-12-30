@@ -27,22 +27,25 @@ internal struct TeamMemberConfirmSheet: View {
 
     var body: some View {
         AccountKeysSheetLayout(
-            title: String(format: String(localized: "Confirm %@"), member.displayName),
+            title: comparesAgain
+                ? String(format: String(localized: "Compare %@'s Words Again"), member.displayName)
+                : String(format: String(localized: "Confirm %@"), member.displayName),
             message: nil,
             identifier: "team-member-confirm-sheet"
         ) {
             VStack(alignment: .leading, spacing: 14) {
-                Text(String(
-                    format: String(
-                        localized: "Ask %@ to read the six words under Settings > Account > Teams > %@ > Show My Words. Confirm only if they match these."
-                    ),
-                    member.displayName,
-                    model.team.name
-                ))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                if comparesAgain {
+                    NoticeLabel(String(
+                        localized: "Their words didn't match when you compared them, so this Mac shares nothing with them until they do."
+                    ))
+                    .accessibilityIdentifier("team-member-confirm-differed")
+                }
 
-                if opensLibrary {
+                Text(String(format: instructions, member.displayName, model.team.name))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if opensLibrary, model.canWrapCurrentVersion {
                     NoticeLabel(String(localized: "Once confirmed, they can open this team's whole library, passwords included."))
                         .accessibilityIdentifier("team-member-confirm-library")
                 }
@@ -73,14 +76,15 @@ internal struct TeamMemberConfirmSheet: View {
                 }
             }
         } auxiliary: {
-            Button(String(localized: "Words Don't Match")) { showsMismatch = true }
-                .disabled(!hasWords)
+            Button(String(localized: "Words Don't Match")) { reportMismatch() }
+                .disabled(shown == nil || model.work != nil)
         } actions: {
             Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
                 .keyboardShortcut(for: Self.confirmKeys.cancel)
-            Button(String(localized: "Confirm")) {
+            Button(model.canWrapCurrentVersion ? String(localized: "Confirm") : String(localized: "Words Match")) {
+                guard let shown else { return }
                 Task {
-                    if await model.confirm(member) { dismiss() }
+                    if await model.confirm(member, shown: shown) { dismiss() }
                 }
             }
             .keyboardShortcut(for: Self.confirmKeys.primary)
@@ -91,7 +95,7 @@ internal struct TeamMemberConfirmSheet: View {
             let content = AlertContent(
                 title: String(format: String(localized: "Don't Confirm “%@”"), member.displayName),
                 // swiftlint:disable:next line_length
-                message: String(localized: "The keys this Mac has for them aren't the keys they hold, so someone may be standing in for them. Tell the person who runs your TablePro server."),
+                message: String(localized: "This Mac shares nothing with them until their words match. Ask them to check their own words, then compare again. If they still don't match, someone may be standing in for them: tell the person who runs your TablePro server."),
                 kind: .acknowledge(String(localized: "Close"))
             )
             return .answered(content) { _ in dismiss() }
@@ -115,18 +119,35 @@ internal struct TeamMemberConfirmSheet: View {
         }
     }
 
-    private var hasWords: Bool {
-        if case .loaded = words { return true }
-        return false
+    private var comparesAgain: Bool {
+        member.status == .wordsDiffer
+    }
+
+    private var instructions: String {
+        comparesAgain
+            ? String(localized: "Ask %@ to check their own words under Settings > Account > Teams > %@ > Show My Words, then compare them with these.")
+            : String(localized: "Ask %@ to read the six words under Settings > Account > Teams > %@ > Show My Words. Confirm only if they match these.")
+    }
+
+    private var shown: FingerprintInfo? {
+        if case .loaded(let fingerprint) = words { return fingerprint }
+        return nil
+    }
+
+    private func reportMismatch() {
+        guard let shown else { return }
+        Task {
+            if await model.wordsDiffer(member, shown: shown) { showsMismatch = true }
+        }
     }
 
     // A code still being read may yet differ, so Confirm waits for its answer.
     private var canConfirm: Bool {
-        hasWords && !isReadingCode && codeCheck != .differs && model.work == nil
+        shown != nil && !isReadingCode && codeCheck != .differs && model.work == nil
     }
 
     private func loadWords() async {
-        guard !hasWords else { return }
+        guard shown == nil else { return }
         do {
             let fingerprint = try await model.service.accountFingerprint(account: member.account)
             words = .loaded(fingerprint)

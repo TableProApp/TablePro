@@ -44,6 +44,7 @@ public enum TeamKeyStatus
 public enum TeamMemberAction
 {
     Confirm,
+    CompareAgain,
     CompareKeyChange,
 }
 
@@ -64,6 +65,7 @@ public enum TeamKeysWork
 {
     Creating,
     Confirming,
+    Comparing,
     Accepting,
     Rotating,
     Restarting,
@@ -215,6 +217,7 @@ public sealed class TeamKeysModel
         return member.Status switch
         {
             MemberKeyStatus.Alert => TeamMemberAction.CompareKeyChange,
+            MemberKeyStatus.WordsDiffer => TeamMemberAction.CompareAgain,
             MemberKeyStatus.AwaitingConfirmation when CanWrap(snapshot, Team) => TeamMemberAction.Confirm,
             _ => null,
         };
@@ -228,6 +231,10 @@ public sealed class TeamKeysModel
 
     public IReadOnlyList<MemberKeys> RestartWaitsForKeyChange => Snapshot is { } snapshot
         ? [.. snapshot.Members.Where(member => !member.IsSelf && member.Status == MemberKeyStatus.Alert)]
+        : [];
+
+    public IReadOnlyList<MemberKeys> RestartWaitsForWords => Snapshot is { } snapshot
+        ? [.. snapshot.Members.Where(member => !member.IsSelf && member.Status == MemberKeyStatus.WordsDiffer)]
         : [];
 
     // A rotation that is due waits for these members, who hold the key: this version can't read their newest keys, or
@@ -360,10 +367,30 @@ public sealed class TeamKeysModel
     public Task<bool> CreateKeysAsync() =>
         PerformAsync(TeamKeysWork.Creating, calls => calls.CreateTeamKeysAsync(Team.Id));
 
-    public Task<bool> ConfirmAsync(MemberKeys member)
+    // The keys the words on screen stand for are the only ones confirmed: the core refuses if this computer has others by
+    // now. Whoever can't share the team key only settles their own comparison.
+    public Task<bool> ConfirmAsync(MemberKeys member, KeyFingerprint shown)
     {
         ArgumentNullException.ThrowIfNull(member);
-        return PerformAsync(TeamKeysWork.Confirming, calls => calls.ConfirmMemberAsync(Team.Id, member.Account));
+        ArgumentNullException.ThrowIfNull(shown);
+        var shares = CanWrapCurrentVersion;
+        return PerformAsync(TeamKeysWork.Confirming, async calls =>
+        {
+            await calls.WordsComparedAsync(member.Account, shown.IdentityKey).ConfigureAwait(true);
+            if (shares)
+            {
+                await calls.ConfirmMemberAsync(Team.Id, member.Account).ConfigureAwait(true);
+            }
+        });
+    }
+
+    public Task<bool> WordsDifferAsync(MemberKeys member, KeyFingerprint shown)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(shown);
+        return PerformAsync(
+            TeamKeysWork.Comparing,
+            calls => calls.AccountWordsDifferAsync(member.Account, shown.IdentityKey));
     }
 
     // Accepting is this computer's pin; an owner or admin then wraps the current version to the new key.

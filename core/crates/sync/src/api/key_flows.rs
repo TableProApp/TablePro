@@ -110,14 +110,22 @@ pub trait AccountFlows: Send + Sync {
         unimplemented("keys.fingerprint")
     }
 
-    // A scanned `TPF1:` code against the account's pinned IK; a match counts as a comparison.
+    // A scanned `TPF1:` code against the account's pinned IK. The answer counts as `words_compared` or
+    // `account_words_differ` does.
     async fn compare_qr(&self, account: AccountId, text: String) -> Result<bool, SyncError> {
         let _ = (account, text);
         unimplemented("keys.compare_qr")
     }
 
+    // The account's words didn't match the person's. Nothing is wrapped to `shown`, the IK of the words they saw, until
+    // a later comparison matches or its key changes (0056, Pins).
+    async fn account_words_differ(&self, account: AccountId, shown: Ed25519Public) -> Result<(), SyncError> {
+        let _ = (account, shown);
+        unimplemented("keys.account_words_differ")
+    }
+
     // The person compared the account's words another way, as on a call. `shown` is the IK of the words they saw: one
-    // this device no longer pins, or an open key-change alert, refuses it (0163).
+    // this device no longer pins, or other keys on offer, refuses it (0163).
     async fn words_compared(&self, account: AccountId, shown: Ed25519Public) -> Result<(), SyncError> {
         let _ = (account, shown);
         unimplemented("keys.words_compared")
@@ -1251,6 +1259,8 @@ pub enum MemberKeyStatus {
     Holder,
     // A key-change alert: nothing is wrapped to it until re-confirmed.
     Alert,
+    // The person compared its words on this device and they didn't match.
+    WordsDiffer,
     // Its newest certificate is of a suite this build does not know (0051, Key suites).
     UpdateNeeded,
 }

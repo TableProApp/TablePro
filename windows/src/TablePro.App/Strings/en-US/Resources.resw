@@ -10633,7 +10633,25 @@ New fingerprint: {2}</value>
     <comment>{0} is the member's name.</comment>
   </data>
   <data name="TeamMismatchMessage" xml:space="preserve">
-    <value>The keys this computer has for them aren't the keys they hold, so someone may be standing in for them. Tell the person who runs your TablePro server.</value>
+    <value>This computer shares nothing with them until their words match. Ask them to check their own words, then compare again. If they still don't match, someone may be standing in for them: tell the person who runs your TablePro server.</value>
+  </data>
+  <data name="TeamCompareAgain" xml:space="preserve">
+    <value>Compare again...</value>
+  </data>
+  <data name="TeamCompareAgainTitle" xml:space="preserve">
+    <value>Compare the words of {0} again</value>
+    <comment>{0} is the member's name.</comment>
+  </data>
+  <data name="TeamCompareAgainMessage" xml:space="preserve">
+    <value>Ask {0} to check their own words under Settings &gt; Sync &gt; Team keys &gt; Show my words, then compare them with these.</value>
+    <comment>{0} is the member's name.</comment>
+  </data>
+  <data name="TeamWordsDiffered" xml:space="preserve">
+    <value>Their words didn't match when you compared them, so this computer shares nothing with them until they do.</value>
+  </data>
+  <data name="TeamWordsDontMatchName" xml:space="preserve">
+    <value>The words of {0} don't match</value>
+    <comment>{0} is the member's name.</comment>
   </data>
   <data name="TeamKeyChangeTitle" xml:space="preserve">
     <value>The keys of {0} changed</value>
@@ -10693,6 +10711,10 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamRestartWaiting" xml:space="preserve">
     <value>Left out until you compare their new keys on this page: {0}.</value>
+    <comment>{0} is the list of members.</comment>
+  </data>
+  <data name="TeamRestartWordsDiffered" xml:space="preserve">
+    <value>Left out because their words didn't match: {0}. Compare again on this page.</value>
     <comment>{0} is the list of members.</comment>
   </data>
   <data name="TeamRestartButton" xml:space="preserve">
@@ -10846,6 +10868,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamMemberStatus_Alert" xml:space="preserve">
     <value>Keys changed</value>
+  </data>
+  <data name="TeamMemberStatus_WordsDiffer" xml:space="preserve">
+    <value>Their words didn't match when you compared them</value>
   </data>
   <data name="TeamMemberStatus_UpdateNeeded" xml:space="preserve">
     <value>May use a newer TablePro. Update this computer to share keys with this person.</value>

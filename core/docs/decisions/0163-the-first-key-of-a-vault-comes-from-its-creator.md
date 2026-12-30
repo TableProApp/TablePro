@@ -173,8 +173,21 @@ A creator can leave before the Owner's app ever read the key. The Owner then has
 - **Words read aloud count too,** in a call that names the identity key that was shown.
 - **The file and the trust wrap keep their format.** Apps through 0.94.0-beta.2 already write `compared` beside replaced keys. One of them that follows a later replace writes `replaced`, so the person compares again.
 
+### Words that don't match
+
+- **The app writes it down.** Until 0.94.0-beta.2 the answer was only a message, and the next click on Confirm gave that key the team's key.
+- **The pin gets its alert, and counts as not compared.** Nothing is wrapped to the account, and what it signs waits, as after a key change.
+- **It ends** when a later comparison of the pinned key matches, by words or by code, or when the person takes other keys that the server offers.
+- **An endorsed replace doesn't end it.** Whoever holds the key the person turned down can sign the next one.
+- **Both answers name the key that was shown.** One the device no longer pins is refused. Confirm sends that key first, so a key that changed while the words were on screen gets nothing.
+- **The row says what happened,** not "keys changed": the pin has an alert, isn't retired, and no other key is on offer.
+- **It stays on that device.** A device approved later gets it with the pins. One that is approved already doesn't, and can still confirm the person. A synced record would need a new kind and a merge rule, and the server could hold it back.
+- **A key offered later raises no notice,** since the alert is open already. The row then says that the keys changed.
+- **An approval needs none of this.** Words that differ end the request there, and the next request has new words.
+
 ## Older apps
 
+- **The file keeps its format.** 0.93.0, 0.93.1, 0.94.0-beta.1 and beta.2 open one with such a pin and refuse to confirm the person. Their row says "Keys changed", and their sheet that the change was already settled. Only a newer app, or other keys, ends it.
 - **0.93** doesn't read the library of a second vault and rotates none of its keys. It opens a state file of format 8 and keeps working.
 - **0.94.0-beta.1 and beta.2** show a second vault as another team, with no name. They can offer to set up its key, and the server refuses unless the rule above allows it. They can show "keys changed" for a teammate who once reset.
 
@@ -185,6 +198,7 @@ A creator can leave before the Owner's app ever read the key. The Owner then has
 | 0056, Pins, First use | The newest certificate held, not the first to arrive |
 | 0056, Pins, Replace | A compared pin stays compared |
 | 0056, Pins | A trust wrap carries at most 16 replaced identity keys of each pin |
+| 0056, Pins, Any other change | Words that don't match open the alert too |
 | 0056, Teams | Version 1 comes from the vault's creator, and the server writes certificates into a vault |
 | 0056, Teams, Joining | In a vault but the first, the version joined at goes back to the creator or the Owner |
 | 0105, Formats | Format 8 adds `vault_requests` |
