@@ -473543,6 +473543,9 @@
         }
       }
     },
+    "The server lost your newest keys in a restore. Open TablePro on an approved device to send them back, or sign out and sign in again." : {
+
+    },
     "The server may keep part of what it had already done." : {
       "localizations" : {
         "fr" : {

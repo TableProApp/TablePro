@@ -508,6 +508,7 @@ async fn apply(rig: &Rig, team: TeamId, row: KeyVersionRow, verdict: TeamVerdict
         sets: Vec::new(),
         teams: vec![(team, verdict)],
         blind: false,
+        approval_lost: false,
     };
     let gathered = gathered(team, row.clone());
     rig.put([Row::KeyVersion(row)]).await;

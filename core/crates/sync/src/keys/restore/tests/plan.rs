@@ -224,6 +224,7 @@ fn a_device_whose_approval_the_restore_lost_pushes_nothing() {
     let plan = personal.plan(personal.n(), false, &personal.held(), &server);
 
     assert!(plan.sets.is_empty() && plan.teams.is_empty());
+    assert!(plan.approval_lost);
 }
 
 #[test]
@@ -238,6 +239,7 @@ fn a_recovery_from_a_fresh_row_goes_back_from_the_device_it_certifies() {
 
     assert_eq!(plan.sets.len(), 1);
     assert_eq!(plan.sets[0].objects.len(), recovery.len());
+    assert!(!plan.approval_lost);
 }
 
 #[test]

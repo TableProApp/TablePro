@@ -120,25 +120,8 @@ impl ServiceSync {
                 }));
             }
             writes.undeferred.extend(self.deferred_unseen(pull).await?);
-            if row.refill {
-                if !unchecked {
-                    ctx.adopt.push(Adoption {
-                        scope: pull.scope,
-                        epoch: ctx.body.epoch,
-                        whole: Some(info.epochs.clone()),
-                    });
-                }
-            } else {
-                row.epoch = Some(ctx.body.epoch);
-                row.lineage.clone_from(&info.epochs);
-            }
-        } else if pull.keys_only && row.refill && row.epoch != Some(ctx.body.epoch) {
-            ctx.adopt.push(Adoption {
-                scope: pull.scope,
-                epoch: ctx.body.epoch,
-                whole: None,
-            });
         }
+        meet_epoch(ctx, pull, row, info, whole, unchecked);
         if !writes.is_empty() || *row != before {
             self.commit_page(writes, Some(row)).await?;
         }
@@ -189,5 +172,27 @@ impl ServiceSync {
                     .contains(&(key.kind.as_str().to_owned(), key.record_id.clone()))
             })
             .collect())
+    }
+}
+
+// The epoch a snapshot read. A first one takes it at once, a refill once the key objects went back, and a keys-only one
+// with the refill left open.
+fn meet_epoch(ctx: &mut PassCtx, pull: &Pull, row: &mut ScopeRow, info: &ScopeInfo, whole: bool, unchecked: bool) {
+    let epoch = ctx.body.epoch;
+    if whole && !row.refill {
+        row.epoch = Some(epoch);
+        row.lineage.clone_from(&info.epochs);
+    } else if whole && !unchecked {
+        ctx.adopt.push(Adoption {
+            scope: pull.scope,
+            epoch,
+            whole: Some(info.epochs.clone()),
+        });
+    } else if !whole && pull.keys_only && row.refill && row.epoch != Some(epoch) {
+        ctx.adopt.push(Adoption {
+            scope: pull.scope,
+            epoch,
+            whole: None,
+        });
     }
 }

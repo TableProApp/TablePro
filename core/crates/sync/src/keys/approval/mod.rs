@@ -69,8 +69,7 @@ impl ApprovalFlows for KeyService {
         drop(txn);
         // The server holds one open request per device row, so an earlier one this side ended is closed first.
         for mut record in cancels_owed {
-            let closed = self.drive(&mut record).await;
-            closed.inspect_err(|error| self.read_epoch_soon(error))?;
+            self.drive(&mut record).await?;
         }
         // One of them may have met an approval already applied, whose revoke needs the pending keys a new request
         // would replace (0102).
