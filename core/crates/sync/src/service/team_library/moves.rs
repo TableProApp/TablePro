@@ -15,7 +15,7 @@ use super::super::library_seal::pinned;
 use super::super::{PassReport, ServiceSync, Session, begin};
 use super::arrivals::{Judged, Verdict, status};
 use super::ledger::Ledger;
-use super::placed::{self, Landing, Placed, personal_kind};
+use super::placed::{self, Elsewhere, Landing, Placed, personal_kind};
 use super::plan::TeamView;
 use super::secrets::EnvelopeWrites;
 use super::{library_kind, with_writers, writes};
@@ -192,18 +192,19 @@ impl ServiceSync {
         my_queries(&self.adapters).await
     }
 
-    // What each place but `scope` has on this device.
-    pub(super) async fn placed_outside(&self, scope: ScopeName) -> Result<Vec<Placed>, SyncError> {
-        let mut placed = match personal_adapter(&self.adapters, TeamLibraryKind::Query) {
+    pub(super) async fn placed_outside(&self, scope: ScopeName) -> Result<Elsewhere, SyncError> {
+        let mine = match personal_adapter(&self.adapters, TeamLibraryKind::Query) {
             Ok(_) => my_queries(&self.adapters).await?,
             Err(_) => Vec::new(),
         };
         let here = scope.wire();
         let teams = self.store_read(TeamLibraryStore::teams_blocking).await?;
-        for team in teams.iter().filter(|team| team.team_id != here) {
-            placed.extend(team.items.iter().filter_map(Placed::of_team));
-        }
-        Ok(placed)
+        let teams = teams
+            .iter()
+            .filter(|team| team.team_id != here)
+            .flat_map(|team| team.items.iter().filter_map(Placed::of_team))
+            .collect();
+        Ok(Elsewhere { mine, teams })
     }
 
     pub(super) fn personal_adapter(&self, kind: TeamLibraryKind) -> Result<Arc<dyn RecordAdapter>, SyncError> {

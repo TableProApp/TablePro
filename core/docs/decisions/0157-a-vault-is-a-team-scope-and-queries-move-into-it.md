@@ -64,9 +64,9 @@ An editor sends the copy it opened with the edited one. A field the edit left al
 A save can find the query gone from the vault:
 
 - **Deleted there, and nowhere else on this device:** an edit of the content opens Keep Mine or Keep Theirs, as 0051 says for an edit against a deletion.
-- **In another place this device reads,** as after a move: the save is refused with `item_gone` and writes nothing. The app still has the text and can save it as a new query. An item this device publishes from My Queries is in both places anyway, so its deletion asks.
+- **In another place this device reads,** as after a move: the save is refused with `item_gone` and writes nothing. The app still has the text and can save it as a new query. An item this device publishes, that My Queries still has and no other team does, is under one id in both by design, so its deletion asks.
 - **Deleted here, and not sent yet,** or only its order or folder changed: refused the same way.
-- **Saved offline and sent after the query moved:** there is nobody left to refuse, so it asks. Keep Mine saves the text in the vault under a new id, since the moved query has the old one. An item this device publishes from My Queries keeps its id, because a publish has one id in both places.
+- **Saved offline and sent after the query moved:** there is nobody left to refuse, so it asks. Keep Mine saves the text in the vault under a new id, since the moved query has the old one. A published item as above keeps its id. One that My Queries no longer has keeps it too, but is no longer published, so publishing everything leaves it alone.
 
 A device that can't read the new place, or hasn't pulled it yet, sees a deletion, so Keep Mine there brings the old id back.
 

@@ -17,7 +17,7 @@ use tablepro_records::secret_key::is_secret_key;
 use tablepro_storage::{TeamLibraryItem, TeamLibraryKind, TeamLibraryLocal, TeamLibraryMove, TeamLibraryRef};
 use uuid::Uuid;
 
-use super::placed::{self, Placed};
+use super::placed::Elsewhere;
 use super::secrets::{SecretTarget, TEAM_SECRETS, applies};
 use crate::api::state::BaseRow;
 use crate::api::team_library::{
@@ -45,8 +45,7 @@ pub(super) struct TeamView<'a> {
     pub(super) contested: Vec<Contested>,
     // Every move not over yet as the publish began, and those begun since.
     pub(super) moving: Vec<TeamLibraryMove>,
-    // What My Queries and the other teams this device reads have.
-    pub(super) elsewhere: Vec<Placed>,
+    pub(super) elsewhere: Elsewhere,
     // The items the team has and this device holds back, as one that waits for approval.
     pub(super) held_back: Vec<TeamItemRef>,
     // What this device published from My Queries as the publish began, which a deletion the first pass brings lets go of.
@@ -199,7 +198,7 @@ impl<'a> TeamView<'a> {
             mine: Vec::new(),
             contested: Vec::new(),
             moving: Vec::new(),
-            elsewhere: Vec::new(),
+            elsewhere: Elsewhere::default(),
             held_back: Vec::new(),
             published: Vec::new(),
             collided,
@@ -282,7 +281,6 @@ impl<'a> TeamView<'a> {
             && self.declines(TeamLibraryKind::Connection, id, fields)
     }
 
-    // Such an item is in My Queries and the team under one id by design, so its copy there says nothing of a move.
     fn publishes(&self, kind: TeamLibraryKind, id: &str) -> bool {
         self.published.iter().any(|held| held.names(kind, id)) || published_by(self.local, kind, id)
     }
@@ -298,7 +296,7 @@ impl<'a> TeamView<'a> {
             return true;
         }
         self.deleted(kind, id)
-            && (self.publishes(kind, id) || placed::find(&self.elsewhere, kind, id).is_none())
+            && !self.elsewhere.took(self.publishes(kind, id), kind, id)
             && changes_content(&schema(kind_of(kind)), opened, edited)
     }
 
@@ -698,7 +696,9 @@ fn edit(
             if (opened.as_ref()).is_some_and(|opened| !view.takes_edit(kind, &id, opened, &edited)) {
                 return Err(TeamLibraryError::ItemGone);
             }
-            let own = opened.is_some() && view.deleted(kind, &id) && view.publishes(kind, &id);
+            let own = opened.is_some()
+                && view.deleted(kind, &id)
+                && view.elsewhere.shares(view.publishes(kind, &id), kind, &id);
             return Ok(Some(view.upsert(kind, id, edited, own)));
         }
         _ if mine.is_some_and(same) => return Ok(None),
