@@ -169,8 +169,8 @@ impl ServiceSync {
             .collect())
     }
 
-    // The edits that wait because the team's copy of their item is under a key this device can't reach, while the key it
-    // seals under works: no pass ends that wait, only a new copy of the item or the older keys.
+    // The edits that wait because the team's copy of their item is under a key this device can't reach or place, while
+    // the key it seals under works: only a new copy of the item, the older keys or the version's place end that wait.
     pub(in crate::service) async fn edits_on_unreadable(
         &self,
         scope: ScopeName,
@@ -183,7 +183,7 @@ impl ServiceSync {
             .into_iter()
             .filter_map(|row| match row {
                 Row::Held(row)
-                    if row.reason == HeldReason::AwaitingDeviceApproval
+                    if matches!(row.reason, HeldReason::AwaitingDeviceApproval | HeldReason::Unreadable)
                         && row.record.fields.as_ref().is_some_and(is_sealed_body) =>
                 {
                     Some(row.key)
