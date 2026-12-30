@@ -372,6 +372,35 @@ async fn a_password_typed_over_one_a_policy_took_is_listed_and_outlives_a_remova
     }
 }
 
+// The second save finds the password sealed as it would seal it, and seals no other.
+#[tokio::test]
+async fn a_waiting_password_saved_again_stays_listed_and_outlives_a_removal() {
+    for encrypted in [false, true] {
+        for policy in [false, true] {
+            let case = format!("encrypted {encrypted}, policy {policy}");
+            let world = shop_world(encrypted).await;
+            world.editor.wire.refuse_envelopes(Some(RejectedCode::TooLarge));
+            for _ in 0..2 {
+                publish_connection(&world.editor, world.team, connection("Shop", 5432, setting("typed"))).await;
+            }
+            if policy {
+                world.server.set_policies(passwords_off());
+            } else {
+                publish_connection(&world.owner, world.team, connection("Shop", 5432, setting("newer"))).await;
+            }
+            world.editor.pass().await;
+            assert_eq!(passwords(&world.editor, &world).await, ["typed"], "{case}");
+            assert_eq!(unsent(&world.editor).await, 1, "{case}");
+
+            refuse(&world, Refusal::Removed);
+            world.editor.pass().await;
+
+            assert_eq!(unsent(&world.editor).await, 1, "{case}");
+            assert!(held_here(&world.editor, &world).is_some(), "{case}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_password_discarded_after_a_removal_takes_the_team_with_it() {
     let world = shop_world(true).await;

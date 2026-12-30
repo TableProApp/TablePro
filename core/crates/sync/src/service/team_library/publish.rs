@@ -272,11 +272,12 @@ impl ServiceSync {
         let left = envelopes.left.clone();
         let mut settled = envelopes.back.clone();
         settled.extend(envelopes.puts.iter().map(|put| put.id.clone()));
+        // One already sealed as this save would seal it gets no new envelope, and is still the person's.
         let set: Vec<String> = envelopes
-            .puts
+            .set
             .iter()
-            .map(|put| put.id.clone())
-            .filter(|id| envelopes.set.contains(id))
+            .filter(|id| !envelopes.removes.contains(id))
+            .cloned()
             .collect();
         let own: Vec<String> = envelopes.removes.iter().chain(&envelopes.set).cloned().collect();
         let team = scope.wire();
