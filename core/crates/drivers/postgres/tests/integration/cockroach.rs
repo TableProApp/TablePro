@@ -2,6 +2,7 @@
 //! saves without a transaction id, structure changes outside a
 //! transaction, and what only its SHOW statements answer.
 
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,6 +17,7 @@ use tablepro_core::{
     RunEnd, RunOptions, StatementOutcome, TableRef, TlsConfig, TransactionState, Transport, UserSql, Value,
     WorkspaceSettings, WriteKind,
 };
+#[cfg(unix)]
 use tablepro_net::LocalSocketTransport;
 use tablepro_test_fixtures::{CockroachFixture, CockroachPoolerFixture};
 use tablepro_test_support::FaultTransport;
@@ -570,6 +572,7 @@ async fn running(watcher: &dyn Connection, marker: &str) -> i64 {
 }
 
 /// Every session on a Unix socket has the same client address.
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires docker"]
 async fn a_stop_over_the_servers_socket_leaves_the_other_tabs_query_running() {

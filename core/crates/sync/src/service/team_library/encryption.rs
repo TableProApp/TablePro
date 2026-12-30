@@ -7,17 +7,20 @@ use tablepro_keys::encoding::TeamId;
 use tablepro_keys::scope_key::Start;
 use tablepro_storage::{TeamLibraryItem, TeamLibraryKind};
 
-use super::super::library_seal::{CAPABILITY, ROTATION_DUE, is_marker, is_sealed_body, is_team_data, pinned};
-use super::super::{ServiceSync, begin, sealed};
+use super::super::library_seal::{
+    CAPABILITY, ROTATION_DUE, SERVER_TOO_OLD, is_marker, is_sealed_body, is_team_data, pinned,
+};
+use super::super::{ServiceMode, ServiceSync, begin, sealed};
 use super::convert::lists;
-use super::library_kind;
+use super::{library_kind, rotation_due};
 use crate::api::error::SyncError;
 use crate::api::ids::{RecordKey, ScopeName};
 use crate::api::key_flows::{KeyState, LockCause};
 use crate::api::scopes::{LibraryInfo, LibraryState, ScopesBody};
 use crate::api::state::{BaseRow, HeldReason, HeldRow, Row, RowRange, Table};
 use crate::api::team_encryption::{TeamAccess, TeamEncryption};
-use crate::api::team_library::TeamLibraryError;
+use crate::api::team_library::{LibraryPlace, TeamLibraryError};
+use crate::api::transport::TransportError;
 
 fn required_after_ms(library: &LibraryInfo) -> Option<i64> {
     let at = library.required_after.as_deref()?;
@@ -63,6 +66,21 @@ pub(super) fn outdated(code: &str, access: TeamAccess) -> bool {
         }
         _ => false,
     }
+}
+
+fn needs_a_person(code: &str) -> bool {
+    code.starts_with("sync.team_library.")
+        || [
+            SERVER_TOO_OLD,
+            TransportError::SeatRequired.code(),
+            TransportError::FeatureRequired.code(),
+            TransportError::LicenseExpired.code(),
+            TransportError::DeviceRemoved.code(),
+            TransportError::DeviceNotApproved.code(),
+            TransportError::InteractiveSignInRequired.code(),
+            TransportError::SignedOut.code(),
+        ]
+        .contains(&code)
 }
 
 impl ServiceSync {
@@ -186,5 +204,72 @@ impl ServiceSync {
         } else {
             TeamAccess::WaitingForConfirmation
         })
+    }
+
+    // Why nothing goes up to `place` until a person does something. What passes by itself, as a network does, is no such
+    // reason.
+    pub(super) async fn held_up(
+        &self,
+        place: LibraryPlace,
+        body: Option<&ScopesBody>,
+    ) -> Result<Option<String>, SyncError> {
+        match place {
+            LibraryPlace::Personal => self.own_held_up(body).await,
+            LibraryPlace::Team(team) => self.team_held_up(team, body).await,
+        }
+    }
+
+    async fn team_held_up(&self, team: TeamId, body: Option<&ScopesBody>) -> Result<Option<String>, SyncError> {
+        let scope = ScopeName::Team(team);
+        let encryption = self.team_encryption(body, scope).await?;
+        let access = match encryption {
+            Some(_) => {
+                let due = body.is_some_and(|body| rotation_due(body, scope));
+                self.team_access(encryption, team, due).await?
+            }
+            None => TeamAccess::Ready,
+        };
+        let code = match access {
+            TeamAccess::KeyEnded => TeamLibraryError::KeyEnded.code(),
+            TeamAccess::KeyStopped => TeamLibraryError::KeyStopped.code(),
+            TeamAccess::RestartHeld => TeamLibraryError::NotConfirmed.code(),
+            TeamAccess::RotationDue => ROTATION_DUE,
+            _ => {
+                return Ok(self
+                    .problem(scope)
+                    .filter(|code| needs_a_person(code) && !outdated(code, access)));
+            }
+        };
+        Ok(Some(code.to_owned()))
+    }
+
+    async fn own_held_up(&self, body: Option<&ScopesBody>) -> Result<Option<String>, SyncError> {
+        if self.mode() != ServiceMode::Personal {
+            return Ok(None);
+        }
+        if let Some(cause) = self.hooks.locked() {
+            return Ok(Some(SyncError::Locked { cause }.code().to_owned()));
+        }
+        let Ok(state) = self.keys.key_state().await else {
+            return Ok(None);
+        };
+        let code = match state {
+            KeyState::Locked { cause } => SyncError::Locked { cause }.code(),
+            KeyState::NeedsApproval { .. } | KeyState::NoKeys => TransportError::DeviceNotApproved.code(),
+            KeyState::InteractiveSignInRequired => TransportError::InteractiveSignInRequired.code(),
+            // The plan syncs no personal data, so the copy would be on this computer alone.
+            KeyState::NotIncluded => TeamLibraryError::OnlyOnThisComputer.code(),
+            _ => {
+                let info = body.and_then(|body| body.scopes.iter().find(|info| info.scope == ScopeName::Personal));
+                return Ok(match info {
+                    Some(info) if !info.writable => Some(TransportError::LicenseExpired.code().to_owned()),
+                    Some(info) if info.approved != Some(true) => {
+                        Some(TransportError::DeviceNotApproved.code().to_owned())
+                    }
+                    _ => None,
+                });
+            }
+        };
+        Ok(Some(code.to_owned()))
     }
 }

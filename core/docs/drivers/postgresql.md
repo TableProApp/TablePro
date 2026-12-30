@@ -47,6 +47,7 @@ COMMIT
 - A column of a type tokio-postgres does not know (an enum, `citext`, a domain) would make it prepare a type lookup under a name. Pages project such columns as text, so a read never does.
 - chrono ends at 262143 AD, and the server keeps dates to 5874897 AD and timestamps to 294276 AD. A value past chrono's end reads as the text the server would print for it, so the cell shows it rather than saying it cannot. A cell edit or a CSV import takes such text back, and it binds as text cast to the column's type.
 - An array is written as the server's own text, `{a,"b,c",NULL}`, and binds as text cast to the column's type (`codec/array_text.rs`). An array whose first index is not 1, and an `int2vector` or `oidvector`, reads as the text the server prints for it.
+- An edited array goes to the server as it was typed. The app only checks that the text is one whole array, and refuses an element the server would round (`numeric(5,2)[]`, `timestamp(0)[]`). The cast names the array type without a length, and for a domain over an array the array under it: a cast to a type with a length cuts `varchar(3)[]` text without an error, where the assignment to the column refuses it.
 - A `"char"` reads as the server prints it from release 15 on: nothing for a zero byte, `\351` for one past ASCII. Releases up to 14 read `\351` back as a backslash, so such a byte is written as a number cast to `"char"`.
 - `citext` is a text column that binds with a cast to its own type. A cast to `text`, which LIKE needs on types such as `hstore` and ranges, would make it compare case.
 

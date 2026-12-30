@@ -42,7 +42,8 @@ pub use legacy::{
     HostLegacyMirror, LegacyMetadataArg, LegacyRecordArg, LegacyStandingArg, LegacyStandingTag, LegacyTombstoneArg,
 };
 pub use query_moves::{
-    QueryMoveInfo, QueryMoveKeepTag, QueryMoveStateTag, QueryMoveStatusInfo, QueryPlaceTag, RefusedQueryMoveInfo,
+    QueryCopyInfo, QueryMoveInfo, QueryMoveKeepTag, QueryMoveSeenArg, QueryMoveStateTag, QueryMoveStatusInfo,
+    QueryPlaceTag, RefusedQueryMoveInfo, TeamFolderEditArg, TeamQueryEditArg,
 };
 pub use secrets::{HostSyncedSecrets, SyncedSecretParentTag, SyncedSecretRef};
 pub use service::{

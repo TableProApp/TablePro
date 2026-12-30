@@ -3,7 +3,10 @@
 
 use chrono::{DateTime, FixedOffset, NaiveDate};
 use tablepro_core::browse::{PageRequest, build_page, split_page};
-use tablepro_core::edit::CellInput;
+use tablepro_core::column::ColumnInfo;
+use tablepro_core::edit::{
+    CellInput, EditContext, EditParseError, EditText, ReadOnlyReason, edit_text_with, parse_edit_text_with,
+};
 use tablepro_core::export::render_inserts;
 use tablepro_core::filter::FilterSet;
 use tablepro_core::meta::{PagePosition, RowIdentity, TableRef};
@@ -396,4 +399,124 @@ async fn a_one_byte_char_keeps_its_byte() {
     )
     .await;
     assert_eq!(text(&stored), ["0 114 -23 -128 null"; 3].join(" "));
+}
+
+async fn array_table(connection: &dyn Connection) -> (TableRef, Vec<ColumnInfo>) {
+    setup(
+        connection,
+        &[
+            "CREATE TYPE mood AS ENUM ('sad', 'very happy')",
+            "CREATE DOMAIN short AS varchar(3)",
+            "CREATE DOMAIN shorts AS varchar(3)[]",
+            "CREATE TABLE edited (id int PRIMARY KEY, t text[], i int[], v varchar(3)[], n numeric(5,2)[], m mood[], \
+             b bytea[], j jsonb[], x box[], d short[], s shorts, g int[][])",
+            r#"INSERT INTO edited VALUES (1, ARRAY['a,b', 'NULL', NULL, ''], '[2:3]={1,2}', '{abc}', '{1.20}', '{sad}',
+               ARRAY['\xab00'::bytea], ARRAY['{"a": 1}'::jsonb], '{(1,1),(0,0)}', '{abc}', '{abc}', '{{1,2},{3,4}}')"#,
+        ],
+    )
+    .await;
+    let table = TableRef::new(Some("public".to_owned()), "edited");
+    let columns = connection
+        .fetch_columns(&table, within(CALL))
+        .await
+        .expect("the columns");
+    (table, columns)
+}
+
+fn named(columns: &[ColumnInfo], name: &str) -> usize {
+    columns.iter().position(|column| column.name == name).expect("a column")
+}
+
+fn array_update(index: usize, value: CellInput) -> ChangeSet {
+    ChangeSet {
+        changes: vec![RowChange::Update(RowUpdate {
+            key: vec![Value::Int(1)],
+            assignments: vec![(index, value)],
+            read: Vec::new(),
+        })],
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn an_edited_array_is_stored_as_it_was_typed() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let (table, columns) = array_table(connection.as_ref()).await;
+    let dialect = connection.dialect();
+    let read = page(connection.as_ref(), &table).await.swap_remove(0);
+    let edits = [
+        (
+            "t",
+            r#"{"a,b","NULL",NULL,""}"#,
+            r#"{"say \"hi\"","back\\slash","{x}"," a ",NULL,"null"}"#,
+        ),
+        ("i", "[2:3]={1,2}", "[-1:0]={5,NULL}"),
+        ("v", "{abc}", "{abd,NULL}"),
+        ("n", "{1.20}", "{1.25,NaN}"),
+        ("m", "{sad}", r#"{"very happy",NULL}"#),
+        ("b", r#"{"\\xab00"}"#, r#"{"\\x00ff"}"#),
+        ("j", r#"{"{\"a\": 1}"}"#, r#"{"{\"b\": [1, 2]}"}"#),
+        ("d", "{abc}", "{ab}"),
+        ("s", "{abc}", "{}"),
+        ("g", "{{1,2},{3,4}}", "{{5,6}}"),
+    ];
+
+    for (name, opens, typed) in edits {
+        let index = named(&columns, name);
+        let column = &columns[index];
+        assert_eq!(
+            edit_text_with(&read[index], &column.column_type, Some(dialect.as_ref())),
+            EditText::Editable(opens.to_owned()),
+            "{name}"
+        );
+        let value = parse_edit_text_with(
+            typed,
+            column,
+            EditContext::UpdateRow,
+            Some(&read[index]),
+            Some(dialect.as_ref()),
+        )
+        .expect("an array");
+
+        save(connection.as_ref(), &table, &array_update(index, value)).await;
+
+        let stored = scalar(connection.as_ref(), &format!("SELECT {name}::text FROM edited")).await;
+        assert_eq!(text(&stored), typed, "{name}");
+    }
+
+    let boxes = named(&columns, "x");
+    assert_eq!(
+        edit_text_with(&read[boxes], &columns[boxes].column_type, Some(dialect.as_ref())),
+        EditText::ReadOnly(ReadOnlyReason::Composite)
+    );
+}
+
+/// A cast to the domain `shorts` would cut the text to three characters.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn an_array_element_that_does_not_fit_is_refused_and_never_cut() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let (table, columns) = array_table(connection.as_ref()).await;
+    let dialect = connection.dialect();
+    let identity = connection
+        .row_identity(&table, within(CALL))
+        .await
+        .expect("the identity");
+    let typed = |name: &str, text: &str| {
+        let column = &columns[named(&columns, name)];
+        parse_edit_text_with(text, column, EditContext::UpdateRow, None, Some(dialect.as_ref()))
+    };
+
+    for name in ["v", "d", "s"] {
+        let changes = array_update(named(&columns, name), typed(name, "{abcd}").expect("an array"));
+        let plan = plan_save(dialect.as_ref(), &table, &columns, &identity, &changes).expect("a save plan");
+        assert!(
+            connection.write_batch(&plan.batch, within(CALL)).await.is_err(),
+            "{name} took the text"
+        );
+    }
+
+    assert_eq!(typed("n", "{1.239}"), Err(EditParseError::ScaleExceeded { scale: 2 }));
 }

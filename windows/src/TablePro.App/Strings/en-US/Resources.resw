@@ -2718,6 +2718,9 @@ New fingerprint: {2}</value>
   <data name="Error_edit_unknown_enum_label" xml:space="preserve">
     <value>This isn't one of the values this column allows.</value>
   </data>
+  <data name="Error_edit_invalid_array" xml:space="preserve">
+    <value>Enter an array, such as {a,"b,c",NULL}.</value>
+  </data>
   <data name="Error_edit_not_editable" xml:space="preserve">
     <value>This value can't be edited here.</value>
   </data>
@@ -9183,6 +9186,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="Error_sync_team_library_id_case_collision" xml:space="preserve">
     <value>Two Team Library items have names that differ only in case. Rename one on another device.</value>
+  </data>
+  <data name="Error_sync_team_library_only_on_this_computer" xml:space="preserve">
+    <value>This query wouldn't sync outside the team, because its connection isn't in your list or stays on this computer. The team keeps its copy.</value>
   </data>
   <data name="Error_sync_team_library_encryption_off" xml:space="preserve">
     <value>Turn on encryption for this team before you share anything with it.</value>

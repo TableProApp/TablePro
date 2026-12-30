@@ -15,25 +15,25 @@ final class OpenQuicklyCommandUITests: UITestCase {
         XCTAssertTrue(searchField.waitToExist(timeout: 15), "Cmd+Shift+O must open the panel")
 
         // The scopes used to leave the view tree once a result was listed, so they are checked while typing.
-        let scopes = panel.radioGroups["quick-switcher-scope-picker"].firstMatch
+        let scopes = panel.descendants(matching: .any)["quick-switcher-scope-picker"].firstMatch
         XCTAssertTrue(scopes.waitToExist(timeout: 10))
-        XCTAssertTrue(isSelected(scopes.radioButtons["All"]), "The panel opens in the All scope")
+        XCTAssertTrue(isSelected(switcherSegment("All", in: scopes)), "The panel opens in the All scope")
         searchField.typeText("a")
         XCTAssertTrue(result("album", in: panel).waitToExist(timeout: 10), "Typing must list matching tables")
         for title in Self.scopeTitles {
             XCTAssertTrue(
-                waitUntilHittable(scopes.radioButtons[title], timeout: 5),
+                waitUntilHittable(switcherSegment(title, in: scopes), timeout: 5),
                 "The \(title) scope must stay clickable once results are listed"
             )
         }
 
         app.typeKey("3", modifierFlags: .command)
         XCTAssertTrue(
-            waitForPredicate(timeout: 5) { self.isSelected(scopes.radioButtons["Databases"]) },
+            waitForPredicate(timeout: 5) { self.isSelected(self.switcherSegment("Databases", in: scopes)) },
             "Command-3 picks the third scope"
         )
-        scopes.radioButtons["Tables"].click()
-        XCTAssertTrue(waitForPredicate(timeout: 5) { self.isSelected(scopes.radioButtons["Tables"]) })
+        switcherSegment("Tables", in: scopes).click()
+        XCTAssertTrue(waitForPredicate(timeout: 5) { self.isSelected(self.switcherSegment("Tables", in: scopes)) })
         // Typed at the application: `typeText` on the field would focus it first and hide a lost focus.
         app.typeText("lbum")
         XCTAssertTrue(
@@ -54,7 +54,7 @@ final class OpenQuicklyCommandUITests: UITestCase {
         app.typeShortcut(.openQuickly)
         XCTAssertTrue(searchField.waitToExist(timeout: 15))
         XCTAssertTrue(
-            isSelected(scopes.radioButtons["All"]),
+            isSelected(switcherSegment("All", in: scopes)),
             "A reopened panel must not inherit the scope the last one was left in"
         )
         // The field editor branches on the raw string, so spaces alone are still something to clear.
@@ -85,9 +85,9 @@ final class OpenQuicklyCommandUITests: UITestCase {
         app.children(matching: .any).matching(identifier: "quick-switcher-panel").firstMatch
     }
 
-    // A segment carries its selection in its value, 1 or 0; `isSelected` and the group's value read nothing.
+    // Before macOS 27 a segment is a radio button, which carries its selection in its value alone, 1 or 0.
     private func isSelected(_ segment: XCUIElement) -> Bool {
-        (segment.value as? NSNumber)?.intValue == 1
+        segment.isSelected || (segment.value as? NSNumber)?.intValue == 1
     }
 
     // A result is a row of the system list, read by the name VoiceOver speaks.

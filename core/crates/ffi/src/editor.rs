@@ -9,6 +9,7 @@ use tablepro_core::{
     RunSummary, UnsupportedFeature, UserSql,
 };
 use tablepro_session::runtime::{Tasks, catch_panic};
+use tokio_util::sync::CancellationToken;
 
 use crate::cancel_token::{CancelToken, token};
 use crate::error::CoreError;
@@ -26,6 +27,7 @@ pub struct QueryEditor {
     variants: &'static [ExplainVariant],
     grammar: SqlGrammar,
     hold: Arc<EditorHold>,
+    closed: CancellationToken,
 }
 
 /// What one run may do. `None` takes the editor's defaults: 10,000 rows,
@@ -51,6 +53,7 @@ impl QueryEditor {
             variants,
             grammar,
             hold: Arc::default(),
+            closed: CancellationToken::new(),
         }
     }
 
@@ -194,6 +197,24 @@ impl QueryEditor {
         (self.editor.state() == EditorSessionState::Lost).then(|| self.hold.loss())
     }
 
+    /// Waits until the editor's connection is lost while open. Returns
+    /// `Cancelled` once `close()` begins or `cancel` fires.
+    pub async fn wait_for_loss(&self, cancel: Option<Arc<CancelToken>>) -> Result<SessionLoss, CoreError> {
+        let lost = self.editor.lost();
+        let hold = self.hold.clone();
+        let closed = self.closed.clone();
+        let cancel = token(cancel);
+        on_runtime(&self.tasks, async move {
+            tokio::select! {
+                biased;
+                () = closed.cancelled() => Err(CoreError::Cancelled),
+                () = cancel.cancelled() => Err(CoreError::Cancelled),
+                () = lost => Ok(hold.loss()),
+            }
+        })
+        .await
+    }
+
     // The database an unqualified name resolves to now, as the server last said, a typed USE included. None where
     // the engine does not follow it.
     pub fn database(&self) -> Option<String> {
@@ -212,6 +233,8 @@ impl QueryEditor {
 
     /// Closes the editor's connection, ending its transaction.
     pub async fn close(&self) -> Result<(), CoreError> {
+        // First, since a driver's close marks its session lost.
+        self.closed.cancel();
         let editor = self.editor.clone();
         on_runtime(&self.tasks, async move {
             editor.close().await;

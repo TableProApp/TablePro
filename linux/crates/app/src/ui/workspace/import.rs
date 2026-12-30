@@ -815,10 +815,12 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_field_is_kept_as_what_the_file_said() {
-        let rows = import_rows(&import("name,city\nGrace,\n")).unwrap();
+    fn an_empty_field_stays_empty_and_a_missing_one_takes_the_default() {
+        let rows = import_rows(&import("name,city\nGrace,\nAda\n")).unwrap();
 
-        assert_eq!(rows.len(), 1);
+        assert_eq!(rows.len(), 2);
         assert_eq!(rows[0][0], CellInput::Value(Value::Text("Grace".to_owned())));
+        assert_eq!(rows[0][1], CellInput::Value(Value::Text(String::new())));
+        assert_eq!(rows[1][1], CellInput::Default);
     }
 }

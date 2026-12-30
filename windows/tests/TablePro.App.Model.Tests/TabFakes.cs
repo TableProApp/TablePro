@@ -507,6 +507,18 @@ internal sealed class FakeEditor(FakeSession session) : ITabEditor
 
     public SessionLoss? Loss { get; set; }
 
+    // Set without the flag to continue elsewhere, so the tab hears of it before Lose returns, as on the UI thread.
+    private readonly TaskCompletionSource _lost = new();
+
+    // Lost as a driver that watches an idle connection finds it; Loss alone is one only the next run finds.
+    public void Lose(SessionLoss loss)
+    {
+        Loss = loss;
+        _lost.TrySetResult();
+    }
+
+    public Task WaitForLossAsync() => _lost.Task;
+
     public Gate? Disposing { get; set; }
 
     public int Disposals { get; private set; }
@@ -558,6 +570,7 @@ internal sealed class FakeEditor(FakeSession session) : ITabEditor
     public async ValueTask DisposeAsync()
     {
         Disposals++;
+        _lost.TrySetCanceled();
         if (Disposing is { } disposing)
         {
             await disposing.PassAsync(CancellationToken.None);

@@ -8,10 +8,10 @@ use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use tablepro_core::ColumnInfo;
-use tablepro_core::column::{ColumnDefault, ColumnType};
+use tablepro_core::column::{ColumnDefault, ColumnKind, ColumnType, IntegerKind, IntegerWidth};
 use tablepro_core::export::CsvDelimiter;
 use tablepro_core::import::{CsvImportOptions, CsvSheet, ImportColumn, ImportError};
+use tablepro_core::{ColumnInfo, Value};
 
 use super::preview_text::SAMPLE_VALUES;
 use super::*;
@@ -38,7 +38,6 @@ fn sheet() -> CsvSheet {
     }
 }
 
-// The dialog reads only a column's name; the type matters once the import runs.
 fn column(name: &str) -> ImportColumn {
     ImportColumn {
         info: ColumnInfo {
@@ -125,24 +124,51 @@ fn offered(row: &adw::ComboRow) -> Vec<String> {
 #[test]
 fn a_sample_shows_the_first_few_values_of_its_field() {
     assert_eq!(
-        sample_text(&sheet(), 0, &CsvImportOptions::default()),
+        sample_text(&sheet(), 0, &column("id").info, &CsvImportOptions::default()),
         "1 · 2 · 3",
         "a sample past {SAMPLE_VALUES} values would not fit a subtitle"
     );
 }
 
 #[test]
-fn a_sample_names_the_values_that_would_import_as_null() {
-    assert_eq!(
-        sample_text(&sheet(), 1, &CsvImportOptions::default()),
-        "ada · NULL · grace"
-    );
+fn a_sample_names_what_an_empty_field_is_stored_as() {
+    let options = CsvImportOptions::default();
+    let sheet = CsvSheet {
+        headers: vec!["n".to_owned()],
+        rows: vec![vec!["1".to_owned()], vec![], vec![String::new()]],
+        truncated: false,
+    };
+    let text = column("n").info;
+    let number = ColumnInfo {
+        column_type: ColumnType {
+            kind: ColumnKind::Integer(IntegerKind {
+                width: IntegerWidth::W64,
+                signed: true,
+            }),
+            ..ColumnType::unknown()
+        },
+        ..text.clone()
+    };
+    let required = ColumnInfo {
+        nullable: false,
+        default: ColumnDefault::Literal(Value::Int(0)),
+        ..number.clone()
+    };
+
+    assert_eq!(sample_text(&sheet, 0, &text, &options), "1 · Empty");
+    assert_eq!(sample_text(&sheet, 0, &number, &options), "1 · NULL");
+    assert_eq!(sample_text(&sheet, 0, &required, &options), "1 · Default");
 }
 
 #[test]
 fn a_field_the_file_never_fills_says_so_rather_than_showing_nothing() {
     assert_eq!(
-        sample_text(&CsvSheet::default(), 0, &CsvImportOptions::default()),
+        sample_text(
+            &CsvSheet::default(),
+            0,
+            &column("id").info,
+            &CsvImportOptions::default()
+        ),
         "No values in the file"
     );
 }

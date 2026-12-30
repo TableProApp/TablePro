@@ -107,8 +107,9 @@ pub struct TeamQueryArg {
     pub sort_order: i64,
 }
 
-// After the pass the publish starts. `edits` 0: the team already held everything as it would be sent. `conflicts`
-// wait for Keep Mine or Keep Theirs (`SyncService::conflicts`); `unsent` stay on this device, with the pass's error.
+// After the pass the publish starts. `edits` 0: the team already held everything as it would be sent, but for
+// `left_out`. `conflicts` wait for Keep Mine or Keep Theirs (`SyncService::conflicts`); `unsent` stay on this device,
+// with the pass's error.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct TeamPublishInfo {
     pub edits: u32,
@@ -119,6 +120,9 @@ pub struct TeamPublishInfo {
     // `.rotation_due` or `.passwords_role`. None when every secret went up, or there was none.
     #[uniffi(default = None)]
     pub secrets_left_out: Option<String>,
+    // What a publish of everything did not send, because a move of it is not over: `query_moves` says why.
+    #[uniffi(default = [])]
+    pub left_out: Vec<TeamLibraryItemRef>,
 }
 
 // One secret of a team connection: `kind` is core ADR 0056's name for it (`password`, `ssh_password`,
@@ -317,6 +321,7 @@ pub(super) fn publish_info(publish: TeamPublish) -> TeamPublishInfo {
         unsent: publish.unsent,
         problem: publish.problem,
         secrets_left_out: publish.secrets_left_out.map(|reason| reason.code().to_owned()),
+        left_out: publish.left_out.into_iter().map(item_ref_info).collect(),
     }
 }
 

@@ -40,8 +40,21 @@ fn a_digest_reads_the_same_in_both_places_and_leaves_out_where_the_query_sits() 
         )
     };
 
-    assert_eq!(mine.digest(), theirs("select 1").digest());
-    assert_ne!(mine.digest(), theirs("select 2").digest());
+    assert_eq!(mine.content(), theirs("select 1").content());
+    assert_ne!(mine.content(), theirs("select 2").content());
+    assert_ne!(mine.whole(), theirs("select 1").whole());
+}
+
+// My Queries has no place for it, so a move out that dropped the team's copy would lose it.
+#[test]
+fn a_member_this_build_does_not_know_makes_the_copies_differ() {
+    let kind = TeamLibraryKind::Query;
+    let fields = |later: Option<bool>| json!({"name": "Q", "query": "select 1", "later": later});
+
+    assert_ne!(
+        team_item(kind, "q", fields(Some(true))).content(),
+        personal(kind, "q", json!({"name": "Q", "query": "select 1"})).content()
+    );
 }
 
 #[test]
