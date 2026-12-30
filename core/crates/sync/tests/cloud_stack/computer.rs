@@ -25,7 +25,7 @@ use tablepro_sync::api::key_flows::{
 use tablepro_sync::api::state::{StateFiles, StateIdentity, StateStore};
 use tablepro_sync::api::team_library::{SignInGuard, TeamLibraryPolicy};
 use tablepro_sync::api::transport::{ServiceTransport, TransportError};
-use tablepro_sync::engine::{Adapters, EngineHooks, Journal, StopSignal, SystemClock, Wake};
+use tablepro_sync::engine::{Adapters, EngineHooks, Journal, QueryCarrier, StopSignal, SystemClock, Wake};
 use tablepro_sync::http::HttpTransport;
 use tablepro_sync::keys::{KeyService, KeyServiceParts, open_service_state};
 use tablepro_sync::service::{PassReport, ServiceMode, ServiceParts, ServiceSync};
@@ -166,6 +166,7 @@ impl Computer {
             },
             mode: ServiceMode::TeamsOnly,
             follows: None,
+            carrier: QueryCarrier::this_computer(false),
         });
         sync.read_last_synced().await;
         sync.attach_team_library(store, Arc::new(Held), TeamLibraryPolicy::none())
