@@ -12,6 +12,7 @@ struct ViewSwitcherStyleTests {
     }
 
     private struct Switcher: View {
+        let controlSize: ControlSize
         @State private var mode = Mode.first
 
         var body: some View {
@@ -23,14 +24,17 @@ struct ViewSwitcherStyleTests {
             }
             .labelsHidden()
             .fixedSize()
-            .viewSwitcherStyle()
+            .viewSwitcherStyle(controlSize)
         }
     }
 
-    @Test("A view switcher is small, with the tabs role on macOS 27")
-    func smallWithTabsRoleOnMacOS27() throws {
-        let (host, control) = try hostedControl()
-        #expect(control.controlSize == .small)
+    @Test(
+        "A view switcher takes the size it is given, with the tabs role on macOS 27 and a neutral selection on macOS 26",
+        arguments: zip([ControlSize.small, .large], [NSControl.ControlSize.small, .large])
+    )
+    func sizeAndNeutralSelection(size: ControlSize, expected: NSControl.ControlSize) throws {
+        let (host, control) = try hostedControl(controlSize: size)
+        #expect(control.controlSize == expected)
         #if SDK_MACOS_27
         if #available(macOS 27.0, *) {
             #expect(control.role == .tabs)
@@ -66,8 +70,8 @@ struct ViewSwitcherStyleTests {
         withExtendedLifetime(host) {}
     }
 
-    private func hostedControl() throws -> (NSHostingView<Switcher>, NSSegmentedControl) {
-        let host = NSHostingView(rootView: Switcher())
+    private func hostedControl(controlSize: ControlSize = .small) throws -> (NSHostingView<Switcher>, NSSegmentedControl) {
+        let host = NSHostingView(rootView: Switcher(controlSize: controlSize))
         host.frame = NSRect(x: 0, y: 0, width: 300, height: 40)
         host.layoutSubtreeIfNeeded()
         let control = try #require(segmentedControls(in: host).first)
