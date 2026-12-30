@@ -35,7 +35,7 @@ struct TeamLibraryTests {
         #expect(fixture.library.teamName(of: TeamLibraryFixture.team) == "Acme")
     }
 
-    @Test("A team query shows who last changed it, and its folder when the pull names no one; a conflict names that writer")
+    @Test("A team query knows who last changed it, or nobody when the pull names no one, and its folder; a conflict names that writer")
     func lastWriterShows() async throws {
         let engine = FakeTeamLibraryEngine(teams: [TeamLibraryFixture.acme(items: [
             TeamLibraryFixture.item(.folder, "f1", ["name": "Reports", "sort_order": 0]),
@@ -48,8 +48,8 @@ struct TeamLibraryTests {
         try await fixture.start()
         try await waitUntil { fixture.library.content.queries.count == 2 && fixture.library.conflicts.conflicts.count == 1 }
 
-        let details = fixture.library.content.queries.map { "\($0.name): \($0.detail ?? "-")" }
-        #expect(details.sorted() == ["Orders: Grace Hopper", "Signups: Reports"])
+        let shown = fixture.library.content.queries.map { "\($0.name): \($0.lastWriter ?? "-"), \($0.folderID ?? "-")" }
+        #expect(shown.sorted() == ["Orders: Grace Hopper, -", "Signups: -, f1"])
         let conflict = try #require(fixture.library.conflicts.conflicts.first)
         #expect(fixture.library.conflicts.writer(of: conflict.record) == "Grace Hopper")
     }
