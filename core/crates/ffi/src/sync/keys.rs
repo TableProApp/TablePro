@@ -256,6 +256,8 @@ pub struct PendingResetInfo {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ResetActivatedInfo {
     pub teams_waiting: Vec<TeamWaitingInfo>,
+    // A restore came before the reset, so teammates may refuse the new keys until the recovery key is replaced.
+    pub replace_recovery_key: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -837,6 +839,7 @@ impl SyncService {
                         code: waiting.error.code().to_owned(),
                     })
                     .collect(),
+                replace_recovery_key: activated.replace_recovery_key,
             })
         })
         .await

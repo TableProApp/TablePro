@@ -139,6 +139,28 @@ const CASES: &[(SqlGrammar, &[&str], &str)] = &[
         &["db.createUser({user: 'a', pwd: 'b', roles: []})"],
         "db.users.find()",
     ),
+    (
+        SqlGrammar::Surreal,
+        &["DEFINE USER root ON ROOT PASSWORD 's3cret' ROLES OWNER"],
+        "SELECT * FROM person",
+    ),
+    (
+        SqlGrammar::Cypher,
+        &["CREATE USER alice SET PASSWORD 'secret'"],
+        "MATCH (n:Person) RETURN n",
+    ),
+    (SqlGrammar::Etcd, &["user add bob --new-user-password=hunter2"], "get /a"),
+    (
+        SqlGrammar::Elasticsearch,
+        &["POST /_security/user/ann\n{\"password\": \"s3cret\"}"],
+        "GET /books/_search\n{\"query\": {\"match_all\": {}}}",
+    ),
+    (
+        SqlGrammar::Influx,
+        &["CREATE USER \"ada\" WITH PASSWORD 's3cret'"],
+        "SELECT * FROM cpu",
+    ),
+    (SqlGrammar::Typesense, &["POST /keys\n{\"actions\":[\"*\"]}"], "GET /collections"),
 ];
 
 #[test]
@@ -183,6 +205,12 @@ fn an_engine_is_named_by_its_driver_id_or_by_the_apple_apps_database_type() {
         (&["oracle", "Oracle"], SqlGrammar::Oracle),
         (&["redis", "Redis"], SqlGrammar::Redis),
         (&["mongodb", "MongoDB"], SqlGrammar::Mongo),
+        (&["surrealdb", "SurrealDB"], SqlGrammar::Surreal),
+        (&["neo4j", "Neo4j"], SqlGrammar::Cypher),
+        (&["etcd"], SqlGrammar::Etcd),
+        (&["elasticsearch", "Elasticsearch"], SqlGrammar::Elasticsearch),
+        (&["influxdb", "InfluxDB"], SqlGrammar::Influx),
+        (&["typesense", "Typesense"], SqlGrammar::Typesense),
     ] {
         for name in names {
             assert_eq!(SqlGrammar::of_engine(name), Some(grammar), "{name}");

@@ -332,6 +332,7 @@ No CI job runs them. They never point at a production host.
   - The backup is older than the sign-in on the new computer too: the owner signs in there again and uses the recovery key a second time. Nobody stops, everyone reads everything, and what waited goes up.
   - The backup loses two key changes the teammates saw: they stop. Replacing the recovery key brings them back, and the owner saves the items and passwords again. A teammate's edit of one, made before that, becomes a question.
 - `off_meanwhile.rs`: a computer of the owner's that is off while the account's keys change twice. One that was kept takes the new keys. One left out says so and gets in when it is approved again.
+- `out_of_the_team.rs`: the computer the owner recovered on is lost before a pass gave the team's key to the new account keys, so a second recovery opens nothing of the team ([0108](decisions/0108-a-device-new-to-a-team-joins-at-the-version-its-account-holds-now.md)). A member made admin, or a new recovery key, lets the owner back in, and what waited goes up. On a computer that is kept, a later pass makes a failed first one good.
 - `conversion.rs`: what blocks the start, a pause, Keep and Remove, the team changing owner during it so the new owner's app converts the rest, and a teammate's edit against a push on its way.
 - `people.rs`: an editor nobody confirmed, a role taken and given back, an owner's second computer, and a member who leaves while only an editor is there to change the key.
 

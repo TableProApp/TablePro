@@ -2390,7 +2390,10 @@ async fn a_clean_up_after_a_restart_does_not_delete_what_only_the_other_computer
     assert_eq!(removed, 1);
     assert_eq!(world.open(SECOND).await.2, RecordBody::Deleted);
 
-    second.try_pass().await.ok();
+    let second = second
+        .signed_in_again("dev_owner_3", &world.dir.path().join("state"))
+        .await;
+    second.pass().await;
     approve_second(&world, &second).await;
     second.pass().await;
     assert_eq!(sql(&second, world.team, SECOND).as_deref(), Some("select 2"));
