@@ -125,6 +125,7 @@ impl ResetFlows for KeyService {
             // the row stay and `resume_reset` sends the same proposal again.
             Err(SyncError::Transport(error)) if crate::keys::approval::transient(&error) => self.hooks().pass_soon(),
             Err(error) => {
+                self.read_epoch_soon(&error);
                 self.erase_reset_keys(reset).await?;
                 let mut txn = self.begin().await?;
                 self.drop_candidates(txn.as_mut(), ScopeName::Personal, std::slice::from_ref(&object))

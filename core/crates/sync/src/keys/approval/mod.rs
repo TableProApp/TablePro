@@ -69,7 +69,8 @@ impl ApprovalFlows for KeyService {
         drop(txn);
         // The server holds one open request per device row, so an earlier one this side ended is closed first.
         for mut record in cancels_owed {
-            self.drive(&mut record).await?;
+            let closed = self.drive(&mut record).await;
+            closed.inspect_err(|error| self.read_epoch_soon(error))?;
         }
         // One of them may have met an approval already applied, whose revoke needs the pending keys a new request
         // would replace (0102).
@@ -100,8 +101,11 @@ impl ApprovalFlows for KeyService {
         self.keep_comparison(request, comparison);
         self.save_session(&record).await?;
         match self.send_opening(&mut record).await {
-            // The request is held and goes up again on the next pass, with the same body.
-            Err(SyncError::Transport(error)) if transient(&error) => self.hooks().pass_soon(),
+            // The request is held and goes up again on the next pass, with the same body. A new epoch waits for that
+            // pass too, which reads it.
+            Err(SyncError::Transport(error)) if transient(&error) || error == TransportError::EpochChanged => {
+                self.hooks().pass_soon();
+            }
             other => other?,
         }
         Ok(request)

@@ -5,7 +5,7 @@
 // A refusal is final, except a lone wrap or `key.member`, and a set refused only for `key_dependency` (0064).
 
 mod plan;
-mod server;
+pub(super) mod server;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -42,6 +42,9 @@ impl RestoreFlows for KeyService {
         }
         let rows = self.transport().rows_with_key_devices().await?;
         let on_rows = self.on_rows(epoch, &rows);
+        if let Some(personal) = scope_info(&body, ScopeName::Personal) {
+            self.end_lost_requests(&personal.epochs).await?;
+        }
         let mut txn = self.begin().await?;
         let Some(own) = self.own_account(&mut *txn).await? else {
             return Ok(Vec::new());

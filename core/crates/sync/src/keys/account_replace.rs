@@ -222,7 +222,10 @@ impl KeyService {
                 Ok(FinishOutcome::Queued)
             }
             // A refusal of the call itself keeps the draft, so the person can try again.
-            Err(error @ SyncError::Transport(_)) => Err(error),
+            Err(error @ SyncError::Transport(_)) => {
+                self.read_epoch_soon(&error);
+                Err(error)
+            }
             outcome => {
                 self.drafts().remove(draft);
                 outcome.map(|()| FinishOutcome::Applied)
