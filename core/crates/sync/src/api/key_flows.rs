@@ -116,6 +116,13 @@ pub trait AccountFlows: Send + Sync {
         unimplemented("keys.compare_qr")
     }
 
+    // The person compared the account's words another way, as on a call. `shown` is the IK of the words they saw: one
+    // this device no longer pins, or an open key-change alert, refuses it (0163).
+    async fn words_compared(&self, account: AccountId, shown: Ed25519Public) -> Result<(), SyncError> {
+        let _ = (account, shown);
+        unimplemented("keys.words_compared")
+    }
+
     // An open key-change alert: the IK pinned and the one offered, each with its words, to compare before accepting.
     async fn key_change(&self, account: AccountId) -> Result<Option<KeyChange>, SyncError> {
         let _ = account;
@@ -777,6 +784,7 @@ pub struct KeyChange {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Fingerprint {
+    pub ik: Ed25519Public,
     // Words 0 to 5 of the account's fingerprint.
     pub words: Vec<String>,
     // `TPF1:` and 52 Base32 symbols.

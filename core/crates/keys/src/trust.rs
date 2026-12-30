@@ -39,6 +39,15 @@ impl PinHow {
             _ => Err(KeysError::encoding("unknown pin `how`")),
         }
     }
+
+    // After a replace the pinned IK endorsed: the IK the person compared signed the new one, so the comparison goes on
+    // (ADR 0163).
+    pub fn after_replace(self) -> Self {
+        match self {
+            Self::Compared => Self::Compared,
+            Self::FirstUse | Self::Replaced => Self::Replaced,
+        }
+    }
 }
 
 // An IK seen replaced, with the `av` of the replace certificate that retired it (ADR 0066, Replace points). A

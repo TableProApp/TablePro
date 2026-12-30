@@ -87,6 +87,10 @@ impl AccountFlows for KeyService {
         self.compare_scanned(account, &text).await
     }
 
+    async fn words_compared(&self, account: AccountId, shown: Ed25519Public) -> Result<(), SyncError> {
+        self.compare_shown(account, shown).await
+    }
+
     async fn key_change(&self, account: AccountId) -> Result<Option<KeyChange>, SyncError> {
         let _serial = self.serialized().await;
         self.finish_cut_off_sign_out().await?;

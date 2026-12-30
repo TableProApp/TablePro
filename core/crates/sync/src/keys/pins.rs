@@ -270,7 +270,11 @@ impl KeyService {
                     account,
                     ik: walk.ik,
                     av: walk.av,
-                    how: if walk.endorsed { PinHow::Replaced } else { pin.how },
+                    how: if walk.endorsed {
+                        pin.how.after_replace()
+                    } else {
+                        pin.how
+                    },
                     alert: true,
                     replaced: walk.replaced,
                 }))
@@ -290,7 +294,11 @@ impl KeyService {
                 } else {
                     PinChange::Followed { from: pin.av }
                 };
-                let how = if walk.endorsed { PinHow::Replaced } else { pin.how };
+                let how = if walk.endorsed {
+                    pin.how.after_replace()
+                } else {
+                    pin.how
+                };
                 txn.put(Row::KeyPin(KeyPinRow {
                     account,
                     ik: walk.ik,
@@ -365,6 +373,7 @@ impl KeyService {
     pub fn fingerprint_of(&self, account: AccountId, ik: &Ed25519Public) -> Result<Fingerprint, SyncError> {
         let digest = fingerprint(&self.origin, account, ik)?;
         Ok(Fingerprint {
+            ik: *ik,
             words: fingerprint_words(&digest).into_iter().map(str::to_owned).collect(),
             qr: qr_text(&digest),
         })

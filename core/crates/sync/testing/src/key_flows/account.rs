@@ -103,6 +103,7 @@ impl FakeKeyFlows {
         let ik = self.identity(&mut self.lock(), account)?;
         let digest = fingerprint(&self.origin, account, &ik)?;
         Ok(Fingerprint {
+            ik,
             words: fingerprint_words(&digest).into_iter().map(str::to_owned).collect(),
             qr: qr_text(&digest),
         })
@@ -255,6 +256,19 @@ impl AccountFlows for FakeKeyFlows {
         Ok(scanned == fingerprint(&self.origin, account, &ik)?)
     }
 
+    async fn words_compared(&self, account: AccountId, shown: Ed25519Public) -> Result<(), SyncError> {
+        let mut model = self.lock();
+        if account == self.account {
+            return Err(SyncError::NotAllowed {
+                what: "compare this device's own account with itself",
+            });
+        }
+        if model.offered.contains_key(&account) || self.identity(&mut model, account)? != shown {
+            return Err(SyncError::Unknown { what: "words shown" });
+        }
+        Ok(())
+    }
+
     async fn key_change(&self, account: AccountId) -> Result<Option<KeyChange>, SyncError> {
         let offered = self.lock().offered.get(&account).copied();
         let Some(offered_ik) = offered else {
@@ -265,6 +279,7 @@ impl AccountFlows for FakeKeyFlows {
             account,
             pinned: self.fingerprint_of(account)?,
             offered: Fingerprint {
+                ik: offered_ik,
                 words: fingerprint_words(&digest).into_iter().map(str::to_owned).collect(),
                 qr: qr_text(&digest),
             },

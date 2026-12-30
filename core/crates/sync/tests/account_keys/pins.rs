@@ -91,6 +91,11 @@ async fn device() -> Device {
     device
 }
 
+async fn compared(device: &Device, account: AccountId) {
+    let shown = device.service.fingerprint(account).await.unwrap();
+    device.service.words_compared(account, shown.ik).await.unwrap();
+}
+
 async fn offer(device: &Device, scope: ScopeName, certificate: &AccountCertificate) -> Result<PinChange, String> {
     device.put(vec![member_row(scope, certificate)]).await;
     let mut txn = device.txn().await;
@@ -593,6 +598,85 @@ async fn a_replace_point_holds_whatever_certificates_the_server_serves_around_it
 
     assert_eq!(forged.unwrap_err().code(), "keys.retired_ik");
     assert_eq!(history.unwrap(), IkStanding::Replaced);
+}
+
+// The IK the person compared signed the next one, so the comparison goes on. An unendorsed change opens the alert, and
+// accepting it without comparing ends it.
+#[tokio::test]
+async fn a_comparison_goes_on_through_an_endorsed_replace_and_ends_with_an_unendorsed_one() {
+    let device = device().await;
+    let scope = team();
+    let member = Member::new();
+    offer(&device, scope, &member.certificate(1)).await.unwrap();
+    compared(&device, member.account).await;
+    let next = Member {
+        account: member.account,
+        ik: Ed25519Seed::generate().unwrap(),
+    };
+    let reset = Member {
+        account: member.account,
+        ik: Ed25519Seed::generate().unwrap(),
+    };
+
+    offer(&device, scope, &member.replace(2, &next.ik)).await.unwrap();
+    let replaced = device.pin(member.account).await.unwrap();
+    let change = offer(&device, scope, &reset.certificate(3)).await;
+    let alerted = device.pin(member.account).await.unwrap();
+    device
+        .service
+        .accept_key_change(member.account, reset.ik.public().unwrap(), Acceptance::WithoutComparing)
+        .await
+        .unwrap();
+    let accepted = device.pin(member.account).await.unwrap();
+
+    let next_ik = next.ik.public().unwrap();
+    assert_eq!(
+        (replaced.ik, replaced.how, replaced.alert),
+        (next_ik, PinHow::Compared, false)
+    );
+    assert_eq!(change, Ok(PinChange::Alert));
+    assert_eq!((alerted.ik, alerted.alert), (next_ik, true));
+    assert_eq!(
+        (accepted.ik, accepted.how),
+        (reset.ik.public().unwrap(), PinHow::FirstUse)
+    );
+}
+
+// Words read aloud are of the IK that was shown: they count for no other, and an open alert waits for its own answer.
+#[tokio::test]
+async fn words_compared_count_only_for_the_key_shown_and_with_no_alert_open() {
+    let device = device().await;
+    let scope = team();
+    let member = Member::new();
+    let next = Ed25519Seed::generate().unwrap();
+    offer(&device, scope, &member.certificate(1)).await.unwrap();
+    let shown = device.service.fingerprint(member.account).await.unwrap();
+    offer(&device, scope, &member.replace(2, &next)).await.unwrap();
+
+    let late = device.service.words_compared(member.account, shown.ik).await;
+    let how = device.pin(member.account).await.unwrap().how;
+    let shown = device.service.fingerprint(member.account).await.unwrap();
+    device.service.words_compared(member.account, shown.ik).await.unwrap();
+    let compared = device.pin(member.account).await.unwrap().how;
+
+    assert_eq!(late.unwrap_err().code(), "sync.unknown");
+    assert_eq!((how, compared), (PinHow::Replaced, PinHow::Compared));
+
+    let other = Member::new();
+    offer(&device, scope, &other.certificate(1)).await.unwrap();
+    let shown = device.service.fingerprint(other.account).await.unwrap();
+    let reset = Member {
+        account: other.account,
+        ik: Ed25519Seed::generate().unwrap(),
+    };
+    offer(&device, scope, &reset.certificate(2)).await.unwrap();
+    let alerted = device.service.words_compared(other.account, shown.ik).await;
+    assert_eq!(alerted.unwrap_err().code(), "sync.unknown");
+    assert_eq!(device.pin(other.account).await.unwrap().how, PinHow::FirstUse);
+
+    let own = device.service.own_fingerprint().await.unwrap();
+    let own = device.service.words_compared(device.account, own.ik).await;
+    assert_eq!(own.unwrap_err().code(), "sync.not_allowed");
 }
 
 // An accepted alert has no replace certificate: the old IK's point is the `av` after the one this device pinned under

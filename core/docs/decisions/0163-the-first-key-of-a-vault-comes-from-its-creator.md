@@ -81,7 +81,7 @@ The rest of a refused set is `change_set`.
 
 ### A comparison is of one identity key
 
-- **An endorsed replace keeps it.** The key the person compared signed the new one. A pin that was `compared` stays so; any other becomes `replaced`, as before.
+- **An endorsed replace keeps it.** The key the person compared signed the new one. A teammate's pin that was `compared` stays so; any other becomes `replaced`, as before.
 - **An unendorsed change doesn't.** A comparison counts only with no alert open, and accepting the change says anew how the person did it.
 - **Words read aloud count too,** in a call that names the identity key that was shown.
 - **The file and the trust wrap keep their format.** Apps through 0.94.0-beta.2 already write `compared` beside replaced keys. One of them that follows a later replace writes `replaced`, so the person compares again.
