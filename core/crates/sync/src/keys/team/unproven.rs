@@ -2,13 +2,15 @@
 // drop them, and nothing that would keep them, before the person confirms each.
 
 use tablepro_keys::encoding::{AccountId, TeamId, Version};
+use tablepro_keys::wrap::Recipient;
 
-use super::roster;
 use super::service_facts::{FactsCache, ServiceFacts};
+use super::{build, roster, secrets};
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::scopes::Role;
 use crate::api::state::{Holder, KeyVersionState, Row, RowKey, StateTxn, TeamJoinRow};
+use crate::api::transport::RejectedCode;
 use crate::keys::KeyService;
 
 impl KeyService {
@@ -83,5 +85,52 @@ impl KeyService {
         remove.extend(self.owed_marks(team).await?);
         let mut txn = self.begin().await?;
         Ok(!self.unproven_in(&mut *txn, team, &remove).await?.is_empty())
+    }
+
+    // The version wrapped to this account's own new keys while its rotation waits. The next computer it approves or
+    // recovers on gets those alone (0100), and could open nothing of the team otherwise. Outside a rotation the server
+    // takes a wrap from an owner or admin only.
+    pub(crate) async fn copy_to_new_keys(&self, team: TeamId) -> Result<(), SyncError> {
+        let _serial = self.serialized().await;
+        let mut txn = self.begin().await?;
+        let (own, roster, book, row) = self.held_team(&mut *txn, team).await?;
+        let copied = book.wraps_of(row.version).any(|wrap| {
+            wrap.target.recipient == Recipient::Account(self.account()) && wrap.target.recipient_version == own.av
+        });
+        if copied || !roster.role.is_some_and(Role::manages_keys) {
+            return Ok(());
+        }
+        let mut cache = FactsCache::default();
+        let mut facts = ServiceFacts {
+            service: self,
+            txn: &mut *txn,
+            scope: ScopeName::Team(team),
+            cache: &mut cache,
+        };
+        let certificate =
+            roster::current_certificate(&mut facts, self.account())
+                .await?
+                .ok_or(SyncError::NotAllowed {
+                    what: "wrap a team key before this account's certificate is in the team",
+                })?;
+        let key = secrets::team_key(self, team, &book, &mut facts, row.version, row.version).await?;
+        let wrap = build::wrap_to(
+            self.origin(),
+            build::team_key(team, row.version),
+            &key,
+            &certificate,
+            &self.signer(&own),
+        )?;
+        drop(txn);
+        match self.push_team_set(team, std::slice::from_ref(&wrap)).await {
+            Ok(txn) => {
+                txn.commit().await?;
+                Ok(())
+            }
+            Err(SyncError::Rejected {
+                code: RejectedCode::CreateOnly,
+            }) => Ok(()),
+            Err(other) => Err(other),
+        }
     }
 }

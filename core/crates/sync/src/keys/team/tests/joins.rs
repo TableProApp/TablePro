@@ -219,3 +219,75 @@ async fn a_version_an_approval_imported_leaves_the_same_members_unproven() {
 
     assert_eq!(team.unproven(), sorted(vec![t.a.holder(1), t.b.holder(1)]));
 }
+
+// The copy this account makes for its own new keys while it waits ends nobody's wait: teammates and its other devices
+// still leave the rotation to the person.
+#[tokio::test]
+async fn a_copy_for_its_own_new_keys_is_no_rotation() {
+    let mut t = made(|me| moved(me, 2));
+    let on_roster = members(&[(&t.me, Role::Owner), (&t.a, Role::Editor), (&t.b, Role::Editor)]);
+    t.objects.push(wrap(1, &t.one, (&t.me, 2), (&t.me, 2)));
+    for reader in [&t.a, &t.me] {
+        let mut team = book(reader, Some(row(1, &[], KeyVersionState::Ok)));
+        insert_all(&mut team, &t.objects);
+
+        assert!(
+            roster::rotation_left_to_a_member(&team, &mut t.facts, &on_roster)
+                .await
+                .unwrap()
+        );
+    }
+}
+
+// Nor does it prove whom the account confirmed before, or hide them from a device that joins later.
+#[tokio::test]
+async fn a_copy_for_its_own_new_keys_leaves_the_same_members_unproven() {
+    let mut t = made(|me| moved(me, 2));
+    t.objects.push(wrap(1, &t.one, (&t.me, 2), (&t.me, 2)));
+
+    let team = t.joined().await;
+
+    assert_eq!(team.unproven(), sorted(vec![t.a.holder(1), t.b.holder(1)]));
+    assert_eq!(t.unproven(&team).await, [t.a.id, t.b.id]);
+}
+
+// Nor is it what ends the owed rotation of the device that wrote it.
+#[tokio::test]
+async fn a_copy_for_its_own_new_keys_is_not_the_wrap_a_rotation_brings() {
+    let mut t = made(|me| moved(me, 2));
+    t.objects.push(wrap(1, &t.one, (&t.me, 2), (&t.me, 2)));
+    let team = t.joined().await;
+
+    let (_, rotated) = team
+        .holders_with_wraps_since(v(1), t.me.id, v(2), &mut t.facts)
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert!(rotated.is_empty());
+}
+
+// B, whom only the keys this account left confirmed, wrote version 2 after that copy. A new device of A still reads the
+// chain through B's confirmation.
+#[tokio::test]
+async fn a_copy_for_its_own_new_keys_hides_no_earlier_confirmation_from_a_later_device() {
+    let mut t = made(|me| moved(me, 2));
+    let mut team = book(&t.a, None);
+    insert_all(&mut team, &t.objects);
+    team.insert(&wrap(1, &t.one, (&t.me, 2), (&t.me, 2)), true).unwrap();
+    insert_all(
+        &mut team,
+        &version(
+            2,
+            Start::Next,
+            &key(),
+            Some(&t.one),
+            (&t.b, 1),
+            &[(&t.b, 1), (&t.a, 1), (&t.me, 2)],
+        ),
+    );
+
+    let progress = team.advance(&mut t.facts).await.unwrap();
+
+    assert_eq!(progress.events, [TeamEvent::Joined { version: v(2) }]);
+}

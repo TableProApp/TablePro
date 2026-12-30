@@ -178,7 +178,8 @@ pub(crate) async fn unproven_members(
 // any holder (0056, Teams, Removing a member; A member's account keys rotate), and so does a member whose device
 // reported that it cannot open the version in force or reach it from an older one (0100). Only certificates the pins
 // accept count, so one a server makes up for a member under a suite this build reads cannot hold the rotation back. One
-// of a suite it does not read can, until an owner or admin rotates without that member (0051, Key suites).
+// of a suite it does not read can, until an owner or admin rotates without that member (0051, Key suites). A copy the
+// member made for their own new keys ends nothing: their device still waits for the person (0108).
 pub(crate) async fn rotation_left_to_a_member(
     book: &TeamBook,
     facts: &mut dyn TeamFacts,
@@ -198,7 +199,10 @@ pub(crate) async fn rotation_left_to_a_member(
             .map(|record| record.signer_av);
         let wrapped = book
             .wraps_of(row.version)
-            .filter(|wrap| wrap.target.recipient == tablepro_keys::wrap::Recipient::Account(member.account))
+            .filter(|wrap| {
+                wrap.target.recipient == tablepro_keys::wrap::Recipient::Account(member.account)
+                    && wrap.wrapper.account != member.account
+            })
             .map(|wrap| wrap.target.recipient_version)
             .max();
         let Some(held_at) = signed.max(wrapped) else { continue };

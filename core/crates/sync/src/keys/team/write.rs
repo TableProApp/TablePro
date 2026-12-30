@@ -79,7 +79,7 @@ impl KeyService {
         })
     }
 
-    fn signer<'a>(&self, own: &'a OwnAccount) -> Signer<'a> {
+    pub(super) fn signer<'a>(&self, own: &'a OwnAccount) -> Signer<'a> {
         Signer {
             account: self.account(),
             av: own.av,
@@ -90,7 +90,11 @@ impl KeyService {
 
     // Nothing is held before the server applied the whole set, so a refused or lost push leaves no candidate behind; a
     // lost answer heals on the next pull, which serves the objects this device wrote.
-    async fn push_team_set(&self, team: TeamId, objects: &[KeyObject]) -> Result<Box<dyn StateTxn>, SyncError> {
+    pub(super) async fn push_team_set(
+        &self,
+        team: TeamId,
+        objects: &[KeyObject],
+    ) -> Result<Box<dyn StateTxn>, SyncError> {
         Ok(self.push_team_set_at(team, objects).await?.0)
     }
 
@@ -232,7 +236,7 @@ impl KeyService {
     }
 
     // The team as this account acts on it now: its own keys, the roster, and a current version it holds.
-    async fn held_team(
+    pub(super) async fn held_team(
         &self,
         txn: &mut dyn StateTxn,
         team: TeamId,
