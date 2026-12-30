@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use tablepro_sync::api::key_flows::TeamFlows;
-use tablepro_sync::api::team_library::{TeamConnection, TeamLibraryControl, TeamPublish};
+use tablepro_sync::api::team_library::{TeamConnection, TeamEdit, TeamLibraryControl, TeamPublish, TeamQuery};
 use uuid::Uuid;
 
 use crate::computer::Computer;
@@ -218,6 +218,61 @@ async fn a_recovery_right_after_a_restore_loses_nothing() {
     }))
     .await;
     Box::pin(all_of_it_is_there(&team, &everyone)).await;
+}
+
+// The backup is older than Ana's sign-in on the new computer too, so they sign in there again and use the recovery key a
+// second time. Ben and Chi saw the account keys the first time made, which the server lost.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a tablepro-cloud stack"]
+async fn a_restore_that_undoes_the_sign_in_loses_nothing() {
+    let mut team = Box::pin(encrypted()).await;
+    Box::pin(shares_passwords(&mut team)).await;
+    let before = team.version().await;
+    let backup = Backup::taken().await;
+    let mut new = Box::pin(the_owner_recovers(&team)).await;
+    let without = team.library.clone();
+    let edit = team.library.change_query(team.library.queries[0].id);
+    let saved = saves(&new, &team, edit).await;
+    assert_eq!(saved.unsent, 1, "{saved:?}");
+
+    let down = kill_server().await;
+    down.restore(&backup).await;
+    down.start().await;
+    settle(&[&team.ben, &team.chi]).await;
+    let teammates = [&team.ben, &team.chi];
+    shows("restored", team.team, &without, &teammates).await;
+    shows("restored", team.team, &team.library, &[&new]).await;
+    new.sign_in_again().await;
+    new.recover(&team.ana).await;
+    let everyone = [&new, &team.ben, &team.chi];
+    let nothing_changed = async |name: &str| {
+        settle(&everyone).await;
+        holds(&team, &everyone, before).await;
+        shows(name, team.team, &team.library, &[&new]).await;
+        shows(name, team.team, &without, &teammates).await;
+    };
+    Box::pin(nothing_changed("recovered again")).await;
+
+    Box::pin(everyone_is_confirmed_again(&team, &new, async || {
+        Box::pin(nothing_changed("one confirmed again")).await;
+    }))
+    .await;
+    Box::pin(all_of_it_is_there(&team, &everyone)).await;
+
+    // Items nobody wrote since the backup.
+    let edit = team.library.change_query(team.library.queries[1].id);
+    went_up(&saves(&team.ben, &team, edit).await);
+    let edit = team.library.change_query(team.library.queries[2].id);
+    went_up(&saves(&team.chi, &team, edit).await);
+    Box::pin(all_of_it_is_there(&team, &[&new, &team.ben, &team.chi])).await;
+}
+
+async fn saves(computer: &Computer, team: &Rehearsal, edit: TeamEdit<TeamQuery>) -> TeamPublish {
+    computer
+        .sync()
+        .save_team_queries(team.team, Vec::new(), vec![edit])
+        .await
+        .expect("an edit")
 }
 
 // The key objects the server holds for the team and for Ana's account.
